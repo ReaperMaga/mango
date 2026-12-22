@@ -1,166 +1,109 @@
 <script setup lang="ts">
-import { Laptop, Minus, Plus } from 'lucide-vue-next'
-import { PERMISSION_MODES } from '~/components/chat/ChatRunMenu.vue'
+import { ChevronRight } from 'lucide-vue-next'
 import type { PermissionMode } from '~/types/chat'
-import type { Orchestration, OrchestrationSettings } from '~/types/orchestration'
+import type { Orchestration, OrchestrationSettings, WorkerGroup } from '~/types/orchestration'
 import { MAX_PARALLEL, MAX_REVIEW_ROUNDS } from '~/utils/orchestration'
 import { useOrchestrator } from '~/stores/orchestrator'
+import { useThreads } from '~/stores/threads'
 import { useGit } from '~/stores/git'
 import { isEnvPath } from '~/utils/envPath'
 import { CI_WAIT_MINUTES, checksCi } from '~/utils/orchestratorView'
+import { useOrchestratorWords } from '~/composables/orchestratorWords'
 
+/** How a run goes about its work, as rows: in its setup, and in a dialog while it rests. What most runs never touch is behind "More options". */
 const props = defineProps<{ run: Orchestration }>()
 const orch = useOrchestrator()
+const threads = useThreads()
 const git = useGit()
-const { t } = useI18n()
-const id = useId()
+const { t, modelText } = useOrchestratorWords()
 const settings = computed(() => props.run.settings)
+const draft = computed(() => props.run.status === 'draft')
 const readOnly = computed(() => props.run.workflow?.readOnly)
-const auto = ref(false)
-const modes = computed(() => (Object.keys(PERMISSION_MODES) as PermissionMode[]).map(value => ({
-  value, icon: PERMISSION_MODES[value].icon, label: t(`general.modes.${value}.label`), hint: t(`chat.run.modes.${value}`),
-})))
-const turns = [0, 1, 2, 3, 4].map(value => ({ value, label: String(value) }))
+const set = (settings: Partial<OrchestrationSettings>) => orch.update(props.run.id, { settings })
+const has = (role: string, agent?: string) => props.run.personas.some(p => p.role === role && (!agent || p.agent === agent))
+const more = ref(false)
+
 const canIsolate = computed(() => {
   const state = git.status(props.run.projectPath)
   return !state || state.vcs === 'git' && state.isRepo
 })
 const workspace = computed(() => settings.value.workspace ?? 'shared')
-const options = computed(() => (['shared', 'isolated', 'hybrid'] as const).map(value => ({
-  value, label: t('setupUI.' + value),
-  disabled: props.run.status !== 'draft' || (value !== 'shared' && !canIsolate.value),
-})))
-const set = (settings: Partial<OrchestrationSettings>) => orch.update(props.run.id, { settings })
+const spaces = computed(() => (['shared', 'isolated', 'hybrid'] as const).map(value => ({ value, label: t(`teamUI.set.space_${value}`), hint: t(`setupUI.${value}Hint`), disabled: !draft.value || (value !== 'shared' && !canIsolate.value) })))
+
+const auto = ref(false)
+const modes = computed(() => (['plan', 'ask', 'edits', 'auto'] as const).map(value => ({ value: value as PermissionMode, label: t(`general.modes.${value}.label`), hint: t(`chat.run.modes.${value}`) })))
 function permission(mode: PermissionMode) {
-  if (mode === 'auto') auto.value = true
+  if (mode === 'auto' && settings.value.mode !== 'auto') auto.value = true
   else set({ mode })
 }
-const rounds = computed(() => settings.value.reviewRounds)
+const count = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => ({ value: from + i, label: String(from + i) }))
 /** Waiting for CI is offered only where the run checks it; off unless chosen (`settings.ciWaitMs`). */
 const ciWaits = computed(() => CI_WAIT_MINUTES.map(n => ({ value: n * 60_000, label: n ? t('setupUI.ciWaitMinutes', { n }) : t('setupUI.ciWaitOff') })))
-const ciWait = computed(() => {
-  const ms = settings.value.ciWaitMs ?? 0
-  return ciWaits.value.some(o => o.value === ms) ? ms : 0
+const ciWait = computed(() => ciWaits.value.some(o => o.value === settings.value.ciWaitMs) ? settings.value.ciWaitMs! : 0)
+
+/* ---------- what new members start on ---------- */
+const defaults = computed(() => {
+  const d = props.run.defaults ?? props.run.personas.find(p => p.role === 'lead') ?? threads.defaultsFor(props.run.projectPath)
+  return { agent: d.agent, model: d.model, effort: d.effort ?? null }
 })
-const extra = computed(() => settings.value.extraTurns ?? 0)
-const controls = computed(() => [
-  { key: 'reviewRounds', label: t('setupUI.rounds'), value: rounds.value, min: 0, max: MAX_REVIEW_ROUNDS },
-  ...(!props.run.format ? [{ key: 'parallel', label: t('orchestrator.setup.parallel'), value: settings.value.parallel, min: 1, max: MAX_PARALLEL }] : []),
-])
+/** Members not on the defaults now: those "Apply to all" would change. It asks once more, for a few seconds. */
+const differing = computed(() => props.run.personas.filter(p => p.agent !== defaults.value.agent || p.model !== defaults.value.model || (p.effort ?? null) !== defaults.value.effort).length)
+const confirming = ref(false)
+let calm: ReturnType<typeof setTimeout> | undefined
+function applyAll() {
+  clearTimeout(calm)
+  confirming.value = !confirming.value
+  if (confirming.value) { calm = setTimeout(() => (confirming.value = false), 4000); return }
+  // A run whose defaults were never chosen shows its lead's (or the project's): those become its defaults first.
+  if (!props.run.defaults) orch.setDefaults(props.run.id, defaults.value)
+  orch.applyDefaults(props.run.id)
+}
+onBeforeUnmount(() => clearTimeout(calm))
+const change = (group: WorkerGroup, patch: Partial<WorkerGroup>) => orch.setGroups(props.run.id, props.run.workerGroups!.map(g => (g.id === group.id ? { ...g, ...patch } : g)))
 </script>
 
 <template>
-  <div class="set">
-    <h3>{{ t('setupUI.execution') }}</h3>
+  <div class="rs">
     <OrchestratorWhere v-if="isEnvPath(run.projectPath)" :run="run" @auto="auto = true" />
-    <UiField v-else :label="t('orchestrator.where.label')">
-      <div class="location input"><Laptop :size="15" /> {{ t('setupUI.local') }}</div>
-    </UiField>
-    <template v-if="!readOnly">
-      <UiField :for="id + '-mode'" :label="t('orchestrator.setup.mode')" :hint="t(`general.modes.${settings.mode}.hint`)">
-        <OrchestratorSelect :id="id + '-mode'" size="field" :label="t('orchestrator.setup.mode')"
-          :model-value="settings.mode" :options="modes" @update:model-value="permission" />
-      </UiField>
-      <UiField v-if="run.format" :label="t('setupUI.workspace')" :hint="t('setupUI.' + workspace + 'Hint')">
-        <SettingsSegmented :model-value="workspace" :options="options" :label="t('setupUI.workspace')" @update:model-value="workspace => set({ workspace })" />
-        <p v-if="!canIsolate">{{ t('setupUI.gitOnly') }}</p>
-      </UiField>
-    </template>
-    <p v-else>{{ t('setupUI.readOnly') }}</p>
-    <div class="line">
-      <span :id="id + '-unattended'">{{ t('runUI.unattended') }}</span>
-      <SettingsSwitch :model-value="!!settings.unattended" :labelledby="id + '-unattended'" @update:model-value="unattended => set({ unattended })" />
-    </div>
-    <p>{{ t('runUI.unattendedHint') }}</p>
-    <p v-if="settings.unattended && !readOnly && settings.mode !== 'auto'">{{ t('runUI.unattendedAsks') }}</p>
-    <OrchestratorWorkers v-if="run.format && run.status === 'paused' && run.workerGroups?.length" :run="run" :defaults="run.personas[0]!" />
-
-    <h3>{{ t('setupUI.review') }}</h3>
-    <div v-for="c in controls" :key="c.key" class="line">
-      <span :id="id + c.key">{{ c.label }}</span>
-      <div class="step" role="group" :aria-labelledby="id + c.key">
-        <UiIconButton size="sm" :label="t('orchestrator.setup.fewer')" :disabled="c.value <= c.min" @click="set({ [c.key]: c.value - 1 })"><Minus /></UiIconButton>
-        <span class="tabular" aria-live="polite">{{ c.value }}</span>
-        <UiIconButton size="sm" :label="t('orchestrator.setup.more')" :disabled="c.value >= c.max" @click="set({ [c.key]: c.value + 1 })"><Plus /></UiIconButton>
-      </div>
-    </div>
-    <p v-if="!rounds">{{ t('setupUI.zero') }}</p>
-    <p v-else-if="!run.personas.some(p => p.role === 'reviewer')">{{ t('setupUI.none') }}</p>
-    <template v-if="run.format">
-      <div class="line">
-        <span :id="id + '-tests'">{{ t('setupUI.tests') }}</span>
-        <SettingsSwitch :model-value="!!settings.requireTests" :labelledby="id + '-tests'" @update:model-value="requireTests => set({ requireTests })" />
-      </div>
-      <div class="line">
-        <span :id="id + '-hold'">{{ t('setupUI.blockers') }}</span>
-        <SettingsSwitch :model-value="settings.holdBlockers !== false" :labelledby="id + '-hold'" @update:model-value="holdBlockers => set({ holdBlockers })" />
-      </div>
-    </template>
-    <template v-if="run.format && run.personas.some(p => p.role === 'lead' && p.agent === 'codex') && run.personas.some(p => p.role === 'worker')">
-      <div class="line">
-        <span :id="id + '-early'">{{ t('runUI.earlyReview') }}</span>
-        <SettingsSwitch :model-value="!!settings.earlyReview" :labelledby="id + '-early'" @update:model-value="earlyReview => set({ earlyReview })" />
-      </div>
-      <p>{{ t('runUI.earlyHint') }}</p>
-    </template>
-    <details :open="!!extra || settings.signOff || settings.recheckApprovers || settings.continueBlockedReviews">
-      <summary>{{ t('setupUI.advanced') }}</summary>
+    <SettingsRow v-slot="{ labelId }" :label="t('teamUI.set.alone')" :hint="t(settings.unattended && !readOnly && settings.mode !== 'auto' ? 'runUI.unattendedAsks' : 'teamUI.set.aloneHint')"><UiSwitch :model-value="!!settings.unattended" :labelledby="labelId" @update:model-value="unattended => set({ unattended })" /></SettingsRow>
+    <SettingsRow v-if="draft" v-slot="{ labelId }" :label="t('teamUI.set.plan')" :hint="t('teamUI.set.planHint')"><UiSwitch :model-value="!!settings.planFirst" :labelledby="labelId" @update:model-value="planFirst => set({ planFirst })" /></SettingsRow>
+    <SettingsRow v-if="!draft && !readOnly" v-slot="{ labelId }" :label="t('orchestrator.setup.mode')" :hint="t(`general.modes.${settings.mode}.hint`)"><UiSelect :model-value="settings.mode" :labelledby="labelId" :label="t('orchestrator.setup.mode')" :options="modes" @update:model-value="permission" /></SettingsRow>
+    <SettingsRow v-if="!readOnly" v-slot="{ labelId }" :label="t('orchestrator.setup.commit')"><UiSwitch :model-value="settings.commit" :labelledby="labelId" @update:model-value="commit => set({ commit })" /></SettingsRow>
+    <p v-else class="m-set rs__note m-second">{{ t('setupUI.readOnly') }}</p>
+    <SettingsRow v-if="run.format" v-slot="{ labelId }" :label="t('teamUI.set.tests')" :hint="t('teamUI.set.testsHint')"><UiSwitch :model-value="!!settings.requireTests" :labelledby="labelId" @update:model-value="requireTests => set({ requireTests })" /></SettingsRow>
+    <SettingsRow v-if="run.format && !readOnly && has('worker')" v-slot="{ labelId }" :label="t('teamUI.set.share')" :hint="canIsolate ? undefined : t('setupUI.gitOnly')" :disabled="!draft"><UiSelect :model-value="workspace" :labelledby="labelId" :label="t('teamUI.set.share')" :options="spaces" @update:model-value="workspace => set({ workspace })" /></SettingsRow>
+    <OrchestratorTracker v-if="!readOnly" :run="run" />
+    <button type="button" class="m-set is-go" :aria-expanded="more" @click="more = !more">
+      <span><span>{{ t('teamUI.set.more') }}</span><span class="m-set__s">{{ t('teamUI.set.moreHint') }}</span></span><span class="m-set__c"><ChevronRight class="rs__c" :class="{ 'is-open': more }" /></span>
+    </button>
+    <template v-if="more">
+      <SettingsRow v-slot="{ labelId }" :label="t('setupUI.rounds')" :hint="!settings.reviewRounds ? t('setupUI.zero') : !has('reviewer') ? t('setupUI.none') : t('teamUI.set.roundsHint')"><UiSelect :model-value="settings.reviewRounds" :labelledby="labelId" :label="t('setupUI.rounds')" :options="count(0, MAX_REVIEW_ROUNDS)" @update:model-value="reviewRounds => set({ reviewRounds })" /></SettingsRow>
+      <SettingsRow v-if="!run.format" v-slot="{ labelId }" :label="t('orchestrator.setup.parallel')" :hint="t('orchestrator.setup.parallelHint')"><UiSelect :model-value="settings.parallel" :labelledby="labelId" :label="t('orchestrator.setup.parallel')" :options="count(1, MAX_PARALLEL)" @update:model-value="parallel => set({ parallel })" /></SettingsRow>
       <template v-if="run.format">
-        <div class="line">
-          <span :id="id + '-approval'">{{ t('setupUI.signOff') }}</span>
-          <SettingsSwitch :model-value="!!settings.signOff" :labelledby="id + '-approval'" @update:model-value="signOff => set({ signOff })" />
-        </div>
-        <template v-if="rounds && run.personas.some(p => p.role === 'reviewer')">
-          <div class="line">
-            <span :id="id + '-recheck'">{{ t('setupUI.recheckApprovers') }}</span>
-            <SettingsSwitch :model-value="!!settings.recheckApprovers" :labelledby="id + '-recheck'" @update:model-value="recheckApprovers => set({ recheckApprovers })" />
-          </div>
-          <p>{{ t('setupUI.recheckApproversHint') }}</p>
-        </template>
-        <div class="line">
-          <label :for="id + '-extra'">{{ t('setupUI.turns') }}</label>
-          <OrchestratorSelect :id="id + '-extra'" size="count" :label="t('setupUI.turns')" :model-value="extra"
-            :options="turns" @update:model-value="extraTurns => set({ extraTurns })" />
-        </div>
+        <SettingsRow v-slot="{ labelId }" :label="t('setupUI.signOff')"><UiSwitch :model-value="!!settings.signOff" :labelledby="labelId" @update:model-value="signOff => set({ signOff })" /></SettingsRow>
+        <SettingsRow v-slot="{ labelId }" :label="t('setupUI.blockers')"><UiSwitch :model-value="settings.holdBlockers !== false" :labelledby="labelId" @update:model-value="holdBlockers => set({ holdBlockers })" /></SettingsRow>
+        <SettingsRow v-if="settings.reviewRounds && has('reviewer')" v-slot="{ labelId }" :label="t('setupUI.recheckApprovers')" :hint="t('setupUI.recheckApproversHint')"><UiSwitch :model-value="!!settings.recheckApprovers" :labelledby="labelId" @update:model-value="recheckApprovers => set({ recheckApprovers })" /></SettingsRow>
+        <SettingsRow v-if="has('lead', 'codex') && has('worker')" v-slot="{ labelId }" :label="t('runUI.earlyReview')" :hint="t('runUI.earlyHint')"><UiSwitch :model-value="!!settings.earlyReview" :labelledby="labelId" @update:model-value="earlyReview => set({ earlyReview })" /></SettingsRow>
+        <SettingsRow v-slot="{ labelId }" :label="t('setupUI.turns')"><UiSelect :model-value="settings.extraTurns ?? 0" :labelledby="labelId" :label="t('setupUI.turns')" :options="count(0, 4)" @update:model-value="extraTurns => set({ extraTurns })" /></SettingsRow>
       </template>
-      <template v-if="rounds && run.personas.some(p => p.role === 'reviewer' && p.agent === 'codex')">
-        <div class="line">
-          <span :id="id + '-blocked'">{{ t('orchestrator.setup.continueBlocked') }}</span>
-          <SettingsSwitch :model-value="!!settings.continueBlockedReviews" :labelledby="id + '-blocked'" @update:model-value="continueBlockedReviews => set({ continueBlockedReviews })" />
+      <SettingsRow v-if="settings.reviewRounds && has('reviewer', 'codex')" v-slot="{ labelId }" :label="t('orchestrator.setup.continueBlocked')" :hint="t('orchestrator.setup.continueBlockedHint')"><UiSwitch :model-value="!!settings.continueBlockedReviews" :labelledby="labelId" @update:model-value="continueBlockedReviews => set({ continueBlockedReviews })" /></SettingsRow>
+      <SettingsRow v-slot="{ labelId }" :label="t('orchestrator.setup.fresh')" :hint="t('orchestrator.setup.freshHint')"><UiSwitch :model-value="settings.freshPhases !== false" :labelledby="labelId" @update:model-value="freshPhases => set({ freshPhases })" /></SettingsRow>
+      <SettingsRow v-if="!readOnly && run.format && checksCi(run)" v-slot="{ labelId }" :label="t('setupUI.ciWait')" :hint="t('setupUI.ciWaitHint')"><UiSelect :model-value="ciWait" :labelledby="labelId" :label="t('setupUI.ciWait')" :options="ciWaits" @update:model-value="ciWaitMs => set({ ciWaitMs })" /></SettingsRow>
+      <SettingsRow v-if="!readOnly && run.tracker && settings.commit" v-slot="{ labelId }" :label="t('orchestrator.setup.push')" :hint="t('orchestrator.setup.pushHint')"><UiSwitch :model-value="!!run.tracker.push" :labelledby="labelId" @update:model-value="orch.setPush(run.id, $event)" /></SettingsRow>
+      <SettingsRow v-if="draft" :label="t('orchestrator.setup.defaults')" :hint="t('teamUI.set.defaultsHint')" stacked>
+        <div class="rs__d">
+          <OrchestratorRunPicker columns :project-path="run.projectPath" :agent="defaults.agent" :model="defaults.model" :effort="defaults.effort" @change="v => orch.setDefaults(run.id, v)" />
+          <UiButton :disabled="!differing" @click="applyAll">{{ confirming ? t('orchestrator.setup.applyConfirm', { n: differing }, differing) : t('orchestrator.setup.applyAll') }}</UiButton>
         </div>
-        <p>{{ t('orchestrator.setup.continueBlockedHint') }}</p>
-      </template>
-    </details>
-
-    <h3>{{ t('setupUI.context') }}</h3>
-    <div class="line" :title="t('orchestrator.setup.freshHint')">
-      <span :id="id + '-fresh'">{{ t('orchestrator.setup.fresh') }}</span>
-      <SettingsSwitch :model-value="settings.freshPhases !== false" :labelledby="id + '-fresh'" @update:model-value="freshPhases => set({ freshPhases })" />
-    </div>
-    <template v-if="!readOnly">
-      <div class="line" :title="t('orchestrator.setup.commitHint')">
-        <span :id="id + '-commit'">{{ t('orchestrator.setup.commit') }}</span>
-        <SettingsSwitch :model-value="settings.commit" :labelledby="id + '-commit'" @update:model-value="commit => set({ commit })" />
-      </div>
-      <OrchestratorTracker :run="run" />
-      <template v-if="run.format && checksCi(run)">
-        <div class="line">
-          <label :for="id + '-ci'">{{ t('setupUI.ciWait') }}</label>
-          <OrchestratorSelect :id="id + '-ci'" size="count" :label="t('setupUI.ciWait')" :model-value="ciWait"
-            :options="ciWaits" @update:model-value="ciWaitMs => set({ ciWaitMs })" />
-        </div>
-        <p>{{ t('setupUI.ciWaitHint') }}</p>
-      </template>
-      <template v-if="run.tracker && settings.commit">
-        <div class="line">
-          <span :id="id + '-push'">{{ t('orchestrator.setup.push') }}</span>
-          <SettingsSwitch :model-value="!!run.tracker.push" :labelledby="id + '-push'" @update:model-value="orch.setPush(run.id, $event)" />
-        </div>
-        <p>{{ t('orchestrator.setup.pushHint') }}</p>
-      </template>
+      </SettingsRow>
+    </template>
+    <template v-if="run.format && run.status === 'paused'">
+      <SettingsRow v-for="g in run.workerGroups" :key="g.id" :label="t('teamUI.set.workers', { n: g.count }, g.count)" :aside="modelText(g.agent, g.model, run.projectPath)" stacked>
+        <div class="rs__d"><OrchestratorRunPicker columns :project-path="run.projectPath" :agent="g.agent" :model="g.model" :effort="g.effort" @change="v => change(g, v)" /></div>
+      </SettingsRow>
     </template>
     <UiDialog :open="auto" :title="t('general.modes.auto.label')" @close="auto = false">
-      {{ t('setupUI.auto') }}
+      <p>{{ t('setupUI.auto') }}</p>
       <template #footer>
         <UiButton variant="ghost" @click="auto = false">{{ t('common.actions.cancel') }}</UiButton>
         <UiButton variant="primary" @click="set({ mode: 'auto' }); auto = false">{{ t('orchestrator.where.check.toAuto') }}</UiButton>
@@ -170,18 +113,9 @@ const controls = computed(() => [
 </template>
 
 <style scoped>
-.set { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); min-width: 0; font-size: var(--text-sm); }
-.set :deep(.field + .field) { margin-top: 0; }
-.set :deep(.seg) { display: flex; flex-wrap: wrap; }
-.set :deep(.seg__opt) { flex: 1 1 0; }
-.set :deep(.seg__face) { width: 100%; justify-content: center; padding-inline: var(--space-1); }
-h3 { margin: 0; font-size: var(--text-lg); font-weight: 620; }
-h3:not(:first-child) { margin-top: var(--space-2); padding-top: var(--space-4); border-top: 1px solid var(--line); }
-.location, .step { display: flex; align-items: center; gap: var(--space-2); }
-.step { flex: none; border: 1px solid var(--line); border-radius: var(--radius-sm); }
-.line { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); min-height: 24px; }
-.tabular { min-width: 2ch; text-align: center; }
-p, summary { margin: 0; color: var(--fg-subtle); font-size: var(--text-xs); }
-summary { cursor: pointer; }
-details .line { margin-block: var(--space-2); }
+.rs__c { width: 16px; height: 16px; color: var(--fg-subtle); }
+.rs__c.is-open { transform: rotate(90deg); }
+.rs__note { margin: 0; }
+.rs__d { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: end; width: 100%; }
+.rs__d > :only-child { grid-column: 1 / -1; }
 </style>

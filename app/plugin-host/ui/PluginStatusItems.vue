@@ -50,44 +50,12 @@ function click(r: Row) {
 </template>
 
 <style scoped>
-.psi {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-}
-.psi--sidebar {
-  flex-wrap: wrap;
-  padding: var(--space-1) var(--space-2);
-  border-top: 1px solid var(--line-soft);
-}
-.psi__item {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 24px;
-  min-width: 0;
-  max-width: 220px;
-  padding: 0 var(--space-2);
-  border: 0;
-  border-radius: var(--radius-md);
-  background: none;
-  font: inherit;
-  font-size: var(--text-xs);
-  color: var(--fg-subtle);
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-.psi--titlebar .psi__item,
-.psi--project .psi__item { height: 28px; }
-.psi--project .psi__item { color: var(--fg-muted); }
-/* Beside the project and branch room runs out first: the icon stays, the words are in the tooltip. */
-@media (max-width: 1180px) {
-  .psi--project { flex: none; }
-  .psi--project .psi__icon ~ .psi__text { display: none; }
-}
-.psi__item.is-button { cursor: pointer; }
+.psi { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.psi--sidebar { flex-wrap: wrap; }
+.psi__item { display: inline-flex; align-items: center; gap: 8px; height: var(--h-row); min-width: 0; max-width: 220px; padding: 0 8px; border-radius: var(--radius-sm); color: var(--fg-muted); font-size: var(--text-sm); line-height: var(--lh-sm); }
 .psi__item.is-button:hover { background: var(--bg-hover); color: var(--fg); }
-.psi__item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.psi__icon { flex: none; width: 14px; height: 14px; stroke-width: 1.85; }
+.psi__icon { flex: none; width: 16px; height: 16px; stroke-width: 1.75; color: var(--fg-subtle); }
 .psi__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* In a small window the icon stays; the words are its tooltip. */
+@media (max-width: 1100px) { .psi:not(.psi--sidebar) .psi__icon ~ .psi__text { display: none; } }
 </style>

@@ -34,7 +34,7 @@ system's keychain, and only to the Claude Code runs that use it.
 ## Features
 
 - **Parallel chats.** As many chats per project as you like, in tabs or split side by side, grouped by status
-  (Working, Settled, Archived) so you can see which ones need you.
+  (Open, Settled, Archived) so you can see which ones need you.
 - **Other model providers.** DeepSeek, the GLM, Kimi and MiniMax coding plans or any Anthropic-compatible
   endpoint, each as an agent of its own beside your Claude subscription.
 - **You decide what an agent may do.** Plan, Ask first, Accept edits or Full auto per chat, with approvals inline.
@@ -69,7 +69,7 @@ Platform notes (SmartScreen, FUSE, Gatekeeper) are in the [install guide](https:
 
 ## Quick start
 
-1. Open a folder, clone a repository or create a project from the titlebar's project menu.
+1. Open a folder, clone a repository or create a project from the project menu in the title bar.
 2. Press `Ctrl/⌘ N` for a new chat, pick Claude Code, Codex or OpenCode, and send a message.
 3. Review the result in **Changes** (`Ctrl/⌘ Shift G`) and commit.
 

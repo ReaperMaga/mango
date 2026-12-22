@@ -277,8 +277,13 @@ const hosts: MockHost[] = [
 
 /** Share ids a joined environment's key was revoked under (by its owner, here in the preview). */
 const revoked = new Set<string>()
-/** The simulated sign-ins in each instance (`env_login` adds, `env_agent_auth` reports); Claude Code starts signed in on forge's dev. */
-const mockSignIns = new Map<string, Set<string>>([['h-forge/dev', new Set(['claude'])]])
+/** The simulated sign-ins in each instance: an agent's id, or `gh:<host>` / `glab:<host>` (`env_login` adds, `env_agent_auth` and `env_components` report). */
+const mockSignIns = new Map<string, Set<string>>([
+  ['h-forge/dev', new Set(['claude', 'glab:gitlab.com'])],
+  ['h-forge/gpu-box', new Set(['claude'])],
+  ['h-machine-studio/studio-box', new Set(['claude', 'codex', 'gh:github.com'])],
+  ['h-joined-review/review', new Set(['claude', 'gh:github.com'])],
+])
 const instanceKeyOf = (hostId: unknown, instance: unknown) => `${String(hostId)}/${String(instance)}`
 
 function hostOf(hostId: string): MockHost {
@@ -488,17 +493,67 @@ code{font:12.5px ui-monospace,monospace;color:#e8e8e8}
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`
 }
 
+/** Steps with a meaning of their own in `play`: wait for what is typed, and stop with an error. */
+const ASK = '\0ask'
+const FAIL = '\0fail'
+/** Components whose first install fails in an instance called `broken` (to see the error states). */
+const failedOnce = new Set<string>()
+
+/** The first section line of each recipe (src-tauri/src/envs/recipes.rs): what the app follows an install by. */
+const SECTIONS: Record<EnvComponentId, string> = {
+  'base': 'Base system: the agent user, git, curl and build tools',
+  'node': 'Node.js (official build from nodejs.org)',
+  'java': 'Java (SDKMAN, for the agent user)',
+  'gh': "GitHub CLI (from GitHub's apt repository)",
+  'glab': "GitLab CLI (glab, from GitLab's release packages)",
+  'lore': 'Lore CLI (lore, a pinned release from GitHub)',
+  'lore-server': 'Lore server (loreserver, a pinned release from GitHub, as a service)',
+  'claude': 'Claude Code (install or update)',
+  'codex': 'Codex (install or update)',
+  'opencode': 'OpenCode (install or update)',
+  'chromium': "Chromium for agents: headless Chromium and Playwright's MCP server",
+  'desktop': 'Desktop: XFCE, TigerVNC and noVNC (localhost only)',
+  'gpu-desktop': "GPU desktop: the machine's own screen (GDM on X11, NVIDIA), shared through x11vnc and noVNC (localhost only)",
+  'unity': "Unity Hub and Unity's command line (from Unity's apt repository)",
+  'docker': "Docker Engine (from Docker's apt repository)",
+  'tailscale': 'Tailscale',
+}
+
 export function createMockEnvs(ctx: MockEnvContext) {
   const out = (id: string, line: string) => ctx.emit('pty://data', { id, data: `${line}\r\n` })
 
-  /** Play `steps` into terminal `id` (each after its delay), then exit with `code`. */
+  /** The scripts playing into terminals, by pty id: what a kill ends and typing reaches (`ptyKill`, `ptyInput`). */
+  const playing = new Map<string, { timer: ReturnType<typeof setTimeout> | undefined; answer: (() => void) | null }>()
+
+  /** Play `steps` into terminal `id` (each after its delay; `ASK` waits for Enter), then exit with `code`. A step may say `FAIL`. */
   function play(id: string, steps: Array<[number, string | (() => void)]>, code = 0) {
-    let at = 120
-    for (const [delay, step] of steps) {
-      at += delay
-      setTimeout(() => (typeof step === 'string' ? out(id, step) : step()), at)
+    const run = { timer: undefined as ReturnType<typeof setTimeout> | undefined, answer: null as (() => void) | null }
+    playing.set(id, run)
+    const end = (c: number) => { playing.delete(id); ctx.emit('pty://exit', { id, code: c }) }
+    const next = (n: number) => {
+      const step = steps[n]
+      run.timer = setTimeout(() => {
+        if (!step) return end(code)
+        if (step[1] === FAIL) {
+          out(id, '\x1b[1;31mMango: the step above failed. Running the install again is safe.\x1b[0m')
+          return end(1)
+        }
+        if (step[1] === ASK) { run.answer = () => { run.answer = null; next(n + 1) }; return }
+        if (typeof step[1] === 'string') out(id, step[1])
+        else step[1]()
+        next(n + 1)
+      }, (n === 0 ? 120 : 0) + (step ? step[0] : 200))
     }
-    setTimeout(() => ctx.emit('pty://exit', { id, code }), at + 200)
+    next(0)
+  }
+  function ptyKill(id: string) {
+    clearTimeout(playing.get(id)?.timer)
+    playing.delete(id)
+  }
+  function ptyInput(id: string, data: string) {
+    if (data.includes('\x03')) {
+      if (playing.has(id)) { ptyKill(id); ctx.emit('pty://exit', { id, code: 130 }) }
+    } else if (data.includes('\r')) playing.get(id)?.answer?.()
   }
 
   const dim = (s: string) => `\x1b[2m${s}\x1b[0m`
@@ -513,7 +568,11 @@ export function createMockEnvs(ctx: MockEnvContext) {
       const had = i.installed[cid]
       // A picked version, else what is there (an update keeps it), else the default.
       const to = versions[cid] ?? (c.versioned && had ? had : c.latest)
-      steps.push([300, head(had ? `Updating ${c.name}` : `Installing ${c.name}`)])
+      steps.push([300, head(SECTIONS[cid])])
+      if (i.name === 'broken' && cid === 'codex' && !failedOnce.has(i.name)) {
+        steps.push([500, dim('curl -fsSL https://chatgpt.com/codex/install.sh | sh')], [700, () => { failedOnce.add(i.name); out(id, 'curl: (6) Could not resolve host: chatgpt.com') }], [100, FAIL])
+        return steps
+      }
       if (cid === 'base') steps.push([500, dim('apt-get install -y git curl ca-certificates build-essential sudo')], [700, 'Setting up git (1:2.47.1-1) ...'])
       else if (cid === 'node') steps.push([450, dim(`curl -fsSL https://nodejs.org/dist/v${to}/node-v${to}-linux-x64.tar.xz`)], [650, `node-v${to}-linux-x64.tar.xz: OK`], [300, `Node.js v${to}, npm 11.6.2`])
       else if (cid === 'java') steps.push([450, dim(had ? 'sdk selfupdate' : 'curl -fsSL "https://get.sdkman.io?ci=true" | bash')], [650, `Installing: java ${to}`], [500, 'Done installing!'], [300, `Setting java ${to} as default.`])
@@ -878,16 +937,16 @@ export function createMockEnvs(ctx: MockEnvContext) {
           [300, `==> ${h.os}`],
           ...(fresh
             ? [
-                [500, '==> Adding the Zabbly package repository for Incus (stable)'],
-                [900, '==> Installing incus'],
+                [500, '==> Adding the Incus package repository (Zabbly, stable)'],
+                [900, '==> Installing Incus'],
                 [1600, 'Setting up incus (1:6.18-ubuntu24.04-202611080412) ...'],
-                [700, '==> Initialising: storage pool "default" (btrfs, 60 GiB), network incusbr0 (NAT)'],
-                [600, `==> Adding ${h.host.ssh.replace(/@.*/, '')} to the incus-admin group`],
+                [700, '==> Initialising Incus'],
+                [600, `==> Letting ${h.host.ssh.replace(/@.*/, '')} use Incus`],
               ] as Array<[number, string]>
             : [
-                [600, '==> Updating incus'],
+                [600, '==> Updating Incus (6.18)'],
                 [1200, 'incus is already the newest version (1:6.18-ubuntu24.04-202611080412).'],
-                [300, '==> Already initialised'],
+                [300, '==> Incus is already initialised (storage pool default)'],
               ] as Array<[number, string]>),
           [400, ok(`Incus 6.18 is ready ${dim('(simulated: the browser preview installs nothing)')}`)],
         ])
@@ -939,7 +998,9 @@ export function createMockEnvs(ctx: MockEnvContext) {
         if (wasRunning) { i.status = 'stopping'; await latency(700) }
         i.status = 'stopped'
         await latency(400)
+        const signed = mockSignIns.get(instanceKeyOf(args.hostId, args.instance))
         i.name = name
+        if (signed) mockSignIns.set(instanceKeyOf(args.hostId, name), signed)
         if (wasRunning) { i.status = 'starting'; await latency(800); i.status = 'running' }
         return null
       }
@@ -973,6 +1034,11 @@ export function createMockEnvs(ctx: MockEnvContext) {
           installed: !!i.installed[c.id], version: i.installed[c.id] ?? null,
           running: c.id === 'lore-server' && i.installed[c.id] ? i.status === 'running' : null,
           editors: c.id === 'unity' && i.installed.unity ? [...(i.unityEditors ?? [])] : [],
+          signIns: !i.installed[c.id] ? null
+            : c.id === 'tailscale' ? (i.tsIp ? [{ host: null, account: i.tsIp }] : [])
+              : c.id === 'gh' || c.id === 'glab'
+                ? [...(mockSignIns.get(instanceKeyOf(args.hostId, args.instance)) ?? [])].filter(s => s.startsWith(`${c.id}:`)).map(s => ({ host: s.slice(c.id.length + 1), account: 'ada' }))
+                : null,
         })) satisfies EnvComponent[]
       }
 
@@ -1127,13 +1193,15 @@ export function createMockEnvs(ctx: MockEnvContext) {
             [0, dim('$ claude auth login')],
             [600, 'Browser didn\'t open? Use the url below to sign in:'],
             [200, `https://claude.ai/oauth/authorize?code=true&client_id=${rid(12)}&state=${rid(10)}`],
-            [2400, ok(`Signed in as you@example.com ${dim('(simulated)')}`)],
+            [300, 'Paste code here if prompted > '],
+            [0, ASK],
+            [900, ok(`Signed in as you@example.com ${dim('(simulated)')}`)],
           ],
           codex: [
             [0, dim('$ codex login --device-auth')],
             [600, 'Open https://auth.openai.com/codex/device and enter this code:'],
             [200, `  \x1b[1m${code}\x1b[0m`],
-            [2400, ok(`Signed in with ChatGPT ${dim('(simulated)')}`)],
+            [6000, ok(`Signed in with ChatGPT ${dim('(simulated)')}`)],
           ],
           opencode: [
             [0, dim('$ opencode auth login --standalone')],
@@ -1149,7 +1217,7 @@ export function createMockEnvs(ctx: MockEnvContext) {
             [0, dim('$ gh auth login --web --git-protocol https')],
             [500, `! First copy your one-time code: ${code}`],
             [200, 'Open this URL to continue in your web browser: https://github.com/login/device'],
-            [2400, ok('Authentication complete.')],
+            [6000, ok('Authentication complete.')],
             [300, ok(`Logged in as you ${dim('(simulated)')}`)],
           ],
           glab: server === GITLAB_COM
@@ -1158,7 +1226,7 @@ export function createMockEnvs(ctx: MockEnvContext) {
                 [500, `First copy your one-time code: ${rid(8).toUpperCase()}`],
                 [200, 'Then open this URL on any device to authorize: https://gitlab.com/oauth/device'],
                 [200, 'Waiting for authorization...'],
-                [2400, ok('Configured Git to authenticate with glab for gitlab.com.')],
+                [6000, ok('Configured Git to authenticate with glab for gitlab.com.')],
                 [300, ok(`Logged in as you ${dim('(simulated)')}`)],
               ]
             : [
@@ -1182,17 +1250,18 @@ export function createMockEnvs(ctx: MockEnvContext) {
             [0, dim(`$ sudo tailscale up --ssh${h.host.tailscale?.tags.length ? ` --advertise-tags=${h.host.tailscale.tags.join(',')}` : ''}`)],
             [700, 'To authenticate, visit:'],
             [200, `\thttps://login.tailscale.com/a/${rid(12)}`],
-            [2600, () => {
+            [6000, () => {
               i.tsIp = `100.${64 + Math.floor(Math.random() * 60)}.${Math.floor(Math.random() * 250)}.${1 + Math.floor(Math.random() * 250)}`
               out(id, ok(`Success. ${i.name} is on the tailnet at ${i.tsIp} ${dim('(simulated)')}`))
             }],
           ],
         }
-        play(id, lines[tool])
-        // What `env_agent_auth` reports from now on (the simulated sign-in always succeeds).
-        const signed = mockSignIns.get(instanceKeyOf(args.hostId, args.instance)) ?? new Set<string>()
-        signed.add(tool === 'opencode' ? 'opencode:Anthropic' : tool)
-        mockSignIns.set(instanceKeyOf(args.hostId, args.instance), signed)
+        // Signed in once the script got to its end: what `env_agent_auth` and `env_components` report from then on.
+        play(id, [...lines[tool], [0, () => {
+          const signed = mockSignIns.get(instanceKeyOf(args.hostId, args.instance)) ?? new Set<string>()
+          signed.add(tool === 'opencode' ? 'opencode:Anthropic' : tool === 'gh' ? 'gh:github.com' : tool === 'glab' ? `glab:${server}` : tool)
+          mockSignIns.set(instanceKeyOf(args.hostId, args.instance), signed)
+        }]])
         return id
       }
 
@@ -1388,5 +1457,5 @@ export function createMockEnvs(ctx: MockEnvContext) {
     throw new Error(`mock: unknown command ${cmd}`)
   }
 
-  return call
+  return Object.assign(call, { ptyKill, ptyInput })
 }

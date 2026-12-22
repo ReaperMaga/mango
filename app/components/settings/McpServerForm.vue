@@ -7,7 +7,6 @@ import { isEnvPath } from '~/utils/envPath'
 import { joinCommandLine, splitCommandLine } from '~/utils/mcpServers'
 import SettingsGroup from './SettingsGroup.vue'
 import SettingsRow from './SettingsRow.vue'
-import SettingsSegmented from './SettingsSegmented.vue'
 import McpPairs from './McpPairs.vue'
 
 /**
@@ -24,6 +23,8 @@ const props = defineProps<{
 const emit = defineEmits<{ done: [] }>()
 const mcp = useMcp()
 
+/** Named here: vue-tsc trips over the slashes inside a slot. */
+const EXAMPLE = 'https://example.com/mcp'
 const isNew = !props.server.id
 /** The project is in a remote environment: the command runs there. */
 const remote = computed(() => !!props.project && isEnvPath(props.project))
@@ -153,78 +154,72 @@ function onEscape() {
     <SettingsGroup>
       <SettingsRow :label="t('settings.mcpForm.name')">
         <template #hint>
-          <span v-if="touched.name && nameError" :id="`${ids.name}-msg`" class="mf__err">{{ nameError }}</span>
+          <span v-if="touched.name && nameError" :id="`${ids.name}-msg`" class="bad">{{ nameError }}</span>
           <template v-else>{{ t('settings.mcpForm.nameHint') }}</template>
         </template>
         <template #default="{ labelId }">
-          <input
+          <UiInput
             :id="ids.name"
             v-model="name"
-            class="input-compact mf__in"
-            type="text"
+            mono
             placeholder="github"
-            autocomplete="off"
             autocapitalize="off"
-            spellcheck="false"
             :aria-labelledby="labelId"
-            :aria-invalid="(touched.name && !!nameError) || undefined"
+            :invalid="touched.name && !!nameError"
             :aria-describedby="touched.name && nameError ? `${ids.name}-msg` : undefined"
             @blur="touched.name = !!name"
-          >
+          />
         </template>
       </SettingsRow>
       <SettingsRow :label="t('settings.nav.agents')">
         <template #default="{ labelId }">
-          <SettingsSegmented v-model="agents" :options="agentChoices" :labelledby="labelId" />
+          <UiSegmented v-model="agents" :options="agentChoices" :labelledby="labelId" />
         </template>
       </SettingsRow>
       <SettingsRow :label="t('settings.mcpForm.transport')">
         <template #default="{ labelId }">
-          <SettingsSegmented v-model="transport" :options="transports" :labelledby="labelId" />
+          <UiSegmented v-model="transport" :options="transports" :labelledby="labelId" />
         </template>
       </SettingsRow>
-      <SettingsRow v-if="transport === 'stdio'" :label="t('settings.mcpForm.command')">
+      <SettingsRow v-if="transport === 'stdio'" stacked :label="t('settings.mcpForm.command')">
         <template #hint>
-          <span v-if="touched.command && commandError" :id="`${ids.command}-msg`" class="mf__err">{{ commandError }}</span>
+          <span v-if="touched.command && commandError" :id="`${ids.command}-msg`" class="bad">{{ commandError }}</span>
           <template v-else>{{ remote ? t('settings.mcpForm.commandHintRemote') : t('settings.mcpForm.commandHint') }}</template>
         </template>
         <template #default="{ labelId }">
-          <input
+          <UiInput
             :id="ids.command"
             v-model="commandLine"
-            class="input-compact mf__in"
-            type="text"
+            mono
+            class="is-wide"
             placeholder="npx -y @modelcontextprotocol/server-everything"
-            autocomplete="off"
             autocapitalize="off"
-            spellcheck="false"
             :aria-labelledby="labelId"
-            :aria-invalid="(touched.command && !!commandError) || undefined"
+            :invalid="touched.command && !!commandError"
             :aria-describedby="touched.command && commandError ? `${ids.command}-msg` : undefined"
             @blur="touched.command = !!commandLine"
-          >
+          />
         </template>
       </SettingsRow>
-      <SettingsRow v-else label="URL">
+      <SettingsRow v-else stacked label="URL">
         <template #hint>
-          <span v-if="touched.url && urlError" :id="`${ids.url}-msg`" class="mf__err">{{ urlError }}</span>
+          <span v-if="touched.url && urlError" :id="`${ids.url}-msg`" class="bad">{{ urlError }}</span>
           <template v-else>{{ remote ? t('settings.mcpForm.urlHintRemote') : t('settings.mcpForm.urlHint') }}</template>
         </template>
         <template #default="{ labelId }">
-          <input
+          <UiInput
             :id="ids.url"
             v-model="url"
-            class="input-compact mf__in"
+            mono
+            class="is-wide"
             type="url"
-            placeholder="https://example.com/mcp"
-            autocomplete="off"
+            :placeholder="EXAMPLE"
             autocapitalize="off"
-            spellcheck="false"
             :aria-labelledby="labelId"
-            :aria-invalid="(touched.url && !!urlError) || undefined"
+            :invalid="touched.url && !!urlError"
             :aria-describedby="touched.url && urlError ? `${ids.url}-msg` : undefined"
             @blur="touched.url = !!url"
-          >
+          />
         </template>
       </SettingsRow>
     </SettingsGroup>
@@ -238,7 +233,7 @@ function onEscape() {
       </template>
     </SettingsGroup>
 
-    <p v-if="error" class="mf__error selectable" role="alert">{{ error }}</p>
+    <p v-if="error" class="mf__error bad selectable" role="alert">{{ error }}</p>
 
     <div ref="barEl" class="mf__bar">
       <template v-if="asking">
@@ -252,39 +247,26 @@ function onEscape() {
         >
           <template #name><strong>{{ server.name }}</strong></template>
         </i18n-t>
-        <UiButton size="sm" variant="ghost" data-autofocus @click="keep">{{ t('settings.mcp.keep') }}</UiButton>
-        <UiButton size="sm" variant="danger" :loading="busy" @click="remove">{{ t('settings.mcp.removeServer') }}</UiButton>
+        <UiButton variant="ghost" data-autofocus @click="keep">{{ t('settings.mcp.keep') }}</UiButton>
+        <UiButton variant="danger" :loading="busy" @click="remove">{{ t('settings.mcp.removeServer') }}</UiButton>
       </template>
       <template v-else>
-        <UiButton v-if="!isNew" size="sm" variant="danger" data-remove @click="askRemove">{{ t('settings.mcp.removeServer') }}</UiButton>
+        <UiButton v-if="!isNew" variant="danger" data-remove @click="askRemove">{{ t('settings.mcp.removeServer') }}</UiButton>
         <span class="mf__grow" />
-        <UiButton size="sm" variant="ghost" @click="emit('done')">{{ t('common.actions.cancel') }}</UiButton>
-        <UiButton size="sm" variant="primary" type="submit" :loading="busy">{{ isNew ? t('settings.mcp.add') : t('common.actions.save') }}</UiButton>
+        <UiButton variant="ghost" @click="emit('done')">{{ t('common.actions.cancel') }}</UiButton>
+        <UiButton variant="primary" type="submit" :loading="busy">{{ isNew ? t('settings.mcp.add') : t('common.actions.save') }}</UiButton>
       </template>
     </div>
   </form>
 </template>
 
 <style scoped>
-.mf__in {
-  width: 300px;
-  max-width: 100%;
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-}
-.mf__err { color: var(--ripe-error-fg); }
-
-.mf__error { margin: var(--space-4) 2px 0; font-size: var(--text-sm); color: var(--ripe-error-fg); text-wrap: pretty; }
-
-.mf__bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  margin-top: var(--space-6);
-}
+.mf { display: contents; }
+.is-wide { width: 100%; }
+.bad { color: var(--ripe-error-fg); }
+.mf__error { margin: 16px 0 0; padding: 0 24px; text-wrap: pretty; }
+.mf__bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 24px; padding: 0 24px; }
 .mf__grow { flex: 1; }
-.mf__ask { flex: 1 1 32ch; margin: 0; font-size: var(--text-sm); color: var(--fg-muted); text-wrap: pretty; }
-.mf__ask strong { font-weight: 600; color: var(--fg); }
-.mf__bar :deep(.btn svg) { width: 14px; height: 14px; }
+.mf__ask { flex: 1 1 32ch; margin: 0; text-wrap: pretty; }
+.mf__ask strong { font-weight: var(--strong); }
 </style>

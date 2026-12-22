@@ -123,11 +123,11 @@ const viewCtx = computed(() => {
         <li v-for="item in layers.toasts" :key="item.id" class="toast" :class="`toast--${item.kind}`" :role="item.kind === 'error' || item.kind === 'warning' ? 'alert' : 'status'">
           <component :is="ICONS[item.kind]" class="toast__icon" aria-hidden="true" />
           <div class="toast__text selectable">
-            <p class="toast__title">{{ item.title }}</p>
-            <p v-if="item.body" class="toast__body">{{ item.body }}</p>
-            <button v-if="item.action" type="button" class="toast__action" @click="act(item)">{{ item.action.label }}</button>
+            <p>{{ item.title }}</p>
+            <p v-if="item.body" class="m-second">{{ item.body }}</p>
+            <UiButton v-if="item.action" size="sm" @click="act(item)">{{ item.action.label }}</UiButton>
           </div>
-          <button type="button" class="toast__close" :aria-label="t('plugins.dismiss')" @click="dismiss(item.id)"><X /></button>
+          <UiIconButton :label="t('plugins.dismiss')" @click="dismiss(item.id)"><X /></UiIconButton>
         </li>
       </TransitionGroup>
     </section>
@@ -137,8 +137,8 @@ const viewCtx = computed(() => {
   <UiDialog :open="!!dialog" :title="dialog?.title ?? ''" :width="dialog?.kind === 'view' ? dialog.width ?? 520 : 420" @close="cancel">
     <template v-if="dialog">
       <p v-if="dialog.kind !== 'view' && dialog.body" class="pl__body">{{ dialog.body }}</p>
-      <form v-if="dialog.kind === 'prompt'" class="pl__form" @submit.prevent="accept">
-        <input v-model="answer" class="input" type="text" :placeholder="dialog.placeholder" :aria-label="dialog.title" autocomplete="off" spellcheck="false">
+      <form v-if="dialog.kind === 'prompt'" @submit.prevent="accept">
+        <UiInput v-model="answer" class="pl__field" :placeholder="dialog.placeholder" :aria-label="dialog.title" />
       </form>
       <PluginViewHost v-if="dialog.kind === 'view'" :key="dialog.id" :view="dialog.view" :ctx="viewCtx" :plugin-id="dialog.pluginId" />
     </template>
@@ -152,97 +152,21 @@ const viewCtx = computed(() => {
 </template>
 
 <style scoped>
-.toasts {
-  position: fixed;
-  right: var(--space-4);
-  bottom: var(--space-4);
-  z-index: 65;
-  width: min(360px, calc(100vw - 2 * var(--space-4)));
-  pointer-events: none;
-}
-.toasts__list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.toast {
-  pointer-events: auto;
-  display: grid;
-  grid-template-columns: 16px 1fr 22px;
-  align-items: start;
-  gap: var(--space-2) var(--space-3);
-  padding: var(--space-3) var(--space-2) var(--space-3) var(--space-3);
-  background: var(--bg-raised);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-pop);
-}
-.toast__icon { width: 16px; height: 16px; margin-top: 1px; stroke-width: 1.85; color: var(--fg-subtle); }
-.toast--success .toast__icon { color: var(--ripe-done); }
-.toast--warning .toast__icon { color: var(--ripe-waiting); }
-.toast--error .toast__icon { color: var(--ripe-error); }
-.toast__text { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
-.toast__title {
-  margin: 0;
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--fg);
-  overflow-wrap: anywhere;
-}
-.toast__body {
-  margin: 0;
-  font-size: var(--text-sm);
-  color: var(--fg-muted);
-  overflow-wrap: anywhere;
-  text-wrap: pretty;
-}
-.toast__action {
-  margin-top: var(--space-1);
-  padding: 0;
-  font: inherit;
-  font-size: var(--text-sm);
-  font-weight: 560;
-  color: var(--accent-ink);
-  background: none;
-  border: 0;
-  cursor: pointer;
-}
-.toast__action:hover { text-decoration: underline; text-underline-offset: 2px; }
-.toast__close {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  color: var(--fg-faint);
-  background: none;
-  border: 0;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-.toast__close svg { width: 14px; height: 14px; }
-.toast__close:hover { background: var(--bg-hover); color: var(--fg); }
-.toast__action:focus-visible,
-.toast__close:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--radius-sm); }
-
-.toast-enter-active,
-.toast-leave-active { transition: opacity var(--dur-med) var(--ease-out), transform var(--dur-med) var(--ease-out); }
+.toasts { position: fixed; right: 16px; bottom: 16px; z-index: 65; width: min(360px, calc(100vw - 32px)); pointer-events: none; }
+.toasts__list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.toast { pointer-events: auto; display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: start; column-gap: 8px; padding: 11px 7px 11px 15px; background: var(--bg-raised); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-pop); }
+.toast__icon { width: 16px; height: 16px; margin-top: 2px; stroke-width: 1.75; color: var(--fg-subtle); }
+.toast--success .toast__icon { color: var(--ripe-done-fg); }
+.toast--warning .toast__icon { color: var(--ripe-waiting-fg); }
+.toast--error .toast__icon { color: var(--ripe-error-fg); }
+.toast__text { font-size: var(--text-sm); line-height: var(--lh-sm); overflow-wrap: anywhere; text-wrap: pretty; }
+.toast__text p { margin: 0; }
+.toast__text .btn { margin-top: 8px; }
+.toast > .icon-btn { margin: -4px 0; }
+.toast-enter-active, .toast-leave-active { transition: opacity var(--dur-med) var(--ease-out), transform var(--dur-med) var(--ease-out); }
 .toast-enter-from { opacity: 0; transform: translateY(6px); }
 .toast-leave-to { opacity: 0; }
 .toast-move { transition: transform var(--dur-med) var(--ease-out); }
-
-.pl__body {
-  margin: 0 0 var(--space-3);
-  font-size: var(--text-sm);
-  color: var(--fg-muted);
-  text-wrap: pretty;
-}
-.pl__body:last-child { margin-bottom: 0; }
-.pl__form { display: flex; }
-.pl__form .input { flex: 1; }
+.pl__body { color: var(--fg-muted); text-wrap: pretty; overflow-wrap: anywhere; }
+.pl__field { width: 100%; }
 </style>

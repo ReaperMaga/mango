@@ -8,7 +8,7 @@ import { shortAgo, useNow } from '~/utils/time'
 import SettingsSection from './SettingsSection.vue'
 import SettingsGroup from './SettingsGroup.vue'
 import SettingsItem from './SettingsItem.vue'
-import SettingsSelect from './SettingsSelect.vue'
+import SettingsRow from './SettingsRow.vue'
 
 /** Settings > Archive: every archived chat, newest first, to bring back or delete. */
 const { t } = useI18n()
@@ -47,7 +47,7 @@ function askDelete(id: string, title: string) {
 <template>
   <SettingsSection :title="t('settings.nav.archive')" :description="t('settings.archive.description')">
     <template v-if="projects.length > 1" #actions>
-      <SettingsSelect v-model="project" :options="filterOptions" :label="t('settings.archive.showFrom')" />
+      <UiSelect v-model="project" class="from" :options="filterOptions" :label="t('settings.archive.showFrom')" />
     </template>
 
     <SettingsGroup>
@@ -62,16 +62,11 @@ function askDelete(id: string, title: string) {
           <UiIconButton size="sm" :label="t('settings.archive.delete')" @click="askDelete(chat.id, chatTitle(chat.title))"><Trash2 /></UiIconButton>
         </SettingsItem>
       </template>
-      <div v-else class="empty">
-        <p class="empty__title">{{ t('settings.archive.emptyTitle') }}</p>
-        <p class="empty__hint">{{ t('settings.archive.emptyHint') }}</p>
-      </div>
+      <SettingsRow v-else :label="t('settings.archive.emptyTitle')" :hint="t('settings.archive.emptyHint')" />
     </SettingsGroup>
   </SettingsSection>
 </template>
 
 <style scoped>
-.empty { padding: var(--space-6) var(--space-4); text-align: center; }
-.empty__title { margin: 0; font-size: var(--text-sm); font-weight: 560; color: var(--fg); }
-.empty__hint { margin: 2px 0 0; font-size: var(--text-xs); color: var(--fg-subtle); }
+.from { width: 200px; }
 </style>

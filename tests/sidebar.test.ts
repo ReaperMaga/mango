@@ -4,7 +4,7 @@ import type { Thread } from '../app/types/chat.ts'
 import { projectLabel } from '../app/utils/paths.ts'
 import { demoDraft } from '../app/utils/orchestration.ts'
 import { orchestratorTabId } from '../app/utils/orchestratorTabs.ts'
-import { chatsByProject, sidebarActivity, sidebarFoldsOf, sidebarRun, sidebarSections, sidebarTeam } from '../app/utils/sidebar.ts'
+import { chatsByProject, sidebarActivity, sidebarFoldsOf, sidebarRun, sidebarSections, sidebarShown, sidebarTeam } from '../app/utils/sidebar.ts'
 
 const local = 'C:\\work\\api'
 const remote = 'env://host/dev/home/agent/api'
@@ -142,4 +142,15 @@ test('workspace folds tolerate absent and malformed preferences and preserve exp
   assert.deepEqual(folds[local], { open: false, settled: true })
   assert.deepEqual(folds[remote], { open: true, archived: false })
   assert.equal(folds.old, undefined)
+})
+
+test('a project shows its first chats and every one with something going on, and never hides a single one', () => {
+  const chats = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map(id => chat(id))
+  chats[7]!.status = 'running'
+  const alive = (c: Thread) => c.status === 'running'
+  const first = sidebarShown(chats, alive)
+  assert.deepEqual(ids(first.shown), ['a', 'b', 'c', 'd', 'e', 'h'])
+  assert.equal(first.rest, 2)
+  assert.deepEqual(sidebarShown(chats.slice(0, 6), alive), { shown: chats.slice(0, 6), rest: 0 })
+  assert.deepEqual(sidebarShown([], alive), { shown: [], rest: 0 })
 })

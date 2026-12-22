@@ -65,7 +65,7 @@ Codex has no "edits free, every command asks" setting, so **Accept edits** uses 
 
 ## Approvals
 
-When an agent asks for permission, the card shows the request and its reason. Choose **Allow once** or **Deny**. While you decide, the chat shows **Needs you**. Click the marker in the titlebar to jump to a waiting chat.
+When an agent asks for permission, the card shows the request and its reason. Choose **Allow once** or **Deny**. While you decide, the chat shows **Needs you**. Click **1 needs you** in the title bar to jump to a waiting chat.
 
 ### Approval rules
 
@@ -87,38 +87,36 @@ Mango asks you about plans, extra permissions, questions, unclear commands and r
 
 ## Statuses
 
-Every chat shows its status with a small dot in the sidebar and on its tab.
+Every chat shows its status with a small mango in the sidebar and on its tab.
 
 | Status | When |
 | --- | --- |
-| **Working** | A new chat, an agent running, or a finished turn waiting for your next message. |
-| **Needs you** | An approval is open. Only a run sets this. |
+| **Open** | A new chat, or a finished turn waiting for your next message. While an agent runs, the mango is half full and the row says what it is doing. |
+| **Needs you** | An approval or a question is waiting. Only a run sets this. |
 | **Failed** | The run failed (for example the CLI is missing, not signed in, or crashed). Only a run sets this. |
 | **Settled** | You marked the chat as done. |
 | **Archived** | You put the chat away. |
 
-A chat never settles by itself: every finished turn lands back on **Working**. When you are done with a chat, press the check mark on its sidebar row (**Mark as settled**); press it again to go back to **Working**. The mark is disabled while the agent is still running.
+A chat never settles by itself: every finished turn leaves it **Open**. When you are done with a chat, press the check mark that appears on its sidebar row (**Settle**); **Reopen** brings it back. The mark is disabled while the agent is still running.
 
-A finished turn you have not looked at yet gets an extra marker, so you can see at a glance which chats have new results.
+A chat with a result you have not looked at yet has a bold name, so you can see at a glance where something new is.
 
 ## The sidebar
 
-By default, the sidebar shows chats for the project selected in the titlebar. Chats that need you appear first. The other groups are:
+The sidebar shows all projects open in this window, each with its chats below it. A row is one line; it gets a second line only while something matters: what the agent is running, that it needs you, or that it failed.
 
-- **Working** at the top, with a row to start a new chat. Failed chats stay here.
-- **Settled**, below. It folds away; a folded group still shows when it holds unread results.
-- **Archived**, at the bottom, also foldable.
+- **New chat** starts one in the active project. The **+** on a project's row starts one there. **Search** opens the command palette.
+- Click a project to fold or unfold it. A folded project shows how many of its chats need you, failed or are running.
+- A project shows its first chats and, below them, **2 more**, which shows the rest. Chats that need you, are running or are open on screen always show.
+- **Settled** and **Archived** rows at the end of a project open those chats.
+- The **+** beside **Projects** opens a folder, creates a project or clones a repository.
+- A plugin whose main view is a tab, such as Planner, has its own row under **Plugins**.
 
-### Workspace view
+Right-click a project or use its **…** menu for a chat in a worktree, an Orchestrator run, renaming it in Mango, a window of its own, project settings or Close.
 
-Choose **Settings > General > Windows > Sidebar view > Workspace** to see all projects open in this window. Choose **Open project…** at the bottom to add one. If Mango asks where to open it, choose **This window**.
+### Showing one project
 
-- Use the chevron to look inside a project without switching to it. Select its name to make it active, or select a chat to go straight to it.
-- **New chat** names the active project. Use **+** beside any project to start a chat there. Right-click the project or use its **…** menu for a chat in a worktree, project settings or Close.
-- A folded project shows how many chats need you, failed or are still running, in that order of priority. Hover over the project name for all counts.
-- Filter by project name or chat title to find chats in folded groups. Clear the filter to restore the previous folds. Each project has its own **Settled** and **Archived** sections.
-
-Switch back to **Single project** to see only the active project's chats. Changing views leaves your tabs, splits, terminals and running agents in place.
+To look at a single project, choose the focus button on its row (**Show only** and its name). The sidebar then lists that project's chats alone, with Settled and Archived at the bottom. **All projects** at the top goes back. Your tabs, splits, terminals and running agents stay as they are.
 
 ### Arranging chats
 
@@ -126,16 +124,16 @@ New chats arrive on top. Arrange them by hand by dragging a row, with <kbd>Alt</
 
 ### The chat menu
 
-The **...** button on a row, or a right-click on it, opens:
+The **…** button on a row, or a right-click on it, opens:
 
 - **Rename**: edit the title in place (<kbd>Enter</kbd> saves, <kbd>Esc</kbd> cancels). Otherwise a chat is named after its first message.
 - **Open to the side**: show it in the second pane of a split.
 - **Move up** / **Move down**.
-- **Working** / **Archived**: set the status by hand.
+- **Open** / **Settled** / **Archived**: set the status by hand.
 - **Remove worktree…** (**Remove workspace…** for Unity VCS): for a chat in its own worktree (see [below](#the-worktrees-popup)).
 - **Delete chat**.
 
-Right-click anywhere else in the sidebar for **New chat**, **New chat in a worktree**, **Show settled chats** / **Show archived chats** (while those groups have chats) and **Hide sidebar**.
+Right-click the sidebar's empty space for **New chat**, **New chat in a worktree**, opening a folder and **Hide sidebar**.
 
 An archived chat has an **Unarchive** button on its row. Sending a message in an archived chat also brings it back.
 
@@ -149,17 +147,17 @@ Every chat you open becomes a tab above the chat area. <kbd>Ctrl</kbd> <kbd>1</k
 
 Several chats in one project normally share the project folder, so two agents editing at the same time can step on each other. A chat can instead get its own **git worktree**: a folder of its own on a branch of its own, made beside the repository (`<repo>.worktrees/<branch>`). Its agent works only there, and your project folder is left alone. Think of a worktree as a task's working copy: a branch plus a folder, made for chats.
 
-Start one with <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd>, the caret beside the **+** in the sidebar, **In a new worktree** on an empty chat, or **New chat in a worktree** in the command palette. Nothing is made until you send the first message, and the chat says so under its composer, with the branch the worktree will start from: the project's current branch, or another one you pick there. On the first send Mango names a new branch after the message (`fix-the-login-redirect`, with `-2` … when taken), adds the worktree from that branch and starts the agent there.
+Start one with <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd>, a project's **…** menu in the sidebar, **In a new worktree** on an empty chat, or **New chat in a worktree** in the command palette. Nothing is made until you send the first message, and the chat says so under its composer, with the branch the worktree will start from: the project's current branch, or another one you pick there. On the first send Mango names a new branch after the message (`fix-the-login-redirect`, with `-2` … when taken), adds the worktree from that branch and starts the agent there.
 
 Git does not put the files it does not track into a new worktree, so Mango copies the project's env files over: every `.env`, `.env.*` and `*.env` (the names Settings > Projects > Environment variables lists, example and template files left out) that git ignores or does not track, anywhere in the project (`apps/web/.env` too), at the same place. It never looks inside folders git tracks nothing in (`node_modules`), never replaces a file the worktree already has, and never follows a link out of the project. The chat's note says which files were copied, and which could not be; their contents never leave the backend. In a remote project this happens inside the environment. Unity VCS workspaces get nothing copied. Mango remembers that branch as the worktree's base, on this computer: it is what the worktree is compared with, updated from and merged into later. A worktree made outside Mango (or by an older Mango) uses the project folder's branch.
 
-What you look at follows the chat in front of you, however you got to it (the sidebar, a tab, the other pane of a split, the command palette, the focus-mode rail, the titlebar's activity list): the titlebar shows that chat's branch and worktree, and the [Changes](./changes) and Files tool windows, the branch popup, new terminals and run configurations work in its folder. With two panes split, the active pane decides. Worktree chats show their branch on their sidebar row and a small mark on their tab.
+What you look at follows the chat in front of you, however you got to it (the sidebar, a tab, the other pane of a split, the command palette, the focus-mode rail, the title bar's activity list): the title bar shows that chat's branch and worktree, and the [Changes](./changes) and Files tool windows, the branch popup, new terminals and run configurations work in its folder. With two panes split, the active pane decides. Worktree chats show their branch on their sidebar row and a small mark on their tab.
 
-An agent can also make a worktree on its own, with `git worktree add` in its shell (or Claude Code's EnterWorktree). Its chat follows it there once git lists the new folder, as if Mango had made it: the titlebar shows that branch, and the next messages run in it. If the agent later removes that worktree, the chat goes back to the project folder.
+An agent can also make a worktree on its own, with `git worktree add` in its shell (or Claude Code's EnterWorktree). Its chat follows it there once git lists the new folder, as if Mango had made it: the title bar shows that branch, and the next messages run in it. If the agent later removes that worktree, the chat goes back to the project folder.
 
 ### The Worktrees popup
 
-Beside the branch in the titlebar, a second widget says where the folder in view is: **Project folder**, **Worktree** (or the worktree's folder name, when it differs from its branch), with how many worktrees the project has; before there are any it reads **Worktrees**. When the titlebar runs short of room it keeps only its icon, and its tooltip gives the full path. Click it, press <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>W</kbd>, or pick **Show worktrees** in the command palette (or **Show in Worktrees** in the Changes view's strip) for the **Worktrees** popup. It lists the project folder first, then each worktree, one row each:
+Beside the branch in the title bar, a second widget says where the folder in view is: **Project folder**, **Worktree** (or the worktree's folder name, when it differs from its branch), with how many worktrees the project has; before there are any it reads **Worktrees**. When the title bar runs short of room it keeps only its icon, and its tooltip gives the full path. Click it, press <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>W</kbd>, or pick **Show worktrees** in the command palette (or **Show in Worktrees** in the Changes view's strip) for the **Worktrees** popup. It lists the project folder first, then each worktree, one row each:
 
 - its **branch**, and what it was made from (**from main**),
 - how far apart they are: <kbd>↑</kbd> commits the base doesn't have yet, <kbd>↓</kbd> commits on the base not here yet,

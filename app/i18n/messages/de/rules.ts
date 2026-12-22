@@ -2,12 +2,9 @@ import type { Messages } from '../en/index.ts'
 
 export const rules: Messages['rules'] = {
   title: 'Freigaberegeln',
-  globalNote: 'Gelten in „Erst fragen“ und „Änderungen erlauben“. Unter {projects} kannst du eigene Regeln pro Projekt festlegen. Ablehnen hat immer Vorrang.',
-  projectNote: 'Diese Regeln ergänzen die allgemeinen Regeln unter {chats}. Ablehnen hat immer Vorrang.',
-  never: 'Dateiregeln gelten nur im Projekt und schließen geschützte Dateien wie .env aus. Befehlsregeln prüfen nur den Aufruf. Das Programm kann selbst Dateien ändern.',
   limit: 'Entferne eine Regel, um Platz für weitere zu schaffen.',
   mismatch: 'Die Regeln erlauben diese Anfrage nicht. Prüfe die Muster oder wähle „Einmal erlauben“.',
-  empty: 'Noch keine Regeln. Wähle in einem Chat bei einer Anfrage „Immer erlauben“ oder lege hier eine an.',
+  empty: 'Wähle in einem Chat bei einer Anfrage „Immer erlauben“ oder lege hier eine an. Ablehnen hat immer Vorrang.',
   add: 'Regel hinzufügen',
   edit: 'Regel bearbeiten',
   remove: 'Regel entfernen',
@@ -51,4 +48,7 @@ export const rules: Messages['rules'] = {
     project: 'Dieses Projekt',
     global: 'Alle Projekte',
   },
+  none: 'Noch keine Regeln',
+  addMore: 'Regel hinzufügen…',
+  limits: 'Regeln gelten in „Erst fragen“ und „Änderungen erlauben“, Ablehnen hat immer Vorrang. Dateiregeln gelten nur im Projekt, nie für geschützte Dateien wie .env. Befehlsregeln prüfen nur den Aufruf; das Programm selbst kann trotzdem Dateien ändern.',
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowUp, ChevronRight, CircleAlert, Folder, FolderGit2, RotateCw } from 'lucide-vue-next'
+import { ArrowUp, ChevronRight, RotateCw } from 'lucide-vue-next'
 import type { EnvDirListing } from '~/types/ipc'
 import { ENV_WORK_DIR, instanceKey, useEnvironments } from '~/stores/environments'
 
@@ -104,40 +104,33 @@ const lastDir = new Map<string, string>()
 
 <template>
   <div class="fol" :class="{ 'is-disabled': disabled }" :style="{ '--rows': rows }">
-    <div class="fol__bar">
-      <UiIconButton :label="t('project.folders.up')" size="sm" :disabled="disabled || !listing?.parent" @click="up"><ArrowUp /></UiIconButton>
+    <div class="m-bar fol__bar">
+      <UiIconButton :label="t('project.folders.up')" :disabled="disabled || !listing?.parent" @click="up"><ArrowUp /></UiIconButton>
       <nav class="fol__crumbs" :aria-label="t('project.folder')">
         <template v-for="(c, i) in crumbs" :key="c.path">
-          <ChevronRight v-if="i > 1" class="fol__sep" aria-hidden="true" />
+          <ChevronRight v-if="i > 1" aria-hidden="true" />
           <button
             type="button"
             class="fol__crumb"
-            :class="{ 'is-current': i === crumbs.length - 1 }"
             :aria-current="i === crumbs.length - 1 ? 'location' : undefined"
             :disabled="disabled"
             :title="c.path"
             @click="go(c.path)"
-          >
-            {{ c.name }}
-          </button>
+          >{{ c.name }}</button>
         </template>
       </nav>
-      <UiIconButton :label="t('common.actions.refresh')" size="sm" :disabled="disabled || loading" @click="retry"><RotateCw /></UiIconButton>
+      <div class="m-bar__e"><UiIconButton :label="t('common.actions.refresh')" :disabled="disabled || loading" @click="retry"><RotateCw /></UiIconButton></div>
     </div>
 
-    <div v-if="error" class="fol__state" role="alert">
-      <CircleAlert class="fol__state-icon fol__state-icon--bad" aria-hidden="true" />
-      <p class="selectable">{{ t('project.folders.failed') }} {{ error }}.</p>
+    <div v-if="error" class="fol__list fol__state" role="alert">
+      <p class="is-fail selectable">{{ t('project.folders.failed') }} {{ error }}.</p>
       <UiButton size="sm" :disabled="disabled" @click="retry">{{ t('common.actions.retry') }}</UiButton>
     </div>
-    <div v-else-if="!listing" class="fol__skel" aria-busy="true" :aria-label="t('project.folders.loading')">
-      <span v-for="n in 4" :key="n" class="fol__skel-row" :style="{ width: `${[46, 62, 38, 54][n - 1]}%` }" />
-    </div>
+    <div v-else-if="!listing" class="fol__list" aria-busy="true"><p class="m-note">{{ t('project.folders.loading') }}…</p></div>
     <div
       v-else
       ref="listEl"
       class="fol__list"
-      :class="{ 'is-loading': loading }"
       role="listbox"
       :aria-label="t('project.folders.list', { path: listing.dir })"
       :aria-busy="loading || undefined"
@@ -149,154 +142,48 @@ const lastDir = new Map<string, string>()
         v-for="(e, i) in entries"
         :id="optionId(i)"
         :key="e.path"
-        class="fol__row"
-        :class="{ 'is-selected': e.path === selected }"
+        class="m-row"
+        :class="{ 'is-on': e.path === selected }"
         role="option"
         :aria-selected="e.path === selected"
         :title="e.path"
         @click="!disabled && select(i)"
         @dblclick="!disabled && go(e.path)"
       >
-        <component :is="e.isGit ? FolderGit2 : Folder" class="fol__icon" :class="{ 'is-git': e.isGit }" aria-hidden="true" />
-        <span class="fol__name">{{ e.name }}</span>
-        <span v-if="e.isGit" class="fol__tag">Git</span>
-        <button
-          type="button"
-          class="fol__open"
-          tabindex="-1"
-          :aria-label="t('project.folders.chooseNamed', { action: chooseLabel ?? t('common.actions.open'), name: e.name })"
-          :disabled="disabled"
-          @click.stop="emit('choose', e.path)"
-        >
-          {{ chooseLabel ?? t('common.actions.open') }}
-        </button>
+        <UiFolderIcon />
+        <span class="m-row__t"><span class="m-cut">{{ e.name }}</span></span>
+        <span class="m-row__e">
+          <span v-if="e.isGit">Git</span>
+          <UiButton
+            size="sm"
+            variant="ghost"
+            class="fol__open"
+            tabindex="-1"
+            :aria-label="t('project.folders.chooseNamed', { action: chooseLabel ?? t('common.actions.open'), name: e.name })"
+            :disabled="disabled"
+            @click.stop="emit('choose', e.path)"
+          >{{ chooseLabel ?? t('common.actions.open') }}</UiButton>
+        </span>
       </div>
-      <p v-if="!entries.length" class="fol__empty">{{ t('project.folders.empty') }}</p>
-      <p v-else-if="listing.truncated" class="fol__empty">{{ t('project.folders.truncated', { n: entries.length }) }}</p>
+      <p v-if="!entries.length" class="m-note">{{ t('project.folders.empty') }}</p>
+      <p v-else-if="listing.truncated" class="m-note">{{ t('project.folders.truncated', { n: entries.length }) }}</p>
     </div>
   </div>
 </template>
 
 <style scoped>
-.fol {
-  --row: 30px;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  background: var(--bg-inset);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-}
-.fol.is-disabled { opacity: 0.7; }
-
-.fol__bar {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  height: 34px;
-  padding: 0 var(--space-1);
-  border-bottom: 1px solid var(--line-soft);
-}
-.fol__crumbs {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  overflow: hidden;
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-}
-.fol__crumb {
-  flex: 0 1 auto;
-  min-width: 2ch;
-  height: 22px;
-  padding: 0 5px;
-  border-radius: var(--radius-xs);
-  color: var(--fg-subtle);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
+/* The asked-for rows, fewer in a short window, so the dialog around it keeps its fields in view. */
+.fol { --list-h: min(calc(var(--rows) * var(--h-row) + 14px), max(calc(4 * var(--h-row)), calc(100vh - 430px))); display: flex; flex-direction: column; min-width: 0; background: var(--bg-inset); border: 1px solid var(--line); border-radius: var(--radius-sm); overflow: hidden; }
+.fol.is-disabled { opacity: 0.5; }
+.fol__crumbs { flex: 1; display: flex; align-items: center; min-width: 0; overflow: hidden; color: var(--fg-subtle); }
+.fol__crumbs svg { flex: none; width: 14px; height: 14px; stroke-width: 1.75; }
+.fol__crumb { flex: 0 1 auto; min-width: 2ch; height: 24px; padding: 0 4px; border-radius: var(--radius-xs); font-size: var(--text-sm); line-height: var(--lh-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fol__crumb:hover:not(:disabled) { background: var(--bg-hover); color: var(--fg); }
-.fol__crumb.is-current { flex-shrink: 0; color: var(--fg); font-weight: 600; }
-.fol__sep { flex: none; width: 12px; height: 12px; color: var(--fg-faint); }
-
-.fol {
-  /* The asked-for rows, fewer in a short window, so the dialog around it keeps its fields in view. */
-  --list-h: min(calc(var(--rows) * var(--row) + var(--space-2)), max(calc(4 * var(--row)), calc(100vh - 430px)));
-}
-.fol__list {
-  height: var(--list-h);
-  overflow-y: auto;
-  padding: var(--space-1);
-  outline: none;
-  transition: opacity var(--dur-fast) var(--ease-out);
-}
-.fol__list:focus-visible { box-shadow: inset 0 0 0 1.5px var(--focus-ring); }
-.fol__list.is-loading { opacity: 0.6; }
-.fol__row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: var(--row);
-  padding: 0 var(--space-1) 0 var(--space-2);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  color: var(--fg-muted);
-  cursor: default;
-}
-.fol__row:hover { background: var(--bg-hover); color: var(--fg); }
-.fol__row.is-selected { background: var(--bg-active); color: var(--fg); }
-.fol__icon { flex: none; width: 15px; height: 15px; stroke-width: 1.75; color: var(--fg-subtle); }
-.fol__icon.is-git { color: var(--fg-muted); }
-.fol__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fol__tag { flex: none; font-size: var(--text-2xs); font-weight: 560; color: var(--fg-subtle); }
-.fol__open {
-  flex: none;
-  height: 22px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-xs);
-  font-size: var(--text-xs);
-  font-weight: 560;
-  color: var(--fg-muted);
-  opacity: 0;
-  transition: opacity var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
-}
-.fol__row:hover .fol__open, .fol__row.is-selected .fol__open { opacity: 1; }
-.fol__open:hover { background: var(--bg-active); color: var(--fg); }
-.fol__empty { margin: 0; padding: var(--space-2); font-size: var(--text-xs); color: var(--fg-subtle); }
-
-.fol__state {
-  height: var(--list-h);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  padding: var(--space-4);
-  text-align: center;
-  font-size: var(--text-sm);
-  color: var(--fg-muted);
-}
-.fol__state p { margin: 0; max-width: 46ch; line-height: var(--leading-normal); }
-.fol__state-icon { width: 18px; height: 18px; stroke-width: 1.75; }
-.fol__state-icon--bad { color: var(--ripe-error); }
-
-.fol__skel {
-  height: var(--list-h);
-  padding: var(--space-1);
-  display: flex;
-  flex-direction: column;
-}
-.fol__skel-row {
-  height: 10px;
-  margin: 10px var(--space-2);
-  border-radius: var(--radius-xs);
-  background: var(--bg-hover);
-  animation: fol-pulse 1.4s var(--ease-in-out) infinite;
-}
-@keyframes fol-pulse { 50% { opacity: 0.45; } }
-@media (prefers-reduced-motion: reduce) { .fol__skel-row { animation: none; } }
+.fol__crumb[aria-current] { flex-shrink: 0; color: var(--fg); }
+.fol__list { box-sizing: border-box; height: var(--list-h); padding: 7px; overflow-y: auto; }
+.fol__list:focus-visible { outline-offset: -2px; border-radius: var(--radius-sm); }
+.fol__open { visibility: hidden; margin: 0 -8px 0 0; }
+.m-row:is(:hover, .is-on) .fol__open { visibility: visible; }
+.fol__state { display: grid; place-content: center; justify-items: center; gap: 8px; padding: 16px; text-align: center; }
+.fol__state p { margin: 0; max-width: 46ch; overflow-wrap: anywhere; }
 </style>

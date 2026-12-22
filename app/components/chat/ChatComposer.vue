@@ -13,9 +13,7 @@ import { AGENTS, EFFORT_LABELS, type AgentId, type Attachment, type ContextUsage
 import { steerReply } from '~/utils/replies'
 import ChatCommandMenu, { type CommandMatch } from '~/components/chat/ChatCommandMenu.vue'
 import ChatRunMenu, { type RunMenuFrom } from '~/components/chat/ChatRunMenu.vue'
-import ChatContextRing from '~/components/chat/ChatContextRing.vue'
 import { contextLevel, contextPercent, formatTokens } from '~/agents/context'
-import AgentIcon from '~/components/ui/AgentIcon.vue'
 
 /**
  * Message composer. With a thread it sends to that thread; without one
@@ -32,7 +30,6 @@ const props = withDefaults(defineProps<{
   explicitSend?: boolean
   autofocus?: boolean
   placeholder?: string
-  large?: boolean
   /** The chat's context window at its last reading (null: none yet). Left out: no meter (no chat yet). */
   context?: ContextUsage | null
   /** The context window is being read from the CLI. */
@@ -41,11 +38,10 @@ const props = withDefaults(defineProps<{
   started?: boolean
   /** What was written in this chat, newest first: Arrow Up in an empty field brings it back. */
   history?: string[]
-}>(), { effort: null, busy: false, autofocus: false, large: false, started: false, history: () => [] })
+}>(), { effort: null, busy: false, autofocus: false, started: false, history: () => [] })
 
 const emit = defineEmits<{
   send: [text: string, attachments: Attachment[]]
-  stop: []
   /** Compact the conversation (`/compact`), from the context meter. */
   compact: []
   'update:model': [model: string]
@@ -64,7 +60,7 @@ function autosize() {
   const el = ta.value
   if (!el) return
   el.style.height = 'auto'
-  el.style.height = `${Math.min(el.scrollHeight, 280)}px`
+  el.style.height = `${Math.min(el.scrollHeight, 296)}px`
 }
 watch(text, () => nextTick(autosize))
 
@@ -76,7 +72,6 @@ function submit() {
   emit('send', text.value, attachments.value)
   text.value = ''
   attachments.value = []
-  armFiles()
 }
 
 /* Arrow Up in an empty field recalls what you sent before, and Arrow Down goes back; typing anything leaves it. */
@@ -247,44 +242,7 @@ function onMenuKey(e: KeyboardEvent): boolean {
 const attachments = defineModel<Attachment[]>('attachments', { default: () => [] })
 const formEl = ref<HTMLFormElement | null>(null)
 const { pending, attachError, fileInput, dropping, pick, onFileInput, onPaste, removeAttachment } =
-  useAttachmentInput(attachments, ta, formEl, { changed: armFiles })
-
-/*
- * The attachment strip opens and closes by sliding its height, but only for this composer's own
- * actions (attach, remove, send): switching chats swaps in another draft and should just show it.
- * Arm after the change, so the flag lives exactly until the render it causes has run.
- */
-let filesArmed = false
-function armFiles() {
-  filesArmed = true
-  void nextTick(() => (filesArmed = false))
-}
-
-function slideFiles(node: Element, open: boolean, done: () => void) {
-  const el = node as HTMLElement
-  if (!filesArmed) return done()
-  const height = `${el.offsetHeight}px`
-  const margin = getComputedStyle(el).marginBottom
-  const shut = { height: '0px', marginBottom: '0px', opacity: '0' }
-  const full = { height, marginBottom: margin, opacity: '1' }
-  Object.assign(el.style, open ? shut : full, { overflow: 'hidden' })
-  void el.offsetHeight
-  el.style.transition = 'height var(--dur-med) var(--ease-out), margin-bottom var(--dur-med) var(--ease-out), opacity var(--dur-med) var(--ease-out)'
-  Object.assign(el.style, open ? full : shut)
-  let fallback: ReturnType<typeof setTimeout> | undefined
-  const finish = () => {
-    clearTimeout(fallback)
-    el.removeEventListener('transitionend', onEnd)
-    for (const p of ['height', 'marginBottom', 'opacity', 'overflow', 'transition'] as const) el.style[p] = ''
-    done()
-  }
-  function onEnd(e: TransitionEvent) {
-    if (e.target === el && e.propertyName === 'height') finish()
-  }
-  el.addEventListener('transitionend', onEnd)
-  // In case no transitionend comes (the element left the document, the height did not change).
-  fallback = setTimeout(finish, 600)
-}
+  useAttachmentInput(attachments, ta, formEl)
 
 /* ---------- voice input ---------- */
 
@@ -408,11 +366,11 @@ const efforts = computed(() => models.efforts(props.agent, props.model, where.va
 const fallbackEffort = computed(() => models.find(props.agent, props.model, where.value)?.defaultEffort)
 /**
  * The level the chat runs at: the chosen one, else the CLI's default.
- * Until the CLI has answered (or for a model it gives no default for) that reads "Default".
+ * Until the CLI has answered (or for a model it gives no default for) that reads "Effort".
  */
 const effortText = computed(() => {
   const level = props.effort ?? fallbackEffort.value
-  if (!level) return t('chat.effort.default')
+  if (!level) return t('chat.effort.title')
   return EFFORT_LABELS[level] ? t(`chat.effort.levels.${level}`) : level
 })
 const effortTitle = computed(() => {
@@ -420,24 +378,29 @@ const effortTitle = computed(() => {
   const agent = AGENTS[props.agent].name
   return fallbackEffort.value ? t('chat.effort.isDefaultLevel', { level: effortText.value, agent }) : t('chat.effort.isDefault', { agent })
 })
-/** The run button: the model, then the effort and the permission mode. */
-const runSub = computed(() => [...(efforts.value.length ? [effortText.value] : []), t(`general.modes.${props.mode}.label`)])
-const runTitle = computed(() => [
-  `${AGENTS[props.agent].name}: ${models.label(props.agent, props.model, where.value)}`,
-  ...(efforts.value.length ? [effortTitle.value] : []),
-  t('chat.composer.permissions', { mode: t(`general.modes.${props.mode}.label`) }),
-].join('\n'))
+const modeText = computed(() => t(`general.modes.${props.mode}.label`))
 
-/* ---------- the run menu and the context ring ---------- */
+/* ---------- the run menu: one for each button (ChatRunMenu) ---------- */
 
 const runMenu = ref<InstanceType<typeof ChatRunMenu> | null>(null)
-const runEl = ref<HTMLElement | null>(null)
-const contextEl = ref<HTMLElement | null>(null)
 /** Which button the menu is open over, for their pressed look and `aria-expanded`. */
 const menuFrom = ref<RunMenuFrom | null>(null)
+/** What a narrow pane leaves out of the row of buttons (the container queries below): the model menu has it then. */
+const hiddenButtons = ref<RunMenuFrom[]>([])
+function openMenu(from: RunMenuFrom, e: MouseEvent) {
+  const width = formEl.value?.clientWidth ?? 999
+  hiddenButtons.value = [...(width <= 400 && efforts.value.length ? ['effort' as const] : []), ...(width <= 480 && props.context ? ['context' as const] : [])]
+  runMenu.value?.toggle(from, e.currentTarget as HTMLElement)
+}
 
 const contextPct = computed(() => contextPercent(props.context))
-const contextTone = computed(() => (props.context ? contextLevel(props.context) : 'ok'))
+const contextTone = computed(() => (props.context ? { ok: '', high: 'is-run', full: 'is-fail' }[contextLevel(props.context)] : ''))
+/** Said in words ("46% context"); nothing before the first reading. */
+const contextText = computed(() => {
+  const c = props.context
+  if (!c) return ''
+  return contextPct.value !== null ? t('chat.context.share', { pct: contextPct.value }) : t('chat.context.tokens', { used: formatTokens(c.used) })
+})
 const contextLabel = computed(() => {
   const name = AGENTS[props.agent].name
   const c = props.context
@@ -449,7 +412,7 @@ const contextLabel = computed(() => {
 const steer = computed(() => props.busy && steerReply(props.agent, !!props.replying, text.value))
 const ph = computed(() => props.placeholder ?? (props.busy
   ? t(steer.value ? 'chat.composer.steerPlaceholder' : 'chat.composer.queuePlaceholder', { agent: AGENTS[props.agent].name })
-  : t('chat.composer.placeholder', { agent: AGENTS[props.agent].name })))
+  : props.started ? t('chat.composer.replyPlaceholder') : t('chat.composer.placeholder', { agent: AGENTS[props.agent].name })))
 const sendKeyName = computed(() => (ws.sendKey === 'enter' ? 'Enter' : `${modLabel()}+Enter`))
 const sendTitle = computed(() => (props.busy
   ? t(steer.value ? 'chat.composer.steerTitle' : 'chat.composer.queueTitle', { agent: AGENTS[props.agent].name, key: sendKeyName.value })
@@ -457,31 +420,23 @@ const sendTitle = computed(() => (props.busy
 </script>
 
 <template>
-  <form
-    ref="formEl"
-    class="cp"
-    :class="{ 'cp--large': large, 'is-busy': busy, 'is-dropping': dropping }"
-    @submit.prevent="submit()"
-    @click.self="ta?.focus()"
-  >
-    <slot name="reply" />
-    <Transition :css="false" @enter="(el, done) => slideFiles(el, true, done)" @leave="(el, done) => slideFiles(el, false, done)">
-      <ChatAttachmentList
-        v-if="attachments.length || pending.length"
-        class="cp__files"
-        :attachments="attachments"
-        :pending="pending"
-        removable
-        @remove="removeAttachment"
-      />
-    </Transition>
+  <form ref="formEl" class="m-comp cp" :class="{ 'is-dropping': dropping }" @submit.prevent="submit()">
+    <!-- What is going on, one line each: the turn, the queue, a question, what is replied to. -->
+    <slot name="status" />
+    <ChatAttachmentList
+      v-if="attachments.length || pending.length"
+      class="cp__files"
+      :attachments="attachments"
+      :pending="pending"
+      removable
+      @remove="removeAttachment"
+    />
     <p v-if="dropping" class="cp__drop" aria-hidden="true">{{ t('chat.composer.drop') }}</p>
     <input ref="fileInput" type="file" multiple hidden @change="onFileInput">
     <textarea
       ref="ta"
       v-model="text"
-      class="cp__input"
-      rows="1"
+      rows="2"
       :placeholder="ph"
       :aria-label="ph"
       role="combobox"
@@ -506,22 +461,40 @@ const sendTitle = computed(() => (props.busy
       @hover="i => (activeMatch = i)"
       @pick="i => pickCommand(i, true)"
     />
-    <div class="cp__bar">
-      <!-- How the chat runs, behind one button: its menu goes a step deeper per setting (ChatRunMenu). -->
-      <button
-        ref="runEl"
-        type="button"
-        class="cp__run"
-        :class="{ 'is-open': menuFrom === 'run' }"
-        :title="runTitle"
+    <div class="m-comp__c">
+      <UiButton
+        variant="ghost"
+        size="sm"
+        class="cp__model"
+        :title="`${AGENTS[agent].name}: ${models.label(agent, model, where)}`"
         aria-haspopup="menu"
-        :aria-expanded="menuFrom === 'run'"
-        @click="runMenu?.toggle('run')"
+        :aria-expanded="menuFrom === 'model'"
+        @click="openMenu('model', $event)"
       >
-        <AgentIcon :agent="agent" class="cp__agent" />
-        <span class="cp__run-text">{{ models.label(agent, model, where) }}<span v-for="(part, i) in runSub" :key="i" class="cp__run-sub"> · {{ part }}</span></span>
-        <ChevronDown class="cp__chev" aria-hidden="true" />
-      </button>
+        <UiAgentIcon :agent="agent" /><span class="m-cut">{{ models.label(agent, model, where) }}</span><ChevronDown class="btn__chev" aria-hidden="true" />
+      </UiButton>
+      <UiButton
+        v-if="efforts.length"
+        variant="ghost"
+        size="sm"
+        class="cp__effort"
+        :title="effortTitle"
+        aria-haspopup="dialog"
+        :aria-expanded="menuFrom === 'effort'"
+        @click="openMenu('effort', $event)"
+      >
+        {{ effortText }}<ChevronDown class="btn__chev" aria-hidden="true" />
+      </UiButton>
+      <UiButton
+        variant="ghost"
+        size="sm"
+        :title="t('chat.composer.permissions', { mode: modeText })"
+        aria-haspopup="menu"
+        :aria-expanded="menuFrom === 'mode'"
+        @click="openMenu('mode', $event)"
+      >
+        {{ modeText }}<ChevronDown class="btn__chev" aria-hidden="true" />
+      </UiButton>
       <ChatRunMenu
         ref="runMenu"
         :agent="agent"
@@ -534,8 +507,7 @@ const sendTitle = computed(() => (props.busy
         :started="started"
         :context="context"
         :context-pending="contextPending"
-        :run-el="runEl"
-        :context-el="contextEl"
+        :hidden="hiddenButtons"
         @pick="pickModel"
         @update:effort="e => emit('update:effort', e)"
         @update:mode="m => emit('update:mode', m)"
@@ -544,79 +516,43 @@ const sendTitle = computed(() => (props.busy
         @open="f => (menuFrom = f)"
       />
 
-      <span class="cp__spacer" />
-      <div class="cp__voice" role="status" aria-live="polite">
+      <div class="cp__voice m-small m-quiet" role="status" aria-live="polite">
         <template v-if="listening">
           <span class="cp__rec" aria-hidden="true" />
-          <span class="cp__time tabular" :aria-label="t('chat.composer.recording')">{{ elapsed }}</span>
-          <span class="cp__meter" aria-hidden="true">
-            <span v-for="(on, i) in bars" :key="i" class="cp__level" :class="{ 'is-on': on }" />
-          </span>
+          <span class="tabular" :aria-label="t('chat.composer.recording')">{{ elapsed }}</span>
+          <span class="cp__meter" aria-hidden="true"><i v-for="(on, i) in bars" :key="i" :class="{ 'is-on': on }" /></span>
         </template>
-        <span v-else-if="dictationPhase === 'transcribing'" class="cp__voice-text">
-          <span class="cp__spin" aria-hidden="true" />{{ t('chat.composer.transcribing') }}
-        </span>
-        <span v-else-if="dictationError" class="cp__voice-text cp__voice-text--error" :title="dictationError">
-          {{ dictationError }}
-        </span>
-        <span v-else-if="attachError" class="cp__voice-text cp__voice-text--error" :title="attachError">
-          {{ attachError }}
-        </span>
+        <template v-else-if="dictationPhase === 'transcribing'">{{ t('chat.composer.transcribing') }}</template>
+        <span v-else-if="dictationError || attachError" class="m-cut is-fail" :title="(dictationError || attachError)!">{{ dictationError || attachError }}</span>
       </div>
-      <!-- Context: a bare ring; its numbers and Compact are a step of the run menu. The level shows once it is high. -->
-      <button
-        v-if="context !== undefined && !listening"
-        ref="contextEl"
-        type="button"
-        class="cp__cx"
-        :class="[contextTone !== 'ok' && `is-${contextTone}`, { 'is-open': menuFrom === 'context' }]"
+      <UiButton
+        v-if="contextText && !listening"
+        variant="ghost"
+        size="sm"
+        class="cp__cx tabular"
+        :class="contextTone"
         :title="contextLabel"
         :aria-label="contextLabel"
-        aria-haspopup="menu"
+        aria-haspopup="dialog"
         :aria-expanded="menuFrom === 'context'"
-        @click="runMenu?.toggle('context')"
+        @click="openMenu('context', $event)"
       >
-        <ChatContextRing :pct="contextPct" :level="contextTone" :pending="contextPending && !context" />
-        <span v-if="contextTone !== 'ok' && contextPct !== null" class="cp__cx-pct tabular">{{ contextPct }}%</span>
-      </button>
+        {{ contextText }}
+      </UiButton>
+      <UiIconButton v-if="listening" :label="t('chat.composer.discard')" shortcut="Esc" @click="dictation.cancel()"><X /></UiIconButton>
+      <UiIconButton v-else :label="t('chat.composer.attach')" @click="pick"><Paperclip /></UiIconButton>
       <UiIconButton
-        v-if="listening"
-        class="cp__keep"
-        size="sm"
-        :label="t('chat.composer.discard')"
-        shortcut="Esc"
-        @click="dictation.cancel()"
-      >
-        <X />
-      </UiIconButton>
-      <UiIconButton v-else size="sm" :label="t('chat.composer.attach')" @click="pick"><Paperclip /></UiIconButton>
-      <button
-        type="button"
-        class="cp__mic"
-        :class="{ 'is-on': listening }"
-        :aria-label="micLabel"
-        :aria-pressed="listening"
-        :title="`${micLabel} (${dictationShortcut})`"
+        :label="micLabel"
+        :shortcut="dictationShortcut"
+        :active="listening"
         :disabled="dictationPhase === 'transcribing'"
         @click="toggleDictation"
       >
-        <Square v-if="listening" class="cp__mic-stop" />
-        <Mic v-else />
-      </button>
+        <Square v-if="listening" /><Mic v-else />
+      </UiIconButton>
       <button
-        v-if="busy"
-        type="button"
-        class="cp__send cp__send--stop"
-        :aria-label="t('chat.stop')"
-        :title="t('chat.composer.stopTitle')"
-        @click="emit('stop')"
-      >
-        <Square />
-      </button>
-      <button
-        v-if="!busy || canSend"
         type="submit"
-        class="cp__send"
+        class="icon-btn cp__send"
         :disabled="!canSend"
         :aria-label="steer ? t('chat.queue.steer') : busy ? t('chat.composer.queue') : t('chat.composer.send')"
         :title="sendTitle"
@@ -628,205 +564,33 @@ const sendTitle = computed(() => (props.busy
 </template>
 
 <style scoped>
-/* A block one step up from the island, with a hairline edge that takes the accent while you write. */
-.cp {
-  container-type: inline-size;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px var(--space-2) var(--space-2) 14px;
-  background: var(--bg-panel);
-  border-radius: var(--radius-lg);
-  box-shadow: inset 0 0 0 1px var(--line-soft);
-  cursor: text;
-  transition: box-shadow var(--dur-fast) var(--ease-out);
-}
-.cp.is-dropping { box-shadow: inset 0 0 0 1px var(--accent-line), 0 0 0 3px var(--accent-soft); }
-/* The new-chat screen's composer: more room to write, and a larger hand. */
-.cp--large { padding: 14px var(--space-3) 10px var(--space-4); }
-.cp { position: relative; }
-.cp__drop {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  display: grid;
-  place-items: center;
-  margin: 0;
-  border-radius: inherit;
-  background: color-mix(in oklab, var(--bg-panel) 88%, transparent);
-  font-size: var(--text-sm);
-  font-weight: 540;
-  color: var(--accent-ink);
-  pointer-events: none;
-}
+.cp { position: relative; container-type: inline-size; }
+.cp textarea { max-height: 296px; }
+.cp__files { padding: 12px 23px 0; }
+.cp.is-dropping { border-color: var(--focus-ring); }
+.cp__drop { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; margin: 0; border-radius: inherit; background: var(--bg-inset); pointer-events: none; }
+.cp__model { flex: 0 1 auto; min-width: 0; }
+.m-comp__c .cp__cx { padding: 0 4px; font-size: var(--text-xs); color: var(--fg-subtle); }
+.m-comp__c .cp__cx.is-run { color: var(--ripe-running-fg); }
+.m-comp__c .cp__cx.is-fail { color: var(--ripe-error-fg); }
+.cp__send { margin-left: 6px; background: var(--paint-accent); color: var(--accent-fg); }
+.cp__send:hover { background: var(--paint-accent-hover); color: var(--accent-fg); }
+.cp__send:disabled { opacity: 1; background: var(--bg-active); color: var(--fg-subtle); }
 
-.cp__files { margin-bottom: var(--space-2); }
-
-.cp__input {
-  width: 100%;
-  /* In a chat with history: room for a line or two before it has to grow (the new-chat composer is larger). */
-  min-height: 40px;
-  max-height: 280px;
-  padding: 0 var(--space-1);
-  resize: none;
-  border: 0;
-  background: transparent;
-  font-size: var(--text-md);
-  line-height: 1.55;
-  color: var(--fg);
-}
-.cp--large .cp__input { min-height: 64px; font-size: var(--text-lg); }
-.cp__input:focus-visible { outline: none; }
-.cp__input::placeholder { color: var(--fg-faint); }
-.cp__bar { display: flex; align-items: center; gap: 2px; cursor: default; }
-.cp__spacer { flex: 1; }
-
-/* The run button: the agent's mark, the model, then effort and permissions quieter; a picker-sized ghost button. */
-.cp__run {
-  flex: 0 1 auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  height: 26px;
-  padding: 0 7px;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-xs);
-  font-weight: 500;
-  color: var(--fg-muted);
-  white-space: nowrap;
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-.cp__run:hover { background: var(--bg-hover); color: var(--fg); }
-/* Open, it stays marked, as every opener is (base.css). */
-.cp__run.is-open { background: var(--bg-active); color: var(--fg); }
-.cp__run:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
-.cp__run-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.cp__run-sub { font-weight: 450; color: var(--fg-subtle); }
-.cp__run .cp__agent { width: 14px; height: 14px; flex: none; }
-.cp__run .cp__chev { width: 12px; height: 12px; flex: none; margin-left: -2px; stroke-width: 2; color: var(--fg-faint); }
-
-/* The context ring: bare, an icon button's size; its percentage beside it once the level is high. */
-.cp__cx {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  min-width: 26px;
-  height: 26px;
-  padding: 0 6px;
-  border-radius: var(--radius-sm);
-  color: var(--fg-subtle);
-  font-size: var(--text-xs);
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-.cp__cx:hover { background: var(--bg-hover); color: var(--fg); }
-.cp__cx.is-open { background: var(--bg-active); color: var(--fg); }
-.cp__cx:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
-.cp__cx.is-high .cp__cx-pct { color: var(--ripe-running-fg); }
-.cp__cx.is-full .cp__cx-pct { color: var(--ripe-error-fg); }
-
-/* Narrow panes (split view at small window sizes): the model stays, effort and permissions go, and the attach button. */
-@container (max-width: 400px) {
-  .cp__run-sub { display: none; }
-  .cp__bar :deep(.icon-btn:not(.cp__keep)) { display: none; }
-  .cp__voice-text--error { display: none; }
-}
-
-.cp__voice {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-  /* Gives way before the agent, model and permission chips do. */
-  flex-shrink: 100;
-  margin-right: var(--space-1);
-  font-size: var(--text-xs);
-  color: var(--fg-subtle);
-}
-.cp__voice:empty { display: none; }
-.cp__voice-text {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.cp__voice-text--error { display: block; max-width: 36ch; color: var(--ripe-error-fg); }
-.cp__rec {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--ripe-error);
-  animation: cp-rec 1.4s var(--ease-in-out) infinite;
-}
+/* Dictation: how long, how loud. */
+.cp__voice { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 0 4px; }
+.cp__rec { width: 8px; height: 8px; border-radius: 50%; background: var(--ripe-error); animation: cp-rec 1.4s var(--ease-in-out) infinite; }
 @keyframes cp-rec { 50% { opacity: 0.35; } }
-.cp__time { color: var(--fg-muted); }
-.cp__meter { display: inline-flex; align-items: center; gap: 2px; height: 12px; }
-.cp__level {
-  width: 2px;
-  border-radius: var(--radius-pill);
-  background: var(--line-strong);
-  transition: background var(--dur-fast) var(--ease-out);
-}
-.cp__level:nth-child(1) { height: 4px; }
-.cp__level:nth-child(2) { height: 6px; }
-.cp__level:nth-child(3) { height: 8px; }
-.cp__level:nth-child(4) { height: 10px; }
-.cp__level:nth-child(5) { height: 12px; }
-.cp__level.is-on { background: var(--fg-muted); }
-.cp__spin {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  border: 1.5px solid currentColor;
-  border-right-color: transparent;
-  animation: cp-spin 0.7s linear infinite;
-}
-@keyframes cp-spin { to { transform: rotate(360deg); } }
+.cp__meter { display: flex; align-items: center; gap: 2px; height: 12px; }
+.cp__meter i { width: 2px; height: 4px; background: var(--line-strong); }
+.cp__meter i:nth-child(2) { height: 6px; }
+.cp__meter i:nth-child(3) { height: 8px; }
+.cp__meter i:nth-child(4) { height: 10px; }
+.cp__meter i:nth-child(5) { height: 12px; }
+.cp__meter i.is-on { background: var(--fg-muted); }
+@media (prefers-reduced-motion: reduce) { .cp__rec { animation: none; } }
 
-.cp__mic {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  margin-left: 2px;
-  border-radius: var(--radius-sm);
-  color: var(--fg-subtle);
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-.cp__mic svg { width: 16px; height: 16px; stroke-width: 1.85; }
-.cp__mic:hover:not(:disabled) { background: var(--bg-hover); color: var(--fg); }
-.cp__mic.is-on { background: var(--bg-active); color: var(--fg); }
-.cp__mic .cp__mic-stop { width: 10px; height: 10px; fill: currentColor; }
-.cp__mic:disabled { opacity: 0.5; }
-
-@media (prefers-reduced-motion: reduce) {
-  .cp__rec, .cp__spin { animation: none; }
-}
-
-.cp__send {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  margin-left: var(--space-1);
-  border-radius: var(--radius-md);
-  background: var(--paint-accent);
-  color: var(--accent-fg);
-  transition: background var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
-}
-.cp__send svg { width: 15px; height: 15px; stroke-width: 2.25; }
-.cp__send:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.cp__send:hover:not(:disabled) { background: var(--paint-accent-hover); }
-.cp__send:active:not(:disabled) { transform: scale(0.94); }
-.cp__send:disabled { background: var(--bg-hover); color: var(--fg-faint); }
-/* While the agent works the square stops it in Bruise Red, beside the queue button once there is text. */
-.cp__send.cp__send--stop { background: var(--ripe-error); color: var(--bg-canvas); }
-.cp__send.cp__send--stop svg { width: 11px; height: 11px; fill: currentColor; }
-.cp__send.cp__send--stop:hover:not(:disabled) { background: var(--ripe-error-fg); }
+/* Narrow panes (split view in a small window): the reading goes first, then the effort; the model menu leads to both. */
+@container (max-width: 480px) { .cp__cx { display: none; } }
+@container (max-width: 400px) { .cp__effort { display: none; } }
 </style>

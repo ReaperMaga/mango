@@ -47,7 +47,7 @@ export interface ColorVars {
 }
 
 const NEUTRAL: ColorVars = {
-  dot: 'var(--fg-faint)',
+  dot: 'var(--fg-subtle)',
   fg: 'var(--fg-muted)',
   tint: 'var(--bg-panel)',
   line: 'var(--line-soft)',

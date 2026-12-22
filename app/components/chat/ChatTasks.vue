@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Activity, ArrowUpRight, Bot, ChevronDown, CircleAlert, CircleCheck, CircleSlash, CircleStop, ScrollText, SquareTerminal } from 'lucide-vue-next'
+import { Activity, ArrowUpRight, Bot, ChevronDown, CircleStop, ScrollText, SquareTerminal } from 'lucide-vue-next'
 import type { BackgroundTask, Thread } from '~/types/chat'
 import { useThreads } from '~/stores/threads'
 import { useOverlay } from '~/composables/useOverlay'
@@ -11,10 +11,10 @@ import { useChatFolders } from '~/composables/chatRows'
 /**
  * What the chat's run keeps going in the background (commands started with "run in background", commands
  * that outlived their timeout, sub-agents nobody waits for), as one button at the end of the status line:
- * "2 in background". It opens a floating list, one row each: its kind, its name, its command, how long it
+ * "2 in background". It opens a floating list, one row each: its kind, its name, its command under it, how long it
  * has run, a peek at a command's output in place, a sub-agent's chat, and a stop button. Finished ones stay
- * (dimmed, with how they ended) until the run ends, so a glance says what happened. The list is teleported
- * to <body> with fixed coordinates, over the status line it belongs to, its right edge on the line's.
+ * (with how they ended) until the run ends, so a glance says what happened. The list is teleported
+ * to <body> with fixed coordinates, over the composer.
  */
 const props = defineProps<{ thread: Thread }>()
 const { t } = useI18n()
@@ -37,7 +37,6 @@ onBeforeUnmount(() => clearInterval(clock))
 const elapsed = (task: BackgroundTask) => formatDuration(Math.max(0, (task.endedAt ?? now.value) - task.startedAt))
 
 const ICONS = { command: SquareTerminal, agent: Bot, other: Activity } as const
-const END_ICONS = { done: CircleCheck, error: CircleAlert, stopped: CircleSlash } as const
 
 /** A background sub-agent has a chat of its own. */
 const childOf = (task: BackgroundTask) =>
@@ -56,22 +55,27 @@ const commands = computed(() => {
   }
   return out
 })
+/** The line under a task's name: how it ended when that needs saying, its command, or what it is doing. */
+const subOf = (task: BackgroundTask) => [
+  task.status === 'error' || task.status === 'stopped' ? '' : task.status === 'running' ? task.activity : '',
+  commandOf(task),
+].find(Boolean) ?? ''
 const commandOf = (task: BackgroundTask) => (task.toolId ? commands.value.get(task.toolId) ?? '' : '')
 
 /* ---------- the floating list ---------- */
 
 const open = ref(false)
 useOverlay(() => open.value)
-const button = ref<HTMLButtonElement | null>(null)
+const button = ref<{ $el: HTMLElement } | null>(null)
 const pop = ref<HTMLElement | null>(null)
 const pos = ref({ right: 0, bottom: 0, width: 400 })
 const WIDTH = 400
-const GAP = 6
+const GAP = 4
 const MARGIN = 8
 
-/** Over the status line, right edges together; as wide as the mockup's list, never wider than the line. */
+/** Over the composer, right edges together, never wider than it. */
 function place() {
-  const line = (button.value?.closest('.wk') ?? button.value) as HTMLElement | null
+  const line = (button.value?.$el.closest('.m-comp') ?? button.value?.$el) as HTMLElement | null
   const r = line?.getBoundingClientRect()
   if (!r) return
   const width = Math.min(WIDTH, r.width, window.innerWidth - 2 * MARGIN)
@@ -90,7 +94,7 @@ async function show() {
 function close(refocus = false) {
   if (!open.value) return
   open.value = false
-  if (refocus) button.value?.focus()
+  if (refocus) button.value?.$el.focus()
 }
 const toggle = () => (open.value ? close() : show())
 watch(() => tasks.value.length, (n) => { if (!n) close() })
@@ -104,7 +108,7 @@ function onKey(e: KeyboardEvent) {
 }
 function onDocDown(e: PointerEvent) {
   const at = e.target as Node
-  if (open.value && !button.value?.contains(at) && !pop.value?.contains(at)) close()
+  if (open.value && !button.value?.$el.contains(at) && !pop.value?.contains(at)) close()
 }
 function onViewportChange(e: Event) {
   if (!open.value || (e.type === 'scroll' && pop.value?.contains(e.target as Node))) return
@@ -174,19 +178,9 @@ function openChild(task: BackgroundTask) {
 
 <template>
   <template v-if="tasks.length">
-    <button
-      ref="button"
-      type="button"
-      class="tk"
-      :class="{ 'is-open': open }"
-      aria-haspopup="dialog"
-      :aria-expanded="open"
-      @click="toggle"
-    >
-      <Activity aria-hidden="true" />
-      <span class="tk__count tabular" aria-live="polite">{{ label }}</span>
-      <ChevronDown class="tk__chev" aria-hidden="true" />
-    </button>
+    <UiButton ref="button" variant="ghost" size="sm" class="tk" aria-haspopup="dialog" :aria-expanded="open" @click="toggle">
+      <span class="tabular" aria-live="polite">{{ label }}</span><ChevronDown class="btn__chev" aria-hidden="true" />
+    </UiButton>
     <Teleport to="body">
       <div
         v-if="open"
@@ -198,44 +192,31 @@ function openChild(task: BackgroundTask) {
         :style="{ width: `${pos.width}px`, right: `${pos.right}px`, bottom: `${pos.bottom}px` }"
         @keydown="onKey"
       >
-        <ul class="tkp__list" role="list">
-          <li v-for="task in tasks" :key="task.id" class="tkp__item" :class="`is-${task.status}`">
-            <div class="tkp__row">
-              <component
-                :is="task.status === 'running' ? ICONS[task.kind] : END_ICONS[task.status]"
-                class="tkp__icon"
-                :aria-label="task.status === 'running' ? undefined : t(`chat.tasks.${task.status}`)"
-                :aria-hidden="task.status === 'running' ? 'true' : undefined"
-                :role="task.status === 'running' ? undefined : 'img'"
-              />
-              <span class="tkp__name" :title="task.title">{{ task.title }}</span>
-              <code v-if="commandOf(task)" class="tkp__sub" :title="commandOf(task)">{{ commandOf(task) }}</code>
-              <span v-else-if="task.status === 'running' && task.activity" class="tkp__sub tkp__sub--words" :title="task.activity">{{ task.activity }}</span>
-              <span v-else-if="task.status === 'error' || task.status === 'stopped'" class="tkp__sub tkp__sub--words">{{ t(`chat.tasks.${task.status}`) }}</span>
-              <span v-else class="tkp__sub" />
-              <span class="tkp__time tabular">{{ elapsed(task) }}</span>
-              <span class="tkp__acts">
+        <ul>
+          <li v-for="task in tasks" :key="task.id">
+            <div class="m-row" :class="{ 'is-two': subOf(task) }">
+              <component :is="ICONS[task.kind]" aria-hidden="true" />
+              <span class="m-row__m">
+                <span class="m-row__t"><span class="m-cut" :title="task.title">{{ task.title }}</span></span>
+                <span v-if="subOf(task)" class="m-row__s" :class="{ 'm-mono': commandOf(task) === subOf(task) }" :title="subOf(task)">{{ subOf(task) }}</span>
+              </span>
+              <span class="m-row__e tabular">
+                <span v-if="task.status !== 'running'" :class="{ done: 'is-done', error: 'is-fail', stopped: '' }[task.status]">{{ t(`chat.tasks.${task.status}`) }}</span>
+                <span>{{ elapsed(task) }}</span>
                 <UiIconButton
                   v-if="task.kind === 'command' || task.kind === 'other'"
-                  size="sm"
                   :label="peeking === task.id ? t('chat.tasks.hideOutput') : t('chat.tasks.showOutput')"
                   :active="peeking === task.id"
                   @click="togglePeek(task)"
-                >
-                  <ScrollText />
-                </UiIconButton>
-                <UiIconButton v-else-if="childOf(task)" size="sm" :label="t('chat.tasks.openSub')" @click="openChild(task)">
-                  <ArrowUpRight />
-                </UiIconButton>
-                <UiIconButton v-if="task.status === 'running'" size="sm" :label="t('chat.stop')" @click="stopTask(thread.id, task.id)">
-                  <CircleStop />
-                </UiIconButton>
+                ><ScrollText /></UiIconButton>
+                <UiIconButton v-else-if="childOf(task)" :label="t('chat.tasks.openSub')" @click="openChild(task)"><ArrowUpRight /></UiIconButton>
+                <UiIconButton v-if="task.status === 'running'" :label="t('chat.stop')" @click="stopTask(thread.id, task.id)"><CircleStop /></UiIconButton>
               </span>
             </div>
-            <div v-if="peeking === task.id" class="tkp__out selectable">
-              <pre v-if="outputState === 'ready' && plain" :ref="setOutEl">{{ plain }}</pre>
-              <p v-else class="tkp__note">{{ outputState === 'loading' ? t('chat.tasks.reading') : outputState === 'ready' ? t('chat.tasks.noOutput') : t('chat.tasks.nothing') }}</p>
-            </div>
+            <template v-if="peeking === task.id">
+              <pre v-if="outputState === 'ready' && plain" :ref="setOutEl" class="m-code m-code--in selectable">{{ plain }}</pre>
+              <p v-else class="m-note m-quiet">{{ outputState === 'loading' ? t('chat.tasks.reading') : outputState === 'ready' ? t('chat.tasks.noOutput') : t('chat.tasks.nothing') }}</p>
+            </template>
           </li>
         </ul>
       </div>
@@ -244,77 +225,8 @@ function openChild(task: BackgroundTask) {
 </template>
 
 <style scoped>
-/* The status line's one button: a quiet picker-sized chip. */
-.tk {
-  flex: none;
-  max-width: 100%;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 24px;
-  padding: 0 7px;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-xs);
-  font-weight: 500;
-  color: var(--fg-muted);
-  white-space: nowrap;
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-.tk__count { overflow: hidden; text-overflow: ellipsis; }
-.tk:hover { background: var(--bg-hover); color: var(--fg); }
-.tk.is-open { background: var(--bg-active); color: var(--fg); }
-.tk:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.tk svg { width: 14px; height: 14px; stroke-width: 1.75; color: var(--fg-subtle); }
-.tk .tk__chev { width: 12px; height: 12px; margin-left: -2px; color: var(--fg-faint); }
-
-/* The list: a floating layer over the status line. */
-.tkp {
-  position: fixed;
-  z-index: 80;
-  max-width: calc(100vw - 16px);
-  border-radius: var(--radius-lg);
-  cursor: default;
-}
-.tkp__list { margin: 0; padding: 0; list-style: none; max-height: min(420px, 60vh); overflow-y: auto; overscroll-behavior: contain; }
-.tkp__row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 30px;
-  padding: 0 var(--space-1) 0 var(--space-2);
-  border-radius: var(--radius-sm);
-}
-.tkp__row:hover { background: var(--bg-active); }
-.tkp__icon { width: 14px; height: 14px; flex: none; stroke-width: 1.75; color: var(--fg-subtle); }
-.tkp__name { flex: 0 1 auto; min-width: 0; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--fg); }
-.tkp__sub { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); color: var(--fg-faint); }
-.tkp__time { flex: none; font-size: var(--text-xs); color: var(--fg-subtle); }
-.tkp__acts { flex: none; display: inline-flex; justify-content: flex-end; min-width: 48px; }
-.tkp__acts :deep(svg) { width: 13px; height: 13px; }
-
-/* Finished: dimmed, with how it ended in place of its kind. */
-.tkp__item:not(.is-running) .tkp__name { color: var(--fg-subtle); font-weight: 450; }
-.tkp__item.is-done .tkp__icon { color: var(--ripe-done); }
-.tkp__item.is-error .tkp__icon { color: var(--ripe-error); }
-.tkp__item.is-error .tkp__sub--words { color: var(--ripe-error-fg); }
-.tkp__item.is-stopped .tkp__icon { color: var(--fg-faint); }
-
-.tkp__out {
-  margin: 2px 0 var(--space-1);
-  border-radius: var(--radius-sm);
-  background: var(--bg-inset);
-  overflow: hidden;
-}
-.tkp__out pre {
-  margin: 0;
-  padding: var(--space-2) var(--space-3);
-  max-height: 180px;
-  overflow: auto;
-  font-size: var(--text-xs);
-  line-height: 1.6;
-  color: var(--fg-muted);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.tkp__note { margin: 0; padding: var(--space-2) var(--space-3); font-size: var(--text-xs); color: var(--fg-faint); }
+.tkp { position: fixed; z-index: 80; max-width: calc(100vw - 16px); cursor: default; }
+.tkp ul { margin: 0; padding: 0; list-style: none; max-height: min(420px, 60vh); overflow-y: auto; overscroll-behavior: contain; }
+.tkp pre { margin: 4px 0 8px; }
+.tkp .m-note { margin: 0; }
 </style>

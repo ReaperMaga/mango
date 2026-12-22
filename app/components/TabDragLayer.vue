@@ -74,16 +74,16 @@ const area = computed(() => {
       <div v-if="line" class="tdl__line" :style="line" />
       <!-- At the edge and past it: the window's outline says where the chat is going. -->
       <div v-if="(edge || out) && !own" class="tdl__frame" :class="{ 'is-out': out }" />
-      <div class="tdl__ghost" :class="{ 'is-out': out && !own }" :style="ghost">
-        <span class="tdl__tab">
+      <div class="tdl__ghost" :style="ghost">
+        <span class="m-tab tdl__tab">
           <AppWindow v-if="out && !own" class="tdl__icon" />
-          <UiRipenessDot v-else-if="chat" :status="chat.archived ? 'archived' : chat.status" :size="11" />
+          <UiRipenessDot v-else-if="chat" :status="chat.archived ? 'archived' : chat.status" />
           <PluginIcon v-else-if="panelTab" :icon="panelTab.icon" class="tdl__icon" />
           <component :is="file.icon ?? FileText" v-else-if="file" class="tdl__icon" :style="{ color: file.tint ?? 'var(--fg-subtle)' }" />
           <PluginIcon v-else-if="tabLook?.plugin" :icon="tabLook.plugin" class="tdl__icon" />
           <component :is="tabLook.icon ?? FileText" v-else-if="tabLook" class="tdl__icon" :style="{ color: tabLook.tint ?? 'var(--fg-subtle)' }" />
           <component :is="tabDrag.remote ? Server : SquareTerminal" v-else class="tdl__icon" />
-          <span class="tdl__title">{{ tabDrag.title }}</span>
+          <span class="m-cut">{{ tabDrag.title }}</span>
         </span>
         <span v-if="hint" class="tdl__hint">{{ hint }}</span>
       </div>
@@ -92,69 +92,18 @@ const area = computed(() => {
 </template>
 
 <style scoped>
-.tdl {
-  position: fixed;
-  inset: 0;
-  z-index: 90;
-  pointer-events: none;
-}
-.tdl__area {
-  position: fixed;
-  border-radius: var(--radius-md);
-  background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1px var(--accent-line);
-}
-.tdl__line {
-  position: fixed;
-  border-radius: var(--radius-xs);
-  background: var(--paint-accent);
-}
+.tdl { position: fixed; inset: 0; z-index: 90; pointer-events: none; }
+.tdl > * { position: fixed; }
+.tdl__area { border-radius: var(--radius-lg); background: var(--bg-hover); box-shadow: inset 0 0 0 1px var(--accent); }
+.tdl__line { border-radius: var(--radius-xs); background: var(--accent); }
 /* The window's own outline: faint at the edge, firm once the chat is out. */
-.tdl__frame {
-  position: fixed;
-  inset: 0;
-  box-shadow: inset 0 0 0 1px var(--accent-line);
-  transition: box-shadow var(--dur-fast) var(--ease-out);
-}
+.tdl__frame { inset: 0; box-shadow: inset 0 0 0 1px var(--accent-line); }
 .tdl__frame.is-out { box-shadow: inset 0 0 0 2px var(--accent); }
-.tdl__ghost {
-  position: fixed;
-  left: 0;
-  top: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-1);
-  max-width: 260px;
-}
-.tdl__tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 26px;
-  max-width: 100%;
-  padding: 0 var(--space-3) 0 var(--space-2);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--bg-raised);
-  box-shadow: var(--shadow-pop);
-  color: var(--fg);
-  font-size: var(--text-sm);
-  white-space: nowrap;
-  transition: border-color var(--dur-fast) var(--ease-out);
-}
-.tdl__ghost.is-out .tdl__tab { border-color: var(--accent-line); }
-.tdl__icon { flex: none; width: 14px; height: 14px; stroke-width: 1.75; color: var(--accent-ink); }
-.tdl__title { overflow: hidden; text-overflow: ellipsis; }
-.tdl__hint {
-  padding: 2px var(--space-2);
-  border-radius: var(--radius-sm);
-  background: var(--bg-raised);
-  box-shadow: var(--shadow-pop);
-  color: var(--fg-muted);
-  font-size: var(--text-xs);
-  white-space: nowrap;
-}
+/* The tab itself, lifted: the shape it has in its bar. */
+.tdl__ghost { left: 0; top: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; max-width: 260px; }
+.tdl__tab { max-width: 100%; background: var(--bg-raised); box-shadow: var(--shadow-pop), 0 0 0 1px var(--line); color: var(--fg); }
+.tdl__icon { flex: none; width: 16px; height: 16px; stroke-width: 1.75; color: var(--fg-subtle); }
+.tdl__hint { padding: 2px 8px; border-radius: var(--radius-sm); background: var(--bg-raised); box-shadow: var(--shadow-pop), 0 0 0 1px var(--line); color: var(--fg-muted); font-size: var(--text-xs); line-height: var(--lh-xs); white-space: nowrap; }
 </style>
 
 <style>

@@ -10,7 +10,6 @@ export const worktrees = {
   widget: {
     count: '{n} worktree | {n} worktrees',
     countUnity: '{n} workspace | {n} workspaces',
-    project: 'Project folder',
     worktree: 'Worktree',
     workspace: 'Workspace',
     inProject: 'In the project folder',
@@ -33,7 +32,6 @@ export const worktrees = {
   actionsFor: 'Actions for {name}',
   reading: 'Reading worktrees…',
   none: 'This project has no worktrees.',
-  emptyTitle: 'Only the project folder so far',
   emptyHint: 'A chat in a new worktree gets a folder and a branch of its own, so its agent works beside the others without touching their files. When it is done, merge it or open a pull request from here.',
   emptyHintUnity: 'A chat in a new workspace gets a folder and a child branch of its own, so its agent works beside the others without touching their files.',
   state: {
@@ -112,4 +110,6 @@ export const worktrees = {
     loses: 'Removing it anyway throws those changes away.',
     anyway: 'Remove anyway',
   },
+  ahead: '{n} ahead',
+  behind: '{n} behind',
 }

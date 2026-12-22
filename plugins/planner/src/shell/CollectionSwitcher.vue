@@ -105,8 +105,9 @@ function pick(id: string) {
 </template>
 
 <style scoped>
-.pl-switch__place { display: inline-flex; color: var(--fg-faint); }
-.pl-switch__place svg { width: 13px; height: 13px; stroke-width: 1.85; }
-.pl-switch__more { opacity: 0; margin-right: -4px; }
-:deep(.pl-pick__row.is-active) .pl-switch__more { opacity: 1; }
+.pl-switch__place { display: inline-flex; color: var(--fg-subtle); }
+.pl-switch__place svg { width: 14px; height: 14px; }
+.pl-switch__more { opacity: 0; margin-right: -6px; }
+.pl-switch__more:is(:focus-visible, [aria-expanded='true']) { opacity: 1; }
+:deep(.pl-panel__row.is-active) .pl-switch__more { opacity: 1; }
 </style>

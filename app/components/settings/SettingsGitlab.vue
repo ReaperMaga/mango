@@ -5,6 +5,7 @@ import { hostingCli, hostingState, loadGitlabHosts, refreshHosting } from '~/com
 import { GITLAB_COM, gitlabHostProblem, normalizeHost } from '~/utils/gitHosts'
 import SettingsHostingRow from './SettingsHostingRow.vue'
 import SettingsItem from './SettingsItem.vue'
+import SettingsRow from './SettingsRow.vue'
 
 /**
  * Settings > Version control > GitLab: the GitLab CLI, which Mango reads merge requests, issues, pipelines and
@@ -18,7 +19,7 @@ const draftError = ref<string | null>(null)
 const saving = ref(false)
 const removing = ref<string | null>(null)
 const hintId = useId()
-const input = ref<HTMLInputElement | null>(null)
+const input = ref<{ focus: () => void } | null>(null)
 
 /** Servers glab holds a sign-in for: they would come straight back, so they can't be removed here. */
 const glabHosts = computed(() => new Set(hostingCli('glab')?.accounts.map(a => a.host) ?? []))
@@ -86,35 +87,25 @@ onMounted(() => { if (!hostingState.hosts) void loadGitlabHosts() })
       <template #icon><Gitlab /></template>
       <UiIconButton
         v-if="!glabHosts.has(h)"
-        size="sm"
         :label="t('agents.hosting.remove', { host: h })"
         :disabled="removing === h"
         @click="remove(h)"
       ><X /></UiIconButton>
     </SettingsItem>
 
-    <p v-if="hostingState.hostsError" class="err selectable" role="alert">{{ hostingState.hostsError }}</p>
+    <SettingsRow v-if="hostingState.hostsError" :label="hostingState.hostsError"><template #label><span class="bad selectable" role="alert">{{ hostingState.hostsError }}</span></template></SettingsRow>
 
-    <form class="add" @submit.prevent="add">
-      <div class="add__line">
-        <input
-          ref="input"
-          v-model="draft"
-          class="input-compact add__input"
-          :class="{ 'has-error': !!draftError }"
-          type="text"
-          spellcheck="false"
-          autocomplete="off"
-          placeholder="git.example.com"
-          :aria-label="t('agents.hosting.add')"
-          :aria-describedby="hintId"
-          :aria-invalid="!!draftError || undefined"
-          @input="draftError = null"
-        >
-        <UiButton class="add__go" size="sm" variant="ghost" type="submit" :loading="saving">{{ t('agents.hosting.add') }}</UiButton>
-      </div>
-      <p v-if="draftError" :id="hintId" class="add__hint add__hint--error" role="alert">{{ draftError }}</p>
-      <p v-else :id="hintId" class="add__hint">{{ t('agents.hosting.addHint') }}</p>
+    <form @submit.prevent="add">
+      <SettingsRow :label="t('agents.hosting.own')">
+        <template #hint>
+          <span v-if="draftError" :id="hintId" class="bad" role="alert">{{ draftError }}</span>
+          <span v-else :id="hintId">{{ t('agents.hosting.addHint') }}</span>
+        </template>
+        <template #default="{ labelId }">
+          <UiInput ref="input" v-model="draft" mono placeholder="git.example.com" :invalid="!!draftError" :aria-labelledby="labelId" :aria-describedby="hintId" @update:model-value="draftError = null" />
+          <UiButton type="submit" :loading="saving">{{ t('agents.hosting.addShort') }}</UiButton>
+        </template>
+      </SettingsRow>
     </form>
 
     <template #note>
@@ -126,17 +117,5 @@ onMounted(() => { if (!hostingState.hosts) void loadGitlabHosts() })
 </template>
 
 <style scoped>
-.err { margin: 0; padding: var(--space-2) var(--space-4); font-size: var(--text-xs); color: var(--ripe-error-fg); text-wrap: pretty; }
-
-.add { display: grid; gap: 6px; padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4); }
-.add__line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.add__input {
-  flex: 0 1 280px;
-  min-width: 160px;
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-}
-.add__go { margin-left: auto; }
-.add__hint { margin: 0; font-size: var(--text-xs); color: var(--fg-subtle); line-height: var(--leading-tight); text-wrap: pretty; }
-.add__hint--error { color: var(--ripe-error-fg); }
+.bad { color: var(--ripe-error-fg); }
 </style>

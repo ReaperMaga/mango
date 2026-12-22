@@ -115,65 +115,32 @@ function onKey(e: KeyboardEvent) {
       >
     </div>
     <footer class="iview__bar">
-      <span v-if="natural && !failed" class="iview__meta tabular">{{ Math.round(natural.width) }} × {{ Math.round(natural.height) }}</span>
-      <span class="iview__meta tabular">{{ formatSize(size) }}</span>
-      <span class="iview__spacer" />
-      <UiIconButton size="sm" :label="t('files.image.zoomOut')" shortcut="-" :disabled="scale <= STEPS[0]!" @click="zoomBy(-1)"><Minus /></UiIconButton>
-      <button type="button" class="iview__pct tabular" :title="zoom === 'fit' ? t('files.image.actualTitle') : t('files.image.fitTitle')" @click="toggleFit">{{ percent }}</button>
-      <UiIconButton size="sm" :label="t('files.image.zoomIn')" shortcut="+" :disabled="scale >= STEPS[STEPS.length - 1]!" @click="zoomBy(1)"><Plus /></UiIconButton>
-      <UiIconButton size="sm" :label="t('files.image.fit')" shortcut="0" :active="zoom === 'fit'" @click="zoom = 'fit'"><Maximize /></UiIconButton>
+      <span class="m-grow m-cut tabular">{{ [natural && !failed ? `${Math.round(natural.width)} × ${Math.round(natural.height)}` : '', formatSize(size)].filter(Boolean).join(' · ') }}</span>
+      <UiIconButton :label="t('files.image.zoomOut')" shortcut="-" :disabled="scale <= STEPS[0]!" @click="zoomBy(-1)"><Minus /></UiIconButton>
+      <button type="button" class="btn btn--ghost btn--sm iview__pct tabular" :title="zoom === 'fit' ? t('files.image.actualTitle') : t('files.image.fitTitle')" @click="toggleFit">{{ percent }}</button>
+      <UiIconButton :label="t('files.image.zoomIn')" shortcut="+" :disabled="scale >= STEPS[STEPS.length - 1]!" @click="zoomBy(1)"><Plus /></UiIconButton>
+      <UiIconButton :label="t('files.image.fit')" shortcut="0" :active="zoom === 'fit'" @click="zoom = 'fit'"><Maximize /></UiIconButton>
     </footer>
   </div>
 </template>
 
 <style scoped>
-.iview { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg-inset); }
-.iview__stage {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  overflow: auto;
-  padding: var(--space-6);
-  outline: none;
-}
-.iview__stage:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
+.iview { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.iview__stage { flex: 1; display: flex; min-height: 0; padding: 24px; overflow: auto; background: var(--bg-inset); }
+.iview__stage:focus-visible { outline-offset: -2px; }
 /* margin: auto centres the picture and still lets it scroll from its top-left corner once it is larger. */
 .iview__img {
   flex: none;
-  margin: auto;
   display: block;
   max-width: none;
+  margin: auto;
   /* Transparent pixels sit on a quiet checkerboard. */
-  background:
-    repeating-conic-gradient(var(--bg-hover) 0 25%, transparent 0 50%) 0 0 / 16px 16px,
-    var(--bg-canvas);
-  box-shadow: 0 0 0 1px var(--line-soft);
+  background: repeating-conic-gradient(var(--bg-hover) 0 25%, transparent 0 50%) 0 0 / 16px 16px, var(--bg-canvas);
+  outline: 1px solid var(--line-soft);
   user-select: none;
 }
 .iview__img.is-pixelated { image-rendering: pixelated; }
-.iview__note { margin: auto; font-size: var(--text-sm); color: var(--fg-subtle); }
-
-.iview__bar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  height: 32px;
-  padding: 0 var(--space-2) 0 var(--space-4);
-  border-top: 1px solid var(--line-soft);
-  background: var(--bg-canvas);
-}
-.iview__meta { font-size: var(--text-xs); color: var(--fg-subtle); }
-.iview__meta + .iview__meta::before { content: '·'; margin: 0 var(--space-2) 0 var(--space-1); color: var(--fg-faint); }
-.iview__spacer { flex: 1; }
-.iview__pct {
-  min-width: 48px;
-  height: 22px;
-  padding: 0 4px;
-  border-radius: var(--radius-xs);
-  font-size: var(--text-xs);
-  color: var(--fg-muted);
-  text-align: center;
-}
-.iview__pct:hover { background: var(--bg-hover); color: var(--fg); }
+.iview__note { margin: auto; color: var(--fg-muted); font-size: var(--text-sm); }
+.iview__bar { flex: none; display: flex; align-items: center; gap: 2px; height: var(--h-bar); padding: 0 8px 0 16px; border-top: 1px solid var(--line-soft); color: var(--fg-subtle); font-size: var(--text-xs); line-height: var(--lh-xs); }
+.iview__pct { min-width: 56px; justify-content: center; }
 </style>

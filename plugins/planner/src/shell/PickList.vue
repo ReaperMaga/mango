@@ -15,6 +15,7 @@ let count = 0
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { usePlanner } from '../context.ts'
 import Icon from '../ui/Icon.vue'
 import { dropClass, type Reorder } from './reorder.ts'
 import { shell } from './strings.ts'
@@ -36,10 +37,11 @@ const props = withDefaults(defineProps<{
 }>(), { search: true, maxHeight: 320, autofocus: true, reorder: null })
 const emit = defineEmits<{ pick: [id: string]; move: [id: string, by: -1 | 1]; menu: [id: string, at: { x: number; y: number }] }>()
 
+const { Search } = usePlanner().mango.ui.components
 const uid = `pl-pick-${++count}`
 const query = ref('')
 const active = ref(0)
-const input = ref<HTMLInputElement | null>(null)
+const input = ref<{ focus(o?: FocusOptions): void } | null>(null)
 const list = ref<HTMLElement | null>(null)
 
 const shown = computed(() => {
@@ -116,30 +118,25 @@ defineExpose({ focus })
 </script>
 
 <template>
-  <div class="pl-pick">
-    <div v-if="search" class="pl-pick__search">
-      <Icon name="search" />
-      <input
-        ref="input"
-        v-model="query"
-        type="text"
-        class="pl-pick__input"
-        role="combobox"
-        aria-expanded="true"
-        :aria-controls="uid"
-        :aria-activedescendant="shown.length ? `${uid}-${active}` : undefined"
-        :aria-label="label"
-        :placeholder="placeholder"
-        autocomplete="off"
-        spellcheck="false"
-        @keydown="onKey"
-      >
-    </div>
-    <p v-if="none" class="pl-pick__none">{{ shell.nothingFound }}</p>
+  <div class="pl-list">
+    <component
+      :is="Search"
+      v-if="search"
+      ref="input"
+      v-model="query"
+      class="pop-search"
+      :label="placeholder ?? label"
+      role="combobox"
+      aria-expanded="true"
+      :aria-controls="uid"
+      :aria-activedescendant="shown.length ? `${uid}-${active}` : undefined"
+      @keydown="onKey"
+    />
+    <p v-if="none" class="pl-list__none">{{ shell.nothingFound }}</p>
     <div
       :id="uid"
       ref="list"
-      class="pl-pick__list"
+      class="pl-list__rows"
       role="listbox"
       :style="{ maxHeight: `${maxHeight}px` }"
       :aria-label="label"
@@ -149,11 +146,11 @@ defineExpose({ focus })
       @keydown="!search && onKey($event)"
     >
       <template v-for="(r, i) in shown" :key="r.id">
-        <div v-if="divided(i)" class="pl-pick__sep" role="presentation" />
-        <div v-if="heading(i)" class="pl-pick__group" role="presentation">{{ heading(i) }}</div>
+        <div v-if="divided(i)" class="pop-sep" role="presentation" />
+        <div v-if="heading(i)" class="pop-head" role="presentation">{{ heading(i) }}</div>
         <div
           :id="`${uid}-${i}`"
-          class="pl-panel__row pl-pick__row"
+          class="pl-panel__row"
           :class="[{ 'is-active': i === active }, classes(r)]"
           role="option"
           :aria-selected="!!r.checked"
@@ -169,9 +166,9 @@ defineExpose({ focus })
           <slot :row="r">
             <span class="pl-panel__label">{{ r.label }}</span>
           </slot>
-          <span v-if="r.aside" class="pl-pick__aside">{{ r.aside }}</span>
-          <Icon v-if="r.checked" name="check" class="pl-pick__check" />
+          <span v-if="r.aside" class="pl-panel__aside">{{ r.aside }}</span>
           <slot name="end" :row="r" />
+          <Icon v-if="r.checked" name="check" class="pl-panel__check" />
         </div>
       </template>
     </div>
@@ -179,30 +176,10 @@ defineExpose({ focus })
 </template>
 
 <style scoped>
-.pl-pick { display: flex; flex-direction: column; min-height: 0; }
-.pl-pick__search {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: 32px;
-  padding: 0 var(--space-2);
-  margin-bottom: var(--space-1);
-  border-bottom: 1px solid var(--line-soft);
-  color: var(--fg-faint);
-}
-.pl-pick__search > svg { flex: none; width: 14px; height: 14px; stroke-width: 1.75; }
-.pl-pick__input { flex: 1; min-width: 0; padding: 0; background: none; border: 0; font-size: var(--text-sm); color: var(--fg); }
-.pl-pick__input:focus-visible { outline: none; }
-.pl-pick__input::placeholder { color: var(--fg-faint); }
-.pl-pick__none { margin: 0; padding: var(--space-2); font-size: var(--text-sm); color: var(--fg-subtle); }
-.pl-pick__list { min-height: 0; overflow-y: auto; padding-block: 1px; }
-.pl-pick__list:focus-visible { outline: none; }
-.pl-pick__list[tabindex='0']:focus-visible .pl-pick__row.is-active { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.pl-pick__sep { height: 1px; margin: var(--space-1) var(--space-2); background: var(--line-soft); }
-.pl-pick__group { padding: var(--space-2) var(--space-2) 2px; font-size: var(--text-xs); font-weight: 600; color: var(--fg-subtle); }
-.pl-pick__row { padding-right: var(--space-2); cursor: default; }
-.pl-pick__row.is-active { background: var(--bg-hover); }
-.pl-pick__aside { flex: none; font-size: var(--text-xs); color: var(--fg-subtle); }
-.pl-pick__row > svg.pl-pick__check { width: 14px; height: 14px; color: var(--accent-ink); }
+.pl-list { display: flex; flex-direction: column; min-height: 0; }
+.pl-list__none { margin: 0; padding: 4px 8px; font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--fg-subtle); }
+.pl-list__rows { min-height: 0; overflow-y: auto; }
+.pl-list__rows:focus-visible { outline: none; }
+.pl-list__rows[tabindex='0']:focus-visible .is-active { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.pl-panel__row { cursor: default; }
 </style>

@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { Eye, EyeOff, Plus, X } from 'lucide-vue-next'
+import { Eye, EyeOff, X } from 'lucide-vue-next'
 import type { McpPair } from '~/types/ipc'
 
 /**
  * Names and values of an MCP server: its command's environment variables, or its HTTP headers, as the
- * rows of a settings card (one per pair, then Add).
+ * rows of a settings group (one per pair, then Add).
  * Values are secrets: masked until shown (each row's eye), never logged. Masked with
  * `-webkit-text-security` like the project's .env fields, so password managers leave them alone,
  * and copying a hidden value hands out nothing.
@@ -90,73 +90,61 @@ const label = computed(() => (props.kind === 'variable' ? t('settings.mcpPairs.v
 
 
 <template>
-  <!-- Rows of a settings card: one per pair, then the row that adds one -->
+  <!-- Rows of a settings group: one per pair, then the row that adds one -->
   <div ref="root" class="pairs" role="group" :aria-label="label">
     <div v-if="rows.length" ref="list" class="pairs__list">
       <div v-for="(row, i) in rows" :key="row.id" class="pairs__item">
         <div class="pairs__row" role="group" :aria-label="row.name.trim() || t(`settings.mcpPairs.new.${kind}`)">
-          <input
+          <UiInput
             v-model="row.name"
-            class="input-compact pairs__in pairs__name"
-            :class="{ 'is-error': problems[row.id] && row.name.trim() }"
+            mono
+            :invalid="!!problems[row.id] && !!row.name.trim()"
             :data-row="row.id"
             data-part="name"
-            type="text"
             :aria-label="t(`settings.mcpPairs.name.${kind}`)"
             :placeholder="kind === 'variable' ? 'NAME' : 'Authorization'"
-            autocomplete="off"
             autocapitalize="off"
-            spellcheck="false"
-            :aria-invalid="!!problems[row.id] || undefined"
             :aria-describedby="problems[row.id] ? `pairs-msg-${row.id}` : undefined"
-            @input="write"
+            @update:model-value="write"
             @paste="onNamePaste($event, row)"
             @keydown.enter.prevent="focusInput(row.id, 'value')"
-          >
-          <input
+          />
+          <UiInput
             v-model="row.value"
-            class="input-compact pairs__in pairs__value"
+            mono
             :class="{ 'is-masked': !row.shown }"
             :data-row="row.id"
             data-part="value"
-            type="text"
             :aria-label="row.shown ? t('settings.mcpPairs.value') : t('settings.mcpPairs.valueHidden')"
             :placeholder="kind === 'variable' ? t('settings.mcpPairs.valuePlaceholder') : 'Bearer …'"
-            autocomplete="off"
             autocapitalize="off"
-            spellcheck="false"
             data-1p-ignore
             data-lpignore="true"
             @copy="guardCopy($event, row)"
             @cut="guardCopy($event, row)"
-            @input="write"
+            @update:model-value="write"
           >
-          <UiIconButton size="sm" :label="row.shown ? t('settings.mcpPairs.hideValue') : t('settings.mcpPairs.showValue')" :active="row.shown" @click="row.shown = !row.shown">
-            <EyeOff v-if="row.shown" /><Eye v-else />
-          </UiIconButton>
+            <template #trail>
+              <UiIconButton size="sm" :label="row.shown ? t('settings.mcpPairs.hideValue') : t('settings.mcpPairs.showValue')" @click="row.shown = !row.shown">
+                <EyeOff v-if="row.shown" /><Eye v-else />
+              </UiIconButton>
+            </template>
+          </UiInput>
           <UiIconButton size="sm" :label="t(`settings.mcpPairs.remove.${kind}`)" @click="removeRow(i)"><X /></UiIconButton>
         </div>
         <p v-if="problems[row.id]" :id="`pairs-msg-${row.id}`" class="pairs__msg">{{ problems[row.id] }}</p>
       </div>
     </div>
     <div class="pairs__foot">
-      <UiButton size="sm" variant="ghost" class="pairs__add" @click="addRow"><Plus aria-hidden="true" />{{ t(`settings.mcpPairs.add.${kind}`) }}</UiButton>
+      <UiButton class="pairs__add" @click="addRow">{{ t(`settings.mcpPairs.add.${kind}`) }}</UiButton>
     </div>
   </div>
 </template>
 
 <style scoped>
-.pairs__item { padding: 7px var(--space-3) 7px var(--space-4); }
-.pairs__item + .pairs__item, .pairs__foot { box-shadow: 0 -1px 0 var(--line-soft); }
-.pairs__row { display: flex; align-items: center; gap: var(--space-2); }
-.pairs__in {
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-}
-.pairs__name { flex: 0 1 200px; }
-.pairs__value { flex: 1 1 0; }
-.pairs__in.is-masked { -webkit-text-security: disc; }
-.pairs__msg { margin: var(--space-1) 0 0; font-size: var(--text-xs); line-height: var(--leading-tight); color: var(--ripe-error-fg); text-wrap: pretty; }
-.pairs__foot { display: flex; align-items: center; min-height: 42px; padding: var(--space-1) var(--space-3) var(--space-1) var(--space-2); }
-.pairs :deep(.btn svg) { width: 14px; height: 14px; }
+.pairs { padding: 0 24px; }
+.pairs__item, .pairs__foot { padding: 8px 0; border-top: 1px solid var(--line-soft); }
+.pairs__row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; align-items: center; gap: 8px; }
+.is-masked :deep(input) { -webkit-text-security: disc; }
+.pairs__msg { margin: 4px 0 0; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--ripe-error-fg); text-wrap: pretty; }
 </style>

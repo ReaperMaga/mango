@@ -6,8 +6,7 @@ import { projectRun, scrubText } from '../app/utils/runGraph.ts'
 import { inspectRunNode } from '../app/utils/runGraphInspector.ts'
 import { mockRunGraph } from '../app/utils/mockRunGraph.ts'
 import { priorEvidence } from '../app/utils/runWorkflow.ts'
-import { nodeLabeler } from '../app/utils/runGraphLinks.ts'
-import { searchGraph } from '../app/utils/runGraphTraversal.ts'
+import { searchGraph } from '../app/utils/runFind.ts'
 
 test('ordinary sentences cannot expose a credential through the inspector, title or search index', () => {
   for (const sample of [
@@ -163,12 +162,10 @@ test('redaction precedes task headings, linked labels, evidence budgets and sear
   task.report = 'Reset emails checked. The password field contains REPORTCANARY'
   phase.summary = 'Finished. DB_SECRET SUMMARYCANARY'
   const before = JSON.stringify(run)
-  const { graph, live } = projectRun(run, { now: null, freshness: 'local', observedAt: null })
+  const { graph } = projectRun(run, { now: null, freshness: 'local', observedAt: null })
   const id = graphNodeId('task', phase.id, task.id, null)
   const detail = inspectRunNode(run, graph, id)!
-  const label = nodeLabeler(graph, live, {
-    kind: k => k, round: String, attempt: String, revision: String, persona: () => null,
-  })
+  const label = (id: string) => graph.nodes.find(n => n.id === id)?.title ?? ''
   const evidence = priorEvidence(run, 1, () => 'Worker. Creds: NAMECANARY')
   assert.match(evidence, /Password strength meter/)
   assert.match(evidence, /Reset emails checked/)

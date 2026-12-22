@@ -11,7 +11,7 @@ Mango is built to be driven from the keyboard. On macOS, <kbd>⌘</kbd> replaces
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd> | New chat in its own git worktree (Unity VCS: its own workspace) |
 | <kbd>Ctrl</kbd> <kbd>O</kbd> | Open folder |
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>N</kbd> | New window |
-| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>F10</kbd> | Run the configuration chosen in the titlebar (again, when it runs already) |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>F10</kbd> | Run the configuration chosen in the title bar (again, when it runs already) |
 | <kbd>Ctrl</kbd> <kbd>F2</kbd> | Stop the run in view (or the chosen configuration's); a second press ends it at once |
 | <kbd>Ctrl</kbd> <kbd>J</kbd> or <kbd>Ctrl</kbd> <kbd>`</kbd> | Show or hide the terminal |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>T</kbd> | New terminal |
@@ -23,7 +23,7 @@ Mango is built to be driven from the keyboard. On macOS, <kbd>⌘</kbd> replaces
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>B</kbd> | Show or hide the tool window |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>E</kbd> | Show or hide the Files tool window |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>G</kbd> | Show or hide the Changes tool window |
-| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>W</kbd> | Open or close the Worktrees popup in the titlebar (Workspaces for Unity VCS) |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>W</kbd> | Open or close the Worktrees popup in the title bar (Workspaces for Unity VCS) |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>P</kbd> | Show the GitHub (GitLab) window at its Pull requests tab, or hide it |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>R</kbd> | Show the GitHub (GitLab) window at its Releases tab, or hide it |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>A</kbd> | Show the GitHub (GitLab) window at its Actions tab, or hide it |
@@ -42,7 +42,7 @@ While the terminal has focus, only <kbd>Ctrl</kbd> <kbd>K</kbd> and the terminal
 
 ## Command palette
 
-The palette (<kbd>Ctrl</kbd> <kbd>K</kbd>, or the search field in the titlebar) searches chats, projects and actions: new chat, open folder, new project, clone repository, get started (install and sign in to agents), show or hide the terminal, sidebar and changes, split, settings, theme.
+The palette (<kbd>Ctrl</kbd> <kbd>K</kbd>, or **Search** in the sidebar) searches chats, projects and actions: new chat, open folder, new project, clone repository, get started (install and sign in to agents), show or hide the terminal, sidebar and changes, split, settings, theme.
 
 | Keys | Action |
 | --- | --- |
@@ -116,18 +116,18 @@ In the menu of the run button under the message box (agent, model, effort, permi
 
 ## Orchestrator run graph
 
-With a graph step focused, use these keys to move around the [run graph](./orchestrator.md#run-graph).
+With a step of the [run graph](./orchestrator.md#run-graph) focused, use these keys. <kbd>Tab</kbd> reaches one step, the selected or running one.
 
 | Keys | Action |
 | --- | --- |
-| Arrow keys | Move to a nearby step. From the top row, **Up** reaches the phase header. **Down** returns to the last focused member. |
-| <kbd>Home</kbd> / <kbd>End</kbd> | First / last visible step in run order |
-| <kbd>Enter</kbd> or <kbd>Space</kbd> | Inspect the focused step |
-| <kbd>+</kbd> / <kbd>−</kbd> | Expand / collapse a focused phase, or zoom in / out on other steps |
-| <kbd>0</kbd> | Fit the graph at a readable scale. Press again to fit the whole run. |
-| <kbd>/</kbd> | Focus search |
-| <kbd>Enter</kbd> / <kbd>Shift</kbd> <kbd>Enter</kbd> in search | Next / previous match |
-| <kbd>Esc</kbd> | Close the inspector, clear search text or clear highlighting, depending on focus |
+| <kbd>↑</kbd> <kbd>↓</kbd> | Previous / next step |
+| <kbd>←</kbd> <kbd>→</kbd> | Step beside this one. On a phase: fold / unfold it |
+| <kbd>Home</kbd> / <kbd>End</kbd> | First / last visible step |
+| <kbd>Enter</kbd> or <kbd>Space</kbd> | Show the step in the Run tool window, or fold and unfold a phase |
+| <kbd>Esc</kbd> | Clear the selection |
+| <kbd>Ctrl</kbd> <kbd>F</kbd> | Find in this run |
+| <kbd>Enter</kbd> / <kbd>Shift</kbd> <kbd>Enter</kbd> in the search | Next / previous match |
+| <kbd>Esc</kbd> in the search | Close it |
 
 ## Terminal panel
 

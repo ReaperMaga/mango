@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { FolderOpen, Maximize2, Mic, Minimize2, Paperclip, Square, X } from 'lucide-vue-next'
+import { Mic, Paperclip, Square, X } from 'lucide-vue-next'
+import type { MenuItem } from '~/types/ui'
+import type { Capture } from '~/utils/runWorkspace'
 import type { Attachment } from '~/types/chat'
 import type { Orchestration } from '~/types/orchestration'
 import { formatLocale } from '~/i18n'
@@ -12,18 +14,25 @@ import { call } from '~/composables/useBackend'
 import { envOf } from '~/utils/envShared'
 import { MAX_ATTACHMENTS } from '~/utils/attachments'
 
-/** Key by recipient and draft. Live speech stays separate from the durable text. */
+/**
+ * The box everything to a run's team is written in: the same as the chat's. What is going on sits above the text (`status`),
+ * what it is about at the left of the controls (`left`), what sends it at the right (`send`). Key by recipient and draft.
+ * Live speech stays separate from the durable text.
+ */
 const props = defineProps<{
   run: Orchestration
   id?: string
   label?: string
-  heading?: string
   validation?: string
   placeholder?: string
   rows?: number
   disabled?: boolean
   privateQuestion?: boolean
   maxlength?: number
+  /** Pictures of the run on offer in the attach menu, newest first. */
+  shots?: Capture[]
+  /** On its own page the box is the main thing: more room for the text. */
+  tall?: boolean
 }>()
 const text = defineModel<string>({ required: true })
 const files = defineModel<Attachment[]>('attachments', { required: true })
@@ -33,13 +42,6 @@ const voice = useVoice()
 const ws = useWorkspace()
 const field = ref<HTMLTextAreaElement | null>(null)
 const zone = ref<HTMLElement | null>(null)
-const expanded = ref(false)
-function toggleSize() {
-  // A manual drag leaves an inline height, which would override both presets.
-  zone.value?.style.removeProperty('height')
-  expanded.value = !expanded.value
-  focus()
-}
 const live = ref('')
 const loading = ref(false)
 // Files picked for a private question stay on the desktop, even for an environment-driven run.
@@ -62,17 +64,25 @@ const { pending, failed, retry, attachError, fileInput, dropping, pick, onFileIn
     },
   })
 
-const artifacts = computed(() => props.run.phases.flatMap((p, index) => (p.evidence ?? []).flatMap(e => {
-  const file = e.file
-  return file && !e.stale ? [{
-    label: file.name,
-    aside: '#' + (index + 1) + ' · r' + e.revision,
-    disabled: attachments.value.some(a => a.id === file.id),
-    onSelect() {
-      if (attachments.value.length + pending.value.length < MAX_ATTACHMENTS) attachments.value = [...attachments.value, file]
-    },
-  }] : []
-})))
+const full = computed(() => attachments.value.length + pending.value.length >= MAX_ATTACHMENTS)
+function add(file: Attachment) {
+  if (!full.value && !attachments.value.some(a => a.id === file.id)) attachments.value = [...attachments.value, file]
+}
+/** Files of the run that can go along again: what its steps attached as evidence, and its pictures. */
+const artifacts = computed(() => props.run.phases.flatMap(p => (p.evidence ?? []).flatMap(e =>
+  e.file && !e.stale && e.file.kind !== 'image' ? [{ file: e.file, phase: p.title }] : [])))
+const pictures = computed(() => (props.shots ?? []).filter(s => s.file).slice(0, 8))
+const attachItems = computed<MenuItem[]>(() => [
+  { label: t('teamUI.attachFile'), onSelect: pick },
+  ...pictures.value.map((s, i): MenuItem => ({
+    label: s.title, aside: props.run.phases.find(p => p.id === s.phase)?.title, disabled: full.value || attachments.value.some(a => a.id === s.file!.id),
+    ...(i ? {} : { group: t('teamUI.attachPictures') }), onSelect: () => add(s.file!),
+  })),
+  ...artifacts.value.map(({ file, phase }, i): MenuItem => ({
+    label: file.name, aside: phase, disabled: full.value || attachments.value.some(a => a.id === file.id),
+    ...(i ? {} : { group: t('setupUI.artifact') }), onSelect: () => add(file),
+  })),
+])
 
 function focus() { field.value?.focus() }
 defineExpose({ focus })
@@ -127,6 +137,7 @@ onMounted(() => {
   if (zone.value) visibility.observe(zone.value)
 })
 onBeforeUnmount(() => visibility?.disconnect())
+const bars = computed(() => Array.from({ length: 5 }, (_, i) => level.value * 5 > i))
 async function dictate() {
   if (props.disabled || loading.value) return
   if (phase.value === 'idle') {
@@ -156,125 +167,67 @@ function key(e: KeyboardEvent) {
 </script>
 
 <template>
-  <div ref="zone" class="compose input-surface" :class="{ expanded, 'is-error': validation }" :data-own-escape="speaking || undefined" @keydown="key" @focusout="blur" @click.self="focus">
-    <div v-if="heading" class="input-caption">
-      <label :for="id">{{ heading }}</label>
-      <UiIconButton size="sm" :label="t(expanded ? 'setupUI.collapseGoal' : 'setupUI.expandGoal')" @click="toggleSize">
-        <Minimize2 v-if="expanded" /><Maximize2 v-else />
-      </UiIconButton>
-    </div>
+  <div ref="zone" class="m-comp oc" :class="{ 'is-dropping': dropping, 'is-bad': validation, 'is-tall': tall }" :data-own-escape="speaking || undefined" @keydown="key" @focusout="blur">
+    <slot name="status" />
+    <ChatAttachmentList v-if="attachments.length || pending.length" class="oc__files" :attachments="attachments" :pending="pending" :removable="!disabled" @remove="removeAttachment" />
+    <slot name="files" />
+    <p v-if="dropping" class="oc__drop" aria-hidden="true">{{ t('chat.composer.drop') }}</p>
+    <input ref="fileInput" type="file" multiple hidden @change="onFileInput">
     <textarea
-      :id="id" ref="field" v-model="text" :aria-label="heading ? undefined : label || placeholder"
-      :aria-invalid="!!validation || undefined" :aria-describedby="validation ? id + '-error' : undefined" :placeholder="placeholder"
-      :rows="rows ?? 3" :maxlength="maxlength" :disabled="disabled" @paste="onPaste"
+      :id="id" ref="field" v-model="text" class="oc__text" :aria-label="label || placeholder"
+      :aria-invalid="!!validation || undefined" :aria-describedby="validation && id ? id + '-error' : undefined" :placeholder="placeholder"
+      :rows="rows ?? 2" :maxlength="maxlength" :disabled="disabled" @paste="onPaste"
     />
-    <p v-if="live" class="live">{{ live }}</p>
-    <p v-if="validation" :id="id + '-error'" role="alert">{{ validation }}</p>
-    <div class="bar">
-      <input ref="fileInput" type="file" multiple hidden @change="onFileInput">
-      <UiButton size="sm" variant="ghost" :disabled="disabled" :title="t('chat.composer.attach')" :aria-label="t('setupUI.attach')" @click="pick">
-        <Paperclip /><span class="attach-label">{{ t('setupUI.attach') }}</span>
-      </UiButton>
-      <UiMenu v-if="artifacts.length" :items="artifacts" :label="t('setupUI.artifact')">
-        <template #default="{ toggle: show }">
-          <UiIconButton size="sm" :label="t('setupUI.artifact')" :disabled="disabled || attachments.length + pending.length >= MAX_ATTACHMENTS" @click="show"><FolderOpen /></UiIconButton>
-        </template>
-      </UiMenu>
-      <span v-if="speaking" class="speech" role="status">
-        <template v-if="phase === 'recording'">
-          <span class="sr-only">{{ t('chat.composer.recording') }}</span>
-          <meter :aria-label="t('chat.composer.recording')" :value="level" max="1" />
-          <span class="tabular">{{ Math.floor(seconds / 60) }}:{{ String(seconds % 60).padStart(2, '0') }}</span>
-        </template>
-        <template v-else-if="phase === 'transcribing'">{{ t('chat.composer.transcribing') }}</template>
-      </span>
-      <UiButton v-if="phase !== 'transcribing'" size="sm" variant="ghost" :disabled="disabled || loading" :aria-label="dictateLabel" :title="dictateLabel + ' · ' + modLabel() + '+Shift+Space'" @click="dictate">
-        <Square v-if="speaking" /><Mic v-else /><span class="mic-label">{{ dictateLabel }}</span>
-      </UiButton>
-      <UiIconButton v-if="speaking" size="sm" :label="t('common.actions.cancel')" @click="discard"><X /></UiIconButton>
-      <span v-if="maxlength" class="count tabular">{{ text.length.toLocaleString(formatLocale()) }} / {{ maxlength.toLocaleString(formatLocale()) }}</span>
-    </div>
-    <template v-if="attachments.length || pending.length">
-      <ChatAttachmentList :attachments="attachments" :pending="pending" :removable="!disabled" @remove="removeAttachment" />
-      <p>{{ privateQuestion ? t('runUI.privateFiles') : remote ? t('orchestrator.setup.remoteFiles') : t('setupUI.local') }}</p>
-    </template>
-    <p v-if="attachError || failed.length" role="alert">
-      {{ attachError || failed.map(j => j.name).join(', ') }}
+    <p v-if="live" class="oc__line m-quiet">{{ live }}</p>
+    <p v-if="validation" :id="id ? id + '-error' : undefined" class="oc__line m-small is-fail" role="alert">{{ validation }}</p>
+    <p v-if="attachError || failed.length" class="oc__line m-small is-fail" role="alert">
+      <span class="m-grow">{{ attachError || failed.map(j => j.name).join(', ') }}</span>
       <UiButton v-if="failed.length" size="sm" variant="ghost" :disabled="disabled" @click="retry">{{ t('common.actions.retry') }}</UiButton>
-      <UiIconButton v-if="failed.length" size="sm" :label="t('common.actions.close')" @click="failed = []; attachError = null"><X /></UiIconButton>
+      <UiIconButton v-if="failed.length" :label="t('common.actions.close')" @click="failed = []; attachError = null"><X /></UiIconButton>
     </p>
-    <p v-if="error" role="alert">
-      {{ error }}
+    <p v-if="error" class="oc__line m-small is-fail" role="alert">
+      <span class="m-grow">{{ error }}</span>
       <UiButton size="sm" variant="ghost" @click="ws.openSettings('voice')">{{ t('setupUI.voice') }}</UiButton>
     </p>
-    <p v-if="dropping" class="drop">{{ t('chat.composer.drop') }}</p>
+    <p v-if="attachments.length || pending.length" class="oc__line m-small m-quiet">{{ privateQuestion ? t('runUI.privateFiles') : remote ? t('orchestrator.setup.remoteFiles') : t('setupUI.local') }}</p>
+    <div class="m-comp__c">
+      <slot name="left" />
+      <div class="oc__voice m-small m-quiet" role="status" aria-live="polite">
+        <template v-if="phase === 'recording'">
+          <span class="oc__rec" aria-hidden="true" />
+          <span class="tabular" :aria-label="t('chat.composer.recording')">{{ Math.floor(seconds / 60) }}:{{ String(seconds % 60).padStart(2, '0') }}</span>
+          <span class="oc__meter" aria-hidden="true"><i v-for="(on, i) in bars" :key="i" :class="{ 'is-on': on }" /></span>
+        </template>
+        <template v-else-if="phase === 'transcribing'">{{ t('chat.composer.transcribing') }}</template>
+        <span v-else-if="maxlength && text.length > maxlength * 0.9" class="tabular">{{ text.length.toLocaleString(formatLocale()) }} / {{ maxlength.toLocaleString(formatLocale()) }}</span>
+      </div>
+      <UiIconButton v-if="speaking" :label="t('common.actions.cancel')" shortcut="Esc" @click="discard"><X /></UiIconButton>
+      <template v-else>
+        <UiMenu v-if="attachItems.length > 1" :items="attachItems" :width="304" placement="top-end" :label="t('setupUI.attach')">
+          <template #default="{ toggle: show, open: shown }"><UiIconButton :label="t('chat.composer.attach')" :active="shown" :disabled="disabled" aria-haspopup="menu" :aria-expanded="shown" @click="show"><Paperclip /></UiIconButton></template>
+        </UiMenu>
+        <UiIconButton v-else :label="t('chat.composer.attach')" :disabled="disabled" @click="pick"><Paperclip /></UiIconButton>
+      </template>
+      <UiIconButton :label="dictateLabel" :shortcut="modLabel() + '+Shift+Space'" :active="speaking" :disabled="disabled || loading || phase === 'transcribing'" @click="dictate"><Square v-if="speaking" /><Mic v-else /></UiIconButton>
+      <slot name="send" />
+    </div>
   </div>
 </template>
 
 <style scoped>
-.compose {
-  position: relative;
-  container: composer / inline-size;
-  /* The grip belongs to the whole field. Only the text row absorbs a drag,
-     leaving room for the toolbar, files and messages at the smallest size. */
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(2lh, 1fr);
-  resize: vertical;
-  overflow: auto;
-  min-height: min-content;
-  max-height: max(12lh, 55vh);
-  min-width: 0;
-  padding: var(--space-2);
-}
-.compose:has(> .input-caption) {
-  grid-template-rows: auto minmax(2lh, 1fr);
-  padding: var(--space-2) var(--space-4);
-}
-.compose.expanded { height: min(22lh, 55vh); }
-.input-caption { display: flex; align-items: center; justify-content: space-between; }
-.input-caption label { flex: 1; cursor: text; }
-.input-caption + textarea { padding-inline: 0; font-size: var(--text-lg); }
-textarea {
-  display: block;
-  width: 100%;
-  resize: none;
-  min-height: 0;
-  padding: var(--space-1);
-  border: 0;
-  background: transparent;
-  color: var(--fg);
-  font: inherit;
-  font-size: var(--text-md);
-  line-height: var(--leading-chat);
-  outline: none;
-}
-textarea::placeholder, p { color: var(--fg-subtle); }
-.bar, .speech { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
-.bar {
-  margin-top: var(--space-2);
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--line);
-}
-.speech, .count { font-size: var(--text-xs); }
-.count { margin-inline: auto var(--space-2); color: var(--fg-subtle); }
-@container composer (max-width: 360px) {
-  .bar:has(.speech) .count { display: none; }
-}
-@container composer (max-width: 300px) {
-  .count { display: none; }
-  .bar:has(.menu, meter) .attach-label { display: none; }
-  .bar:has(meter) .mic-label { display: none; }
-}
-@container composer (max-width: 260px) {
-  .attach-label { display: none; }
-}
-@container composer (max-width: 195px) {
-  .mic-label { display: none; }
-}
-meter { width: 48px; }
-p { font-size: var(--text-xs); margin: var(--space-1); overflow-wrap: anywhere; }
-.live { font-size: var(--text-md); max-height: 7em; overflow: auto; }
-p[role="alert"] { color: var(--ripe-error-fg); }
-.drop { position: absolute; inset: 0; display: grid; place-items: center; background: var(--bg-panel); color: var(--accent-ink); pointer-events: none; }
+.oc { position: relative; container-type: inline-size; }
+.oc__text { field-sizing: content; min-height: 42px; max-height: 240px; }
+.is-tall .oc__text { min-height: 104px; max-height: 50vh; }
+.oc__files { padding: 12px 23px 0; }
+.oc__line { display: flex; align-items: center; gap: 8px; margin: 0; padding: 4px 11px 4px 23px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.oc.is-dropping { border-color: var(--focus-ring); }
+.oc.is-bad { border-color: var(--ripe-error); }
+.oc__drop { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; margin: 0; border-radius: inherit; background: var(--bg-inset); pointer-events: none; }
+.oc__voice { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 0 4px; white-space: nowrap; }
+.oc__rec { width: 8px; height: 8px; border-radius: 50%; background: var(--ripe-error); animation: oc-rec 1.4s var(--ease-in-out) infinite; }
+@keyframes oc-rec { 50% { opacity: 0.35; } }
+.oc__meter { display: flex; align-items: center; gap: 2px; height: 12px; }
+.oc__meter i { width: 2px; height: 8px; background: var(--line-strong); }
+.oc__meter i.is-on { background: var(--fg-muted); }
+@media (prefers-reduced-motion: reduce) { .oc__rec { animation: none; } }
 </style>

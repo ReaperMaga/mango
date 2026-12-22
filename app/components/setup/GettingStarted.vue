@@ -1,18 +1,19 @@
 <script setup lang="ts">
-import { Check, CircleAlert, CircleCheck, CircleDashed, Copy, ExternalLink, TriangleAlert } from 'lucide-vue-next'
+import { Boxes, Check, Copy, Ellipsis, ExternalLink, GitBranch } from 'lucide-vue-next'
 import type { AuthStatus, SetupTool, SetupToolId } from '~/types/ipc'
 import type { CliAgentId as AgentId } from '~/types/chat'
 import { call, openExternal } from '~/composables/useBackend'
 import { AGENT_CLI, OPENCODE_GO, copyToClipboard, goConnected, opencodeLogin, shortVersion } from '~/utils/agentCli'
 import { useWorkspace } from '~/stores/workspace'
 import { useLore } from '~/stores/lore'
+import type { MenuItem } from '~/types/ui'
 import LoginTerminal from '~/components/settings/LoginTerminal.vue'
 
 /**
  * "Get started": shown on the first launch, and from the palette or Settings
- * later. Lists the agent CLIs, git and (optional) Lore, installs what is missing with each
- * vendor's own installer (picked by the backend, run in a terminal here so the
- * user can follow it and answer its prompts), then signs in to the agents.
+ * later. A row for each agent CLI, git and (optional) Lore, with the one thing to do next at its end: install it with
+ * the vendor's own installer (picked by the backend), then sign in to an agent. Either runs in a terminal under its
+ * row, so the user can follow it and answer its prompts.
  */
 const { t } = useI18n()
 const ws = useWorkspace()
@@ -71,6 +72,21 @@ function account(tool: SetupTool): string {
   return a.account ?? (a.method ? t('agents.cli.withMethod', { method: a.method }) : '')
 }
 
+/** Its second line: the account it is signed in with, what to do when Mango cannot install it, else what it is for. */
+function about(tool: SetupTool): string {
+  if (!tool.installed && !tool.install) return t('start.setup.cantInstall')
+  return (stateOf(tool) === 'signed-in' && account(tool)) || t(`start.setup.role.${tool.id}`)
+}
+/** OpenCode works without a sign-in: what it can be connected to is behind its dots. */
+const connects = (tool: SetupTool) => stateOf(tool) === 'signed-in' && isAgent(tool.id) && !!AGENT_CLI[tool.id]?.optionalSignIn
+const connectItems = (tool: SetupTool): MenuItem[] => [
+  ...(goConnected(auth[tool.id as AgentId] as AuthStatus) ? [] : [
+    { label: t('agents.cli.goSignIn'), disabled: !!job.value, onSelect: () => run(tool, 'signin', opencodeLogin(tool.version, OPENCODE_GO.provider)) },
+    { label: t('agents.cli.goSubscribe'), onSelect: () => openExternal(OPENCODE_GO.subscribeUrl) },
+  ]),
+  { label: t('agents.cli.connectAnother'), disabled: !!job.value, onSelect: () => run(tool, 'signin', opencodeLogin(null)) },
+]
+
 /** At least one agent can take a chat. */
 const ready = computed(() => tools.value?.some(f => stateOf(f) === 'signed-in') ?? false)
 
@@ -91,6 +107,7 @@ const job = ref<Job | null>(null)
 const busy = computed(() => !!job.value && job.value.phase !== 'failed')
 const jobEl = ref<HTMLElement | null>(null)
 const listEl = ref<HTMLElement | null>(null)
+const holdJob = (el: unknown) => { jobEl.value = el as HTMLElement | null }
 
 watch(open, (isOpen) => {
   if (isOpen) refresh()
@@ -174,169 +191,90 @@ function close() {
 
 <template>
   <UiDialog :open="open" :title="t('start.setup.title')" :width="600" :dismissible="!busy" @close="close">
-    <div class="setup">
-      <p class="setup__lede">
-        {{ t('start.setup.lede') }}
-      </p>
+    <p class="m-second setup__lede">{{ t('start.setup.lede') }}</p>
 
-      <p v-if="checkError" class="setup__error" role="alert">
-        <TriangleAlert aria-hidden="true" />
-        <span>{{ t('start.setup.checkFailed', { message: checkError }) }}</span>
-        <UiButton size="sm" :loading="checking" @click="refresh">{{ t('common.actions.retry') }}</UiButton>
-      </p>
-
-      <ul v-else ref="listEl" class="tools" :aria-label="t('start.setup.tools')" :aria-busy="!tools || undefined">
-        <template v-if="!tools">
-          <li v-for="id in ORDER" :key="id" class="tool tool--skeleton" aria-hidden="true">
-            <span class="tool__lead"><span class="ring" /></span>
-            <span class="tool__main">
-              <span class="tool__bar" />
-              <span class="tool__bar tool__bar--short" />
-            </span>
-          </li>
-        </template>
-
-        <template v-else>
-        <li v-for="tool in tools" :key="tool.id" class="tool" :class="`tool--${stateOf(tool)}`">
-          <span class="tool__lead" aria-hidden="true">
-            <span v-if="stateOf(tool) === 'checking'" class="ring" />
-            <CircleDashed v-else-if="stateOf(tool) === 'missing'" class="tool__icon tool__icon--idle" />
-            <CircleAlert v-else-if="stateOf(tool) === 'signed-out'" class="tool__icon tool__icon--warn" />
-            <CircleCheck v-else class="tool__icon tool__icon--ok" />
-          </span>
-
-          <div class="tool__main">
-            <div class="tool__head">
-              <h3 class="tool__name">{{ tool.name }}</h3>
-              <span v-if="tool.version" class="tool__version tabular" :title="tool.path ?? undefined">{{ shortVersion(tool.version) }}</span>
-              <span v-if="isOptional(tool.id)" class="tool__tag">{{ t('start.setup.optional') }}</span>
-            </div>
-            <p class="tool__state" role="status">
-              <span v-if="stateOf(tool) === 'checking'" class="tool__word">{{ t('agents.cli.checkingSignIn') }}</span>
-              <span v-else-if="stateOf(tool) === 'missing'" class="tool__word">{{ t('agents.cli.notInstalled') }}</span>
-              <span v-else-if="stateOf(tool) === 'signed-out'" class="tool__word tool__word--warn">{{ t('agents.cli.notSignedIn') }}</span>
-              <span v-else-if="stateOf(tool) === 'signed-in'" class="tool__word tool__word--ok">{{ t('start.setup.ready') }}</span>
-              <span v-else class="tool__word tool__word--ok">{{ t('agents.cli.installed') }}</span>
-              <span class="tool__more">
-                <template v-if="stateOf(tool) === 'signed-in' && account(tool)">{{ account(tool) }}</template>
-                <template v-else>{{ t(`start.setup.role.${tool.id}`) }}</template>
-              </span>
-            </p>
-            <p v-if="stateOf(tool) === 'signed-in' && isAgent(tool.id) && AGENT_CLI[tool.id]?.optionalSignIn" class="tool__links">
-              <button v-if="!goConnected(auth[tool.id] as AuthStatus)" type="button" class="tool__link" @click="openExternal(OPENCODE_GO.subscribeUrl)">{{ t('agents.cli.goSubscribe') }}</button>
-              <button type="button" class="tool__link" :disabled="!!job" @click="run(tool, 'signin', opencodeLogin(null))">{{ t('agents.cli.connectAnother') }}</button>
-            </p>
-            <p v-if="!tool.installed && tool.install" class="tool__cmd">
-              <span class="tool__via">{{ tool.install.via }}:</span>
-              <code class="selectable" :title="tool.install.command">{{ tool.install.command }}</code>
-            </p>
-            <p v-else-if="!tool.installed" class="tool__cmd">
-              {{ t('start.setup.cantInstall') }}
-            </p>
-          </div>
-
-          <span class="tool__actions">
-            <template v-if="stateOf(tool) === 'missing'">
-              <UiButton v-if="tool.install" size="sm" :disabled="!!job" @click="run(tool, 'install')">{{ t('common.actions.install') }}</UiButton>
-              <UiButton v-else variant="ghost" size="sm" @click="openExternal(tool.helpUrl)">
-                <ExternalLink />{{ t('start.setup.downloadPage') }}
-              </UiButton>
-            </template>
-            <UiButton
-              v-else-if="stateOf(tool) === 'signed-out' && isAgent(tool.id) && AGENT_CLI[tool.id]"
-              size="sm"
-              :disabled="!!job"
-              @click="run(tool, 'signin')"
-            >
-              {{ t('common.actions.signIn') }}
-            </UiButton>
-            <UiButton
-              v-else-if="stateOf(tool) === 'signed-in' && isAgent(tool.id) && AGENT_CLI[tool.id]?.optionalSignIn && !goConnected(auth[tool.id] as AuthStatus)"
-              size="sm"
-              :disabled="!!job"
-              @click="run(tool, 'signin', opencodeLogin(tool.version, OPENCODE_GO.provider))"
-            >
-              {{ t('agents.cli.goSignIn') }}
-            </UiButton>
-            <span v-else-if="isAgent(tool.id) && AGENT_CLI[tool.id]?.optionalSignIn && goConnected(auth[tool.id] as AuthStatus)" class="tool__word tool__word--ok">{{ t('agents.cli.goConnected') }}</span>
-          </span>
-        </li>
-        </template>
-      </ul>
-
-      <!-- the installer or the CLI's sign-in, running right here -->
-      <section
-        v-if="job"
-        ref="jobEl"
-        class="job"
-        :class="`job--${job.phase}`"
-        :aria-label="jobTitle"
-      >
-        <header class="job__head">
-          <span class="job__status" role="status">
-            <TriangleAlert v-if="job.phase === 'failed'" class="job__warn" aria-hidden="true" />
-            <span v-else class="ring" :class="{ 'ring--work': job.phase === 'running' }" aria-hidden="true" />
-            <span class="job__title">{{ jobTitle }}</span>
-          </span>
-          <span class="job__actions">
-            <template v-if="job.phase === 'running' && job.link">
-              <UiButton variant="ghost" size="sm" :title="job.link" @click="openExternal(job.link)">
-                <ExternalLink />{{ t('agents.cli.openSignInPage') }}
-              </UiButton>
-              <UiButton variant="ghost" size="sm" @click="copyLink(job.link)">
-                <Check v-if="copied" /><Copy v-else />{{ copied ? t('common.actions.copied') : t('agents.cli.copyLink') }}
-              </UiButton>
-            </template>
-            <UiButton v-if="job.phase === 'failed'" size="sm" @click="run(job.tool, job.kind, job.command)">{{ t('common.actions.retry') }}</UiButton>
-            <UiButton v-if="job.phase !== 'verifying'" variant="ghost" size="sm" @click="finish">
-              {{ job.phase === 'failed' ? t('common.actions.close') : job.kind === 'install' ? t('start.setup.stop') : t('common.actions.cancel') }}
-            </UiButton>
-          </span>
-        </header>
-
-        <p v-if="job.phase === 'failed'" class="job__note selectable" role="alert">
-          {{ job.note }} {{ t('agents.cli.outputKept') }}
-        </p>
-
-        <div class="job__term">
-          <LoginTerminal
-            v-if="job.kind === 'install'"
-            :key="`install-${job.attempt}`"
-            :start="startInstall(job.tool.id)"
-            :label="t('agents.cli.installer', { name: job.tool.name })"
-            :rows="10"
-            @exit="onExit"
-            @failed="onFailed"
-          />
-          <LoginTerminal
-            v-else-if="isAgent(job.tool.id) && AGENT_CLI[job.tool.id]"
-            :key="`signin-${job.attempt}`"
-            :command="job.command ?? AGENT_CLI[job.tool.id]!.login"
-            :label="t('agents.cli.signInTerminal', { name: job.tool.name })"
-            :rows="10"
-            @exit="onExit"
-            @failed="onFailed"
-            @link="job.link = $event"
-          />
-        </div>
-
-        <p v-if="job.phase === 'running'" class="job__hint">
-          <template v-if="job.kind === 'install'">
-            {{ t('start.setup.answerInstaller') }}
-            <template v-if="isWindows">{{ t('start.setup.windowsAsks') }}</template>
-          </template>
-          <i18n-t v-else keypath="start.setup.signInHint" scope="global">
-            <template #keys><kbd>{{ modKey }}</kbd><kbd>V</kbd></template>
-            <template #enter><kbd>Enter</kbd></template>
-          </i18n-t>
-        </p>
-      </section>
+    <div v-if="checkError" class="setup__error" role="alert">
+      <span class="m-grow">{{ t('start.setup.checkFailed', { message: checkError }) }}</span>
+      <UiButton :loading="checking" @click="refresh">{{ t('common.actions.retry') }}</UiButton>
     </div>
 
+    <ul v-else ref="listEl" class="tools" :aria-label="t('start.setup.tools')" :aria-busy="!tools || undefined">
+      <li v-if="!tools" class="tools__wait"><UiStatus tone="busy">{{ t('start.setup.checking') }}</UiStatus></li>
+      <li v-for="tool in tools ?? []" :key="tool.id">
+        <div class="m-set">
+          <span class="m-set__i">
+            <UiAgentIcon v-if="isAgent(tool.id)" :agent="tool.id" />
+            <component :is="tool.id === 'git' ? GitBranch : Boxes" v-else aria-hidden="true" />
+          </span>
+          <div class="setup__main">
+            {{ tool.name }}
+            <span v-if="tool.version" class="m-small m-quiet tabular" :title="tool.path ?? undefined">{{ shortVersion(tool.version) }}</span>
+            <span v-else-if="isOptional(tool.id)" class="m-small m-quiet">{{ t('start.setup.optional') }}</span>
+            <p class="m-set__s">{{ about(tool) }}</p>
+          </div>
+          <span class="m-set__c" role="status">
+            <UiStatus v-if="stateOf(tool) === 'checking'" tone="busy">{{ t('agents.cli.checkingSignIn') }}</UiStatus>
+            <template v-else-if="stateOf(tool) === 'missing'">
+              <UiButton v-if="tool.install" :disabled="!!job" :title="`${tool.install.via}: ${tool.install.command}`" @click="run(tool, 'install')">{{ t('common.actions.install') }}</UiButton>
+              <UiButton v-else @click="openExternal(tool.helpUrl)"><ExternalLink />{{ t('start.setup.downloadPage') }}</UiButton>
+            </template>
+            <UiButton v-else-if="stateOf(tool) === 'signed-out'" :disabled="!!job" @click="run(tool, 'signin')">{{ t('common.actions.signIn') }}</UiButton>
+            <template v-else>
+              <UiStatus tone="good">{{ stateOf(tool) === 'installed' ? t('agents.cli.installed') : connects(tool) && goConnected(auth[tool.id as AgentId] as AuthStatus) ? t('agents.cli.goConnected') : t('start.setup.ready') }}</UiStatus>
+              <UiMenu v-if="connects(tool)" class="setup__more" :items="connectItems(tool)" placement="bottom-end" :label="t('common.actions.more')">
+                <template #default="{ toggle, open: shown }">
+                  <UiIconButton :label="t('common.actions.more')" aria-haspopup="menu" :aria-expanded="shown" @click="toggle"><Ellipsis /></UiIconButton>
+                </template>
+              </UiMenu>
+            </template>
+          </span>
+        </div>
+
+        <!-- The installer or the CLI's sign-in, running right here. -->
+        <section v-if="job && job.tool.id === tool.id" :ref="holdJob" class="job" :aria-label="jobTitle">
+          <div class="job__line">
+            <UiStatus class="m-grow" role="status" :tone="job.phase === 'failed' ? 'bad' : 'busy'">{{ jobTitle }}</UiStatus>
+            <template v-if="job.phase === 'running' && job.link">
+              <UiButton :title="job.link" @click="openExternal(job.link)"><ExternalLink />{{ t('agents.cli.openSignInPage') }}</UiButton>
+              <UiIconButton :label="copied ? t('common.actions.copied') : t('agents.cli.copyLink')" @click="copyLink(job.link)"><Check v-if="copied" /><Copy v-else /></UiIconButton>
+            </template>
+            <UiButton v-if="job.phase !== 'verifying'" variant="ghost" @click="finish">
+              {{ job.phase === 'failed' ? t('common.actions.close') : job.kind === 'install' ? t('start.setup.stop') : t('common.actions.cancel') }}
+            </UiButton>
+            <UiButton v-if="job.phase === 'failed'" @click="run(job.tool, job.kind, job.command)">{{ t('common.actions.retry') }}</UiButton>
+          </div>
+          <p v-if="job.phase === 'failed'" class="job__note is-fail selectable" role="alert">{{ job.note }} {{ t('agents.cli.outputKept') }}</p>
+          <div class="job__term">
+            <LoginTerminal
+              v-if="job.kind === 'install'"
+              :key="`install-${job.attempt}`"
+              :start="startInstall(job.tool.id)"
+              :label="t('agents.cli.installer', { name: job.tool.name })"
+              :rows="10"
+              @exit="onExit"
+              @failed="onFailed"
+            />
+            <LoginTerminal
+              v-else-if="isAgent(job.tool.id) && AGENT_CLI[job.tool.id]"
+              :key="`signin-${job.attempt}`"
+              :command="job.command ?? AGENT_CLI[job.tool.id]!.login"
+              :label="t('agents.cli.signInTerminal', { name: job.tool.name })"
+              :rows="10"
+              @exit="onExit"
+              @failed="onFailed"
+              @link="job.link = $event"
+            />
+          </div>
+          <p v-if="job.phase === 'running'" class="job__note">
+            <template v-if="job.kind === 'install'">{{ t('start.setup.answerInstaller') }}{{ isWindows ? ` ${t('start.setup.windowsAsks')}` : '' }}</template>
+            <template v-else>{{ t('start.setup.signInHint', { keys: `${modKey} V`, enter: 'Enter' }) }}</template>
+          </p>
+        </section>
+      </li>
+    </ul>
+
+    <template #note>{{ t('start.setup.later', { keys: `${modKey} K` }) }}</template>
     <template #footer>
-      <i18n-t keypath="start.setup.later" tag="span" scope="global" class="setup__later">
-        <template #keys><kbd>{{ modKey }}</kbd><kbd>K</kbd></template>
-      </i18n-t>
       <UiButton v-if="ready" variant="primary" data-autofocus :disabled="busy" @click="close">{{ t('common.actions.done') }}</UiButton>
       <UiButton v-else variant="ghost" :disabled="busy" @click="close">{{ t('start.setup.skip') }}</UiButton>
     </template>
@@ -344,191 +282,17 @@ function close() {
 </template>
 
 <style scoped>
-.setup { display: grid; gap: var(--space-4); }
-.setup__lede {
-  margin: 0;
-  max-width: 68ch;
-  font-size: var(--text-sm);
-  line-height: var(--leading-normal);
-  color: var(--fg-muted);
-  text-wrap: pretty;
-}
-.setup__error {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin: 0;
-  font-size: var(--text-sm);
-}
-.setup__error :deep(svg) { flex: none; width: 15px; height: 15px; color: var(--ripe-error); }
-.setup__error span { flex: 1; }
-.setup__later {
-  margin-right: auto;
-  font-size: var(--text-xs);
-  color: var(--fg-subtle);
-}
-.setup__later kbd { margin: 0 1px; vertical-align: 1px; }
-
-/* ---- tool rows ---- */
-.tools { margin: 0; padding: 0; list-style: none; }
-.tool {
-  display: grid;
-  grid-template-columns: 14px minmax(0, 1fr) auto;
-  column-gap: var(--space-3);
-  align-items: start;
-  padding: var(--space-3) 0;
-  border-top: 1px solid var(--line);
-}
-.tool__lead {
-  display: grid;
-  place-items: center;
-  width: 14px;
-  height: 20px;
-}
-.tool__icon { width: 14px; height: 14px; stroke-width: 1.85; }
-.tool__icon--ok { color: var(--ripe-queued); }
-.tool__icon--warn { color: var(--ripe-waiting); }
-.tool__icon--idle { color: var(--ripe-idle); }
-
-.tool__main { min-width: 0; display: grid; gap: 2px; }
-.tool__head { display: flex; align-items: baseline; gap: var(--space-2); min-height: 20px; }
-.tool__name {
-  margin: 0;
-  font-size: var(--text-md);
-  font-weight: 600;
-  letter-spacing: -0.005em;
-  color: var(--fg);
-}
-.tool__version { font-size: var(--text-xs); color: var(--fg-subtle); }
-.tool__tag {
-  padding: 0 var(--space-1);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-xs);
-  font-size: var(--text-xs);
-  line-height: 16px;
-  color: var(--fg-subtle);
-}
-.tool__state {
-  display: flex;
-  gap: var(--space-2);
-  min-width: 0;
-  margin: 0;
-  font-size: var(--text-sm);
-}
-.tool__word { flex: none; font-weight: 560; color: var(--fg-muted); }
-.tool__word--ok { color: var(--ripe-queued-fg); }
-.tool__word--warn { color: var(--ripe-waiting-fg); }
-.tool__more {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--fg-subtle);
-}
-.tool__cmd {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  min-width: 0;
-  margin: var(--space-1) 0 0;
-  font-size: var(--text-xs);
-  color: var(--fg-subtle);
-}
-.tool__via { flex: none; }
-.tool__links { display: flex; flex-wrap: wrap; gap: var(--space-3); margin: var(--space-1) 0 0; font-size: var(--text-xs); }
-.tool__link {
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  color: var(--accent-ink);
-  cursor: pointer;
-}
-.tool__link:hover:not(:disabled) { text-decoration: underline; }
-.tool__link:disabled { color: var(--fg-muted); cursor: default; }
-.tool__link:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 2px; border-radius: var(--radius-xs); }
-.tool__cmd code {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-xs);
-  color: var(--fg-muted);
-}
-.tool__actions {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-height: 20px;
-}
-
-/* loading rows hold the final layout */
-.tool__bar {
-  display: block;
-  width: 140px;
-  height: 10px;
-  margin: 5px 0;
-  border-radius: var(--radius-xs);
-  background: var(--bg-active);
-}
-.tool__bar--short { width: 220px; opacity: 0.6; }
-
-/* ---- spinner ---- */
-.ring {
-  display: block;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  border: 1.75px solid var(--fg-subtle);
-  border-right-color: transparent;
-  animation: setup-turn 0.7s linear infinite;
-}
-.ring--work { border-color: var(--ripe-running); border-right-color: transparent; }
-@keyframes setup-turn { to { transform: rotate(360deg); } }
-
-/* ---- embedded terminal ---- */
-.job {
-  scroll-margin: var(--space-4);
-  background: transparent;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-}
-.job:focus-within { border-color: var(--accent-line); }
-.job--failed, .job--failed:focus-within { border-color: color-mix(in oklch, var(--ripe-error) 45%, transparent); }
-.job__head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 38px;
-  padding: 0 var(--space-2) 0 var(--space-3);
-}
-.job__status { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); }
-.job__title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-sm);
-  font-weight: 560;
-}
-.job__warn { flex: none; width: 14px; height: 14px; stroke-width: 1.85; color: var(--ripe-error); }
-.job__actions { flex: none; display: inline-flex; align-items: center; gap: var(--space-1); }
-.job__note {
-  margin: 0;
-  padding: 0 var(--space-3) var(--space-2);
-  font-size: var(--text-xs);
-  color: var(--ripe-error-fg);
-  text-wrap: pretty;
-}
-.job__term { border-top: 1px solid var(--line); background: var(--term-bg); }
-.job__hint {
-  margin: 0;
-  padding: var(--space-2) var(--space-3);
-  border-top: 1px solid var(--line);
-  font-size: var(--text-xs);
-  color: var(--fg-subtle);
-  text-wrap: pretty;
-}
-.job__hint kbd { margin: 0 1px; vertical-align: 1px; }
+.setup__lede { max-width: 70ch; text-wrap: pretty; }
+.setup__error { display: flex; align-items: center; gap: 16px; color: var(--ripe-error-fg); }
+/* The rows bring their own 24px edge. */
+.tools { margin: 0 -23px; padding: 0; list-style: none; }
+.tools__wait { height: 280px; padding: 16px 24px; }
+.setup__main { min-width: 0; }
+.setup__more { margin: 0 -6px 0 -4px; }
+.job { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 0 24px 16px 48px; scroll-margin: 16px; }
+.job__line { display: flex; align-items: center; gap: 8px; min-height: var(--h-ctl); }
+.job__note { margin: 0; color: var(--fg-subtle); font-size: var(--text-xs); line-height: var(--lh-xs); text-wrap: pretty; }
+.job__note.is-fail { color: var(--ripe-error-fg); }
+.job__term { overflow: hidden; border: 1px solid var(--line-soft); border-radius: var(--radius-sm); }
+.job__term:focus-within { border-color: var(--focus-ring); }
 </style>

@@ -69,7 +69,7 @@ Merge requests work the same way, with GitLab's numbering:
 <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>R</kbd> shows the project's releases, newest first, and the GitHub Actions runs (on GitLab, the tag pipelines) that build them.
 
 - **A build that is running** sits on top with its jobs as a row of steps. So does a draft whose build failed, and a run of the release workflow started by hand (a trial build).
-- **The Releases tab and the tool stripe button** show a turning ring while a release builds. A failed or cancelled draft build shows a red cross until a newer release succeeds. The draft stays in the list.
+- **The Releases tab and the tool window's icon** show a turning ring while a release builds. A failed or cancelled draft build shows a red cross until a newer release succeeds. The draft stays in the list.
 - **A release** opens to its tag and commit, the workflow run with each job (running and failed ones first, with times, and an estimate for a running build from how long the last ones took), its files grouped by platform, and its notes. Each `.sig` signature is folded into the file it signs; click a file to download it in your browser.
 - **A job** opens its log, as in Pull requests.
 - **Re-run** a failed build's failed jobs, or **cancel** a running one; Mango asks first. On GitLab, **Retry** runs a pipeline's failed jobs again and **Run again** starts a new pipeline on the tag.
@@ -85,7 +85,7 @@ Mango refreshes every 15 seconds during a build (30 seconds with the Releases ta
 - Runs that are going sit on top with their jobs as a row of steps; finished ones below, with how long ago they ended.
 - A run opens to its branch, commit, what started it, how long it took (or about when it will be done), and its jobs, failed ones first. A job opens its log.
 - **Re-run** a failed run's failed jobs, **run** a finished one again, or **cancel** a running one; Mango asks first.
-- The tool stripe button shows a turning ring while a workflow runs and a red cross when the newest run of a workflow on your branch failed.
+- The tool window's icon shows a turning ring while a workflow runs and a red cross when the newest run of a workflow on your branch failed.
 
 Mango reads it when you first open the window, then every 10 seconds while a run is going and the window is open (30 seconds while it is closed), every minute otherwise, and never while the app is hidden.
 

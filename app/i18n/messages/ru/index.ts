@@ -1,5 +1,6 @@
 import { runUI } from '../runUI.ts'
 import { graphUI } from '../graphUI.ts'
+import { teamUI } from '../teamUI.ts'
 import { setupUI } from '../setupUI.ts'
 import type { Messages } from '../en/index.ts'
 import { actions } from './actions.ts'
@@ -45,6 +46,7 @@ export const ru: Messages = {
   setupUI: setupUI.ru,
   runUI: runUI.ru,
   graphUI: graphUI.ru,
+  teamUI: teamUI.ru,
   plugins,
   project,
   releases,

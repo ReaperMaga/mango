@@ -1,5 +1,6 @@
 import { computed, type Component } from 'vue'
 import App from './App.vue'
+import { dueCount } from './due.ts'
 import { readRoute, TAB_KEY, VIEW_ID, type Planner, type Route } from './context.ts'
 import { createConnection } from './data/connection.ts'
 import { LocalSource } from './data/local.ts'
@@ -52,6 +53,12 @@ export function activate(mango: MangoPluginApi) {
     go: route => open({ collectionId: route.collectionId ?? store.lastCollection(), ...route }),
   }
 
+  /** At the end of the planner's row in the sidebar. */
+  const due = computed(() => {
+    const n = store.collections.value.reduce((sum, c) => sum + dueCount(c, store.items(c.id).items, store.now.value), 0)
+    return n ? strings.due(n) : ''
+  })
+
   /** The collections are there; says so when they could not be read. */
   async function loaded(): Promise<boolean> {
     if (store.status.value !== 'ready') await store.load()
@@ -85,7 +92,7 @@ export function activate(mango: MangoPluginApi) {
     icon: 'cloud',
     view: { component: ServerSettings as Component, props: { planner, server } },
   })
-  mango.ui.navItems.register({ id: 'planner', title: strings.planner, icon: ICON, shortcut: 'planner', active: isOpen, run: () => open() })
+  mango.ui.navItems.register({ id: 'planner', title: strings.planner, icon: ICON, shortcut: 'planner', info: () => due.value, active: isOpen, run: () => open() })
   mango.shortcuts.register({ id: 'planner', label: strings.commands.open, key: 'Mod+Shift+D', run: toggle })
 
   mango.commands.register({ id: 'open', title: strings.commands.open, icon: ICON, keywords: 'board kanban tasks notes table', run: () => open() })

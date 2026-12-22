@@ -1,5 +1,4 @@
 export const agents = {
-  /** Installing and signing in to a command-line tool, wherever that happens. */
   cli: {
     checkingSignIn: 'Checking sign-in…',
     checkFailed: 'Couldn\'t check sign-in',
@@ -68,7 +67,8 @@ export const agents = {
     checking: 'Checking…',
     notFoundHere: 'Not found on this computer',
     usage: 'Usage',
-    later: 'Mango can learn more agents over time. When it does, they appear in this list.',
+    here: 'On this computer',
+    version: 'Version {version}',
   },
   subscription: {
     manage: 'Manage on {site}',
@@ -89,11 +89,10 @@ export const agents = {
   calls: {
     title: 'Agents asking agents',
     label: 'Let agents ask other agents',
-    hint: 'A chat\'s agent can ask another agent or provider something, with any of its models, and get its reply. Each call runs in a chat of its own under the one that asked, and uses that agent\'s account. Takes effect with the next message.',
+    hint: 'An agent can ask another one, in a chat of its own under yours. That uses the other agent\'s account.',
   },
   providers: {
     title: 'Other providers',
-    aside: 'Claude Code with another vendor\'s models',
     against: 'Claude Code against {name}\'s endpoint, with your key.',
     billing: {
       tokens: 'Pay as you go',
@@ -165,7 +164,6 @@ export const agents = {
     selfManaged: 'Self-managed server',
     remove: 'Remove {host}',
     removeFailed: 'Couldn\'t remove {host}: {message}',
-    add: 'Add server',
     addHint: 'The name in the server\'s address, with its port if it has one.',
     typeName: 'Type the server\'s name.',
     typeNameLike: 'Type a server name like {example}.',
@@ -194,6 +192,8 @@ export const agents = {
     signInOther: 'Sign in to another server…',
     openPage: 'Open page',
     loginHint: 'Answer the questions here and finish in your browser. To paste a code or a token, press {keys}, then {enter}; it may stay hidden as you paste.',
+    own: 'Self-managed server',
+    addShort: 'Add',
   },
   voice: {
     description: 'Dictate messages instead of typing them. Speech is turned into text on this computer with OpenAI\'s Whisper, so your recordings never leave it.',
@@ -210,7 +210,6 @@ export const agents = {
     inUse: 'In use',
     use: 'Use',
     useModel: 'Use the {name} model',
-    notDownloaded: 'Not downloaded',
     downloading: 'Downloading {name}',
     download: 'Download',
     downloadModel: 'Download the {name} model',

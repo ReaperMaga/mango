@@ -21,6 +21,10 @@ export const common: Messages['common'] = {
     done: 'Готово',
     loading: 'Загрузка…',
     choose: 'Выбрать',
+    show: 'Показать',
+    hide: 'Скрыть',
+    clear: 'Очистить',
+    more: 'Ещё',
   },
   time: {
     now: 'сейчас',

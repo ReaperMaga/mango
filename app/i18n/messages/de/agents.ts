@@ -69,7 +69,8 @@ export const agents: Messages['agents'] = {
     checking: 'Wird geprüft …',
     notFoundHere: 'Auf diesem Computer nicht gefunden',
     usage: 'Nutzung',
-    later: 'Mango kann mit der Zeit weitere Agenten lernen. Sie erscheinen dann in dieser Liste.',
+    here: 'Auf diesem Computer',
+    version: 'Version {version}',
   },
   subscription: {
     manage: 'Auf {site} verwalten',
@@ -90,11 +91,10 @@ export const agents: Messages['agents'] = {
   calls: {
     title: 'Agenten fragen Agenten',
     label: 'Agenten dürfen andere Agenten fragen',
-    hint: 'Der Agent eines Chats kann einen anderen Agenten oder Anbieter etwas fragen, mit jedem seiner Modelle, und bekommt dessen Antwort. Jeder Aufruf läuft in einem eigenen Chat unter dem, der gefragt hat, und nutzt das Konto dieses Agenten. Gilt ab der nächsten Nachricht.',
+    hint: 'Ein Agent kann einen anderen fragen, in einem eigenen Chat unter deinem. Das nutzt das Konto des anderen Agenten.',
   },
   providers: {
     title: 'Weitere Anbieter',
-    aside: 'Claude Code mit Modellen anderer Anbieter',
     against: 'Claude Code am Endpunkt von {name}, mit deinem Schlüssel.',
     billing: {
       tokens: 'Nach Verbrauch',
@@ -166,7 +166,6 @@ export const agents: Messages['agents'] = {
     selfManaged: 'Selbst verwalteter Server',
     remove: '{host} entfernen',
     removeFailed: '{host} konnte nicht entfernt werden: {message}',
-    add: 'Server hinzufügen',
     addHint: 'Der Name in der Adresse des Servers, gegebenenfalls mit Port.',
     typeName: 'Gib den Namen des Servers ein.',
     typeNameLike: 'Gib einen Servernamen wie {example} ein.',
@@ -195,6 +194,8 @@ export const agents: Messages['agents'] = {
     signInOther: 'Bei anderem Server anmelden …',
     openPage: 'Seite öffnen',
     loginHint: 'Beantworte die Fragen hier und schließe die Anmeldung im Browser ab. Um einen Code oder ein Token einzusetzen, drücke {keys}, dann {enter}; beim Einsetzen bleibt die Eingabe möglicherweise unsichtbar.',
+    own: 'Eigener Server',
+    addShort: 'Hinzufügen',
   },
   voice: {
     description: 'Diktiere Nachrichten, statt sie zu tippen. Sprache wird auf diesem Computer mit Whisper von OpenAI in Text umgewandelt, deine Aufnahmen verlassen ihn also nie.',
@@ -211,7 +212,6 @@ export const agents: Messages['agents'] = {
     inUse: 'In Verwendung',
     use: 'Verwenden',
     useModel: 'Modell {name} verwenden',
-    notDownloaded: 'Nicht geladen',
     downloading: '{name} wird geladen',
     download: 'Laden',
     downloadModel: 'Modell {name} laden',

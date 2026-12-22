@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { Plus } from 'lucide-vue-next'
 import type { McpServerConfig } from '~/types/ipc'
 import { useMcp } from '~/stores/mcp'
 import { useWorkspace } from '~/stores/workspace'
 import { OPEN_PAGE, useSettingsQuery } from '~/composables/settingsSearch'
 import SettingsSection from './SettingsSection.vue'
 import SettingsGroup from './SettingsGroup.vue'
+import SettingsRow from './SettingsRow.vue'
 import McpServerList from './McpServerList.vue'
 import McpServerForm from './McpServerForm.vue'
 
@@ -66,13 +66,13 @@ function open(name: string | null) {
     </template>
     <McpServerForm v-if="server" :key="page" :server="server" :project="null" @done="ws.settingsPage = null" />
     <SettingsGroup v-else-if="mcp.loadError">
-      <p class="mcp__msg selectable" role="alert">{{ t('settings.mcp.loadError') }} {{ mcp.loadError }}</p>
+      <SettingsRow :label="t('settings.mcp.loadError')"><template #hint><span class="bad selectable" role="alert">{{ mcp.loadError }}</span></template></SettingsRow>
     </SettingsGroup>
   </SettingsSection>
 
   <SettingsSection v-else :title="t('settings.nav.mcp')" :description="t('settings.mcp.description')">
     <template #actions>
-      <UiButton size="sm" @click="open(null)"><Plus aria-hidden="true" />{{ t('settings.mcp.add') }}</UiButton>
+      <UiButton @click="open(null)">{{ t('settings.mcp.add') }}</UiButton>
     </template>
     <McpServerList :project="null" @open="open">
       <template #note>
@@ -80,7 +80,7 @@ function open(name: string | null) {
           <template #claudeJson><code>~/.claude.json</code></template>
           <template #mcpJson><code>.mcp.json</code></template>
           <template #configToml><code>config.toml</code></template>
-          <template #projects><button type="button" class="mcp__link" @click="ws.openSettings('projects', ws.activeProjectPath ?? undefined)">{{ t('settings.nav.projects') }}</button></template>
+          <template #projects><button type="button" class="link" @click="ws.openSettings('projects', ws.activeProjectPath ?? undefined)">{{ t('settings.nav.projects') }}</button></template>
         </i18n-t>
       </template>
     </McpServerList>
@@ -88,8 +88,6 @@ function open(name: string | null) {
 </template>
 
 <style scoped>
-.mcp__msg { margin: 0; padding: var(--space-3) var(--space-4); font-size: var(--text-sm); color: var(--ripe-error-fg); }
-.mcp__link { font: inherit; color: var(--accent-ink); border-radius: var(--radius-xs); }
-.mcp__link:hover { text-decoration: underline; text-underline-offset: 3px; }
-:deep(.sgroup__note code) { font-size: 11px; color: var(--fg-muted); }
+.bad { color: var(--ripe-error-fg); }
+.link { font: inherit; color: var(--fg); border-radius: var(--radius-xs); text-decoration: underline; text-underline-offset: 3px; }
 </style>

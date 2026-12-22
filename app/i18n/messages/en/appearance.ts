@@ -1,13 +1,12 @@
 export const appearance = {
   description: 'How Mango looks on this computer.',
   builder: {
-    title: 'Layout builder',
-    hint: 'Choose where each part of the window sits in a live preview.',
+    title: 'Panel positions',
+    hint: 'Move the sidebar, tool window and bottom panel to another edge.',
     project: 'Open a project first.',
     start: 'Edit layout',
     sidebar: 'Sidebar',
     tools: 'Tool window',
-    strip: 'Tool strip',
     dock: 'Terminal panel',
     left: 'Left',
     right: 'Right',
@@ -17,6 +16,7 @@ export const appearance = {
     cancel: 'Cancel',
     save: 'Save',
     statusBar: 'Status bar',
+    shows: 'In the status bar',
     usage: 'Usage',
     context: 'Context',
     changes: 'Changes',
@@ -28,6 +28,7 @@ export const appearance = {
   },
   theme: {
     label: 'Theme',
+    mode: 'Mode',
     dark: 'Dark',
     light: 'Light',
     system: 'System',
@@ -36,12 +37,6 @@ export const appearance = {
     label: 'Color scheme',
     hint: 'Tints the background and sets the accent color. Status colors stay the same.',
     from: 'From {plugin}',
-    groups: {
-      tinted: 'Tinted',
-      gradient: 'Gradient',
-      bold: 'Bold',
-      plugins: 'From plugins',
-    },
     names: {
       mango: 'Mango',
       dusk: 'Dusk',
@@ -61,7 +56,6 @@ export const appearance = {
       red: 'Red',
       slate: 'Slate',
       uchiha: 'Uchiha',
-      graphite: 'Graphite',
       ink: 'Ink',
       cocoa: 'Cocoa',
       neon: 'Neon',
@@ -86,18 +80,7 @@ export const appearance = {
     large: 'Large',
     xlarge: 'Extra large',
   },
-  layout: {
-    heading: 'Layout',
-    islands: 'Islands',
-    classic: 'Classic',
-  },
-  islandGap: {
-    label: 'Space between islands',
-    tight: 'Tight',
-    regular: 'Regular',
-    roomy: 'Roomy',
-  },
-  motionHead: 'Motion',
+  window: 'Window',
   corners: {
     label: 'Corners',
     sharp: 'Sharp',

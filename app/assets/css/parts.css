@@ -1,0 +1,331 @@
+/*
+ * The shared parts. Every surface is built from these and from the components in `components/ui/`;
+ * nothing draws its own row, header, tab, field or box. The classes start with `m-` so that they
+ * never meet a component's own names.
+ *
+ *   m-row      the one row: icon at 16, text at 40, the end lined up at the right (.is-two for a second line)
+ *   m-head     a heading in a panel, 28px, with a count and actions
+ *   m-bar      a 40px header with a hairline under it; m-tabs and m-tab live in it
+ *   m-tool     a tool window's body (__b), the row under its bar (__r) and its foot (__f)
+ *   m-tw       tree lines (UiTreeLines draws them)
+ *   m-col      the reading column: boxes at 0, text and icons at 24, text after an icon at 48
+ *   m-prose    reading text; m-me your message; m-code a block of code; m-step one thing an agent did
+ *   m-strip    what is next, as one line with its buttons at the end
+ *   m-card     a box with an outline; m-comp the composer's box
+ *   m-page     a page in the column (settings); m-set one setting on it; m-it one known thing on it
+ *   m-kv       a name and its value
+ *   m-box      the one field's box (UiInput, UiSelect and UiTextarea draw it)
+ *   pop-*      floating menus (UiMenu draws them)
+ */
+
+/* ── The sheet: everything but the title bar and the sidebar is on one ── */
+.m-sheet {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--paint-sheet);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+/* ── Small helpers ───────────────────────────────────────── */
+.m-grow { flex: 1; min-width: 0; }
+.m-cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-quiet { color: var(--fg-subtle); }
+.m-second { color: var(--fg-muted); }
+.m-small { font-size: var(--text-xs); line-height: var(--lh-xs); }
+.m-name { font-weight: var(--strong); }
+.m-mono { font-family: var(--font-mono); font-size: var(--text-code); font-variant-ligatures: none; }
+.m-gap { height: 12px; flex: none; }
+/* A list in a panel with 8px at its sides: the scrollbar stands in the right one, so the rows keep their width. */
+.m-scroll { min-height: 0; overflow: hidden auto; scrollbar-gutter: stable; }
+.m-acts { display: flex; align-items: center; gap: 8px; }
+.is-run { color: var(--ripe-running-fg); }
+.is-wait { color: var(--ripe-waiting-fg); }
+.is-fail { color: var(--ripe-error-fg); }
+.is-done { color: var(--ripe-done-fg); }
+
+/* ── The one field ───────────────────────────────────────── */
+.m-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  height: var(--h-ctl);
+  padding: 0 7px;
+  background: var(--bg-inset);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--fg);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  text-align: left;
+  transition: border-color var(--dur-fast) var(--ease-out);
+}
+.m-box > svg { width: 16px; height: 16px; stroke-width: 1.75; color: var(--fg-subtle); }
+.m-box :is(input, textarea) { flex: 1; width: 100%; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; line-height: var(--lh-sm); }
+.m-box :is(input, textarea):focus-visible { outline: 0; }
+.m-box input::-webkit-search-cancel-button { display: none; }
+.m-box input[type='number'] { appearance: textfield; }
+.m-box input::-webkit-inner-spin-button { display: none; }
+.m-box:hover { border-color: var(--line-strong); }
+.m-box:focus-within, .m-box[aria-expanded='true'], button.m-box:focus-visible { border-color: var(--focus-ring); outline: 0; border-radius: var(--radius-sm); }
+.m-box.is-mono { font-family: var(--font-mono); font-size: var(--text-code); }
+.m-box.is-bad { border-color: var(--ripe-error); }
+.m-box.is-off { opacity: 0.5; }
+.m-box.is-off:hover { border-color: var(--line); }
+.m-box__v { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-box__v.is-empty { color: var(--fg-subtle); }
+.m-box .icon-btn { width: 24px; height: 24px; margin-right: -4px; border-radius: var(--radius-xs); }
+.m-box .icon-btn + .icon-btn { margin-left: -8px; }
+.m-box .icon-btn:focus-visible { outline-offset: -2px; }
+.m-box--area { height: auto; padding: 5px 7px; align-items: flex-start; }
+.m-box--area textarea { display: block; height: auto; resize: none; }
+/* Beside a button in a bar the box is a row high. */
+.m-box--row { height: var(--h-row); }
+
+/* ── The one row ─────────────────────────────────────────── */
+.m-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  column-gap: 8px;
+  align-items: center;
+  width: 100%;
+  min-height: var(--h-row);
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  text-align: left;
+}
+.m-row > svg { width: 16px; height: 16px; stroke-width: 1.75; color: var(--fg-subtle); }
+.m-row:is(button, a, [role='button'], [role='treeitem'], [role='option'], [role='tab'], [role='menuitem'], .can):hover { background: var(--bg-hover); color: var(--fg); }
+.m-row:is(.is-on, [aria-current='true'], [aria-current='page'], [aria-selected='true']) { background: var(--bg-active); color: var(--fg); }
+.m-row:focus-visible { outline-offset: -2px; border-radius: var(--radius-sm); }
+.m-row:disabled { opacity: 0.5; }
+/* No icon: the text starts at 16. No end: nothing is kept free for it. */
+.m-row--flat { grid-template-columns: minmax(0, 1fr) auto; }
+.m-row--end0 { grid-template-columns: 16px minmax(0, 1fr); }
+.m-row--flat.m-row--end0 { grid-template-columns: minmax(0, 1fr); }
+.m-row.is-two { min-height: var(--h-two); padding: 6px 8px; align-items: start; }
+.m-row.is-two > :first-child:not(.m-row__m, .m-row__t) { margin-top: 2px; }
+/* The middle: a title, and the line under it. */
+.m-row__m { min-width: 0; }
+.m-row__t { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.m-row__s { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--fg-subtle); }
+.m-row__e { display: flex; align-items: center; gap: 8px; color: var(--fg-subtle); font-size: var(--text-xs); white-space: nowrap; }
+.m-row__e > svg { width: 16px; height: 16px; stroke-width: 1.75; }
+/* The icon, not its 28px target, meets the edge the text ends on. */
+.m-row__e > .icon-btn:last-child { margin-right: -6px; }
+.m-row__e > .icon-btn + .icon-btn { margin-left: -8px; }
+.m-row.is-two > .m-row__e { height: 20px; }
+.m-row:is(.is-on, .is-new, [aria-current='true']) .m-row__t { color: var(--fg); }
+/* On a selected surface the third text grade steps up to the second. */
+:where(.m-row, .m-tab):is(.is-on, [aria-current='true'], [aria-selected='true']) :is(.m-row__s, .m-row__e, .m-quiet, .m-n) { color: var(--fg-muted); }
+/* Status words keep their colour wherever they stand. */
+:is(.m-row__s, .m-row__e, .m-quiet) .is-run, .m-row__s.is-run { color: var(--ripe-running-fg); }
+:is(.m-row__s, .m-row__e, .m-quiet) .is-wait, .m-row__s.is-wait { color: var(--ripe-waiting-fg); }
+:is(.m-row__s, .m-row__e, .m-quiet) .is-fail, .m-row__s.is-fail { color: var(--ripe-error-fg); }
+:is(.m-row__s, .m-row__e, .m-quiet) .is-done, .m-row__s.is-done { color: var(--ripe-done-fg); }
+/* Buttons that take the end's place while the pointer is on the row (or focus is in it). */
+.m-row__hover { display: none; margin-right: -6px; }
+.m-row__hover .icon-btn + .icon-btn { margin-left: 0; }
+.m-row:is(:hover, :focus-within, .is-menu, :has([aria-expanded='true'][aria-haspopup])) .m-row__hover { display: flex; }
+.m-row:is(:hover, :focus-within, .is-menu, :has([aria-expanded='true'][aria-haspopup])) .m-row__rest { display: none; }
+
+/* ── Headings in a panel ─────────────────────────────────── */
+.m-head { display: flex; align-items: center; gap: 8px; width: 100%; height: var(--h-row); padding: 0 8px; font-size: var(--text-xs); color: var(--fg-subtle); text-align: left; border-radius: var(--radius-sm); }
+.m-head :is(b, h2, h3, h4) { margin: 0; font-size: var(--text-xs); line-height: var(--lh-xs); font-weight: var(--strong); color: var(--fg-muted); }
+.m-head > svg { width: 14px; height: 14px; stroke-width: 1.75; }
+.m-head > .icon-btn:last-child, .m-head__e .icon-btn:last-child { margin-right: -6px; }
+.m-head > .btn:last-child { margin-right: -8px; }
+.m-head__e { display: flex; align-items: center; margin-left: auto; }
+button.m-head:hover { background: var(--bg-hover); }
+
+/* ── Tree lines: from under a folder to the last thing in it, a branch for each ── */
+.m-row.is-kid { padding-left: calc(8px + var(--d, 1) * 16px); }
+.m-tw { --y: 14px; position: absolute; left: calc(var(--l) * 16px - 1px); top: -1px; bottom: 0; width: 1px; background: var(--line-strong); pointer-events: none; }
+.is-two > .m-tw { --y: 16px; }
+.m-tw.is-first { top: -6px; }
+.m-tw.is-here::after { content: ''; position: absolute; left: 0; top: calc(var(--y) + 1px); width: 6px; height: 1px; background: var(--line-strong); }
+.m-tw.is-first::after { top: calc(var(--y) + 6px); }
+.m-tw.is-end { bottom: auto; width: 6px; height: calc(var(--y) + 2px); background: none; border: solid var(--line-strong); border-width: 0 0 1px 1px; border-bottom-left-radius: 5px; }
+.m-tw.is-end.is-first { height: calc(var(--y) + 7px); }
+.m-tw.is-end::after { display: none; }
+
+/* ── Bars and tabs ───────────────────────────────────────── */
+.m-bar { display: flex; align-items: center; gap: 2px; height: var(--h-bar); padding: 0 8px; flex: none; min-width: 0; border-bottom: 1px solid var(--line-soft); }
+.m-bar__e { display: flex; align-items: center; margin-left: auto; padding-right: 2px; flex: none; }
+.m-bar__sep { width: 1px; height: 16px; margin: 0 6px; background: var(--line); flex: none; }
+.m-tabs { display: flex; gap: 2px; flex: 1; min-width: 0; overflow: hidden; }
+.m-tab { position: relative; display: flex; align-items: center; gap: 8px; height: var(--h-row); min-width: 32px; flex: 0 10000 auto; padding: 0 8px; border-radius: var(--radius-sm); overflow: hidden; color: var(--fg-muted); font-size: var(--text-sm); line-height: var(--lh-sm); white-space: nowrap; cursor: default; }
+/* Short of room the other tabs give way before the open one, and a name with no room for a few letters goes as a whole:
+   it wraps to a second line nobody sees, and the icon is left. */
+.m-tab:not(.is-short) { flex-wrap: wrap; align-content: flex-start; }
+.m-tab:not(.is-short)::before { content: ''; width: 0; height: var(--h-row); margin-right: -8px; }
+.m-tab:not(.is-short) > .m-cut { flex: 1 1 28px; }
+.m-tab > svg { width: 16px; height: 16px; stroke-width: 1.75; }
+.m-tab:hover { background: var(--bg-hover); color: var(--fg); }
+.m-tab:is(.is-on, [aria-selected='true']) { background: var(--bg-active); color: var(--fg); flex-shrink: 1; }
+.m-tab:focus-visible { outline-offset: -2px; border-radius: var(--radius-sm); }
+/* A short name is never cut. */
+.m-tab.is-short { flex: none; min-width: 0; }
+.m-tab .m-n { color: var(--fg-subtle); }
+.m-tab__x { display: grid; place-items: center; width: 16px; height: 16px; border-radius: var(--radius-xs); color: var(--fg-subtle); flex: none; }
+.m-tab__x:hover { background: var(--bg-active); color: var(--fg); }
+.m-tab__x svg { width: 14px; height: 14px; stroke-width: 1.75; }
+
+/* ── A tool window ───────────────────────────────────────── */
+.m-tool { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.m-tool__b { flex: 1; min-height: 0; padding: 8px 0 8px 8px; overflow: auto; scrollbar-gutter: stable; }
+/* A tool's own actions sit beside its search, so the tab bar is the same for every tool. */
+.m-tool__r { display: flex; align-items: center; gap: 2px; margin-bottom: 8px; padding-right: 2px; flex: none; }
+.m-tool__r .m-box { flex: 1; margin-right: 4px; }
+/* Over a list that scrolls by itself the row keeps the panel's padding. */
+.m-tool > .m-tool__r { margin: 0; padding: 8px 10px 8px 8px; }
+.m-tool__f { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 8px; border-top: 1px solid var(--line-soft); flex: none; }
+/* Text in a panel that is not a row: help, an empty state. It starts where headings do. */
+.m-note { margin: 0; padding: 4px 8px; color: var(--fg-muted); font-size: var(--text-sm); line-height: var(--lh-sm); overflow-wrap: anywhere; }
+.m-kv { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 24px; padding: 0 8px; color: var(--fg-muted); font-size: var(--text-sm); white-space: nowrap; }
+.m-kv > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg); font-weight: 400; user-select: text; -webkit-user-select: text; }
+
+/* ── Reading column: box edge at 0, text edge at 24 ──────── */
+.m-col { width: min(var(--col), calc(100% - 32px)); margin: 0 auto; }
+.m-prose { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; font-size: var(--text-lg); line-height: var(--lh-lg); }
+.m-prose > * { margin: 0; min-width: 0; }
+.m-c, .m-prose :not(pre) > code { font: 400 var(--text-code)/18px var(--font-mono); background: var(--bg-code); border-radius: var(--radius-xs); padding: 1px 5px; overflow-wrap: anywhere; }
+.m-me { padding: 12px 24px; border-radius: var(--radius-lg); background: var(--bg-quote); font-size: var(--text-lg); line-height: var(--lh-lg); overflow-wrap: anywhere; }
+.m-code { position: relative; padding: 11px 23px; background: var(--bg-inset); border: 1px solid var(--line-soft); border-radius: var(--radius-lg); font: 400 var(--text-code)/var(--lh-sm) var(--font-mono); font-variant-ligatures: none; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Output inside something else: a step closer to its edges. */
+.m-code--in { padding: 7px 11px; border-radius: var(--radius-sm); color: var(--fg-muted); max-height: 168px; overflow: auto; }
+
+/* ── What is next: one line, its buttons at the end ──────── */
+.m-strip { display: flex; align-items: center; gap: 8px; min-height: var(--h-two); padding: 7px 7px 7px 23px; background: var(--bg-inset); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+.m-strip > .m-grow { padding: 6px 0; }
+.m-card { border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
+.m-card__h { display: flex; align-items: center; gap: 8px; padding: 13px 23px 0; }
+.m-card__b { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 8px 23px 12px; }
+.m-card > .m-acts { padding: 0 11px 11px; }
+
+/* The composer: what is going on, the text, the controls. One box. */
+.m-comp { background: var(--bg-inset); border: 1px solid var(--line); border-radius: var(--radius-lg); transition: border-color var(--dur-fast) var(--ease-out); }
+.m-comp:focus-within { border-color: var(--line-strong); }
+.m-comp__s { display: flex; align-items: center; gap: 8px; min-height: var(--h-two); padding: 7px 7px 7px 23px; border-bottom: 1px solid var(--line-soft); }
+.m-comp textarea { display: block; width: 100%; padding: 12px 23px 4px; border: 0; outline: 0; background: none; resize: none; font-size: var(--text-lg); line-height: var(--lh-lg); }
+.m-comp__c { display: flex; align-items: center; gap: 2px; height: 44px; padding: 0 7px 0 15px; }
+.m-comp__c .btn--ghost { color: var(--fg-muted); }
+
+/* ── A page in the column: same edges, hairlines instead of cards ── */
+.m-page { padding: 32px 0 48px; }
+.m-page__h { display: flex; align-items: flex-start; gap: 16px; margin-bottom: 24px; padding: 0 24px; }
+.m-page__h > :first-child { flex: 1; min-width: 0; }
+.m-h1 { margin: 0; font-size: var(--text-xl); line-height: var(--lh-xl); font-weight: var(--strong); letter-spacing: -0.01em; text-wrap: balance; overflow-wrap: anywhere; }
+.m-page__h p { max-width: 60ch; margin: 4px 0 0; color: var(--fg-muted); text-wrap: pretty; }
+.m-h2 { display: flex; align-items: center; gap: 8px; min-height: 20px; margin: 32px 0 8px; padding: 0 24px; font-size: var(--text-sm); line-height: var(--lh-sm); font-weight: var(--strong); }
+.m-h2 > .btn:last-child, .m-h2__e > .btn:last-child { margin: -4px -8px -4px 0; }
+.m-h2__e { display: flex; align-items: center; margin-left: auto; font-weight: 400; }
+.m-crumb { margin-right: 8px; color: var(--fg-subtle); font-weight: 400; letter-spacing: inherit; }
+button.m-crumb:hover { color: var(--fg); }
+/* One setting: what it is, and its control at the end. The hairline over it starts and ends with the text. */
+.m-set { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 24px; align-items: center; width: 100%; min-height: 56px; padding: 10px 24px; text-align: left; }
+.m-set::before { content: ''; position: absolute; top: 0; left: 24px; right: 24px; height: 1px; background: var(--line-soft); }
+.m-set > * { position: relative; }
+.m-set__s { display: block; max-width: 60ch; margin: 0; color: var(--fg-subtle); font-size: var(--text-xs); line-height: var(--lh-xs); text-wrap: pretty; overflow-wrap: anywhere; }
+.m-set:has(> .m-set__i) { padding-left: 48px; }
+.m-set__i { position: absolute; left: 24px; top: 50%; display: grid; place-items: center; width: 16px; height: 16px; margin-top: -8px; color: var(--fg-muted); }
+.m-set__i svg { width: 16px; height: 16px; stroke-width: 1.75; }
+.m-set__c { display: flex; align-items: center; justify-content: flex-end; gap: 12px; max-width: 100%; }
+.m-set__c > :is(.m-box, .menu:has(> .m-box), .m-field) { width: 200px; }
+.m-set__c > .menu > .m-box { width: 100%; }
+.m-set__c > .seg { min-width: 200px; }
+/* What has no box of its own ends with its text or icon on the edge. */
+.m-set__c > .btn--ghost:last-child { margin-right: -13px; }
+.m-set__c > :is(.icon-btn, .menu:not(:has(> .m-box))):last-child { margin-right: -6px; }
+.m-set.is-stacked .m-set__c > .btn--ghost:last-child { margin-right: 0; }
+/* The control needs the width: it goes under the text. */
+.m-set.is-stacked { grid-template-columns: minmax(0, 1fr); row-gap: 8px; }
+.m-set.is-stacked .m-set__c { justify-content: flex-start; }
+.m-set.is-stacked .m-set__c > :is(.m-box, .menu:has(> .m-box), .m-field) { width: 100%; }
+.m-set.is-off > :first-child { color: var(--fg-subtle); }
+.m-set.is-off .m-set__c { opacity: 0.5; pointer-events: none; }
+/* It opens something. */
+.m-set.is-go { cursor: pointer; }
+.m-set.is-go::after { content: ''; position: absolute; inset: 1px 12px 0; border-radius: var(--radius-sm); z-index: 0; }
+.m-set.is-go:hover::after { background: var(--bg-hover); }
+.m-set.is-go > * { z-index: 1; }
+
+/* Known things in a list on a page: icon at 24, name at 48, what is known about it at 208, the next step at the end. */
+.m-it { position: relative; display: grid; grid-template-columns: 16px calc(152px - var(--d, 0) * 16px) minmax(0, 1fr) auto; column-gap: 8px; align-items: center; width: 100%; min-height: var(--h-bar); padding: 0 24px 0 calc(24px + var(--d, 0) * 16px); text-align: left; }
+.m-it.is-flat { grid-template-columns: 176px minmax(0, 1fr) auto; }
+.m-it::before { content: ''; position: absolute; top: 0; left: 24px; right: 24px; height: 1px; background: var(--line-soft); }
+.m-it.is-kid::before { display: none; }
+.m-it.is-kid { min-height: var(--h-ctl); }
+.m-it.is-go::after { content: ''; position: absolute; inset: 1px 12px 0; border-radius: var(--radius-sm); }
+.m-it.is-go:hover::after, .m-it.is-open::after { background: var(--bg-hover); }
+.m-it.is-kid::after { left: calc(var(--d) * 16px + 16px); }
+.m-it.is-go > :not(.m-tw) { position: relative; z-index: 1; }
+.m-it > svg { width: 16px; height: 16px; stroke-width: 1.75; color: var(--fg-muted); }
+.m-it > svg.agent-icon { width: 16px; height: 16px; color: var(--fg); }
+.m-it__d { color: var(--fg-subtle); }
+.m-it__e { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+.m-it__e > .btn--ghost:not(:last-child) { margin-right: -8px; }
+.m-it .m-it__e > .btn.btn--sm { padding: 0 7px; }
+.m-it__e > svg { width: 16px; height: 16px; stroke-width: 1.75; color: var(--fg-subtle); }
+.m-it__e > .icon-btn:last-child { margin: 0 -6px; }
+.m-it.is-flat .m-it__e > .btn:last-child { margin-right: -8px; }
+.m-it__b { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 4px 24px 16px 48px; }
+.m-it > .m-tw { --y: 16px; left: calc(var(--l) * 16px + 15px); }
+.m-it > .m-tw.is-first { top: -11px; }
+.m-it > .m-tw.is-first::after { top: calc(var(--y) + 11px); }
+.m-it > .m-tw.is-end.is-first { height: calc(var(--y) + 12px); }
+
+/* ── Floating layers: menus, popups ──────────────────────── */
+.pop {
+  padding: 8px;
+  background: var(--bg-raised);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop), inset 0 0 0 1px var(--line);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  color: var(--fg);
+  outline: none;
+  transform-origin: var(--pop-origin, top left);
+  animation: pop-in var(--dur-fast) var(--ease-out) both;
+}
+:root[data-theme='light'] .pop { box-shadow: var(--shadow-pop), 0 0 0 1px var(--line); }
+@keyframes pop-in { from { opacity: 0; transform: translateY(-3px); } }
+.pop.is-up { --pop-origin: bottom left; animation-name: pop-in-up; }
+@keyframes pop-in-up { from { opacity: 0; transform: translateY(3px); } }
+.pop-search { flex: none; margin-bottom: 8px; }
+.pop-head { display: flex; align-items: center; gap: 8px; height: var(--h-row); padding: 0 8px; font-size: var(--text-xs); font-weight: var(--strong); color: var(--fg-muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pop-head .pop-count { font-weight: 400; color: var(--fg-subtle); }
+.pop-head--fold { width: 100%; border-radius: var(--radius-sm); text-align: left; cursor: pointer; }
+.pop-head--fold:hover, .pop-head--fold.is-active { background: var(--bg-hover); }
+.pop-head--fold svg { width: 14px; height: 14px; stroke-width: 1.75; }
+.pop-sep { height: 1px; margin: 7px 8px; background: var(--line); }
+.pop-row { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; min-height: var(--h-row); padding: 0 8px; border-radius: var(--radius-sm); text-align: left; color: var(--fg); font-size: var(--text-sm); line-height: var(--lh-sm); white-space: nowrap; }
+.pop-row.is-active { background: var(--bg-active); }
+.pop-row:is(:disabled, .is-disabled) { color: var(--fg-subtle); }
+.pop-row.is-danger { color: var(--ripe-error-fg); }
+.pop-ic { display: grid; place-items: center; width: 16px; height: 16px; flex: none; color: var(--fg-subtle); }
+.pop-ic svg:not(.ripe svg) { width: 16px; height: 16px; stroke-width: 1.75; }
+.pop-row.is-danger .pop-ic { color: inherit; }
+.pop-check { display: grid; place-items: center; width: 16px; flex: none; color: var(--accent-ink); }
+.pop-check svg { width: 16px; height: 16px; stroke-width: 1.75; }
+.pop-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pop-aside { flex: 0 1 auto; max-width: 60%; text-align: right; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle); font-size: var(--text-xs); }
+.pop-keys { flex: none; margin-left: 8px; color: var(--fg-subtle); font-size: var(--text-xs); }
+.pop-row.is-active :is(.pop-aside, .pop-keys, .pop-ic) { color: var(--fg-muted); }
+.pop-foot { display: flex; flex-direction: column; flex: none; margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--line); }
+.pop-detail { flex: none; margin-top: 7px; padding: 11px 8px 4px; border-top: 1px solid var(--line); font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--fg-muted); white-space: normal; }
+.pop-detail b { color: var(--fg); font-weight: var(--strong); }
+.kbd-chip { font: 400 var(--text-xs)/var(--lh-xs) var(--font-ui); color: var(--fg-subtle); }
+
+/* The control that opened a menu stays marked while it is open (menus set aria-expanded on it). */
+[aria-haspopup][aria-expanded='true']:not(.m-box, .btn--primary, .m-row, .m-row__m, .m-set) { background-color: var(--bg-active); color: var(--fg); }

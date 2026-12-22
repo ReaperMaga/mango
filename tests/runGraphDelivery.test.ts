@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { graphNodeId } from '../app/types/runGraph.ts'
+import { stepState } from '../app/utils/runSteps.ts'
 import { applyPlan, newOrchestration, normalizeOrchestration, startRun } from '../app/utils/orchestration.ts'
 import { phaseBranch } from '../app/utils/orchestrationWorkflow.ts'
 import { runOutcome } from '../app/utils/runFacts.ts'
@@ -96,22 +97,23 @@ test('the CI node and the delivery details show the saved wait for the current c
   assert.equal(checksCi({ status: 'draft', goal: 'Fix the bug', policy: undefined }), false)
 })
 
-test('settings offer the CI wait only where the run checks CI, and delivery details and the inspector show it', async () => {
+test('settings offer the CI wait only where the run checks CI, and delivery details and the panels show it', async () => {
 
   const { CI_WAIT_MINUTES } = await import('../app/utils/orchestratorView.ts')
   const read = (name: string) => readFileSync(new URL('../app/components/orchestrator/' + name + '.vue', import.meta.url), 'utf8')
   assert.deepEqual([...CI_WAIT_MINUTES], [0, 5, 10, 20, 30])
   const settings = read('OrchestratorSettings')
-  assert.match(settings, /v-if="run\.format && checksCi\(run\)"/)
-  assert.match(settings, /@update:model-value="ciWaitMs => set\(\{ ciWaitMs \}\)"/)
+  assert.match(settings, /v-if="[^"]*run\.format && checksCi\(run\)"/)
+  assert.match(settings, /@update:model-value="\w+ => set\(\{ ciWaitMs(?:: \w+)? \}\)"/)
   assert.match(settings, /t\('setupUI\.ciWaitHint'\)/)
-  assert.match(read('OrchestratorPhaseResults'), /<OrchestratorCiWait :delivery="phase\.delivery" \/>/)
-  assert.match(read('OrchestratorGraphInspector'), /<OrchestratorCiWait v-if="ciDelivery" :delivery="ciDelivery" \/>/)
+  for (const panel of ['OrchestratorPhasePanel', 'OrchestratorStepPanel']) assert.match(read(panel), /<OrchestratorCiWait :delivery="phase\.delivery" \/>/)
 })
 
-test('the inspector never calls a step that ran planned, yet to start', () => {
-  const src = readFileSync(new URL('../app/components/orchestrator/OrchestratorGraphInspector.vue', import.meta.url), 'utf8')
-  assert.match(src, /const planned = computed\(\(\) => status\.value === 'planned' \|\|\s*!RAN\.has\(status\.value\) &&/)
+test('a step that ran never reads as planned, yet to start', () => {
+  for (const status of ['finished', 'unverified', 'failed', 'incomplete', 'interrupted', 'stopped', 'running'] as const) {
+    assert.notEqual(stepState({ status, reason: null, personaId: null, model: null, measurements: null }), 'plan', status)
+  }
+  assert.equal(stepState(undefined), 'plan')
 })
 
 test('an ended CI attempt is never shown as waiting for CI', () => {

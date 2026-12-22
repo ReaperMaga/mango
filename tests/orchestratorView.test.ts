@@ -6,7 +6,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { isOrchestratorTab, orchestratorTabId, parseOrchestratorTab } from '../app/utils/orchestratorTabs.ts'
-import { recoveryFailure, reviewCap, closureWait, followUpNeeded, followUpQueued, recoveryAdvice, resumable, reviewLimitPhase, formatCost, meterSegments, phaseUnverified, runOutcomeView, personaRipeness, phaseState, selectedPhaseIndex, repoNameFrom, repoNameProblem, whereChecks, plainLine, runHeader, runIds, runMatches, runRipeness, runState, runTone, withFindingTitles } from '../app/utils/orchestratorView.ts'
+import { recoveryFailure, reviewCap, closureWait, followUpNeeded, followUpQueued, recoveryAdvice, resumable, reviewLimitPhase, formatCost, phaseUnverified, runOutcomeView, personaRipeness, phaseState, repoNameFrom, repoNameProblem, whereChecks, plainLine, runHeader, runIds, runRipeness, runState, runTone, withFindingTitles } from '../app/utils/orchestratorView.ts'
 import { addMessage, nextJob, applyPlan, demoDraft, demoOrchestration, newOrchestration, newPersona, normalizeOrchestration, pushEvent, startRun, statsOf } from '../app/utils/orchestration.ts'
 import type { Orchestration } from '../app/types/orchestration.ts'
 import type { Thread } from '../app/types/chat.ts'
@@ -28,7 +28,6 @@ test('long goals stay out of the heading and explicit names take priority', () =
   assert.equal(runHeader({ ...run, projectPath: remote }).title, 'app')
   const tracked = { ...run, tracker: { kind: 'github' as const, issueTitle: 'feat(pdf): export invoices' } }
   assert.deepEqual(runHeader(tracked), { title: 'export invoices', preview: goal })
-  assert.ok(runMatches({ ...demoOrchestration(project), ...tracked }, [], 'export invoices'))
   const title = 'Our offline invoice editor with support for multiple currencies'
   assert.deepEqual(runHeader({ ...tracked, title }), { title, preview: goal })
 })
@@ -84,16 +83,6 @@ test('drafts, pauses, stops and endings each have their own word', () => {
   assert.deepEqual(runState(fresh, statsOf(fresh, [])), { key: 'planning' })
 })
 
-test('the meter has a segment per phase: done full, the current one partly, the rest empty', () => {
-  const o = demoOrchestration(project)
-  const segs = meterSegments(o, statsOf(o, []))
-  assert.deepEqual(segs.map(s => s.state), ['done', 'done', 'current', 'pending', 'pending'])
-  const current = segs[2]!
-  assert.ok(current.fill > 0.5 && current.fill <= 1, String(current.fill))
-  assert.equal(segs[3]!.fill, 0)
-  assert.deepEqual(meterSegments(demoDraft(project), null), [])
-})
-
 test('run ids and costs', () => {
   assert.deepEqual([...runIds([{ id: 'a' }, { id: 'b' }])], ['a', 'b'])
   assert.equal(formatCost(null), null)
@@ -101,17 +90,6 @@ test('run ids and costs', () => {
   assert.equal(formatCost(3.456), '$3.46')
   assert.equal(formatCost(0), '$0.00')
   assert.equal(formatCost(250.4), '$250')
-})
-
-test('the sidebar filter finds a run by its title, a persona or a team chat', () => {
-  const o = demoOrchestration(project)
-  assert.ok(runMatches(o, [], ''))
-  assert.ok(runMatches(o, [], 'invoic'))
-  assert.ok(runMatches(o, [], 'accounting'))
-  assert.equal(runMatches(o, [], 'accounting', []), false)
-  assert.ok(runMatches(o, [{ title: 'Fix the VAT rounding' }], 'vat rounding'))
-  assert.ok(runMatches(o, [], 'sicherheit', ['Sicherheit']))
-  assert.equal(runMatches(o, [], 'kubernetes'), false)
 })
 
 test('a persona\'s dot follows its state in the run, and settles when the run is done', () => {
@@ -133,16 +111,12 @@ test('finding ids read as their titles, and log lines lose their markdown', () =
   assert.equal(plainLine('snake_case_name stays'), 'snake_case_name stays')
 })
 
-test('a phase the person skipped reads as skipped, in words and in the meter', () => {
+test('a phase the person skipped reads as skipped, in words', () => {
   const o = demoOrchestration(project)
   o.phases[3]!.skipped = true
   o.phases[3]!.status = 'done'
   assert.equal(phaseState(o.phases[3]!), 'skipped')
   assert.equal(phaseState(o.phases[0]!), 'done')
-  const segs = meterSegments(o, statsOf(o, []))
-  assert.equal(segs[3]!.state, 'skipped')
-  assert.equal(segs[3]!.fill, 1)
-  assert.equal(segs[0]!.state, 'done')
 })
 
 test('a GitHub repository name is checked as the backend does, and made from the folder\'s name', () => {
@@ -175,18 +149,6 @@ test('a run in the environment lists what it needs there: Node, each team CLI on
   const bad = whereChecks(o, { node: '18.19.0', nodeOk: false, clis: { claude: true, codex: false, opencode: true }, gh: 'signed-out' })
   assert.deepEqual(bad.filter(c => !c.ok).map(c => c.id === 'cli' ? `cli:${c.cli}` : c.id), ['node', 'cli:codex', 'gh'])
   assert.deepEqual(whereChecks(o, { ...fine, node: null, nodeOk: false })[0], { id: 'node', ok: false, version: null })
-})
-
-test('phase selection follows progress, survives reordering and falls back when a phase disappears', () => {
-  const a = { id: 'a' }, b = { id: 'b' }, c = { id: 'c' }
-  assert.equal(selectedPhaseIndex([], null, null), -1)
-  assert.equal(selectedPhaseIndex([a, b, c], 0, null), 0)
-  assert.equal(selectedPhaseIndex([a, b, c], 1, null), 1)
-  assert.equal(selectedPhaseIndex([a, b, c], 1, a.id), 0)
-  assert.equal(selectedPhaseIndex([a, c, b], 0, b.id), 2)
-  assert.equal(selectedPhaseIndex([a, c], 0, b.id), 0)
-  assert.equal(selectedPhaseIndex([a, c], null, null), 1)
-  assert.equal(selectedPhaseIndex([a, c], null, a.id), 0)
 })
 
 /** A finished one-phase run whose record proves it, as a reload would read it back. */

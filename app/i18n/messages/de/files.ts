@@ -49,7 +49,6 @@ export const files: Messages['files'] = {
     busy: '{name}: {work}',
     running: '{name} läuft',
     startAgain: '{name} erneut starten',
-    startAgainShort: 'Erneut starten',
     restart: 'Neu starten',
     popup: 'Sprachserver',
     state: { ready: 'Läuft', starting: 'Startet', restarting: 'Startet neu', failed: 'Fehlgeschlagen' },
@@ -75,12 +74,7 @@ export const files: Messages['files'] = {
     label: 'Editor',
     saving: 'Wird gespeichert …',
     modified: 'Geändert',
-    svgAs: 'SVG anzeigen als',
-    preview: 'Vorschau',
-    code: 'Code',
-    markdownAs: 'Markdown anzeigen als',
     markdown: {
-      code: 'Nur Editor',
       split: 'Editor und Vorschau',
       preview: 'Nur Vorschau',
       resize: 'Editor und Vorschau in der Breite ändern',
@@ -110,6 +104,7 @@ export const files: Messages['files'] = {
     bytes: '{n} Byte | {n} Byte',
     tryingAgain: '{kept} Erneuter Versuch: {error}',
     otherText: 'Die Datei enthält jetzt anderen Text. Versuche es erneut, um ihn zu überschreiben.',
+    asPicture: 'Als Bild zeigen',
   },
   markdown: {
     label: 'Vorschau von {name}',
@@ -161,8 +156,8 @@ export const files: Messages['files'] = {
     conflict: 'Merge-Konflikt',
   },
   view: {
-    label: 'Darstellungsoptionen',
-    labelHidden: 'Darstellungsoptionen (einige Dateien sind ausgeblendet)',
+    label: 'Mehr: neue Datei, Ansichtsoptionen',
+    labelHidden: 'Mehr: neue Datei, Ansichtsoptionen (einige Dateien sind ausgeblendet)',
     show: 'Anzeigen',
     excluded: 'Ausgeschlossene Dateien',
     excludedHint: 'Von Git ignoriert oder von dir ausgeschlossen',
@@ -244,5 +239,18 @@ export const files: Messages['files'] = {
     noTrash: 'Entfernte Umgebungen haben keinen Papierkorb.',
     partly: '{name} gelöscht, aber nicht {names}',
     partlyHint: 'Lösche den Rest selbst.',
+  },
+  mark: {
+    edited: 'Bearbeitet',
+    new: 'Neu',
+    conflict: 'Konflikt',
+  },
+  find: {
+    label: 'Datei suchen',
+    changed: 'Nur geänderte Dateien zeigen',
+    searching: 'Suche läuft …',
+    none: 'Keine Datei passt.',
+    noChanges: 'Keine geänderten Dateien.',
+    partial: 'Dieses Projekt ist groß: Es wurden nicht alle Ordner durchsucht.',
   },
 }

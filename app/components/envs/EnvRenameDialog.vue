@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { CircleAlert } from 'lucide-vue-next'
 import { useEnvironments } from '~/stores/environments'
 
 /**
@@ -56,52 +55,24 @@ function close() {
 </script>
 
 <template>
-  <UiDialog :open="open" :title="t('envs.rename.title', { name })" :dismissible="!busy" @close="close">
-    <form id="env-rename-form" class="ren" novalidate @submit.prevent="submit">
+  <UiDialog :open="open" :title="t('envs.rename.title', { name })" :width="480" :dismissible="!busy" @close="close">
+    <form id="env-rename-form" class="f" novalidate @submit.prevent="submit">
       <UiField :label="t('envs.common.name')" for="ren-name" :error="touched ? nameError : null">
-        <input
-          id="ren-name"
-          v-model="value"
-          class="input"
-          type="text"
-          autocomplete="off"
-          autocapitalize="off"
-          spellcheck="false"
-          :disabled="busy"
-        >
+        <UiInput id="ren-name" v-model="value" :invalid="touched && !!nameError" autocomplete="off" autocapitalize="off" spellcheck="false" :disabled="busy" />
       </UiField>
-      <p class="ren__lede">
-        <template v-if="running">
-          {{ t('envs.rename.running', { name }) }}
-        </template>
-        <template v-else>{{ t('envs.rename.stopped') }}</template>
-        {{ t('envs.rename.moves') }}
-      </p>
-      <p v-if="error" class="ren__error" role="alert">
-        <CircleAlert aria-hidden="true" />
-        <span class="selectable">{{ t('envs.rename.failed', { error }) }}</span>
-      </p>
+      <p class="f__say">{{ running ? t('envs.rename.running', { name }) : t('envs.rename.stopped') }} {{ t('envs.rename.moves') }}</p>
+      <p v-if="error" class="f__bad selectable" role="alert">{{ t('envs.rename.failed', { error }) }}</p>
     </form>
     <template #footer>
       <UiButton variant="ghost" :disabled="busy" @click="close">{{ t('common.actions.cancel') }}</UiButton>
-      <UiButton variant="primary" type="submit" form="env-rename-form" :disabled="unchanged" :loading="busy">
-        {{ running ? t('envs.rename.stopAndRename') : t('common.actions.rename') }}
-      </UiButton>
+      <UiButton variant="primary" type="submit" form="env-rename-form" :disabled="unchanged" :loading="busy">{{ running ? t('envs.rename.stopAndRename') : t('common.actions.rename') }}</UiButton>
     </template>
   </UiDialog>
 </template>
 
 <style scoped>
-.ren { display: grid; gap: var(--space-4); }
-.ren__lede { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); text-wrap: pretty; }
-.ren__error {
-  display: flex;
-  gap: var(--space-2);
-  margin: 0;
-  font-size: var(--text-sm);
-  line-height: var(--leading-normal);
-  color: var(--ripe-error);
-}
-.ren__error :deep(svg) { width: 15px; height: 15px; margin-top: 2px; flex: none; }
-.ren__error span { color: var(--fg); }
+.f { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.f p { margin: 0; text-wrap: pretty; }
+.f__say { color: var(--fg-muted); }
+.f__bad { color: var(--ripe-error-fg); font-size: var(--text-xs); line-height: var(--lh-xs); }
 </style>

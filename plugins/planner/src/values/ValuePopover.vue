@@ -92,7 +92,7 @@ const kind = computed(() => {
   }
 })
 const width = computed(() => {
-  if (kind.value === 'date') return 256
+  if (kind.value === 'date') return 272
   const w = props.anchor instanceof HTMLElement ? props.anchor.offsetWidth : 0
   return Math.min(Math.max(w, kind.value === 'options' || kind.value === 'people' ? 248 : 260), 480)
 })

@@ -61,6 +61,9 @@ const blocks = {
   light: css.slice(css.indexOf("color-scheme: light"), css.indexOf('Colour schemes')),
 }
 function token(theme: Theme, name: string): Vec {
+  // One token may stand for another (the panel is the sheet).
+  const same = new RegExp(`${name}: var\\((--[\\w-]+)\\);`).exec(blocks[theme])
+  if (same) return token(theme, same[1]!)
   const m = new RegExp(`${name}: oklch\\(([\\d.]+) (?:calc\\(([\\d.]+) \\*[^)]*\\)\\)|([\\d.]+)) (?:var\\(--hue-(ground|ink)\\)|([\\d.]+))(?: / ([\\d.]+))?\\)`).exec(blocks[theme])
   assert.ok(m, `${name} in ${theme}`)
   const hue = m[4] ? (m[4] === 'ground' ? 160 : 150) : Number(m[5])

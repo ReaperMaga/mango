@@ -93,11 +93,11 @@ const binaryLabel = computed(() => t('git.commit.binary'))
 /* ---------- a long file list is drawn a window at a time (a Unity commit can hold tens of thousands) ---------- */
 
 const WINDOW_FROM = 200
-/** A row's height (`.commit__file`) and the 1px gap between rows. */
-const ROW_H = 26
-const STRIDE = ROW_H + 1
-/** The list's own top padding (`.commit__files`). */
-const LIST_PAD = 2
+/** A row's height (`--h-row`), and the step from one to the next. */
+const ROW_H = 28
+const STRIDE = ROW_H
+/** The list's own top padding. */
+const LIST_PAD = 0
 const windowed = computed(() => (detail.value?.files.length ?? 0) > WINDOW_FROM)
 /** Where the scroller is and where the list starts inside it; written only when changed. */
 const view = reactive({ scrollTop: 0, height: 0, listTop: 0 })
@@ -188,48 +188,47 @@ defineExpose({ focusFiles: () => fileList.value?.focus({ preventScroll: true }) 
 
 <template>
   <div ref="scroller" class="commit" :class="{ 'is-stale': loading && detail }" :aria-busy="loading || undefined" @scroll.passive="onScroll">
-    <UiButton v-if="back" size="sm" variant="ghost" class="commit__back" @click="emit('back')"><ArrowLeft />{{ t('git.commit.backToLog') }}</UiButton>
+    <div v-if="back" class="m-head"><UiIconButton :label="t('git.commit.backToLog')" class="commit__back" @click="emit('back')"><ArrowLeft /></UiIconButton><b>{{ t('git.commit.backToLog') }}</b></div>
 
-    <div v-if="error" class="commit__error" role="alert">
-      <p class="commit__error-title">{{ t('git.commit.couldNotRead') }}</p>
-      <p class="commit__error-text selectable">{{ error }}</p>
+    <div v-if="error" class="m-note" role="alert">
+      <p>{{ t('git.commit.couldNotRead') }}</p>
+      <p class="is-fail selectable">{{ error }}</p>
       <UiButton size="sm" @click="load">{{ t('common.actions.retry') }}</UiButton>
     </div>
-    <p v-else-if="!detail" class="commit__quiet">{{ t('git.commit.reading') }}</p>
+    <p v-else-if="!detail" class="m-note">{{ t('git.commit.reading') }}</p>
     <template v-else>
       <div class="commit__head">
-        <h2 class="commit__subject selectable">{{ detail.subject || t('git.noMessage') }}</h2>
+        <h2 class="m-name selectable">{{ detail.subject || t('git.noMessage') }}</h2>
         <GitLogRefs v-if="shownRefs.length" :refs="shownRefs" wrap />
-        <p v-if="detail.body" class="commit__body selectable">{{ detail.body }}</p>
+        <p v-if="detail.body" class="commit__body m-second selectable">{{ detail.body }}</p>
         <dl class="commit__facts">
           <dt>{{ t('git.log.author') }}</dt>
-          <dd class="selectable" :title="[detail.authorEmail ? `${detail.author} <${detail.authorEmail}>` : detail.author, fullDateTime(detail.time)].filter(Boolean).join(', ')">
-            {{ detail.author }}<span class="commit__soft">{{ detail.author ? ', ' : '' }}{{ fullDateTime(detail.time) }}</span>
+          <dd class="m-cut selectable" :title="[detail.authorEmail ? `${detail.author} <${detail.authorEmail}>` : detail.author, fullDateTime(detail.time)].filter(Boolean).join(', ')">
+            {{ detail.author }}<span class="m-quiet">{{ detail.author ? ' · ' : '' }}{{ fullDateTime(detail.time) }}</span>
           </dd>
           <template v-if="!sameCommitter">
             <dt>{{ t('git.commit.committer') }}</dt>
-            <dd class="selectable" :title="`${detail.committer}, ${fullDateTime(detail.commitTime)}`">
-              {{ detail.committer }}<span class="commit__soft">, {{ fullDateTime(detail.commitTime) }}</span>
+            <dd class="m-cut selectable" :title="`${detail.committer}, ${fullDateTime(detail.commitTime)}`">
+              {{ detail.committer }}<span class="m-quiet"> · {{ fullDateTime(detail.commitTime) }}</span>
             </dd>
           </template>
           <dt>{{ t('git.log.commit') }}</dt>
           <dd class="commit__line">
-            <span class="commit__hash selectable" :title="detail.hash">{{ detail.hash }}</span>
+            <span class="m-mono m-cut selectable" :title="detail.hash">{{ detail.hash }}</span>
             <UiIconButton size="sm" :label="t('git.commit.copyHash')" @click="log.copy(detail.hash, 'hash')"><Copy /></UiIconButton>
           </dd>
           <dt>{{ t('git.commit.parents', detail.parents.length || 1) }}</dt>
           <dd class="commit__line">
-            <button v-for="p in detail.parents" :key="p" type="button" class="commit__parent" :title="t('git.commit.goToParent', { commit: p.slice(0, 7) })" @click="emit('jump', p)">{{ p.slice(0, 7) }}</button>
-            <span v-if="!detail.parents.length" class="commit__soft">{{ t('git.commit.first') }}</span>
+            <button v-for="p in detail.parents" :key="p" type="button" class="m-mono commit__parent" :title="t('git.commit.goToParent', { commit: p.slice(0, 7) })" @click="emit('jump', p)">{{ p.slice(0, 7) }}</button>
+            <span v-if="!detail.parents.length" class="m-quiet">{{ t('git.commit.first') }}</span>
           </dd>
         </dl>
       </div>
 
-      <h3 class="commit__count tabular">
-        {{ t('git.commit.filesChanged', detail.files.length) }}
-        <span v-if="total.add" class="commit__add">+{{ total.add }}</span>
-        <span v-if="total.del" class="commit__del">−{{ total.del }}</span>
-      </h3>
+      <div class="m-head tabular">
+        <h3>{{ t('git.commit.filesChanged', detail.files.length) }}</h3>
+        <span><span v-if="total.add" class="commit__add">+{{ total.add }}</span>{{ ' ' }}<span v-if="total.del" class="commit__del">−{{ total.del }}</span></span>
+      </div>
       <div
         v-if="detail.files.length"
         ref="fileList"
@@ -245,27 +244,25 @@ defineExpose({ focusFiles: () => fileList.value?.focus({ preventScroll: true }) 
           v-for="{ f, i, dir, name } in rows"
           :id="`${listId}-${i}`"
           :key="f.path"
-          class="commit__file"
-          :class="{ 'is-selected': f.path === active }"
+          class="m-row m-row--flat commit__file"
           role="option"
           :aria-selected="f.path === active"
-          :title="`${f.oldPath ? `${f.oldPath} → ${f.path}` : f.path}\n${t('git.commit.clickToOpen')}`"
+          :title="`${f.oldPath ? `${f.oldPath} → ${f.path}` : f.path}\n${clickHint}`"
           @click="openDiff(f)"
         >
-          <span class="commit__status" :class="`is-${f.status[0]}`" :title="statusNames[f.status.charAt(0)] ?? f.status">{{ f.status[0] }}</span>
-          <span class="commit__path">
+          <span class="m-row__t">
+            <span class="m-cut commit__name" :class="{ 'is-gone': f.status[0] === 'D' }">{{ name }}</span>
             <!-- The bdi keeps "docs/" reading left to right inside the box that truncates from the left. -->
             <span v-if="dir" class="commit__dir"><bdi>{{ dir }}</bdi></span>
-            <span class="commit__name">{{ name }}</span>
           </span>
-          <span v-if="f.additions === null" class="commit__binary">{{ binaryLabel }}</span>
-          <span v-else class="commit__counts tabular">
-            <span v-if="f.additions" class="commit__add">+{{ f.additions }}</span>
-            <span v-if="f.deletions" class="commit__del">−{{ f.deletions }}</span>
+          <span class="m-row__e tabular">
+            <template v-if="f.additions === null">{{ binaryLabel }}</template>
+            <span v-else><span v-if="f.additions" class="commit__add">+{{ f.additions }}</span>{{ ' ' }}<span v-if="f.deletions" class="commit__del">−{{ f.deletions }}</span></span>
+            <span class="commit__status" :title="statusNames[f.status.charAt(0)] ?? f.status">{{ f.status[0] }}</span>
           </span>
         </div>
       </div>
-      <p v-else class="commit__quiet">
+      <p v-else class="m-note">
         {{ detail.parents.length > 1 ? t('git.commit.emptyMerge') : t('git.commit.empty') }}
       </p>
     </template>
@@ -273,101 +270,31 @@ defineExpose({ focusFiles: () => fileList.value?.focus({ preventScroll: true }) 
 </template>
 
 <style scoped>
-.commit {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding-bottom: var(--space-3);
-  transition: opacity var(--dur-fast) var(--ease-out);
-}
+.commit { flex: 1; min-height: 0; padding: 8px 0 8px 8px; overflow: hidden auto; scrollbar-gutter: stable; }
 .commit.is-stale { opacity: 0.6; }
-.commit__back { margin: var(--space-2) 0 0 var(--space-2); }
-.commit__quiet { margin: 0; padding: var(--space-4); color: var(--fg-subtle); font-size: var(--text-sm); }
-.commit__error { display: grid; justify-items: start; gap: var(--space-1); padding: var(--space-5) var(--space-4); }
-.commit__error-title { margin: 0; color: var(--fg-muted); font-size: var(--text-md); font-weight: 560; }
-.commit__error-text { margin: 0 0 var(--space-1); color: var(--fg-subtle); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.commit__back { margin-left: -6px; }
+.m-note { margin: 0; }
+.m-note p { margin: 0 0 4px; }
+.m-note .btn { margin-top: 4px; }
+.is-fail { color: var(--ripe-error-fg); }
 
-.commit__head { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4) var(--space-2); }
-.commit__subject {
-  margin: 0;
-  color: var(--fg);
-  font-size: var(--text-md);
-  font-weight: 600;
-  line-height: var(--leading-tight);
-  overflow-wrap: anywhere;
-}
-.commit__body {
-  margin: 0;
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-  line-height: var(--leading-normal);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.commit__facts {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  column-gap: var(--space-3);
-  row-gap: 1px;
-  margin: 0;
-  font-size: var(--text-xs);
-}
-.commit__facts dt { color: var(--fg-subtle); line-height: 22px; }
-.commit__facts dd { margin: 0; min-width: 0; color: var(--fg); line-height: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.commit__soft { color: var(--fg-subtle); }
-.commit__facts .commit__line { display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; }
-.commit__hash { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--fg-muted); }
-.commit__parent {
-  padding: 0 var(--space-1);
-  border-radius: var(--radius-xs);
-  color: var(--accent-ink);
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  line-height: 20px;
-}
-.commit__parent:hover { background: var(--bg-hover); text-decoration: underline; text-underline-offset: 2px; }
+.commit__head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 4px 8px 8px; font-size: var(--text-sm); line-height: var(--lh-sm); }
+.commit__head h2 { margin: 0; font-size: inherit; line-height: inherit; overflow-wrap: anywhere; }
+.commit__body { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.commit__facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 16px; margin: 0; line-height: 24px; }
+.commit__facts dt { color: var(--fg-subtle); }
+.commit__facts dd { min-width: 0; margin: 0; }
+.commit__line { display: flex; align-items: center; flex-wrap: nowrap; gap: 4px; }
+.commit__parent { color: var(--accent-ink); }
+.commit__parent + .commit__parent { margin-left: 8px; }
+.commit__parent:hover { text-decoration: underline; text-underline-offset: 2px; }
 
-.commit__count {
-  display: flex;
-  gap: var(--space-1);
-  margin: 0;
-  padding: var(--space-2) var(--space-4) var(--space-1);
-  border-top: 1px solid var(--line-soft);
-  color: var(--fg-subtle);
-  font-size: var(--text-xs);
-  font-weight: 560;
-}
-.commit__files { padding: 2px var(--space-2); }
 .commit__files:focus-visible { outline: none; }
-.commit__file {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: 26px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-sm);
-}
-.commit__file + .commit__file { margin-top: 1px; }
-.commit__file:hover { background: var(--bg-hover); }
-.commit__file.is-selected { background: var(--bg-active); }
-.commit__files:focus-visible .commit__file.is-selected { box-shadow: inset 0 0 0 1px var(--focus-ring); }
-.commit__status {
-  flex: none;
-  width: 12px;
-  color: var(--fg-subtle);
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  font-weight: 600;
-  text-align: center;
-}
-.commit__status.is-A { color: var(--diff-add-fg); }
-.commit__status.is-D { color: var(--diff-del-fg); }
-.commit__status.is-R, .commit__status.is-C { color: var(--fg-muted); }
-.commit__path { flex: 1; min-width: 0; display: flex; font-family: var(--font-mono); font-size: var(--text-xs); white-space: nowrap; }
-.commit__dir { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg-faint); direction: rtl; text-align: left; }
-.commit__name { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: var(--fg); }
-.commit__counts { flex: none; display: flex; gap: var(--space-1); font-size: var(--text-2xs); }
-.commit__binary { flex: none; color: var(--fg-faint); font-size: var(--text-2xs); }
+.commit__files:focus-visible .commit__file[aria-selected='true'] { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.commit__name { color: var(--fg); }
+.commit__name.is-gone { text-decoration: line-through; }
+.commit__dir { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; font-size: var(--text-xs); color: var(--fg-subtle); }
+.commit__status { width: 12px; text-align: center; }
 .commit__add { color: var(--diff-add-fg); }
 .commit__del { color: var(--diff-del-fg); }
 </style>

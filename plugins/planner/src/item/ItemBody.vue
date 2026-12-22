@@ -85,6 +85,6 @@ defineExpose({ edit: () => editor.value?.edit(), toggle, asMarkdown: computed(()
 </template>
 
 <style scoped>
-.pl-body { position: relative; display: flex; flex-direction: column; flex: 1; gap: var(--space-2); min-width: 0; min-height: 160px; padding-top: var(--space-3); }
-.pl-body__note { margin: 0; padding: 0 var(--space-2); font-size: var(--text-xs); color: var(--fg-subtle); text-wrap: pretty; }
+.pl-body { position: relative; display: flex; flex-direction: column; flex: 1; gap: 8px; min-width: 0; min-height: 160px; padding-top: 12px; }
+.pl-body__note { margin: 0; padding: 0 8px; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--fg-subtle); text-wrap: pretty; }
 </style>

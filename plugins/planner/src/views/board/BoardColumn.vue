@@ -56,7 +56,7 @@ const many = computed(() => itemWord(props.collection, 2))
 const heading = computed(() => strings.column(props.name, props.group.items.length, itemWord(props.collection, props.group.items.length)))
 const colours = computed(() => {
   const c = colorVar(props.group.color)
-  return { '--pl-dot': c.dot, '--pl-fg': c.fg, '--pl-tint': c.tint, '--pl-line': c.line, '--pl-strong': c.strong }
+  return { '--pl-dot': c.dot }
 })
 
 /** Long columns show more as they are scrolled. */
@@ -119,7 +119,7 @@ defineExpose({
       :title="strings.expand(name)"
       @click="emit('expand')"
     >
-      <span class="pl-col__dot" />
+      <span v-if="group.color !== 'neutral'" class="pl-col__dot" />
       <span class="pl-col__count">{{ group.items.length }}</span>
       <span class="pl-col__vertical">{{ name }}</span>
     </button>
@@ -134,15 +134,15 @@ defineExpose({
     :data-sortable="sortable || undefined"
     :aria-label="heading"
   >
-    <header class="pl-col__head" :class="{ 'is-sortable': sortable }" data-head>
-      <span class="pl-col__dot" aria-hidden="true" />
+    <header class="pl-col__head" :class="{ 'is-sortable': sortable }" data-head @contextmenu.prevent="emit('menu', $event.currentTarget as HTMLElement)">
+      <span v-if="group.color !== 'neutral'" class="pl-col__dot" aria-hidden="true" />
       <InlineInput v-if="renaming" single :label="strings.groupName" :placeholder="strings.groupName" :value="group.name" @add="emit('rename', $event)" @close="emit('stopRename', $event)" />
       <template v-else>
         <span class="pl-col__name" :title="name">{{ name }}</span>
         <span class="pl-col__count">{{ group.items.length }}</span>
         <span class="pl-col__spring" />
-        <component :is="IconButton" v-if="!readonly" size="sm" :label="strings.newItemIn(one, name)" @click="emit('startAdd', 'top')"><Icon name="plus" /></component>
-        <component :is="IconButton" size="sm" :label="strings.columnMenu(name)" aria-haspopup="menu" data-menu @click="emit('menu', $event.currentTarget)"><Icon name="ellipsis" /></component>
+        <component :is="IconButton" class="pl-col__more" :label="strings.columnMenu(name)" aria-haspopup="menu" data-menu @click="emit('menu', $event.currentTarget)"><Icon name="ellipsis" /></component>
+        <component :is="IconButton" v-if="!readonly" :label="strings.newItemIn(one, name)" @click="emit('startAdd', 'top')"><Icon name="plus" /></component>
       </template>
     </header>
 
@@ -161,7 +161,7 @@ defineExpose({
         :aria-label="strings.newItemIn(one, name)"
         @click="emit('startAdd', 'top')"
       >
-        <Icon name="plus" /><span>{{ strings.dropHere(many) }}</span>
+        {{ strings.dropHere(many) }}
       </button>
       <div
         class="pl-col__list"
@@ -202,60 +202,44 @@ defineExpose({
 <style scoped>
 .pl-col {
   position: relative;
-  flex: none;
-  width: min(290px, calc(100cqw - 32px));
+  flex: 1 0 216px;
+  min-width: 0;
   min-height: 0;
-  max-height: 100%;
+  height: 100%;
   display: flex;
   flex-direction: column;
-  border-radius: 10px;
-  background: var(--pl-tint);
-  transition: opacity var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
-  --pl-card-bg: var(--bg-canvas);
-  --pl-card-line: var(--line-soft);
-}
-/* On light grounds a card is what is brighter. */
-:root[data-theme='light'] .pl-col {
-  background: color-mix(in oklab, var(--pl-tint) 62%, var(--line-soft));
-  --pl-card-bg: var(--bg-panel);
-  --pl-card-line: var(--line);
+  transition: opacity var(--dur-fast) var(--ease-out);
 }
 /* Without a gap to show where: the sort decides. */
-.pl-col.is-lit { box-shadow: inset 0 0 0 1px var(--pl-dot); }
-.pl-col__head { flex: none; display: flex; align-items: center; gap: 4px; min-height: 40px; padding: 0 8px 0 14px; }
+.pl-col.is-lit { background: var(--bg-hover); }
+.pl-col__head { flex: none; display: flex; align-items: center; gap: 8px; height: 44px; padding: 8px 10px 8px 16px; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--fg-subtle); }
 .pl-col__head.is-sortable { cursor: grab; }
-.pl-col__dot { flex: none; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--pl-dot); }
-.pl-col__name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--pl-fg);
-}
-.pl-col__count { flex: none; margin-left: 4px; font-size: var(--text-xs); color: var(--fg-subtle); font-variant-numeric: tabular-nums; }
+.pl-col__head > .icon-btn { width: var(--h-row); height: var(--h-row); }
+.pl-col__head > .icon-btn + .icon-btn { margin-left: -8px; }
+.pl-col__more { opacity: 0; }
+.pl-col:is(:hover, :focus-within) .pl-col__more, .pl-col__more[aria-expanded='true'] { opacity: 1; }
+.pl-col__dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--pl-dot); }
+.pl-col__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--strong); color: var(--fg-muted); }
+.pl-col__count { flex: none; font-variant-numeric: tabular-nums; }
 .pl-col__spring { flex: 1; }
 
-.pl-col__body { flex: 1 1 auto; min-height: 0; overflow: hidden auto; padding: 1px 4px 0 8px; scrollbar-gutter: stable; }
-.pl-col__top { padding: 2px 2px 8px 0; }
-.pl-col__list { position: relative; display: flex; flex-direction: column; gap: 6px; }
-.pl-col__card { position: relative; flex: none; border-radius: var(--radius-md); }
+/* The scrollbar stands in the space at the cards' right. */
+.pl-col__body { flex: 1 1 auto; min-height: 0; overflow: hidden auto; padding-left: 8px; scrollbar-gutter: stable; }
+.pl-col__top { padding-bottom: 8px; }
+.pl-col__list { position: relative; display: flex; flex-direction: column; gap: 8px; }
+.pl-col__card { position: relative; flex: none; border-radius: var(--radius-sm); }
 /* Only there: a column as tall as its cards would be sized by the guess. */
-.pl-col__list.is-long > .pl-col__card { content-visibility: auto; contain-intrinsic-size: auto 68px; }
-.pl-col__card:hover > :deep(.pl-card) { --pl-card-line: var(--line-strong); }
-.pl-col__card.is-open > :deep(.pl-card) { --pl-card-line: var(--line-strong); background: var(--bg-raised); }
-.pl-col__card.is-selected > :deep(.pl-card) {
-  --pl-card-line: var(--accent-line);
-  background: color-mix(in oklab, var(--accent) 12%, var(--pl-card-bg));
-}
+.pl-col__list.is-long > .pl-col__card { content-visibility: auto; contain-intrinsic-size: auto 58px; }
+.pl-col__card:hover > :deep(.pl-card) { border-color: var(--line-strong); }
+.pl-col__card.is-open > :deep(.pl-card) { border-color: var(--line-strong); background: var(--bg-active); }
+.pl-col__card.is-selected > :deep(.pl-card) { border-color: var(--focus-ring); background: var(--bg-active); }
 .pl-col__card.is-moving { opacity: 0.45; }
 /* In hand: out of the way, but there, so that it keeps the focus. */
 .pl-col__card.is-held { position: absolute; inset: 0 0 auto; height: 0; overflow: hidden; opacity: 0; pointer-events: none; }
 .pl-col__card.is-landing { opacity: 0; }
 /* The room a drop would take: the cards after it move down. */
-.pl-col__card.is-after { margin-top: calc(var(--pl-gap) + 6px); }
-.pl-col__list.is-gap { padding-bottom: calc(var(--pl-gap) + 6px); }
+.pl-col__card.is-after { margin-top: calc(var(--pl-gap) + 8px); }
+.pl-col__list.is-gap { padding-bottom: calc(var(--pl-gap) + 8px); }
 .pl-col__list.is-gap.is-only { padding-bottom: var(--pl-gap); }
 .pl-col__list.is-live { transition: padding-bottom var(--dur-med) var(--ease-out); }
 .pl-col__list.is-live > .pl-col__card { transition: margin-top var(--dur-med) var(--ease-out); }
@@ -265,80 +249,36 @@ defineExpose({
   left: 0;
   right: 0;
   height: var(--pl-gap);
-  border: 1px dashed var(--pl-line);
-  border-radius: var(--radius-md);
-  background: var(--pl-strong);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-sm);
   pointer-events: none;
   animation: pl-slot var(--dur-med) var(--ease-out);
 }
-.pl-col__card.is-after::before { bottom: calc(100% + 6px); }
+.pl-col__card.is-after::before { bottom: calc(100% + 8px); }
 .pl-col__list.is-gap::after { bottom: 0; }
 @keyframes pl-slot { from { opacity: 0; } }
-.pl-col__card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--radius-md); }
+.pl-col__card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--radius-sm); }
 
-.pl-col__zone {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  width: 100%;
-  min-height: 100px;
-  padding: 12px;
-  border: 1px dashed var(--pl-line);
-  border-radius: var(--radius-md);
-  color: var(--fg-subtle);
-  font-size: var(--text-sm);
-  text-align: center;
-  transition: border-color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-.pl-col__zone > * { pointer-events: none; }
-.pl-col__zone :deep(svg) { width: 14px; height: 14px; }
-.pl-col__zone:hover { border-color: color-mix(in oklab, var(--pl-dot) 60%, transparent); color: var(--fg-muted); }
-.pl-col__zone:focus-visible { outline-offset: -2px; border-radius: var(--radius-md); }
-.pl-col__zone.is-lit {
-  border-color: var(--pl-dot);
-  background: var(--pl-strong);
-  color: var(--pl-fg);
-}
+/* An empty column says what goes there; it is the place to drop, too. */
+.pl-col__zone { display: block; width: 100%; padding: 4px 8px 24px; border-radius: var(--radius-sm); color: var(--fg-subtle); font-size: var(--text-sm); line-height: var(--lh-sm); text-align: left; text-wrap: pretty; }
+.pl-col__zone:hover { color: var(--fg-muted); }
+.pl-col__zone:focus-visible { outline-offset: -2px; border-radius: var(--radius-sm); }
+.pl-col__zone.is-lit { background: var(--bg-hover); color: var(--fg); }
 
-.pl-col__foot { flex: none; padding: 6px 8px 8px; }
-.pl-col__new {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  height: 30px;
-  padding: 0 10px;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  color: var(--fg-subtle);
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-.pl-col__new :deep(svg) { width: 14px; height: 14px; }
+.pl-col__foot { flex: none; padding: 8px; }
+/* Another at the end: there while the pointer or the focus is in the column. */
+.pl-col__new { display: flex; align-items: center; gap: 8px; width: 100%; height: var(--h-row); padding: 0 8px; border-radius: var(--radius-sm); font-size: var(--text-sm); color: var(--fg-subtle); opacity: 0; transition: opacity var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.pl-col:is(:hover, :focus-within) .pl-col__new { opacity: 1; }
 .pl-col__new:hover { background: var(--bg-hover); color: var(--fg); }
 .pl-col__new:focus-visible { outline-offset: -2px; border-radius: var(--radius-sm); }
 
-.pl-col.is-collapsed { width: 40px; }
-.pl-col__strip {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 0;
-  max-height: 100%;
-  padding: 16px 0 14px;
-  border-radius: 10px;
-  overflow: hidden;
-  transition: background var(--dur-fast) var(--ease-out);
-}
+.pl-col.is-collapsed { flex: 0 0 44px; }
+.pl-col__strip { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; height: 100%; padding: 14px 0; overflow: hidden; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--fg-subtle); }
 .pl-col__strip:hover { background: var(--bg-hover); }
-.pl-col__strip:focus-visible { outline-offset: -2px; border-radius: 10px; }
-.pl-col__strip .pl-col__dot, .pl-col__strip .pl-col__count { margin: 0; }
-.pl-col__vertical { writing-mode: vertical-rl; min-height: 0; max-height: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-weight: 600; color: var(--pl-fg); }
+.pl-col__strip:focus-visible { outline-offset: -2px; border-radius: 0; }
+.pl-col__vertical { writing-mode: vertical-rl; min-height: 0; max-height: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--strong); color: var(--fg-muted); }
 @media (prefers-reduced-motion: reduce) {
-  .pl-col, .pl-col__zone, .pl-col__strip, .pl-col__new, .pl-col__list.is-live, .pl-col__list.is-live > .pl-col__card { transition: none; }
+  .pl-col, .pl-col__new, .pl-col__list.is-live, .pl-col__list.is-live > .pl-col__card { transition: none; }
   .pl-col__card.is-after::before, .pl-col__list.is-gap::after { animation: none; }
 }
 </style>

@@ -1,4 +1,4 @@
-/* Built from src/ by `pnpm plugins:build`. Do not edit. 573140c4cbe84de98ec117bfa1c0c596 */
+/* Built from src/ by `pnpm plugins:build`. Do not edit. c5cd5bbcb07011b16fa4145eba01c0c2 */
 
 let active = null
 
@@ -236,6 +236,7 @@ var __plugin = (function(exports, vue) {
 		planner: "Planner",
 		noProject: "Open a project first",
 		untitled: "Untitled",
+		due: (n) => `${n} due`,
 		undo: "Undo",
 		redo: "Redo",
 		commands: {
@@ -3607,8 +3608,8 @@ Please report this to https://github.com/markedjs/marked.`, e) {
 		};
 	}
 	// plugins/planner/src/item/notes/MarkdownText.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$45 = ["data-text"];
-	var _hoisted_2$39 = [
+	var _hoisted_1$43 = ["data-text"];
+	var _hoisted_2$36 = [
 		"value",
 		"readonly",
 		"aria-label",
@@ -3709,7 +3710,7 @@ Please report this to https://github.com/markedjs/marked.`, e) {
 					onInput: _cache[0] || (_cache[0] = ($event) => save($event.target.value)),
 					onKeydown: onKey,
 					onBlur: _cache[1] || (_cache[1] = ($event) => emit("blur"))
-				}, null, 40, _hoisted_2$39)], 8, _hoisted_1$45);
+				}, null, 40, _hoisted_2$36)], 8, _hoisted_1$43);
 			};
 		}
 	}), [["__scopeId", "data-v-4de39441"]]);
@@ -20681,13 +20682,14 @@ img.ProseMirror-separator {
 		return true;
 	}
 	// plugins/planner/src/ui/Popover.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$44 = ["aria-label"];
+	var _hoisted_1$42 = ["aria-label"];
 	/**
 	* A floating panel, shown while mounted. `cover`: lies over the anchor instead of hanging from it (an editor in
 	* place). What is marked `data-autofocus` (or the first control) gets the focus, and it goes back on close.
 	*/
 	var GAP = 4;
 	var MARGIN$1 = 8;
+	/** Around what is in it (`.pop`); an editor in place has none. */
 	var MAX_HEIGHT = 460;
 	var MIN_HEIGHT = 120;
 	var FOCUSABLE = "input:not(:disabled), textarea:not(:disabled), select:not(:disabled), button:not(:disabled), [tabindex]";
@@ -20706,6 +20708,7 @@ img.ProseMirror-separator {
 			const props = __props;
 			/** `escape`: the user backed out. `outside`: moved on. */
 			const emit = __emit;
+			const PAD = props.cover ? 1 : 8;
 			const pop = (0, vue.ref)(null);
 			const inner = (0, vue.ref)(null);
 			const style = (0, vue.ref)({
@@ -20739,7 +20742,7 @@ img.ProseMirror-separator {
 				const bottom = vh - (props.cover ? r.bottom : r.top) + gap;
 				const below = vh - top - MARGIN$1;
 				const above = vh - bottom - MARGIN$1;
-				const wanted = Math.min(el.offsetHeight + 2, MAX_HEIGHT);
+				const wanted = Math.min(el.offsetHeight + PAD * 2, MAX_HEIGHT);
 				const up = wanted > below && above > below;
 				const left = Math.max(MARGIN$1, Math.min(props.placement === "bottom-end" ? r.right - width : r.left, vw - width - MARGIN$1));
 				const clamp = (n) => `${Math.max(MARGIN$1, Math.min(n, vh - MARGIN$1 - Math.min(wanted, MIN_HEIGHT)))}px`;
@@ -20823,7 +20826,7 @@ img.ProseMirror-separator {
 				return (0, vue.openBlock)(), (0, vue.createBlock)(vue.Teleport, { to: "body" }, [(0, vue.createElementVNode)("div", {
 					ref_key: "pop",
 					ref: pop,
-					class: "pl-pop",
+					class: (0, vue.normalizeClass)(["pl-pop", __props.cover ? "is-cover" : "pop"]),
 					style: (0, vue.normalizeStyle)(style.value),
 					role: "dialog",
 					"aria-label": __props.label,
@@ -20833,18 +20836,19 @@ img.ProseMirror-separator {
 				}, [(0, vue.createElementVNode)("div", {
 					ref_key: "inner",
 					ref: inner
-				}, [(0, vue.renderSlot)(_ctx.$slots, "default", {}, void 0, true)], 512)], 44, _hoisted_1$44)]);
+				}, [(0, vue.renderSlot)(_ctx.$slots, "default", {}, void 0, true)], 512)], 46, _hoisted_1$42)]);
 			};
 		}
 	}), [["__scopeId", "data-v-f2b29bc6"]]);
 	// plugins/planner/src/item/notes/LinkPopover.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$43 = ["aria-label", "aria-invalid"];
-	var _hoisted_2$38 = {
+	var _hoisted_1$41 = {
 		key: 0,
 		class: "pl-link__bad",
 		role: "alert"
 	};
-	var _hoisted_3$34 = { class: "pl-link__row" };
+	var _hoisted_2$35 = { class: "pl-link__row" };
+	/** Where a link points to. */
+	var SCHEME = "https://";
 	// plugins/planner/src/item/notes/LinkPopover.vue
 	var LinkPopover_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
 		__name: "LinkPopover",
@@ -20860,9 +20864,10 @@ img.ProseMirror-separator {
 		setup(__props, { emit: __emit }) {
 			const props = __props;
 			const emit = __emit;
-			const { Button } = usePlanner().mango.ui.components;
+			const { Button, Input } = usePlanner().mango.ui.components;
 			const text = (0, vue.ref)(props.href);
 			const bad = (0, vue.ref)(false);
+			/** Bound: written out in the template, its slashes confuse the type check. */
 			function save() {
 				if (!text.value.trim()) return emit("remove");
 				const href = text.value.trim() === props.href ? props.href : linkTarget(text.value);
@@ -20874,39 +20879,42 @@ img.ProseMirror-separator {
 					anchor: __props.anchor,
 					width: 300,
 					label: (0, vue.unref)(strings$3).link,
-					onClose: _cache[4] || (_cache[4] = ($event) => emit("close"))
+					onClose: _cache[3] || (_cache[3] = ($event) => emit("close"))
 				}, {
 					default: (0, vue.withCtx)(() => [(0, vue.createElementVNode)("form", {
 						class: "pl-link",
 						onSubmit: (0, vue.withModifiers)(save, ["prevent"])
 					}, [
-						(0, vue.withDirectives)((0, vue.createElementVNode)("input", {
-							"onUpdate:modelValue": _cache[0] || (_cache[0] = ($event) => text.value = $event),
+						((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Input)), {
+							"model-value": text.value,
+							"onUpdate:modelValue": _cache[0] || (_cache[0] = (v) => {
+								text.value = v;
+								bad.value = false;
+							}),
 							"data-autofocus": "",
-							class: "pl-input",
-							type: "text",
 							inputmode: "url",
-							spellcheck: "false",
-							autocomplete: "off",
-							placeholder: "https://",
+							placeholder: SCHEME,
 							"aria-label": (0, vue.unref)(strings$3).linkAddress,
-							"aria-invalid": bad.value || void 0,
-							onInput: _cache[1] || (_cache[1] = ($event) => bad.value = false),
-							onFocus: _cache[2] || (_cache[2] = ($event) => $event.target.select())
-						}, null, 40, _hoisted_1$43), [[vue.vModelText, text.value]]),
-						bad.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_2$38, (0, vue.toDisplayString)((0, vue.unref)(strings$3).badLink), 1)) : (0, vue.createCommentVNode)("v-if", true),
-						(0, vue.createElementVNode)("div", _hoisted_3$34, [
+							invalid: bad.value,
+							onFocus: _cache[1] || (_cache[1] = ($event) => $event.target.select())
+						}, null, 40, [
+							"model-value",
+							"aria-label",
+							"invalid"
+						])),
+						bad.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_1$41, (0, vue.toDisplayString)((0, vue.unref)(strings$3).badLink), 1)) : (0, vue.createCommentVNode)("v-if", true),
+						(0, vue.createElementVNode)("div", _hoisted_2$35, [
 							__props.href ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
 								key: 0,
 								variant: "ghost",
 								size: "sm",
 								type: "button",
-								onClick: _cache[3] || (_cache[3] = ($event) => emit("remove"))
+								onClick: _cache[2] || (_cache[2] = ($event) => emit("remove"))
 							}, {
 								default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$3).removeLink), 1)]),
 								_: 1
 							})) : (0, vue.createCommentVNode)("v-if", true),
-							_cache[5] || (_cache[5] = (0, vue.createElementVNode)("span", { class: "pl-link__gap" }, null, -1)),
+							_cache[4] || (_cache[4] = (0, vue.createElementVNode)("span", { class: "pl-link__gap" }, null, -1)),
 							((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
 								size: "sm",
 								type: "submit",
@@ -20923,17 +20931,18 @@ img.ProseMirror-separator {
 		}
 	}), [["__scopeId", "data-v-382fe9d9"]]);
 	// plugins/planner/src/item/notes/SlashMenu.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$42 = ["id", "aria-label"];
-	var _hoisted_2$37 = [
+	var _hoisted_1$40 = ["id", "aria-label"];
+	var _hoisted_2$34 = [
 		"id",
 		"aria-selected",
 		"onPointermove",
 		"onClick"
 	];
-	var _hoisted_3$33 = { class: "pl-slash__label" };
-	var _hoisted_4$31 = {
+	var _hoisted_3$32 = { class: "pop-ic" };
+	var _hoisted_4$28 = { class: "pop-label" };
+	var _hoisted_5$27 = {
 		key: 0,
-		class: "pl-slash__hint",
+		class: "pop-keys pl-slash__hint",
 		"aria-hidden": "true"
 	};
 	/** The kinds of block, at the caret. The focus stays in the text, which passes the keys on. */
@@ -20997,7 +21006,7 @@ img.ProseMirror-separator {
 					id: __props.id,
 					ref_key: "el",
 					ref: el,
-					class: "pl-slash",
+					class: "pop pl-slash",
 					style: (0, vue.normalizeStyle)(style.value),
 					role: "listbox",
 					"aria-label": (0, vue.unref)(strings$3).blockMenu,
@@ -21006,27 +21015,24 @@ img.ProseMirror-separator {
 					return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", {
 						id: `${__props.id}-${b.id}`,
 						key: b.id,
-						class: (0, vue.normalizeClass)(["pl-slash__row", { "is-active": i === __props.active }]),
+						class: (0, vue.normalizeClass)(["pop-row", { "is-active": i === __props.active }]),
 						role: "option",
 						"aria-selected": i === __props.active,
 						onPointermove: ($event) => i !== __props.active && emit("hover", i),
 						onClick: ($event) => emit("pick", b)
 					}, [
-						(0, vue.createVNode)(Icon_default, {
-							name: b.icon,
-							class: "pl-slash__icon"
-						}, null, 8, ["name"]),
-						(0, vue.createElementVNode)("span", _hoisted_3$33, (0, vue.toDisplayString)((0, vue.unref)(strings$3).blocks[b.id]), 1),
-						b.hint ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_4$31, (0, vue.toDisplayString)(b.hint), 1)) : (0, vue.createCommentVNode)("v-if", true)
-					], 42, _hoisted_2$37);
-				}), 128))], 44, _hoisted_1$42)]);
+						(0, vue.createElementVNode)("span", _hoisted_3$32, [(0, vue.createVNode)(Icon_default, { name: b.icon }, null, 8, ["name"])]),
+						(0, vue.createElementVNode)("span", _hoisted_4$28, (0, vue.toDisplayString)((0, vue.unref)(strings$3).blocks[b.id]), 1),
+						b.hint ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_5$27, (0, vue.toDisplayString)(b.hint), 1)) : (0, vue.createCommentVNode)("v-if", true)
+					], 42, _hoisted_2$34);
+				}), 128))], 44, _hoisted_1$40)]);
 			};
 		}
 	}), [["__scopeId", "data-v-b475f942"]]);
 	// plugins/planner/src/item/notes/NotesEditor.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$41 = ["aria-label"];
-	var _hoisted_2$36 = ["title"];
-	var _hoisted_3$32 = {
+	var _hoisted_1$39 = ["aria-label"];
+	var _hoisted_2$33 = ["title"];
+	var _hoisted_3$31 = {
 		key: 1,
 		class: "pl-float__open is-text"
 	};
@@ -21513,7 +21519,7 @@ img.ProseMirror-separator {
 						key: 0,
 						ref_key: "floatEl",
 						ref: floatEl,
-						class: "pl-float",
+						class: "pop pl-float",
 						style: (0, vue.normalizeStyle)(floatStyle.value),
 						role: "toolbar",
 						"aria-label": float.value.kind === "format" ? (0, vue.unref)(strings$3).format : (0, vue.unref)(strings$3).link,
@@ -21543,7 +21549,7 @@ img.ProseMirror-separator {
 							tabindex: "-1",
 							title: (0, vue.unref)(strings$3).openLink,
 							onClick: _cache[1] || (_cache[1] = ($event) => open(float.value.href))
-						}, [(0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)(float.value.href), 1), (0, vue.createVNode)(Icon_default, { name: "external-link" })], 8, _hoisted_2$36)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_3$32, [(0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)(float.value.href), 1)])),
+						}, [(0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)(float.value.href), 1), (0, vue.createVNode)(Icon_default, { name: "external-link" })], 8, _hoisted_2$33)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_3$31, [(0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)(float.value.href), 1)])),
 						((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
 							label: (0, vue.unref)(strings$3).editLink,
 							shortcut: keyOf("K"),
@@ -21561,7 +21567,7 @@ img.ProseMirror-separator {
 							default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "unlink" })]),
 							_: 1
 						}, 8, ["label"]))
-					], 64))], 44, _hoisted_1$41)) : (0, vue.createCommentVNode)("v-if", true)])),
+					], 64))], 44, _hoisted_1$39)) : (0, vue.createCommentVNode)("v-if", true)])),
 					slash.value ? ((0, vue.openBlock)(), (0, vue.createBlock)(SlashMenu_default, {
 						key: 1,
 						id: menuId,
@@ -21589,7 +21595,7 @@ img.ProseMirror-separator {
 		}
 	}), [["__scopeId", "data-v-85a21829"]]);
 	// plugins/planner/src/item/ItemBody.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$40 = { class: "pl-body" };
+	var _hoisted_1$38 = { class: "pl-body" };
 	/**
 	* An item's notes. Rich text, unless the user wants the Markdown or the text has something in it rich text would
 	* lose. Which one is looked at again only when the text comes from elsewhere, never while it is typed.
@@ -21647,7 +21653,7 @@ img.ProseMirror-separator {
 				asMarkdown: (0, vue.computed)(() => asMarkdown.value)
 			});
 			return (_ctx, _cache) => {
-				return (0, vue.openBlock)(), (0, vue.createElementBlock)("section", _hoisted_1$40, [!rich.value && !asMarkdown.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", {
+				return (0, vue.openBlock)(), (0, vue.createElementBlock)("section", _hoisted_1$38, [!rich.value && !asMarkdown.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", {
 					key: 0,
 					id: noteId,
 					class: "pl-body__note"
@@ -21717,7 +21723,7 @@ img.ProseMirror-separator {
 	/** The colour with its lightness held back for each theme (`color-scheme` follows Mango's). */
 	var held = (color, l) => `light-dark(oklch(from ${color} min(l, ${l.light}) min(c, ${l.chroma}) h), oklch(from ${color} max(l, ${l.dark}) min(c, ${l.chroma}) h))`;
 	var NEUTRAL = {
-		dot: "var(--fg-faint)",
+		dot: "var(--fg-subtle)",
 		fg: "var(--fg-muted)",
 		tint: "var(--bg-panel)",
 		line: "var(--line-soft)",
@@ -21754,7 +21760,7 @@ img.ProseMirror-separator {
 		if (!icon) {
 			const style = color === null ? {
 				fill: "none",
-				stroke: "var(--fg-faint)",
+				stroke: "var(--fg-subtle)",
 				strokeWidth: "2",
 				strokeDasharray: "2.6 2.6"
 			} : {
@@ -22017,22 +22023,17 @@ img.ProseMirror-separator {
 		}
 	};
 	// plugins/planner/src/values/AddProperty.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$39 = { class: "pl-add" };
-	var _hoisted_2$35 = [
-		"aria-activedescendant",
-		"aria-label",
-		"placeholder"
-	];
-	var _hoisted_3$31 = ["aria-label"];
-	var _hoisted_4$30 = [
+	var _hoisted_1$37 = ["aria-label"];
+	var _hoisted_2$32 = [
 		"id",
 		"aria-selected",
 		"title",
 		"onPointermove",
 		"onClick"
 	];
+	var _hoisted_3$30 = { class: "pl-panel__label" };
 	// plugins/planner/src/values/AddProperty.vue
-	var AddProperty_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
+	var AddProperty_default = /* @__PURE__ */ (0, vue.defineComponent)({
 		__name: "AddProperty",
 		props: {
 			collectionId: {},
@@ -22042,7 +22043,8 @@ img.ProseMirror-separator {
 		setup(__props, { emit: __emit }) {
 			const props = __props;
 			const emit = __emit;
-			const { store } = usePlanner();
+			const { store, mango } = usePlanner();
+			const { Input } = mango.ui.components;
 			const name = (0, vue.ref)("");
 			const active = (0, vue.ref)(0);
 			const list = (0, vue.ref)(null);
@@ -22080,9 +22082,10 @@ img.ProseMirror-separator {
 					label: (0, vue.unref)(strings$2).newProperty,
 					onClose: _cache[1] || (_cache[1] = ($event) => emit("close"))
 				}, {
-					default: (0, vue.withCtx)(() => [(0, vue.createElementVNode)("div", _hoisted_1$39, [(0, vue.withDirectives)((0, vue.createElementVNode)("input", {
+					default: (0, vue.withCtx)(() => [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Input)), {
+						modelValue: name.value,
 						"onUpdate:modelValue": _cache[0] || (_cache[0] = ($event) => name.value = $event),
-						class: "pl-add__name",
+						class: "pop-search",
 						"data-autofocus": "",
 						role: "combobox",
 						"aria-expanded": "true",
@@ -22090,35 +22093,35 @@ img.ProseMirror-separator {
 						"aria-activedescendant": activeId.value,
 						"aria-label": (0, vue.unref)(strings$2).propertyName,
 						placeholder: (0, vue.unref)(strings$2).propertyName,
-						autocomplete: "off",
 						onKeydown: onKey
-					}, null, 40, _hoisted_2$35), [[vue.vModelText, name.value]]), (0, vue.createElementVNode)("div", {
+					}, null, 40, [
+						"modelValue",
+						"aria-activedescendant",
+						"aria-label",
+						"placeholder"
+					])), (0, vue.createElementVNode)("div", {
 						id: "pl-add-types",
 						ref_key: "list",
 						ref: list,
-						class: "pl-add__list",
 						role: "listbox",
 						"aria-label": (0, vue.unref)(strings$2).type
 					}, [((0, vue.openBlock)(true), (0, vue.createElementBlock)(vue.Fragment, null, (0, vue.renderList)(types.value, (t, i) => {
 						return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", {
 							id: `pl-add-${t}`,
 							key: t,
-							class: (0, vue.normalizeClass)(["pl-add__row", { "is-active": i === active.value }]),
+							class: (0, vue.normalizeClass)(["pl-panel__row", { "is-active": i === active.value }]),
 							role: "option",
 							"aria-selected": i === active.value,
 							title: (0, vue.unref)(strings$2).typeHint[t],
 							onPointermove: ($event) => active.value = i,
 							onClick: ($event) => add(t)
-						}, [(0, vue.createVNode)(PropertyIcon_default, {
-							type: t,
-							class: "pl-add__icon"
-						}, null, 8, ["type"]), (0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)((0, vue.unref)(strings$5).propertyTypes[t]), 1)], 42, _hoisted_4$30);
-					}), 128))], 8, _hoisted_3$31)])]),
+						}, [(0, vue.createVNode)(PropertyIcon_default, { type: t }, null, 8, ["type"]), (0, vue.createElementVNode)("span", _hoisted_3$30, (0, vue.toDisplayString)((0, vue.unref)(strings$5).propertyTypes[t]), 1)], 42, _hoisted_2$32);
+					}), 128))], 8, _hoisted_1$37)]),
 					_: 1
 				}, 8, ["anchor", "label"]);
 			};
 		}
-	}), [["__scopeId", "data-v-ed65ec1f"]]);
+	});
 	// plugins/planner/src/ui/hsv.ts
 	function hexToHsv(hex) {
 		const [r, g, b] = [
@@ -22143,9 +22146,9 @@ img.ProseMirror-separator {
 		return `#${part(5)}${part(3)}${part(1)}`;
 	}
 	// plugins/planner/src/ui/ColorPicker.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$38 = ["aria-label"];
-	var _hoisted_2$34 = ["aria-label"];
-	var _hoisted_3$30 = [
+	var _hoisted_1$36 = ["aria-label"];
+	var _hoisted_2$31 = ["aria-label"];
+	var _hoisted_3$29 = [
 		"aria-checked",
 		"aria-label",
 		"title",
@@ -22154,17 +22157,12 @@ img.ProseMirror-separator {
 		"onClick",
 		"onKeydown"
 	];
-	var _hoisted_4$29 = [
+	var _hoisted_4$27 = [
 		"aria-label",
 		"aria-valuenow",
 		"aria-valuetext"
 	];
 	var _hoisted_5$26 = ["value", "aria-label"];
-	var _hoisted_6$23 = [
-		"value",
-		"aria-label",
-		"aria-invalid"
-	];
 	/**
 	* A named colour or any other. `update:modelValue` follows every move (save it with `defer: 'hold'`), `change` comes once it is
 	* settled (flush it). Also when it closes in the middle of one.
@@ -22183,6 +22181,7 @@ img.ProseMirror-separator {
 			const props = __props;
 			const emit = __emit;
 			const { mango } = usePlanner();
+			const { Input } = mango.ui.components;
 			function readRecent() {
 				const kept = mango.storage.get(RECENT);
 				return (Array.isArray(kept) ? kept : []).map(readColor).filter((c) => c !== null && isCustomColor(c)).slice(0, RECENT_MAX);
@@ -22362,8 +22361,8 @@ img.ProseMirror-separator {
 							"data-autofocus": c === tabStop.value ? "" : void 0,
 							onClick: ($event) => choose(c),
 							onKeydown: ($event) => onSwatchKey($event, i)
-						}, [(0, vue.createElementVNode)("span", { style: (0, vue.normalizeStyle)({ background: (0, vue.unref)(isCustomColor)(c) ? c : (0, vue.unref)(colorVar)(c).dot }) }, null, 4)], 40, _hoisted_3$30);
-					}), 128))], 8, _hoisted_2$34),
+						}, [(0, vue.createElementVNode)("span", { style: (0, vue.normalizeStyle)({ background: (0, vue.unref)(isCustomColor)(c) ? c : (0, vue.unref)(colorVar)(c).dot }) }, null, 4)], 40, _hoisted_3$29);
+					}), 128))], 8, _hoisted_2$31),
 					(0, vue.createElementVNode)("div", {
 						ref_key: "area",
 						ref: area,
@@ -22390,7 +22389,7 @@ img.ProseMirror-separator {
 							top: `${(1 - hsv.value.v) * 100}%`,
 							background: (0, vue.unref)(hsvToHex)(hsv.value)
 						})
-					}, null, 4)], 44, _hoisted_4$29),
+					}, null, 4)], 44, _hoisted_4$27),
 					(0, vue.createElementVNode)("input", {
 						type: "range",
 						class: "pl-color__hue",
@@ -22402,28 +22401,34 @@ img.ProseMirror-separator {
 						onInput: _cache[0] || (_cache[0] = ($event) => setHsv({ h: Number($event.target.value) })),
 						onChange: settle
 					}, null, 40, _hoisted_5$26),
-					(0, vue.createElementVNode)("label", { class: (0, vue.normalizeClass)(["pl-color__hex", { "is-bad": hexBad.value }]) }, [(0, vue.createElementVNode)("span", {
-						style: (0, vue.normalizeStyle)({ background: (0, vue.unref)(rawColor)(__props.modelValue) }),
-						"aria-hidden": "true"
-					}, null, 4), (0, vue.createElementVNode)("input", {
-						value: hexText.value,
-						type: "text",
+					((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Input)), {
+						"model-value": hexText.value,
 						maxlength: "9",
-						spellcheck: "false",
-						autocomplete: "off",
+						mono: "",
 						placeholder: "#rrggbb",
 						"aria-label": (0, vue.unref)(strings$2).hex,
-						"aria-invalid": hexBad.value || void 0,
+						invalid: hexBad.value,
 						onInput: typeHex,
 						onChange: _cache[1] || (_cache[1] = ($event) => takeHex(true)),
 						onKeydown: _cache[2] || (_cache[2] = (0, vue.withKeys)((0, vue.withModifiers)(($event) => takeHex(true), ["prevent"]), ["enter"]))
-					}, null, 40, _hoisted_6$23)], 2)
-				], 8, _hoisted_1$38);
+					}, {
+						lead: (0, vue.withCtx)(() => [(0, vue.createElementVNode)("span", {
+							class: "pl-color__now",
+							style: (0, vue.normalizeStyle)({ background: (0, vue.unref)(rawColor)(__props.modelValue) }),
+							"aria-hidden": "true"
+						}, null, 4)]),
+						_: 1
+					}, 40, [
+						"model-value",
+						"aria-label",
+						"invalid"
+					]))
+				], 8, _hoisted_1$36);
 			};
 		}
 	}), [["__scopeId", "data-v-e35e2cff"]]);
 	// plugins/planner/src/ui/ColorButton.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$37 = [
+	var _hoisted_1$35 = [
 		"aria-label",
 		"title",
 		"aria-expanded",
@@ -22451,10 +22456,10 @@ img.ProseMirror-separator {
 					"aria-expanded": !!anchor.value,
 					disabled: __props.disabled,
 					onClick: _cache[0] || (_cache[0] = ($event) => anchor.value = $event.currentTarget)
-				}, [(0, vue.createElementVNode)("span", { style: (0, vue.normalizeStyle)({ background: (0, vue.unref)(colorVar)(__props.modelValue).dot }) }, null, 4)], 8, _hoisted_1$37), anchor.value ? ((0, vue.openBlock)(), (0, vue.createBlock)(Popover_default, {
+				}, [(0, vue.createElementVNode)("span", { style: (0, vue.normalizeStyle)({ background: (0, vue.unref)(colorVar)(__props.modelValue).dot }) }, null, 4)], 8, _hoisted_1$35), anchor.value ? ((0, vue.openBlock)(), (0, vue.createBlock)(Popover_default, {
 					key: 0,
 					anchor: anchor.value,
-					width: 236,
+					width: 248,
 					label: __props.label,
 					onClose: _cache[3] || (_cache[3] = ($event) => anchor.value = null)
 				}, {
@@ -22470,18 +22475,30 @@ img.ProseMirror-separator {
 		}
 	}), [["__scopeId", "data-v-48db138d"]]);
 	// plugins/planner/src/ui/PickPopover.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$36 = ["aria-label", "aria-activedescendant"];
-	var _hoisted_2$33 = {
+	var _hoisted_1$34 = ["aria-label", "aria-activedescendant"];
+	var _hoisted_2$30 = {
 		key: 0,
 		class: "pl-pick__head"
 	};
-	var _hoisted_3$29 = [
+	var _hoisted_3$28 = [
 		"id",
 		"aria-selected",
 		"onPointermove",
 		"onClick"
 	];
-	var _hoisted_4$28 = { class: "pl-pick__label" };
+	var _hoisted_4$26 = {
+		key: 0,
+		class: "pop-ic"
+	};
+	var _hoisted_5$25 = {
+		key: 1,
+		class: "pop-ic"
+	};
+	var _hoisted_6$22 = { class: "pop-label" };
+	var _hoisted_7$20 = {
+		key: 2,
+		class: "pop-check"
+	};
 	// plugins/planner/src/ui/PickPopover.vue
 	var PickPopover_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
 		__name: "PickPopover",
@@ -22535,34 +22552,25 @@ img.ProseMirror-separator {
 						"data-autofocus": "",
 						"aria-activedescendant": __props.rows[active.value] ? `pl-pick-${__props.rows[active.value].id}` : void 0,
 						onKeydown: onKey
-					}, [__props.heading ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_2$33, (0, vue.toDisplayString)(__props.heading), 1)) : (0, vue.createCommentVNode)("v-if", true), ((0, vue.openBlock)(true), (0, vue.createElementBlock)(vue.Fragment, null, (0, vue.renderList)(__props.rows, (r, i) => {
+					}, [__props.heading ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_2$30, (0, vue.toDisplayString)(__props.heading), 1)) : (0, vue.createCommentVNode)("v-if", true), ((0, vue.openBlock)(true), (0, vue.createElementBlock)(vue.Fragment, null, (0, vue.renderList)(__props.rows, (r, i) => {
 						return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", {
 							id: `pl-pick-${r.id}`,
 							key: r.id,
-							class: (0, vue.normalizeClass)(["pl-pick__row", { "is-active": i === active.value }]),
+							class: (0, vue.normalizeClass)(["pop-row", { "is-active": i === active.value }]),
 							role: "option",
 							"aria-selected": !!r.checked,
 							onPointermove: ($event) => active.value = i,
 							onClick: ($event) => pick(r.id)
 						}, [
-							r.color ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", {
-								key: 0,
+							r.color ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_4$26, [(0, vue.createElementVNode)("span", {
 								class: "pl-pick__dot",
 								style: (0, vue.normalizeStyle)({ background: (0, vue.unref)(colorVar)(r.color).dot }),
 								"aria-hidden": "true"
-							}, null, 4)) : r.icon ? ((0, vue.openBlock)(), (0, vue.createBlock)(Icon_default, {
-								key: 1,
-								name: r.icon,
-								class: "pl-pick__icon"
-							}, null, 8, ["name"])) : (0, vue.createCommentVNode)("v-if", true),
-							(0, vue.createElementVNode)("span", _hoisted_4$28, (0, vue.toDisplayString)(r.label), 1),
-							r.checked ? ((0, vue.openBlock)(), (0, vue.createBlock)(Icon_default, {
-								key: 2,
-								name: "check",
-								class: "pl-pick__check"
-							})) : (0, vue.createCommentVNode)("v-if", true)
-						], 42, _hoisted_3$29);
-					}), 128))], 40, _hoisted_1$36)]),
+							}, null, 4)])) : r.icon ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_5$25, [(0, vue.createVNode)(Icon_default, { name: r.icon }, null, 8, ["name"])])) : (0, vue.createCommentVNode)("v-if", true),
+							(0, vue.createElementVNode)("span", _hoisted_6$22, (0, vue.toDisplayString)(r.label), 1),
+							r.checked ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_7$20, [(0, vue.createVNode)(Icon_default, { name: "check" })])) : (0, vue.createCommentVNode)("v-if", true)
+						], 42, _hoisted_3$28);
+					}), 128))], 40, _hoisted_1$34)]),
 					_: 1
 				}, 8, [
 					"anchor",
@@ -22681,45 +22689,29 @@ img.ProseMirror-separator {
 		};
 	}
 	// plugins/planner/src/values/PropertyEditor.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$35 = {
+	var _hoisted_1$33 = {
 		key: 0,
 		class: "pl-pe__gone"
 	};
-	var _hoisted_2$32 = {
+	var _hoisted_2$29 = {
 		key: 1,
 		class: "pl-pe"
 	};
-	var _hoisted_3$28 = { class: "pl-pe__top" };
-	var _hoisted_4$27 = { class: "pl-pe__field" };
-	var _hoisted_5$25 = { class: "pl-pe__label" };
-	var _hoisted_6$22 = ["value", "readonly"];
-	var _hoisted_7$20 = { class: "pl-pe__field" };
-	var _hoisted_8$19 = { class: "pl-pe__label" };
-	var _hoisted_9$17 = ["disabled"];
-	var _hoisted_10$16 = ["aria-label"];
-	var _hoisted_11$12 = ["data-option"];
-	var _hoisted_12$12 = [
+	var _hoisted_3$27 = { class: "pl-pe__top" };
+	var _hoisted_4$25 = ["aria-label"];
+	var _hoisted_5$24 = ["data-option"];
+	var _hoisted_6$21 = [
 		"aria-label",
 		"title",
 		"disabled",
 		"onPointerdown",
 		"onKeydown"
 	];
-	var _hoisted_13$10 = [
-		"value",
-		"readonly",
-		"aria-label",
-		"onInput",
-		"onBlur",
-		"onKeydown"
-	];
-	var _hoisted_14$8 = ["title"];
-	var _hoisted_15$6 = {
+	var _hoisted_7$19 = ["title"];
+	var _hoisted_8$16 = {
 		key: 0,
-		class: "pl-pe__default"
+		class: "pl-pe__add"
 	};
-	var _hoisted_16$6 = { class: "pl-pe__label" };
-	var _hoisted_17$5 = ["disabled"];
 	/** A property: name, type and, for a select, its options. Every change is kept at once. `gone`: it was deleted. */
 	var NONE$1 = "-";
 	// plugins/planner/src/values/PropertyEditor.vue
@@ -22734,7 +22726,7 @@ img.ProseMirror-separator {
 			const props = __props;
 			const emit = __emit;
 			const { mango, store } = usePlanner();
-			const { IconButton } = mango.ui.components;
+			const { Button, Field, IconButton, Input, Select } = mango.ui.components;
 			const collection = (0, vue.computed)(() => store.collection(props.collectionId));
 			const property = (0, vue.computed)(() => (collection.value && propertyOf(collection.value, props.propertyId)) ?? null);
 			const readonly = (0, vue.computed)(() => store.statusOf(props.collectionId).readonly);
@@ -22757,26 +22749,20 @@ img.ProseMirror-separator {
 				e.target.value = trimmed;
 				store.flush();
 			}
-			const typeAt = (0, vue.shallowRef)(null);
-			const typeRows = (0, vue.computed)(() => typesFor(store.people(props.collectionId), property.value?.type).map((t) => ({
-				id: t,
+			const types = (0, vue.computed)(() => typesFor(store.people(props.collectionId), property.value?.type).map((t) => ({
+				value: t,
 				label: strings$5.propertyTypes[t],
-				icon: PROPERTY_ICONS[t],
-				checked: t === property.value?.type
+				icon: PROPERTY_ICONS[t]
 			})));
-			const defaultAt = (0, vue.shallowRef)(null);
-			const defaultOption = (0, vue.computed)(() => property.value?.options.find((o) => o.id === property.value?.defaultOption) ?? null);
-			const defaultRows = (0, vue.computed)(() => [{
-				id: NONE$1,
-				label: strings$2.nothing,
-				color: "neutral",
-				checked: !defaultOption.value
+			const defaults = (0, vue.computed)(() => [{
+				value: NONE$1,
+				label: strings$2.nothing
 			}, ...(property.value?.options ?? []).map((o) => ({
-				id: o.id,
+				value: o.id,
 				label: o.name,
-				color: o.color,
-				checked: o.id === defaultOption.value?.id
+				icon: optionIcon(o.color)
 			}))]);
+			const defaultOption = (0, vue.computed)(() => property.value?.options.find((o) => o.id === property.value?.defaultOption)?.id ?? NONE$1);
 			const list = (0, vue.ref)(null);
 			const deleting = (0, vue.shallowRef)(null);
 			function setOption(o, change) {
@@ -22894,26 +22880,40 @@ img.ProseMirror-separator {
 				(0, vue.nextTick)(() => handle.focus());
 			}
 			return (_ctx, _cache) => {
-				return !property.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_1$35, (0, vue.toDisplayString)((0, vue.unref)(strings$2).gone), 1)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_2$32, [
-					(0, vue.createElementVNode)("div", _hoisted_3$28, [(0, vue.createElementVNode)("label", _hoisted_4$27, [(0, vue.createElementVNode)("span", _hoisted_5$25, (0, vue.toDisplayString)((0, vue.unref)(strings$2).name), 1), (0, vue.createElementVNode)("input", {
-						class: "pl-pe__input",
-						value: property.value.name,
-						readonly: readonly.value,
-						spellcheck: "false",
-						autocomplete: "off",
-						onInput: rename,
-						onBlur: _cache[0] || (_cache[0] = ($event) => settleName($event, property.value.name, (name) => (0, vue.unref)(store).renameProperty(__props.collectionId, __props.propertyId, name, { defer: true })))
-					}, null, 40, _hoisted_6$22)]), (0, vue.createElementVNode)("div", _hoisted_7$20, [(0, vue.createElementVNode)("span", _hoisted_8$19, (0, vue.toDisplayString)((0, vue.unref)(strings$2).type), 1), (0, vue.createElementVNode)("button", {
-						type: "button",
-						class: "pl-pe__pick",
-						"aria-haspopup": "listbox",
-						disabled: readonly.value || property.value.type === "unsupported",
-						onClick: _cache[1] || (_cache[1] = ($event) => typeAt.value = $event.currentTarget)
-					}, [
-						(0, vue.createVNode)(PropertyIcon_default, { type: property.value.type }, null, 8, ["type"]),
-						(0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)((0, vue.unref)(strings$5).propertyTypes[property.value.type]), 1),
-						(0, vue.createVNode)(Icon_default, { name: "chevron-down" })
-					], 8, _hoisted_9$17)])]),
+				return !property.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_1$33, (0, vue.toDisplayString)((0, vue.unref)(strings$2).gone), 1)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_2$29, [
+					(0, vue.createElementVNode)("div", _hoisted_3$27, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Field)), {
+						label: (0, vue.unref)(strings$2).name,
+						for: "pl-pe-name"
+					}, {
+						default: (0, vue.withCtx)(() => [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Input)), {
+							id: "pl-pe-name",
+							"model-value": property.value.name,
+							readonly: readonly.value,
+							onInput: rename,
+							onBlur: _cache[0] || (_cache[0] = ($event) => settleName($event, property.value.name, (name) => (0, vue.unref)(store).renameProperty(__props.collectionId, __props.propertyId, name, { defer: true })))
+						}, null, 40, ["model-value", "readonly"]))]),
+						_: 1
+					}, 8, ["label"])), ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Field)), {
+						label: (0, vue.unref)(strings$2).type,
+						for: "pl-pe-type"
+					}, {
+						default: (0, vue.withCtx)(() => [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Select)), {
+							id: "pl-pe-type",
+							"model-value": property.value.type,
+							options: types.value,
+							text: (0, vue.unref)(strings$5).propertyTypes[property.value.type],
+							label: (0, vue.unref)(strings$2).type,
+							disabled: readonly.value || property.value.type === "unsupported",
+							"onUpdate:modelValue": _cache[1] || (_cache[1] = (type) => type !== property.value.type && (0, vue.unref)(store).setPropertyType(__props.collectionId, __props.propertyId, type))
+						}, null, 8, [
+							"model-value",
+							"options",
+							"text",
+							"label",
+							"disabled"
+						]))]),
+						_: 1
+					}, 8, ["label"]))]),
 					(0, vue.unref)(hasOptions)(property.value) ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [(0, vue.createElementVNode)("div", {
 						ref_key: "list",
 						ref: list,
@@ -22935,7 +22935,7 @@ img.ProseMirror-separator {
 								disabled: readonly.value,
 								onPointerdown: ($event) => startDrag(o, $event),
 								onKeydown: ($event) => onHandleKey(o, i, $event)
-							}, [(0, vue.createVNode)(Icon_default, { name: "grip-vertical" })], 40, _hoisted_12$12),
+							}, [(0, vue.createVNode)(Icon_default, { name: "grip-vertical" })], 40, _hoisted_6$21),
 							(0, vue.createVNode)(ColorButton_default, {
 								"model-value": o.color,
 								label: (0, vue.unref)(strings$2).colorOf(o.name),
@@ -22948,23 +22948,28 @@ img.ProseMirror-separator {
 								"disabled",
 								"onUpdate:modelValue"
 							]),
-							(0, vue.createElementVNode)("input", {
+							((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Input)), {
+								row: "",
 								class: "pl-pe__name",
-								value: o.name,
-								style: (0, vue.normalizeStyle)({ color: (0, vue.unref)(colorVar)(o.color).fg }),
+								"model-value": o.name,
 								readonly: readonly.value,
 								"aria-label": (0, vue.unref)(strings$2).optionName,
-								spellcheck: "false",
-								autocomplete: "off",
 								onInput: ($event) => renameOption(o, $event),
 								onBlur: ($event) => settleName($event, o.name, (name) => setOption(o, { name })),
 								onKeydown: (0, vue.withKeys)((0, vue.withModifiers)(add, ["prevent"]), ["enter"])
-							}, null, 44, _hoisted_13$10),
+							}, null, 40, [
+								"model-value",
+								"readonly",
+								"aria-label",
+								"onInput",
+								"onBlur",
+								"onKeydown"
+							])),
 							(0, vue.unref)(counts) ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", {
 								key: 0,
 								class: "pl-pe__count",
 								title: (0, vue.unref)(strings$2).inUse((0, vue.unref)(counts).get(o.id) ?? 0, (0, vue.unref)(itemWord)(collection.value, (0, vue.unref)(counts).get(o.id) ?? 0))
-							}, (0, vue.toDisplayString)((0, vue.unref)(counts).get(o.id) ?? 0), 9, _hoisted_14$8)) : (0, vue.createCommentVNode)("v-if", true),
+							}, (0, vue.toDisplayString)((0, vue.unref)(counts).get(o.id) ?? 0), 9, _hoisted_7$19)) : (0, vue.createCommentVNode)("v-if", true),
 							!readonly.value ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
 								key: 1,
 								size: "sm",
@@ -22977,59 +22982,42 @@ img.ProseMirror-separator {
 								default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "trash-2" })]),
 								_: 1
 							}, 8, ["label", "onClick"])) : (0, vue.createCommentVNode)("v-if", true)
-						], 10, _hoisted_11$12);
-					}), 128)), !readonly.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("button", {
-						key: 0,
-						type: "button",
-						class: "pl-pe__add",
+						], 10, _hoisted_5$24);
+					}), 128)), !readonly.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_8$16, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
+						variant: "ghost",
+						size: "sm",
 						onClick: add
-					}, [(0, vue.createVNode)(Icon_default, { name: "plus" }), (0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$2).addOption(words.value.one)), 1)])) : (0, vue.createCommentVNode)("v-if", true)], 8, _hoisted_10$16), property.value.type === "select" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_15$6, [(0, vue.createElementVNode)("span", _hoisted_16$6, (0, vue.toDisplayString)((0, vue.unref)(strings$2).defaultOption((0, vue.unref)(itemWord)(collection.value, 2))), 1), (0, vue.createElementVNode)("button", {
-						type: "button",
-						class: "pl-pe__pick",
-						"aria-haspopup": "listbox",
-						disabled: readonly.value,
-						onClick: _cache[3] || (_cache[3] = ($event) => defaultAt.value = $event.currentTarget)
-					}, [
-						defaultOption.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("i", {
-							key: 0,
-							class: "pl-pe__dot",
-							style: (0, vue.normalizeStyle)({ background: (0, vue.unref)(colorVar)(defaultOption.value.color).dot })
-						}, null, 4)) : (0, vue.createCommentVNode)("v-if", true),
-						(0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)(defaultOption.value?.name ?? (0, vue.unref)(strings$2).nothing), 1),
-						(0, vue.createVNode)(Icon_default, { name: "chevron-down" })
-					], 8, _hoisted_17$5)])) : (0, vue.createCommentVNode)("v-if", true)], 64)) : (0, vue.createCommentVNode)("v-if", true),
-					typeAt.value ? ((0, vue.openBlock)(), (0, vue.createBlock)(PickPopover_default, {
-						key: 1,
-						rows: typeRows.value,
-						anchor: typeAt.value,
-						label: (0, vue.unref)(strings$2).type,
-						onClose: _cache[4] || (_cache[4] = ($event) => typeAt.value = null),
-						onPick: _cache[5] || (_cache[5] = ($event) => (0, vue.unref)(store).setPropertyType(__props.collectionId, __props.propertyId, $event))
-					}, null, 8, [
-						"rows",
-						"anchor",
-						"label"
-					])) : (0, vue.createCommentVNode)("v-if", true),
-					defaultAt.value ? ((0, vue.openBlock)(), (0, vue.createBlock)(PickPopover_default, {
-						key: 2,
-						rows: defaultRows.value,
-						anchor: defaultAt.value,
+					}, {
+						default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "plus" }), (0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$2).addOption(words.value.one)), 1)]),
+						_: 1
+					}))])) : (0, vue.createCommentVNode)("v-if", true)], 8, _hoisted_4$25), property.value.type === "select" ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Field)), {
+						key: 0,
 						label: (0, vue.unref)(strings$2).defaultOption((0, vue.unref)(itemWord)(collection.value, 2)),
-						onClose: _cache[6] || (_cache[6] = ($event) => defaultAt.value = null),
-						onPick: _cache[7] || (_cache[7] = ($event) => (0, vue.unref)(store).updateProperty(__props.collectionId, __props.propertyId, { defaultOption: $event === NONE$1 ? null : $event }))
-					}, null, 8, [
-						"rows",
-						"anchor",
-						"label"
-					])) : (0, vue.createCommentVNode)("v-if", true),
+						for: "pl-pe-default"
+					}, {
+						default: (0, vue.withCtx)(() => [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Select)), {
+							id: "pl-pe-default",
+							"model-value": defaultOption.value,
+							options: defaults.value,
+							label: (0, vue.unref)(strings$2).defaultOption((0, vue.unref)(itemWord)(collection.value, 2)),
+							disabled: readonly.value,
+							"onUpdate:modelValue": _cache[3] || (_cache[3] = (id) => (0, vue.unref)(store).updateProperty(__props.collectionId, __props.propertyId, { defaultOption: id === NONE$1 ? null : id }))
+						}, null, 8, [
+							"model-value",
+							"options",
+							"label",
+							"disabled"
+						]))]),
+						_: 1
+					}, 8, ["label"])) : (0, vue.createCommentVNode)("v-if", true)], 64)) : (0, vue.createCommentVNode)("v-if", true),
 					deleting.value ? ((0, vue.openBlock)(), (0, vue.createBlock)(DeleteOption_default, {
 						key: deleting.value.id,
 						"collection-id": __props.collectionId,
 						"property-id": __props.propertyId,
 						"option-id": deleting.value.id,
 						anchor: deleting.value.anchor,
-						onClose: _cache[8] || (_cache[8] = ($event) => deleting.value = null),
-						onDeleted: _cache[9] || (_cache[9] = ($event) => afterDelete(0))
+						onClose: _cache[4] || (_cache[4] = ($event) => deleting.value = null),
+						onDeleted: _cache[5] || (_cache[5] = ($event) => afterDelete(0))
 					}, null, 8, [
 						"collection-id",
 						"property-id",
@@ -23205,6 +23193,19 @@ img.ProseMirror-separator {
 		const years = value.start.slice(0, 4) !== value.end.slice(0, 4);
 		return `${one(value.start, now, years)} – ${one(value.end, now, years)}`;
 	}
+	/** As `dateText`, with yesterday, today and tomorrow by name. */
+	function nearDateText(value, now) {
+		const today = localDate(now), day = value.start.slice(0, 10);
+		const away = value.end ? void 0 : [
+			-1,
+			0,
+			1
+		].find((n) => addDays(today, n) === day);
+		if (away === void 0) return dateText(value, now);
+		const word = new Intl.RelativeTimeFormat(locale(), { numeric: "auto" }).format(away, "day");
+		const name = word.charAt(0).toLocaleUpperCase(locale()) + word.slice(1);
+		return value.start.includes("T") ? `${name}, ${format(TIME).format(moment(value.start))}` : name;
+	}
 	var monthText = (month) => format({
 		month: "long",
 		year: "numeric"
@@ -23253,49 +23254,32 @@ img.ProseMirror-separator {
 		return parseDate(text.trim().replace(/^(\d{4})[./-](\d{1,2})[./-](\d{1,2})(?!\d)/, (_, y, m, d) => `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`).replace(/([ T])(\d:\d\d)/g, (_, a, b) => `${a}0${b}`));
 	}
 	// plugins/planner/src/values/DateEditor.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$34 = { class: "pl-date" };
-	var _hoisted_2$31 = { class: "pl-date__fields" };
-	var _hoisted_3$27 = [
-		"onUpdate:modelValue",
-		"data-autofocus",
-		"aria-label",
-		"aria-invalid",
-		"placeholder",
-		"onFocus",
-		"onChange",
-		"onKeydown"
-	];
-	var _hoisted_4$26 = [
-		"value",
-		"aria-label",
-		"onFocus",
-		"onChange"
-	];
-	var _hoisted_5$24 = {
+	var _hoisted_1$32 = { class: "pl-date" };
+	var _hoisted_2$28 = { class: "pl-date__fields" };
+	var _hoisted_3$26 = {
 		key: 0,
 		class: "pl-date__bad",
 		role: "alert"
 	};
-	var _hoisted_6$21 = { class: "pl-date__month" };
-	var _hoisted_7$19 = { "aria-live": "polite" };
-	var _hoisted_8$18 = ["aria-label"];
-	var _hoisted_9$16 = {
+	var _hoisted_4$24 = { class: "pl-date__month" };
+	var _hoisted_5$23 = { "aria-live": "polite" };
+	var _hoisted_6$20 = ["aria-label"];
+	var _hoisted_7$18 = {
 		class: "pl-date__week",
 		role: "row"
 	};
-	var _hoisted_10$15 = ["aria-selected"];
-	var _hoisted_11$11 = [
+	var _hoisted_8$15 = ["aria-selected"];
+	var _hoisted_9$14 = [
 		"data-day",
 		"tabindex",
 		"aria-label",
 		"aria-current",
 		"onClick"
 	];
-	var _hoisted_12$11 = { class: "pl-date__foot" };
-	var _hoisted_13$9 = ["aria-checked"];
-	var _hoisted_14$7 = ["aria-checked"];
-	var _hoisted_15$5 = { class: "pl-date__acts" };
-	var _hoisted_16$5 = ["title"];
+	var _hoisted_10$13 = { class: "pop-foot pl-date__foot" };
+	var _hoisted_11$8 = { class: "pl-date__opt" };
+	var _hoisted_12$7 = { class: "pl-date__opt" };
+	var _hoisted_13$7 = { class: "pl-date__acts" };
 	// plugins/planner/src/values/DateEditor.vue
 	var DateEditor_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
 		__name: "DateEditor",
@@ -23305,7 +23289,7 @@ img.ProseMirror-separator {
 			const props = __props;
 			const emit = __emit;
 			const { mango, store } = usePlanner();
-			const { IconButton } = mango.ui.components;
+			const { Button, IconButton, Input, Switch } = mango.ui.components;
 			const today = (0, vue.computed)(() => localDate(store.now.value));
 			const withEnd = (0, vue.ref)(!!props.value?.end);
 			const withTime = (0, vue.ref)(!!props.value?.start.includes("T"));
@@ -23449,41 +23433,51 @@ img.ProseMirror-separator {
 				else save(s, `${day(end.value) ?? day(s)}T${t}`);
 			}
 			return (_ctx, _cache) => {
-				return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_1$34, [
-					(0, vue.createElementVNode)("div", _hoisted_2$31, [((0, vue.openBlock)(true), (0, vue.createElementBlock)(vue.Fragment, null, (0, vue.renderList)(withEnd.value ? ["start", "end"] : ["start"], (which) => {
+				return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_1$32, [
+					(0, vue.createElementVNode)("div", _hoisted_2$28, [((0, vue.openBlock)(true), (0, vue.createElementBlock)(vue.Fragment, null, (0, vue.renderList)(withEnd.value ? ["start", "end"] : ["start"], (which) => {
 						return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", {
 							key: which,
-							class: (0, vue.normalizeClass)(["pl-date__field", {
-								"is-on": withEnd.value && side.value === which,
-								"is-bad": bad.value === which
-							}])
-						}, [(0, vue.withDirectives)((0, vue.createElementVNode)("input", {
+							class: (0, vue.normalizeClass)(["pl-date__field", { "is-on": withEnd.value && side.value === which }])
+						}, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Input)), {
+							modelValue: drafts.value[which],
 							"onUpdate:modelValue": ($event) => drafts.value[which] = $event,
-							type: "text",
 							"data-autofocus": which === "start" ? "" : void 0,
 							"aria-label": which === "start" ? (0, vue.unref)(strings$2).start : (0, vue.unref)(strings$2).end,
-							"aria-invalid": bad.value === which || void 0,
+							invalid: bad.value === which,
 							placeholder: which === "start" ? (0, vue.unref)(strings$2).dateHint : (0, vue.unref)(strings$2).end,
-							spellcheck: "false",
-							autocomplete: "off",
 							onFocus: ($event) => {
 								side.value = which;
 								$event.target.select();
 							},
 							onChange: ($event) => commit(which),
 							onKeydown: ($event) => onInputKey($event, which)
-						}, null, 40, _hoisted_3$27), [[vue.vModelText, drafts.value[which]]]), withTime.value && (which === "start" ? start.value : end.value) ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("input", {
+						}, null, 40, [
+							"modelValue",
+							"onUpdate:modelValue",
+							"data-autofocus",
+							"aria-label",
+							"invalid",
+							"placeholder",
+							"onFocus",
+							"onChange",
+							"onKeydown"
+						])), withTime.value && (which === "start" ? start.value : end.value) ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Input)), {
 							key: 0,
 							type: "time",
 							class: "pl-date__time",
-							value: time(which === "start" ? start.value : end.value),
+							"model-value": time(which === "start" ? start.value : end.value),
 							"aria-label": which === "start" ? (0, vue.unref)(strings$2).startTime : (0, vue.unref)(strings$2).endTime,
 							onFocus: ($event) => side.value = which,
 							onChange: ($event) => setTime(which, $event)
-						}, null, 40, _hoisted_4$26)) : (0, vue.createCommentVNode)("v-if", true)], 2);
-					}), 128)), bad.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_5$24, (0, vue.toDisplayString)((0, vue.unref)(strings$2).notADate), 1)) : (0, vue.createCommentVNode)("v-if", true)]),
-					(0, vue.createElementVNode)("div", _hoisted_6$21, [
-						(0, vue.createElementVNode)("span", _hoisted_7$19, (0, vue.toDisplayString)((0, vue.unref)(monthText)(month.value)), 1),
+						}, null, 40, [
+							"model-value",
+							"aria-label",
+							"onFocus",
+							"onChange"
+						])) : (0, vue.createCommentVNode)("v-if", true)], 2);
+					}), 128)), bad.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_3$26, (0, vue.toDisplayString)((0, vue.unref)(strings$2).notADate), 1)) : (0, vue.createCommentVNode)("v-if", true)]),
+					(0, vue.createElementVNode)("div", _hoisted_4$24, [
+						(0, vue.createElementVNode)("span", _hoisted_5$23, (0, vue.toDisplayString)((0, vue.unref)(monthText)(month.value)), 1),
 						((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
 							size: "sm",
 							label: (0, vue.unref)(strings$2).previousMonth,
@@ -23508,7 +23502,7 @@ img.ProseMirror-separator {
 						role: "grid",
 						"aria-label": (0, vue.unref)(monthText)(month.value),
 						onKeydown: onGridKey
-					}, [(0, vue.createElementVNode)("div", _hoisted_9$16, [((0, vue.openBlock)(true), (0, vue.createElementBlock)(vue.Fragment, null, (0, vue.renderList)((0, vue.unref)(names), (n) => {
+					}, [(0, vue.createElementVNode)("div", _hoisted_7$18, [((0, vue.openBlock)(true), (0, vue.createElementBlock)(vue.Fragment, null, (0, vue.renderList)((0, vue.unref)(names), (n) => {
 						return (0, vue.openBlock)(), (0, vue.createElementBlock)("span", {
 							key: n,
 							class: "pl-date__name",
@@ -23537,124 +23531,104 @@ img.ProseMirror-separator {
 								"aria-label": (0, vue.unref)(fullDate)(d),
 								"aria-current": d === today.value ? "date" : void 0,
 								onClick: ($event) => pick(d)
-							}, (0, vue.toDisplayString)(Number(d.slice(8))), 11, _hoisted_11$11)], 10, _hoisted_10$15);
+							}, (0, vue.toDisplayString)(Number(d.slice(8))), 11, _hoisted_9$14)], 10, _hoisted_8$15);
 						}), 128))]);
-					}), 128))], 40, _hoisted_8$18),
-					(0, vue.createElementVNode)("div", _hoisted_12$11, [
-						(0, vue.createElementVNode)("button", {
-							type: "button",
-							class: "pl-date__opt",
-							role: "switch",
-							"aria-checked": withEnd.value,
-							onClick: toggleEnd
-						}, [(0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)((0, vue.unref)(strings$2).endDate), 1), _cache[4] || (_cache[4] = (0, vue.createElementVNode)("i", {
-							class: "pl-date__switch",
-							"aria-hidden": "true"
-						}, null, -1))], 8, _hoisted_13$9),
-						(0, vue.createElementVNode)("button", {
-							type: "button",
-							class: "pl-date__opt",
-							role: "switch",
-							"aria-checked": withTime.value,
-							onClick: toggleTime
-						}, [(0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)((0, vue.unref)(strings$2).includeTime), 1), _cache[5] || (_cache[5] = (0, vue.createElementVNode)("i", {
-							class: "pl-date__switch",
-							"aria-hidden": "true"
-						}, null, -1))], 8, _hoisted_14$7),
-						(0, vue.createElementVNode)("div", _hoisted_15$5, [(0, vue.createElementVNode)("button", {
-							type: "button",
-							class: "pl-date__act",
+					}), 128))], 40, _hoisted_6$20),
+					(0, vue.createElementVNode)("div", _hoisted_10$13, [
+						(0, vue.createElementVNode)("label", _hoisted_11$8, [(0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)((0, vue.unref)(strings$2).endDate), 1), ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Switch)), {
+							"model-value": withEnd.value,
+							label: (0, vue.unref)(strings$2).endDate,
+							"onUpdate:modelValue": toggleEnd
+						}, null, 8, ["model-value", "label"]))]),
+						(0, vue.createElementVNode)("label", _hoisted_12$7, [(0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)((0, vue.unref)(strings$2).includeTime), 1), ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Switch)), {
+							"model-value": withTime.value,
+							label: (0, vue.unref)(strings$2).includeTime,
+							"onUpdate:modelValue": toggleTime
+						}, null, 8, ["model-value", "label"]))]),
+						(0, vue.createElementVNode)("div", _hoisted_13$7, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
+							variant: "ghost",
+							size: "sm",
 							onClick: _cache[2] || (_cache[2] = ($event) => pick(today.value))
-						}, (0, vue.toDisplayString)((0, vue.unref)(strings$2).today), 1), __props.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("button", {
+						}, {
+							default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$2).today), 1)]),
+							_: 1
+						})), __props.value ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
 							key: 0,
-							type: "button",
-							class: "pl-date__act",
+							variant: "ghost",
+							size: "sm",
 							title: (0, vue.unref)(dateText)(__props.value, (0, vue.unref)(store).now.value),
 							onClick: _cache[3] || (_cache[3] = ($event) => {
 								emit("change", null);
 								emit("done");
 							})
-						}, (0, vue.toDisplayString)((0, vue.unref)(strings$2).clear), 9, _hoisted_16$5)) : (0, vue.createCommentVNode)("v-if", true)])
+						}, {
+							default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$2).clear), 1)]),
+							_: 1
+						}, 8, ["title"])) : (0, vue.createCommentVNode)("v-if", true)])
 					])
 				]);
 			};
 		}
 	}), [["__scopeId", "data-v-aacd3835"]]);
 	// plugins/planner/src/ui/OptionTag.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$33 = ["title"];
-	var _hoisted_2$30 = { class: "pl-tag__name" };
+	var _hoisted_1$31 = ["title"];
+	var _hoisted_2$27 = { class: "pl-tag__name" };
 	// plugins/planner/src/ui/OptionTag.vue
 	var OptionTag_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
 		__name: "OptionTag",
-		props: { option: {} },
+		props: {
+			option: {},
+			quiet: { type: Boolean },
+			row: { type: Boolean }
+		},
 		setup(__props) {
 			const props = __props;
-			const color = (0, vue.computed)(() => colorVar(props.option.color));
+			const dot = (0, vue.computed)(() => props.quiet && props.option.color === "neutral" ? null : colorVar(props.option.color).dot);
 			return (_ctx, _cache) => {
 				return (0, vue.openBlock)(), (0, vue.createElementBlock)("span", {
-					class: "pl-tag",
-					title: __props.option.name,
-					style: (0, vue.normalizeStyle)({ color: color.value.fg })
-				}, [(0, vue.createElementVNode)("span", {
+					class: (0, vue.normalizeClass)(["pl-tag", { "is-row": __props.row }]),
+					title: __props.option.name
+				}, [dot.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", {
+					key: 0,
 					class: "pl-tag__dot",
-					style: (0, vue.normalizeStyle)({ background: color.value.dot }),
+					style: (0, vue.normalizeStyle)({ background: dot.value }),
 					"aria-hidden": "true"
-				}, null, 4), (0, vue.createElementVNode)("span", _hoisted_2$30, (0, vue.toDisplayString)(__props.option.name), 1)], 12, _hoisted_1$33);
+				}, null, 4)) : (0, vue.createCommentVNode)("v-if", true), (0, vue.createElementVNode)("span", _hoisted_2$27, (0, vue.toDisplayString)(__props.option.name), 1)], 10, _hoisted_1$31);
 			};
 		}
 	}), [["__scopeId", "data-v-5e67d769"]]);
 	// plugins/planner/src/values/OptionEditor.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$32 = {
-		key: 0,
-		class: "pl-oe"
-	};
-	var _hoisted_2$29 = { class: "pl-oe__head" };
-	var _hoisted_3$26 = ["aria-label", "title"];
-	var _hoisted_4$25 = [
-		"value",
-		"aria-label",
-		"onKeydown"
-	];
-	var _hoisted_5$23 = { class: "pl-oe__colors" };
-	var _hoisted_6$20 = { class: "pl-oe__rows is-plain" };
-	var _hoisted_7$18 = ["disabled"];
-	var _hoisted_8$17 = ["disabled"];
-	var _hoisted_9$15 = {
-		key: 1,
-		class: "pl-oe"
-	};
-	var _hoisted_10$14 = { class: "pl-oe__head" };
-	var _hoisted_11$10 = [
-		"aria-controls",
-		"aria-activedescendant",
-		"aria-label",
-		"placeholder"
-	];
-	var _hoisted_12$10 = [
+	var _hoisted_1$30 = { key: 0 };
+	var _hoisted_2$26 = { class: "pl-oe__head" };
+	var _hoisted_3$25 = { class: "pop-foot" };
+	var _hoisted_4$23 = ["disabled"];
+	var _hoisted_5$22 = ["disabled"];
+	var _hoisted_6$19 = { key: 1 };
+	var _hoisted_7$17 = [
 		"id",
 		"aria-label",
 		"aria-multiselectable"
 	];
-	var _hoisted_13$8 = [
+	var _hoisted_8$14 = [
 		"id",
 		"aria-selected",
 		"onPointermove",
 		"onClick"
 	];
-	var _hoisted_14$6 = { class: "pl-oe__tag" };
-	var _hoisted_15$4 = [
+	var _hoisted_9$13 = { class: "pl-oe__tag" };
+	var _hoisted_10$12 = [
 		"aria-label",
 		"title",
 		"onClick"
 	];
-	var _hoisted_16$4 = { class: "pl-oe__new" };
-	var _hoisted_17$4 = {
+	var _hoisted_11$7 = { class: "pl-panel__label" };
+	var _hoisted_12$6 = {
 		key: 0,
-		class: "pl-oe__note"
+		class: "pl-panel__note"
 	};
-	var _hoisted_18$3 = {
+	var _hoisted_13$6 = {
 		key: 0,
-		class: "pl-oe__foot"
+		class: "pop-foot"
 	};
 	// plugins/planner/src/values/OptionEditor.vue
 	var OptionEditor_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
@@ -23669,7 +23643,8 @@ img.ProseMirror-separator {
 		setup(__props, { emit: __emit }) {
 			const props = __props;
 			const emit = __emit;
-			const { store } = usePlanner();
+			const { store, mango } = usePlanner();
+			const { IconButton, Input, Search } = mango.ui.components;
 			const deleting = (0, vue.ref)(null);
 			const multi = (0, vue.computed)(() => props.property.type === "multiSelect");
 			const query = (0, vue.ref)("");
@@ -23808,46 +23783,48 @@ img.ProseMirror-separator {
 				if (edited.value) store.updateOption(props.collectionId, props.property.id, edited.value.id, { color }, { defer: "hold" });
 			}
 			return (_ctx, _cache) => {
-				return edited.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_1$32, [
-					(0, vue.createElementVNode)("div", _hoisted_2$29, [(0, vue.createElementVNode)("button", {
-						type: "button",
-						class: "pl-oe__icon",
-						"aria-label": (0, vue.unref)(strings$2).back,
-						title: (0, vue.unref)(strings$2).back,
+				return edited.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_1$30, [
+					(0, vue.createElementVNode)("div", _hoisted_2$26, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
+						label: (0, vue.unref)(strings$2).back,
 						onClick: stopEdit
-					}, [(0, vue.createVNode)(Icon_default, { name: "arrow-left" })], 8, _hoisted_3$26), (0, vue.createElementVNode)("input", {
+					}, {
+						default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "arrow-left" })]),
+						_: 1
+					}, 8, ["label"])), ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Input)), {
 						ref_key: "nameInput",
 						ref: nameInput,
-						class: "pl-oe__input",
 						"data-autofocus": "",
-						value: edited.value.name,
+						"model-value": edited.value.name,
 						"aria-label": (0, vue.unref)(strings$2).optionName,
-						spellcheck: "false",
 						onInput: rename,
 						onKeydown: (0, vue.withKeys)((0, vue.withModifiers)(stopEdit, ["prevent"]), ["enter"])
-					}, null, 40, _hoisted_4$25)]),
-					(0, vue.createElementVNode)("div", _hoisted_5$23, [(0, vue.createVNode)(ColorPicker_default, {
+					}, null, 40, [
+						"model-value",
+						"aria-label",
+						"onKeydown"
+					]))]),
+					(0, vue.createVNode)(ColorPicker_default, {
 						"model-value": edited.value.color,
 						label: (0, vue.unref)(strings$2).color,
 						"onUpdate:modelValue": recolor,
 						onChange: _cache[0] || (_cache[0] = ($event) => (0, vue.unref)(store).flush())
-					}, null, 8, ["model-value", "label"])]),
-					(0, vue.createElementVNode)("div", _hoisted_6$20, [
+					}, null, 8, ["model-value", "label"]),
+					(0, vue.createElementVNode)("div", _hoisted_3$25, [
 						(0, vue.createElementVNode)("button", {
 							type: "button",
-							class: "pl-oe__row",
+							class: "pl-panel__row",
 							disabled: editIndex.value <= 0,
 							onClick: _cache[1] || (_cache[1] = ($event) => moveOption(-1))
-						}, [(0, vue.createVNode)(Icon_default, { name: "arrow-up" }), (0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$2).moveUp), 1)], 8, _hoisted_7$18),
+						}, [(0, vue.createVNode)(Icon_default, { name: "arrow-up" }), (0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$2).moveUp), 1)], 8, _hoisted_4$23),
 						(0, vue.createElementVNode)("button", {
 							type: "button",
-							class: "pl-oe__row",
+							class: "pl-panel__row",
 							disabled: editIndex.value >= __props.property.options.length - 1,
 							onClick: _cache[2] || (_cache[2] = ($event) => moveOption(1))
-						}, [(0, vue.createVNode)(Icon_default, { name: "arrow-down" }), (0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$2).moveDown), 1)], 8, _hoisted_8$17),
+						}, [(0, vue.createVNode)(Icon_default, { name: "arrow-down" }), (0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$2).moveDown), 1)], 8, _hoisted_5$22),
 						(0, vue.createElementVNode)("button", {
 							type: "button",
-							class: "pl-oe__row is-danger",
+							class: "pl-panel__row is-danger",
 							onClick: _cache[3] || (_cache[3] = ($event) => deleting.value = $event.currentTarget)
 						}, [(0, vue.createVNode)(Icon_default, { name: "trash-2" }), (0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$2).deleteOption), 1)])
 					]),
@@ -23864,24 +23841,27 @@ img.ProseMirror-separator {
 						"option-id",
 						"anchor"
 					])) : (0, vue.createCommentVNode)("v-if", true)
-				])) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_9$15, [
-					(0, vue.createElementVNode)("div", _hoisted_10$14, [(0, vue.withDirectives)((0, vue.createElementVNode)("input", {
+				])) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_6$19, [
+					((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Search)), {
 						ref_key: "input",
 						ref: input,
+						modelValue: query.value,
 						"onUpdate:modelValue": _cache[5] || (_cache[5] = ($event) => query.value = $event),
-						class: "pl-oe__input",
+						class: "pop-search",
 						"data-autofocus": "",
 						role: "combobox",
 						"aria-expanded": "true",
 						"aria-autocomplete": "list",
 						"aria-controls": rowId("list"),
 						"aria-activedescendant": rows.value[active.value] ? rowId(rows.value[active.value].key) : void 0,
-						"aria-label": __props.property.name,
-						placeholder: (0, vue.unref)(strings$2).findOption,
-						spellcheck: "false",
-						autocomplete: "off",
+						label: (0, vue.unref)(strings$2).findOption,
 						onKeydown: onKey
-					}, null, 40, _hoisted_11$10), [[vue.vModelText, query.value]])]),
+					}, null, 40, [
+						"modelValue",
+						"aria-controls",
+						"aria-activedescendant",
+						"label"
+					])),
 					(0, vue.createElementVNode)("div", {
 						id: rowId("list"),
 						ref_key: "list",
@@ -23894,60 +23874,44 @@ img.ProseMirror-separator {
 						return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", {
 							id: rowId(row.key),
 							key: row.key,
-							class: (0, vue.normalizeClass)(["pl-oe__row", { "is-active": i === active.value }]),
+							class: (0, vue.normalizeClass)(["pl-panel__row", { "is-active": i === active.value }]),
 							role: "option",
 							"aria-selected": row.option ? has(row.option) : false,
 							onPointermove: ($event) => active.value = i,
 							onClick: ($event) => pick(row)
 						}, [row.option ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [
-							(0, vue.createElementVNode)("span", _hoisted_14$6, [(0, vue.createVNode)(OptionTag_default, { option: row.option }, null, 8, ["option"])]),
-							has(row.option) ? ((0, vue.openBlock)(), (0, vue.createBlock)(Icon_default, {
-								key: 0,
-								name: "check",
-								class: "pl-oe__check"
-							})) : some(row.option) ? ((0, vue.openBlock)(), (0, vue.createBlock)(Icon_default, {
-								key: 1,
-								name: "minus",
-								class: "pl-oe__check is-some"
-							})) : (0, vue.createCommentVNode)("v-if", true),
+							(0, vue.createElementVNode)("span", _hoisted_9$13, [(0, vue.createVNode)(OptionTag_default, {
+								row: "",
+								option: row.option
+							}, null, 8, ["option"])]),
 							(0, vue.createElementVNode)("button", {
 								type: "button",
-								class: "pl-oe__icon pl-oe__dots",
+								class: "icon-btn icon-btn--sm pl-oe__dots",
 								tabindex: "-1",
 								"aria-label": (0, vue.unref)(strings$2).editOption(row.option.name),
 								title: `${(0, vue.unref)(strings$2).editOption(row.option.name)} (F2)`,
 								onClick: (0, vue.withModifiers)(($event) => startEdit(row.option), ["stop"])
-							}, [(0, vue.createVNode)(Icon_default, { name: "ellipsis" })], 8, _hoisted_15$4)
-						], 64)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 1 }, [(0, vue.createVNode)(Icon_default, {
-							name: "plus",
-							class: "pl-oe__plus"
-						}), (0, vue.createElementVNode)("span", _hoisted_16$4, (0, vue.toDisplayString)((0, vue.unref)(strings$2).create(row.create ?? "")), 1)], 64))], 42, _hoisted_13$8);
-					}), 128)), !rows.value.length ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_17$4, (0, vue.toDisplayString)((0, vue.unref)(strings$2).noOptions), 1)) : (0, vue.createCommentVNode)("v-if", true)], 8, _hoisted_12$10),
-					canClear.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_18$3, [(0, vue.createElementVNode)("button", {
+							}, [(0, vue.createVNode)(Icon_default, { name: "ellipsis" })], 8, _hoisted_10$12),
+							has(row.option) ? ((0, vue.openBlock)(), (0, vue.createBlock)(Icon_default, {
+								key: 0,
+								name: "check",
+								class: "pl-panel__check"
+							})) : some(row.option) ? ((0, vue.openBlock)(), (0, vue.createBlock)(Icon_default, {
+								key: 1,
+								name: "minus"
+							})) : (0, vue.createCommentVNode)("v-if", true)
+						], 64)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 1 }, [(0, vue.createVNode)(Icon_default, { name: "plus" }), (0, vue.createElementVNode)("span", _hoisted_11$7, (0, vue.toDisplayString)((0, vue.unref)(strings$2).create(row.create ?? "")), 1)], 64))], 42, _hoisted_8$14);
+					}), 128)), !rows.value.length ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_12$6, (0, vue.toDisplayString)((0, vue.unref)(strings$2).noOptions), 1)) : (0, vue.createCommentVNode)("v-if", true)], 8, _hoisted_7$17),
+					canClear.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_13$6, [(0, vue.createElementVNode)("button", {
 						type: "button",
-						class: "pl-oe__row",
+						class: "pl-panel__row",
 						onClick: clear
 					}, [(0, vue.createVNode)(Icon_default, { name: "x" }), (0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$2).clear), 1)])])) : (0, vue.createCommentVNode)("v-if", true)
 				]));
 			};
 		}
 	}), [["__scopeId", "data-v-f177d8df"]]);
-	// plugins/planner/src/ui/people.ts
-	/** How a person looks and reads: the same colour on every computer, from their id, and their name as it is now. */
-	var HUES = NAMED_COLORS.filter((c) => c !== "neutral");
-	/** One of the named colours, the same for an id everywhere (FNV-1a of its code points): a rename keeps it. */
-	function personColor(id) {
-		let h = 2166136261;
-		for (const ch of id) {
-			h ^= ch.codePointAt(0);
-			h = Math.imul(h, 16777619) >>> 0;
-		}
-		return HUES[h % HUES.length];
-	}
-	/** The first letter (or other character) of the name, as a capital. */
-	function personInitial(name) {
-		return ([...name.trim()].find((ch) => /[\p{L}\p{N}]/u.test(ch)) ?? [...name.trim()][0] ?? "?").toLocaleUpperCase();
-	}
+	NAMED_COLORS.filter((c) => c !== "neutral");
 	/** A person of a property, by id: the server's name for them, else the one the property wrote down. */
 	function personView(id, property, people) {
 		const live = people?.all.find((p) => p.id === id);
@@ -23971,9 +23935,9 @@ img.ProseMirror-separator {
 		])];
 	}
 	// plugins/planner/src/ui/PersonTag.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$31 = ["title"];
-	var _hoisted_2$28 = { class: "pl-person__name" };
-	var _hoisted_3$25 = {
+	var _hoisted_1$29 = ["title"];
+	var _hoisted_2$25 = { class: "pl-person__name" };
+	var _hoisted_3$24 = {
 		key: 0,
 		class: "pl-person__you"
 	};
@@ -23987,51 +23951,31 @@ img.ProseMirror-separator {
 		},
 		setup(__props) {
 			const props = __props;
-			const color = (0, vue.computed)(() => colorVar(props.person.former || props.person.unknown ? "neutral" : personColor(props.person.id)));
-			const title = (0, vue.computed)(() => [props.person.name, props.person.former && props.formerWord ? `· ${props.formerWord}` : ""].filter(Boolean).join(" "));
+			const title = (0, vue.computed)(() => [props.person.name, props.person.former && props.formerWord ? props.formerWord : ""].filter(Boolean).join(" · "));
 			return (_ctx, _cache) => {
 				return (0, vue.openBlock)(), (0, vue.createElementBlock)("span", {
 					class: (0, vue.normalizeClass)(["pl-person", { "is-former": __props.person.former || __props.person.unknown }]),
 					title: title.value
-				}, [
-					(0, vue.createElementVNode)("span", {
-						class: "pl-person__avatar",
-						style: (0, vue.normalizeStyle)({
-							background: color.value.strong,
-							color: color.value.fg
-						}),
-						"aria-hidden": "true"
-					}, (0, vue.toDisplayString)((0, vue.unref)(personInitial)(__props.person.name)), 5),
-					(0, vue.createElementVNode)("span", _hoisted_2$28, (0, vue.toDisplayString)(__props.person.name), 1),
-					__props.person.you && __props.youWord ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_3$25, (0, vue.toDisplayString)(__props.youWord), 1)) : (0, vue.createCommentVNode)("v-if", true)
-				], 10, _hoisted_1$31);
+				}, [(0, vue.createElementVNode)("span", _hoisted_2$25, (0, vue.toDisplayString)(__props.person.name), 1), __props.person.you && __props.youWord ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_3$24, (0, vue.toDisplayString)(__props.youWord), 1)) : (0, vue.createCommentVNode)("v-if", true)], 10, _hoisted_1$29);
 			};
 		}
 	}), [["__scopeId", "data-v-cd77ab33"]]);
 	// plugins/planner/src/values/PersonEditor.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$30 = { class: "pl-pp" };
-	var _hoisted_2$27 = { class: "pl-pp__head" };
-	var _hoisted_3$24 = [
-		"aria-controls",
-		"aria-activedescendant",
-		"aria-label",
-		"placeholder"
-	];
-	var _hoisted_4$24 = ["id", "aria-label"];
-	var _hoisted_5$22 = [
+	var _hoisted_1$28 = ["id", "aria-label"];
+	var _hoisted_2$24 = [
 		"id",
 		"aria-selected",
 		"onPointermove",
 		"onClick"
 	];
-	var _hoisted_6$19 = { class: "pl-pp__who" };
-	var _hoisted_7$17 = {
+	var _hoisted_3$23 = { class: "pl-pp__who" };
+	var _hoisted_4$22 = {
 		key: 0,
-		class: "pl-pp__note"
+		class: "pl-panel__note"
 	};
-	var _hoisted_8$16 = {
+	var _hoisted_5$21 = {
 		key: 0,
-		class: "pl-pp__foot"
+		class: "pop-foot"
 	};
 	// plugins/planner/src/values/PersonEditor.vue
 	var PersonEditor_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
@@ -24044,7 +23988,8 @@ img.ProseMirror-separator {
 		},
 		setup(__props) {
 			const props = __props;
-			const { store } = usePlanner();
+			const { store, mango } = usePlanner();
+			const { Search } = mango.ui.components;
 			const people = (0, vue.computed)(() => store.people(props.collectionId));
 			(0, vue.onMounted)(() => store.refreshPeople(props.collectionId));
 			const query = (0, vue.ref)("");
@@ -24123,24 +24068,27 @@ img.ProseMirror-separator {
 				e.preventDefault();
 			}
 			return (_ctx, _cache) => {
-				return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_1$30, [
-					(0, vue.createElementVNode)("div", _hoisted_2$27, [(0, vue.withDirectives)((0, vue.createElementVNode)("input", {
+				return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", null, [
+					((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Search)), {
 						ref_key: "input",
 						ref: input,
+						modelValue: query.value,
 						"onUpdate:modelValue": _cache[0] || (_cache[0] = ($event) => query.value = $event),
-						class: "pl-pp__input",
+						class: "pop-search",
 						"data-autofocus": "",
 						role: "combobox",
 						"aria-expanded": "true",
 						"aria-autocomplete": "list",
 						"aria-controls": `${uid}-list`,
 						"aria-activedescendant": rows.value[active.value] !== void 0 ? rowId(active.value) : void 0,
-						"aria-label": __props.property.name,
-						placeholder: (0, vue.unref)(strings$2).findPerson,
-						spellcheck: "false",
-						autocomplete: "off",
+						label: (0, vue.unref)(strings$2).findPerson,
 						onKeydown: onKey
-					}, null, 40, _hoisted_3$24), [[vue.vModelText, query.value]])]),
+					}, null, 40, [
+						"modelValue",
+						"aria-controls",
+						"aria-activedescendant",
+						"label"
+					])),
 					(0, vue.createElementVNode)("div", {
 						id: `${uid}-list`,
 						ref_key: "list",
@@ -24153,12 +24101,12 @@ img.ProseMirror-separator {
 						return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", {
 							id: rowId(i),
 							key: name,
-							class: (0, vue.normalizeClass)(["pl-pp__row", { "is-active": i === active.value }]),
+							class: (0, vue.normalizeClass)(["pl-panel__row", { "is-active": i === active.value }]),
 							role: "option",
 							"aria-selected": has(name),
 							onPointermove: ($event) => active.value = i,
 							onClick: ($event) => toggle(name)
-						}, [(0, vue.createElementVNode)("span", _hoisted_6$19, [(0, vue.createVNode)(PersonTag_default, {
+						}, [(0, vue.createElementVNode)("span", _hoisted_3$23, [(0, vue.createVNode)(PersonTag_default, {
 							person: viewOf(name),
 							"you-word": (0, vue.unref)(strings$2).you,
 							"former-word": (0, vue.unref)(strings$2).formerPerson
@@ -24169,16 +24117,15 @@ img.ProseMirror-separator {
 						])]), has(name) ? ((0, vue.openBlock)(), (0, vue.createBlock)(Icon_default, {
 							key: 0,
 							name: "check",
-							class: "pl-pp__check"
+							class: "pl-panel__check"
 						})) : some(name) ? ((0, vue.openBlock)(), (0, vue.createBlock)(Icon_default, {
 							key: 1,
-							name: "minus",
-							class: "pl-pp__check is-some"
-						})) : (0, vue.createCommentVNode)("v-if", true)], 42, _hoisted_5$22);
-					}), 128)), note.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_7$17, (0, vue.toDisplayString)(note.value), 1)) : (0, vue.createCommentVNode)("v-if", true)], 8, _hoisted_4$24),
-					canClear.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_8$16, [(0, vue.createElementVNode)("button", {
+							name: "minus"
+						})) : (0, vue.createCommentVNode)("v-if", true)], 42, _hoisted_2$24);
+					}), 128)), note.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_4$22, (0, vue.toDisplayString)(note.value), 1)) : (0, vue.createCommentVNode)("v-if", true)], 8, _hoisted_1$28),
+					canClear.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_5$21, [(0, vue.createElementVNode)("button", {
 						type: "button",
-						class: "pl-pp__row",
+						class: "pl-panel__row",
 						onClick: clear
 					}, [(0, vue.createVNode)(Icon_default, { name: "x" }), (0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$2).clear), 1)])])) : (0, vue.createCommentVNode)("v-if", true)
 				]);
@@ -24306,10 +24253,10 @@ img.ProseMirror-separator {
 		return parseValue(typeof value === "object" && !Array.isArray(value) ? formatDate(value) : valueText(value, from, people), type, options);
 	}
 	// plugins/planner/src/values/TextEditor.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$29 = { class: "pl-text" };
-	var _hoisted_2$26 = ["data-text"];
-	var _hoisted_3$23 = ["aria-label"];
-	var _hoisted_4$23 = [
+	var _hoisted_1$27 = { class: "pl-text" };
+	var _hoisted_2$23 = ["data-text"];
+	var _hoisted_3$22 = ["aria-label"];
+	var _hoisted_4$21 = [
 		"inputmode",
 		"placeholder",
 		"aria-label",
@@ -24373,7 +24320,7 @@ img.ProseMirror-separator {
 				cancel
 			});
 			return (_ctx, _cache) => {
-				return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_1$29, [__props.property.type === "text" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", {
+				return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_1$27, [__props.property.type === "text" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", {
 					key: 0,
 					class: "pl-text__grow",
 					"data-text": `${text.value} `
@@ -24385,7 +24332,7 @@ img.ProseMirror-separator {
 					rows: "1",
 					"aria-label": __props.property.name,
 					onKeydown: onKey
-				}, null, 40, _hoisted_3$23), [[vue.vModelText, text.value]])], 8, _hoisted_2$26)) : (0, vue.withDirectives)(((0, vue.openBlock)(), (0, vue.createElementBlock)("input", {
+				}, null, 40, _hoisted_3$22), [[vue.vModelText, text.value]])], 8, _hoisted_2$23)) : (0, vue.withDirectives)(((0, vue.openBlock)(), (0, vue.createElementBlock)("input", {
 					key: 1,
 					ref_key: "el",
 					ref: el,
@@ -24400,7 +24347,7 @@ img.ProseMirror-separator {
 					"aria-label": __props.property.name,
 					"aria-invalid": invalid.value || void 0,
 					onKeydown: onKey
-				}, null, 40, _hoisted_4$23)), [[vue.vModelText, text.value]]), problem.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", {
+				}, null, 40, _hoisted_4$21)), [[vue.vModelText, text.value]]), problem.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", {
 					key: 2,
 					class: (0, vue.normalizeClass)(["pl-text__note", { "is-error": invalid.value }]),
 					role: "status"
@@ -24490,7 +24437,7 @@ img.ProseMirror-separator {
 				}
 			});
 			const width = (0, vue.computed)(() => {
-				if (kind.value === "date") return 256;
+				if (kind.value === "date") return 272;
 				const w = props.anchor instanceof HTMLElement ? props.anchor.offsetWidth : 0;
 				return Math.min(Math.max(w, kind.value === "options" || kind.value === "people" ? 248 : 260), 480);
 			});
@@ -24549,14 +24496,14 @@ img.ProseMirror-separator {
 		}
 	});
 	// plugins/planner/src/values/ValueView.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$28 = ["aria-label"];
-	var _hoisted_2$25 = ["title"];
-	var _hoisted_3$22 = ["title"];
-	var _hoisted_4$22 = {
+	var _hoisted_1$26 = ["aria-label"];
+	var _hoisted_2$22 = ["title"];
+	var _hoisted_3$21 = ["title"];
+	var _hoisted_4$20 = {
 		key: 5,
 		class: "pl-value pl-value--number"
 	};
-	var _hoisted_5$21 = ["title"];
+	var _hoisted_5$20 = ["title"];
 	var _hoisted_6$18 = ["title"];
 	// plugins/planner/src/values/ValueView.vue
 	var ValueView_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
@@ -24564,7 +24511,8 @@ img.ProseMirror-separator {
 		props: {
 			property: {},
 			item: {},
-			wrap: { type: Boolean }
+			wrap: { type: Boolean },
+			quiet: { type: Boolean }
 		},
 		setup(__props) {
 			const props = __props;
@@ -24601,14 +24549,15 @@ img.ProseMirror-separator {
 					class: (0, vue.normalizeClass)(["pl-value pl-value--check", { "is-on": value.value === true }]),
 					role: "img",
 					"aria-label": value.value === true ? (0, vue.unref)(strings$2).yes : (0, vue.unref)(strings$2).no
-				}, [(0, vue.createVNode)(Icon_default, { name: value.value === true ? "square-check" : "square" }, null, 8, ["name"])], 10, _hoisted_1$28)) : options.value.length ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", {
+				}, [(0, vue.createVNode)(Icon_default, { name: value.value === true ? "square-check" : "square" }, null, 8, ["name"])], 10, _hoisted_1$26)) : options.value.length ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", {
 					key: 1,
 					class: (0, vue.normalizeClass)(["pl-value pl-value--tags", { "is-wrap": __props.wrap }])
 				}, [((0, vue.openBlock)(true), (0, vue.createElementBlock)(vue.Fragment, null, (0, vue.renderList)(options.value, (o) => {
 					return (0, vue.openBlock)(), (0, vue.createBlock)(OptionTag_default, {
 						key: o.id,
-						option: o
-					}, null, 8, ["option"]);
+						option: o,
+						quiet: __props.quiet
+					}, null, 8, ["option", "quiet"]);
 				}), 128))], 2)) : persons.value.length ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", {
 					key: 2,
 					class: (0, vue.normalizeClass)(["pl-value pl-value--people", { "is-wrap": __props.wrap }])
@@ -24622,17 +24571,17 @@ img.ProseMirror-separator {
 					key: 3,
 					class: "pl-value pl-value--date",
 					title: (0, vue.unref)(fullDate)(date.value.start)
-				}, (0, vue.toDisplayString)((0, vue.unref)(dateText)(date.value, (0, vue.unref)(store).now.value)), 9, _hoisted_2$25)) : href.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", {
+				}, (0, vue.toDisplayString)((0, vue.unref)(nearDateText)(date.value, (0, vue.unref)(store).now.value)), 9, _hoisted_2$22)) : href.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", {
 					key: 4,
 					class: "pl-value pl-value--url",
 					title: `${(0, vue.unref)(strings$2).openLink}: ${href.value}`,
 					onClick: (0, vue.withModifiers)(open, ["stop", "prevent"]),
 					onPointerdown: _cache[0] || (_cache[0] = (0, vue.withModifiers)(() => {}, ["stop"]))
-				}, (0, vue.toDisplayString)(shortUrl.value), 41, _hoisted_3$22)) : __props.property.type === "number" && value.value !== null ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_4$22, (0, vue.toDisplayString)(value.value), 1)) : (__props.property.type === "text" || __props.property.type === "url") && value.value !== null ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", {
+				}, (0, vue.toDisplayString)(shortUrl.value), 41, _hoisted_3$21)) : __props.property.type === "number" && value.value !== null ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_4$20, (0, vue.toDisplayString)(value.value), 1)) : (__props.property.type === "text" || __props.property.type === "url") && value.value !== null ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", {
 					key: 6,
 					class: (0, vue.normalizeClass)(["pl-value", { "is-wrap": __props.wrap }]),
 					title: __props.property.type === "url" ? (0, vue.unref)(strings$2).badLink : __props.wrap ? void 0 : String(value.value)
-				}, (0, vue.toDisplayString)(value.value), 11, _hoisted_5$21)) : raw.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", {
+				}, (0, vue.toDisplayString)(value.value), 11, _hoisted_5$20)) : raw.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", {
 					key: 7,
 					class: "pl-value pl-value--raw",
 					title: (0, vue.unref)(strings$2).unsupported
@@ -24641,15 +24590,15 @@ img.ProseMirror-separator {
 		}
 	}), [["__scopeId", "data-v-b9bf6c1e"]]);
 	// plugins/planner/src/item/ItemProperties.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$27 = ["aria-label"];
-	var _hoisted_2$24 = ["onContextmenu"];
-	var _hoisted_3$21 = [
+	var _hoisted_1$25 = ["aria-label"];
+	var _hoisted_2$21 = ["onContextmenu"];
+	var _hoisted_3$20 = [
 		"title",
 		"disabled",
 		"onClick"
 	];
-	var _hoisted_4$21 = { class: "pl-props__cell" };
-	var _hoisted_5$20 = [
+	var _hoisted_4$19 = { class: "pl-props__cell" };
+	var _hoisted_5$19 = [
 		"role",
 		"aria-checked",
 		"aria-label",
@@ -24742,7 +24691,7 @@ img.ProseMirror-separator {
 							disabled: __props.readonly,
 							"aria-haspopup": "menu",
 							onClick: ($event) => menu(row.property, $event.currentTarget)
-						}, [(0, vue.createVNode)(PropertyIcon_default, { type: row.property.type }, null, 8, ["type"]), (0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)(row.property.name), 1)], 8, _hoisted_3$21), (0, vue.createElementVNode)("div", _hoisted_4$21, [
+						}, [(0, vue.createVNode)(PropertyIcon_default, { type: row.property.type }, null, 8, ["type"]), (0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)(row.property.name), 1)], 8, _hoisted_3$20), (0, vue.createElementVNode)("div", _hoisted_4$19, [
 							(0, vue.createCommentVNode)(" Not a button: a link in it is pressed on its own. "),
 							(0, vue.createElementVNode)("div", {
 								class: (0, vue.normalizeClass)(["pl-props__value", {
@@ -24762,7 +24711,7 @@ img.ProseMirror-separator {
 								property: row.property,
 								item: __props.item,
 								wrap: ""
-							}, null, 8, ["property", "item"]))], 42, _hoisted_5$20),
+							}, null, 8, ["property", "item"]))], 42, _hoisted_5$19),
 							row.url ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(mango).ui.components.IconButton), {
 								key: 0,
 								size: "sm",
@@ -24772,7 +24721,7 @@ img.ProseMirror-separator {
 								default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "external-link" })]),
 								_: 1
 							}, 8, ["label", "onClick"])) : (0, vue.createCommentVNode)("v-if", true)
-						])], 40, _hoisted_2$24);
+						])], 40, _hoisted_2$21);
 					}), 128)),
 					!__props.readonly ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("button", {
 						key: 0,
@@ -24801,16 +24750,16 @@ img.ProseMirror-separator {
 						onClose: _cache[2] || (_cache[2] = ($event) => addAnchor.value = null),
 						onAdded
 					}, null, 8, ["collection-id", "anchor"])) : (0, vue.createCommentVNode)("v-if", true)
-				], 8, _hoisted_1$27);
+				], 8, _hoisted_1$25);
 			};
 		}
 	}), [["__scopeId", "data-v-02d7aab5"]]);
 	// plugins/planner/src/item/ItemPage.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$26 = ["aria-label"];
-	var _hoisted_2$23 = { class: "pl-page__head" };
-	var _hoisted_3$20 = { class: "pl-page__chat" };
-	var _hoisted_4$20 = { class: "pl-page__col" };
-	var _hoisted_5$19 = ["data-text"];
+	var _hoisted_1$24 = ["aria-label"];
+	var _hoisted_2$20 = { class: "m-bar pl-page__head" };
+	var _hoisted_3$19 = { class: "pl-page__chat" };
+	var _hoisted_4$18 = { class: "pl-page__col" };
+	var _hoisted_5$18 = ["data-text"];
 	var _hoisted_6$16 = [
 		"value",
 		"readonly",
@@ -24818,26 +24767,26 @@ img.ProseMirror-separator {
 		"placeholder"
 	];
 	var _hoisted_7$16 = ["aria-label"];
-	var _hoisted_8$15 = ["title", "onClick"];
-	var _hoisted_9$14 = {
+	var _hoisted_8$13 = ["title", "onClick"];
+	var _hoisted_9$12 = {
 		key: 1,
 		class: "pl-chat__open is-gone"
 	};
-	var _hoisted_10$13 = {
+	var _hoisted_10$11 = {
 		key: 0,
 		class: "pl-chat"
 	};
-	var _hoisted_11$9 = {
+	var _hoisted_11$6 = {
 		key: 1,
 		class: "pl-page__note",
 		role: "status"
 	};
-	var _hoisted_12$9 = { class: "pl-page__sub" };
-	var _hoisted_13$7 = {
+	var _hoisted_12$5 = { class: "pl-page__sub" };
+	var _hoisted_13$5 = {
 		key: 1,
 		class: "pl-page__sub"
 	};
-	var _hoisted_14$5 = { class: "pl-page__sub" };
+	var _hoisted_14$4 = { class: "pl-page__sub" };
 	// plugins/planner/src/item/ItemPage.vue
 	var ItemPage_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
 		__name: "ItemPage",
@@ -24965,7 +24914,7 @@ img.ProseMirror-separator {
 					class: (0, vue.normalizeClass)(["pl-page", `is-${__props.mode}`]),
 					tabindex: "-1",
 					"aria-label": (0, vue.unref)(strings$3).page((0, vue.unref)(itemWord)(__props.collection, 1), item.value?.title ?? "")
-				}, [(0, vue.createElementVNode)("header", _hoisted_2$23, [
+				}, [(0, vue.createElementVNode)("header", _hoisted_2$20, [
 					__props.mode === "full" ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
 						key: 0,
 						label: (0, vue.unref)(strings$3).back(collectionName.value),
@@ -24974,48 +24923,54 @@ img.ProseMirror-separator {
 					}, {
 						default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "arrow-left" })]),
 						_: 1
-					}, 8, ["label"])) : ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
+					}, 8, ["label"])) : (0, vue.createCommentVNode)("v-if", true),
+					item.value ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
 						key: 1,
-						label: (0, vue.unref)(strings$3).close,
-						shortcut: "Esc",
-						onClick: _cache[1] || (_cache[1] = ($event) => emit("close"))
+						variant: "ghost",
+						size: "sm",
+						"aria-haspopup": "menu",
+						title: chats.value.some((c) => c.title !== null) ? (0, vue.unref)(strings$3).chats : (0, vue.unref)(strings$3).startChat,
+						onClick: chatMenu
 					}, {
-						default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "x" })]),
+						default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "message-square" }), (0, vue.createElementVNode)("span", _hoisted_3$19, (0, vue.toDisplayString)(chats.value.some((c) => c.title !== null) ? (0, vue.unref)(strings$3).chats : (0, vue.unref)(strings$3).startChat), 1)]),
 						_: 1
-					}, 8, ["label"])),
+					}, 8, ["title"])) : (0, vue.createCommentVNode)("v-if", true),
+					_cache[8] || (_cache[8] = (0, vue.createElementVNode)("span", { class: "pl-page__gap" }, null, -1)),
 					((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
 						label: __props.mode === "full" ? (0, vue.unref)(strings$3).dock : (0, vue.unref)(strings$3).expand,
-						onClick: _cache[2] || (_cache[2] = ($event) => emit("toggle-mode"))
+						onClick: _cache[1] || (_cache[1] = ($event) => emit("toggle-mode"))
 					}, {
 						default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: __props.mode === "full" ? "panel-right" : "maximize-2" }, null, 8, ["name"])]),
 						_: 1
 					}, 8, ["label"])),
-					_cache[8] || (_cache[8] = (0, vue.createElementVNode)("span", { class: "pl-page__gap" }, null, -1)),
-					item.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 2 }, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
-						variant: "ghost",
-						size: "sm",
-						onClick: chatMenu
-					}, {
-						default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "message-square" }), (0, vue.createElementVNode)("span", _hoisted_3$20, (0, vue.toDisplayString)(chats.value.some((c) => c.title !== null) ? (0, vue.unref)(strings$3).chats : (0, vue.unref)(strings$3).startChat), 1)]),
-						_: 1
-					})), ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
+					item.value ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
+						key: 2,
 						label: (0, vue.unref)(strings$3).more,
 						"aria-haspopup": "menu",
 						onClick: menu
 					}, {
 						default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "ellipsis" })]),
 						_: 1
-					}, 8, ["label"]))], 64)) : (0, vue.createCommentVNode)("v-if", true)
+					}, 8, ["label"])) : (0, vue.createCommentVNode)("v-if", true),
+					__props.mode !== "full" ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
+						key: 3,
+						label: (0, vue.unref)(strings$3).close,
+						shortcut: "Esc",
+						onClick: _cache[2] || (_cache[2] = ($event) => emit("close"))
+					}, {
+						default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "x" })]),
+						_: 1
+					}, 8, ["label"])) : (0, vue.createCommentVNode)("v-if", true)
 				]), item.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", {
 					key: 0,
 					ref_key: "scroller",
 					ref: scroller,
 					class: "pl-page__scroll"
-				}, [(0, vue.createElementVNode)("div", _hoisted_4$20, [
+				}, [(0, vue.createElementVNode)("div", _hoisted_4$18, [
 					(0, vue.createElementVNode)("div", {
 						class: "pl-page__title",
 						"data-text": `${item.value.title || (0, vue.unref)(strings$3).untitled} `
-					}, [(0, vue.createElementVNode)("textarea", {
+					}, [(0, vue.createCommentVNode)(" The title itself, typed over. "), (0, vue.createElementVNode)("textarea", {
 						ref_key: "titleEl",
 						ref: titleEl,
 						value: item.value.title,
@@ -25026,7 +24981,7 @@ img.ProseMirror-separator {
 						onInput: setTitle,
 						onKeydown: onTitleKey,
 						onBlur: _cache[3] || (_cache[3] = ($event) => (0, vue.unref)(store).flush())
-					}, null, 40, _hoisted_6$16)], 8, _hoisted_5$19),
+					}, null, 40, _hoisted_6$16)], 8, _hoisted_5$18),
 					(0, vue.createVNode)(ItemProperties_default, {
 						collection: __props.collection,
 						item: item.value,
@@ -25050,7 +25005,7 @@ img.ProseMirror-separator {
 							class: "pl-chat__open",
 							title: (0, vue.unref)(strings$3).showChat(c.title || (0, vue.unref)(strings$3).newChatTitle),
 							onClick: ($event) => (0, vue.unref)(mango).chat.show(c.id)
-						}, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(ThreadDot)), { "thread-id": c.id }, null, 8, ["thread-id"])), (0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)(c.title || (0, vue.unref)(strings$3).newChatTitle), 1)], 8, _hoisted_8$15)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_9$14, [(0, vue.createVNode)(Icon_default, { name: "message-square" }), (0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)((0, vue.unref)(strings$3).chatGone), 1)])), !readonly.value ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
+						}, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(ThreadDot)), { "thread-id": c.id }, null, 8, ["thread-id"])), (0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)(c.title || (0, vue.unref)(strings$3).newChatTitle), 1)], 8, _hoisted_8$13)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_9$12, [(0, vue.createVNode)(Icon_default, { name: "message-square" }), (0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)((0, vue.unref)(strings$3).chatGone), 1)])), !readonly.value ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
 							key: 2,
 							size: "sm",
 							class: "pl-chat__unlink",
@@ -25060,7 +25015,7 @@ img.ProseMirror-separator {
 							default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "unlink" })]),
 							_: 1
 						}, 8, ["label", "onClick"])) : (0, vue.createCommentVNode)("v-if", true)]);
-					}), 128)), linkable.value && !readonly.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("li", _hoisted_10$13, [(0, vue.createElementVNode)("button", {
+					}), 128)), linkable.value && !readonly.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("li", _hoisted_10$11, [(0, vue.createElementVNode)("button", {
 						type: "button",
 						class: "pl-chat__open is-add",
 						onClick: _cache[4] || (_cache[4] = ($event) => (0, vue.unref)(store).linkChat(__props.collection.id, item.value.id, linkable.value.id))
@@ -25079,21 +25034,21 @@ img.ProseMirror-separator {
 						"item",
 						"readonly"
 					]))
-				])], 512)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_11$9, [state.value.status === "error" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [
+				])], 512)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_11$6, [state.value.status === "error" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [
 					(0, vue.createElementVNode)("p", null, (0, vue.toDisplayString)((0, vue.unref)(strings$3).loadFailed), 1),
-					(0, vue.createElementVNode)("p", _hoisted_12$9, (0, vue.toDisplayString)(state.value.error), 1),
+					(0, vue.createElementVNode)("p", _hoisted_12$5, (0, vue.toDisplayString)(state.value.error), 1),
 					((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), { onClick: _cache[6] || (_cache[6] = ($event) => (0, vue.unref)(store).loadItems(__props.collection.id)) }, {
 						default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$3).retry), 1)]),
 						_: 1
 					}))
-				], 64)) : state.value.status !== "ready" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_13$7, (0, vue.toDisplayString)((0, vue.unref)(strings$3).loading), 1)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 2 }, [
+				], 64)) : state.value.status !== "ready" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_13$5, (0, vue.toDisplayString)((0, vue.unref)(strings$3).loading), 1)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 2 }, [
 					(0, vue.createElementVNode)("p", null, (0, vue.toDisplayString)((0, vue.unref)(strings$3).gone((0, vue.unref)(itemWord)(__props.collection, 1))), 1),
-					(0, vue.createElementVNode)("p", _hoisted_14$5, (0, vue.toDisplayString)((0, vue.unref)(strings$3).goneBody), 1),
+					(0, vue.createElementVNode)("p", _hoisted_14$4, (0, vue.toDisplayString)((0, vue.unref)(strings$3).goneBody), 1),
 					((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), { onClick: _cache[7] || (_cache[7] = ($event) => emit("close")) }, {
 						default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$3).backToCollection), 1)]),
 						_: 1
 					}))
-				], 64))]))], 10, _hoisted_1$26);
+				], 64))]))], 10, _hoisted_1$24);
 			};
 		}
 	}), [["__scopeId", "data-v-8c609c4b"]]);
@@ -25613,7 +25568,7 @@ img.ProseMirror-separator {
 		shown: "Shown in this view",
 		noProperties: "No properties yet. Add one for a status, a date or anything else you track.",
 		propertyMenu: "Property options",
-		bodyPreview: "Show the start of the page on cards",
+		bodyPreview: "Show page text on cards",
 		reorder: (name) => `Move ${name} (Alt+arrow up or down)`,
 		saving: "Saving…",
 		readonly: "Read only",
@@ -25631,37 +25586,28 @@ img.ProseMirror-separator {
 		addAndOpen: "Add and open"
 	};
 	// plugins/planner/src/shell/PickList.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$25 = { class: "pl-pick" };
-	var _hoisted_2$22 = {
-		key: 0,
-		class: "pl-pick__search"
-	};
-	var _hoisted_3$19 = [
-		"aria-activedescendant",
-		"aria-label",
-		"placeholder"
-	];
-	var _hoisted_4$19 = {
+	var _hoisted_1$23 = { class: "pl-list" };
+	var _hoisted_2$19 = {
 		key: 1,
-		class: "pl-pick__none"
+		class: "pl-list__none"
 	};
-	var _hoisted_5$18 = [
+	var _hoisted_3$18 = [
 		"aria-label",
 		"aria-multiselectable",
 		"tabindex",
 		"aria-activedescendant"
 	];
-	var _hoisted_6$15 = {
+	var _hoisted_4$17 = {
 		key: 0,
-		class: "pl-pick__sep",
+		class: "pop-sep",
 		role: "presentation"
 	};
-	var _hoisted_7$15 = {
+	var _hoisted_5$17 = {
 		key: 1,
-		class: "pl-pick__group",
+		class: "pop-head",
 		role: "presentation"
 	};
-	var _hoisted_8$14 = [
+	var _hoisted_6$15 = [
 		"id",
 		"aria-selected",
 		"data-rid",
@@ -25671,10 +25617,10 @@ img.ProseMirror-separator {
 		"onClick",
 		"onContextmenu"
 	];
-	var _hoisted_9$13 = { class: "pl-panel__label" };
-	var _hoisted_10$12 = {
+	var _hoisted_7$15 = { class: "pl-panel__label" };
+	var _hoisted_8$12 = {
 		key: 0,
-		class: "pl-pick__aside"
+		class: "pl-panel__aside"
 	};
 	var count = 0;
 	// plugins/planner/src/shell/PickList.vue
@@ -25704,6 +25650,7 @@ img.ProseMirror-separator {
 		setup(__props, { expose: __expose, emit: __emit }) {
 			const props = __props;
 			const emit = __emit;
+			const { Search } = usePlanner().mango.ui.components;
 			const uid = `pl-pick-${++count}`;
 			const query = (0, vue.ref)("");
 			const active = (0, vue.ref)(0);
@@ -25784,29 +25731,31 @@ img.ProseMirror-separator {
 			});
 			__expose({ focus });
 			return (_ctx, _cache) => {
-				return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_1$25, [
-					__props.search ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_2$22, [(0, vue.createVNode)(Icon_default, { name: "search" }), (0, vue.withDirectives)((0, vue.createElementVNode)("input", {
+				return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_1$23, [
+					__props.search ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Search)), {
+						key: 0,
 						ref_key: "input",
 						ref: input,
+						modelValue: query.value,
 						"onUpdate:modelValue": _cache[0] || (_cache[0] = ($event) => query.value = $event),
-						type: "text",
-						class: "pl-pick__input",
+						class: "pop-search",
+						label: __props.placeholder ?? __props.label,
 						role: "combobox",
 						"aria-expanded": "true",
 						"aria-controls": uid,
 						"aria-activedescendant": shown.value.length ? `${uid}-${active.value}` : void 0,
-						"aria-label": __props.label,
-						placeholder: __props.placeholder,
-						autocomplete: "off",
-						spellcheck: "false",
 						onKeydown: onKey
-					}, null, 40, _hoisted_3$19), [[vue.vModelText, query.value]])])) : (0, vue.createCommentVNode)("v-if", true),
-					none.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_4$19, (0, vue.toDisplayString)((0, vue.unref)(shell).nothingFound), 1)) : (0, vue.createCommentVNode)("v-if", true),
+					}, null, 40, [
+						"modelValue",
+						"label",
+						"aria-activedescendant"
+					])) : (0, vue.createCommentVNode)("v-if", true),
+					none.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_2$19, (0, vue.toDisplayString)((0, vue.unref)(shell).nothingFound), 1)) : (0, vue.createCommentVNode)("v-if", true),
 					(0, vue.createElementVNode)("div", {
 						id: uid,
 						ref_key: "list",
 						ref: list,
-						class: "pl-pick__list",
+						class: "pl-list__rows",
 						role: "listbox",
 						style: (0, vue.normalizeStyle)({ maxHeight: `${__props.maxHeight}px` }),
 						"aria-label": __props.label,
@@ -25816,11 +25765,11 @@ img.ProseMirror-separator {
 						onKeydown: _cache[2] || (_cache[2] = ($event) => !__props.search && onKey($event))
 					}, [((0, vue.openBlock)(true), (0, vue.createElementBlock)(vue.Fragment, null, (0, vue.renderList)(shown.value, (r, i) => {
 						return (0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: r.id }, [
-							divided(i) ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_6$15)) : (0, vue.createCommentVNode)("v-if", true),
-							heading(i) ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_7$15, (0, vue.toDisplayString)(heading(i)), 1)) : (0, vue.createCommentVNode)("v-if", true),
+							divided(i) ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_4$17)) : (0, vue.createCommentVNode)("v-if", true),
+							heading(i) ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_5$17, (0, vue.toDisplayString)(heading(i)), 1)) : (0, vue.createCommentVNode)("v-if", true),
 							(0, vue.createElementVNode)("div", {
 								id: `${uid}-${i}`,
-								class: (0, vue.normalizeClass)(["pl-panel__row pl-pick__row", [{ "is-active": i === active.value }, classes(r)]]),
+								class: (0, vue.normalizeClass)(["pl-panel__row", [{ "is-active": i === active.value }, classes(r)]]),
 								role: "option",
 								"aria-selected": !!r.checked,
 								"data-rid": r.always ? void 0 : r.id,
@@ -25835,17 +25784,17 @@ img.ProseMirror-separator {
 								}), ["prevent"])
 							}, [
 								(0, vue.renderSlot)(_ctx.$slots, "icon", { row: r }, void 0, true),
-								(0, vue.renderSlot)(_ctx.$slots, "default", { row: r }, () => [(0, vue.createElementVNode)("span", _hoisted_9$13, (0, vue.toDisplayString)(r.label), 1)], true),
-								r.aside ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_10$12, (0, vue.toDisplayString)(r.aside), 1)) : (0, vue.createCommentVNode)("v-if", true),
+								(0, vue.renderSlot)(_ctx.$slots, "default", { row: r }, () => [(0, vue.createElementVNode)("span", _hoisted_7$15, (0, vue.toDisplayString)(r.label), 1)], true),
+								r.aside ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_8$12, (0, vue.toDisplayString)(r.aside), 1)) : (0, vue.createCommentVNode)("v-if", true),
+								(0, vue.renderSlot)(_ctx.$slots, "end", { row: r }, void 0, true),
 								r.checked ? ((0, vue.openBlock)(), (0, vue.createBlock)(Icon_default, {
 									key: 1,
 									name: "check",
-									class: "pl-pick__check"
-								})) : (0, vue.createCommentVNode)("v-if", true),
-								(0, vue.renderSlot)(_ctx.$slots, "end", { row: r }, void 0, true)
-							], 42, _hoisted_8$14)
+									class: "pl-panel__check"
+								})) : (0, vue.createCommentVNode)("v-if", true)
+							], 42, _hoisted_6$15)
 						], 64);
-					}), 128))], 44, _hoisted_5$18)
+					}), 128))], 44, _hoisted_3$18)
 				]);
 			};
 		}
@@ -25854,7 +25803,7 @@ img.ProseMirror-separator {
 	/** Which collection something goes into; a new one is one of the answers. */
 	var NEW$1 = "+";
 	// plugins/planner/src/PickCollection.vue
-	var PickCollection_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
+	var PickCollection_default = /* @__PURE__ */ (0, vue.defineComponent)({
 		__name: "PickCollection",
 		props: { currentId: {} },
 		emits: ["pick", "create"],
@@ -25882,7 +25831,6 @@ img.ProseMirror-separator {
 			}
 			return (_ctx, _cache) => {
 				return (0, vue.openBlock)(), (0, vue.createBlock)(PickList_default, {
-					class: "pl-choose",
 					rows: rows.value,
 					label: (0, vue.unref)(shell).switchCollection,
 					placeholder: (0, vue.unref)(shell).findCollection,
@@ -25903,19 +25851,14 @@ img.ProseMirror-separator {
 				]);
 			};
 		}
-	}), [["__scopeId", "data-v-d6073789"]]);
+	});
 	// plugins/planner/src/shell/IconPicker.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$24 = { class: "pl-icons" };
-	var _hoisted_2$21 = [
-		"placeholder",
-		"aria-label",
-		"onKeydown"
-	];
-	var _hoisted_3$18 = {
+	var _hoisted_1$22 = { class: "pl-icons" };
+	var _hoisted_2$18 = {
 		key: 0,
 		class: "pl-icons__none"
 	};
-	var _hoisted_4$18 = [
+	var _hoisted_3$17 = [
 		"aria-pressed",
 		"aria-label",
 		"title",
@@ -25999,6 +25942,7 @@ img.ProseMirror-separator {
 				["plane", "travel"]
 			];
 			const query = (0, vue.ref)("");
+			const { Search } = usePlanner().mango.ui.components;
 			const input = (0, vue.ref)(null);
 			const grid = (0, vue.ref)(null);
 			const shown = (0, vue.computed)(() => {
@@ -26025,20 +25969,20 @@ img.ProseMirror-separator {
 			}
 			(0, vue.onMounted)(() => void (0, vue.nextTick)(() => input.value?.focus({ preventScroll: true })));
 			return (_ctx, _cache) => {
-				return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_1$24, [
-					(0, vue.withDirectives)((0, vue.createElementVNode)("input", {
+				return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_1$22, [
+					((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Search)), {
 						ref_key: "input",
 						ref: input,
+						modelValue: query.value,
 						"onUpdate:modelValue": _cache[0] || (_cache[0] = ($event) => query.value = $event),
-						type: "text",
-						class: "pl-input",
-						placeholder: (0, vue.unref)(shell).findIcon,
-						"aria-label": (0, vue.unref)(shell).findIcon,
-						autocomplete: "off",
-						spellcheck: "false",
+						label: (0, vue.unref)(shell).findIcon,
 						onKeydown: [(0, vue.withKeys)((0, vue.withModifiers)(enterGrid, ["prevent"]), ["down"]), _cache[1] || (_cache[1] = (0, vue.withKeys)((0, vue.withModifiers)(($event) => current.value && emit("icon", current.value), ["prevent"]), ["enter"]))]
-					}, null, 40, _hoisted_2$21), [[vue.vModelText, query.value]]),
-					!shown.value.length ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_3$18, (0, vue.toDisplayString)((0, vue.unref)(shell).nothingFound), 1)) : (0, vue.createCommentVNode)("v-if", true),
+					}, null, 40, [
+						"modelValue",
+						"label",
+						"onKeydown"
+					])),
+					!shown.value.length ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_2$18, (0, vue.toDisplayString)((0, vue.unref)(shell).nothingFound), 1)) : (0, vue.createCommentVNode)("v-if", true),
 					(0, vue.createElementVNode)("div", {
 						ref_key: "grid",
 						ref: grid,
@@ -26054,7 +25998,7 @@ img.ProseMirror-separator {
 							title: n.replaceAll("-", " "),
 							tabindex: n === current.value ? 0 : -1,
 							onClick: ($event) => emit("icon", n)
-						}, [(0, vue.createVNode)(Icon_default, { name: n }, null, 8, ["name"])], 10, _hoisted_4$18);
+						}, [(0, vue.createVNode)(Icon_default, { name: n }, null, 8, ["name"])], 10, _hoisted_3$17);
 					}), 128))], 544)
 				]);
 			};
@@ -26139,15 +26083,8 @@ img.ProseMirror-separator {
 			} : null;
 		});
 	}
-	// plugins/planner/src/shell/ScopeChoice.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$23 = ["aria-label", "title"];
-	var _hoisted_2$20 = [
-		"aria-checked",
-		"tabindex",
-		"onClick"
-	];
 	// plugins/planner/src/shell/ScopeChoice.vue
-	var ScopeChoice_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
+	var ScopeChoice_default = /* @__PURE__ */ (0, vue.defineComponent)({
 		__name: "ScopeChoice",
 		props: {
 			"modelValue": { required: true },
@@ -26156,98 +26093,54 @@ img.ProseMirror-separator {
 		emits: ["update:modelValue"],
 		setup(__props) {
 			const model = (0, vue.useModel)(__props, "modelValue");
-			const { store } = usePlanner();
-			const CHOICES = [["project", shell.thisProject], ["everywhere", shell.everywhere]];
-			function onKey(e) {
-				if (![
-					"ArrowLeft",
-					"ArrowRight",
-					"ArrowUp",
-					"ArrowDown"
-				].includes(e.key)) return;
-				e.preventDefault();
-				model.value = model.value === "project" ? "everywhere" : "project";
-				const group = e.currentTarget;
-				requestAnimationFrame(() => group.querySelector("[aria-checked=\"true\"]")?.focus());
-			}
+			const { store, mango } = usePlanner();
+			const { Segmented } = mango.ui.components;
+			const CHOICES = [{
+				value: "project",
+				label: shell.thisProject
+			}, {
+				value: "everywhere",
+				label: shell.everywhere
+			}];
 			return (_ctx, _cache) => {
-				return (0, vue.unref)(store).projectPath.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", {
+				return (0, vue.unref)(store).projectPath.value ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Segmented)), {
 					key: 0,
-					class: "pl-scope",
-					role: "radiogroup",
-					"aria-label": (0, vue.unref)(shell).scope,
-					title: (0, vue.unref)(shell).scope,
-					onKeydown: onKey
-				}, [((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, null, (0, vue.renderList)(CHOICES, ([id, label]) => {
-					return (0, vue.createElementVNode)("button", {
-						key: id,
-						type: "button",
-						role: "radio",
-						class: "pl-scope__one",
-						"aria-checked": model.value === id,
-						tabindex: model.value === id ? 0 : -1,
-						onClick: ($event) => model.value = id
-					}, (0, vue.toDisplayString)(label), 9, _hoisted_2$20);
-				}), 64))], 40, _hoisted_1$23)) : (0, vue.createCommentVNode)("v-if", true);
+					modelValue: model.value,
+					"onUpdate:modelValue": _cache[0] || (_cache[0] = ($event) => model.value = $event),
+					options: CHOICES,
+					label: (0, vue.unref)(shell).scope
+				}, null, 8, ["modelValue", "label"])) : (0, vue.createCommentVNode)("v-if", true);
 			};
 		}
-	}), [["__scopeId", "data-v-566af589"]]);
+	});
 	// plugins/planner/src/shell/CollectionSettings.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$22 = ["data-own-escape"];
-	var _hoisted_2$19 = {
+	var _hoisted_1$21 = ["data-own-escape"];
+	var _hoisted_2$17 = {
 		key: 1,
 		class: "pl-set"
 	};
-	var _hoisted_3$17 = { class: "pl-set__name" };
-	var _hoisted_4$17 = [
+	var _hoisted_3$16 = { class: "pl-set__name" };
+	var _hoisted_4$16 = [
 		"disabled",
 		"aria-label",
 		"title",
 		"aria-expanded"
 	];
-	var _hoisted_5$17 = [
-		"value",
-		"readonly",
-		"aria-label"
-	];
-	var _hoisted_6$14 = ["value", "readonly"];
-	var _hoisted_7$14 = { class: "pl-set__pair" };
-	var _hoisted_8$13 = [
-		"value",
-		"readonly",
-		"placeholder"
-	];
-	var _hoisted_9$12 = [
-		"value",
-		"readonly",
-		"placeholder"
-	];
-	var _hoisted_10$11 = {
+	var _hoisted_5$16 = { class: "pl-set__pair" };
+	var _hoisted_6$14 = { key: 1 };
+	var _hoisted_7$14 = { class: "pl-set__head" };
+	var _hoisted_8$11 = { class: "pl-set__options" };
+	var _hoisted_9$11 = { class: "pl-set__head" };
+	var _hoisted_10$10 = {
 		key: 0,
-		class: "pl-set__line"
+		class: "pl-set__none"
 	};
-	var _hoisted_11$8 = { class: "pl-set__label" };
-	var _hoisted_12$8 = {
-		key: 1,
-		class: "pl-set__part"
-	};
-	var _hoisted_13$6 = { class: "pl-set__line" };
-	var _hoisted_14$4 = { class: "pl-set__label" };
-	var _hoisted_15$3 = ["disabled"];
-	var _hoisted_16$3 = { class: "pl-set__options" };
-	var _hoisted_17$3 = { class: "pl-set__part" };
-	var _hoisted_18$2 = { class: "pl-set__line" };
-	var _hoisted_19$2 = { class: "pl-set__label" };
-	var _hoisted_20$2 = {
-		key: 0,
-		class: "pl-panel__note pl-set__none"
-	};
-	var _hoisted_21$1 = ["data-rid", "onKeydown"];
-	var _hoisted_22$1 = ["title", "onPointerdown"];
-	var _hoisted_23$1 = ["title", "onClick"];
-	var _hoisted_24$1 = { class: "pl-panel__label" };
-	var _hoisted_25$1 = { class: "pl-set__type" };
-	var _hoisted_26$1 = { class: "pl-set__foot" };
+	var _hoisted_11$5 = ["data-rid", "onKeydown"];
+	var _hoisted_12$4 = ["title", "onPointerdown"];
+	var _hoisted_13$4 = ["title", "onClick"];
+	var _hoisted_14$3 = { class: "pl-panel__label" };
+	var _hoisted_15$3 = { class: "pl-panel__aside" };
+	var _hoisted_16$2 = { class: "pl-set__foot" };
 	// plugins/planner/src/shell/CollectionSettings.vue
 	var CollectionSettings_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
 		__name: "CollectionSettings",
@@ -26262,7 +26155,7 @@ img.ProseMirror-separator {
 			const emit = __emit;
 			const planner = usePlanner();
 			const { store, mango } = planner;
-			const { Button, Field, IconButton } = mango.ui.components;
+			const { Button, Field, IconButton, Input } = mango.ui.components;
 			const collection = (0, vue.computed)(() => store.collection(props.collectionId));
 			(0, vue.watch)(collection, (c) => {
 				if (!c) emit("done");
@@ -26275,16 +26168,15 @@ img.ProseMirror-separator {
 			const description = (0, vue.ref)(collection.value?.description ?? "");
 			const one = (0, vue.ref)(collection.value?.itemName?.one ?? "");
 			const many = (0, vue.ref)(collection.value?.itemName?.many ?? "");
-			function read(e) {
-				return e.target.value;
-			}
-			function setName() {
+			function setName(text) {
+				name.value = text;
 				if (name.value.trim()) store.updateCollection(props.collectionId, { name: name.value.trim() }, { defer: true });
 			}
 			function restoreName() {
 				if (!name.value.trim()) name.value = collection.value?.name ?? "";
 			}
-			function setDescription() {
+			function setDescription(text) {
+				description.value = text;
 				store.updateCollection(props.collectionId, { description: description.value.trim() }, { defer: true });
 			}
 			function setWords() {
@@ -26355,136 +26247,142 @@ img.ProseMirror-separator {
 				}, [
 					editing.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [(0, vue.createElementVNode)("button", {
 						type: "button",
-						class: "pl-small pl-set__back",
+						class: "btn btn--ghost btn--sm pl-set__back",
 						onClick: back
 					}, [(0, vue.createVNode)(Icon_default, { name: "arrow-left" }), (0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(shell).backTo(collection.value.name || (0, vue.unref)(shell).unnamed)), 1)]), ((0, vue.openBlock)(), (0, vue.createBlock)(PropertyEditor_default, {
 						key: editing.value,
 						"collection-id": __props.collectionId,
 						"property-id": editing.value,
 						onGone: back
-					}, null, 8, ["collection-id", "property-id"]))], 64)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_2$19, [
-						(0, vue.createElementVNode)("div", _hoisted_3$17, [
-							(0, vue.createElementVNode)("button", {
-								type: "button",
-								class: "pl-set__icon",
-								disabled: readonly.value,
-								"aria-label": (0, vue.unref)(shell).icon,
-								title: (0, vue.unref)(shell).icon,
-								"aria-haspopup": "dialog",
-								"aria-expanded": !!iconAt.value,
-								onClick: _cache[0] || (_cache[0] = ($event) => iconAt.value = $event.currentTarget)
-							}, [(0, vue.createVNode)(CollectionIcon_default, { collection: collection.value }, null, 8, ["collection"])], 8, _hoisted_4$17),
-							(0, vue.createElementVNode)("input", {
-								value: name.value,
-								type: "text",
-								class: "pl-input",
-								readonly: readonly.value,
-								"aria-label": (0, vue.unref)(shell).name,
-								autocomplete: "off",
-								spellcheck: "false",
-								onInput: _cache[1] || (_cache[1] = ($event) => {
-									name.value = read($event);
-									setName();
-								}),
-								onBlur: restoreName
-							}, null, 40, _hoisted_5$17),
-							(0, vue.createVNode)(ColorButton_default, {
-								"model-value": collection.value.color,
-								label: (0, vue.unref)(shell).colour,
-								disabled: readonly.value,
-								"onUpdate:modelValue": _cache[2] || (_cache[2] = (color) => (0, vue.unref)(store).updateCollection(__props.collectionId, { color }, { defer: "hold" })),
-								onChange: _cache[3] || (_cache[3] = ($event) => (0, vue.unref)(store).flush())
-							}, null, 8, [
-								"model-value",
-								"label",
-								"disabled"
-							])
-						]),
+					}, null, 8, ["collection-id", "property-id"]))], 64)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_2$17, [
+						((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Field)), {
+							label: (0, vue.unref)(shell).name,
+							for: "pl-set-name"
+						}, {
+							default: (0, vue.withCtx)(() => [(0, vue.createElementVNode)("div", _hoisted_3$16, [
+								(0, vue.createElementVNode)("button", {
+									type: "button",
+									class: "pl-set__icon",
+									disabled: readonly.value,
+									"aria-label": (0, vue.unref)(shell).icon,
+									title: (0, vue.unref)(shell).icon,
+									"aria-haspopup": "dialog",
+									"aria-expanded": !!iconAt.value,
+									onClick: _cache[0] || (_cache[0] = ($event) => iconAt.value = $event.currentTarget)
+								}, [(0, vue.createVNode)(CollectionIcon_default, { collection: collection.value }, null, 8, ["collection"])], 8, _hoisted_4$16),
+								((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Input)), {
+									id: "pl-set-name",
+									"model-value": name.value,
+									readonly: readonly.value,
+									"onUpdate:modelValue": setName,
+									onBlur: restoreName
+								}, null, 40, ["model-value", "readonly"])),
+								(0, vue.createVNode)(ColorButton_default, {
+									"model-value": collection.value.color,
+									label: (0, vue.unref)(shell).colour,
+									disabled: readonly.value,
+									"onUpdate:modelValue": _cache[1] || (_cache[1] = (color) => (0, vue.unref)(store).updateCollection(__props.collectionId, { color }, { defer: "hold" })),
+									onChange: _cache[2] || (_cache[2] = ($event) => (0, vue.unref)(store).flush())
+								}, null, 8, [
+									"model-value",
+									"label",
+									"disabled"
+								])
+							])]),
+							_: 1
+						}, 8, ["label"])),
 						((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Field)), {
 							label: (0, vue.unref)(shell).description,
 							for: "pl-set-desc"
 						}, {
-							default: (0, vue.withCtx)(() => [(0, vue.createElementVNode)("input", {
+							default: (0, vue.withCtx)(() => [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Input)), {
 								id: "pl-set-desc",
-								value: description.value,
-								class: "pl-input",
-								type: "text",
+								"model-value": description.value,
 								readonly: readonly.value,
-								autocomplete: "off",
-								onInput: _cache[4] || (_cache[4] = ($event) => {
-									description.value = read($event);
-									setDescription();
-								})
-							}, null, 40, _hoisted_6$14)]),
+								spellcheck: "true",
+								"onUpdate:modelValue": setDescription
+							}, null, 8, ["model-value", "readonly"]))]),
 							_: 1
 						}, 8, ["label"])),
-						(0, vue.createElementVNode)("div", _hoisted_7$14, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Field)), {
+						(0, vue.createElementVNode)("div", _hoisted_5$16, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Field)), {
 							label: (0, vue.unref)(shell).itemOne,
 							for: "pl-set-one"
 						}, {
-							default: (0, vue.withCtx)(() => [(0, vue.createElementVNode)("input", {
+							default: (0, vue.withCtx)(() => [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Input)), {
 								id: "pl-set-one",
-								value: one.value,
-								class: "pl-input",
-								type: "text",
+								"model-value": one.value,
 								readonly: readonly.value,
 								placeholder: (0, vue.unref)(strings$5).item,
-								autocomplete: "off",
-								spellcheck: "false",
-								onInput: _cache[5] || (_cache[5] = ($event) => {
-									one.value = read($event);
+								"onUpdate:modelValue": _cache[3] || (_cache[3] = (t) => {
+									one.value = t;
 									setWords();
 								})
-							}, null, 40, _hoisted_8$13)]),
+							}, null, 8, [
+								"model-value",
+								"readonly",
+								"placeholder"
+							]))]),
 							_: 1
 						}, 8, ["label"])), ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Field)), {
 							label: (0, vue.unref)(shell).itemMany,
 							for: "pl-set-many"
 						}, {
-							default: (0, vue.withCtx)(() => [(0, vue.createElementVNode)("input", {
+							default: (0, vue.withCtx)(() => [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Input)), {
 								id: "pl-set-many",
-								value: many.value,
-								class: "pl-input",
-								type: "text",
+								"model-value": many.value,
 								readonly: readonly.value,
 								placeholder: (0, vue.unref)(strings$5).items,
-								autocomplete: "off",
-								spellcheck: "false",
-								onInput: _cache[6] || (_cache[6] = ($event) => {
-									many.value = read($event);
+								"onUpdate:modelValue": _cache[4] || (_cache[4] = (t) => {
+									many.value = t;
 									setWords();
 								})
-							}, null, 40, _hoisted_9$12)]),
+							}, null, 8, [
+								"model-value",
+								"readonly",
+								"placeholder"
+							]))]),
 							_: 1
 						}, 8, ["label"]))]),
-						(0, vue.unref)(store).projectPath.value && !readonly.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_10$11, [(0, vue.createElementVNode)("span", _hoisted_11$8, (0, vue.toDisplayString)((0, vue.unref)(shell).scope), 1), (0, vue.createVNode)(ScopeChoice_default, {
-							modelValue: where.value,
-							"onUpdate:modelValue": _cache[7] || (_cache[7] = ($event) => where.value = $event)
-						}, null, 8, ["modelValue"])])) : (0, vue.createCommentVNode)("v-if", true),
-						status.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("section", _hoisted_12$8, [(0, vue.createElementVNode)("div", _hoisted_13$6, [(0, vue.createElementVNode)("h3", _hoisted_14$4, (0, vue.toDisplayString)((0, vue.unref)(shell).heading((0, vue.unref)(optionWords)(status.value).many)), 1), (0, vue.createElementVNode)("button", {
-							type: "button",
-							class: "pl-small",
+						(0, vue.unref)(store).projectPath.value && !readonly.value ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Field)), {
+							key: 0,
+							label: (0, vue.unref)(shell).scope
+						}, {
+							default: (0, vue.withCtx)(() => [(0, vue.createVNode)(ScopeChoice_default, {
+								modelValue: where.value,
+								"onUpdate:modelValue": _cache[5] || (_cache[5] = ($event) => where.value = $event)
+							}, null, 8, ["modelValue"])]),
+							_: 1
+						}, 8, ["label"])) : (0, vue.createCommentVNode)("v-if", true),
+						status.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("section", _hoisted_6$14, [(0, vue.createElementVNode)("div", _hoisted_7$14, [(0, vue.createElementVNode)("h3", null, (0, vue.toDisplayString)((0, vue.unref)(shell).heading((0, vue.unref)(optionWords)(status.value).many)), 1), ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
+							variant: "ghost",
+							size: "sm",
 							disabled: readonly.value,
-							onClick: _cache[8] || (_cache[8] = ($event) => edit(status.value.id))
-						}, [(0, vue.createVNode)(Icon_default, { name: "pencil" }), (0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(shell).editOptions), 1)], 8, _hoisted_15$3)]), (0, vue.createElementVNode)("p", _hoisted_16$3, [((0, vue.openBlock)(true), (0, vue.createElementBlock)(vue.Fragment, null, (0, vue.renderList)(status.value.options, (o) => {
-							return (0, vue.openBlock)(), (0, vue.createElementBlock)("span", {
+							onClick: _cache[6] || (_cache[6] = ($event) => edit(status.value.id))
+						}, {
+							default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(shell).editOptions), 1)]),
+							_: 1
+						}, 8, ["disabled"]))]), (0, vue.createElementVNode)("p", _hoisted_8$11, [((0, vue.openBlock)(true), (0, vue.createElementBlock)(vue.Fragment, null, (0, vue.renderList)(status.value.options, (o) => {
+							return (0, vue.openBlock)(), (0, vue.createBlock)(OptionTag_default, {
 								key: o.id,
-								class: "pl-set__option",
-								style: (0, vue.normalizeStyle)({ color: (0, vue.unref)(colorVar)(o.color).fg })
-							}, [(0, vue.createElementVNode)("i", { style: (0, vue.normalizeStyle)({ background: (0, vue.unref)(colorVar)(o.color).dot }) }, null, 4), (0, vue.createTextVNode)((0, vue.toDisplayString)(o.name), 1)], 4);
+								option: o
+							}, null, 8, ["option"]);
 						}), 128))])])) : (0, vue.createCommentVNode)("v-if", true),
-						(0, vue.createElementVNode)("section", _hoisted_17$3, [
-							(0, vue.createElementVNode)("div", _hoisted_18$2, [(0, vue.createElementVNode)("h3", _hoisted_19$2, (0, vue.toDisplayString)((0, vue.unref)(shell).properties), 1), !readonly.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("button", {
+						(0, vue.createElementVNode)("section", null, [
+							(0, vue.createElementVNode)("div", _hoisted_9$11, [(0, vue.createElementVNode)("h3", null, (0, vue.toDisplayString)((0, vue.unref)(shell).properties), 1), !readonly.value ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
 								key: 0,
-								type: "button",
-								class: "pl-small",
+								variant: "ghost",
+								size: "sm",
 								"aria-haspopup": "dialog",
-								onClick: _cache[9] || (_cache[9] = ($event) => addAt.value = $event.currentTarget)
-							}, [(0, vue.createVNode)(Icon_default, { name: "plus" }), (0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(shell).addProperty), 1)])) : (0, vue.createCommentVNode)("v-if", true)]),
-							!properties.value.length ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_20$2, (0, vue.toDisplayString)((0, vue.unref)(shell).noProperties), 1)) : (0, vue.createCommentVNode)("v-if", true),
+								onClick: _cache[7] || (_cache[7] = ($event) => addAt.value = $event.currentTarget)
+							}, {
+								default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(shell).addProperty), 1)]),
+								_: 1
+							})) : (0, vue.createCommentVNode)("v-if", true)]),
+							!properties.value.length ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_10$10, (0, vue.toDisplayString)((0, vue.unref)(shell).noProperties), 1)) : (0, vue.createCommentVNode)("v-if", true),
 							(0, vue.createElementVNode)("div", {
 								ref_key: "box",
-								ref: box
+								ref: box,
+								class: "pl-set__rows"
 							}, [((0, vue.openBlock)(true), (0, vue.createElementBlock)(vue.Fragment, null, (0, vue.renderList)(properties.value, (p, i) => {
 								return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", {
 									key: p.id,
@@ -26497,7 +26395,7 @@ img.ProseMirror-separator {
 										class: "pl-panel__grip",
 										title: (0, vue.unref)(shell).reorder(p.name),
 										onPointerdown: ($event) => (0, vue.unref)(reorder).start($event, p.id)
-									}, [(0, vue.createVNode)(Icon_default, { name: "grip-vertical" })], 40, _hoisted_22$1)) : (0, vue.createCommentVNode)("v-if", true),
+									}, [(0, vue.createVNode)(Icon_default, { name: "grip-vertical" })], 40, _hoisted_12$4)) : (0, vue.createCommentVNode)("v-if", true),
 									(0, vue.createElementVNode)("button", {
 										type: "button",
 										class: "pl-set__edit",
@@ -26505,9 +26403,9 @@ img.ProseMirror-separator {
 										onClick: ($event) => edit(p.id)
 									}, [
 										(0, vue.createVNode)(PropertyIcon_default, { type: p.type }, null, 8, ["type"]),
-										(0, vue.createElementVNode)("span", _hoisted_24$1, (0, vue.toDisplayString)(p.name || (0, vue.unref)(shell).unnamed), 1),
-										(0, vue.createElementVNode)("span", _hoisted_25$1, (0, vue.toDisplayString)((0, vue.unref)(strings$5).propertyTypes[p.type]), 1)
-									], 8, _hoisted_23$1),
+										(0, vue.createElementVNode)("span", _hoisted_14$3, (0, vue.toDisplayString)(p.name || (0, vue.unref)(shell).unnamed), 1),
+										(0, vue.createElementVNode)("span", _hoisted_15$3, (0, vue.toDisplayString)((0, vue.unref)(strings$5).propertyTypes[p.type]), 1)
+									], 8, _hoisted_13$4),
 									(0, vue.createCommentVNode)(" No question first: it can be undone, and a second dialog would wait behind this one. "),
 									!readonly.value ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
 										key: 1,
@@ -26518,20 +26416,20 @@ img.ProseMirror-separator {
 										default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "trash-2" })]),
 										_: 1
 									}, 8, ["label", "onClick"])) : (0, vue.createCommentVNode)("v-if", true)
-								], 42, _hoisted_21$1);
+								], 42, _hoisted_11$5);
 							}), 128))], 512)
 						]),
-						(0, vue.createElementVNode)("footer", _hoisted_26$1, [!readonly.value ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
+						(0, vue.createElementVNode)("footer", _hoisted_16$2, [!readonly.value ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
 							key: 0,
 							variant: "danger",
-							onClick: _cache[10] || (_cache[10] = ($event) => emit("remove"))
+							onClick: _cache[8] || (_cache[8] = ($event) => emit("remove"))
 						}, {
 							default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(shell).deleteCollection), 1)]),
 							_: 1
 						})) : (0, vue.createCommentVNode)("v-if", true), ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
 							variant: "primary",
 							class: "pl-set__done",
-							onClick: _cache[11] || (_cache[11] = ($event) => emit("done"))
+							onClick: _cache[9] || (_cache[9] = ($event) => emit("done"))
 						}, {
 							default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(shell).done), 1)]),
 							_: 1
@@ -26540,13 +26438,13 @@ img.ProseMirror-separator {
 					iconAt.value ? ((0, vue.openBlock)(), (0, vue.createBlock)(Popover_default, {
 						key: 2,
 						anchor: iconAt.value,
-						width: 288,
+						width: 296,
 						label: (0, vue.unref)(shell).icon,
-						onClose: _cache[13] || (_cache[13] = ($event) => iconAt.value = null)
+						onClose: _cache[11] || (_cache[11] = ($event) => iconAt.value = null)
 					}, {
 						default: (0, vue.withCtx)(() => [(0, vue.createVNode)(IconPicker_default, {
 							icon: collection.value.icon,
-							onIcon: _cache[12] || (_cache[12] = (icon) => (0, vue.unref)(store).updateCollection(__props.collectionId, { icon }))
+							onIcon: _cache[10] || (_cache[10] = (icon) => (0, vue.unref)(store).updateCollection(__props.collectionId, { icon }))
 						}, null, 8, ["icon"])]),
 						_: 1
 					}, 8, ["anchor", "label"])) : (0, vue.createCommentVNode)("v-if", true),
@@ -26554,10 +26452,10 @@ img.ProseMirror-separator {
 						key: 3,
 						"collection-id": __props.collectionId,
 						anchor: addAt.value,
-						onClose: _cache[14] || (_cache[14] = ($event) => addAt.value = null),
+						onClose: _cache[12] || (_cache[12] = ($event) => addAt.value = null),
 						onAdded: added
 					}, null, 8, ["collection-id", "anchor"])) : (0, vue.createCommentVNode)("v-if", true)
-				], 40, _hoisted_1$22)) : (0, vue.createCommentVNode)("v-if", true);
+				], 40, _hoisted_1$21)) : (0, vue.createCommentVNode)("v-if", true);
 			};
 		}
 	}), [["__scopeId", "data-v-1d60dd00"]]);
@@ -27051,16 +26949,8 @@ img.ProseMirror-separator {
 			}
 		];
 	}
-	// plugins/planner/src/shell/PlaceChoice.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$21 = ["aria-label"];
-	var _hoisted_2$18 = [
-		"aria-checked",
-		"tabindex",
-		"title",
-		"onClick"
-	];
 	// plugins/planner/src/shell/PlaceChoice.vue
-	var PlaceChoice_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
+	var PlaceChoice_default = /* @__PURE__ */ (0, vue.defineComponent)({
 		__name: "PlaceChoice",
 		props: {
 			"modelValue": { required: true },
@@ -27069,62 +26959,41 @@ img.ProseMirror-separator {
 		emits: ["update:modelValue"],
 		setup(__props) {
 			const model = (0, vue.useModel)(__props, "modelValue");
-			const { store } = usePlanner();
-			function onKey(e) {
-				const by = {
-					ArrowLeft: -1,
-					ArrowUp: -1,
-					ArrowRight: 1,
-					ArrowDown: 1
-				}[e.key];
-				if (!by) return;
-				e.preventDefault();
-				const list = store.places.value;
-				const at = list.findIndex((p) => p.id === model.value);
-				model.value = list[(at + by + list.length) % list.length].id;
-				const group = e.currentTarget;
-				requestAnimationFrame(() => group.querySelector("[aria-checked=\"true\"]")?.focus());
-			}
+			const { store, mango } = usePlanner();
+			const { Segmented } = mango.ui.components;
+			const options = (0, vue.computed)(() => store.places.value.map((p) => ({
+				value: p.id,
+				label: p.label,
+				icon: p.id === "local" ? "monitor" : p.status.online ? "cloud" : "cloud-off",
+				title: p.status.online ? void 0 : p.status.message
+			})));
 			return (_ctx, _cache) => {
-				return (0, vue.unref)(store).places.value.length > 1 ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", {
+				return options.value.length > 1 ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Segmented)), {
 					key: 0,
-					class: "pl-place",
-					role: "radiogroup",
-					"aria-label": (0, vue.unref)(shell).place,
-					onKeydown: onKey
-				}, [((0, vue.openBlock)(true), (0, vue.createElementBlock)(vue.Fragment, null, (0, vue.renderList)((0, vue.unref)(store).places.value, (p) => {
-					return (0, vue.openBlock)(), (0, vue.createElementBlock)("button", {
-						key: p.id,
-						type: "button",
-						role: "radio",
-						class: "pl-place__one",
-						"aria-checked": model.value === p.id,
-						tabindex: model.value === p.id ? 0 : -1,
-						title: p.status.online ? void 0 : p.status.message,
-						onClick: ($event) => model.value = p.id
-					}, [(0, vue.createVNode)(Icon_default, { name: p.id === "local" ? "monitor" : p.status.online ? "cloud" : "cloud-off" }, null, 8, ["name"]), (0, vue.createTextVNode)((0, vue.toDisplayString)(p.label), 1)], 8, _hoisted_2$18);
-				}), 128))], 40, _hoisted_1$21)) : (0, vue.createCommentVNode)("v-if", true);
+					modelValue: model.value,
+					"onUpdate:modelValue": _cache[0] || (_cache[0] = ($event) => model.value = $event),
+					options: options.value,
+					label: (0, vue.unref)(shell).place
+				}, null, 8, [
+					"modelValue",
+					"options",
+					"label"
+				])) : (0, vue.createCommentVNode)("v-if", true);
 			};
 		}
-	}), [["__scopeId", "data-v-e4b39ba4"]]);
+	});
 	// plugins/planner/src/shell/NewCollection.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$20 = ["placeholder"];
-	var _hoisted_2$17 = { class: "pl-new__part" };
-	var _hoisted_3$16 = { class: "pl-new__label" };
-	var _hoisted_4$16 = ["aria-label"];
-	var _hoisted_5$16 = [
+	var _hoisted_1$20 = ["aria-label"];
+	var _hoisted_2$16 = [
 		"aria-checked",
 		"tabindex",
 		"onClick"
 	];
-	var _hoisted_6$13 = { class: "pl-new__name" };
-	var _hoisted_7$13 = { class: "pl-panel__label is-off" };
-	var _hoisted_8$12 = {
-		key: 0,
-		class: "pl-new__part"
-	};
-	var _hoisted_9$11 = { class: "pl-new__label" };
-	var _hoisted_10$10 = { class: "pl-new__foot" };
+	var _hoisted_3$15 = { class: "m-row__m" };
+	var _hoisted_4$15 = { class: "m-row__t" };
+	var _hoisted_5$15 = { class: "m-row__s" };
+	var _hoisted_6$13 = { class: "m-row__e" };
+	var _hoisted_7$13 = { class: "pl-new__foot" };
 	/** A new collection: a name, what it starts with, where it shows. Enter creates it; arrows choose the template. */
 	var PLACE_KEY = "newCollectionPlace";
 	// plugins/planner/src/shell/NewCollection.vue
@@ -27135,7 +27004,7 @@ img.ProseMirror-separator {
 			const emit = __emit;
 			const planner = usePlanner();
 			const { store, mango } = planner;
-			const { Button, Field } = mango.ui.components;
+			const { Button, Field, Input } = mango.ui.components;
 			const name = (0, vue.ref)("");
 			const template = (0, vue.ref)("tasks");
 			const where = (0, vue.ref)(store.projectPath.value ? "project" : "everywhere");
@@ -27143,6 +27012,8 @@ img.ProseMirror-separator {
 			const place = (0, vue.ref)(store.places.value.some((p) => p.id === remembered) ? remembered : "local");
 			const chosen = (0, vue.computed)(() => TEMPLATES.find((t) => t.id === template.value));
 			const group = (0, vue.ref)(null);
+			const field = (0, vue.ref)(null);
+			(0, vue.onMounted)(() => field.value?.focus({ preventScroll: true }));
 			function create() {
 				mango.storage.set(PLACE_KEY, place.value);
 				const made = store.createCollection({
@@ -27182,21 +27053,28 @@ img.ProseMirror-separator {
 						label: (0, vue.unref)(shell).name,
 						for: "pl-new-name"
 					}, {
-						default: (0, vue.withCtx)(() => [(0, vue.withDirectives)((0, vue.createElementVNode)("input", {
+						default: (0, vue.withCtx)(() => [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Input)), {
 							id: "pl-new-name",
+							ref_key: "field",
+							ref: field,
+							modelValue: name.value,
 							"onUpdate:modelValue": _cache[0] || (_cache[0] = ($event) => name.value = $event),
-							class: "input",
-							type: "text",
 							placeholder: chosen.value.name,
-							autocomplete: "off",
-							spellcheck: "false",
 							onKeydown: onKey
-						}, null, 40, _hoisted_1$20), [[vue.vModelText, name.value]])]),
+						}, null, 40, ["modelValue", "placeholder"]))]),
 						_: 1
 					}, 8, ["label"])),
-					(0, vue.createElementVNode)("div", _hoisted_2$17, [
-						(0, vue.createElementVNode)("span", _hoisted_3$16, (0, vue.toDisplayString)((0, vue.unref)(shell).template), 1),
-						(0, vue.createElementVNode)("div", {
+					((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Field)), { label: (0, vue.unref)(shell).template }, {
+						action: (0, vue.withCtx)(() => [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
+							variant: "ghost",
+							size: "sm",
+							title: (0, vue.unref)(shell).importCsvHint,
+							onClick: load
+						}, {
+							default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(shell).importCsv), 1)]),
+							_: 1
+						}, 8, ["title"]))]),
+						default: (0, vue.withCtx)(() => [(0, vue.createElementVNode)("div", {
 							ref_key: "group",
 							ref: group,
 							role: "radiogroup",
@@ -27208,48 +27086,56 @@ img.ProseMirror-separator {
 								key: t.id,
 								type: "button",
 								role: "radio",
-								class: (0, vue.normalizeClass)(["pl-panel__row pl-new__row", { "is-on": t.id === template.value }]),
+								class: (0, vue.normalizeClass)(["m-row is-two", { "is-on": t.id === template.value }]),
 								"aria-checked": t.id === template.value,
 								tabindex: t.id === template.value ? 0 : -1,
 								onClick: ($event) => template.value = t.id,
 								onDblclick: create
 							}, [
 								(0, vue.createVNode)(Icon_default, { name: t.icon }, null, 8, ["name"]),
-								(0, vue.createElementVNode)("span", _hoisted_6$13, (0, vue.toDisplayString)(t.name), 1),
-								(0, vue.createElementVNode)("span", _hoisted_7$13, (0, vue.toDisplayString)(t.description), 1)
-							], 42, _hoisted_5$16);
-						}), 128))], 40, _hoisted_4$16),
-						(0, vue.createElementVNode)("button", {
-							type: "button",
-							class: "pl-small",
-							onClick: load
-						}, [(0, vue.createVNode)(Icon_default, { name: "file-input" }), (0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(shell).importCsv), 1)])
-					]),
-					(0, vue.unref)(store).places.value.length > 1 ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_8$12, [(0, vue.createElementVNode)("span", _hoisted_9$11, (0, vue.toDisplayString)((0, vue.unref)(shell).place), 1), (0, vue.createVNode)(PlaceChoice_default, {
-						modelValue: place.value,
-						"onUpdate:modelValue": _cache[1] || (_cache[1] = ($event) => place.value = $event)
-					}, null, 8, ["modelValue"])])) : (0, vue.createCommentVNode)("v-if", true),
-					(0, vue.createElementVNode)("footer", _hoisted_10$10, [
-						(0, vue.createVNode)(ScopeChoice_default, {
+								(0, vue.createElementVNode)("span", _hoisted_3$15, [(0, vue.createElementVNode)("span", _hoisted_4$15, (0, vue.toDisplayString)(t.name), 1), (0, vue.createElementVNode)("span", _hoisted_5$15, (0, vue.toDisplayString)(t.description), 1)]),
+								(0, vue.createElementVNode)("span", _hoisted_6$13, [t.id === template.value ? ((0, vue.openBlock)(), (0, vue.createBlock)(Icon_default, {
+									key: 0,
+									name: "check",
+									class: "pl-new__check"
+								})) : (0, vue.createCommentVNode)("v-if", true)])
+							], 42, _hoisted_2$16);
+						}), 128))], 40, _hoisted_1$20)]),
+						_: 1
+					}, 8, ["label"])),
+					(0, vue.unref)(store).places.value.length > 1 ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Field)), {
+						key: 0,
+						label: (0, vue.unref)(shell).place
+					}, {
+						default: (0, vue.withCtx)(() => [(0, vue.createVNode)(PlaceChoice_default, {
+							modelValue: place.value,
+							"onUpdate:modelValue": _cache[1] || (_cache[1] = ($event) => place.value = $event)
+						}, null, 8, ["modelValue"])]),
+						_: 1
+					}, 8, ["label"])) : (0, vue.createCommentVNode)("v-if", true),
+					(0, vue.unref)(store).projectPath.value ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Field)), {
+						key: 1,
+						label: (0, vue.unref)(shell).scope
+					}, {
+						default: (0, vue.withCtx)(() => [(0, vue.createVNode)(ScopeChoice_default, {
 							modelValue: where.value,
 							"onUpdate:modelValue": _cache[2] || (_cache[2] = ($event) => where.value = $event)
-						}, null, 8, ["modelValue"]),
-						_cache[4] || (_cache[4] = (0, vue.createElementVNode)("span", { class: "pl-new__space" }, null, -1)),
-						((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
-							variant: "ghost",
-							onClick: _cache[3] || (_cache[3] = ($event) => emit("cancel"))
-						}, {
-							default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(shell).cancel), 1)]),
-							_: 1
-						})),
-						((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
-							variant: "primary",
-							type: "submit"
-						}, {
-							default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(shell).create), 1)]),
-							_: 1
-						}))
-					])
+						}, null, 8, ["modelValue"])]),
+						_: 1
+					}, 8, ["label"])) : (0, vue.createCommentVNode)("v-if", true),
+					(0, vue.createElementVNode)("footer", _hoisted_7$13, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
+						variant: "ghost",
+						onClick: _cache[3] || (_cache[3] = ($event) => emit("cancel"))
+					}, {
+						default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(shell).cancel), 1)]),
+						_: 1
+					})), ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
+						variant: "primary",
+						type: "submit"
+					}, {
+						default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(shell).create), 1)]),
+						_: 1
+					}))])
 				], 32);
 			};
 		}
@@ -27275,11 +27161,7 @@ img.ProseMirror-separator {
 		].includes(target.type);
 	}
 	// plugins/planner/src/shell/QuickAdd.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$19 = ["placeholder", "aria-label"];
-	var _hoisted_2$16 = { class: "pl-quick__in" };
-	var _hoisted_3$15 = ["aria-expanded"];
-	var _hoisted_4$15 = { class: "pl-panel__label" };
-	var _hoisted_5$15 = { class: "pl-quick__foot" };
+	var _hoisted_1$19 = { class: "pl-quick__foot" };
 	// plugins/planner/src/shell/QuickAdd.vue
 	var QuickAdd_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
 		__name: "QuickAdd",
@@ -27289,17 +27171,17 @@ img.ProseMirror-separator {
 			const props = __props;
 			const emit = __emit;
 			const { store, mango } = usePlanner();
-			const { Button } = mango.ui.components;
+			const { Button, Field, Input, Select } = mango.ui.components;
 			const title = (0, vue.ref)("");
 			const id = (0, vue.ref)(props.collectionId);
-			const choosing = (0, vue.ref)(false);
 			const busy = (0, vue.ref)(false);
 			const input = (0, vue.ref)(null);
+			(0, vue.onMounted)(() => input.value?.focus({ preventScroll: true }));
 			const collection = (0, vue.computed)(() => store.collection(id.value) ?? store.collections.value[0] ?? null);
-			const rows = (0, vue.computed)(() => store.collections.value.map((c) => ({
-				id: c.id,
+			const choices = (0, vue.computed)(() => store.collections.value.map((c) => ({
+				value: c.id,
 				label: c.name || shell.unnamed,
-				checked: c.id === collection.value?.id
+				icon: c.icon
 			})));
 			async function add(open) {
 				const c = collection.value;
@@ -27310,11 +27192,6 @@ img.ProseMirror-separator {
 					busy.value = false;
 				});
 				if (item) emit("added", c, item, open);
-			}
-			function pick(picked) {
-				id.value = picked;
-				choosing.value = false;
-				(0, vue.nextTick)(() => input.value?.focus());
 			}
 			function onKey(e) {
 				if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || e.isComposing) return;
@@ -27327,48 +27204,43 @@ img.ProseMirror-separator {
 					onSubmit: _cache[4] || (_cache[4] = (0, vue.withModifiers)(($event) => add(false), ["prevent"])),
 					onKeydown: onKey
 				}, [
-					(0, vue.withDirectives)((0, vue.createElementVNode)("input", {
-						ref_key: "input",
-						ref: input,
-						"onUpdate:modelValue": _cache[0] || (_cache[0] = ($event) => title.value = $event),
-						class: "pl-input pl-quick__title",
-						type: "text",
-						placeholder: (0, vue.unref)(shell).quickAddTitle,
-						"aria-label": (0, vue.unref)(shell).quickAddTitle,
-						autocomplete: "off"
-					}, null, 8, _hoisted_1$19), [[vue.vModelText, title.value]]),
-					(0, vue.createElementVNode)("div", _hoisted_2$16, [(0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)((0, vue.unref)(shell).quickAddTo), 1), collection.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("button", {
-						key: 0,
-						type: "button",
-						class: "pl-small pl-quick__pick",
-						"aria-expanded": choosing.value,
-						onClick: _cache[1] || (_cache[1] = ($event) => choosing.value = !choosing.value)
-					}, [
-						(0, vue.createVNode)(CollectionIcon_default, { collection: collection.value }, null, 8, ["collection"]),
-						(0, vue.createElementVNode)("span", _hoisted_4$15, (0, vue.toDisplayString)(collection.value.name || (0, vue.unref)(shell).unnamed), 1),
-						(0, vue.createVNode)(Icon_default, { name: "chevron-down" })
-					], 8, _hoisted_3$15)) : (0, vue.createCommentVNode)("v-if", true)]),
-					choosing.value ? ((0, vue.openBlock)(), (0, vue.createBlock)(PickList_default, {
-						key: 0,
-						rows: rows.value,
-						label: (0, vue.unref)(shell).switchCollection,
-						placeholder: (0, vue.unref)(shell).findCollection,
-						search: rows.value.length > 7,
-						"max-height": 200,
-						onPick: pick
+					((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Field)), {
+						label: (0, vue.unref)(shell).quickAddTitle,
+						for: "pl-quick-title"
 					}, {
-						icon: (0, vue.withCtx)(({ row }) => [(0, vue.unref)(store).collection(row.id) ? ((0, vue.openBlock)(), (0, vue.createBlock)(CollectionIcon_default, {
-							key: 0,
-							collection: (0, vue.unref)(store).collection(row.id)
-						}, null, 8, ["collection"])) : (0, vue.createCommentVNode)("v-if", true)]),
+						default: (0, vue.withCtx)(() => [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Input)), {
+							id: "pl-quick-title",
+							ref_key: "input",
+							ref: input,
+							modelValue: title.value,
+							"onUpdate:modelValue": _cache[0] || (_cache[0] = ($event) => title.value = $event),
+							spellcheck: "true"
+						}, null, 8, ["modelValue"]))]),
 						_: 1
-					}, 8, [
-						"rows",
-						"label",
-						"placeholder",
-						"search"
-					])) : (0, vue.createCommentVNode)("v-if", true),
-					(0, vue.createElementVNode)("footer", _hoisted_5$15, [
+					}, 8, ["label"])),
+					choices.value.length > 1 ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Field)), {
+						key: 0,
+						label: (0, vue.unref)(strings$5).collection,
+						for: "pl-quick-in"
+					}, {
+						default: (0, vue.withCtx)(() => [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Select)), {
+							id: "pl-quick-in",
+							"model-value": collection.value?.id,
+							options: choices.value,
+							label: (0, vue.unref)(shell).switchCollection,
+							search: choices.value.length > 9 ? (0, vue.unref)(shell).findCollection : false,
+							"onUpdate:modelValue": _cache[1] || (_cache[1] = (picked) => {
+								id.value = picked;
+							})
+						}, null, 8, [
+							"model-value",
+							"options",
+							"label",
+							"search"
+						]))]),
+						_: 1
+					}, 8, ["label"])) : (0, vue.createCommentVNode)("v-if", true),
+					(0, vue.createElementVNode)("footer", _hoisted_1$19, [
 						((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
 							variant: "ghost",
 							onClick: _cache[2] || (_cache[2] = ($event) => emit("cancel"))
@@ -27509,36 +27381,24 @@ img.ProseMirror-separator {
 		"aria-expanded",
 		"data-autofocus"
 	];
-	var _hoisted_5$14 = ["aria-label", "title"];
-	var _hoisted_6$12 = {
+	var _hoisted_5$14 = {
 		key: 0,
 		class: "pl-panel__note"
 	};
-	var _hoisted_7$12 = { class: "pl-cond__option" };
-	var _hoisted_8$11 = {
+	var _hoisted_6$12 = { class: "pl-cond__option" };
+	var _hoisted_7$12 = {
 		key: 0,
 		class: "pl-panel__note"
 	};
-	var _hoisted_9$10 = { class: "pl-cond__option" };
-	var _hoisted_10$9 = {
+	var _hoisted_8$10 = { class: "pl-cond__option" };
+	var _hoisted_9$10 = {
 		key: 0,
 		class: "pl-cond__me"
 	};
-	var _hoisted_11$7 = {
+	var _hoisted_10$9 = {
 		key: 4,
 		class: "pl-cond__field"
 	};
-	var _hoisted_12$7 = ["value", "aria-label"];
-	var _hoisted_13$5 = [
-		"value",
-		"placeholder",
-		"aria-label"
-	];
-	var _hoisted_14$3 = [
-		"value",
-		"placeholder",
-		"aria-label"
-	];
 	// plugins/planner/src/shell/ConditionEditor.vue
 	var ConditionEditor_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
 		__name: "ConditionEditor",
@@ -27554,7 +27414,8 @@ img.ProseMirror-separator {
 		setup(__props, { emit: __emit }) {
 			const props = __props;
 			const emit = __emit;
-			const { store } = usePlanner();
+			const { store, mango } = usePlanner();
+			const { Button, IconButton, Input } = mango.ui.components;
 			const property = (0, vue.computed)(() => propertyOf(props.collection, props.condition.propertyId));
 			const type = (0, vue.computed)(() => property.value?.type ?? "title");
 			const operators = (0, vue.computed)(() => operatorsFor(type.value).map((o) => ({
@@ -27629,26 +27490,30 @@ img.ProseMirror-separator {
 					(0, vue.createElementVNode)("span", _hoisted_3$14, (0, vue.toDisplayString)((0, vue.unref)(propertyName)(__props.collection, __props.condition.propertyId)), 1),
 					(0, vue.createElementVNode)("button", {
 						type: "button",
-						class: "pl-small pl-cond__op",
+						class: "btn btn--ghost btn--sm pl-cond__op",
 						"aria-label": `${(0, vue.unref)(shell).condition}: ${(0, vue.unref)(operatorText)(__props.condition.operator)}`,
 						"aria-expanded": choosing.value,
 						"data-autofocus": kind.value === "none" ? "" : void 0,
 						onClick: _cache[0] || (_cache[0] = ($event) => choosing.value = !choosing.value)
-					}, [(0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)((0, vue.unref)(operatorText)(__props.condition.operator)), 1), (0, vue.createVNode)(Icon_default, { name: "chevron-down" })], 8, _hoisted_4$14),
-					(0, vue.createElementVNode)("button", {
-						type: "button",
-						class: "pl-small pl-cond__remove",
-						"aria-label": (0, vue.unref)(shell).removeFilter,
-						title: (0, vue.unref)(shell).removeFilter,
+					}, [(0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)((0, vue.unref)(operatorText)(__props.condition.operator)), 1), (0, vue.createVNode)(Icon_default, {
+						name: "chevron-down",
+						class: "btn__chev"
+					})], 8, _hoisted_4$14),
+					((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
+						class: "pl-cond__remove",
+						label: (0, vue.unref)(shell).removeFilter,
 						onClick: _cache[1] || (_cache[1] = ($event) => emit("remove"))
-					}, [(0, vue.createVNode)(Icon_default, { name: "trash-2" })], 8, _hoisted_5$14)
+					}, {
+						default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "trash-2" })]),
+						_: 1
+					}, 8, ["label"]))
 				]), choosing.value ? ((0, vue.openBlock)(), (0, vue.createBlock)(PickList_default, {
 					key: 0,
 					rows: operators.value,
 					label: (0, vue.unref)(shell).condition,
 					search: false,
 					onPick: setOperator
-				}, null, 8, ["rows", "label"])) : kind.value === "options" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 1 }, [!options.value.length ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_6$12, (0, vue.toDisplayString)((0, vue.unref)(shell).noOptions), 1)) : ((0, vue.openBlock)(), (0, vue.createBlock)(PickList_default, {
+				}, null, 8, ["rows", "label"])) : kind.value === "options" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 1 }, [!options.value.length ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_5$14, (0, vue.toDisplayString)((0, vue.unref)(shell).noOptions), 1)) : ((0, vue.openBlock)(), (0, vue.createBlock)(PickList_default, {
 					key: 1,
 					rows: options.value,
 					label: (0, vue.unref)(shell).value,
@@ -27658,14 +27523,17 @@ img.ProseMirror-separator {
 					multi: "",
 					onPick: toggle
 				}, {
-					default: (0, vue.withCtx)(({ row }) => [(0, vue.createElementVNode)("span", _hoisted_7$12, [(0, vue.createVNode)(OptionTag_default, { option: optionOf(row.id) }, null, 8, ["option"])])]),
+					default: (0, vue.withCtx)(({ row }) => [(0, vue.createElementVNode)("span", _hoisted_6$12, [(0, vue.createVNode)(OptionTag_default, {
+						row: "",
+						option: optionOf(row.id)
+					}, null, 8, ["option"])])]),
 					_: 1
 				}, 8, [
 					"rows",
 					"label",
 					"placeholder",
 					"search"
-				]))], 64)) : kind.value === "people" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 2 }, [!persons.value.length ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_8$11, (0, vue.toDisplayString)((0, vue.unref)(shell).noPeople), 1)) : ((0, vue.openBlock)(), (0, vue.createBlock)(PickList_default, {
+				]))], 64)) : kind.value === "people" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 2 }, [!persons.value.length ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_7$12, (0, vue.toDisplayString)((0, vue.unref)(shell).noPeople), 1)) : ((0, vue.openBlock)(), (0, vue.createBlock)(PickList_default, {
 					key: 1,
 					rows: persons.value,
 					label: (0, vue.unref)(shell).value,
@@ -27675,7 +27543,7 @@ img.ProseMirror-separator {
 					multi: "",
 					onPick: toggle
 				}, {
-					default: (0, vue.withCtx)(({ row }) => [(0, vue.createElementVNode)("span", _hoisted_9$10, [row.id === (0, vue.unref)("@me") ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_10$9, [(0, vue.createVNode)(Icon_default, { name: "circle-user" }), (0, vue.createTextVNode)((0, vue.toDisplayString)(row.label), 1)])) : ((0, vue.openBlock)(), (0, vue.createBlock)(PersonTag_default, {
+					default: (0, vue.withCtx)(({ row }) => [(0, vue.createElementVNode)("span", _hoisted_8$10, [row.id === (0, vue.unref)("@me") ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_9$10, (0, vue.toDisplayString)(row.label), 1)) : ((0, vue.openBlock)(), (0, vue.createBlock)(PersonTag_default, {
 						key: 1,
 						person: personOf(row.id),
 						"former-word": (0, vue.unref)(shell).formerPerson
@@ -27692,55 +27560,57 @@ img.ProseMirror-separator {
 					label: (0, vue.unref)(shell).value,
 					search: false,
 					onPick: _cache[2] || (_cache[2] = (id) => emit("change", { value: id === "true" }))
-				}, null, 8, ["rows", "label"])) : kind.value !== "none" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_11$7, [kind.value === "date" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("input", {
+				}, null, 8, ["rows", "label"])) : kind.value !== "none" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_10$9, [kind.value === "date" ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Input)), {
 					key: 0,
 					ref_key: "field",
 					ref: field,
 					type: "date",
-					class: "pl-input",
 					"data-autofocus": "",
-					value: typeof value.value === "string" ? value.value.slice(0, 10) : "",
+					"model-value": typeof value.value === "string" ? value.value.slice(0, 10) : "",
 					"aria-label": (0, vue.unref)(shell).value,
-					onInput: _cache[3] || (_cache[3] = ($event) => setDate($event.target.value)),
-					onKeydown: _cache[4] || (_cache[4] = (0, vue.withKeys)((0, vue.withModifiers)(($event) => emit("done"), ["prevent"]), ["enter"]))
-				}, null, 40, _hoisted_12$7)) : kind.value === "number" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("input", {
+					"onUpdate:modelValue": setDate,
+					onKeydown: _cache[3] || (_cache[3] = (0, vue.withKeys)((0, vue.withModifiers)(($event) => emit("done"), ["prevent"]), ["enter"]))
+				}, null, 40, ["model-value", "aria-label"])) : kind.value === "number" ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Input)), {
 					key: 1,
 					ref_key: "field",
 					ref: field,
-					type: "text",
 					inputmode: "decimal",
-					class: "pl-input",
 					"data-autofocus": "",
-					value: draft.value,
+					"model-value": draft.value,
 					placeholder: type.value === "number" ? (0, vue.unref)(shell).value : (0, vue.unref)(shell).days,
 					"aria-label": type.value === "number" ? (0, vue.unref)(shell).value : (0, vue.unref)(shell).days,
-					onInput: _cache[5] || (_cache[5] = ($event) => setNumber($event.target.value)),
-					onKeydown: _cache[6] || (_cache[6] = (0, vue.withKeys)((0, vue.withModifiers)(($event) => emit("done"), ["prevent"]), ["enter"]))
-				}, null, 40, _hoisted_13$5)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("input", {
+					"onUpdate:modelValue": setNumber,
+					onKeydown: _cache[4] || (_cache[4] = (0, vue.withKeys)((0, vue.withModifiers)(($event) => emit("done"), ["prevent"]), ["enter"]))
+				}, null, 40, [
+					"model-value",
+					"placeholder",
+					"aria-label"
+				])) : ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Input)), {
 					key: 2,
 					ref_key: "field",
 					ref: field,
-					type: "text",
-					class: "pl-input",
 					"data-autofocus": "",
-					value: value.value ?? "",
+					"model-value": value.value ?? "",
 					placeholder: (0, vue.unref)(shell).value,
 					"aria-label": (0, vue.unref)(shell).value,
-					autocomplete: "off",
-					spellcheck: "false",
-					onInput: _cache[7] || (_cache[7] = ($event) => setText($event.target.value)),
-					onKeydown: _cache[8] || (_cache[8] = (0, vue.withKeys)((0, vue.withModifiers)(($event) => emit("done"), ["prevent"]), ["enter"]))
-				}, null, 40, _hoisted_14$3)), kind.value === "date" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("button", {
+					"onUpdate:modelValue": setText,
+					onKeydown: _cache[5] || (_cache[5] = (0, vue.withKeys)((0, vue.withModifiers)(($event) => emit("done"), ["prevent"]), ["enter"]))
+				}, null, 40, [
+					"model-value",
+					"placeholder",
+					"aria-label"
+				])), kind.value === "date" ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
 					key: 3,
-					type: "button",
-					class: "pl-small",
-					onClick: _cache[9] || (_cache[9] = ($event) => setDate((0, vue.unref)(localDate)((0, vue.unref)(store).now.value)))
-				}, (0, vue.toDisplayString)((0, vue.unref)(shell).today), 1)) : (0, vue.createCommentVNode)("v-if", true)])) : (0, vue.createCommentVNode)("v-if", true)]);
+					onClick: _cache[6] || (_cache[6] = ($event) => setDate((0, vue.unref)(localDate)((0, vue.unref)(store).now.value)))
+				}, {
+					default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(shell).today), 1)]),
+					_: 1
+				})) : (0, vue.createCommentVNode)("v-if", true)])) : (0, vue.createCommentVNode)("v-if", true)]);
 			};
 		}
 	}), [["__scopeId", "data-v-f7301b42"]]);
 	// plugins/planner/src/shell/SortPanel.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$17 = { class: "pl-panel pl-sort" };
+	var _hoisted_1$17 = { class: "pl-panel" };
 	var _hoisted_2$14 = ["data-rid", "onKeydown"];
 	var _hoisted_3$13 = ["title", "onPointerdown"];
 	var _hoisted_4$13 = { class: "pl-panel__label" };
@@ -27748,7 +27618,7 @@ img.ProseMirror-separator {
 	var _hoisted_6$11 = { class: "pl-panel__label" };
 	var _hoisted_7$11 = { class: "pl-panel__label" };
 	// plugins/planner/src/shell/SortPanel.vue
-	var SortPanel_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
+	var SortPanel_default = /* @__PURE__ */ (0, vue.defineComponent)({
 		__name: "SortPanel",
 		props: {
 			collection: {},
@@ -27814,7 +27684,7 @@ img.ProseMirror-separator {
 						(0, vue.createElementVNode)("span", _hoisted_4$13, (0, vue.toDisplayString)((0, vue.unref)(propertyName)(__props.collection, s.propertyId)), 1),
 						(0, vue.createElementVNode)("button", {
 							type: "button",
-							class: "pl-small",
+							class: "btn btn--ghost btn--sm",
 							onClick: ($event) => flip(s.propertyId)
 						}, [(0, vue.createVNode)(Icon_default, { name: s.direction === "asc" ? "arrow-up" : "arrow-down" }, null, 8, ["name"]), (0, vue.createTextVNode)((0, vue.toDisplayString)(s.direction === "asc" ? (0, vue.unref)(shell).ascending : (0, vue.unref)(shell).descending), 1)], 8, _hoisted_5$13),
 						((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
@@ -27841,7 +27711,7 @@ img.ProseMirror-separator {
 					"label",
 					"placeholder"
 				])) : ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 1 }, [
-					_cache[2] || (_cache[2] = (0, vue.createElementVNode)("div", { class: "pl-panel__sep" }, null, -1)),
+					_cache[2] || (_cache[2] = (0, vue.createElementVNode)("div", { class: "pop-sep" }, null, -1)),
 					rest.value.length ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("button", {
 						key: 0,
 						type: "button",
@@ -27859,7 +27729,7 @@ img.ProseMirror-separator {
 				], 64))]);
 			};
 		}
-	}), [["__scopeId", "data-v-77a26838"]]);
+	});
 	// plugins/planner/src/shell/FilterBar.vue?vue&type=script&setup=true&lang.ts
 	var _hoisted_1$16 = ["disabled", "title"];
 	var _hoisted_2$13 = [
@@ -27885,20 +27755,14 @@ img.ProseMirror-separator {
 		"title",
 		"onClick"
 	];
-	var _hoisted_8$10 = ["title"];
-	var _hoisted_9$9 = {
-		key: 2,
-		class: "pl-bar__sep",
-		"aria-hidden": "true"
-	};
-	var _hoisted_10$8 = [
+	var _hoisted_8$9 = [
 		"disabled",
 		"aria-label",
 		"title",
 		"onKeydown"
 	];
-	var _hoisted_11$6 = { class: "pl-chip__name" };
-	var _hoisted_12$6 = [
+	var _hoisted_9$9 = { class: "pl-chip__name" };
+	var _hoisted_10$8 = [
 		"aria-label",
 		"title",
 		"onClick"
@@ -27906,16 +27770,26 @@ img.ProseMirror-separator {
 	// plugins/planner/src/shell/FilterBar.vue
 	var FilterBar_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
 		__name: "FilterBar",
-		props: {
+		props: /*@__PURE__*/ (0, vue.mergeModels)({
 			collection: {},
 			view: {},
-			readonly: { type: Boolean }
-		},
-		emits: ["add"],
+			readonly: { type: Boolean },
+			searching: { type: Boolean }
+		}, {
+			"search": { required: true },
+			"searchModifiers": {}
+		}),
+		emits: /*@__PURE__*/ (0, vue.mergeModels)([
+			"add",
+			"close-search",
+			"to-view"
+		], ["update:search"]),
 		setup(__props, { expose: __expose, emit: __emit }) {
 			const props = __props;
 			const emit = __emit;
-			const { store } = usePlanner();
+			const search = (0, vue.useModel)(__props, "search");
+			const { store, mango } = usePlanner();
+			const { Search, Button } = mango.ui.components;
 			const root = (0, vue.ref)(null);
 			const editing = (0, vue.ref)(null);
 			const sorting = (0, vue.ref)(null);
@@ -27959,20 +27833,48 @@ img.ProseMirror-separator {
 				e.stopPropagation();
 				run();
 			};
-			__expose({ edit });
+			const field = (0, vue.ref)(null);
+			function onSearchKey(e) {
+				if (e.isComposing) return;
+				if (e.key === "Escape" && !search.value) emit("close-search", true);
+				else if (e.key === "ArrowDown" || e.key === "Enter") emit("to-view");
+				else return;
+				e.preventDefault();
+				e.stopPropagation();
+			}
+			function focusSearch() {
+				field.value?.focus();
+				field.value?.select();
+			}
+			__expose({
+				edit,
+				focusSearch
+			});
 			return (_ctx, _cache) => {
 				return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", {
 					ref_key: "root",
 					ref: root,
 					class: "pl-bar"
 				}, [
-					conditions.value.length > 1 ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("button", {
+					__props.searching ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Search)), {
 						key: 0,
+						ref_key: "field",
+						ref: field,
+						modelValue: search.value,
+						"onUpdate:modelValue": _cache[0] || (_cache[0] = ($event) => search.value = $event),
+						row: "",
+						class: "pl-bar__search",
+						label: (0, vue.unref)(shell).filterItems((0, vue.unref)(itemWord)(__props.collection, 2)),
+						onKeydown: onSearchKey,
+						onBlur: _cache[1] || (_cache[1] = ($event) => !search.value && emit("close-search", false))
+					}, null, 40, ["modelValue", "label"])) : (0, vue.createCommentVNode)("v-if", true),
+					conditions.value.length > 1 ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("button", {
+						key: 1,
 						type: "button",
-						class: "pl-small",
+						class: "btn btn--ghost btn--sm",
 						disabled: __props.readonly,
 						title: (0, vue.unref)(shell).matchHint,
-						onClick: _cache[0] || (_cache[0] = ($event) => (0, vue.unref)(setFilter)((0, vue.unref)(store), __props.collection, __props.view, { match: __props.view.filter.match === "and" ? "or" : "and" }))
+						onClick: _cache[2] || (_cache[2] = ($event) => (0, vue.unref)(setFilter)((0, vue.unref)(store), __props.collection, __props.view, { match: __props.view.filter.match === "and" ? "or" : "and" }))
 					}, (0, vue.toDisplayString)(__props.view.filter.match === "and" ? (0, vue.unref)(shell).matchAll : (0, vue.unref)(shell).matchAny), 9, _hoisted_1$16)) : (0, vue.createCommentVNode)("v-if", true),
 					((0, vue.openBlock)(true), (0, vue.createElementBlock)(vue.Fragment, null, (0, vue.renderList)(conditions.value, (c) => {
 						return (0, vue.openBlock)(), (0, vue.createElementBlock)("span", {
@@ -27992,7 +27894,6 @@ img.ProseMirror-separator {
 							onClick: ($event) => edit(c.id),
 							onKeydown: ($event) => onDelete($event, () => !__props.readonly && remove(c.id))
 						}, [
-							(0, vue.createVNode)(PropertyIcon_default, { type: c.propertyId === (0, vue.unref)("title") ? "text" : (0, vue.unref)(propertyOf)(__props.collection, c.propertyId)?.type ?? "text" }, null, 8, ["type"]),
 							(0, vue.createElementVNode)("span", _hoisted_3$12, (0, vue.toDisplayString)((0, vue.unref)(propertyName)(__props.collection, c.propertyId)), 1),
 							(0, vue.createElementVNode)("span", _hoisted_4$12, (0, vue.toDisplayString)((0, vue.unref)(operatorText)(c.operator)), 1),
 							(0, vue.unref)(conditionText)(__props.collection, c, (0, vue.unref)(store).people(__props.collection.id)) ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_5$12, (0, vue.toDisplayString)((0, vue.unref)(conditionText)(__props.collection, c, (0, vue.unref)(store).people(__props.collection.id))), 1)) : !(0, vue.unref)(isActive)(c) ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_6$10, "…")) : (0, vue.createCommentVNode)("v-if", true)
@@ -28005,14 +27906,6 @@ img.ProseMirror-separator {
 							onClick: ($event) => remove(c.id)
 						}, [(0, vue.createVNode)(Icon_default, { name: "x" })], 8, _hoisted_7$10)) : (0, vue.createCommentVNode)("v-if", true)], 2);
 					}), 128)),
-					conditions.value.length && !__props.readonly ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("button", {
-						key: 1,
-						type: "button",
-						class: "pl-small",
-						title: (0, vue.unref)(shell).addFilter,
-						onClick: _cache[1] || (_cache[1] = ($event) => emit("add", $event.currentTarget))
-					}, [(0, vue.createVNode)(Icon_default, { name: "plus" }), (0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(shell).filter), 1)], 8, _hoisted_8$10)) : (0, vue.createCommentVNode)("v-if", true),
-					conditions.value.length && __props.view.sorts.length ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_9$9)) : (0, vue.createCommentVNode)("v-if", true),
 					((0, vue.openBlock)(true), (0, vue.createElementBlock)(vue.Fragment, null, (0, vue.renderList)(__props.view.sorts, (s) => {
 						return (0, vue.openBlock)(), (0, vue.createElementBlock)("span", {
 							key: s.propertyId,
@@ -28024,50 +27917,62 @@ img.ProseMirror-separator {
 							"aria-haspopup": "dialog",
 							"aria-label": `${(0, vue.unref)(shell).editSort}: ${(0, vue.unref)(propertyName)(__props.collection, s.propertyId)}, ${s.direction === "asc" ? (0, vue.unref)(shell).ascending : (0, vue.unref)(shell).descending}`,
 							title: (0, vue.unref)(shell).editSort,
-							onClick: _cache[2] || (_cache[2] = ($event) => sorting.value = $event.currentTarget),
+							onClick: _cache[3] || (_cache[3] = ($event) => sorting.value = $event.currentTarget),
 							onKeydown: ($event) => onDelete($event, () => !__props.readonly && (0, vue.unref)(setSorts)((0, vue.unref)(store), __props.collection, __props.view, __props.view.sorts.filter((e) => e.propertyId !== s.propertyId)))
-						}, [(0, vue.createVNode)(Icon_default, { name: s.direction === "asc" ? "arrow-up" : "arrow-down" }, null, 8, ["name"]), (0, vue.createElementVNode)("span", _hoisted_11$6, (0, vue.toDisplayString)((0, vue.unref)(propertyName)(__props.collection, s.propertyId)), 1)], 40, _hoisted_10$8), !__props.readonly ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("button", {
+						}, [(0, vue.createVNode)(Icon_default, { name: s.direction === "asc" ? "arrow-up" : "arrow-down" }, null, 8, ["name"]), (0, vue.createElementVNode)("span", _hoisted_9$9, (0, vue.toDisplayString)((0, vue.unref)(propertyName)(__props.collection, s.propertyId)), 1)], 40, _hoisted_8$9), !__props.readonly ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("button", {
 							key: 0,
 							type: "button",
 							class: "pl-chip__x",
 							"aria-label": (0, vue.unref)(shell).removeSort,
 							title: (0, vue.unref)(shell).removeSort,
 							onClick: ($event) => (0, vue.unref)(setSorts)((0, vue.unref)(store), __props.collection, __props.view, __props.view.sorts.filter((e) => e.propertyId !== s.propertyId))
-						}, [(0, vue.createVNode)(Icon_default, { name: "x" })], 8, _hoisted_12$6)) : (0, vue.createCommentVNode)("v-if", true)]);
+						}, [(0, vue.createVNode)(Icon_default, { name: "x" })], 8, _hoisted_10$8)) : (0, vue.createCommentVNode)("v-if", true)]);
 					}), 128)),
-					!__props.readonly ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("button", {
-						key: 3,
-						type: "button",
-						class: "pl-small",
+					!__props.readonly && (conditions.value.length || __props.view.sorts.length) ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 2 }, [conditions.value.length ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
+						key: 0,
+						variant: "ghost",
+						size: "sm",
+						title: (0, vue.unref)(shell).addFilter,
+						onClick: _cache[4] || (_cache[4] = ($event) => emit("add", $event.currentTarget))
+					}, {
+						default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(shell).addFilter), 1)]),
+						_: 1
+					}, 8, ["title"])) : (0, vue.createCommentVNode)("v-if", true), ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
+						variant: "ghost",
+						size: "sm",
+						class: "pl-bar__clear",
 						onClick: clearAll
-					}, (0, vue.toDisplayString)((0, vue.unref)(shell).clear), 1)) : (0, vue.createCommentVNode)("v-if", true),
+					}, {
+						default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(shell).clear), 1)]),
+						_: 1
+					}))], 64)) : (0, vue.createCommentVNode)("v-if", true),
 					editing.value && edited.value ? ((0, vue.openBlock)(), (0, vue.createBlock)(Popover_default, {
 						key: editing.value.id,
 						anchor: editing.value.anchor,
-						width: 260,
+						width: 280,
 						label: (0, vue.unref)(shell).editFilter,
-						onClose: _cache[6] || (_cache[6] = ($event) => editing.value = null)
+						onClose: _cache[8] || (_cache[8] = ($event) => editing.value = null)
 					}, {
 						default: (0, vue.withCtx)(() => [(0, vue.createVNode)(ConditionEditor_default, {
 							collection: __props.collection,
 							condition: edited.value,
-							onChange: _cache[3] || (_cache[3] = (part, typing) => change(edited.value.id, part, typing)),
-							onRemove: _cache[4] || (_cache[4] = ($event) => remove(edited.value.id)),
-							onDone: _cache[5] || (_cache[5] = ($event) => editing.value = null)
+							onChange: _cache[5] || (_cache[5] = (part, typing) => change(edited.value.id, part, typing)),
+							onRemove: _cache[6] || (_cache[6] = ($event) => remove(edited.value.id)),
+							onDone: _cache[7] || (_cache[7] = ($event) => editing.value = null)
 						}, null, 8, ["collection", "condition"])]),
 						_: 1
 					}, 8, ["anchor", "label"])) : (0, vue.createCommentVNode)("v-if", true),
 					sorting.value ? ((0, vue.openBlock)(), (0, vue.createBlock)(Popover_default, {
-						key: 5,
+						key: 4,
 						anchor: sorting.value,
-						width: 280,
+						width: 300,
 						label: (0, vue.unref)(shell).sortBy,
-						onClose: _cache[8] || (_cache[8] = ($event) => sorting.value = null)
+						onClose: _cache[10] || (_cache[10] = ($event) => sorting.value = null)
 					}, {
 						default: (0, vue.withCtx)(() => [(0, vue.createVNode)(SortPanel_default, {
 							collection: __props.collection,
 							view: __props.view,
-							onClose: _cache[7] || (_cache[7] = ($event) => sorting.value = null)
+							onClose: _cache[9] || (_cache[9] = ($event) => sorting.value = null)
 						}, null, 8, ["collection", "view"])]),
 						_: 1
 					}, 8, ["anchor", "label"])) : (0, vue.createCommentVNode)("v-if", true)
@@ -28294,11 +28199,11 @@ img.ProseMirror-separator {
 		}
 	}), [["__scopeId", "data-v-4c31956a"]]);
 	// plugins/planner/src/shell/GroupPanel.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$13 = { class: "pl-panel pl-group" };
+	var _hoisted_1$13 = { class: "pl-panel" };
 	var _hoisted_2$12 = { class: "pl-panel__note" };
 	var _hoisted_3$11 = { class: "pl-panel__label" };
-	var _hoisted_4$11 = { class: "pl-panel__head" };
-	var _hoisted_5$11 = { class: "pl-panel__head" };
+	var _hoisted_4$11 = { class: "pop-head" };
+	var _hoisted_5$11 = { class: "pop-head" };
 	/** What the view is grouped by, and which groups show. */
 	var NONE = "-";
 	// plugins/planner/src/shell/GroupPanel.vue
@@ -28375,7 +28280,7 @@ img.ProseMirror-separator {
 						_: 1
 					}, 8, ["rows", "label"]),
 					groups.value.length ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [
-						_cache[1] || (_cache[1] = (0, vue.createElementVNode)("div", { class: "pl-panel__sep" }, null, -1)),
+						_cache[1] || (_cache[1] = (0, vue.createElementVNode)("div", { class: "pop-sep" }, null, -1)),
 						(0, vue.createElementVNode)("div", _hoisted_5$11, (0, vue.toDisplayString)((0, vue.unref)(shell).groups), 1),
 						((0, vue.openBlock)(true), (0, vue.createElementBlock)(vue.Fragment, null, (0, vue.renderList)(groups.value, (g) => {
 							return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", {
@@ -28383,8 +28288,9 @@ img.ProseMirror-separator {
 								class: "pl-panel__row"
 							}, [(0, vue.createElementVNode)("span", { class: (0, vue.normalizeClass)(["pl-panel__label pl-group__name", { "is-off": g.hidden }]) }, [g.option ? ((0, vue.openBlock)(), (0, vue.createBlock)(OptionTag_default, {
 								key: 0,
+								row: "",
 								option: g.option
-							}, null, 8, ["option"])) : ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 1 }, [(0, vue.createTextVNode)((0, vue.toDisplayString)(g.name), 1)], 64))], 2), ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
+							}, null, 8, ["option"])) : ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 1 }, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(optionIcon)(null)), { class: "pl-group__ring" })), (0, vue.createTextVNode)((0, vue.toDisplayString)(g.name), 1)], 64))], 2), ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
 								size: "sm",
 								label: g.hidden ? (0, vue.unref)(shell).show(g.name) : (0, vue.unref)(shell).hide(g.name),
 								onClick: ($event) => toggle(g.key, g.hidden)
@@ -28399,14 +28305,14 @@ img.ProseMirror-separator {
 		}
 	}), [["__scopeId", "data-v-8a1acaf9"]]);
 	// plugins/planner/src/shell/PropertiesPanel.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$12 = { class: "pl-panel pl-props" };
+	var _hoisted_1$12 = { class: "pl-panel" };
 	var _hoisted_2$11 = {
 		key: 0,
 		class: "pl-panel__note"
 	};
 	var _hoisted_3$10 = {
 		key: 1,
-		class: "pl-panel__head"
+		class: "pop-head"
 	};
 	var _hoisted_4$10 = ["data-rid", "onKeydown"];
 	var _hoisted_5$10 = ["title", "onPointerdown"];
@@ -28417,9 +28323,9 @@ img.ProseMirror-separator {
 	];
 	var _hoisted_7$9 = {
 		key: 2,
-		class: "pl-panel__sep"
+		class: "pop-sep"
 	};
-	var _hoisted_8$9 = ["aria-checked"];
+	var _hoisted_8$8 = ["aria-checked"];
 	var _hoisted_9$8 = { class: "pl-panel__label" };
 	var _hoisted_10$7 = { class: "pl-panel__label" };
 	// plugins/planner/src/shell/PropertiesPanel.vue
@@ -28524,7 +28430,7 @@ img.ProseMirror-separator {
 							name: "check",
 							class: "pl-panel__check"
 						})) : (0, vue.createCommentVNode)("v-if", true)
-					], 8, _hoisted_8$9)) : (0, vue.createCommentVNode)("v-if", true),
+					], 8, _hoisted_8$8)) : (0, vue.createCommentVNode)("v-if", true),
 					(0, vue.createElementVNode)("button", {
 						type: "button",
 						class: "pl-panel__row",
@@ -28537,14 +28443,10 @@ img.ProseMirror-separator {
 	// plugins/planner/src/shell/ViewTabs.vue?vue&type=script&setup=true&lang.ts
 	var _hoisted_1$11 = ["aria-label", "title"];
 	var _hoisted_2$10 = { class: "pl-tab__name" };
-	var _hoisted_3$9 = {
-		key: 1,
-		class: "pl-tabs"
-	};
-	var _hoisted_4$9 = ["aria-label"];
-	var _hoisted_5$9 = ["data-rid", "onContextmenu"];
-	var _hoisted_6$8 = ["aria-label", "size"];
-	var _hoisted_7$8 = [
+	var _hoisted_3$9 = ["aria-label"];
+	var _hoisted_4$9 = ["data-rid", "onContextmenu"];
+	var _hoisted_5$9 = ["aria-label", "size"];
+	var _hoisted_6$8 = [
 		"aria-selected",
 		"tabindex",
 		"title",
@@ -28553,7 +28455,7 @@ img.ProseMirror-separator {
 		"onDblclick",
 		"onKeydown"
 	];
-	var _hoisted_8$8 = { class: "pl-tab__name" };
+	var _hoisted_7$8 = { class: "pl-tab__name" };
 	// plugins/planner/src/shell/ViewTabs.vue
 	var ViewTabs_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
 		__name: "ViewTabs",
@@ -28734,22 +28636,19 @@ img.ProseMirror-separator {
 				return __props.compact ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("button", {
 					key: 0,
 					type: "button",
-					class: "pl-tab is-on pl-tab--one",
+					class: "btn btn--ghost btn--sm",
 					"aria-haspopup": "menu",
 					"aria-label": `${(0, vue.unref)(shell).views}: ${nameOf(__props.view)}`,
 					title: nameOf(__props.view),
 					onClick: openAll
-				}, [
-					(0, vue.createVNode)(Icon_default, { name: iconOf(__props.view.type) }, null, 8, ["name"]),
-					(0, vue.createElementVNode)("span", _hoisted_2$10, (0, vue.toDisplayString)(nameOf(__props.view)), 1),
-					(0, vue.createVNode)(Icon_default, {
-						name: "chevron-down",
-						class: "pl-tab__chev"
-					})
-				], 8, _hoisted_1$11)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_3$9, [(0, vue.createElementVNode)("div", {
+				}, [(0, vue.createElementVNode)("span", _hoisted_2$10, (0, vue.toDisplayString)(nameOf(__props.view)), 1), (0, vue.createVNode)(Icon_default, {
+					name: "chevron-down",
+					class: "btn__chev"
+				})], 8, _hoisted_1$11)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", {
+					key: 1,
 					ref_key: "strip",
 					ref: strip,
-					class: "pl-tabs__strip",
+					class: "pl-tabs",
 					role: "tablist",
 					"aria-label": (0, vue.unref)(shell).views
 				}, [((0, vue.openBlock)(true), (0, vue.createElementBlock)(vue.Fragment, null, (0, vue.renderList)(views.value, (v, i) => {
@@ -28762,7 +28661,7 @@ img.ProseMirror-separator {
 							x: $event.clientX,
 							y: $event.clientY
 						}), ["prevent", "stop"])
-					}, [renaming.value === v.id ? (0, vue.withDirectives)(((0, vue.openBlock)(), (0, vue.createElementBlock)("input", {
+					}, [(0, vue.createCommentVNode)(" The name itself, typed over: it looks like the tab it stands in for. "), renaming.value === v.id ? (0, vue.withDirectives)(((0, vue.openBlock)(), (0, vue.createElementBlock)("input", {
 						key: 0,
 						"onUpdate:modelValue": _cache[0] || (_cache[0] = ($event) => draft.value = $event),
 						class: "pl-tabs__input",
@@ -28771,10 +28670,10 @@ img.ProseMirror-separator {
 						autocomplete: "off",
 						onKeydown: [_cache[1] || (_cache[1] = (0, vue.withKeys)((0, vue.withModifiers)(($event) => commit(true), ["prevent", "stop"]), ["enter"])), _cache[2] || (_cache[2] = (0, vue.withKeys)((0, vue.withModifiers)(($event) => commit(false), ["prevent", "stop"]), ["esc"]))],
 						onBlur: _cache[3] || (_cache[3] = ($event) => renaming.value && commit(true))
-					}, null, 40, _hoisted_6$8)), [[vue.vModelText, draft.value]]) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("button", {
+					}, null, 40, _hoisted_5$9)), [[vue.vModelText, draft.value]]) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("button", {
 						key: 1,
 						type: "button",
-						class: (0, vue.normalizeClass)(["pl-tab", { "is-on": v.id === __props.view.id }]),
+						class: "m-tab is-short",
 						role: "tab",
 						"aria-selected": v.id === __props.view.id,
 						tabindex: v.id === __props.view.id ? 0 : -1,
@@ -28783,54 +28682,44 @@ img.ProseMirror-separator {
 						onClick: ($event) => emit("pick", v.id),
 						onDblclick: ($event) => rename(v),
 						onKeydown: ($event) => onKey($event, v)
-					}, [(0, vue.createVNode)(Icon_default, { name: iconOf(v.type) }, null, 8, ["name"]), (0, vue.createElementVNode)("span", _hoisted_8$8, (0, vue.toDisplayString)(nameOf(v)), 1)], 42, _hoisted_7$8))], 42, _hoisted_5$9);
-				}), 128))], 8, _hoisted_4$9)]));
+					}, [(0, vue.createElementVNode)("span", _hoisted_7$8, (0, vue.toDisplayString)(nameOf(v)), 1)], 40, _hoisted_6$8))], 42, _hoisted_4$9);
+				}), 128))], 8, _hoisted_3$9));
 			};
 		}
 	}), [["__scopeId", "data-v-1133ba6f"]]);
 	// plugins/planner/src/shell/PlannerHeader.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$10 = [
+	var _hoisted_1$10 = { class: "m-bar pl-head" };
+	var _hoisted_2$9 = [
 		"aria-expanded",
 		"aria-label",
 		"title"
 	];
-	var _hoisted_2$9 = { class: "pl-head__name" };
-	var _hoisted_3$8 = {
+	var _hoisted_3$8 = { class: "m-name m-cut" };
+	var _hoisted_4$8 = {
 		key: 0,
-		class: "pl-head__count tabular"
+		class: "pl-head__count"
 	};
-	var _hoisted_4$8 = ["title"];
 	var _hoisted_5$8 = ["title"];
-	var _hoisted_6$7 = {
+	var _hoisted_6$7 = { class: "m-cut" };
+	var _hoisted_7$7 = ["title"];
+	var _hoisted_8$7 = {
 		key: 3,
 		class: "pl-head__count",
 		role: "status"
 	};
-	var _hoisted_7$7 = { class: "pl-head__tools" };
-	var _hoisted_8$7 = [
-		"value",
-		"placeholder",
-		"aria-label",
-		"title"
-	];
-	var _hoisted_9$7 = {
-		key: 1,
-		class: "tabular"
-	};
+	var _hoisted_9$7 = { class: "m-bar__e pl-head__end" };
 	var _hoisted_10$6 = {
 		key: 0,
 		class: "pl-head__dot",
 		"aria-hidden": "true"
 	};
-	var _hoisted_11$5 = { class: "pl-head__pad" };
-	var _hoisted_12$5 = { class: "pl-head__pad" };
 	// plugins/planner/src/shell/PlannerHeader.vue
 	var PlannerHeader_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
 		__name: "PlannerHeader",
 		props: {
 			collection: {},
 			view: {},
-			search: {},
+			searching: { type: Boolean },
 			count: {},
 			readonly: { type: Boolean },
 			saving: { type: Boolean },
@@ -28838,13 +28727,12 @@ img.ProseMirror-separator {
 			covered: { type: Boolean }
 		},
 		emits: [
-			"update:search",
 			"collection",
 			"view",
 			"new-collection",
 			"new-item",
 			"filtered",
-			"to-view"
+			"search"
 		],
 		setup(__props, { expose: __expose, emit: __emit }) {
 			const props = __props;
@@ -28855,16 +28743,13 @@ img.ProseMirror-separator {
 			const pop = (0, vue.ref)(null);
 			const more = (0, vue.ref)(null);
 			const tabs = (0, vue.ref)(null);
-			const searchInput = (0, vue.ref)(null);
-			const searchOpen = (0, vue.ref)(false);
-			/** Less room: the repository goes, then the views fold into one button, then the search field and the words. */
+			/** Less room: the repository goes, then the views fold into one button, then the count and the word on "New". */
 			const wide = (0, vue.computed)(() => props.width >= 900);
-			const roomy = (0, vue.computed)(() => props.width >= 640);
-			const compactViews = (0, vue.computed)(() => props.width < 820);
-			const searching = (0, vue.computed)(() => roomy.value || searchOpen.value || props.search !== "");
+			const compactViews = (0, vue.computed)(() => props.width < 620);
+			const roomy = (0, vue.computed)(() => props.width >= 520);
 			const filters = (0, vue.computed)(() => props.view.filter.conditions.length);
 			/** What "…" has that is in use and not plain to see. */
-			const marked = (0, vue.computed)(() => props.view.sorts.length > 0 || props.view.type === "table" && props.view.groupBy !== null || props.view.hiddenGroups.length > 0);
+			const marked = (0, vue.computed)(() => props.view.type === "table" && props.view.groupBy !== null || props.view.hiddenGroups.length > 0);
 			const many = (0, vue.computed)(() => itemWord(props.collection, 2));
 			const one = (0, vue.computed)(() => itemWord(props.collection, 1));
 			const repository = useRepository(mango, store, () => props.collection);
@@ -28891,18 +28776,11 @@ img.ProseMirror-separator {
 					divider: true
 				});
 				const rows = [
-					...props.readonly ? [] : [{
-						label: shell.newNamed(one.value),
-						icon: "plus",
-						kbd: keyLabel(mango, "Shift", "Enter"),
-						onSelect: () => emit("new-item")
-					}],
 					...props.readonly || props.covered ? [] : [
 						{
 							label: shell.sortMenu,
 							icon: "arrow-up-down",
 							aside: v.sorts.length ? String(v.sorts.length) : void 0,
-							divider: true,
 							onSelect: panel("sort")
 						},
 						{
@@ -28966,35 +28844,13 @@ img.ProseMirror-separator {
 				if (anchor) (0, vue.nextTick)(() => open("addProperty", anchor));
 			}
 			const typeOf = (id) => id === "title" ? "text" : propertyOf(props.collection, id)?.type ?? "text";
-			async function openSearch() {
-				searchOpen.value = true;
-				await (0, vue.nextTick)();
-				searchInput.value?.focus();
-				searchInput.value?.select();
-			}
-			function closeSearch(toView) {
-				emit("update:search", "");
-				searchOpen.value = false;
-				if (toView) emit("to-view");
-			}
-			function onSearchKey(e) {
-				if (e.isComposing) return;
-				if (e.key === "Escape") closeSearch(true);
-				else if (e.key === "ArrowDown" || e.key === "Enter") emit("to-view");
-				else return;
-				e.preventDefault();
-				e.stopPropagation();
-			}
 			const titleTip = (0, vue.computed)(() => props.collection.description ? `${props.collection.description}\n${shell.switchCollection}` : shell.switchCollection);
-			__expose({
-				openSearch,
-				openFilter: (anchor) => open("filter", anchor)
-			});
+			__expose({ openFilter: (anchor) => open("filter", anchor) });
 			return (_ctx, _cache) => {
-				return (0, vue.openBlock)(), (0, vue.createElementBlock)("header", { class: (0, vue.normalizeClass)(["pl-head", { "is-tight": !roomy.value }]) }, [
+				return (0, vue.openBlock)(), (0, vue.createElementBlock)("header", _hoisted_1$10, [
 					(0, vue.createElementVNode)("button", {
 						type: "button",
-						class: "pl-head__title",
+						class: "btn btn--ghost btn--sm pl-head__title",
 						"aria-haspopup": "dialog",
 						"aria-expanded": pop.value?.name === "switch",
 						"aria-label": `${__props.collection.name || (0, vue.unref)(shell).unnamed}, ${(0, vue.unref)(shell).switchCollection.toLowerCase()}`,
@@ -29004,28 +28860,24 @@ img.ProseMirror-separator {
 							x: $event.clientX,
 							y: $event.clientY
 						}), ["prevent"]))
-					}, [
-						(0, vue.createVNode)(CollectionIcon_default, { collection: __props.collection }, null, 8, ["collection"]),
-						(0, vue.createElementVNode)("span", _hoisted_2$9, (0, vue.toDisplayString)(__props.collection.name || (0, vue.unref)(shell).unnamed), 1),
-						(0, vue.createVNode)(Icon_default, {
-							name: "chevron-down",
-							class: "pl-head__chev"
-						})
-					], 40, _hoisted_1$10),
-					__props.count !== null && roomy.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_3$8, (0, vue.toDisplayString)(__props.count) + " " + (0, vue.toDisplayString)((0, vue.unref)(itemWord)(__props.collection, __props.count)), 1)) : (0, vue.createCommentVNode)("v-if", true),
+					}, [(0, vue.createElementVNode)("span", _hoisted_3$8, (0, vue.toDisplayString)(__props.collection.name || (0, vue.unref)(shell).unnamed), 1), (0, vue.createVNode)(Icon_default, {
+						name: "chevron-down",
+						class: "btn__chev"
+					})], 40, _hoisted_2$9),
+					__props.count !== null && roomy.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_4$8, (0, vue.toDisplayString)(__props.count) + " " + (0, vue.toDisplayString)((0, vue.unref)(itemWord)(__props.collection, __props.count)), 1)) : (0, vue.createCommentVNode)("v-if", true),
 					(0, vue.unref)(repository)?.url && wide.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("button", {
 						key: 1,
 						type: "button",
-						class: "pl-head__repo",
+						class: "btn btn--ghost btn--sm pl-head__repo",
 						title: (0, vue.unref)(shell).openRepository((0, vue.unref)(repository).label),
 						onClick: _cache[2] || (_cache[2] = ($event) => (0, vue.unref)(mango).workspace.openBrowser((0, vue.unref)(repository).url))
-					}, [(0, vue.createVNode)(Icon_default, { name: "git-branch" }), (0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)((0, vue.unref)(repository).label), 1)], 8, _hoisted_4$8)) : (0, vue.unref)(repository) && wide.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", {
+					}, [(0, vue.createElementVNode)("span", _hoisted_6$7, (0, vue.toDisplayString)((0, vue.unref)(repository).label), 1)], 8, _hoisted_5$8)) : (0, vue.unref)(repository) && wide.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", {
 						key: 2,
-						class: "pl-head__repo is-plain",
+						class: "pl-head__count m-cut",
 						title: (0, vue.unref)(shell).projectNamed((0, vue.unref)(repository).label)
-					}, [(0, vue.createVNode)(Icon_default, { name: "folder" }), (0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)((0, vue.unref)(repository).label), 1)], 8, _hoisted_5$8)) : (0, vue.createCommentVNode)("v-if", true),
-					__props.saving && roomy.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_6$7, (0, vue.toDisplayString)((0, vue.unref)(shell).saving), 1)) : (0, vue.createCommentVNode)("v-if", true),
-					(0, vue.createElementVNode)("div", _hoisted_7$7, [
+					}, (0, vue.toDisplayString)((0, vue.unref)(repository).label), 9, _hoisted_7$7)) : (0, vue.createCommentVNode)("v-if", true),
+					__props.saving && roomy.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_8$7, (0, vue.toDisplayString)((0, vue.unref)(shell).saving), 1)) : (0, vue.createCommentVNode)("v-if", true),
+					(0, vue.createElementVNode)("div", _hoisted_9$7, [
 						(0, vue.createVNode)(ViewTabs_default, {
 							ref_key: "tabs",
 							ref: tabs,
@@ -29040,77 +28892,50 @@ img.ProseMirror-separator {
 							"compact",
 							"readonly"
 						]),
-						!__props.covered ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [
-							_cache[12] || (_cache[12] = (0, vue.createElementVNode)("span", {
-								class: "pl-head__sep",
-								"aria-hidden": "true"
-							}, null, -1)),
-							searching.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", {
-								key: 0,
-								class: (0, vue.normalizeClass)(["pl-search", {
-									"is-wide": wide.value,
-									"is-narrow": __props.width < 560
-								}])
-							}, [
-								(0, vue.createVNode)(Icon_default, { name: "search" }),
-								(0, vue.createElementVNode)("input", {
-									ref_key: "searchInput",
-									ref: searchInput,
-									type: "text",
-									value: __props.search,
-									placeholder: (0, vue.unref)(shell).filterItems(many.value),
-									"aria-label": (0, vue.unref)(shell).filterItems(many.value),
-									title: `${(0, vue.unref)(shell).filterItems(many.value)} (${(0, vue.unref)(keyLabel)((0, vue.unref)(mango), "F")})`,
-									autocomplete: "off",
-									spellcheck: "false",
-									onInput: _cache[4] || (_cache[4] = ($event) => emit("update:search", $event.target.value)),
-									onKeydown: onSearchKey,
-									onBlur: _cache[5] || (_cache[5] = ($event) => !__props.search && (searchOpen.value = false))
-								}, null, 40, _hoisted_8$7),
-								__props.search ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
-									key: 0,
-									size: "sm",
-									label: (0, vue.unref)(shell).clearSearch,
-									shortcut: "Esc",
-									onMousedown: _cache[6] || (_cache[6] = (0, vue.withModifiers)(() => {}, ["prevent"])),
-									onClick: _cache[7] || (_cache[7] = ($event) => closeSearch(true))
-								}, {
-									default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "x" })]),
-									_: 1
-								}, 40, ["label"])) : (0, vue.createCommentVNode)("v-if", true)
-							], 2)) : ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
-								key: 1,
-								label: (0, vue.unref)(shell).filterItems(many.value),
-								shortcut: (0, vue.unref)(keyLabel)((0, vue.unref)(mango), "F"),
-								onClick: openSearch
-							}, {
-								default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "search" })]),
-								_: 1
-							}, 8, ["label", "shortcut"])),
-							!__props.readonly ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
-								key: 2,
-								variant: "ghost",
-								size: "sm",
-								class: (0, vue.normalizeClass)(["pl-head__filter", { "is-set": filters.value }]),
-								"aria-haspopup": "dialog",
-								"aria-expanded": pop.value?.name === "filter",
-								"aria-label": filters.value ? `${(0, vue.unref)(shell).filter}: ${filters.value}` : (0, vue.unref)(shell).filter,
-								title: (0, vue.unref)(shell).addFilter,
-								onClick: _cache[8] || (_cache[8] = ($event) => open("filter", $event.currentTarget))
-							}, {
-								default: (0, vue.withCtx)(() => [
-									(0, vue.createVNode)(Icon_default, { name: "list-filter" }),
-									roomy.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(shell).filter), 1)], 64)) : (0, vue.createCommentVNode)("v-if", true),
-									filters.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_9$7, (0, vue.toDisplayString)(filters.value), 1)) : (0, vue.createCommentVNode)("v-if", true)
-								]),
-								_: 1
-							}, 8, [
-								"class",
-								"aria-expanded",
-								"aria-label",
-								"title"
-							])) : (0, vue.createCommentVNode)("v-if", true)
-						], 64)) : (0, vue.createCommentVNode)("v-if", true),
+						_cache[13] || (_cache[13] = (0, vue.createElementVNode)("span", {
+							class: "m-bar__sep",
+							"aria-hidden": "true"
+						}, null, -1)),
+						!__props.covered ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
+							label: (0, vue.unref)(shell).filterItems(many.value),
+							shortcut: (0, vue.unref)(keyLabel)((0, vue.unref)(mango), "F"),
+							active: __props.searching,
+							onMousedown: _cache[4] || (_cache[4] = (0, vue.withModifiers)(() => {}, ["prevent"])),
+							onClick: _cache[5] || (_cache[5] = ($event) => emit("search"))
+						}, {
+							default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "search" })]),
+							_: 1
+						}, 40, [
+							"label",
+							"shortcut",
+							"active"
+						])), !__props.readonly ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
+							label: filters.value ? `${(0, vue.unref)(shell).addFilter} (${filters.value})` : (0, vue.unref)(shell).addFilter,
+							count: filters.value,
+							"aria-haspopup": "dialog",
+							"aria-expanded": pop.value?.name === "filter",
+							onClick: _cache[6] || (_cache[6] = ($event) => open("filter", $event.currentTarget))
+						}, {
+							default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "list-filter" })]),
+							_: 1
+						}, 8, [
+							"label",
+							"count",
+							"aria-expanded"
+						])), ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
+							label: (0, vue.unref)(shell).sortBy,
+							count: __props.view.sorts.length,
+							"aria-haspopup": "dialog",
+							"aria-expanded": pop.value?.name === "sort",
+							onClick: _cache[7] || (_cache[7] = ($event) => open("sort", $event.currentTarget))
+						}, {
+							default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "arrow-up-down" })]),
+							_: 1
+						}, 8, [
+							"label",
+							"count",
+							"aria-expanded"
+						]))], 64)) : (0, vue.createCommentVNode)("v-if", true)], 64)) : (0, vue.createCommentVNode)("v-if", true),
 						(0, vue.createElementVNode)("span", {
 							ref_key: "more",
 							ref: more,
@@ -29118,11 +28943,30 @@ img.ProseMirror-separator {
 						}, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
 							label: (0, vue.unref)(shell).more,
 							"aria-haspopup": "menu",
-							onClick: _cache[9] || (_cache[9] = ($event) => menu($event.currentTarget))
+							onClick: _cache[8] || (_cache[8] = ($event) => menu($event.currentTarget))
 						}, {
 							default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "ellipsis" })]),
 							_: 1
-						}, 8, ["label"])), marked.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_10$6)) : (0, vue.createCommentVNode)("v-if", true)], 512)
+						}, 8, ["label"])), marked.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_10$6)) : (0, vue.createCommentVNode)("v-if", true)], 512),
+						!__props.readonly && roomy.value ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
+							key: 1,
+							variant: "primary",
+							size: "sm",
+							class: "pl-head__new",
+							title: `${(0, vue.unref)(shell).newNamed(one.value)} (${(0, vue.unref)(keyLabel)((0, vue.unref)(mango), "Shift", "Enter")})`,
+							onClick: _cache[9] || (_cache[9] = ($event) => emit("new-item"))
+						}, {
+							default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(shell).newNamed(one.value)), 1)]),
+							_: 1
+						}, 8, ["title"])) : !__props.readonly ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
+							key: 2,
+							label: (0, vue.unref)(shell).newNamed(one.value),
+							shortcut: (0, vue.unref)(keyLabel)((0, vue.unref)(mango), "Shift", "Enter"),
+							onClick: _cache[10] || (_cache[10] = ($event) => emit("new-item"))
+						}, {
+							default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "plus" })]),
+							_: 1
+						}, 8, ["label", "shortcut"])) : (0, vue.createCommentVNode)("v-if", true)
 					]),
 					pop.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 4 }, [pop.value.name === "switch" ? ((0, vue.openBlock)(), (0, vue.createBlock)(Popover_default, {
 						key: 0,
@@ -29131,18 +28975,18 @@ img.ProseMirror-separator {
 						label: (0, vue.unref)(shell).switchCollection,
 						onClose: close
 					}, {
-						default: (0, vue.withCtx)(() => [(0, vue.createElementVNode)("div", _hoisted_11$5, [(0, vue.createVNode)(CollectionSwitcher_default, {
+						default: (0, vue.withCtx)(() => [(0, vue.createVNode)(CollectionSwitcher_default, {
 							"current-id": __props.collection.id,
-							onPick: _cache[10] || (_cache[10] = (c) => {
+							onPick: _cache[11] || (_cache[11] = (c) => {
 								close();
 								emit("collection", c);
 							}),
-							onCreate: _cache[11] || (_cache[11] = ($event) => {
+							onCreate: _cache[12] || (_cache[12] = ($event) => {
 								close();
 								emit("new-collection");
 							}),
 							onLeave: close
-						}, null, 8, ["current-id"])])]),
+						}, null, 8, ["current-id"])]),
 						_: 1
 					}, 8, ["anchor", "label"])) : pop.value.name === "filter" ? ((0, vue.openBlock)(), (0, vue.createBlock)(Popover_default, {
 						key: 1,
@@ -29152,7 +28996,7 @@ img.ProseMirror-separator {
 						label: (0, vue.unref)(shell).filterBy,
 						onClose: close
 					}, {
-						default: (0, vue.withCtx)(() => [(0, vue.createElementVNode)("div", _hoisted_12$5, [(0, vue.createVNode)(PickList_default, {
+						default: (0, vue.withCtx)(() => [(0, vue.createVNode)(PickList_default, {
 							rows: (0, vue.unref)(propertyRows)(__props.collection),
 							label: (0, vue.unref)(shell).filterBy,
 							placeholder: (0, vue.unref)(shell).filterBy,
@@ -29164,7 +29008,7 @@ img.ProseMirror-separator {
 							"rows",
 							"label",
 							"placeholder"
-						])])]),
+						])]),
 						_: 1
 					}, 8, ["anchor", "label"])) : pop.value.name === "sort" ? ((0, vue.openBlock)(), (0, vue.createBlock)(Popover_default, {
 						key: 2,
@@ -29197,7 +29041,7 @@ img.ProseMirror-separator {
 					}, 8, ["anchor", "label"])) : pop.value.name === "properties" ? ((0, vue.openBlock)(), (0, vue.createBlock)(Popover_default, {
 						key: 4,
 						anchor: pop.value.anchor,
-						width: 280,
+						width: 312,
 						placement: "bottom-end",
 						label: (0, vue.unref)(shell).properties,
 						onClose: close
@@ -29214,7 +29058,7 @@ img.ProseMirror-separator {
 						anchor: pop.value.anchor,
 						onClose: close
 					}, null, 8, ["collection-id", "anchor"]))], 64)) : (0, vue.createCommentVNode)("v-if", true)
-				], 2);
+				]);
 			};
 		}
 	}), [["__scopeId", "data-v-876e3a69"]]);
@@ -29270,18 +29114,16 @@ img.ProseMirror-separator {
 	}), [["__scopeId", "data-v-41b255dc"]]);
 	// plugins/planner/src/shell/StartScreen.vue?vue&type=script&setup=true&lang.ts
 	var _hoisted_1$8 = { class: "pl-start" };
-	var _hoisted_2$7 = { class: "pl-start__in" };
-	var _hoisted_3$7 = { class: "pl-start__title" };
-	var _hoisted_4$7 = { class: "pl-start__body" };
-	var _hoisted_5$7 = { class: "pl-start__head" };
-	var _hoisted_6$6 = { class: "pl-start__sub" };
-	var _hoisted_7$6 = { class: "pl-start__list" };
-	var _hoisted_8$6 = ["onClick"];
-	var _hoisted_9$6 = { class: "pl-start__name" };
-	var _hoisted_10$5 = { class: "pl-start__hint" };
-	var _hoisted_11$4 = { class: "pl-start__last" };
-	var _hoisted_12$4 = { class: "pl-start__name" };
-	var _hoisted_13$4 = { class: "pl-start__hint" };
+	var _hoisted_2$7 = { class: "m-page m-col" };
+	var _hoisted_3$7 = { class: "m-page__h" };
+	var _hoisted_4$7 = { class: "m-h1" };
+	var _hoisted_5$7 = { class: "m-h2" };
+	var _hoisted_6$6 = { class: "m-h2__e" };
+	var _hoisted_7$6 = ["onClick"];
+	var _hoisted_8$6 = { class: "m-name" };
+	var _hoisted_9$6 = { class: "m-it__d" };
+	var _hoisted_10$5 = { class: "m-name" };
+	var _hoisted_11$4 = { class: "m-it__d" };
 	// plugins/planner/src/shell/StartScreen.vue
 	var StartScreen_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
 		__name: "StartScreen",
@@ -29305,31 +29147,32 @@ img.ProseMirror-separator {
 			}
 			return (_ctx, _cache) => {
 				return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_1$8, [(0, vue.createElementVNode)("div", _hoisted_2$7, [
-					(0, vue.createElementVNode)("h2", _hoisted_3$7, (0, vue.toDisplayString)((0, vue.unref)(shell).start), 1),
-					(0, vue.createElementVNode)("p", _hoisted_4$7, (0, vue.toDisplayString)((0, vue.unref)(shell).startBody), 1),
-					(0, vue.createElementVNode)("div", _hoisted_5$7, [(0, vue.createElementVNode)("h3", _hoisted_6$6, (0, vue.toDisplayString)((0, vue.unref)(shell).startList), 1), (0, vue.createVNode)(ScopeChoice_default, {
+					(0, vue.createElementVNode)("header", _hoisted_3$7, [(0, vue.createElementVNode)("div", null, [(0, vue.createElementVNode)("h2", _hoisted_4$7, (0, vue.toDisplayString)((0, vue.unref)(shell).start), 1), (0, vue.createElementVNode)("p", null, (0, vue.toDisplayString)((0, vue.unref)(shell).startBody), 1)])]),
+					(0, vue.createElementVNode)("h3", _hoisted_5$7, [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(shell).startList), 1), (0, vue.createElementVNode)("span", _hoisted_6$6, [(0, vue.createVNode)(ScopeChoice_default, {
 						modelValue: where.value,
 						"onUpdate:modelValue": _cache[0] || (_cache[0] = ($event) => where.value = $event)
-					}, null, 8, ["modelValue"])]),
-					(0, vue.createElementVNode)("ul", _hoisted_7$6, [((0, vue.openBlock)(true), (0, vue.createElementBlock)(vue.Fragment, null, (0, vue.renderList)((0, vue.unref)(TEMPLATES), (t) => {
-						return (0, vue.openBlock)(), (0, vue.createElementBlock)("li", { key: t.id }, [(0, vue.createElementVNode)("button", {
+					}, null, 8, ["modelValue"])])]),
+					((0, vue.openBlock)(true), (0, vue.createElementBlock)(vue.Fragment, null, (0, vue.renderList)((0, vue.unref)(TEMPLATES), (t) => {
+						return (0, vue.openBlock)(), (0, vue.createElementBlock)("button", {
+							key: t.id,
 							type: "button",
-							class: "pl-start__row",
+							class: "m-it is-go",
 							onClick: ($event) => create(t.id)
 						}, [
 							(0, vue.createVNode)(Icon_default, { name: t.icon }, null, 8, ["name"]),
-							(0, vue.createElementVNode)("span", _hoisted_9$6, (0, vue.toDisplayString)(t.name), 1),
-							(0, vue.createElementVNode)("span", _hoisted_10$5, (0, vue.toDisplayString)(t.description), 1)
-						], 8, _hoisted_8$6)]);
-					}), 128)), (0, vue.createElementVNode)("li", _hoisted_11$4, [(0, vue.createElementVNode)("button", {
+							(0, vue.createElementVNode)("span", _hoisted_8$6, (0, vue.toDisplayString)(t.name), 1),
+							(0, vue.createElementVNode)("span", _hoisted_9$6, (0, vue.toDisplayString)(t.description), 1)
+						], 8, _hoisted_7$6);
+					}), 128)),
+					(0, vue.createElementVNode)("button", {
 						type: "button",
-						class: "pl-start__row",
+						class: "m-it is-go",
 						onClick: load
 					}, [
 						(0, vue.createVNode)(Icon_default, { name: "file-input" }),
-						(0, vue.createElementVNode)("span", _hoisted_12$4, (0, vue.toDisplayString)((0, vue.unref)(shell).importCsv), 1),
-						(0, vue.createElementVNode)("span", _hoisted_13$4, (0, vue.toDisplayString)((0, vue.unref)(shell).importCsvHint), 1)
-					])])])
+						(0, vue.createElementVNode)("span", _hoisted_10$5, (0, vue.toDisplayString)((0, vue.unref)(shell).importCsv), 1),
+						(0, vue.createElementVNode)("span", _hoisted_11$4, (0, vue.toDisplayString)((0, vue.unref)(shell).importCsvHint), 1)
+					])
 				])]);
 			};
 		}
@@ -29461,18 +29304,21 @@ img.ProseMirror-separator {
 	};
 	// plugins/planner/src/views/board/BoardCard.vue?vue&type=script&setup=true&lang.ts
 	var _hoisted_1$7 = { class: "pl-card" };
-	var _hoisted_2$6 = { class: "pl-card__head" };
-	var _hoisted_3$6 = {
+	var _hoisted_2$6 = {
 		key: 0,
 		class: "pl-card__preview"
 	};
-	var _hoisted_4$6 = {
+	var _hoisted_3$6 = {
 		key: 1,
 		class: "pl-card__foot"
 	};
+	var _hoisted_4$6 = {
+		key: 0,
+		class: "pl-card__values"
+	};
 	var _hoisted_5$6 = ["title"];
 	var _hoisted_6$5 = {
-		key: 0,
+		key: 1,
 		class: "pl-card__marks"
 	};
 	var _hoisted_7$5 = ["title"];
@@ -29502,22 +29348,23 @@ img.ProseMirror-separator {
 			const chat = (0, vue.computed)(() => props.item.chats.findLast((id) => mango.chat.get(id)) ?? null);
 			return (_ctx, _cache) => {
 				return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_1$7, [
-					(0, vue.createElementVNode)("div", _hoisted_2$6, [__props.item.icon ? ((0, vue.openBlock)(), (0, vue.createBlock)(Icon_default, {
+					(0, vue.createElementVNode)("span", { class: (0, vue.normalizeClass)(["pl-card__title", { "is-untitled": !__props.item.title }]) }, [__props.item.icon ? ((0, vue.openBlock)(), (0, vue.createBlock)(Icon_default, {
 						key: 0,
 						name: __props.item.icon,
 						class: "pl-card__icon"
-					}, null, 8, ["name"])) : (0, vue.createCommentVNode)("v-if", true), (0, vue.createElementVNode)("span", { class: (0, vue.normalizeClass)(["pl-card__title", { "is-untitled": !__props.item.title }]) }, (0, vue.toDisplayString)(__props.item.title || (0, vue.unref)(strings$5).untitled), 3)]),
-					preview.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_3$6, (0, vue.toDisplayString)(preview.value), 1)) : (0, vue.createCommentVNode)("v-if", true),
-					values.value.length || hasText.value || tasks.value || chat.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_4$6, [((0, vue.openBlock)(true), (0, vue.createElementBlock)(vue.Fragment, null, (0, vue.renderList)(values.value, (p) => {
+					}, null, 8, ["name"])) : (0, vue.createCommentVNode)("v-if", true), (0, vue.createTextVNode)((0, vue.toDisplayString)(__props.item.title || (0, vue.unref)(strings$5).untitled), 1)], 2),
+					preview.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_2$6, (0, vue.toDisplayString)(preview.value), 1)) : (0, vue.createCommentVNode)("v-if", true),
+					values.value.length || hasText.value || tasks.value || chat.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_3$6, [values.value.length ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_4$6, [((0, vue.openBlock)(true), (0, vue.createElementBlock)(vue.Fragment, null, (0, vue.renderList)(values.value, (p) => {
 						return (0, vue.openBlock)(), (0, vue.createElementBlock)("span", {
 							key: p.id,
 							class: "pl-card__value",
 							title: p.name
 						}, [(0, vue.createVNode)(ValueView_default, {
 							property: p,
-							item: __props.item
+							item: __props.item,
+							quiet: ""
 						}, null, 8, ["property", "item"]), p.type === "checkbox" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [(0, vue.createTextVNode)((0, vue.toDisplayString)(p.name), 1)], 64)) : (0, vue.createCommentVNode)("v-if", true)], 8, _hoisted_5$6);
-					}), 128)), hasText.value || tasks.value || chat.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_6$5, [
+					}), 128))])) : (0, vue.createCommentVNode)("v-if", true), hasText.value || tasks.value || chat.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_6$5, [
 						hasText.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", {
 							key: 0,
 							class: "pl-card__mark",
@@ -29534,7 +29381,7 @@ img.ProseMirror-separator {
 							title: (0, vue.unref)(strings$1).linkedChats(__props.item.chats.length)
 						}, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(ThreadDot)), {
 							"thread-id": chat.value,
-							size: 11
+							size: 14
 						}, null, 8, ["thread-id"])), __props.item.chats.length > 1 ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [(0, vue.createTextVNode)((0, vue.toDisplayString)(__props.item.chats.length), 1)], 64)) : (0, vue.createCommentVNode)("v-if", true)], 8, _hoisted_9$5)) : (0, vue.createCommentVNode)("v-if", true)
 					])) : (0, vue.createCommentVNode)("v-if", true)])) : (0, vue.createCommentVNode)("v-if", true)
 				]);
@@ -29631,26 +29478,35 @@ img.ProseMirror-separator {
 		"aria-label",
 		"title"
 	];
-	var _hoisted_3$5 = { class: "pl-col__count" };
-	var _hoisted_4$5 = { class: "pl-col__vertical" };
-	var _hoisted_5$5 = [
+	var _hoisted_3$5 = {
+		key: 0,
+		class: "pl-col__dot"
+	};
+	var _hoisted_4$5 = { class: "pl-col__count" };
+	var _hoisted_5$5 = { class: "pl-col__vertical" };
+	var _hoisted_6$4 = [
 		"data-col",
 		"data-sortable",
 		"aria-label"
 	];
-	var _hoisted_6$4 = ["title"];
-	var _hoisted_7$4 = { class: "pl-col__count" };
-	var _hoisted_8$4 = {
+	var _hoisted_7$4 = {
+		key: 0,
+		class: "pl-col__dot",
+		"aria-hidden": "true"
+	};
+	var _hoisted_8$4 = ["title"];
+	var _hoisted_9$4 = { class: "pl-col__count" };
+	var _hoisted_10$4 = {
 		key: 0,
 		class: "pl-col__top"
 	};
-	var _hoisted_9$4 = ["data-group", "aria-label"];
-	var _hoisted_10$4 = [
+	var _hoisted_11$3 = ["data-group", "aria-label"];
+	var _hoisted_12$3 = [
 		"role",
 		"aria-multiselectable",
 		"aria-label"
 	];
-	var _hoisted_11$3 = [
+	var _hoisted_13$3 = [
 		"aria-selected",
 		"aria-posinset",
 		"aria-setsize",
@@ -29658,11 +29514,11 @@ img.ProseMirror-separator {
 		"data-card",
 		"data-group"
 	];
-	var _hoisted_12$3 = {
+	var _hoisted_14$2 = {
 		key: 0,
 		class: "pl-col__foot"
 	};
-	var _hoisted_13$3 = ["data-group", "aria-label"];
+	var _hoisted_15$2 = ["data-group", "aria-label"];
 	var STEP = 60;
 	// plugins/planner/src/views/board/BoardColumn.vue
 	var BoardColumn_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
@@ -29704,14 +29560,7 @@ img.ProseMirror-separator {
 			const many = (0, vue.computed)(() => itemWord(props.collection, 2));
 			const heading = (0, vue.computed)(() => strings$1.column(props.name, props.group.items.length, itemWord(props.collection, props.group.items.length)));
 			const colours = (0, vue.computed)(() => {
-				const c = colorVar(props.group.color);
-				return {
-					"--pl-dot": c.dot,
-					"--pl-fg": c.fg,
-					"--pl-tint": c.tint,
-					"--pl-line": c.line,
-					"--pl-strong": c.strong
-				};
+				return { "--pl-dot": colorVar(props.group.color).dot };
 			});
 			/** Long columns show more as they are scrolled. */
 			const limit = (0, vue.ref)(STEP);
@@ -29771,9 +29620,9 @@ img.ProseMirror-separator {
 					title: (0, vue.unref)(strings$1).expand(__props.name),
 					onClick: _cache[0] || (_cache[0] = ($event) => emit("expand"))
 				}, [
-					_cache[11] || (_cache[11] = (0, vue.createElementVNode)("span", { class: "pl-col__dot" }, null, -1)),
-					(0, vue.createElementVNode)("span", _hoisted_3$5, (0, vue.toDisplayString)(__props.group.items.length), 1),
-					(0, vue.createElementVNode)("span", _hoisted_4$5, (0, vue.toDisplayString)(__props.name), 1)
+					__props.group.color !== "neutral" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_3$5)) : (0, vue.createCommentVNode)("v-if", true),
+					(0, vue.createElementVNode)("span", _hoisted_4$5, (0, vue.toDisplayString)(__props.group.items.length), 1),
+					(0, vue.createElementVNode)("span", _hoisted_5$5, (0, vue.toDisplayString)(__props.name), 1)
 				], 8, _hoisted_2$5)], 14, _hoisted_1$5)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("section", {
 					key: 1,
 					class: (0, vue.normalizeClass)(["pl-col", { "is-lit": __props.over && !__props.gap && !bare.value }]),
@@ -29784,12 +29633,10 @@ img.ProseMirror-separator {
 				}, [
 					(0, vue.createElementVNode)("header", {
 						class: (0, vue.normalizeClass)(["pl-col__head", { "is-sortable": __props.sortable }]),
-						"data-head": ""
-					}, [_cache[13] || (_cache[13] = (0, vue.createElementVNode)("span", {
-						class: "pl-col__dot",
-						"aria-hidden": "true"
-					}, null, -1)), __props.renaming ? ((0, vue.openBlock)(), (0, vue.createBlock)(InlineInput_default, {
-						key: 0,
+						"data-head": "",
+						onContextmenu: _cache[5] || (_cache[5] = (0, vue.withModifiers)(($event) => emit("menu", $event.currentTarget), ["prevent"]))
+					}, [__props.group.color !== "neutral" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_7$4)) : (0, vue.createCommentVNode)("v-if", true), __props.renaming ? ((0, vue.openBlock)(), (0, vue.createBlock)(InlineInput_default, {
+						key: 1,
 						single: "",
 						label: (0, vue.unref)(strings$1).groupName,
 						placeholder: (0, vue.unref)(strings$1).groupName,
@@ -29800,33 +29647,32 @@ img.ProseMirror-separator {
 						"label",
 						"placeholder",
 						"value"
-					])) : ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 1 }, [
+					])) : ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 2 }, [
 						(0, vue.createElementVNode)("span", {
 							class: "pl-col__name",
 							title: __props.name
-						}, (0, vue.toDisplayString)(__props.name), 9, _hoisted_6$4),
-						(0, vue.createElementVNode)("span", _hoisted_7$4, (0, vue.toDisplayString)(__props.group.items.length), 1),
+						}, (0, vue.toDisplayString)(__props.name), 9, _hoisted_8$4),
+						(0, vue.createElementVNode)("span", _hoisted_9$4, (0, vue.toDisplayString)(__props.group.items.length), 1),
 						_cache[12] || (_cache[12] = (0, vue.createElementVNode)("span", { class: "pl-col__spring" }, null, -1)),
-						!__props.readonly ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
-							key: 0,
-							size: "sm",
-							label: (0, vue.unref)(strings$1).newItemIn(one.value, __props.name),
-							onClick: _cache[3] || (_cache[3] = ($event) => emit("startAdd", "top"))
-						}, {
-							default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "plus" })]),
-							_: 1
-						}, 8, ["label"])) : (0, vue.createCommentVNode)("v-if", true),
 						((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
-							size: "sm",
+							class: "pl-col__more",
 							label: (0, vue.unref)(strings$1).columnMenu(__props.name),
 							"aria-haspopup": "menu",
 							"data-menu": "",
-							onClick: _cache[4] || (_cache[4] = ($event) => emit("menu", $event.currentTarget))
+							onClick: _cache[3] || (_cache[3] = ($event) => emit("menu", $event.currentTarget))
 						}, {
 							default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "ellipsis" })]),
 							_: 1
-						}, 8, ["label"]))
-					], 64))], 2),
+						}, 8, ["label"])),
+						!__props.readonly ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
+							key: 0,
+							label: (0, vue.unref)(strings$1).newItemIn(one.value, __props.name),
+							onClick: _cache[4] || (_cache[4] = ($event) => emit("startAdd", "top"))
+						}, {
+							default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "plus" })]),
+							_: 1
+						}, 8, ["label"])) : (0, vue.createCommentVNode)("v-if", true)
+					], 64))], 34),
 					(0, vue.createElementVNode)("div", {
 						ref_key: "body",
 						ref: body,
@@ -29835,12 +29681,12 @@ img.ProseMirror-separator {
 						tabindex: "-1",
 						onScrollPassive: onScroll
 					}, [
-						__props.adding === "top" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_8$4, [(0, vue.createVNode)(InlineInput_default, {
+						__props.adding === "top" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_10$4, [(0, vue.createVNode)(InlineInput_default, {
 							label: (0, vue.unref)(strings$1).newItemIn(one.value, __props.name),
 							placeholder: (0, vue.unref)(strings$1).itemTitle,
 							hint: (0, vue.unref)(strings$1).addHint,
-							onAdd: _cache[5] || (_cache[5] = ($event) => onAdd($event, "top")),
-							onClose: _cache[6] || (_cache[6] = ($event) => emit("stopAdd", $event))
+							onAdd: _cache[6] || (_cache[6] = ($event) => onAdd($event, "top")),
+							onClose: _cache[7] || (_cache[7] = ($event) => emit("stopAdd", $event))
 						}, null, 8, [
 							"label",
 							"placeholder",
@@ -29854,8 +29700,8 @@ img.ProseMirror-separator {
 							"data-zone": "",
 							"data-group": __props.group.key,
 							"aria-label": (0, vue.unref)(strings$1).newItemIn(one.value, __props.name),
-							onClick: _cache[7] || (_cache[7] = ($event) => emit("startAdd", "top"))
-						}, [(0, vue.createVNode)(Icon_default, { name: "plus" }), (0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)((0, vue.unref)(strings$1).dropHere(many.value)), 1)], 10, _hoisted_9$4)) : (0, vue.createCommentVNode)("v-if", true),
+							onClick: _cache[8] || (_cache[8] = ($event) => emit("startAdd", "top"))
+						}, (0, vue.toDisplayString)((0, vue.unref)(strings$1).dropHere(many.value)), 11, _hoisted_11$3)) : (0, vue.createCommentVNode)("v-if", true),
 						(0, vue.createElementVNode)("div", {
 							class: (0, vue.normalizeClass)(["pl-col__list", {
 								"is-long": __props.group.items.length > STEP,
@@ -29894,16 +29740,16 @@ img.ProseMirror-separator {
 								"collection",
 								"view",
 								"item"
-							])], 10, _hoisted_11$3);
-						}), 128))], 14, _hoisted_10$4)
+							])], 10, _hoisted_13$3);
+						}), 128))], 14, _hoisted_12$3)
 					], 544),
-					!__props.readonly ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("footer", _hoisted_12$3, [__props.adding === "end" ? ((0, vue.openBlock)(), (0, vue.createBlock)(InlineInput_default, {
+					!__props.readonly ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("footer", _hoisted_14$2, [__props.adding === "end" ? ((0, vue.openBlock)(), (0, vue.createBlock)(InlineInput_default, {
 						key: 0,
 						label: (0, vue.unref)(strings$1).newItemIn(one.value, __props.name),
 						placeholder: (0, vue.unref)(strings$1).itemTitle,
 						hint: (0, vue.unref)(strings$1).addHint,
-						onAdd: _cache[8] || (_cache[8] = ($event) => onAdd($event, "end")),
-						onClose: _cache[9] || (_cache[9] = ($event) => emit("stopAdd", $event))
+						onAdd: _cache[9] || (_cache[9] = ($event) => onAdd($event, "end")),
+						onClose: _cache[10] || (_cache[10] = ($event) => emit("stopAdd", $event))
 					}, null, 8, [
 						"label",
 						"placeholder",
@@ -29916,9 +29762,9 @@ img.ProseMirror-separator {
 						"data-foot": "",
 						"data-group": __props.group.key,
 						"aria-label": (0, vue.unref)(strings$1).newItemIn(one.value, __props.name),
-						onClick: _cache[10] || (_cache[10] = ($event) => emit("startAdd", "end"))
-					}, [(0, vue.createVNode)(Icon_default, { name: "plus" }), (0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$1).newItem(one.value)), 1)], 8, _hoisted_13$3))])) : (0, vue.createCommentVNode)("v-if", true)
-				], 14, _hoisted_5$5));
+						onClick: _cache[11] || (_cache[11] = ($event) => emit("startAdd", "end"))
+					}, [(0, vue.createVNode)(Icon_default, { name: "plus" }), (0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$1).newItem(one.value)), 1)], 8, _hoisted_15$2))])) : (0, vue.createCommentVNode)("v-if", true)
+				], 14, _hoisted_6$4));
 			};
 		}
 	}), [["__scopeId", "data-v-c62c38e3"]]);
@@ -30222,13 +30068,13 @@ img.ProseMirror-separator {
 	// plugins/planner/src/views/board/BoardView.vue?vue&type=script&setup=true&lang.ts
 	var _hoisted_1$4 = {
 		key: 0,
-		class: "pl-setup"
+		class: "pl-setup m-col"
 	};
-	var _hoisted_2$4 = { class: "pl-setup__box" };
-	var _hoisted_3$4 = ["id"];
-	var _hoisted_4$4 = { class: "pl-setup__body" };
-	var _hoisted_5$4 = ["aria-labelledby"];
-	var _hoisted_6$3 = ["onClick"];
+	var _hoisted_2$4 = ["id"];
+	var _hoisted_3$4 = { class: "pl-setup__body" };
+	var _hoisted_4$4 = ["aria-labelledby"];
+	var _hoisted_5$4 = ["onClick"];
+	var _hoisted_6$3 = { class: "m-cut" };
 	var _hoisted_7$3 = {
 		key: 1,
 		class: "pl-board"
@@ -30236,29 +30082,25 @@ img.ProseMirror-separator {
 	var _hoisted_8$3 = ["aria-label"];
 	var _hoisted_9$3 = {
 		key: 0,
-		class: "pl-board__end"
-	};
-	var _hoisted_10$3 = {
-		key: 0,
 		class: "pl-board__add"
 	};
-	var _hoisted_11$2 = { class: "pl-board__hidden" };
-	var _hoisted_12$2 = ["title"];
-	var _hoisted_13$2 = { class: "pl-board__count" };
-	var _hoisted_14$2 = {
+	var _hoisted_10$3 = { class: "m-head" };
+	var _hoisted_11$2 = ["title"];
+	var _hoisted_12$2 = { class: "pl-board__count" };
+	var _hoisted_13$2 = {
 		class: "sr-only",
 		role: "status",
 		"aria-live": "polite"
 	};
-	var _hoisted_15$2 = {
+	var _hoisted_14$1 = {
 		key: 0,
 		class: "pl-ghost__count"
 	};
-	var _hoisted_16$2 = {
+	var _hoisted_15$1 = {
 		key: 1,
 		class: "pl-ghost__head"
 	};
-	var _hoisted_17$2 = { class: "pl-board__count" };
+	var _hoisted_16$1 = { class: "pl-board__count" };
 	// plugins/planner/src/views/board/BoardView.vue
 	var BoardView_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
 		__name: "BoardView",
@@ -31003,13 +30845,13 @@ img.ProseMirror-separator {
 			});
 			const pickId = (0, vue.useId)();
 			return (_ctx, _cache) => {
-				return !property.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_1$4, [(0, vue.createElementVNode)("div", _hoisted_2$4, [
+				return !property.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_1$4, [
 					(0, vue.createElementVNode)("h3", {
 						id: (0, vue.unref)(pickId),
-						class: "pl-setup__title"
-					}, (0, vue.toDisplayString)((0, vue.unref)(strings$1).groupTitle), 9, _hoisted_3$4),
-					(0, vue.createElementVNode)("p", _hoisted_4$4, (0, vue.toDisplayString)((0, vue.unref)(strings$1).groupBody), 1),
-					!__props.readonly ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", {
+						class: "m-h1"
+					}, (0, vue.toDisplayString)((0, vue.unref)(strings$1).groupTitle), 9, _hoisted_2$4),
+					(0, vue.createElementVNode)("p", _hoisted_3$4, (0, vue.toDisplayString)((0, vue.unref)(strings$1).groupBody), 1),
+					!__props.readonly && groupable.value.length ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", {
 						key: 0,
 						class: "pl-setup__list",
 						role: "group",
@@ -31018,19 +30860,19 @@ img.ProseMirror-separator {
 						return (0, vue.openBlock)(), (0, vue.createElementBlock)("button", {
 							key: p.id,
 							type: "button",
-							class: "pl-setup__row",
+							class: "m-row m-row--end0",
 							onClick: ($event) => groupBy(p.id)
-						}, [(0, vue.createVNode)(PropertyIcon_default, { type: p.type }, null, 8, ["type"]), (0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)(p.name), 1)], 8, _hoisted_6$3);
-					}), 128))], 8, _hoisted_5$4)) : (0, vue.createCommentVNode)("v-if", true),
+						}, [(0, vue.createVNode)(PropertyIcon_default, { type: p.type }, null, 8, ["type"]), (0, vue.createElementVNode)("span", _hoisted_6$3, (0, vue.toDisplayString)(p.name), 1)], 8, _hoisted_5$4);
+					}), 128))], 8, _hoisted_4$4)) : (0, vue.createCommentVNode)("v-if", true),
 					!__props.readonly ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
 						key: 1,
 						variant: groupable.value.length ? "secondary" : "primary",
 						onClick: createStatus
 					}, {
-						default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "plus" }), (0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$1).createStatus), 1)]),
+						default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$1).createStatus), 1)]),
 						_: 1
 					}, 8, ["variant"])) : (0, vue.createCommentVNode)("v-if", true)
-				])])) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_7$3, [
+				])) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_7$3, [
 					(0, vue.createElementVNode)("div", {
 						ref_key: "board",
 						ref: board,
@@ -31102,35 +30944,40 @@ img.ProseMirror-separator {
 								"onExpand"
 							]);
 						}), 128)),
-						hiddenGroups.value.length || canAddGroup.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_9$3, [canAddGroup.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_10$3, [addingGroup.value ? ((0, vue.openBlock)(), (0, vue.createBlock)(InlineInput_default, {
+						hiddenGroups.value.length || canAddGroup.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", {
+							key: 0,
+							class: (0, vue.normalizeClass)(["pl-board__end", { "is-open": addingGroup.value || hiddenGroups.value.length }])
+						}, [canAddGroup.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_9$3, [addingGroup.value ? ((0, vue.openBlock)(), (0, vue.createBlock)(InlineInput_default, {
 							key: 0,
 							single: "",
 							label: (0, vue.unref)(strings$1).groupName,
-							placeholder: (0, vue.unref)(strings$1).groupName,
+							placeholder: (0, vue.unref)(strings$1).addGroup((0, vue.unref)(optionWords)(property.value).one),
 							onAdd: addGroup,
 							onClose: stopAddGroup
-						}, null, 8, ["label", "placeholder"])) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("button", {
+						}, null, 8, ["label", "placeholder"])) : ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
 							key: 1,
-							type: "button",
-							class: "pl-board__addbtn",
 							"data-add-group": "",
+							label: (0, vue.unref)(strings$1).addGroup((0, vue.unref)(optionWords)(property.value).one),
 							onClick: _cache[0] || (_cache[0] = ($event) => addingGroup.value = true)
-						}, [(0, vue.createVNode)(Icon_default, { name: "plus" }), (0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$1).addGroup((0, vue.unref)(optionWords)(property.value).one)), 1)]))])) : (0, vue.createCommentVNode)("v-if", true), hiddenGroups.value.length ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 1 }, [(0, vue.createElementVNode)("h3", _hoisted_11$2, (0, vue.toDisplayString)((0, vue.unref)(strings$1).hidden), 1), ((0, vue.openBlock)(true), (0, vue.createElementBlock)(vue.Fragment, null, (0, vue.renderList)(hiddenGroups.value, (g) => {
+						}, {
+							default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "plus" })]),
+							_: 1
+						}, 8, ["label"]))])) : (0, vue.createCommentVNode)("v-if", true), hiddenGroups.value.length ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 1 }, [(0, vue.createElementVNode)("div", _hoisted_10$3, [(0, vue.createElementVNode)("h3", null, (0, vue.toDisplayString)((0, vue.unref)(strings$1).hidden), 1)]), ((0, vue.openBlock)(true), (0, vue.createElementBlock)(vue.Fragment, null, (0, vue.renderList)(hiddenGroups.value, (g) => {
 							return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", {
 								key: g.key,
-								class: "pl-board__row"
+								class: "pl-panel__row is-hoverable"
 							}, [
 								(0, vue.createElementVNode)("span", {
 									class: "pl-board__name",
 									title: nameOf(g)
 								}, [isOption(g) ? ((0, vue.openBlock)(), (0, vue.createBlock)(OptionTag_default, {
 									key: 0,
-									option: g
-								}, null, 8, ["option"])) : ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 1 }, [(0, vue.createTextVNode)((0, vue.toDisplayString)(nameOf(g)), 1)], 64))], 8, _hoisted_12$2),
-								(0, vue.createElementVNode)("span", _hoisted_13$2, (0, vue.toDisplayString)(g.items.length), 1),
+									option: g,
+									quiet: ""
+								}, null, 8, ["option"])) : ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 1 }, [(0, vue.createTextVNode)((0, vue.toDisplayString)(nameOf(g)), 1)], 64))], 8, _hoisted_11$2),
+								(0, vue.createElementVNode)("span", _hoisted_12$2, (0, vue.toDisplayString)(g.items.length), 1),
 								!__props.readonly ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
 									key: 0,
-									size: "sm",
 									label: (0, vue.unref)(strings$1).showGroup(nameOf(g)),
 									onClick: ($event) => setHidden(g.key, false)
 								}, {
@@ -31138,18 +30985,18 @@ img.ProseMirror-separator {
 									_: 1
 								}, 8, ["label", "onClick"])) : (0, vue.createCommentVNode)("v-if", true)
 							]);
-						}), 128))], 64)) : (0, vue.createCommentVNode)("v-if", true)])) : (0, vue.createCommentVNode)("v-if", true),
+						}), 128))], 64)) : (0, vue.createCommentVNode)("v-if", true)], 2)) : (0, vue.createCommentVNode)("v-if", true),
 						(0, vue.unref)(columnTarget) ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", {
 							key: 1,
 							class: "pl-board__line",
 							style: (0, vue.normalizeStyle)({ transform: `translateX(${(0, vue.unref)(columnTarget).x}px)` })
 						}, null, 4)) : (0, vue.createCommentVNode)("v-if", true)
 					], 40, _hoisted_8$3),
-					(0, vue.createElementVNode)("div", _hoisted_14$2, (0, vue.toDisplayString)(message.value), 1),
+					(0, vue.createElementVNode)("div", _hoisted_13$2, (0, vue.toDisplayString)(message.value), 1),
 					colouring.value ? ((0, vue.openBlock)(), (0, vue.createBlock)(Popover_default, {
 						key: 0,
 						anchor: colouring.value.anchor,
-						width: 240,
+						width: 248,
 						label: (0, vue.unref)(strings$1).colourOf(groupName(colouring.value.key)),
 						placement: "bottom-end",
 						onClose: closeColours
@@ -31197,7 +31044,7 @@ img.ProseMirror-separator {
 						"collection",
 						"view",
 						"item"
-					]), draggedCount.value > 1 ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_15$2, (0, vue.toDisplayString)(draggedCount.value), 1)) : (0, vue.createCommentVNode)("v-if", true)], 6)) : draggedGroup.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_16$2, [(0, vue.createVNode)(OptionTag_default, { option: draggedGroup.value }, null, 8, ["option"]), (0, vue.createElementVNode)("span", _hoisted_17$2, (0, vue.toDisplayString)(draggedGroup.value.items.length), 1)])) : (0, vue.createCommentVNode)("v-if", true)], 4)) : (0, vue.createCommentVNode)("v-if", true)]))
+					]), draggedCount.value > 1 ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_14$1, (0, vue.toDisplayString)(draggedCount.value), 1)) : (0, vue.createCommentVNode)("v-if", true)], 6)) : draggedGroup.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_15$1, [(0, vue.createVNode)(OptionTag_default, { option: draggedGroup.value }, null, 8, ["option"]), (0, vue.createElementVNode)("span", _hoisted_16$1, (0, vue.toDisplayString)(draggedGroup.value.items.length), 1)])) : (0, vue.createCommentVNode)("v-if", true)], 4)) : (0, vue.createCommentVNode)("v-if", true)]))
 				]));
 			};
 		}
@@ -31290,25 +31137,24 @@ img.ProseMirror-separator {
 					(0, vue.createElementVNode)("span", _hoisted_2$3, (0, vue.toDisplayString)((0, vue.unref)(strings).selected(__props.count, (0, vue.unref)(itemWord)(__props.collection, __props.count))), 1),
 					(0, vue.createElementVNode)("button", {
 						type: "button",
-						class: "pl-bulk__btn",
+						class: "btn btn--ghost btn--sm",
 						title: (0, vue.unref)(strings).setProperty,
 						"aria-haspopup": "menu",
 						onClick: setProperty
 					}, [(0, vue.createVNode)(Icon_default, { name: "sliders-horizontal" }), (0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)((0, vue.unref)(strings).setProperty), 1)], 8, _hoisted_3$3),
 					(0, vue.createElementVNode)("button", {
 						type: "button",
-						class: "pl-bulk__btn",
+						class: "btn btn--ghost btn--sm",
 						title: (0, vue.unref)(strings).duplicate,
 						onClick: _cache[0] || (_cache[0] = ($event) => emit("duplicate"))
 					}, [(0, vue.createVNode)(Icon_default, { name: "copy" }), (0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)((0, vue.unref)(strings).duplicate), 1)], 8, _hoisted_4$3),
 					(0, vue.createElementVNode)("button", {
 						type: "button",
-						class: "pl-bulk__btn is-danger",
+						class: "btn btn--ghost btn--sm pl-bulk__danger",
 						title: (0, vue.unref)(strings).delete,
 						onClick: _cache[1] || (_cache[1] = ($event) => emit("delete"))
 					}, [(0, vue.createVNode)(Icon_default, { name: "trash-2" }), (0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)((0, vue.unref)(strings).delete), 1)], 8, _hoisted_5$3),
 					((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
-						size: "sm",
 						label: (0, vue.unref)(strings).clear,
 						shortcut: "Esc",
 						onClick: _cache[2] || (_cache[2] = ($event) => emit("clear"))
@@ -31596,8 +31442,8 @@ img.ProseMirror-separator {
 	}
 	/** The lines to draw for a scroll position, with some to spare on both sides. */
 	function windowOf(count, scrollTop, height, spare = 8) {
-		const first = Math.max(0, Math.floor(scrollTop / 32) - spare);
-		return [Math.min(first, count), Math.min(count, Math.ceil((scrollTop + height) / 32) + spare)];
+		const first = Math.max(0, Math.floor(scrollTop / 28) - spare);
+		return [Math.min(first, count), Math.min(count, Math.ceil((scrollTop + height) / 28) + spare)];
 	}
 	/** The items of the lines from one to another, either way round. */
 	function itemsBetween(lines, a, b) {
@@ -31667,28 +31513,28 @@ img.ProseMirror-separator {
 		"data-col",
 		"onMousedown"
 	];
-	var _hoisted_14$1 = ["title"];
-	var _hoisted_15$1 = [
+	var _hoisted_14 = ["title"];
+	var _hoisted_15 = [
 		"aria-label",
 		"title",
 		"onClick"
 	];
-	var _hoisted_16$1 = [
+	var _hoisted_16 = [
 		"disabled",
 		"aria-checked",
 		"aria-label",
 		"onClick"
 	];
-	var _hoisted_17$1 = {
+	var _hoisted_17 = {
 		key: 3,
 		class: "pl-td__text"
 	};
-	var _hoisted_18$1 = {
+	var _hoisted_18 = {
 		key: 4,
 		class: "pl-td__value"
 	};
-	var _hoisted_19$1 = ["aria-rowindex"];
-	var _hoisted_20$1 = [
+	var _hoisted_19 = ["aria-rowindex"];
+	var _hoisted_20 = [
 		"id",
 		"aria-colspan",
 		"aria-expanded",
@@ -31715,9 +31561,9 @@ img.ProseMirror-separator {
 	};
 	var _hoisted_26 = ["aria-rowindex"];
 	var _hoisted_27 = ["aria-colindex", "title"];
-	var GUTTER = 46;
+	var GUTTER = 32;
 	var ADD_W = 36;
-	var HEAD_H = 32;
+	var HEAD_H = 36;
 	var FOOT_H = 32;
 	/** The key of the header in `active`. */
 	var HEAD = "head";
@@ -31742,6 +31588,7 @@ img.ProseMirror-separator {
 			const uid = (0, vue.useId)();
 			const wordOf = (n) => itemWord(props.collection, n);
 			const openKey = keyLabel(mango, "Enter");
+			/** The checkbox stands where a row's icon does, the handle before it; the names start at 40. */
 			const WIDTHS = {
 				text: 200,
 				number: 110,
@@ -31763,9 +31610,14 @@ img.ProseMirror-separator {
 			const cols = (0, vue.computed)(() => {
 				const out = [];
 				let left = 0;
+				const fields = props.view.columns.flatMap((c) => {
+					const p = c.visible ? propertyOf(props.collection, c.propertyId) : null;
+					return p ? [p] : [];
+				});
+				const others = fields.reduce((n, p) => n + (draftWidths.value[p.id] ?? props.view.widths[p.id] ?? WIDTHS[p.type]), 0);
 				const add = (id, field, name, fallback) => {
 					let width = draftWidths.value[id] ?? props.view.widths[id] ?? fallback;
-					if (!field) width = Math.min(width, Math.max(130, Math.round(viewport.width * .55) - GUTTER));
+					if (!field && left + width + others > viewport.width - GUTTER - ADD_W) width = Math.min(width, Math.max(130, Math.round(viewport.width * .55) - GUTTER));
 					out.push({
 						id,
 						field,
@@ -31775,11 +31627,8 @@ img.ProseMirror-separator {
 					});
 					left += width;
 				};
-				add(TITLE, null, strings.title, 300);
-				for (const c of props.view.columns) {
-					const p = c.visible ? propertyOf(props.collection, c.propertyId) : null;
-					if (p) add(p.id, p, p.name || strings$5.untitled, WIDTHS[p.type]);
-				}
+				add(TITLE, null, strings.title, Math.max(300, viewport.width - GUTTER - ADD_W - others));
+				for (const p of fields) add(p.id, p, p.name || strings$5.untitled, WIDTHS[p.type]);
 				return out;
 			});
 			const colIndex = (0, vue.computed)(() => new Map(cols.value.map((c, i) => [c.id, i])));
@@ -31788,6 +31637,13 @@ img.ProseMirror-separator {
 			const sorted = (0, vue.computed)(() => props.view.sorts.length > 0);
 			const grid = (0, vue.ref)(null);
 			const scrollTop = (0, vue.ref)(0);
+			/** Something is under the title: its edge shows. */
+			const aside = (0, vue.ref)(false);
+			function onScroll(e) {
+				const el = e.target;
+				scrollTop.value = el.scrollTop;
+				aside.value = el.scrollLeft > 0;
+			}
 			const lines = (0, vue.computed)(() => linesOf(props.result, props.readonly));
 			const lineIndex = (0, vue.computed)(() => new Map(lines.value.map((l, i) => [l.key, i])));
 			const bodyHeight = (0, vue.computed)(() => Math.max(0, viewport.height - HEAD_H - FOOT_H));
@@ -31877,9 +31733,9 @@ img.ProseMirror-separator {
 				const el = grid.value;
 				if (!el) return;
 				if (index >= 0) {
-					const top = index * 32;
+					const top = index * 28;
 					if (top < el.scrollTop) el.scrollTop = top;
-					else if (top + 32 > el.scrollTop + bodyHeight.value) el.scrollTop = top + 32 - bodyHeight.value;
+					else if (top + 28 > el.scrollTop + bodyHeight.value) el.scrollTop = top + 28 - bodyHeight.value;
 				}
 				const c = cols.value[colIndex.value.get(col) ?? 0];
 				if (!c.field) {
@@ -32229,7 +32085,7 @@ img.ProseMirror-separator {
 					move: (_, y) => {
 						const el = grid.value;
 						const at = y - el.getBoundingClientRect().top - HEAD_H + el.scrollTop;
-						const boundary = Math.max(0, Math.min(lines.value.length, Math.round(at / 32)));
+						const boundary = Math.max(0, Math.min(lines.value.length, Math.round(at / 28)));
 						rowDrag.value = {
 							ids: new Set(ids),
 							drop: dropAt(lines.value, boundary, sorted.value)
@@ -32410,7 +32266,7 @@ img.ProseMirror-separator {
 						selectTo(active.value.key);
 					} else if (active.value) setAnchor(active.value.key, /* @__PURE__ */ new Set());
 				};
-				const page = Math.max(1, Math.floor(bodyHeight.value / 32) - 1);
+				const page = Math.max(1, Math.floor(bodyHeight.value / 28) - 1);
 				if (e.altKey) {
 					if (e.shiftKey && !mod && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
 						done();
@@ -32529,7 +32385,10 @@ img.ProseMirror-separator {
 					(0, vue.createElementVNode)("div", {
 						ref_key: "grid",
 						ref: grid,
-						class: (0, vue.normalizeClass)(["pl-grid", { "is-dragging": rowDrag.value || colDrag.value }]),
+						class: (0, vue.normalizeClass)(["pl-grid", {
+							"is-dragging": rowDrag.value || colDrag.value,
+							"is-aside": aside.value
+						}]),
 						role: "grid",
 						tabindex: "0",
 						"aria-label": (0, vue.unref)(strings).grid(__props.collection.name),
@@ -32538,7 +32397,7 @@ img.ProseMirror-separator {
 						"aria-activedescendant": activeId.value,
 						"aria-readonly": __props.readonly || void 0,
 						"aria-multiselectable": "true",
-						onScrollPassive: _cache[3] || (_cache[3] = ($event) => scrollTop.value = $event.target.scrollTop),
+						onScrollPassive: onScroll,
 						onKeydown: onKey,
 						onFocus,
 						onMousedown: onMouseDown,
@@ -32594,10 +32453,6 @@ img.ProseMirror-separator {
 										y: $event.clientY
 									}), ["prevent"])
 								}, [
-									(0, vue.createVNode)(PropertyIcon_default, {
-										type: c.field?.type ?? "text",
-										class: "pl-th__icon"
-									}, null, 8, ["type"]),
 									(0, vue.createElementVNode)("span", _hoisted_7$2, (0, vue.toDisplayString)(c.name), 1),
 									sortOf(c.id) ? ((0, vue.openBlock)(), (0, vue.createBlock)(Icon_default, {
 										key: 0,
@@ -32617,7 +32472,7 @@ img.ProseMirror-separator {
 							!__props.readonly ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("button", {
 								key: 0,
 								type: "button",
-								class: (0, vue.normalizeClass)(["pl-th-add", { "is-open": popover.value?.kind === "add" }]),
+								class: (0, vue.normalizeClass)(["icon-btn icon-btn--sm pl-th-add", { "is-active": popover.value?.kind === "add" }]),
 								"aria-label": (0, vue.unref)(strings).addProperty,
 								title: (0, vue.unref)(strings).addProperty,
 								"aria-haspopup": "dialog",
@@ -32630,7 +32485,7 @@ img.ProseMirror-separator {
 						(0, vue.createElementVNode)("div", {
 							class: "pl-body",
 							role: "rowgroup",
-							style: (0, vue.normalizeStyle)({ height: `${lines.value.length * (0, vue.unref)(32) + (selection.value.size ? 52 : 0)}px` })
+							style: (0, vue.normalizeStyle)({ height: `${lines.value.length * (0, vue.unref)(28) + (selection.value.size ? 52 : 0)}px` })
 						}, [((0, vue.openBlock)(true), (0, vue.createElementBlock)(vue.Fragment, null, (0, vue.renderList)(shown.value, ({ line, index }) => {
 							return (0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: line.key }, [line.kind === "item" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", {
 								key: 0,
@@ -32640,7 +32495,7 @@ img.ProseMirror-separator {
 									"is-moving": rowDrag.value?.ids.has(line.item.id),
 									"is-editing": editing.value?.key === line.key
 								}]),
-								style: (0, vue.normalizeStyle)({ top: `${index * (0, vue.unref)(32)}px` }),
+								style: (0, vue.normalizeStyle)({ top: `${index * (0, vue.unref)(28)}px` }),
 								role: "row",
 								"aria-rowindex": index + 2,
 								"aria-selected": selection.value.has(line.item.id),
@@ -32709,22 +32564,21 @@ img.ProseMirror-separator {
 									(0, vue.createElementVNode)("span", {
 										class: (0, vue.normalizeClass)(["pl-title__text", { "is-untitled": !line.item.title }]),
 										title: line.item.title || void 0
-									}, (0, vue.toDisplayString)(line.item.title || (0, vue.unref)(strings).untitled), 11, _hoisted_14$1),
+									}, (0, vue.toDisplayString)(line.item.title || (0, vue.unref)(strings).untitled), 11, _hoisted_14),
 									line.item.chats.length ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(ThreadDot)), {
 										key: 1,
 										"thread-id": line.item.chats.at(-1),
-										size: 11,
 										class: "pl-title__dot"
 									}, null, 8, ["thread-id"])) : (0, vue.createCommentVNode)("v-if", true),
 									(0, vue.createElementVNode)("button", {
 										type: "button",
-										class: "pl-open",
+										class: "icon-btn icon-btn--sm pl-open",
 										tabindex: "-1",
 										"aria-label": (0, vue.unref)(strings).openItem(line.item.title),
 										title: `${(0, vue.unref)(strings).open} (${(0, vue.unref)(openKey)})`,
 										onMousedown: _cache[2] || (_cache[2] = (0, vue.withModifiers)(() => {}, ["stop", "prevent"])),
 										onClick: (0, vue.withModifiers)(($event) => emit("open", line.item.id), ["stop"])
-									}, [(0, vue.createVNode)(Icon_default, { name: "panel-right-open" }), (0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)((0, vue.unref)(strings).open), 1)], 40, _hoisted_15$1)
+									}, [(0, vue.createVNode)(Icon_default, { name: "panel-right-open" })], 40, _hoisted_15)
 								], 64)) : c.field.type === "checkbox" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("button", {
 									key: 2,
 									type: "button",
@@ -32738,14 +32592,14 @@ img.ProseMirror-separator {
 								}, [(0, vue.createElementVNode)("span", { class: (0, vue.normalizeClass)(["pl-box", { "is-on": (0, vue.unref)(valueOf)(line.item, c.field) === true }]) }, [(0, vue.unref)(valueOf)(line.item, c.field) === true ? ((0, vue.openBlock)(), (0, vue.createBlock)(Icon_default, {
 									key: 0,
 									name: "check"
-								})) : (0, vue.createCommentVNode)("v-if", true)], 2)], 8, _hoisted_16$1)) : c.field.type === "unsupported" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_17$1, (0, vue.toDisplayString)((0, vue.unref)(valueText)((0, vue.unref)(valueOf)(line.item, c.field), c.field)), 1)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_18$1, [(0, vue.createVNode)(ValueView_default, {
+								})) : (0, vue.createCommentVNode)("v-if", true)], 2)], 8, _hoisted_16)) : c.field.type === "unsupported" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_17, (0, vue.toDisplayString)((0, vue.unref)(valueText)((0, vue.unref)(valueOf)(line.item, c.field), c.field)), 1)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_18, [(0, vue.createVNode)(ValueView_default, {
 									property: c.field,
 									item: line.item
 								}, null, 8, ["property", "item"])]))], 46, _hoisted_13$1);
 							}), 128))], 46, _hoisted_10$2)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", {
 								key: 1,
 								class: (0, vue.normalizeClass)(["pl-tr", line.kind === "group" ? "pl-tr--group" : "pl-tr--add"]),
-								style: (0, vue.normalizeStyle)({ top: `${index * (0, vue.unref)(32)}px` }),
+								style: (0, vue.normalizeStyle)({ top: `${index * (0, vue.unref)(28)}px` }),
 								role: "row",
 								"aria-rowindex": index + 2
 							}, [(0, vue.createElementVNode)("div", {
@@ -32773,7 +32627,7 @@ img.ProseMirror-separator {
 								!__props.readonly ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("button", {
 									key: 2,
 									type: "button",
-									class: "pl-line__add",
+									class: "icon-btn icon-btn--sm pl-line__add",
 									tabindex: "-1",
 									"aria-label": (0, vue.unref)(strings).newItemIn(wordOf(1), groupName(line.group)),
 									title: (0, vue.unref)(strings).newItemIn(wordOf(1), groupName(line.group)),
@@ -32786,11 +32640,11 @@ img.ProseMirror-separator {
 								}),
 								(0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)((0, vue.unref)(strings).newItem(wordOf(1))), 1),
 								isEmpty.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_24, (0, vue.toDisplayString)((0, vue.unref)(strings).empty(wordOf(2))), 1)) : (0, vue.createCommentVNode)("v-if", true)
-							], 64))], 42, _hoisted_20$1)], 14, _hoisted_19$1))], 64);
+							], 64))], 42, _hoisted_20)], 14, _hoisted_19))], 64);
 						}), 128)), rowDrag.value?.drop ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", {
 							key: 0,
 							class: "pl-dropline",
-							style: (0, vue.normalizeStyle)({ top: `${rowDrag.value.drop.boundary * (0, vue.unref)(32) - 1}px` }),
+							style: (0, vue.normalizeStyle)({ top: `${rowDrag.value.drop.boundary * (0, vue.unref)(28) - 1}px` }),
 							"aria-hidden": "true"
 						}, null, 4)) : (0, vue.createCommentVNode)("v-if", true)], 4),
 						__props.readonly && isEmpty.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_25, (0, vue.toDisplayString)((0, vue.unref)(strings).empty(wordOf(2))), 1)) : (0, vue.createCommentVNode)("v-if", true),
@@ -32798,7 +32652,7 @@ img.ProseMirror-separator {
 							class: "pl-tr pl-tr--foot",
 							role: "row",
 							"aria-rowindex": lines.value.length + 2
-						}, [_cache[4] || (_cache[4] = (0, vue.createElementVNode)("div", {
+						}, [_cache[3] || (_cache[3] = (0, vue.createElementVNode)("div", {
 							class: "pl-gutter",
 							role: "gridcell",
 							"aria-colindex": "1"
@@ -32964,8 +32818,11 @@ img.ProseMirror-separator {
 					applied.value = text;
 				}, 80);
 			});
+			/** The search field shows: asked for, or in use. */
+			const searching = (0, vue.ref)(false);
 			(0, vue.watch)(() => route.value.collectionId, () => {
 				search.value = "";
+				searching.value = false;
 			});
 			const DAYS = /* @__PURE__ */ new Set([
 				"today",
@@ -32985,10 +32842,11 @@ img.ProseMirror-separator {
 				});
 			});
 			const filtering = (0, vue.computed)(() => !!view.value?.filter.conditions.some(isActive));
-			const hasBar = (0, vue.computed)(() => !!view.value && view.value.filter.conditions.length + view.value.sorts.length > 0);
+			const hasBar = (0, vue.computed)(() => !!view.value && (searching.value || search.value !== "" || view.value.filter.conditions.length + view.value.sorts.length > 0));
 			const noMatches = (0, vue.computed)(() => !!result.value && result.value.total > 0 && !result.value.items.length && (filtering.value || applied.value.trim() !== ""));
 			function clearAll() {
 				search.value = "";
+				searching.value = false;
 				if (filtering.value && collection.value && view.value) props.store.updateView(collection.value.id, view.value.id, { filter: {
 					match: view.value.filter.match,
 					conditions: []
@@ -33029,8 +32887,19 @@ img.ProseMirror-separator {
 				if (readonly.value || list.value?.status !== "ready") return;
 				if (covered.value || item.value && sideOver.value) go({ itemId: void 0 });
 				search.value = "";
+				searching.value = false;
 				await (0, vue.nextTick)();
 				viewRef.value?.newItem();
+			}
+			async function openSearch() {
+				searching.value = true;
+				await (0, vue.nextTick)();
+				bar.value?.focusSearch();
+			}
+			function closeSearch(toView) {
+				search.value = "";
+				searching.value = false;
+				if (toView) focusView();
 			}
 			async function editFilter(id) {
 				await (0, vue.nextTick)();
@@ -33069,7 +32938,7 @@ img.ProseMirror-separator {
 				const key = e.key.toLowerCase();
 				if (key === "f" && !e.shiftKey) {
 					if (!collection.value || covered.value) return;
-					head.value?.openSearch();
+					openSearch();
 				} else if (key === "z" || key === "y" && !e.shiftKey) {
 					if (inTextField(target)) return;
 					if (key === "y" || e.shiftKey) props.store.redo();
@@ -33106,10 +32975,7 @@ img.ProseMirror-separator {
 				}, [(0, vue.unref)(status) === "error" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_1$1, [
 					(0, vue.createElementVNode)("p", _hoisted_2$1, (0, vue.toDisplayString)((0, vue.unref)(strings$5).loadFailed), 1),
 					(0, vue.unref)(error) ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_3$1, (0, vue.toDisplayString)((0, vue.unref)(error)), 1)) : (0, vue.createCommentVNode)("v-if", true),
-					((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
-						size: "sm",
-						onClick: _cache[0] || (_cache[0] = ($event) => __props.store.load())
-					}, {
+					((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), { onClick: _cache[0] || (_cache[0] = ($event) => __props.store.load()) }, {
 						default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$5).retry), 1)]),
 						_: 1
 					}))
@@ -33123,8 +32989,7 @@ img.ProseMirror-separator {
 					(0, vue.createVNode)(PlannerHeader_default, {
 						ref_key: "head",
 						ref: head,
-						search: search.value,
-						"onUpdate:search": _cache[1] || (_cache[1] = ($event) => search.value = $event),
+						searching: searching.value || search.value !== "",
 						collection: collection.value,
 						view: view.value,
 						readonly: readonly.value,
@@ -33137,9 +33002,9 @@ img.ProseMirror-separator {
 						onNewCollection: newCollection,
 						onNewItem: newItem,
 						onFiltered: editFilter,
-						onToView: focusView
+						onSearch: _cache[1] || (_cache[1] = ($event) => searching.value || search.value ? closeSearch(true) : openSearch())
 					}, null, 8, [
-						"search",
+						"searching",
 						"collection",
 						"view",
 						"readonly",
@@ -33148,20 +33013,23 @@ img.ProseMirror-separator {
 						"width",
 						"covered"
 					]),
-					banner.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_4$1, [
-						(0, vue.createVNode)(Icon_default, { name: banner.value.icon }, null, 8, ["name"]),
-						(0, vue.createElementVNode)("strong", null, (0, vue.toDisplayString)(banner.value.title), 1),
-						(0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)(banner.value.body), 1)
-					])) : (0, vue.createCommentVNode)("v-if", true),
+					banner.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_4$1, [(0, vue.createVNode)(Icon_default, { name: banner.value.icon }, null, 8, ["name"]), (0, vue.createElementVNode)("span", null, [(0, vue.createElementVNode)("b", null, (0, vue.toDisplayString)(banner.value.title), 1), (0, vue.createTextVNode)(" " + (0, vue.toDisplayString)(banner.value.body), 1)])])) : (0, vue.createCommentVNode)("v-if", true),
 					hasBar.value && !covered.value ? ((0, vue.openBlock)(), (0, vue.createBlock)(FilterBar_default, {
 						key: 1,
 						ref_key: "bar",
 						ref: bar,
+						search: search.value,
+						"onUpdate:search": _cache[2] || (_cache[2] = ($event) => search.value = $event),
+						searching: searching.value || search.value !== "",
 						collection: collection.value,
 						view: view.value,
 						readonly: readonly.value,
-						onAdd: _cache[2] || (_cache[2] = (el) => head.value?.openFilter(el))
+						onAdd: _cache[3] || (_cache[3] = (el) => head.value?.openFilter(el)),
+						onCloseSearch: closeSearch,
+						onToView: focusView
 					}, null, 8, [
+						"search",
+						"searching",
 						"collection",
 						"view",
 						"readonly"
@@ -33169,10 +33037,7 @@ img.ProseMirror-separator {
 					list.value?.status === "error" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_5$1, [
 						(0, vue.createElementVNode)("p", _hoisted_6$1, (0, vue.toDisplayString)((0, vue.unref)(shell).itemsFailed((0, vue.unref)(itemWord)(collection.value, 2))), 1),
 						list.value.error ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_7$1, (0, vue.toDisplayString)(list.value.error), 1)) : (0, vue.createCommentVNode)("v-if", true),
-						((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
-							size: "sm",
-							onClick: _cache[3] || (_cache[3] = ($event) => __props.store.loadItems(collection.value.id))
-						}, {
+						((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), { onClick: _cache[4] || (_cache[4] = ($event) => __props.store.loadItems(collection.value.id)) }, {
 							default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$5).retry), 1)]),
 							_: 1
 						}))
@@ -33180,15 +33045,11 @@ img.ProseMirror-separator {
 						(0, vue.withDirectives)((0, vue.createElementVNode)("div", {
 							class: "pl-view",
 							inert: full.value
-						}, [noMatches.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_10$1, [
-							(0, vue.createVNode)(Icon_default, { name: "search-x" }),
-							(0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)(applied.value.trim() ? (0, vue.unref)(shell).noMatchesSearch(applied.value.trim(), (0, vue.unref)(itemWord)(collection.value, 2)) : (0, vue.unref)(shell).noMatches((0, vue.unref)(itemWord)(collection.value, 2))), 1),
-							(0, vue.createElementVNode)("button", {
-								type: "button",
-								class: "pl-small pl-note__act",
-								onClick: clearAll
-							}, (0, vue.toDisplayString)(applied.value.trim() && filtering.value ? (0, vue.unref)(shell).clearAll : filtering.value ? (0, vue.unref)(shell).clearFilters : (0, vue.unref)(shell).clearSearch), 1)
-						])) : (0, vue.createCommentVNode)("v-if", true), ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)(view.value.type === "board" ? BoardView_default : TableView_default), {
+						}, [noMatches.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_10$1, [(0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)(applied.value.trim() ? (0, vue.unref)(shell).noMatchesSearch(applied.value.trim(), (0, vue.unref)(itemWord)(collection.value, 2)) : (0, vue.unref)(shell).noMatches((0, vue.unref)(itemWord)(collection.value, 2))), 1), (0, vue.createElementVNode)("button", {
+							type: "button",
+							class: "btn btn--ghost btn--sm pl-note__act",
+							onClick: clearAll
+						}, (0, vue.toDisplayString)(applied.value.trim() && filtering.value ? (0, vue.unref)(shell).clearAll : filtering.value ? (0, vue.unref)(shell).clearFilters : (0, vue.unref)(shell).clearSearch), 1)])) : (0, vue.createCommentVNode)("v-if", true), ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)(view.value.type === "board" ? BoardView_default : TableView_default), {
 							key: `${collection.value.id}/${view.value.id}/${view.value.type}`,
 							ref_key: "viewRef",
 							ref: viewRef,
@@ -33199,7 +33060,7 @@ img.ProseMirror-separator {
 							search: applied.value,
 							readonly: readonly.value,
 							"open-item-id": item.value,
-							onOpen: _cache[4] || (_cache[4] = (id) => go({ itemId: id }))
+							onOpen: _cache[5] || (_cache[5] = (id) => go({ itemId: id }))
 						}, null, 40, [
 							"collection",
 							"view",
@@ -33246,6 +33107,24 @@ img.ProseMirror-separator {
 			};
 		}
 	}), [["__scopeId", "data-v-7a7a37b1"]]);
+	// plugins/planner/src/due.ts
+	/**
+	* How many items are due today or overdue, by the collection's first date. Only where a board tells what is done
+	* (its last column, or a ticked box): elsewhere a date that has passed would count for good.
+	*/
+	function dueCount(collection, items, now) {
+		const date = collection.properties.find((p) => p.type === "date");
+		const board = collection.views.find((v) => v.type === "board" && v.groupBy);
+		const group = board?.groupBy ? propertyOf(collection, board.groupBy) : null;
+		const last = group?.type === "checkbox" ? true : group?.type === "select" && group.options.length > 1 ? group.options.at(-1).id : null;
+		if (!date || !group || last === null) return 0;
+		const today = localDate(now);
+		return items.filter((item) => {
+			const v = valueOf(item, date);
+			if (!v || (v.end ?? v.start).slice(0, 10) > today) return false;
+			return valueOf(item, group) !== last;
+		}).length;
+	}
 	// plugins/planner/src/data/source.ts
 	var SourceError = class extends Error {
 		kind;
@@ -34286,27 +34165,24 @@ img.ProseMirror-separator {
 	// plugins/planner/src/shell/ServerSettings.vue?vue&type=script&setup=true&lang.ts
 	var _hoisted_1 = { class: "pl-server" };
 	var _hoisted_2 = { class: "pl-server__intro" };
-	var _hoisted_3 = { class: "pl-server__row" };
-	var _hoisted_4 = { class: "pl-server__text" };
-	var _hoisted_5 = { class: "pl-server__label" };
-	var _hoisted_6 = { class: "pl-server__hint" };
-	var _hoisted_7 = { class: "pl-server__url" };
-	var _hoisted_8 = { class: "pl-server__row" };
-	var _hoisted_9 = { class: "pl-server__text" };
-	var _hoisted_10 = { class: "pl-server__label" };
-	var _hoisted_11 = { class: "pl-server__row" };
-	var _hoisted_12 = { class: "pl-server__text" };
-	var _hoisted_13 = {
-		class: "pl-server__label",
-		for: "pl-server-name"
+	var _hoisted_3 = { class: "m-set" };
+	var _hoisted_4 = { class: "m-set__s pl-server__url" };
+	var _hoisted_5 = { class: "m-set__c" };
+	var _hoisted_6 = { class: "m-set" };
+	var _hoisted_7 = { class: "m-set__c" };
+	var _hoisted_8 = {
+		key: 0,
+		class: "is-done",
+		role: "status"
 	};
-	var _hoisted_14 = { class: "pl-server__hint" };
-	var _hoisted_15 = ["aria-invalid"];
-	var _hoisted_16 = { class: "pl-server__row" };
-	var _hoisted_17 = { class: "pl-server__text" };
-	var _hoisted_18 = { class: "pl-server__label" };
-	var _hoisted_19 = { class: "pl-server__hint" };
-	var _hoisted_20 = { class: "pl-server__foot" };
+	var _hoisted_9 = { for: "pl-server-name" };
+	var _hoisted_10 = { class: "m-set__s" };
+	var _hoisted_11 = {
+		key: 0,
+		class: "m-set__c pl-server__name"
+	};
+	var _hoisted_12 = { class: "m-set" };
+	var _hoisted_13 = { class: "m-set__c m-second" };
 	// plugins/planner/src/shell/ServerSettings.vue
 	var ServerSettings_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
 		__name: "ServerSettings",
@@ -34318,7 +34194,7 @@ img.ProseMirror-separator {
 			const props = __props;
 			(0, vue.provide)(PLANNER, props.planner);
 			const { mango, store } = props.planner;
-			const { Button, Field } = mango.ui.components;
+			const { Button, Field, Input } = mango.ui.components;
 			const s = strings$5.server;
 			const address = (0, vue.ref)("");
 			const token = (0, vue.ref)("");
@@ -34395,52 +34271,44 @@ img.ProseMirror-separator {
 			}
 			return (_ctx, _cache) => {
 				return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_1, [(0, vue.createElementVNode)("p", _hoisted_2, (0, vue.toDisplayString)((0, vue.unref)(s).intro), 1), url.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [
-					(0, vue.createElementVNode)("div", _hoisted_3, [(0, vue.createElementVNode)("div", _hoisted_4, [(0, vue.createElementVNode)("div", _hoisted_5, (0, vue.toDisplayString)(said.value?.space.name ?? (0, vue.unref)(s).space), 1), (0, vue.createElementVNode)("p", _hoisted_6, [(0, vue.createElementVNode)("span", _hoisted_7, (0, vue.toDisplayString)(url.value), 1)])]), ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
-						variant: "secondary",
-						onClick: disconnect
-					}, {
+					(0, vue.createElementVNode)("div", _hoisted_3, [(0, vue.createElementVNode)("div", null, [(0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)(said.value?.space.name ?? (0, vue.unref)(s).space), 1), (0, vue.createElementVNode)("span", _hoisted_4, (0, vue.toDisplayString)(url.value), 1)]), (0, vue.createElementVNode)("div", _hoisted_5, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), { onClick: disconnect }, {
 						default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(s).disconnect), 1)]),
 						_: 1
-					}))]),
-					(0, vue.createElementVNode)("div", _hoisted_8, [(0, vue.createElementVNode)("div", _hoisted_9, [(0, vue.createElementVNode)("div", _hoisted_10, (0, vue.toDisplayString)((0, vue.unref)(s).connection), 1), state.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", {
+					}))])]),
+					(0, vue.createElementVNode)("div", _hoisted_6, [(0, vue.createElementVNode)("div", null, [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(s).connection), 1), state.value && state.value.tone !== "good" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", {
 						key: 0,
-						class: (0, vue.normalizeClass)(["pl-server__state", `is-${state.value.tone}`]),
+						class: (0, vue.normalizeClass)(["m-set__s", state.value.tone === "warn" ? "is-wait" : "is-fail"]),
 						role: "status"
-					}, [(0, vue.createVNode)(Icon_default, { name: state.value.tone === "good" ? "cloud" : "cloud-off" }, null, 8, ["name"]), (0, vue.createTextVNode)((0, vue.toDisplayString)(state.value.text), 1)], 2)) : (0, vue.createCommentVNode)("v-if", true)])]),
-					(0, vue.createElementVNode)("div", _hoisted_11, [
-						(0, vue.createElementVNode)("div", _hoisted_12, [(0, vue.createElementVNode)("label", _hoisted_13, (0, vue.toDisplayString)((0, vue.unref)(s).yourName), 1), (0, vue.createElementVNode)("p", _hoisted_14, (0, vue.toDisplayString)(me.value ? (0, vue.unref)(s).yourNameHint(said.value?.space.name ?? (0, vue.unref)(s).space) : (0, vue.unref)(s).noName), 1)]),
-						me.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("form", {
-							key: 0,
-							class: "pl-server__name",
-							onSubmit: (0, vue.withModifiers)(rename, ["prevent"])
-						}, [(0, vue.withDirectives)((0, vue.createElementVNode)("input", {
+					}, (0, vue.toDisplayString)(state.value.text), 3)) : (0, vue.createCommentVNode)("v-if", true)]), (0, vue.createElementVNode)("div", _hoisted_7, [state.value?.tone === "good" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_8, (0, vue.toDisplayString)(state.value.text), 1)) : (0, vue.createCommentVNode)("v-if", true)])]),
+					(0, vue.createElementVNode)("form", {
+						class: (0, vue.normalizeClass)(["m-set", { "is-stacked": !!me.value }]),
+						onSubmit: (0, vue.withModifiers)(rename, ["prevent"])
+					}, [
+						(0, vue.createElementVNode)("div", null, [(0, vue.createElementVNode)("label", _hoisted_9, (0, vue.toDisplayString)((0, vue.unref)(s).yourName), 1), (0, vue.createElementVNode)("span", _hoisted_10, (0, vue.toDisplayString)(me.value ? (0, vue.unref)(s).yourNameHint(said.value?.space.name ?? (0, vue.unref)(s).space) : (0, vue.unref)(s).noName), 1)]),
+						me.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_11, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Input)), {
 							id: "pl-server-name",
+							modelValue: draft.value,
 							"onUpdate:modelValue": _cache[0] || (_cache[0] = ($event) => draft.value = $event),
-							class: "input",
-							type: "text",
 							maxlength: "64",
-							autocomplete: "off",
-							spellcheck: "false",
-							"aria-invalid": nameError.value ? "true" : void 0,
+							invalid: !!nameError.value,
 							"aria-describedby": "pl-server-name-note",
 							onInput: typed
-						}, null, 40, _hoisted_15), [[vue.vModelText, draft.value]]), ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
-							variant: "secondary",
+						}, null, 40, ["modelValue", "invalid"])), ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
 							type: "submit",
 							disabled: !changed.value,
 							loading: renaming.value
 						}, {
 							default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(s).rename), 1)]),
 							_: 1
-						}, 8, ["disabled", "loading"]))], 32)) : (0, vue.createCommentVNode)("v-if", true),
-						nameError.value || renamed.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", {
+						}, 8, ["disabled", "loading"]))])) : (0, vue.createCommentVNode)("v-if", true),
+						nameError.value || renamed.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", {
 							key: 1,
 							id: "pl-server-name-note",
-							class: (0, vue.normalizeClass)(["pl-server__note", { "is-bad": nameError.value }]),
+							class: (0, vue.normalizeClass)(["m-set__s", nameError.value ? "is-fail" : "is-done"]),
 							role: "status"
-						}, [(0, vue.createVNode)(Icon_default, { name: nameError.value ? "circle-alert" : "check" }, null, 8, ["name"]), (0, vue.createTextVNode)((0, vue.toDisplayString)(nameError.value ?? (0, vue.unref)(s).renamed), 1)], 2)) : (0, vue.createCommentVNode)("v-if", true)
-					]),
-					(0, vue.createElementVNode)("div", _hoisted_16, [(0, vue.createElementVNode)("div", _hoisted_17, [(0, vue.createElementVNode)("div", _hoisted_18, (0, vue.toDisplayString)((0, vue.unref)(s).access), 1), (0, vue.createElementVNode)("p", _hoisted_19, (0, vue.toDisplayString)(access.value), 1)])])
+						}, (0, vue.toDisplayString)(nameError.value ?? (0, vue.unref)(s).renamed), 3)) : (0, vue.createCommentVNode)("v-if", true)
+					], 34),
+					(0, vue.createElementVNode)("div", _hoisted_12, [(0, vue.createElementVNode)("div", null, (0, vue.toDisplayString)((0, vue.unref)(s).access), 1), (0, vue.createElementVNode)("div", _hoisted_13, (0, vue.toDisplayString)(access.value), 1)])
 				], 64)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("form", {
 					key: 1,
 					class: "pl-server__form",
@@ -34450,16 +34318,15 @@ img.ProseMirror-separator {
 						label: (0, vue.unref)(s).address,
 						for: "pl-server-address"
 					}, {
-						default: (0, vue.withCtx)(() => [(0, vue.withDirectives)((0, vue.createElementVNode)("input", {
+						default: (0, vue.withCtx)(() => [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Input)), {
 							id: "pl-server-address",
+							modelValue: address.value,
 							"onUpdate:modelValue": _cache[1] || (_cache[1] = ($event) => address.value = $event),
-							class: "input",
 							type: "url",
 							inputmode: "url",
-							placeholder: "https://planner.example.com",
-							autocomplete: "off",
-							spellcheck: "false"
-						}, null, 512), [[vue.vModelText, address.value]])]),
+							mono: "",
+							placeholder: "https://planner.example.com"
+						}, null, 8, ["modelValue"]))]),
 						_: 1
 					}, 8, ["label"])),
 					((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Field)), {
@@ -34468,22 +34335,22 @@ img.ProseMirror-separator {
 						error: error.value,
 						for: "pl-server-token"
 					}, {
-						default: (0, vue.withCtx)(() => [(0, vue.withDirectives)((0, vue.createElementVNode)("input", {
+						default: (0, vue.withCtx)(() => [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Input)), {
 							id: "pl-server-token",
+							modelValue: token.value,
 							"onUpdate:modelValue": _cache[2] || (_cache[2] = ($event) => token.value = $event),
-							class: "input pl-server__token",
 							type: "password",
+							mono: "",
 							placeholder: "pls_…",
-							autocomplete: "off",
-							spellcheck: "false"
-						}, null, 512), [[vue.vModelText, token.value]])]),
+							invalid: !!error.value
+						}, null, 8, ["modelValue", "invalid"]))]),
 						_: 1
 					}, 8, [
 						"label",
 						"hint",
 						"error"
 					])),
-					(0, vue.createElementVNode)("div", _hoisted_20, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
+					(0, vue.createElementVNode)("div", null, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
 						variant: "primary",
 						type: "submit",
 						loading: busy.value
@@ -36434,6 +36301,11 @@ img.ProseMirror-separator {
 				...route
 			})
 		};
+		/** At the end of the planner's row in the sidebar. */
+		const due = (0, vue.computed)(() => {
+			const n = store.collections.value.reduce((sum, c) => sum + dueCount(c, store.items(c.id).items, store.now.value), 0);
+			return n ? strings$5.due(n) : "";
+		});
 		/** The collections are there; says so when they could not be read. */
 		async function loaded() {
 			if (store.status.value !== "ready") await store.load();
@@ -36488,6 +36360,7 @@ img.ProseMirror-separator {
 			title: strings$5.planner,
 			icon: ICON,
 			shortcut: "planner",
+			info: () => due.value,
 			active: isOpen,
 			run: () => open()
 		});

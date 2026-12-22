@@ -50,15 +50,15 @@ In an environment, creating and cloning run the Lore CLI inside it, signed in th
 
 ## Your own Lore server on a Linux machine
 
-A Lore server runs on a machine in [Environments](./environments): **Add machine** there with the Lore server component ticked (**Set up a server…** in **Settings > Version control > Lore** opens that same dialog), or **Set up…** in the Lore server section of a machine already there.
+A Lore server runs on a machine in [Environments](./environments): **Run your own server** in **Settings > Version control > Lore** opens **Add machine** with the Lore server chosen, or tick **Lore server** under **Add agents or tools…** on the page of a machine already there.
 
 1. **Mango looks first.** With keys, it checks the machine (Docker, Incus, systemd, sudo, its addresses) without changing anything. With a password it can't, and you decide.
 2. **Pick how it runs:** in Docker (Epic's own server image, pinned by digest; x86_64) or as a systemd service (the pinned, checksum-checked release).
 3. **Pick the address and port** it listens on. Its HTTP endpoint stays off.
 
-Every step runs in a terminal in the dialog. The machine's own setup signs in to your account, where `ssh` asks for the machine's password and `sudo` for yours; the Lore server then runs as the machine's `agent` user, which needs no password. Mango never sees or keeps a password. It joins Settings > Version control > Lore, where its row leads back to the machine.
+Every step runs on the machine's page and goes on when you leave it. The machine's own setup signs in to your account in a terminal there, where `ssh` asks for the machine's password and `sudo` for yours; the Lore server then runs as the machine's `agent` user, which needs no password. Mango never sees or keeps a password. It joins Settings > Version control > Lore, where its row leads back to the machine.
 
-The Lore server section on the machine's page shows how it runs, where it listens and its address for clients, with **Change…**, **Update**, **Restart** and **Remove from the machine**. Removing asks first and keeps the data: the `mango-lore-data` volume or `/var/lib/lore`.
+The Lore server section on the machine's page shows how it runs, where it listens and its address for clients, with **Change…**, and updating, restarting and removing it in its ⋯ menu. Removing asks first and keeps the data: the `mango-lore-data` volume or `/var/lib/lore`.
 
 A machine with Incus can be an Incus server instead, where the Lore server gets its own container.
 
@@ -66,7 +66,7 @@ Lore servers set up on a machine by Mango 0.14 or earlier move to Environments b
 
 ## A Lore server in an environment
 
-Tick the **Lore server** component when you create an environment. It runs as a service with its data in `/var/lib/lore`, a pinned release checked against its SHA-256.
+Tick **Lore server** when you create an environment, or add it later with **Add agents or tools…**. It runs as a service with its data in `/var/lib/lore`, a pinned release checked against its SHA-256.
 
 The other environments on that server reach it right away at `lore://<name>.incus`. To reach it from this computer and anywhere else, tick **Reachable from outside this server** (or **Publish…** on its page later) and pick:
 
@@ -75,11 +75,11 @@ The other environments on that server reach it right away at `lore://<name>.incu
 
 Mango forwards UDP (what the CLI speaks) and TCP on that port into the environment and says whether this computer reaches it. When `ufw`, `firewalld` or an nftables rule on the server would block it, Mango shows the command that opens the port; it never changes a firewall itself. A cloud provider's security group has to allow the port too.
 
-The **Lore server** section on the environment's page has both URLs to copy, **Stop publishing** and **Use as Lore server**.
+The **Lore server** section on the environment's page has both addresses to copy (**From its server** and **From elsewhere**), **Change…** for the published one and **Use as Lore server**. **Stop publishing** is in its ⋯ menu.
 
 ## Sign-in for your Lore server
 
-Lore's server has no passwords of its own. A server Mango set up, on a machine or in a published environment, can require sign-in. Mango installs two programs beside it, both pinned and checksum-checked:
+Lore's server has no passwords of its own. A server Mango set up, on a machine or in a published environment, can require sign-in (**Require sign-in…** in its Lore server section). Mango installs two programs beside it, both pinned and checksum-checked:
 
 - **Dex** decides who may sign in: people with a password, and/or members of GitHub organisations through your own GitHub OAuth app.
 - **Caddy** gets a Let's Encrypt certificate for a domain that points at the server, over ports 80 and 443. The Lore server uses the same certificate, and picks up renewals hourly.

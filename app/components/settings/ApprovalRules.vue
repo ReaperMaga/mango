@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { Pencil, Plus, ShieldCheck, ShieldX, Trash2 } from 'lucide-vue-next'
+import { Pencil, Trash2 } from 'lucide-vue-next'
 import { useWorkspace } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
 import { MAX_RULES, ruleText, type ApprovalRule } from '~/utils/approvalRules'
 import SettingsGroup from './SettingsGroup.vue'
 import SettingsItem from './SettingsItem.vue'
+import SettingsRow from './SettingsRow.vue'
 import ApprovalRuleForm from './ApprovalRuleForm.vue'
 
 /**
@@ -73,8 +74,8 @@ watch([() => ws.settingsAnchor, () => ws.litRule], reveal)
 
 <template>
   <SettingsGroup ref="group" class="rules" :data-anchor="anchor" :title="t('rules.title')">
-    <template #actions>
-      <UiButton v-if="editing !== '+' && rules.length < MAX_RULES" size="sm" variant="ghost" @click="editing = '+'"><Plus aria-hidden="true" />{{ t('rules.add') }}</UiButton>
+    <template v-if="rules.length && editing !== '+' && rules.length < MAX_RULES" #actions>
+      <UiButton size="sm" variant="ghost" @click="editing = '+'">{{ t('rules.addMore') }}</UiButton>
     </template>
 
     <SettingsItem
@@ -84,14 +85,9 @@ watch([() => ws.settingsAnchor, () => ws.litRule], reveal)
       :class="{ 'is-lit': lit === r.id }"
       :keywords="words(r)"
     >
-      <template #icon>
-        <ShieldCheck v-if="r.action === 'allow'" class="rules__mark rules__mark--allow" />
-        <ShieldX v-else class="rules__mark rules__mark--deny" />
-      </template>
-      <template #name><span class="rules__pattern selectable" :class="{ 'is-code': r.kind !== 'search' }" :title="label(r)">{{ label(r) }}</span></template>
+      <template #name><span class="rules__pattern selectable" :class="{ 'm-mono': r.kind !== 'search' }" :title="label(r)">{{ label(r) }}</span></template>
       <template #meta>
-        <span :class="`rules__action rules__action--${r.action}`">{{ t(`rules.action.${r.action}`) }}</span>
-        <span>{{ t(`rules.kind.${r.kind}`) }}</span>
+        <span :class="{ 'is-deny': r.action === 'deny' }">{{ t(`rules.action.${r.action}`) }}</span> · {{ t(`rules.kind.${r.kind}`) }}
       </template>
       <UiIconButton size="sm" :label="t('rules.edit')" :active="editing === r.id" @click="editing = editing === r.id ? null : r.id"><Pencil /></UiIconButton>
       <UiIconButton size="sm" :label="t('rules.remove')" @click="remove(r)"><Trash2 /></UiIconButton>
@@ -102,45 +98,18 @@ watch([() => ws.settingsAnchor, () => ws.litRule], reveal)
 
     <ApprovalRuleForm v-if="editing === '+'" @save="save" @cancel="close" />
 
-    <p v-if="rules.length >= MAX_RULES" class="rules__msg">{{ t('rules.limit') }}</p>
-    <p v-if="!rules.length && editing !== '+'" class="rules__msg">{{ t('rules.empty') }}</p>
-
-    <template #note>
-      <i18n-t v-if="project === null" keypath="rules.globalNote" scope="global">
-        <template #projects><button type="button" class="rules__link" @click="ws.openSettings('projects')">{{ t('settings.nav.projects') }}</button></template>
-      </i18n-t>
-      <i18n-t v-else keypath="rules.projectNote" scope="global">
-        <template #chats><button type="button" class="rules__link" @click="ws.openApprovalRule('global', null)">{{ t('settings.nav.behavior') }}</button></template>
-      </i18n-t>
-      {{ t('rules.never') }}
-    </template>
+    <SettingsRow v-if="rules.length >= MAX_RULES" :label="t('rules.limit')" />
+    <SettingsRow v-if="!rules.length && editing !== '+'" :label="t('rules.none')" :hint="t('rules.empty')">
+      <UiButton @click="editing = '+'">{{ t('rules.addMore') }}</UiButton>
+    </SettingsRow>
   </SettingsGroup>
 </template>
 
 <style scoped>
-.rules { scroll-margin-top: var(--space-4); }
-.rules__mark { width: 16px; height: 16px; stroke-width: 1.85; }
-.rules__mark--allow { color: var(--ripe-queued-fg); }
-.rules__mark--deny { color: var(--ripe-error-fg); }
+.rules { scroll-margin-top: 16px; }
 .rules__pattern { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rules__pattern.is-code { font-family: var(--font-mono); font-size: var(--text-xs); }
-.rules__action { font-weight: 560; }
-.rules__action--allow { color: var(--ripe-queued-fg); }
-.rules__action--deny { color: var(--ripe-error-fg); }
-/* A rule a chat's line linked to: lit with the Active Wash, which fades back. */
+.is-deny { color: var(--ripe-error-fg); }
+/* A rule a chat's line linked to: lit for a moment. */
 .rules__row { transition: background-color var(--dur-med) var(--ease-out); }
 .rules__row.is-lit { background: var(--bg-active); transition-duration: var(--dur-fast); }
-
-.rules__msg { margin: 0; padding: var(--space-3) var(--space-4); font-size: var(--text-sm); color: var(--fg-subtle); text-wrap: pretty; }
-.rules__link {
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  color: var(--fg-subtle);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
-}
-.rules__link:hover { color: var(--fg); }
 </style>

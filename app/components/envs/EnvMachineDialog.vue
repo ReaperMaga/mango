@@ -1,27 +1,21 @@
 <script setup lang="ts">
-import { Box, CircleAlert, FolderOpen, LogIn, Server, TriangleAlert } from 'lucide-vue-next'
-import type { EnvComponentId, EnvHost, EnvMachineLook, EnvVersions } from '~/types/ipc'
+import type { EnvComponentId, EnvMachineLook, EnvVersions } from '~/types/ipc'
+import { setupMachine } from '~/composables/envActions'
+import { listNames, TOOL_ORDER } from '~/composables/envView'
 import { isTauri, pickFiles } from '~/composables/useBackend'
-import { effectiveComponents, envComponentName, instanceKey, useEnvironments } from '~/stores/environments'
+import { effectiveComponents, envComponentName, useEnvironments } from '~/stores/environments'
 import { useLore } from '~/stores/lore'
 import { machineHost, machineInstanceName, validSshDest } from '~/utils/loreMachine'
-import { firstUserOf } from '~/utils/loreSignIn'
-import { type MachineLoreDraft, machineLoreDraft, machineLoreProblem, setupFromDraft } from '~/utils/machineLore'
-import SettingsSegmented from '~/components/settings/SettingsSegmented.vue'
-import EnvComponentPicker from './EnvComponentPicker.vue'
+import { type MachineLoreDraft, machineLoreDraft, machineLoreProblem } from '~/utils/machineLore'
+import EnvFold from './EnvFold.vue'
 import EnvMachineLoreFields from './EnvMachineLoreFields.vue'
-import EnvTerminal from './EnvTerminal.vue'
+import EnvToolPicker from './EnvToolPicker.vue'
 
 /**
- * Add machine: any Linux machine reached over SSH, used either as one environment of its own (set up
- * like a container: the agent user, the components picked, and a Lore server with where it listens and
- * who may sign in) or as an Incus server for many environments. Mango looks at it first when SSH keys
- * get in, and suggests the Incus server when it has Incus.
- *
- * One environment: the machine is saved (with a key Mango makes for it), then set up in a terminal here,
- * where ssh and sudo ask for their passwords themselves (`env_machine_setup`); the Lore server, when
- * picked, follows in a second terminal as the agent user (`env_machine_lore`) and joins Settings > Version control > Lore.
- * An Incus server is saved and its page takes over (the Incus setup, then a Lore server when that was asked).
+ * Add machine: any Linux machine reached over SSH, used as one environment of its own, or as an Incus server for
+ * several. It is saved (one environment gets a key Mango makes for it) and the dialog closes: its page shows the setup,
+ * where ssh and sudo ask for their passwords themselves, and then its Lore server's when one was picked. Mango can look
+ * at the machine first when SSH keys get in, and suggests the server when it has Incus.
  */
 const { t } = useI18n()
 const envs = useEnvironments()
@@ -44,20 +38,10 @@ const picked = ref<Set<EnvComponentId>>(new Set())
 const versions = ref<EnvVersions>({})
 const loreDraft = ref<MachineLoreDraft>(machineLoreDraft(null))
 
-type Phase = 'form' | 'adding' | 'setup' | 'lore' | 'saving' | 'done' | 'failed'
-const phase = ref<Phase>('form')
+const adding = ref(false)
 const touched = ref(false)
 const notice = ref<string | null>(null)
-/** The machine once saved, and what its run installs. */
-const machine = ref<EnvHost | null>(null)
-const running = ref<{ components: EnvComponentId[]; versions: EnvVersions; lore: MachineLoreDraft | null } | null>(null)
-/** Which terminal failed (its output stays on screen). */
-const failedStep = ref<'setup' | 'lore' | null>(null)
-/** The step to run again: the one that failed, or the one stopped (whose terminal is gone). */
-const retryStep = ref<'setup' | 'lore' | null>(null)
-let attempt = 0
-const runKey = ref(0)
-
+const toolsOpen = ref(false)
 
 /* ---------- reaching it ---------- */
 
@@ -67,8 +51,8 @@ const authOptions = computed(() => [
   { value: 'password' as const, label: t('lore.machine.authPassword') },
 ])
 const useOptions = computed(() => [
-  { value: 'single' as const, label: t('envs.machine.useSingle'), icon: Box },
-  { value: 'incus' as const, label: t('envs.machine.useIncus'), icon: Server, disabled: auth.value === 'password', title: auth.value === 'password' ? t('envs.machine.incusNeedsKeys') : undefined },
+  { value: 'single' as const, label: t('envs.machine.useSingle') },
+  { value: 'incus' as const, label: t('envs.machine.useIncus'), disabled: auth.value === 'password', title: auth.value === 'password' ? t('envs.machine.incusNeedsKeys') : undefined },
 ])
 watch(auth, (a) => { if (a === 'password' && use.value === 'incus') use.value = 'single' })
 const setUse = (v: Use) => { use.value = v; useChosen.value = true }
@@ -158,140 +142,45 @@ const taken = computed(() => envs.machines.find(h => h.ssh === ssh.value.trim() 
 
 const invalid = computed(() => accessInvalid.value || !!taken.value || (use.value === 'single' && !!loreProblem.value))
 
+const tools = computed(() => {
+  const names = TOOL_ORDER.filter(id => components.value.includes(id)).map(envComponentName)
+  return names.length ? listNames(names) : t('envs.create.noTools')
+})
+
 /* ---------- submit ---------- */
 
 async function submit() {
   touched.value = true
   notice.value = null
-  if (invalid.value || phase.value !== 'form') return
-  if (use.value === 'incus') return addIncusServer()
-  running.value = {
-    // The Lore server is set up on its own, with where it listens: everything else in one run.
-    components: components.value.filter(id => id !== 'lore-server'),
-    versions: Object.fromEntries(Object.entries(versions.value).filter(([id]) => components.value.includes(id as EnvComponentId))),
-    lore: withLore.value ? structuredClone(toRaw(loreDraft.value)) : null,
-  }
-  phase.value = 'adding'
+  if (invalid.value || adding.value) return
+  adding.value = true
   try {
-    machine.value = await envs.addMachine({ ...access(), name: name.value.trim() })
-    startStep('setup')
+    await (use.value === 'incus' ? addServer() : addSingle())
   } catch (e) {
-    phase.value = 'form'
     notice.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    adding.value = false
   }
 }
-
+async function addSingle() {
+  const draft = withLore.value ? structuredClone(toRaw(loreDraft.value)) : null
+  const picks = Object.fromEntries(Object.entries(versions.value).filter(([id]) => components.value.includes(id as EnvComponentId)))
+  const ids = components.value
+  const h = await envs.addMachine({ ...access(), name: name.value.trim() })
+  envs.dialog = null
+  envs.select(h.id)
+  void setupMachine(h.id, ids, picks, draft)
+}
 /** An Incus server: saved, then its page leads with the Incus setup (and a Lore server environment when asked). */
-async function addIncusServer() {
-  phase.value = 'adding'
-  try {
-    const a = access()
-    const saved = await envs.saveHost({ id: '', name: shownName.value, ssh: a.ssh, port: a.port, identityFile: a.identityFile, incusRemote: null, tailscale: null })
-    envs.dialog = null
-    envs.select(saved.id)
-    if (preset.value && look.value?.incus) {
-      envs.dialog = { kind: 'create', hostId: saved.id, preset: 'lore-server' }
-    } else {
-      envs.intents[saved.id] = 'setup-incus'
-    }
-    void envs.refreshHost(saved.id)
-  } catch (e) {
-    phase.value = 'form'
-    notice.value = e instanceof Error ? e.message : String(e)
-  }
-}
-
-function startStep(step: 'setup' | 'lore') {
-  failedStep.value = null
-  retryStep.value = null
-  notice.value = null
-  runKey.value = ++attempt
-  phase.value = step
-}
-
-const startSetup = (cols: number, rows: number) =>
-  envs.setupMachine(machine.value!.id, running.value!.components, cols, rows, running.value!.versions)
-
-const startLore = (cols: number, rows: number) => {
-  const d = running.value!.lore!
-  return envs.machineLore(machine.value!.id, setupFromDraft(d), 'setup', cols, rows, { email: d.signInOn ? firstUserOf(d.signIn) : null })
-}
-
-async function onSetupExit(code: number | null) {
-  if (code !== 0) {
-    phase.value = 'failed'
-    failedStep.value = retryStep.value = 'setup'
-    // Its page shows what the machine still needs (the setup, or why it can't be reached).
-    void envs.refreshHost(machine.value!.id)
-    return
-  }
-  void envs.refreshHost(machine.value!.id)
-  if (running.value?.lore) startStep('lore')
-  else phase.value = 'done'
-}
-
-async function onLoreExit(code: number | null) {
-  if (code !== 0) {
-    phase.value = 'failed'
-    failedStep.value = retryStep.value = 'lore'
-    return
-  }
-  phase.value = 'saving'
-  const m = machine.value!
-  const d = running.value!.lore!
-  try {
-    await envs.saveMachineLore(m.id, setupFromDraft(d))
-    const saved = await lore.upsert({
-      name: d.name.trim(),
-      url: d.url.trim(),
-      insideUrl: null,
-      origin: { hostId: m.id, instance: m.machine!.instance },
-    })
-    if (saved) void lore.check(saved.url)
-    phase.value = 'done'
-  } catch (e) {
-    phase.value = 'failed'
-    failedStep.value = 'lore'
-    notice.value = t('lore.machine.saveFailed', { message: e instanceof Error ? e.message : String(e) })
-  }
-}
-
-function stop() {
-  // Unmounting the terminal ends ssh.
-  retryStep.value = phase.value === 'lore' ? 'lore' : 'setup'
-  failedStep.value = null
-  phase.value = 'failed'
-  notice.value = t('envs.machine.stopped')
-  if (machine.value) void envs.refreshHost(machine.value.id)
-}
-
-function close() {
-  if (phase.value === 'adding' || phase.value === 'setup' || phase.value === 'lore' || phase.value === 'saving') return
+async function addServer() {
+  const a = access()
+  const h = await envs.saveHost({ id: '', name: shownName.value, ssh: a.ssh, port: a.port, identityFile: a.identityFile, incusRemote: null, tailscale: null })
   envs.dialog = null
-  // Saved already: its page is where to go on (and where a failed setup is run again).
-  const m = machine.value
-  if (m) envs.select(m.id)
+  envs.select(h.id)
+  if (preset.value && look.value?.incus) envs.dialog = { kind: 'create', hostId: h.id, preset: 'lore-server' }
+  else envs.intents[h.id] = 'setup-incus'
+  void envs.refreshHost(h.id)
 }
-
-/** Leave for the machine's page, with a next step for it to start. */
-function finish(intent: 'login-claude' | 'open-project' | null) {
-  const m = machine.value
-  envs.dialog = null
-  if (!m) return
-  if (intent) envs.intents[instanceKey(m.id, m.machine!.instance)] = intent
-  envs.select(m.id)
-}
-
-const title = computed(() => (preset.value ? t('envs.machine.loreTitle') : t('envs.machine.title')))
-const stepTitles = computed(() => {
-  const n = shownName.value
-  const two = !!running.value?.lore
-  return {
-    setup: [two ? t('envs.machine.settingUpStep', { name: n }) : t('envs.machine.settingUp', { name: n }), t('envs.machine.setUp', { name: n })],
-    lore: [t('envs.machine.loreStep', { name: n }), t('lore.machine.done', { host: n })],
-  }
-})
-const busy = computed(() => phase.value === 'adding' || phase.value === 'setup' || phase.value === 'lore' || phase.value === 'saving')
 
 /* Each request to open it starts from its own values (last: it reads everything above). */
 watch(() => envs.dialog, (d) => {
@@ -304,16 +193,12 @@ watch(() => envs.dialog, (d) => {
   name.value = ''
   use.value = 'single'
   useChosen.value = false
-  picked.value = new Set<EnvComponentId>(preset.value ? ['base', 'lore-server'] : ['base', 'claude', 'gh'])
+  picked.value = new Set<EnvComponentId>(preset.value ? ['base', 'lore-server'] : ['base', 'claude', 'gh', 'node'])
   versions.value = {}
   loreDraft.value = machineLoreDraft(null)
-  phase.value = 'form'
+  toolsOpen.value = !!preset.value
   touched.value = false
   notice.value = null
-  machine.value = null
-  running.value = null
-  failedStep.value = null
-  retryStep.value = null
   look.value = null
   lookError.value = null
   if (!lore.servers) void lore.loadServers()
@@ -321,218 +206,75 @@ watch(() => envs.dialog, (d) => {
 </script>
 
 <template>
-  <UiDialog :open="open" :title="title" :width="600" :dismissible="!busy" @close="close">
-    <form v-if="phase === 'form' || phase === 'adding'" id="env-machine-form" class="md" novalidate @submit.prevent="submit">
-      <p class="md__lede">{{ preset ? t('envs.machine.loreLede') : t('envs.machine.lede') }}</p>
+  <UiDialog :open="open" :title="preset ? t('envs.machine.loreTitle') : t('envs.machine.title')" :width="560" :dismissible="!adding" @close="envs.dialog = null">
+    <form id="env-machine-form" class="md" novalidate @submit.prevent="submit">
+      <p class="md__say">{{ preset ? t('envs.machine.loreLede') : t('envs.machine.lede') }}</p>
 
-      <div class="md__row">
+      <div class="md__two">
         <UiField :label="t('envs.host.ssh')" for="md-ssh" :error="touched ? sshError ?? (taken ? t('envs.machine.taken', { name: taken.name }) : null) : null">
-          <input
-            id="md-ssh"
-            v-model="ssh"
-            class="input md__mono"
-            type="text"
-            placeholder="you@build-box"
-            autocomplete="off"
-            autocapitalize="off"
-            spellcheck="false"
-            :aria-invalid="(touched && !!sshError) || undefined"
-          >
+          <UiInput id="md-ssh" v-model="ssh" data-autofocus placeholder="you@build-box" :invalid="touched && !!(sshError || taken)" autocomplete="off" autocapitalize="off" spellcheck="false" />
         </UiField>
         <UiField :label="t('envs.host.port')" for="md-ssh-port" :error="touched ? sshPortError : null">
-          <input id="md-ssh-port" v-model="sshPort" class="input tabular" type="text" inputmode="numeric" placeholder="22" autocomplete="off">
+          <UiInput id="md-ssh-port" v-model="sshPort" inputmode="numeric" placeholder="22" :invalid="touched && !!sshPortError" autocomplete="off" />
         </UiField>
       </div>
 
-      <div class="md__group">
-        <span id="md-auth-label" class="md__label">{{ t('lore.machine.auth') }}</span>
-        <SettingsSegmented v-model="auth" :options="authOptions" labelledby="md-auth-label" describedby="md-auth-hint" />
-        <UiField v-if="auth === 'keyFile'" :label="t('envs.host.keyFile')" for="md-key" :error="touched ? keyError : null">
-          <div class="field-row">
-            <input id="md-key" v-model="identityFile" class="input md__mono" type="text" placeholder="~/.ssh/id_ed25519" autocomplete="off" spellcheck="false">
-            <UiButton v-if="canBrowse" size="sm" variant="ghost" @click="browseKey">{{ t('envs.host.browse') }}</UiButton>
-          </div>
-        </UiField>
-        <p id="md-auth-hint" class="md__hint">
-          {{ auth === 'password' ? t('envs.machine.passwordHint') : auth === 'keys' ? t('lore.machine.keysHint') : t('lore.machine.keyFileHint') }}
-        </p>
-      </div>
+      <UiField :label="t('lore.machine.auth')">
+        <template #hint>{{ auth === 'password' ? t('envs.machine.passwordHint') : auth === 'keys' ? t('lore.machine.keysHint') : t('lore.machine.keyFileHint') }}</template>
+        <UiSegmented v-model="auth" :options="authOptions" :label="t('lore.machine.auth')" />
+      </UiField>
+      <UiField v-if="auth === 'keyFile'" :label="t('envs.host.keyFile')" for="md-key" :error="touched ? keyError : null">
+        <template v-if="canBrowse" #action><UiButton size="sm" variant="ghost" @click="browseKey">{{ t('envs.host.browse') }}</UiButton></template>
+        <UiInput id="md-key" v-model="identityFile" mono placeholder="~/.ssh/id_ed25519" :invalid="touched && !!keyError" autocomplete="off" spellcheck="false" />
+      </UiField>
 
-      <div v-if="auth !== 'password'" class="md__look">
-        <div class="md__look-head">
-          <UiButton size="sm" :loading="looking" :disabled="looking" @click="lookAt">{{ look ? t('lore.machine.lookAgain') : t('lore.machine.look') }}</UiButton>
-          <span v-if="look" class="md__found selectable" role="status">
-            <Server aria-hidden="true" />
-            <span>{{ found }}</span>
-          </span>
-          <span v-else-if="!lookError" class="md__hint md__hint--inline">{{ t('envs.machine.lookHint') }}</span>
-        </div>
-        <p v-if="lookError" class="md__error selectable" role="alert">{{ lookError }}</p>
-      </div>
-
-      <div class="md__group md__use">
-        <span id="md-use-label" class="md__label">{{ t('envs.machine.use') }}</span>
-        <SettingsSegmented :model-value="use" :options="useOptions" labelledby="md-use-label" describedby="md-use-hint" @update:model-value="setUse" />
-        <p id="md-use-hint" class="md__hint">
+      <UiField :label="t('envs.machine.use')">
+        <template v-if="auth !== 'password' && host" #action>
+          <UiButton size="sm" variant="ghost" :loading="looking" :title="t('envs.machine.lookHint')" @click="lookAt">{{ look ? t('lore.machine.lookAgain') : t('lore.machine.look') }}</UiButton>
+        </template>
+        <template #hint>
           {{ use === 'incus' ? t('envs.machine.incusHint') : t('envs.machine.singleHint') }}
           <template v-if="use === 'incus' && look && !look.incus"> {{ t('envs.machine.incusInstall') }}</template>
           <template v-if="use === 'single' && look?.incus"> {{ t('envs.machine.hasIncus') }}</template>
-        </p>
-      </div>
+          <span v-if="look" class="md__line selectable" role="status">{{ found }}</span>
+        </template>
+        <UiSegmented :model-value="use" :options="useOptions" :label="t('envs.machine.use')" @update:model-value="setUse" />
+      </UiField>
+      <p v-if="lookError" class="md__bad selectable" role="alert">{{ lookError }}</p>
 
-      <UiField :label="t('envs.common.name')" for="md-name" :hint="use === 'single' && shownName ? t('envs.machine.nameHint', { instance }) : undefined">
-        <input id="md-name" v-model="name" class="input" type="text" :placeholder="host || t('envs.host.namePlaceholder')" autocomplete="off" spellcheck="false">
+      <UiField v-if="host" :label="t('envs.common.name')" for="md-name" :hint="use === 'single' && shownName ? t('envs.machine.nameHint', { instance }) : undefined">
+        <UiInput id="md-name" v-model="name" :placeholder="host" autocomplete="off" spellcheck="false" />
       </UiField>
 
       <template v-if="use === 'single'">
-        <p class="md__caution">
-          <TriangleAlert aria-hidden="true" />
-          <span>{{ t('envs.machine.agentNote') }}</span>
-        </p>
-        <p v-if="lookWarning" class="md__error" role="alert">{{ lookWarning }}</p>
-
-        <EnvComponentPicker
-          v-model:picked="picked"
-          v-model:versions="versions"
-          :legend="t('envs.create.install')"
-          :descriptions="{ 'lore-server': t('envs.machine.loreComponent') }"
-          machine
-        />
-
+        <EnvFold v-model:open="toolsOpen" :label="t('envs.create.tools')" :summary="tools">
+          <EnvToolPicker v-model:picked="picked" v-model:versions="versions" machine />
+        </EnvFold>
         <template v-if="withLore">
-          <h3 class="md__h3">{{ envComponentName('lore-server') }}</h3>
-          <EnvMachineLoreFields
-            v-model:draft="loreDraft"
-            id-prefix="md-lore"
-            :ssh="ssh"
-            :look="look"
-            :touched="touched"
-            :others="lore.servers ?? []"
-            :self="null"
-          />
+          <h3 class="md__h">{{ envComponentName('lore-server') }}</h3>
+          <EnvMachineLoreFields v-model:draft="loreDraft" id-prefix="md-lore" :ssh="ssh" :look="look" :touched="touched" :others="lore.servers ?? []" :self="null" />
         </template>
+        <p v-if="lookWarning" class="md__bad" role="alert">{{ lookWarning }}</p>
+        <p class="md__warn">{{ t('envs.machine.agentNote') }}</p>
       </template>
-
-      <p v-if="notice" class="md__notice" role="status">
-        <CircleAlert aria-hidden="true" />
-        <span class="selectable">{{ notice }}</span>
-      </p>
+      <p v-if="notice" class="md__bad selectable" role="alert">{{ notice }}</p>
     </form>
 
-    <div v-else class="md__run">
-      <EnvTerminal
-        v-if="phase === 'setup' || (phase === 'failed' && failedStep === 'setup')"
-        :key="`setup-${runKey}`"
-        :start="startSetup"
-        :title="stepTitles.setup[0]!"
-        :done-title="stepTitles.setup[1]"
-        :failed-title="t('envs.machine.setupFailed')"
-        :label="t('envs.machine.terminal', { name: shownName })"
-        :rows="14"
-        flat
-        :closable="false"
-        :retryable="false"
-        @exit="onSetupExit"
-      >
-        <template #hint>{{ auth === 'password' ? t('lore.machine.runHintPassword') : t('lore.machine.runHint') }}</template>
-      </EnvTerminal>
-      <EnvTerminal
-        v-else-if="phase === 'lore' || (phase === 'failed' && failedStep === 'lore')"
-        :key="`lore-${runKey}`"
-        :start="startLore"
-        :title="stepTitles.lore[0]!"
-        :done-title="stepTitles.lore[1]"
-        :failed-title="t('lore.machine.failed')"
-        :label="t('lore.machine.terminal', { host: shownName })"
-        :rows="14"
-        flat
-        :closable="false"
-        :retryable="false"
-        @exit="onLoreExit"
-      >
-        <template v-if="running?.lore?.signInOn" #hint>{{ t('lore.signIn.runHint') }}</template>
-      </EnvTerminal>
-
-      <p v-if="phase === 'failed' && notice" class="md__error selectable" role="alert">{{ notice }}</p>
-      <p v-if="phase === 'failed'" class="md__hint">{{ t('envs.machine.failedHint', { name: shownName }) }}</p>
-
-      <div v-if="phase === 'done'" class="md__next">
-        <p class="md__next-lede">{{ running?.lore ? t('envs.machine.doneLore', { name: shownName }) : t('envs.create.next') }}</p>
-        <div class="md__next-actions">
-          <UiButton v-if="running?.components.includes('claude')" @click="finish('login-claude')">
-            <LogIn />{{ t('envs.create.signInClaude') }}
-          </UiButton>
-          <UiButton @click="finish('open-project')"><FolderOpen />{{ t('envs.instance.openProject') }}</UiButton>
-        </div>
-      </div>
-    </div>
-
     <template #footer>
-      <template v-if="phase === 'form' || phase === 'adding'">
-        <UiButton variant="ghost" :disabled="phase === 'adding'" @click="close">{{ t('common.actions.cancel') }}</UiButton>
-        <UiButton variant="primary" type="submit" form="env-machine-form" :loading="phase === 'adding'">
-          {{ use === 'incus' ? t('envs.common.addServer') : t('envs.machine.submit') }}
-        </UiButton>
-      </template>
-      <UiButton v-else-if="phase === 'setup' || phase === 'lore'" variant="ghost" @click="stop">{{ t('envs.common.stop') }}</UiButton>
-      <template v-else-if="phase === 'failed'">
-        <UiButton variant="ghost" @click="close">{{ t('common.actions.close') }}</UiButton>
-        <UiButton v-if="retryStep" @click="startStep(retryStep)">{{ t('envs.machine.runAgain') }}</UiButton>
-      </template>
-      <UiButton v-else-if="phase === 'done'" variant="primary" data-autofocus @click="finish(null)">{{ t('common.actions.done') }}</UiButton>
+      <UiButton variant="ghost" :disabled="adding" @click="envs.dialog = null">{{ t('common.actions.cancel') }}</UiButton>
+      <UiButton variant="primary" type="submit" form="env-machine-form" :loading="adding">{{ use === 'incus' ? t('envs.common.addServer') : t('envs.machine.submit') }}</UiButton>
     </template>
   </UiDialog>
 </template>
 
 <style scoped>
-.md { display: grid; border: 0; }
-.md__mono { font-family: var(--font-mono); }
-.md .input.md__mono { font-size: var(--text-xs); }
-.md__lede { margin: 0 0 var(--space-4); max-width: 62ch; font-size: var(--text-sm); color: var(--fg-muted); text-wrap: pretty; }
-.md__label { padding: 0; font-size: var(--text-xs); font-weight: 560; color: var(--fg-muted); }
-.md__hint { margin: 0; max-width: 62ch; font-size: var(--text-xs); line-height: var(--leading-tight); color: var(--fg-subtle); text-wrap: pretty; }
-.md__hint--inline { align-self: center; }
-.md__error { margin: 0; font-size: var(--text-xs); color: var(--ripe-error-fg); text-wrap: pretty; white-space: pre-line; }
-.md__h3 { margin: var(--space-6) 0 0; font-size: var(--text-sm); font-weight: 620; color: var(--fg); }
-
-.md__row { display: grid; grid-template-columns: 1fr 96px; gap: var(--space-3); align-items: start; }
-.md__row :deep(.field + .field) { margin-top: 0; }
-.md__group { display: grid; gap: 6px; margin-top: var(--space-4); justify-items: start; }
-.md__group :deep(.field) { width: 100%; margin-top: var(--space-1); }
-.md__use { margin-bottom: var(--space-3); }
-
-.md__look { display: grid; gap: var(--space-2); margin-top: var(--space-4); }
-.md__look-head { display: flex; align-items: center; gap: var(--space-3); min-height: 28px; min-width: 0; }
-.md__found { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--text-xs); color: var(--fg-muted); }
-.md__found svg { flex: none; width: 13px; height: 13px; color: var(--fg-subtle); }
-.md__found span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-.md__caution {
-  display: flex;
-  gap: var(--space-2);
-  margin: var(--space-4) 0 0;
-  max-width: 62ch;
-  font-size: var(--text-xs);
-  line-height: var(--leading-tight);
-  color: var(--fg-muted);
-  text-wrap: pretty;
-}
-.md__caution svg { flex: none; width: 13px; height: 13px; margin-top: 1px; color: var(--ripe-waiting); }
-.md__caution + .md__error { margin-top: var(--space-2); }
-
-.md__notice {
-  display: flex;
-  gap: var(--space-2);
-  margin: var(--space-4) 0 0;
-  font-size: var(--text-sm);
-  line-height: var(--leading-normal);
-  color: var(--ripe-waiting);
-}
-.md__notice :deep(svg) { width: 15px; height: 15px; margin-top: 2px; flex: none; }
-.md__notice span { color: var(--fg); }
-
-.md__run { display: grid; gap: var(--space-3); padding-top: var(--space-2); }
-.md__next { display: grid; gap: var(--space-3); }
-.md__next-lede { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
-.md__next-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.md { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.md p { margin: 0; text-wrap: pretty; }
+.md__say { color: var(--fg-muted); }
+.md__two { display: grid; grid-template-columns: minmax(0, 1fr) 88px; gap: 16px; }
+.md__line { display: block; }
+.md__h { margin: 8px 0 0; font-size: var(--text-sm); line-height: var(--lh-sm); font-weight: var(--strong); }
+.md__warn, .md__bad { font-size: var(--text-xs); line-height: var(--lh-xs); }
+.md__warn { color: var(--ripe-waiting-fg); }
+.md__bad { color: var(--ripe-error-fg); white-space: pre-line; }
 </style>

@@ -85,94 +85,27 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
           </figcaption>
         </figure>
         <template v-if="imageViewer.images.length > 1">
-          <button type="button" class="iv__nav iv__nav--prev" :aria-label="t('shell.image.previous')" :title="t('shell.image.previousKey')" @click="step(-1)"><ChevronLeft /></button>
-          <button type="button" class="iv__nav iv__nav--next" :aria-label="t('shell.image.next')" :title="t('shell.image.nextKey')" @click="step(1)"><ChevronRight /></button>
+          <UiIconButton class="iv__b iv__b--prev" :label="t('shell.image.previous')" shortcut="←" @click="step(-1)"><ChevronLeft /></UiIconButton>
+          <UiIconButton class="iv__b iv__b--next" :label="t('shell.image.next')" shortcut="→" @click="step(1)"><ChevronRight /></UiIconButton>
         </template>
-        <button type="button" class="iv__close" :aria-label="t('common.actions.close')" :title="t('shell.image.closeKey')" @click="closeImage()"><X /></button>
+        <UiIconButton class="iv__b iv__b--close" :label="t('common.actions.close')" shortcut="Esc" @click="closeImage()"><X /></UiIconButton>
       </div>
     </Transition>
   </Teleport>
 </template>
 
 <style scoped>
-.iv {
-  position: fixed;
-  inset: 0;
-  z-index: 90;
-  display: grid;
-  place-items: center;
-  padding: var(--space-10) var(--space-12);
-  background: var(--bg-island);
-}
-.iv__fig {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-3);
-  max-width: 100%;
-  max-height: 100%;
-  margin: 0;
-  outline: none;
-}
-.iv__img {
-  display: block;
-  min-width: 0;
-  min-height: 0;
-  max-width: 100%;
-  max-height: calc(100vh - var(--space-10) * 2 - 40px);
-  object-fit: contain;
-  background: var(--bg-inset);
-  box-shadow: var(--shadow-pop);
-}
-.iv__missing {
-  margin: 0;
-  padding: var(--space-6) var(--space-8);
-  border-radius: var(--radius-md);
-  background: var(--bg-raised);
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-}
-.iv__cap {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-3);
-  max-width: 100%;
-  padding: 4px var(--space-3);
-  border-radius: var(--radius-sm);
-  background: var(--bg-raised);
-  font-size: var(--text-xs);
-  color: var(--fg-muted);
-}
-.iv__name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--fg); font-weight: 540; }
-.iv__meta { flex: none; color: var(--fg-subtle); }
-
-.iv__close, .iv__nav {
-  position: absolute;
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-raised);
-  border: 1px solid var(--line);
-  color: var(--fg-muted);
-  transition: color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
-}
-.iv__close:hover, .iv__nav:hover { color: var(--fg); background: var(--bg-hover); }
-.iv__close:focus-visible, .iv__nav:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.iv__close svg, .iv__nav svg { width: 16px; height: 16px; stroke-width: 2; }
-.iv__close { top: var(--space-3); right: var(--space-3); }
-.iv__nav { top: 50%; margin-top: -16px; }
-.iv__nav--prev { left: var(--space-3); }
-.iv__nav--next { right: var(--space-3); }
-
+.iv { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 48px 56px; background: var(--bg-canvas); }
+.iv__fig { display: flex; flex-direction: column; align-items: center; gap: 12px; max-width: 100%; max-height: 100%; margin: 0; outline: none; }
+.iv__img { display: block; min-width: 0; min-height: 0; max-width: 100%; max-height: calc(100vh - 136px); object-fit: contain; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--bg-inset); }
+.iv__missing { margin: 0; color: var(--fg-muted); }
+.iv__cap { display: flex; align-items: baseline; gap: 12px; max-width: 100%; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--fg-subtle); }
+.iv__name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--fg); }
+.iv__meta { flex: none; }
+.iv__b { position: absolute; }
+.iv__b--close { top: 12px; right: 16px; }
+.iv__b--prev { top: calc(50% - 14px); left: 16px; }
+.iv__b--next { top: calc(50% - 14px); right: 16px; }
 .iv-enter-active, .iv-leave-active { transition: opacity var(--dur-fast) var(--ease-out); }
-.iv-enter-active .iv__img { transition: transform var(--dur-med) var(--ease-out); }
 .iv-enter-from, .iv-leave-to { opacity: 0; }
-.iv-enter-from .iv__img { transform: scale(0.96); }
-
-@media (prefers-reduced-motion: reduce) {
-  .iv-enter-active, .iv-leave-active, .iv-enter-active .iv__img { transition: none; }
-  .iv-enter-from .iv__img { transform: none; }
-}
 </style>

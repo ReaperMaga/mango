@@ -100,7 +100,7 @@ onBeforeUnmount(stop)
 <template>
   <SettingsSection :title="t('shell.shortcuts.title')" :description="t('shell.shortcuts.description')">
     <template #actions>
-      <UiButton size="sm" variant="ghost" :disabled="!changed" @click="save({})"><RotateCcw aria-hidden="true" />{{ t('shell.shortcuts.resetAll') }}</UiButton>
+      <UiButton class="reset" size="sm" variant="ghost" :disabled="!changed" @click="save({})">{{ t('shell.shortcuts.resetAll') }}</UiButton>
     </template>
 
     <SettingsGroup v-for="g in groups" :key="g.group" :title="g.title">
@@ -133,9 +133,7 @@ onBeforeUnmount(stop)
             @blur="onBlur(s.id)"
           >
             <span v-if="recording === s.id" class="key__hint">{{ t('shell.shortcuts.pressKeys') }}</span>
-            <template v-else-if="ws.bindings[s.id]">
-              <kbd v-for="k in ws.keyParts(s.id)" :key="k">{{ k }}</kbd>
-            </template>
+            <template v-else-if="ws.bindings[s.id]">{{ ws.keyParts(s.id).join(' ') }}</template>
             <span v-else class="key__none">{{ t('shell.shortcuts.notSet') }}</span>
           </button>
         </template>
@@ -144,36 +142,23 @@ onBeforeUnmount(stop)
 
     <SettingsGroup :title="t('shell.shortcuts.alwaysOn')">
       <SettingsRow v-for="f in FIXED_SHORTCUTS" :key="f.label" class="keyrow" :label="f.label">
-        <span class="key key--fixed">
-          <kbd v-for="k in comboParts(f.key)" :key="k">{{ k }}</kbd>
-        </span>
+        <span class="keys">{{ comboParts(f.key).join(' ') }}</span>
       </SettingsRow>
     </SettingsGroup>
   </SettingsSection>
 </template>
 
 <style scoped>
-/* Compact rows: a label and its keys on one line. */
-.keyrow.srow { min-height: 40px; padding-top: 6px; padding-bottom: 6px; }
+.reset { margin-right: -8px; }
+/* A label and its keys on one line. */
+.keyrow { min-height: 40px; padding-top: 6px; padding-bottom: 6px; }
 .bad { color: var(--ripe-error-fg); }
 
-.key {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 4px;
-  min-width: 96px;
-  min-height: 28px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-sm);
-  box-shadow: inset 0 0 0 1px transparent;
-  transition: background var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
-}
-button.key:hover { background: var(--bg-hover); }
-button.key:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.key.is-recording { background: var(--bg-active); box-shadow: inset 0 0 0 1px var(--accent-ink); }
-.key.is-bad { box-shadow: inset 0 0 0 1px var(--ripe-error); }
-.key--fixed { cursor: default; }
-.key__hint { font-size: var(--text-xs); color: var(--accent-ink); }
-.key__none { font-size: var(--text-xs); color: var(--fg-subtle); }
+/* The keys end on the page's edge: the button's own padding hangs outside it. */
+.key { height: var(--h-row); margin-right: -8px; padding: 0 8px; border: 1px solid transparent; border-radius: var(--radius-sm); color: var(--fg-muted); white-space: nowrap; }
+.key:hover { background: var(--bg-hover); color: var(--fg); }
+.key.is-recording { margin-right: 0; border-color: var(--focus-ring); color: var(--fg); }
+.key.is-bad { border-color: var(--ripe-error); }
+.key__none { color: var(--fg-subtle); }
+.keys { color: var(--fg-muted); white-space: nowrap; }
 </style>

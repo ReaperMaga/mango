@@ -19,11 +19,9 @@ import { useNow } from '~/utils/time'
 import { summarize, type UsageTone } from '~/utils/usageSummary'
 
 /**
- * The sidebar footer: who the agents are signed in as, and how much of the plan is left.
- * Left, the agent of the chat on screen with its plan and tightest limit (one meter); its menu
- * holds every agent's account and the default for new chats. Right, Help and Settings, one
- * click each. Usage numbers come from `stores/usage` (the titlebar keeps them fresh); sign-in
- * state is asked of each CLI here, on mount and whenever the menu opens.
+ * The sidebar's last row: the agent of the chat on screen, its plan and its tightest limit. Its menu holds every
+ * agent's account and which one new chats start with; Help and Settings are at the row's end. Usage numbers come from
+ * `stores/usage` (the title bar keeps them fresh); each CLI is asked for its sign-in here, on mount and when the menu opens.
  */
 const { t } = useI18n()
 const ws = useWorkspace()
@@ -75,19 +73,20 @@ const planOf = (id: AgentId) => (id === 'custom' ? null : usage.entries[id].usag
 
 /* ---------- the account button ---------- */
 
-interface Line { tone: UsageTone | 'waiting'; text: string; meter: number | null; plan: string | null; long: string }
+const TONE: Record<UsageTone | 'waiting', string> = { calm: '', high: 'is-run', full: 'is-fail', waiting: 'is-wait' }
+interface Line { tone: UsageTone | 'waiting'; text: string; plan: string | null; long: string }
 
 const line = computed<Line | null>(() => {
   const id = current.value
-  if (missing(id)) return { tone: 'waiting', text: t('shell.foot.notInstalled'), meter: null, plan: null, long: t('shell.usage.notInstalled') }
-  if (signedOut(id)) return { tone: 'waiting', text: t('shell.foot.signedOut'), meter: null, plan: null, long: t('shell.usage.signedOut') }
+  if (missing(id)) return { tone: 'waiting', text: t('shell.foot.notInstalled'), plan: null, long: t('shell.usage.notInstalled') }
+  if (signedOut(id)) return { tone: 'waiting', text: t('shell.foot.signedOut'), plan: null, long: t('shell.usage.signedOut') }
   const plan = planOf(id)
   // A provider billed per token: its balance in place of a limit.
   const balance = usage.entries[id].usage?.balance
-  if (balance) return { tone: balance.low ? 'full' : 'calm', text: balance.text, meter: null, plan, long: balance.text }
+  if (balance) return { tone: balance.low ? 'full' : 'calm', text: balance.text, plan, long: balance.text }
   const s = summarize(usage.entries[id].usage?.windows ?? [], now.value)
-  if (s) return { tone: s.tone, text: s.text, meter: s.percent, plan, long: s.long }
-  return plan ? { tone: 'calm', text: '', meter: null, plan, long: '' } : null
+  if (s) return { tone: s.tone, text: s.text, plan, long: s.long }
+  return plan ? { tone: 'calm', text: '', plan, long: '' } : null
 })
 
 const accountTitle = computed(() => {
@@ -199,49 +198,30 @@ async function logout() {
 </script>
 
 <template>
-  <footer class="sf island">
-    <UiMenu :items="accountItems" placement="top-start" :width="290" :label="t('shell.foot.menu')" class="sf__acct-menu">
-      <template #default="{ toggle, open }">
-        <button
-          type="button"
-          class="sf__acct"
-          :class="{ 'is-open': open }"
-          :title="accountTitle"
-          :aria-label="accountTitle"
-          @click="open || refreshAuth(); toggle()"
-        >
-          <UiAgentIcon :agent="current" class="sf__mark" />
-          <span class="sf__txt">
-            <span class="sf__name">{{ AGENTS[current].name }}</span>
-            <span v-if="line" class="sf__sub" :class="`is-${line.tone}`">
-              <span v-if="line.plan" class="sf__plan">{{ line.plan }}</span>
-              <span v-if="line.meter !== null" class="sf__meter" aria-hidden="true"><i :style="{ transform: `scaleX(${line.meter / 100})` }" /></span>
-              <span v-if="line.text" class="sf__line tabular">{{ line.text }}</span>
-            </span>
-          </span>
-        </button>
-      </template>
-    </UiMenu>
-
-    <UiButton v-if="signedOut(current)" size="sm" class="sf__signin" @click="ws.openSettings('agents', current)">{{ isProvider(current) ? t('agents.providers.addKey') : t('common.actions.signIn') }}</UiButton>
-
-    <UiMenu :items="helpItems" placement="top-end" :width="250" :label="t('shell.foot.help')">
-      <template #default="{ toggle, open }">
-        <UiIconButton
-          :label="unseen ? t('shell.foot.helpNew', { version: build.version }) : t('shell.foot.help')"
-          class="sf__help"
-          :class="{ 'is-active': open }"
-          @click="toggle"
-        >
-          <CircleHelp />
-          <span v-if="unseen" class="sf__dot" aria-hidden="true" />
-        </UiIconButton>
-      </template>
-    </UiMenu>
-
-    <UiIconButton :label="t('shell.foot.settings')" :shortcut="ws.keyLabel('settings')" @click="ws.openSettings()">
-      <Settings />
-    </UiIconButton>
+  <footer class="sf">
+    <div class="m-row is-two sf__row">
+      <UiAgentIcon :agent="current" />
+      <UiMenu :items="accountItems" placement="top-start" :width="288" :label="t('shell.foot.menu')" class="sf__menu">
+        <template #default="{ toggle, open }">
+          <button type="button" class="m-row__m sf__acct" aria-haspopup="menu" :aria-expanded="open" :title="open ? undefined : accountTitle" :aria-label="accountTitle" @click="open || refreshAuth(); toggle()">
+            <span class="m-row__t"><span class="m-cut">{{ AGENTS[current].name }}</span></span>
+            <span v-if="line" class="m-row__s"><template v-if="line.plan">{{ line.plan }}<template v-if="line.text"> · </template></template><span v-if="line.text" :class="TONE[line.tone]">{{ line.text }}</span></span>
+          </button>
+        </template>
+      </UiMenu>
+      <span class="m-row__e sf__e">
+        <UiButton v-if="signedOut(current)" size="sm" @click="ws.openSettings('agents', current)">{{ isProvider(current) ? t('agents.providers.addKey') : t('common.actions.signIn') }}</UiButton>
+        <UiMenu :items="helpItems" placement="top-end" :width="264" :label="t('shell.foot.help')">
+          <template #default="{ toggle, open }">
+            <UiIconButton :label="unseen ? t('shell.foot.helpNew', { version: build.version }) : t('shell.foot.help')" aria-haspopup="menu" :aria-expanded="open" @click="toggle()">
+              <CircleHelp />
+              <span v-if="unseen" class="sf__dot" aria-hidden="true" />
+            </UiIconButton>
+          </template>
+        </UiMenu>
+        <UiIconButton :label="t('shell.foot.settings')" :shortcut="ws.keyLabel('settings')" @click="ws.openSettings()"><Settings /></UiIconButton>
+      </span>
+    </div>
 
     <UiDialog :open="logoutOpen" :title="isProvider(logoutAgent) ? t('shell.foot.removeKeyTitle', { name: AGENTS[logoutAgent].name }) : t('shell.foot.signOutTitle', { name: AGENTS[logoutAgent].name })" :width="420" :dismissible="!loggingOut" @close="logoutOpen = false">
       <p class="sf__msg">
@@ -257,77 +237,21 @@ async function logout() {
 </template>
 
 <style scoped>
-/* Its own small island under the chats (the sidebar's second island). */
-.sf {
-  --sf-ground: var(--paint-island);
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  height: 52px;
-  padding: 0 6px;
-  background: var(--sf-ground);
-  container: sidebar-foot / inline-size;
-}
-/* Classic: the old sidebar ground; the islands' 1px gap above is the hairline the footer had. */
-:root[data-layout='classic'] .sf { --sf-ground: var(--paint-app); }
-.sf__acct-menu { flex: 1 1 auto; min-width: 0; }
-
-.sf__acct {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  width: 100%;
-  min-width: 0;
-  height: 36px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-sm);
-  text-align: left;
-  color: var(--fg);
-  transition: background var(--dur-fast) var(--ease-out);
-}
-.sf__acct:hover, .sf__acct.is-open { background: var(--bg-hover); }
-.sf__mark { width: 16px; height: 16px; flex: none; }
-.sf__txt { display: flex; flex-direction: column; gap: 1px; min-width: 0; line-height: var(--leading-tight); }
-.sf__name { font-size: var(--text-sm); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sf__sub {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  font-size: var(--text-2xs);
-  color: var(--fg-subtle);
-  white-space: nowrap;
-}
-.sf__plan { flex: none; }
-/* A narrow sidebar keeps the reading and drops the plan name (still in the tooltip and the menu). */
-@container sidebar-foot (max-width: 240px) { .sf__plan { display: none; } .sf__meter { width: 28px; } }
-.sf__line { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.sf__sub.is-high { color: var(--ripe-running-fg); }
-.sf__sub.is-full { color: var(--ripe-error-fg); }
-.sf__sub.is-waiting { color: var(--ripe-waiting-fg); }
-
-/* The one meter: neutral while there is room, the running hue from 80%, the error hue when used up. */
-.sf__meter { flex: none; display: block; width: 54px; height: 4px; border-radius: var(--radius-pill); background: var(--line); overflow: hidden; }
-.sf__meter i { display: block; width: 100%; height: 100%; border-radius: var(--radius-pill); background: var(--fg-muted); transform-origin: left center; transition: transform var(--dur-med) var(--ease-out); }
-.sf__sub.is-high .sf__meter i { background: var(--ripe-running); }
-.sf__sub.is-full .sf__meter i { background: var(--ripe-error); }
-
-.sf__signin { flex: none; margin: 0 2px; }
-
-.sf__help { position: relative; }
-/* A version not looked at yet: a mark on the help button until its changelog is opened. */
-.sf__dot {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--paint-accent);
-  box-shadow: 0 0 0 2px var(--sf-ground);
-}
-
-.sf__msg { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); text-wrap: pretty; }
-.sf__msg--error { margin-top: var(--space-2); color: var(--ripe-error-fg); }
+.sf { flex: none; margin-top: 12px; }
+.sf__row { padding-block: 6px; }
+.sf__row:has(.sf__acct:is(:hover, [aria-expanded='true'])) { background: var(--bg-hover); }
+.sf__menu { min-width: 0; }
+/* The whole row up to its buttons opens the menu. */
+.sf__acct { position: static; display: block; width: 100%; text-align: left; border-radius: var(--radius-sm); }
+.sf__acct::before { content: ''; position: absolute; inset: 0 var(--sf-end, 72px) 0 0; border-radius: var(--radius-sm); }
+.sf__acct:focus-visible { outline: 0; }
+.sf__acct:focus-visible::before { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.sf__acct .m-row__t { color: var(--fg); }
+.sf__row > .sf__e { align-self: center; height: 28px; margin-right: -6px; gap: 0; }
+.sf__row:has(.sf__e > .btn) { --sf-end: 160px; }
+.sf__e > .btn { margin-right: 4px; }
+/* A version not looked at yet: a mark on Help until its changelog is opened. */
+.sf__dot { position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg-ground); }
+.sf__msg { margin: 0; font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--fg-muted); text-wrap: pretty; }
+.sf__msg--error { margin-top: 8px; color: var(--ripe-error-fg); }
 </style>

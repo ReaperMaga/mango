@@ -58,6 +58,18 @@ export function sidebarSections(live: Thread[], archived: Thread[], matches: (ch
   return { needs, active, settled, archived: archived.filter(matches) }
 }
 
+/** How many chats a project shows before "N more". */
+export const SIDEBAR_CHATS = 5
+
+/**
+ * The first few chats of a project, in their order, plus every one with something going on (`alive`). `rest`: how
+ * many are left out. One alone is never left out: "1 more" would take the row it could have.
+ */
+export function sidebarShown(chats: Thread[], alive: (chat: Thread) => boolean, limit = SIDEBAR_CHATS) {
+  const shown = chats.filter((chat, i) => i < limit || alive(chat))
+  return chats.length - shown.length < 2 ? { shown: chats, rest: 0 } : { shown, rest: chats.length - shown.length }
+}
+
 /** A collapsed project gives pending decisions priority over failures and ongoing work. */
 export function sidebarActivity(live: Thread[]) {
   let waiting = 0, failed = 0, running = 0

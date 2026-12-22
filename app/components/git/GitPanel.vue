@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import {
-  Archive, ArrowDown, ArrowDownToLine, ArrowUp, Check, ChevronDown, ChevronRight, CircleAlert, CloudDownload, CloudUpload,
-  Bot, Copy, EyeOff, FileText, FolderGit2, FolderMinus, FolderOpen, FolderSearch, FolderTree, GitBranch, GitCompareArrows, GitMerge, GitPullRequestArrow, Globe, Lock, LockOpen, Minus,
-  MoreHorizontal, Plus, RefreshCw, Search, SquareTerminal, Trash2, Undo2, X,
+  ArrowDown, ArrowDownToLine, ArrowUp, Bot, Check, ChevronDown, ChevronRight, CircleAlert, CloudDownload, CloudUpload, Copy, EyeOff, FileText,
+  FolderGit2, FolderMinus, FolderOpen, FolderSearch, FolderTree, GitCompareArrows, GitMerge, GitPullRequestArrow, Globe, Lock, LockOpen, Minus,
+  MoreHorizontal, Plus, RefreshCw, SquareTerminal, Trash2, Undo2, X,
 } from 'lucide-vue-next'
 import type { GitFile, VcsLock } from '~/types/ipc'
 import type { MenuItem } from '~/types/ui'
@@ -51,22 +51,32 @@ const status = computed(() => repo.value?.status ?? null)
 const isRepo = computed(() => !!status.value?.isRepo)
 /** Words and actions for git or Unity VCS. */
 const terms = computed(() => vcsTerms(status.value?.vcs))
-/** Which version control the folder is under, and where its root is: quiet metadata in the header. */
-const vcsTitle = computed(() => (status.value?.root
-  ? t('git.panel.vcsAt', { name: terms.value.name, root: status.value.root })
-  : t('git.panel.vcs', { name: terms.value.name })))
+/** Which version control the folder is under (and where its root is, when that is another folder): heads the ⋯ menu. */
+const vcsTitle = computed(() => (repository.value
+  ? `${terms.value.name} · ${repository.value}`
+  : status.value?.root && !sameFolder(status.value.root, path.value) ? `${terms.value.name} · ${status.value.root}` : terms.value.name))
 const isUnity = computed(() => status.value?.vcs === 'plastic')
 const staged = computed(() => git.stagedFiles(path.value))
 const changes = computed(() => git.changedFiles(path.value))
 const query = ref('')
 const visible = computed(() => filterChanges(staged.value, changes.value, query.value))
-const visibleStaged = computed(() => visible.value.staged)
-/** The Changes list splits in two: edits to tracked files (conflicts first), then the new, untracked ones. */
-const isNew = (f: GitFile) => f.worktree === '?' && !f.conflicted
-const tracked = computed(() => visible.value.changes.filter(f => !isNew(f)))
-const untracked = computed(() => visible.value.changes.filter(isNew))
-/** Every file with a change, once (a partly staged file is in both lists): the header's count. */
-const changedCount = computed(() => status.value?.files.length ?? 0)
+/** One row per file, ticked when all of it goes into the next commit. */
+interface Row { path: string; file: GitFile; staged: boolean; partial: boolean }
+const isNew = (f: GitFile) => !f.conflicted && (f.worktree === '?' || f.index === 'A')
+const byPath = (a: Row, b: Row) => Number(b.file.conflicted) - Number(a.file.conflicted) || (a.path < b.path ? -1 : 1)
+/** Edits to files under version control (conflicts first), then the new files. Ticking a file never moves its row. */
+const lists = computed(() => {
+  const changed: Row[] = []
+  const added: Row[] = []
+  const seen = new Set<string>()
+  for (const file of [...visible.value.changes, ...visible.value.staged]) {
+    if (seen.has(file.path)) continue
+    seen.add(file.path)
+    const staged = !!file.index && !file.worktree && !file.conflicted
+    ;(isNew(file) ? added : changed).push({ path: file.path, file, staged, partial: !!file.index && !!file.worktree && !file.conflicted })
+  }
+  return { changed: changed.sort(byPath), new: added.sort(byPath) }
+})
 const conflicts = computed(() => changes.value.filter(f => f.conflicted).length)
 const discardable = computed(() => changes.value.filter(f => !f.conflicted))
 const newFiles = computed(() => discardable.value.filter(f => f.worktree === '?').length)
@@ -116,9 +126,9 @@ onBeforeUnmount(() => {
   clearTimeout(noticeTimer)
 })
 
-/** The row (by key) or 'all' that is asking before it discards. */
+/** The file (its path) that is asking before it is discarded. */
 const confirming = ref<string | null>(null)
-/** The rows picked for a menu of actions (`gitFileKey`s): Ctrl/⌘-click adds one, Shift-click takes a run. */
+/** The rows picked for a menu of actions (paths): Ctrl/⌘-click adds one, Shift-click takes a run. */
 const picked = ref(new Set<string>())
 /** The row a Shift-click or Shift-arrow reaches back to. */
 const anchor = ref<string | null>(null)
@@ -150,59 +160,15 @@ watch(() => git.lastOutput, (out) => {
   if (out) noticeTimer = setTimeout(() => { if (git.lastOutput === out) git.lastOutput = null }, out.includes('\n') ? 8000 : 5000)
 })
 
-/* ---------- branch ---------- */
-
-const branchLabel = computed(() => status.value?.branch ?? (status.value?.head ? t('git.panel.detached', { head: status.value.head }) : t('git.panel.noBranch')))
-const branchItems = computed<MenuItem[]>(() => {
-  const current = status.value?.branch ?? null
-  const local = repo.value?.branches?.local ?? (current ? [current] : [])
-  const items: MenuItem[] = local.map(name => ({
-    label: name,
-    icon: GitBranch,
-    checked: name === current,
-    onSelect: () => { if (name !== current && path.value) void git.checkout(path.value, name) },
-  }))
-  items.push({ label: t('git.newBranch'), icon: Plus, divider: items.length > 0, onSelect: startCreate })
-  return items
-})
-function openBranches(toggle: () => void, open: boolean) {
-  if (!open && path.value) void git.loadBranches(path.value)
-  toggle()
-}
-
-const creating = ref(false)
-const newBranch = ref('')
-const newBranchInput = ref<HTMLInputElement | null>(null)
-async function startCreate() {
-  newBranch.value = ''
-  creating.value = true
-  await nextTick()
-  newBranchInput.value?.focus()
-}
-function onBranchInput(e: Event) {
-  // Branch names can't hold spaces; type them as dashes.
-  newBranch.value = (e.target as HTMLInputElement).value.replace(/\s+/g, '-')
-}
-async function createBranch() {
-  const name = newBranch.value.trim()
-  if (!name || !path.value) return
-  if (await git.checkout(path.value, name, true)) creating.value = false
-}
-function onBranchBlur(e: FocusEvent) {
-  const next = e.relatedTarget as Node | null
-  if (!newBranch.value.trim() && !(e.currentTarget as HTMLElement).contains(next)) creating.value = false
-}
-
 watch(path, () => {
   query.value = ''
   confirming.value = null
-  creating.value = false
   picked.value = new Set()
   anchor.value = null
   void refresh()
 }, { immediate: true })
 
-/* ---------- worktree strip: a linked worktree against its base (the same actions and words as the Worktrees popup) ---------- */
+/* ---------- a linked worktree against its base (the same actions and words as the Worktrees popup) ---------- */
 
 const threads = useThreads()
 const wts = useWorktrees()
@@ -243,7 +209,13 @@ const stripMenu = computed<MenuItem[]>(() => {
   const w = stripTree.value
   if (!w) return []
   const blocked = wts.updateBlocked(w)
+  // The foot holds Merge and Pull request once everything is committed; until then they are here.
+  const next: MenuItem[] = showCommit.value ? [
+    { label: t('git.panel.mergeInto', { base: base.value ?? t('git.panel.base') }), icon: GitMerge, disabled: waiting.value || !!mergeBlocked.value, hint: mergeBlocked.value ?? undefined, onSelect: mergeIntoBase },
+    { label: prLabel.value, icon: GitPullRequestArrow, disabled: waiting.value || !!prBlocked.value, hint: prBlocked.value ?? undefined, onSelect: openPullRequest },
+  ] : []
   return [
+    ...next,
     { label: t('worktrees.menu.update', { base: base.value ?? t('git.panel.base') }), icon: ArrowDownToLine, disabled: !!git.busy || !!blocked, hint: blocked ?? undefined, onSelect: () => void wts.update(w) },
     { label: t('git.panel.showWorktrees'), icon: FolderTree, divider: true, onSelect: () => toggleWorktreesPopup(true) },
     { label: t('git.panel.revealInFiles'), icon: FolderOpen, onSelect: () => ws.openTool('files') },
@@ -282,49 +254,44 @@ const message = computed({
   get: () => repo.value?.message ?? '',
   set: (v: string) => { if (path.value) git.ensure(path.value).message = v },
 })
-const messageBox = ref<HTMLTextAreaElement | null>(null)
-watch([message, messageBox], async () => {
-  await nextTick()
-  const el = messageBox.value
-  if (!el) return
-  el.style.height = 'auto'
-  el.style.height = `${Math.min(el.scrollHeight + 2, 184)}px`
-}, { immediate: true })
+const messageBox = ref<{ focus: () => void } | null>(null)
 
 /** Nothing staged: the button stages everything first, like "Commit all" elsewhere. */
 const commitsAll = computed(() => staged.value.length === 0 && changes.value.length > 0)
-const canCommit = computed(() => !visible.value.hiddenCommitFiles && !git.busy && !!message.value.trim() && conflicts.value === 0 && (staged.value.length > 0 || changes.value.length > 0 || operation.value?.kind === 'merge'))
+/** Everything but a message: the button is on, and without a message it leads to the field. */
+const ready = computed(() => !visible.value.hiddenCommitFiles && !git.busy && conflicts.value === 0 && (staged.value.length > 0 || changes.value.length > 0 || operation.value?.kind === 'merge'))
+const canCommit = computed(() => ready.value && !!message.value.trim())
 /** Unity VCS: files the next checkin takes that someone else has locked. It will likely be refused; warn, don't block. */
 const lockedOut = computed(() => (terms.value.locks
   ? (staged.value.length ? staged.value : changes.value).map(f => lockOf(f.path)).filter((l): l is VcsLock => !!l && !l.mine)
   : []))
-const commitHint = computed<{ text: string; warn: boolean; lock?: boolean; waiting?: boolean; title?: string }>(() => {
-  // Conflicts wait for you (the banner's grade), they are no failure.
-  if (conflicts.value) return { text: t('git.panel.resolveConflicts', conflicts.value), warn: false, waiting: true }
-  if (visible.value.hiddenCommitFiles) return { text: t('git.panel.clearBeforeCommit'), warn: false, waiting: true }
+/** What stands in the way of the commit, or is worth knowing before it; null when there is nothing to say. */
+const commitHint = computed<{ text: string; waiting?: boolean; title?: string } | null>(() => {
+  if (conflicts.value) return { text: t('git.panel.resolveConflicts', conflicts.value), waiting: true }
+  if (visible.value.hiddenCommitFiles) return { text: t('git.panel.clearBeforeCommit'), waiting: true }
   const out = lockedOut.value
   if (out.length) {
     const first = out[0]!
     const name = first.path.slice(first.path.lastIndexOf('/') + 1)
     return {
       text: out.length === 1 ? t('git.panel.lockedBy', { name, who: lockHolder(first) }) : t('git.panel.lockedByOthers', out.length),
-      warn: false,
-      lock: true,
+      waiting: true,
       title: `${out.map(l => `${l.path}: ${lockSummary(l)}`).join('\n')}\n${t('git.panel.refused')}`,
     }
   }
-  if (operation.value?.kind === 'merge') return { text: t('git.merge.commitHint'), warn: false }
-  if (staged.value.length) return { text: t('git.panel.stagedFiles', staged.value.length), warn: false }
-  if (changes.value.length) return { text: terms.value.amend ? t('git.panel.stagesAll', changes.value.length) : t('git.panel.checksInAll', changes.value.length), warn: false }
-  return { text: isUnity.value ? t('git.panel.nothingToCheckIn') : t('git.panel.nothingToCommit'), warn: false }
+  if (operation.value?.kind === 'merge') return { text: t('git.merge.commitHint') }
+  return null
 })
 /** The button pushes after committing: chosen in its menu and kept, where the system has remotes to push to. */
 const pushesToo = computed(() => terms.value.remotes && ws.commitAndPush)
 const commitLabel = computed(() => {
   if (pushesToo.value) return commitsAll.value ? t('git.panel.commitAllPush') : t('git.panel.commitPush')
-  return commitsAll.value ? terms.value.commitAll : terms.value.commit
+  if (commitsAll.value) return terms.value.commitAll
+  if (!staged.value.length) return terms.value.commit
+  return t(isUnity.value ? 'git.panel.checkInFiles' : 'git.panel.commitFiles', staged.value.length)
 })
 const commitTitle = computed(() => {
+  if (ready.value && !message.value.trim()) return t(isUnity.value ? 'git.panel.needComment' : 'git.panel.needMessage')
   if (isUnity.value) return commitsAll.value ? t('git.panel.stageAndCheckIn') : t('git.panel.checkInStaged')
   const action = commitsAll.value ? t('git.panel.stageAndCommit') : t('git.panel.commitStaged')
   return pushesToo.value ? t('git.panel.andPush', { action }) : action
@@ -334,15 +301,17 @@ const showCommit = computed(() => isRepo.value && (!operation.value || operation
 
 function commit() {
   const at = path.value
+  if (ready.value && !message.value.trim()) return messageBox.value?.focus()
   if (!canCommit.value || !at) return
   const push = pushesToo.value
-  animated(git.commit(at).then(ok => (ok && push ? git.push(at) : ok)))
+  void git.commit(at).then(ok => (ok && push ? git.push(at) : ok))
 }
 /** The button beside Commit: this once, commit and then push (as the menu's choice does for every commit). */
 function commitAndPush() {
   const at = path.value
+  if (ready.value && !message.value.trim()) return messageBox.value?.focus()
   if (!canCommit.value || !at || !terms.value.remotes) return
-  animated(git.commit(at).then(ok => (ok ? git.push(at) : ok)))
+  void git.commit(at).then(ok => (ok ? git.push(at) : ok))
 }
 function onMessageKey(e: KeyboardEvent) {
   if (e.key === 'Enter' && isMod(e)) {
@@ -352,55 +321,26 @@ function onMessageKey(e: KeyboardEvent) {
 }
 /** Unity VCS: the Shelves section, whose form the commit menu opens with the comment typed so far. */
 const shelvesView = ref<{ start: (comment?: string) => void } | null>(null)
-const shelveMenu = computed<MenuItem[]>(() => [{
-  label: t('git.shelves.shelveItem'),
-  icon: Archive,
-  hint: t('git.panel.shelveHint'),
-  disabled: visible.value.hiddenCommitFiles || !!git.busy || (!staged.value.length && !changes.value.length),
-  onSelect: () => shelvesView.value?.start(message.value),
-}])
+const canShelve = computed(() => !visible.value.hiddenCommitFiles && !git.busy && (staged.value.length > 0 || changes.value.length > 0))
 const commitMenu = computed<MenuItem[]>(() => [{
-  label: terms.value.commit,
-  hint: t('git.panel.commitOnlyHint'),
-  check: 'radio',
-  checked: !ws.commitAndPush,
-  onSelect: () => { ws.commitAndPush = false; ws.persist() },
-}, {
-  label: t('git.panel.commitPush'),
-  hint: t('git.panel.commitPushHint'),
-  check: 'radio',
+  label: t('git.panel.alwaysPush'),
+  check: 'checkbox',
   checked: ws.commitAndPush,
-  onSelect: () => { ws.commitAndPush = true; ws.persist() },
+  onSelect: () => { ws.commitAndPush = !ws.commitAndPush; ws.persist() },
 }, {
   label: t('git.panel.amend'),
   divider: true,
   hint: message.value.trim() ? t('git.panel.amendReplace') : t('git.panel.amendKeep'),
   disabled: visible.value.hiddenCommitFiles || !status.value?.head || !!git.busy || conflicts.value > 0,
-  onSelect: () => { if (path.value) animated(git.commit(path.value, { amend: true })) },
+  onSelect: () => { if (path.value) void git.commit(path.value, { amend: true }) },
 }])
 
 /* ---------- files ---------- */
 
-const open = reactive({ staged: true, changes: true, untracked: true, locks: true })
-
-/**
- * File rows animate (fade out, the rest sliding up) only while an action started here is running and
- * its refresh lands: polling, focus refreshes and switching chats change the lists without motion.
- */
-const acting = ref(new Set<Promise<unknown>>())
-const listMotion = computed(() => (acting.value.size ? 'gp-row' : 'gp-still'))
-function animated(work: Promise<unknown>) {
-  acting.value.add(work)
-  void work.finally(async () => {
-    await nextTick() // the refreshed lists are on screen, their transitions under way
-    acting.value.delete(work)
-  })
-}
-/* Another chat's folder: its lists replace these without motion. */
-watch(path, () => acting.value.clear(), { flush: 'sync' })
+const open = reactive({ changed: true, new: true, locks: true })
 
 /** Show the file's diff as a tab in the main pane; a conflicted one opens in the merge editor. */
-function toggle(file: GitFile, isStaged: boolean) {
+function toggle(file: GitFile, isStaged = !file.worktree && !file.conflicted) {
   if (!path.value) return
   if (file.conflicted && !isStaged) {
     git.selected = gitFileKey(file.path, false)
@@ -416,76 +356,74 @@ function toggle(file: GitFile, isStaged: boolean) {
   if (isDiffTab(current) && current !== id) threads.replaceTab(current, id)
   else threads.show(id)
 }
-/** A row's checkbox: the row moves to the other list at once (the store shows it done) while git catches up. */
+/** A row's checkbox: ticked at once (the store shows it done) while git catches up. */
 function stage(file: GitFile) {
-  if (path.value) animated(git.stage(path.value, [file.path]))
+  if (path.value) void git.stage(path.value, [file.path])
 }
 function unstage(file: GitFile) {
-  if (path.value) animated(git.unstage(path.value, [file.path]))
+  if (path.value) void git.unstage(path.value, [file.path])
 }
 function stageAll() {
   if (!path.value) return
   // Staging a conflicted file marks it resolved, so "all" leaves those for a deliberate click.
   if (conflicts.value) {
-    if (discardable.value.length) animated(git.stage(path.value, discardable.value.map(f => f.path)))
+    if (discardable.value.length) void git.stage(path.value, discardable.value.map(f => f.path))
   } else {
-    animated(git.stage(path.value))
+    void git.stage(path.value)
   }
 }
-function unstageGroup() {
-  if (!path.value || !visibleStaged.value.length) return
-  animated(git.unstage(path.value, query.value.trim() ? visibleStaged.value.map(f => f.path) : []))
+/** A group's box: ticks every file in it (conflicts stay for a deliberate click), or clears it when all are ticked. */
+function toggleGroup(rows: Row[]) {
+  const at = path.value
+  if (!at) return
+  if (rows.every(r => r.staged)) {
+    void git.unstage(at, !query.value.trim() && rows.length === staged.value.length ? [] : rows.map(r => r.path))
+    return
+  }
+  const paths = rows.filter(r => !r.staged && !r.file.conflicted).map(r => r.path)
+  if (paths.length) void git.stage(at, paths)
 }
-/** A group's checkbox: stage every file in it (conflicts stay for a deliberate click, as in Stage all). */
-function stageGroup(files: GitFile[]) {
-  const paths = files.filter(f => !f.conflicted).map(f => f.path)
-  if (path.value && paths.length) animated(git.stage(path.value, paths))
-}
-/** Discard all sits on the Changes group, or on Untracked when that is all there is. */
-const discardOn = computed<'changes' | 'untracked'>(() => (tracked.value.length ? 'changes' : 'untracked'))
 function discard(file: GitFile) {
   confirming.value = null
-  if (path.value) animated(git.discard(path.value, [file.path]))
+  if (path.value) void git.discard(path.value, [file.path])
 }
-function discardAll() {
-  confirming.value = null
-  if (path.value) animated(git.discard(path.value))
+/** Everything not staged goes: one question for all of it. */
+function askDiscardAll() {
+  const at = path.value
+  if (!at || !discardable.value.length) return
+  ws.confirm = {
+    title: t('git.panel.discardAllTitle'),
+    body: `${t('git.panel.discardAsk', discardable.value.length)}${newFiles.value ? ` ${t('git.panel.newFilesDeleted', newFiles.value)}` : ''} ${t('git.panel.cantUndo')}`,
+    label: t('git.panel.discardAll'),
+    danger: true,
+    run: () => void git.discard(at),
+  }
 }
+/** What the tool's row has no button for. */
+const moreMenu = computed<MenuItem[]>(() => [
+  { label: t('common.actions.refresh'), icon: RefreshCw, group: vcsTitle.value, onSelect: () => void manualRefresh() },
+  { label: t('git.panel.stageAll'), icon: Plus, divider: true, disabled: waiting.value || !changes.value.length || (conflicts.value > 0 && !discardable.value.length), onSelect: stageAll },
+  { label: t('git.panel.discardAllItem'), icon: Undo2, danger: true, disabled: waiting.value || !discardable.value.length, onSelect: askDiscardAll },
+])
 
 /* ---------- picked rows ---------- */
 
-/**
- * Every row on screen, in the order the lists draw them: a Shift-click or Shift-arrow takes the run
- * between it and the last row picked, across the groups.
- */
-const rowsInView = computed<Array<{ key: string; file: GitFile; staged: boolean }>>(() => {
-  const out: Array<{ key: string; file: GitFile; staged: boolean }> = []
-  const push = (files: GitFile[], staged: boolean) => {
-    for (const file of files) out.push({ key: gitFileKey(file.path, staged), file, staged })
-  }
-  if (open.staged) push(visibleStaged.value, true)
-  if (open.changes) push(tracked.value, false)
-  if (open.untracked) push(untracked.value, false)
-  return out
-})
-const pickedRows = computed(() => rowsInView.value.filter(r => picked.value.has(r.key)))
+/** Every row on screen, in the order the lists draw them: a Shift-click or Shift-arrow takes the run between it and the last row picked. */
+const rowsInView = computed<Row[]>(() => [...(open.changed ? lists.value.changed : []), ...(open.new ? lists.value.new : [])])
+const pickedRows = computed(() => rowsInView.value.filter(r => picked.value.has(r.path)))
 /** What the pick can do, per kind (the four picked logs of a folder: stage, discard, ignore and delete all four). */
-const plan = computed(() => pickPlan(pickedRows.value.map(r => ({
-  key: r.key,
-  path: r.file.path,
-  staged: r.staged,
-  index: r.file.index,
-  worktree: r.file.worktree,
-  conflicted: r.file.conflicted,
-}))))
-/** The files the pick names, once each (a file can be picked on both its sides). */
-const pickedFiles = computed(() => [...new Set(pickedRows.value.map(r => r.file.path))])
+const plan = computed(() => pickPlan(pickedRows.value.flatMap(({ path: p, file: f }) => {
+  const side = (isStaged: boolean) => ({ key: gitFileKey(p, isStaged), path: p, staged: isStaged, index: f.index, worktree: f.worktree, conflicted: f.conflicted })
+  return [...(f.index && !f.conflicted ? [side(true)] : []), ...(f.worktree || f.conflicted ? [side(false)] : [])]
+})))
+/** The files the pick names. */
+const pickedFiles = computed(() => pickedRows.value.map(r => r.path))
 
-/* A staged, discarded or committed file leaves its list: what is left of the pick is what a menu can act on.
+/* A discarded or committed file leaves its list: what is left of the pick is what a menu can act on.
    The rows are read only while something is picked: walking a large working tree for nothing costs. */
-watch([() => repo.value?.status, () => open.staged, () => open.changes, () => open.untracked], () => {
+watch([() => repo.value?.status, () => open.changed, () => open.new], () => {
   if (!picked.value.size) return
-  const live = rowsInView.value.map(r => r.key)
+  const live = rowsInView.value.map(r => r.path)
   const kept = keepPicked(picked.value, live)
   if (kept.length !== picked.value.size) picked.value = new Set(kept)
   if (anchor.value && !live.includes(anchor.value)) anchor.value = null
@@ -506,8 +444,8 @@ function pickOnly(key: string) {
   anchor.value = key
 }
 function pickAll() {
-  picked.value = new Set(rowsInView.value.map(r => r.key))
-  anchor.value = rowsInView.value[0]?.key ?? null
+  picked.value = new Set(rowsInView.value.map(r => r.path))
+  anchor.value = rowsInView.value[0]?.path ?? null
 }
 function togglePick(key: string) {
   const next = new Set(picked.value)
@@ -522,40 +460,36 @@ function togglePick(key: string) {
 /** Shift-click: the run of rows from the anchor (or this row, the first time) to here. */
 function pickTo(key: string) {
   if (!anchor.value) return pickOnly(key)
-  const run = pickRange(rowsInView.value.map(r => r.key), anchor.value, key)
+  const run = pickRange(rowsInView.value.map(r => r.path), anchor.value, key)
   picked.value = new Set(run.length ? run : [key])
 }
 
 /** A click on a row: its diff, or (with Ctrl/⌘ or Shift) its place in the pick. */
-function onRowClick(e: MouseEvent, file: GitFile, isStaged: boolean) {
-  const key = gitFileKey(file.path, isStaged)
-  if (isMod(e)) return togglePick(key)
-  if (e.shiftKey) return pickTo(key)
-  pickOnly(key)
-  toggle(file, isStaged)
+function onRowClick(e: MouseEvent, row: Row) {
+  if (isMod(e)) return togglePick(row.path)
+  if (e.shiftKey) return pickTo(row.path)
+  pickOnly(row.path)
+  toggle(row.file)
 }
 /** A right-click outside the pick takes that row; inside it, the menu keeps the pick. */
-function onRowContext(file: GitFile, isStaged: boolean) {
-  const key = gitFileKey(file.path, isStaged)
-  if (!picked.value.has(key)) return pickOnly(key)
-  if (!anchor.value) anchor.value = key
+function onRowContext(row: Row) {
+  if (!picked.value.has(row.path)) return pickOnly(row.path)
+  if (!anchor.value) anchor.value = row.path
 }
 /** Whether this row's menu acts on the whole pick: several rows are picked, and this one is among them. */
-function actsOnPick(file: GitFile, isStaged: boolean): boolean {
-  return picked.value.size > 1 && picked.value.has(gitFileKey(file.path, isStaged))
-}
+const actsOnPick = (row: Row) => picked.value.size > 1 && picked.value.has(row.path)
 /** A picked row's menu acts on the whole pick; one row picked keeps its own menu (diff, ignore, lock, …). */
-function menuFor(file: GitFile, isStaged: boolean): MenuItem[] | null {
-  return actsOnPick(file, isStaged) ? pickedMenu() : fileMenu(file, isStaged)
-}
+const menuFor = (row: Row): MenuItem[] | null => (actsOnPick(row) ? pickedMenu() : fileMenu(row))
+/** The row whose diff (or conflict) is in front. */
+const isOpen = (row: Row) => git.isExpanded(path.value!, gitFileKey(row.path, false)) || git.isExpanded(path.value!, gitFileKey(row.path, true)) || (row.file.conflicted && mergeShown(row.path))
 
 function stagePicked() {
   const at = path.value
-  if (at && plan.value.stage.length) animated(git.stage(at, plan.value.stage))
+  if (at && plan.value.stage.length) void git.stage(at, plan.value.stage)
 }
 function unstagePicked() {
   const at = path.value
-  if (at && plan.value.unstage.length) animated(git.unstage(at, plan.value.unstage))
+  if (at && plan.value.unstage.length) void git.unstage(at, plan.value.unstage)
 }
 /** Discarding destroys work: one question for the whole pick, like the row's own second step. */
 function askDiscardPicked() {
@@ -571,7 +505,7 @@ function askDiscardPicked() {
     danger: true,
     run: () => {
       clearPick()
-      animated(git.discard(at, paths))
+      void git.discard(at, paths)
     },
   }
 }
@@ -735,8 +669,8 @@ function deleteFile(file: GitFile) {
 }
 
 /** A file row's context menu: open, stage, discard, ignore, copy its path, delete, and (Unity VCS) lock or release it. */
-function fileMenu(file: GitFile, isStaged: boolean): MenuItem[] | null {
-  if (file.conflicted && !isStaged && path.value && status.value?.vcs !== 'plastic') return conflictMenu(file)
+function fileMenu({ file, staged: isStaged, partial }: Row): MenuItem[] | null {
+  if (file.conflicted && path.value && status.value?.vcs !== 'plastic') return conflictMenu(file)
   const at = path.value
   if (!at) return null
   const code = isStaged ? file.index : file.worktree
@@ -744,7 +678,8 @@ function fileMenu(file: GitFile, isStaged: boolean): MenuItem[] | null {
   const rel = file.path.replace(/\/+$/, '')
   const there = onDisk(file)
   const untracked = !isStaged && code === '?'
-  const items: MenuItem[] = [{ label: t('git.panel.openDiff'), icon: GitCompareArrows, onSelect: () => toggle(file, isStaged) }]
+  const items: MenuItem[] = [{ label: t('git.panel.openDiff'), icon: GitCompareArrows, onSelect: () => toggle(file) }]
+  if (partial) items.push({ label: t('git.panel.openStagedDiff'), icon: GitCompareArrows, onSelect: () => toggle(file, true) })
   if (there && !isDir) items.push({ label: t('git.diff.openFile'), icon: FileText, onSelect: () => openWorkingFile(rel) })
   if (there && !isDir && !isEnvPath(at) && isBrowserFile(rel)) {
     items.push({ label: t('files.menu.openInBrowser'), icon: Globe, onSelect: () => void useBrowser().openLocalFile(at, rel) })
@@ -752,8 +687,9 @@ function fileMenu(file: GitFile, isStaged: boolean): MenuItem[] | null {
   items.push(isStaged
     ? { label: t('git.unstage'), icon: Minus, divider: true, disabled: waiting.value, onSelect: () => unstage(file) }
     : { label: t('git.stage'), icon: Plus, divider: true, disabled: waiting.value, onSelect: () => stage(file) })
+  if (partial) items.push({ label: t('git.unstage'), icon: Minus, disabled: waiting.value, onSelect: () => unstage(file) })
   if (!isStaged && !untracked && !file.conflicted) {
-    items.push({ label: t('git.panel.discardItem'), icon: Undo2, disabled: waiting.value, onSelect: () => { confirming.value = gitFileKey(file.path, false) } })
+    items.push({ label: t('git.panel.discardItem'), icon: Undo2, disabled: waiting.value, onSelect: () => { confirming.value = file.path } })
   }
   if (untracked && status.value?.vcs === 'git') {
     items.push({ label: t('git.panel.ignore'), icon: EyeOff, hint: `/${file.path}`, hintMono: true, divider: true, disabled: !!git.busy, onSelect: () => void ignore(file.path) })
@@ -801,21 +737,16 @@ function lockItems(file: GitFile, code: string | null | undefined): MenuItem[] {
 
 /* ---------- long lists: drawn a window at a time ---------- */
 
-/** A list longer than this has only the rows in view (and a few either side) in the DOM, without row motion. */
+/** A list longer than this has only the rows in view (and a few either side) in the DOM. */
 const WINDOW_FROM = 200
-/** A file row's height (`--gf-row-h` in GitFileRow) and the gap between rows. */
+/** A file row's height. */
 const ROW_H = 28
-const STRIDE = ROW_H + 1
-/**
- * A long list changes without motion, its rows coming and going as it scrolls, and with no transition
- * classes at all: each row entering would otherwise cost a style recalculation of its own.
- */
 const windowed = (count: number) => count > WINDOW_FROM
 
-type ListName = 'staged' | 'changes' | 'untracked'
+type ListName = 'changed' | 'new'
 const scroller = ref<HTMLElement | null>(null)
 /** Where the scroller is, and where each list starts inside it; read from the DOM, written only when changed. */
-const view = reactive({ scrollTop: 0, height: 0, staged: 0, changes: 0, untracked: 0 })
+const view = reactive({ scrollTop: 0, height: 0, changed: 0, new: 0 })
 const listEl = (list: ListName) => scroller.value?.querySelector<HTMLElement>(`[data-list="${list}"]`) ?? null
 function measure() {
   const el = scroller.value
@@ -824,7 +755,7 @@ function measure() {
   set('scrollTop', el.scrollTop)
   set('height', el.clientHeight)
   const top = el.getBoundingClientRect().top - el.scrollTop
-  for (const list of ['staged', 'changes', 'untracked'] as const) {
+  for (const list of ['changed', 'new'] as const) {
     const ul = listEl(list)
     if (ul) set(list, Math.round(ul.getBoundingClientRect().top - top))
   }
@@ -848,30 +779,18 @@ onBeforeUnmount(() => {
 function rangeOf(list: ListName, count: number, shown: boolean): RowRange {
   if (!shown) return { start: 0, end: 0 }
   if (!windowed(count)) return { start: 0, end: count }
-  return rowWindow({ scrollTop: view.scrollTop, viewport: view.height, listTop: view[list], count, stride: STRIDE, overscan: 12 })
+  return rowWindow({ scrollTop: view.scrollTop, viewport: view.height, listTop: view[list], count, stride: ROW_H, overscan: 12 })
 }
-const stagedRange = computed(() => rangeOf('staged', visibleStaged.value.length, open.staged))
-const changesRange = computed(() => rangeOf('changes', tracked.value.length, open.changes))
-const untrackedRange = computed(() => rangeOf('untracked', untracked.value.length, open.untracked))
-const stagedRows = computed(() => visibleStaged.value.slice(stagedRange.value.start, stagedRange.value.end))
-const changesRows = computed(() => tracked.value.slice(changesRange.value.start, changesRange.value.end))
-const untrackedRows = computed(() => untracked.value.slice(untrackedRange.value.start, untrackedRange.value.end))
-/** The working tree's two groups under Staged, as the template draws them. */
-const changeGroups = computed(() => [
-  { id: 'changes' as const, label: t('git.changes'), files: tracked.value, rows: changesRows.value, range: changesRange.value },
-  { id: 'untracked' as const, label: t('git.panel.untracked'), files: untracked.value, rows: untrackedRows.value, range: untrackedRange.value },
-])
+/** The groups, as the template draws them. */
+const groups = computed(() => ([['changed', t('git.panel.changed')], ['new', t('git.panel.new')]] as const).map(([id, label]) => {
+  const all = lists.value[id]
+  const range = rangeOf(id, all.length, open[id])
+  return { id, label, all, range, rows: all.slice(range.start, range.end), full: all.every(r => r.staged), some: all.some(r => r.staged || r.partial) }
+}).filter(g => g.all.length))
 /** The rows not drawn keep their room as padding, so the scrollbar is the whole list's. */
 const padding = (r: RowRange, count: number) => (windowed(count)
-  ? { paddingTop: `${r.start * STRIDE}px`, paddingBottom: `${Math.max(0, count - r.end) * STRIDE}px` }
+  ? { paddingTop: `${r.start * ROW_H}px`, paddingBottom: `${Math.max(0, count - r.end) * ROW_H}px` }
   : undefined)
-
-/** The row a `data-row` index names, in the list's order. */
-function rowAt(list: ListName, index: number): { key: string; file: GitFile; staged: boolean } | null {
-  const file = (list === 'staged' ? visibleStaged.value : list === 'changes' ? tracked.value : untracked.value)[index]
-  if (!file) return null
-  return { key: gitFileKey(file.path, list === 'staged'), file, staged: list === 'staged' }
-}
 
 /**
  * Up and Down walk the file rows, across both lists, scrolling the next one into the DOM when it isn't;
@@ -895,30 +814,27 @@ function onListKey(e: KeyboardEvent) {
   const at = from.classList?.contains('gf__main') ? from.closest<HTMLElement>('[data-row]')?.dataset.row : undefined
   if (!at || !scroller.value) return
   const [list, n] = at.split(':') as [ListName, string]
-  const lists: Array<[ListName, number]> = []
-  if (open.staged && visibleStaged.value.length) lists.push(['staged', visibleStaged.value.length])
-  if (open.changes && tracked.value.length) lists.push(['changes', tracked.value.length])
-  if (open.untracked && untracked.value.length) lists.push(['untracked', untracked.value.length])
-  const which = lists.findIndex(([name]) => name === list)
+  const walk = groups.value.filter(g => open[g.id]).map(g => [g.id, g.all.length] as [ListName, number])
+  const which = walk.findIndex(([name]) => name === list)
   if (which < 0) return
   const down = e.key === 'ArrowDown'
   let index = Number(n) + (down ? 1 : -1)
-  let target = lists[which]!
+  let target = walk[which]!
   if (index < 0 || index >= target[1]) {
-    const other = lists[which + (down ? 1 : -1)]
+    const other = walk[which + (down ? 1 : -1)]
     if (!other) return
     target = other
     index = down ? 0 : other[1] - 1
   }
-  const there = rowAt(target[0], index)
+  const there = lists.value[target[0]][index]
   if (!there) return
   e.preventDefault()
   if (e.shiftKey) {
-    const here = rowAt(list, Number(n))
-    if (!anchor.value || !here || !picked.value.has(here.key)) anchor.value = here?.key ?? there.key
-    pickTo(there.key)
+    const here = lists.value[list][Number(n)]
+    if (!anchor.value || !here || !picked.value.has(here.path)) anchor.value = here?.path ?? there.path
+    pickTo(there.path)
   } else {
-    pickOnly(there.key)
+    pickOnly(there.path)
   }
   void focusRow(target[0], index)
 }
@@ -927,7 +843,7 @@ async function focusRow(list: ListName, index: number) {
   const ul = listEl(list)
   if (!el || !ul) return
   const listTop = ul.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop
-  const to = scrollToRow({ scrollTop: el.scrollTop, viewport: el.clientHeight, listTop, stride: STRIDE, index, rowHeight: ROW_H })
+  const to = scrollToRow({ scrollTop: el.scrollTop, viewport: el.clientHeight, listTop, stride: ROW_H, index, rowHeight: ROW_H })
   if (to !== null) {
     el.scrollTop = to
     measure()
@@ -953,803 +869,243 @@ const initMenu = computed<MenuItem[]>(() => {
 </script>
 
 <template>
-  <!-- Shown in the tool window on the right (see AppToolPanel), which owns width and resizing. -->
-  <section class="gp" :aria-label="t('git.changes')">
-    <header class="gp__head">
-      <h2 class="gp__title">
-        {{ t('git.changes') }}<span v-if="isRepo && changedCount" class="gp__total tabular">{{ changedCount }}</span><span v-if="isRepo" class="gp__vcs" :title="vcsTitle">{{ terms.name }}</span><span v-if="linkedWorktree" class="gp__wt" :title="t('git.panel.worktreePath', { path: linkedWorktree })"><FolderGit2 aria-hidden="true" /><span class="gp__wt-name">{{ worktreeName(linkedWorktree) }}</span></span>
-      </h2>
-      <div class="gp__tools">
-        <template v-if="isRepo && !terms.remotes">
-          <button type="button" class="gp__sync" :aria-label="updateTitle" :title="updateTitle" :disabled="waiting" @click="path && git.pull(path)">
-            <span v-if="running('pull')" class="gp__spin" aria-hidden="true" />
-            <ArrowDown v-else />
-            <span v-if="behind" class="gp__sync-n tabular">{{ behind }}</span>
-          </button>
-        </template>
-        <template v-else-if="isRepo">
-          <UiIconButton :label="t('git.panel.fetch')" :disabled="waiting" @click="path && git.fetch(path)">
-            <span v-if="running('fetch')" class="gp__spin" aria-hidden="true" />
-            <CloudDownload v-else />
+  <section class="m-tool gp" :aria-label="t('git.changes')">
+    <div v-if="isRepo" class="m-tool__r">
+      <UiSearch v-model="query" :label="t('git.panel.filterFiles')" />
+      <template v-if="terms.remotes">
+        <UiIconButton class="gp__wide" :label="t('git.panel.fetch')" :disabled="waiting" @click="path && git.fetch(path)">
+          <span v-if="running('fetch')" class="btn__spin" aria-hidden="true" /><CloudDownload v-else />
+        </UiIconButton>
+        <template v-if="upstream">
+          <UiIconButton :label="pullTitle" :count="behind" :disabled="waiting" @click="path && git.pull(path)">
+            <span v-if="running('pull')" class="btn__spin" aria-hidden="true" /><ArrowDown v-else />
           </UiIconButton>
-          <template v-if="upstream">
-            <button type="button" class="gp__sync" :aria-label="pullTitle" :title="pullTitle" :disabled="waiting" @click="path && git.pull(path)">
-              <span v-if="running('pull')" class="gp__spin" aria-hidden="true" />
-              <ArrowDown v-else />
-              <span v-if="behind" class="gp__sync-n tabular">{{ behind }}</span>
-            </button>
-            <button type="button" class="gp__sync" :aria-label="pushTitle" :title="pushTitle" :disabled="waiting" @click="path && git.push(path)">
-              <span v-if="running('push')" class="gp__spin" aria-hidden="true" />
-              <ArrowUp v-else />
-              <span v-if="ahead" class="gp__sync-n tabular">{{ ahead }}</span>
-            </button>
-          </template>
+          <UiIconButton :label="pushTitle" :count="ahead" :disabled="waiting" @click="path && git.push(path)">
+            <span v-if="running('push')" class="btn__spin" aria-hidden="true" /><ArrowUp v-else />
+          </UiIconButton>
         </template>
-        <UiIconButton :label="t('common.actions.refresh')" :class="{ 'is-spun': spun }" @click="manualRefresh"><RefreshCw /></UiIconButton>
-      </div>
-    </header>
-
-    <div v-if="showStrip" class="gp__wtstrip" role="group" :aria-label="t('git.panel.worktree', { name: worktreeName(linkedWorktree!) })">
-      <!-- The branch is in the row below; this line only says how it stands against the base. -->
-      <p v-if="vsTitle" class="gp__wtline tabular" :title="vsTitle">
-        <GitCompareArrows aria-hidden="true" />
-        <i18n-t :keypath="aheadOfBase ? 'git.panel.aheadOf' : 'git.panel.upToDate'" :plural="aheadOfBase ?? 0" scope="global">
-          <template #base><code class="gp__wtbase">{{ base }}</code></template>
-        </i18n-t>
-        <span v-if="behindBase" class="gp__wtbehind" :title="t('worktrees.behindTitle', { base }, behindBase)">{{ t('git.panel.behindBy', behindBase) }}</span>
-      </p>
-      <div class="gp__wtbtns">
-        <UiButton
-          size="sm"
-          :variant="showCommit ? 'secondary' : 'primary'"
-          class="gp__wtmerge"
-          :loading="running('merge')"
-          :disabled="waiting || !!mergeBlocked"
-          :title="mergeTitle"
-          @click="mergeIntoBase"
-        >
-          <GitMerge v-if="!running('merge')" /><i18n-t keypath="git.panel.mergeInto" tag="span" class="gp__wtmerge-label" scope="global"><template #base><span class="gp__wtmerge-base">{{ base ?? t('git.panel.base') }}</span></template></i18n-t>
-        </UiButton>
-        <UiButton
-          size="sm"
-          class="gp__wtpr"
-          :loading="running('pr')"
-          :disabled="waiting || !!prBlocked"
-          :title="prTitle"
-          :aria-label="prLabel"
-          @click="openPullRequest"
-        >
-          <GitPullRequestArrow v-if="!running('pr')" /><span class="gp__wtpr-label">{{ prLabel }}</span>
-        </UiButton>
-        <span class="gp__wtgap" />
-        <UiMenu :items="stripMenu" placement="bottom-end" :width="220" :label="t('git.panel.moreWorktree')">
-          <template #default="{ toggle: toggleMenu, open: menuOpen }">
-            <UiIconButton size="sm" :label="t('git.panel.moreWorktree')" :active="menuOpen" @click="toggleMenu"><MoreHorizontal /></UiIconButton>
-          </template>
-        </UiMenu>
-      </div>
-    </div>
-
-    <div v-if="isRepo" class="gp__branch">
-      <template v-if="true">
-        <GitBranchPopup :path="path">
-          <template #default="{ toggle, open: menuOpen }">
-            <button
-              type="button"
-              class="gp__branch-btn input-select input-select--small"
-              aria-haspopup="dialog"
-              :aria-expanded="menuOpen"
-              :title="menuOpen ? undefined : t('git.panel.branch', { name: branchLabel })"
-              @click="toggle"
-            >
-              <span v-if="running('checkout')" class="gp__spin" aria-hidden="true" />
-              <GitBranch v-else aria-hidden="true" />
-              <span class="gp__branch-name">{{ branchLabel }}</span>
-              <ChevronDown class="select-caret" aria-hidden="true" />
-            </button>
-          </template>
-        </GitBranchPopup>
-        <span v-if="upstream" class="gp__upstream" :title="t('git.panel.tracks', { name: upstream })">{{ upstream }}</span>
-        <span v-else-if="repository" class="gp__upstream" :title="t('git.panel.repository', { name: repository })">{{ repositoryName }}</span>
-        <UiButton
-          v-else-if="status?.branch && terms.remotes"
-          class="gp__publish"
-          size="sm"
-          variant="ghost"
-          :loading="running('push')"
-          :disabled="waiting || !canPublish"
-          :title="publishTitle"
-          @click="path && git.push(path)"
-        >
-          <CloudUpload />{{ t('git.panel.publish') }}
-        </UiButton>
+        <UiIconButton v-else :label="publishTitle" :disabled="waiting || !canPublish" @click="path && git.push(path)">
+          <span v-if="running('push')" class="btn__spin" aria-hidden="true" /><CloudUpload v-else />
+        </UiIconButton>
       </template>
+      <UiIconButton v-else :label="updateTitle" :count="behind" :disabled="waiting" @click="path && git.pull(path)">
+        <span v-if="running('pull')" class="btn__spin" aria-hidden="true" /><ArrowDown v-else />
+      </UiIconButton>
+      <UiMenu :items="moreMenu" placement="bottom-end" :width="232" :max-width="360" :label="t('git.panel.more')">
+        <template #default="{ toggle: toggleMore, open: moreOpen }">
+          <UiIconButton :label="t('git.panel.more')" :active="moreOpen" @click="toggleMore"><span v-if="spun" class="btn__spin" aria-hidden="true" /><MoreHorizontal v-else /></UiIconButton>
+        </template>
+      </UiMenu>
     </div>
 
     <GitMergeBanner v-if="isRepo && path && status && operation" :path="path" :status="status" :operation="operation" />
 
-    <div v-if="notice" class="gp__notice" :class="{ 'is-error': notice.error }" :role="notice.error ? 'alert' : 'status'">
-      <CircleAlert v-if="notice.error" class="gp__notice-icon" aria-hidden="true" />
-      <Check v-else class="gp__notice-icon" aria-hidden="true" />
-      <div class="gp__notice-text selectable">
-        <p class="gp__notice-title">{{ notice.title }}</p>
-        <p v-if="notice.detail" class="gp__notice-detail">{{ notice.detail }}</p>
-      </div>
-      <UiIconButton v-if="notice.dismiss" size="sm" :label="t('git.panel.dismiss')" @click="git.dismiss()"><X /></UiIconButton>
-    </div>
-
-    <div v-if="isRepo && (!clean || query)" class="gp__filter input-compact">
-      <Search :size="15" aria-hidden="true" />
-      <input v-model="query" :placeholder="t('git.panel.filterFiles')" :aria-label="t('git.panel.filterFiles')"
-        spellcheck="false" autocomplete="off" @keydown.esc.stop="query = ''">
-      <UiIconButton v-if="query" size="sm" :label="t('git.log.clear')" @click="query = ''"><X /></UiIconButton>
-    </div>
-
-    <div ref="scroller" class="gp__scroll" @keydown="onListKey" @scroll.passive="onScroll">
+    <div ref="scroller" class="m-tool__b" :class="{ 'is-under': isRepo }" @keydown="onListKey" @scroll.passive="onScroll">
       <template v-if="isRepo">
-        <p v-if="!clean && query && !visibleStaged.length && !visible.changes.length" class="gp__quiet" role="status">{{ t('shell.menu.noMatches') }}</p>
-        <!-- Each group: its chevron (folds it), a checkbox that stages or unstages it whole, its name and count. -->
-        <section v-if="visibleStaged.length" class="gp__sec">
-          <div class="gp__sec-head">
-            <button type="button" class="gp__sec-toggle" :aria-expanded="open.staged" @click="open.staged = !open.staged">
-              <ChevronRight class="gp__caret" :class="{ 'is-open': open.staged }" aria-hidden="true" />
-              <span class="gp__sec-room" aria-hidden="true" />
-              <span>{{ t('git.panel.staged') }}</span>
-              <span class="gp__count tabular">{{ visibleStaged.length }}</span>
-            </button>
-            <button
-              type="button"
-              role="checkbox"
-              class="gp__check is-on"
-              aria-checked="true"
-              :aria-label="t(query.trim() ? 'git.panel.unstageMatching' : 'git.panel.unstageAll')"
-              :title="t(query.trim() ? 'git.panel.unstageMatching' : 'git.panel.unstageAll')"
-              :disabled="waiting"
-              @click="unstageGroup"
-            >
-              <Check aria-hidden="true" />
+        <!-- A linked worktree: which one, and how it stands against the branch it came from. -->
+        <div v-if="linkedWorktree" class="m-row gp__wt" :title="t('git.panel.worktreePath', { path: linkedWorktree })">
+          <FolderGit2 aria-hidden="true" />
+          <span class="m-row__t">
+            <span class="m-cut gp__wt-name">{{ worktreeName(linkedWorktree) }}</span>
+            <span v-if="vsTitle" class="m-small m-quiet m-cut" :title="vsTitle">
+              {{ t(aheadOfBase ? 'git.panel.aheadOf' : 'git.panel.upToDate', { base }, aheadOfBase ?? 0) }}<template v-if="behindBase"> {{ t('git.panel.behindBy', behindBase) }}</template>
+            </span>
+          </span>
+          <span v-if="showStrip" class="m-row__e">
+            <UiMenu :items="stripMenu" placement="bottom-end" :width="232" :max-width="360" :label="t('git.panel.moreWorktree')">
+              <template #default="{ toggle: toggleMenu, open: menuOpen }">
+                <UiIconButton class="gp__wt-more" :label="t('git.panel.moreWorktree')" :active="menuOpen" @click="toggleMenu"><MoreHorizontal /></UiIconButton>
+              </template>
+            </UiMenu>
+          </span>
+        </div>
+
+        <p v-if="!clean && query && !groups.length" class="m-note" role="status">{{ t('shell.menu.noMatches') }}</p>
+        <!-- A group: a box that takes it whole, its name and count (which fold it), its files. -->
+        <section v-for="grp in groups" :key="grp.id" class="gp__sec">
+          <div class="m-row can">
+            <UiCheckbox
+              :model-value="grp.full"
+              :indeterminate="!grp.full && grp.some"
+              :aria-label="t(grp.full ? 'git.panel.unstageGroup' : 'git.panel.stageGroup', { group: grp.label })"
+              :title="t(grp.full ? 'git.panel.unstageGroup' : 'git.panel.stageGroup', { group: grp.label })"
+              :disabled="waiting || grp.all.every(r => r.file.conflicted)"
+              @update:model-value="toggleGroup(grp.all)"
+            />
+            <button type="button" class="gp__fold" :aria-expanded="open[grp.id]" @click="open[grp.id] = !open[grp.id]">
+              <b>{{ grp.label }}</b><span class="tabular">{{ grp.all.length }}</span>
+              <component :is="open[grp.id] ? ChevronDown : ChevronRight" class="gp__chev" :class="{ 'is-shut': !open[grp.id] }" aria-hidden="true" />
             </button>
           </div>
-          <TransitionGroup
-            v-show="open.staged"
-            tag="ul"
-            :name="listMotion"
-            :css="!windowed(visibleStaged.length)"
-            class="gp__list gp__files"
-            role="list"
-            data-list="staged"
-            :style="padding(stagedRange, visibleStaged.length)"
-          >
+          <ul v-if="open[grp.id]" class="gp__list" role="list" :data-list="grp.id" :style="padding(grp.range, grp.all.length)">
             <GitFileRow
-              v-for="(f, i) in stagedRows"
-              :key="f.path"
-              :data-row="`staged:${stagedRange.start + i}`"
-              :file="f"
-              staged
-              :root="path"
-              :expanded="git.isExpanded(path!, gitFileKey(f.path, true))"
-              :diff="repo?.diffs[gitFileKey(f.path, true)] ?? null"
-              :confirming="false"
+              v-for="(r, i) in grp.rows"
+              :key="r.path"
+              :data-row="`${grp.id}:${grp.range.start + i}`"
+              :file="r.file"
+              :staged="r.staged"
+              :partial="r.partial"
+              :expanded="isOpen(r)"
+              :confirming="confirming === r.path"
               :disabled="waiting"
-              :picked="picked.has(gitFileKey(f.path, true))"
-              :lock="lockOf(f.path)"
-              :menu="menuFor(f, true)"
-              :wide="actsOnPick(f, true)"
-              @open="onRowClick($event, f, true)"
-              @context="onRowContext(f, true)"
-              @unstage="unstage(f)"
+              :picked="picked.has(r.path)"
+              :lock="lockOf(r.path)"
+              :menu="menuFor(r)"
+              :wide="actsOnPick(r)"
+              @open="onRowClick($event, r)"
+              @context="onRowContext(r)"
+              @stage="stage(r.file)"
+              @unstage="unstage(r.file)"
+              @ask="confirming = r.path"
+              @cancel="confirming === r.path && (confirming = null)"
+              @discard="discard(r.file)"
             />
-          </TransitionGroup>
+          </ul>
         </section>
 
-        <template v-for="grp in changeGroups" :key="grp.id">
-          <section v-if="grp.files.length" class="gp__sec">
-            <div class="gp__sec-head">
-              <button type="button" class="gp__sec-toggle" :aria-expanded="open[grp.id]" @click="open[grp.id] = !open[grp.id]">
-                <ChevronRight class="gp__caret" :class="{ 'is-open': open[grp.id] }" aria-hidden="true" />
-                <span class="gp__sec-room" aria-hidden="true" />
-                <span>{{ grp.label }}</span>
-                <span class="gp__count tabular">{{ grp.files.length }}</span>
-              </button>
-              <button
-                type="button"
-                role="checkbox"
-                class="gp__check"
-                aria-checked="false"
-                :aria-label="t('git.panel.stageGroup', { group: grp.label })"
-                :title="t('git.panel.stageGroup', { group: grp.label })"
-                :disabled="waiting || grp.files.every(f => f.conflicted)"
-                @click="stageGroup(grp.files)"
-              />
-              <div v-if="!query.trim() && discardOn === grp.id" class="gp__sec-actions">
-                <UiIconButton
-                  v-if="discardable.length"
-                  size="sm"
-                  :label="t('git.panel.discardAllItem')"
-                  :active="confirming === 'all'"
-                  :disabled="waiting"
-                  @click="confirming = confirming === 'all' ? null : 'all'"
-                >
-                  <Undo2 />
-                </UiIconButton>
-                <UiIconButton size="sm" :label="t('git.panel.stageAll')" :disabled="waiting || (conflicts > 0 && !discardable.length)" @click="stageAll"><Plus /></UiIconButton>
-              </div>
-            </div>
-
-            <div v-if="confirming === 'all' && discardOn === grp.id" class="gp__ask" role="alertdialog" :aria-label="t('git.panel.discardAllTitle')" @keydown.esc.stop.prevent="confirming = null">
-              <p>
-                {{ t('git.panel.discardAsk', discardable.length) }}
-                <template v-if="newFiles">{{ t('git.panel.newFilesDeleted', newFiles) }}</template>
-                {{ t('git.panel.cantUndo') }}
-              </p>
-              <div class="gp__ask-btns">
-                <UiButton size="sm" variant="ghost" @click="confirming = null">{{ t('git.panel.keep') }}</UiButton>
-                <UiButton size="sm" variant="danger" :disabled="!!git.busy" @click="discardAll">{{ t('git.panel.discardAll') }}</UiButton>
-              </div>
-            </div>
-
-            <TransitionGroup
-              v-show="open[grp.id]"
-              tag="ul"
-              :name="listMotion"
-              :css="!windowed(grp.files.length)"
-              class="gp__list gp__files"
-              role="list"
-              :data-list="grp.id"
-              :style="padding(grp.range, grp.files.length)"
-            >
-              <GitFileRow
-                v-for="(f, i) in grp.rows"
-                :key="f.path"
-                :data-row="`${grp.id}:${grp.range.start + i}`"
-                :file="f"
-                :staged="false"
-                :root="path"
-                :expanded="git.isExpanded(path!, gitFileKey(f.path, false)) || (f.conflicted && mergeShown(f.path))"
-                :diff="repo?.diffs[gitFileKey(f.path, false)] ?? null"
-                :confirming="confirming === gitFileKey(f.path, false)"
-                :disabled="waiting"
-                :picked="picked.has(gitFileKey(f.path, false))"
-                :lock="lockOf(f.path)"
-                :menu="menuFor(f, false)"
-                :wide="actsOnPick(f, false)"
-                @open="onRowClick($event, f, false)"
-                @context="onRowContext(f, false)"
-                @stage="stage(f)"
-                @ask="confirming = gitFileKey(f.path, false)"
-                @cancel="confirming === gitFileKey(f.path, false) && (confirming = null)"
-                @discard="discard(f)"
-              />
-            </TransitionGroup>
-          </section>
-        </template>
-
-        <p v-if="clean" class="gp__quiet">{{ t('git.panel.noChanges') }}</p>
+        <p v-if="clean" class="m-note">{{ t('git.panel.noChanges') }}</p>
 
         <section v-if="locks.length" class="gp__sec">
-          <div class="gp__sec-head">
-            <button
-              type="button"
-              class="gp__sec-toggle"
-              :aria-expanded="open.locks"
-              :title="t('git.panel.locksTitle', { repo: repositoryName ?? t('git.panel.theRepository'), mine: locks.length - othersLocks }, othersLocks)"
-              @click="open.locks = !open.locks"
-            >
-              <ChevronRight class="gp__caret" :class="{ 'is-open': open.locks }" aria-hidden="true" />
-              <span>{{ t('git.panel.locks') }}</span>
-              <span class="gp__count tabular">{{ locks.length }}</span>
-            </button>
-          </div>
-          <ul v-show="open.locks" class="gp__list" role="list">
+          <button
+            type="button"
+            class="m-head"
+            :aria-expanded="open.locks"
+            :title="t('git.panel.locksTitle', { repo: repositoryName ?? t('git.panel.theRepository'), mine: locks.length - othersLocks }, othersLocks)"
+            @click="open.locks = !open.locks"
+          >
+            <b>{{ t('git.panel.locks') }}</b><span class="tabular">{{ locks.length }}</span>
+            <component :is="open.locks ? ChevronDown : ChevronRight" aria-hidden="true" />
+          </button>
+          <ul v-if="open.locks" class="gp__list" role="list">
             <li
               v-for="l in locks"
               :key="l.path"
-              class="gp__lock"
-              :class="{ 'is-mine': l.mine }"
+              class="m-row can"
               :title="`${l.path}\n${lockSummary(l)}${l.time ? ` · ${new Date(l.time).toLocaleString(formatLocale())}` : ''}`"
             >
-              <Lock class="gp__lock-icon" aria-hidden="true" />
-              <span class="gp__lock-name">{{ fileName(l.path) }}</span>
-              <span v-if="fileDir(l.path)" class="gp__lock-dir"><bdi>{{ fileDir(l.path) }}</bdi></span>
-              <span class="gp__lock-who">{{ lockHolder(l) }}<template v-if="l.status === 'retained'"> · {{ t('git.panel.kept') }}</template></span>
+              <Lock :class="{ 'is-wait': !l.mine }" aria-hidden="true" />
+              <span class="m-row__t"><span class="m-cut">{{ fileName(l.path) }}</span><span v-if="fileDir(l.path)" class="gp__dir m-small m-quiet"><bdi>{{ fileDir(l.path) }}</bdi></span></span>
+              <span class="m-row__e">
+                <span :class="{ 'm-row__rest': l.mine }">{{ lockHolder(l) }}<template v-if="l.status === 'retained'"> · {{ t('git.panel.kept') }}</template></span>
+                <span v-if="l.mine" class="m-row__hover">
+                  <UiIconButton :label="t('git.panel.releaseLockOn', { name: fileName(l.path) })" :disabled="!!git.busy" @click="unlockFile(l.path)"><LockOpen /></UiIconButton>
+                </span>
+              </span>
               <span class="sr-only">{{ lockSummary(l) }}</span>
-              <UiIconButton
-                v-if="l.mine"
-                size="sm"
-                class="gp__lock-release"
-                :label="t('git.panel.releaseLockOn', { name: fileName(l.path) })"
-                :disabled="!!git.busy"
-                @click="unlockFile(l.path)"
-              >
-                <LockOpen />
-              </UiIconButton>
             </li>
           </ul>
         </section>
-        <GitShelves v-if="terms.shelves && path" ref="shelvesView" :path="path" />
-
+        <GitShelves v-if="terms.shelves && path" ref="shelvesView" class="gp__sec" :path="path" />
       </template>
 
-      <div v-else-if="status" class="gp__empty">
-        <i18n-t keypath="git.panel.notRepo" tag="p" scope="global"><template #name><strong>{{ ws.activeProject?.name ?? t('git.panel.thisFolder') }}</strong></template></i18n-t>
-        <div class="gp__empty-actions">
+      <template v-else-if="status">
+        <p class="m-note">{{ t('git.panel.notRepo', { name: ws.activeProject?.name ?? t('git.panel.thisFolder') }) }}</p>
+        <div class="gp__do">
           <UiMenu :items="initMenu" :width="248" :label="t('git.panel.init')">
             <template #default="{ toggle: toggleInit, open: initOpen }">
-              <UiButton size="sm" :loading="running('init')" :aria-expanded="initOpen" aria-haspopup="menu" @click="toggleInit">
-                {{ t('git.panel.init') }}<ChevronDown class="gp__init-chev" aria-hidden="true" />
-              </UiButton>
+              <UiButton :loading="running('init')" :aria-expanded="initOpen" aria-haspopup="menu" @click="toggleInit">{{ t('git.panel.init') }}<ChevronDown class="btn__chev" aria-hidden="true" /></UiButton>
             </template>
           </UiMenu>
         </div>
-      </div>
+      </template>
 
-      <div v-else-if="repo?.error" class="gp__empty">
-        <p>{{ t('git.panel.couldNotRead') }}</p>
-        <pre class="gp__error selectable">{{ repo.error }}</pre>
-        <UiButton size="sm" @click="manualRefresh">{{ t('common.actions.retry') }}</UiButton>
-      </div>
+      <template v-else-if="repo?.error">
+        <p class="m-note">{{ t('git.panel.couldNotRead') }}</p>
+        <div class="gp__do">
+          <pre class="m-code m-code--in gp__error selectable">{{ repo.error }}</pre>
+          <UiButton @click="manualRefresh">{{ t('common.actions.retry') }}</UiButton>
+        </div>
+      </template>
 
-      <p v-else-if="path" class="gp__quiet">{{ t('git.panel.readingRepo') }}</p>
+      <p v-else-if="path" class="m-note" role="status">{{ t('git.panel.readingRepo') }}</p>
     </div>
 
-    <!-- The commit box closes the island: message, then Commit (and Commit and push) with the other choices behind More. -->
-    <form v-if="showCommit" class="gp__commit" @submit.prevent="commit">
-      <label class="gp__editor input-surface">
-        <span class="input-caption">{{ terms.message }}</span>
-        <textarea
-          ref="messageBox"
-          v-model="message"
-          class="gp__message"
-          rows="2"
-          spellcheck="true"
-          @keydown="onMessageKey"
-        />
-      </label>
-      <span class="gp__commit-hint" :class="{ 'is-warn': commitHint.warn, 'is-lock': commitHint.lock, 'is-waiting': commitHint.waiting }" :title="commitHint.title || commitHint.text">
-        <Lock v-if="commitHint.lock" class="gp__hint-icon" aria-hidden="true" />{{ commitHint.text }}
-      </span>
-      <div class="gp__commit-row">
+    <!-- What the last action said. Over the foot, so the list keeps its place. -->
+    <div v-if="notice" class="gp__notice" :role="notice.error ? 'alert' : 'status'">
+      <div class="m-row is-two">
+        <CircleAlert v-if="notice.error" class="is-fail" aria-hidden="true" />
+        <Check v-else class="is-done" aria-hidden="true" />
+        <span class="gp__said selectable">
+          <span>{{ notice.title }}</span>
+          <span v-if="notice.detail" class="gp__detail" :class="{ 'm-mono': notice.error }">{{ notice.detail }}</span>
+        </span>
+        <span v-if="notice.dismiss" class="m-row__e"><UiIconButton :label="t('git.panel.dismiss')" @click="git.dismiss()"><X /></UiIconButton></span>
+      </div>
+    </div>
+
+    <form v-if="showCommit" class="m-tool__f" @submit.prevent="commit">
+      <p v-if="commitHint" class="gp__hint" :class="{ 'is-wait': commitHint.waiting }" :title="commitHint.title">{{ commitHint.text }}</p>
+      <UiTextarea ref="messageBox" v-model="message" :rows="3" :grow="9" :placeholder="terms.message" :aria-label="terms.message" spellcheck="true" @keydown="onMessageKey" />
+      <div class="m-acts">
         <UiButton
           variant="primary"
           type="submit"
-          class="gp__commit-go"
+          class="gp__go"
           :loading="running('commit') || (pushesToo && running('push'))"
-          :disabled="!canCommit"
+          :disabled="!ready"
           :title="`${commitTitle} (${mod}+Enter)`"
         >
-          {{ commitLabel }}
+          <span class="m-cut">{{ commitLabel }}</span>
         </UiButton>
         <UiButton
           v-if="terms.remotes && !pushesToo"
-          class="gp__commit-push"
+          class="gp__wide"
           :loading="running('push')"
-          :disabled="!canCommit"
+          :disabled="!ready"
           :title="t('git.panel.andPush', { action: commitTitle })"
-          :aria-label="commitsAll ? t('git.panel.commitAllPush') : t('git.panel.commitPush')"
           @click="commitAndPush"
         >
-          <ArrowUp aria-hidden="true" />{{ t('git.branches.push') }}
+          {{ t('git.panel.commitPush') }}
         </UiButton>
-        <UiMenu v-if="terms.amend || terms.shelves" :items="terms.amend ? commitMenu : shelveMenu" placement="top-end" :width="264" :label="t('git.panel.moreCommit')">
-          <template #default="{ toggle, open: menuOpen }">
-            <UiIconButton :label="t('git.panel.moreCommit')" :active="menuOpen" class="gp__commit-more" @click="toggle"><MoreHorizontal /></UiIconButton>
+        <UiButton v-if="terms.shelves" :disabled="!canShelve" :title="t('git.panel.shelveHint')" @click="shelvesView?.start(message)">{{ t('git.panel.shelve') }}</UiButton>
+        <UiMenu v-if="terms.amend" :items="commitMenu" placement="top-end" :width="264" :label="t('git.panel.moreCommit')">
+          <template #default="{ toggle: toggleMenu, open: menuOpen }">
+            <UiButton class="gp__more" :aria-label="t('git.panel.moreCommit')" :title="t('git.panel.moreCommit')" aria-haspopup="menu" :aria-expanded="menuOpen" @click="toggleMenu"><MoreHorizontal /></UiButton>
           </template>
         </UiMenu>
       </div>
     </form>
-
+    <!-- All of a worktree's work is committed: it can go where it came from. -->
+    <div v-else-if="showStrip && clean" class="m-tool__f">
+      <div class="m-acts">
+        <UiButton variant="primary" class="gp__go" :loading="running('merge')" :disabled="waiting || !!mergeBlocked" :title="mergeTitle" @click="mergeIntoBase">
+          <span class="m-cut">{{ t('git.panel.mergeInto', { base: base ?? t('git.panel.base') }) }}</span>
+        </UiButton>
+        <UiButton :loading="running('pr')" :disabled="waiting || !!prBlocked" :title="prTitle" @click="openPullRequest">{{ prLabel }}</UiButton>
+      </div>
+    </div>
   </section>
 </template>
 
 <style scoped>
-.gp {
-  position: relative;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-}
-
-/* ---------- header ---------- */
-.gp__head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 38px;
-  padding: 0 var(--space-2) 0 14px;
-}
-.gp__title {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--fg);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.gp__title { display: flex; align-items: center; gap: var(--space-2); }
-.gp__wt {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  font-weight: 400;
-  color: var(--fg-subtle);
-}
-.gp__wt svg { width: 12px; height: 12px; flex: none; stroke-width: 1.85; color: var(--accent-ink); }
-.gp__wt-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gp__total { flex: none; margin-left: -2px; font-size: var(--text-xs); font-weight: 400; color: var(--fg-faint); }
-.gp__vcs { flex: none; font-size: var(--text-2xs); font-weight: 400; color: var(--fg-faint); }
-.gp__tools { flex: none; display: flex; align-items: center; gap: 2px; }
-
-.gp__sync {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  min-width: 28px;
-  height: 28px;
-  padding: 0 6px;
-  border-radius: var(--radius-sm);
-  color: var(--fg-subtle);
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-.gp__sync svg { width: 16px; height: 16px; stroke-width: 1.75; flex: none; }
-.gp__sync:hover:not(:disabled) { background: var(--bg-hover); color: var(--fg); }
-.gp__sync:active:not(:disabled) { background: var(--bg-active); }
-.gp__sync:disabled { opacity: 0.4; }
-.gp__sync-n { font-size: var(--text-xs); font-weight: 560; color: var(--fg); line-height: 1; }
-
-.gp__spin {
-  width: 12px;
-  height: 12px;
-  flex: none;
-  border-radius: 50%;
-  border: 1.75px solid var(--ripe-running);
-  border-right-color: transparent;
-  animation: gp-spin 0.75s linear infinite;
-}
-@keyframes gp-spin { to { transform: rotate(360deg); } }
-.is-spun :deep(svg) { animation: gp-spin 0.45s var(--ease-out); }
-
-/* ---------- worktree strip ---------- */
-.gp__wtstrip {
-  flex: none;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 6px;
-  margin: 0 var(--space-2) var(--space-2) var(--space-3);
-  container-type: inline-size;
-  padding: 6px var(--space-2) var(--space-2);
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-md);
-  background: var(--bg-panel);
-}
-/* Any branch can be a base: the line wraps rather than cutting its name. */
-.gp__wtline {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 6px;
-  min-width: 0;
-  margin: 0;
-  font-size: var(--text-xs);
-  color: var(--fg-subtle);
-}
-.gp__wtline > svg { width: 13px; height: 13px; flex: none; stroke-width: 1.75; color: var(--fg-subtle); }
-.gp__wtbase { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--fg-muted); overflow-wrap: anywhere; }
-.gp__wtbehind { flex: none; color: var(--fg-subtle); }
-.gp__wtbtns { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
-.gp__wtbtns :deep(svg) { flex: none; }
-/* At narrow widths the base name truncates; the buttons keep their row. */
-.gp__wtmerge { flex: 0 1 auto; min-width: 0; }
-.gp__wtmerge-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gp__wtmerge-base { font-family: var(--font-mono); font-size: var(--text-xs); }
-.gp__wtpr { flex: none; }
-.gp__wtgap { flex: 1 1 0; min-width: 0; }
-/* A narrow tool window: Pull request gives up its words first, then Merge's base name truncates. */
-@container (max-width: 270px) {
-  .gp__wtpr-label { display: none; }
-}
-
-.gp__dlg { margin: 0; font-size: var(--text-sm); line-height: var(--leading-normal); color: var(--fg-muted); }
-.gp__dlg + .gp__dlg { margin-top: var(--space-3); }
-.gp__dlg--error { color: var(--ripe-error-fg); }
-.gp__code { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--fg); word-break: break-all; }
-
-/* ---------- branch row ---------- */
-.gp__branch {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 28px;
-  padding: 0 var(--space-2) var(--space-1);
-}
-.gp__branch-menu { min-width: 0; flex: 0 1 auto; }
-.gp__branch-menu :deep(.menu__pop) { max-height: min(60vh, 420px); overflow-y: auto; }
-.gp__branch-btn svg:first-child { width: 13px; height: 13px; flex: none; stroke-width: 1.75; color: var(--fg-subtle); }
-.gp__branch-name {
-  min-width: 0;
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.gp__upstream {
-  flex: 1 1 0;
-  min-width: 0;
-  padding-right: var(--space-1);
-  text-align: right;
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  color: var(--fg-faint);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.gp__publish { flex: none; margin-left: auto; }
-
-.gp__new-branch { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-1); padding-left: 6px; }
-.gp__new-branch > svg { width: 13px; height: 13px; flex: none; stroke-width: 1.75; color: var(--fg-subtle); }
-.gp__new-input {
-  flex: 1;
-  min-width: 0;
-  height: 26px;
-  margin: 0 2px 0 var(--space-1);
-  padding: 0 var(--space-2);
-  background: var(--bg-inset);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
-}
-.gp__new-input::placeholder { color: var(--fg-faint); font-family: var(--font-ui); }
-
-/* ---------- result strip ---------- */
-.gp__notice {
-  flex: none;
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  margin: 0 var(--space-2) var(--space-2) var(--space-3);
-  padding: 6px 4px 6px var(--space-2);
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-md);
-  background: var(--bg-inset);
-}
-.gp__notice.is-error {
-  border-color: color-mix(in oklch, var(--ripe-error) 35%, transparent);
-  background: color-mix(in oklch, var(--ripe-error) 10%, transparent);
-}
-.gp__notice-icon { width: 14px; height: 14px; flex: none; margin-top: 2px; stroke-width: 1.85; color: var(--ripe-queued-fg); }
-.gp__notice.is-error .gp__notice-icon { color: var(--ripe-error-fg); }
-.gp__notice-text {
-  flex: 1;
-  min-width: 0;
-  max-height: 132px;
-  overflow: auto;
-  font-size: var(--text-xs);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-.gp__notice-title { margin: 0; font-weight: 560; color: var(--fg); }
-.gp__notice-detail { margin: 1px 0 0; color: var(--fg-subtle); white-space: pre-wrap; }
-/* Failures keep git's own words (paths, commands), so the detail reads as output. */
-.gp__notice.is-error .gp__notice-detail { font-family: var(--font-mono); color: var(--fg-muted); }
-
-/* ---------- commit box: the foot of the island ---------- */
-.gp__commit {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px;
-  border-top: 1px solid var(--line-soft);
-}
-.gp__filter {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin: var(--space-2) var(--space-3);
-  padding: 0 var(--space-2);
-  height: var(--space-8);
-  color: var(--fg-subtle);
-}
-.gp__filter input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  color: var(--fg);
-  background: transparent;
-  border: 0;
-  outline: none;
-}
-.gp__filter input::placeholder { color: var(--fg-subtle); }
-.gp__editor { display: grid; gap: var(--space-2); padding: var(--space-3); cursor: text; }
-.gp__message {
-  display: block;
-  width: 100%;
-  min-width: 0;
-  padding: 0;
-  resize: none;
-  background: transparent;
-  border: 0;
-  font-size: var(--text-md);
-  line-height: var(--leading-normal);
-}
-.gp__message:focus-visible, .gp__new-input:focus-visible { outline: none; }
-.gp__new-input:focus { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
-.gp__commit-row { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
-.gp__commit-go { flex: 1; min-width: 0; }
-.gp__commit-go :deep(.btn__label), .gp__commit-go { overflow: hidden; text-overflow: ellipsis; }
-.gp__commit-push { flex: none; background: transparent; }
-.gp__commit-hint {
-  min-width: 0;
-  padding: 0 2px;
-  font-size: var(--text-xs);
-  color: var(--fg-faint);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.gp__commit-hint.is-waiting { white-space: normal; }
-.gp__commit-hint.is-warn { color: var(--ripe-error-fg); }
-/* Someone else's lock: a word with them, not an error. */
-.gp__commit-hint.is-lock, .gp__commit-hint.is-waiting { color: var(--ripe-waiting-fg); }
-.gp__hint-icon { width: 12px; height: 12px; margin-right: 4px; vertical-align: -1.5px; stroke-width: 1.85; }
-.gp__commit-more { flex: none; }
-
-/* ---------- lists ---------- */
-.gp__scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 0 0 var(--space-3);
-}
-.gp__sec { padding-top: 2px; }
-.gp__sec + .gp__sec, .gp__quiet + .gp__sec { margin-top: var(--space-1); }
-/* A group's head: chevron, checkbox, name and count. The toggle spans the row; the checkbox sits over the room left for it. */
-.gp__sec-head { position: relative; display: flex; align-items: center; height: 30px; margin: 0 6px; padding-right: 6px; }
-.gp__sec-toggle {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 100%;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  color: var(--fg-subtle);
-  text-align: left;
-}
-.gp__sec-toggle:hover { color: var(--fg); }
-.gp__sec-room { flex: none; width: 14px; height: 14px; }
-.gp__caret { width: 12px; height: 12px; flex: none; margin-right: 2px; color: var(--fg-faint); transition: transform var(--dur-fast) var(--ease-out); }
-.gp__caret.is-open { transform: rotate(90deg); }
-.gp__count { margin-left: 2px; font-weight: 500; color: var(--fg-faint); }
-.gp__check {
-  position: absolute;
-  top: 8px;
-  left: calc(var(--space-2) + 20px);
-  display: grid;
-  place-items: center;
-  width: 14px;
-  height: 14px;
-  border-radius: var(--radius-xs);
-  box-shadow: inset 0 0 0 1.5px var(--line-strong);
-  color: var(--accent-fg);
-  transition: background var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
-}
-.gp__check:hover:not(:disabled) { box-shadow: inset 0 0 0 1.5px var(--fg-subtle); }
-.gp__check.is-on { background: var(--paint-accent); box-shadow: none; }
-.gp__check.is-on:hover:not(:disabled) { background: var(--paint-accent-hover); }
-.gp__check:disabled { opacity: 0.5; }
-.gp__check svg { width: 10px; height: 10px; stroke-width: 3; }
-/* The group's own actions: there when the head is pointed at or holds the keyboard. */
-.gp__sec-actions { flex: none; display: flex; align-items: center; gap: 1px; opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
-.gp__sec-head:hover .gp__sec-actions, .gp__sec-head:focus-within .gp__sec-actions, .gp__sec-actions:has([aria-pressed='true']) { opacity: 1; }
-.gp__list { list-style: none; margin: 2px 0 0; padding: 0; display: grid; gap: 1px; }
-/* Staged, unstaged, discarded or committed from here: the row folds away in place while its new row
-   unfolds in the other list, so the lists trade the height and nothing below jumps. */
-.gp__files { display: block; }
-.gp__files > .gf + .gf { margin-top: 1px; }
-.gp-row-enter-active, .gp-row-leave-active {
-  overflow: hidden;
-  transition: height var(--dur-med) var(--ease-out), margin-top var(--dur-med) var(--ease-out), opacity var(--dur-med) var(--ease-out);
-}
-.gp-row-leave-active { pointer-events: none; }
-.gp__files > .gp-row-enter-from, .gp__files > .gp-row-leave-to { height: 0; margin-top: 0; opacity: 0; }
-.gp-row-enter-to, .gp-row-leave-from { height: var(--gf-row-h); }
-.gp-row-move { transition: transform var(--dur-med) var(--ease-out); }
-
-/* ---------- locks ---------- */
-.gp__lock {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: 28px;
-  margin: 0 6px;
-  padding: 0 3px 0 var(--space-2);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  transition: background var(--dur-fast) var(--ease-out);
-}
-.gp__lock:hover, .gp__lock:has(:focus-visible) { background: var(--bg-hover); }
-.gp__lock-icon { width: 13px; height: 13px; flex: none; margin: 0 1.5px; stroke-width: 1.85; color: var(--ripe-waiting-fg); }
-.gp__lock.is-mine .gp__lock-icon { color: var(--accent-ink); }
-.gp__lock-name { flex: 0 1 auto; min-width: 0; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.gp__lock-dir {
-  flex: 1 1 0;
-  min-width: 0;
-  direction: rtl;
-  text-align: left;
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  color: var(--fg-faint);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.gp__lock-who {
-  flex: none;
-  max-width: 40%;
-  margin-left: auto;
-  padding-right: 3px;
-  font-size: var(--text-2xs);
-  color: var(--fg-subtle);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* Your own lock: the release button takes the holder's place on hover or focus, so every row keeps one right edge. */
-.gp__lock-release { position: absolute; right: 3px; top: 3px; opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
-.gp__lock:hover .gp__lock-release, .gp__lock:has(:focus-visible) .gp__lock-release { opacity: 1; }
-.gp__lock.is-mine:hover .gp__lock-who, .gp__lock.is-mine:has(:focus-visible) .gp__lock-who { visibility: hidden; }
-
-.gp__ask {
-  margin: 2px 6px var(--space-2);
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
-  border: 1px solid color-mix(in oklch, var(--ripe-error) 35%, transparent);
-  border-radius: var(--radius-md);
-  background: color-mix(in oklch, var(--ripe-error) 8%, transparent);
-}
-.gp__ask p { margin: 0; font-size: var(--text-xs); line-height: var(--leading-normal); color: var(--fg-muted); }
-.gp__ask-btns { display: flex; justify-content: flex-end; gap: var(--space-1); margin-top: var(--space-2); }
-
-.gp__quiet { margin: 0; padding: var(--space-3) var(--space-2) var(--space-2) 14px; font-size: var(--text-sm); color: var(--fg-subtle); }
-
-.gp__empty { padding: var(--space-4) var(--space-3) var(--space-3) 14px; display: grid; justify-items: start; gap: var(--space-3); }
-.gp__empty p { margin: 0; font-size: var(--text-sm); line-height: var(--leading-normal); color: var(--fg-subtle); }
-.gp__empty strong { font-weight: 600; color: var(--fg-muted); }
-.gp__empty-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.gp__init-chev { width: 14px; height: 14px; margin-inline: var(--space-1) calc(-1 * var(--space-1)); stroke-width: 2; color: var(--fg-muted); }
-.gp__error {
-  width: 100%;
-  max-height: 160px;
-  margin: 0;
-  padding: var(--space-2) var(--space-3);
-  overflow: auto;
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-md);
-  background: var(--bg-inset);
-  font-size: var(--text-xs);
-  line-height: 1.6;
-  color: var(--fg-muted);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
+.gp { container-type: inline-size; }
+/* The row above has kept the padding already. */
+.is-under { padding-top: 0; }
+.gp__sec + .gp__sec, .gp__wt + .gp__sec, .m-note + .gp__sec { margin-top: 12px; }
+.gp__fold { display: flex; align-items: center; gap: 8px; height: var(--h-row); font-size: var(--text-xs); color: var(--fg-subtle); text-align: left; }
+.gp__fold b { font-weight: var(--strong); color: var(--fg-muted); }
+.gp__fold:focus-visible { border-radius: var(--radius-xs); outline-offset: -2px; }
+.gp__chev { width: 14px; height: 14px; stroke-width: 1.75; }
+.gp__sec > .m-row:not(:hover) .gp__chev:not(.is-shut) { visibility: hidden; }
+.gp__list { margin: 0; padding: 0; list-style: none; }
+/* Cut from the left: the nearest folder stays readable. */
+.gp__dir { flex: 1 1 0; min-width: 0; direction: rtl; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gp__wt { color: var(--fg); }
+.gp__wt-name { flex: 0 1 auto; }
+.gp__wt-more { margin-right: -6px; }
+.gp__list .m-row > .is-wait { color: var(--ripe-waiting-fg); }
+.gp__do { display: grid; justify-items: start; gap: 8px; padding: 4px 8px; }
+.gp__error { width: 100%; margin: 0; }
+.gp__notice { flex: none; padding: 8px; border-top: 1px solid var(--line-soft); }
+.gp__notice .m-row { min-height: 0; padding-block: 4px; }
+.gp__notice .m-row > svg { color: currentColor; }
+.gp__notice .m-row > .is-fail { color: var(--ripe-error-fg); }
+.gp__notice .m-row > .is-done { color: var(--ripe-done-fg); }
+.gp__said { display: block; max-height: 132px; overflow: auto; color: var(--fg); overflow-wrap: anywhere; }
+.gp__detail { display: block; color: var(--fg-muted); font-size: var(--text-xs); line-height: var(--lh-xs); white-space: pre-wrap; }
+.gp__hint { margin: 0; padding: 0 8px; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--fg-muted); }
+.gp__hint.is-wait { color: var(--ripe-waiting-fg); }
+.gp__go { flex: 1 1 0; min-width: 0; }
+.gp__more { width: var(--h-ctl); padding: 0; }
+@container (max-width: 319px) { .gp__wide { display: none; } }
 </style>

@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { ExternalLink, Maximize2, Minimize2, TriangleAlert } from 'lucide-vue-next'
+import { ExternalLink, Maximize2, Minimize2, X } from 'lucide-vue-next'
 import { openExternal } from '~/composables/useBackend'
 import { instanceKey, useEnvironments } from '~/stores/environments'
 import { useWorkspace } from '~/stores/workspace'
 
 /**
  * An instance's desktop, served by noVNC through a tunnel on this computer,
- * shown in place. "Fill" spreads it over the whole Settings canvas (the rail
+ * shown in place. "Fill" spreads it over the whole sheet (the list of settings
  * stays); Escape or Restore puts it back. Closing it closes the tunnel.
  */
 const props = defineProps<{ hostId: string; instance: string }>()
@@ -72,24 +72,20 @@ onMounted(() => { if (!desktop.value) connect() })
 </script>
 
 <template>
-  <section ref="root" class="dt" :class="{ 'dt--failed': !!error, 'dt--full': full }" :aria-label="t('envs.desktop.of', { name: instance })">
-    <header class="dt__head">
-      <span class="dt__status" role="status">
-        <TriangleAlert v-if="error" class="dt__warn" aria-hidden="true" />
-        <span v-else-if="opening" class="ring" aria-hidden="true" />
-        <span class="dt__title">{{ error ? t('envs.desktop.failed') : opening ? t('envs.desktop.opening') : full ? t('envs.desktop.ofOn', { name: instance, host: hostName }) : t('envs.common.desktop') }}</span>
+  <section ref="root" class="dt" :class="{ 'is-full': full }" :aria-label="t('envs.desktop.of', { name: instance })">
+    <header class="dt__h">
+      <span class="m-grow m-cut" role="status">
+        <UiStatus :tone="error ? 'bad' : opening ? 'busy' : 'good'">{{ error ? t('envs.desktop.failed') : opening ? t('envs.desktop.opening') : full ? t('envs.desktop.ofOn', { name: instance, host: hostName }) : t('envs.common.desktop') }}</UiStatus>
         <span v-if="desktop && !error && where" class="dt__url selectable">{{ where }}</span>
       </span>
-      <span class="dt__actions">
-        <UiButton v-if="error" size="sm" @click="connect">{{ t('common.actions.retry') }}</UiButton>
-        <template v-else-if="desktop">
-          <UiIconButton class="dt__fill" :label="full ? t('envs.desktop.restore') : t('envs.desktop.fill')" :shortcut="full ? 'Esc' : undefined" size="sm" @click="full = !full">
-            <Minimize2 v-if="full" /><Maximize2 v-else />
-          </UiIconButton>
-          <UiButton variant="ghost" size="sm" :title="desktop.url" @click="openExternal(desktop.url)"><ExternalLink />{{ t('envs.desktop.openInBrowser') }}</UiButton>
-        </template>
-        <UiButton variant="ghost" size="sm" @click="close">{{ t('common.actions.close') }}</UiButton>
-      </span>
+      <UiButton v-if="error" size="sm" @click="connect">{{ t('common.actions.retry') }}</UiButton>
+      <template v-else-if="desktop">
+        <UiIconButton :label="t('envs.desktop.openInBrowser')" size="sm" @click="openExternal(desktop.url)"><ExternalLink /></UiIconButton>
+        <UiIconButton class="dt__fill" :label="full ? t('envs.desktop.restore') : t('envs.desktop.fill')" :shortcut="full ? 'Esc' : undefined" size="sm" @click="full = !full">
+          <Minimize2 v-if="full" /><Maximize2 v-else />
+        </UiIconButton>
+      </template>
+      <UiIconButton :label="t('common.actions.close')" size="sm" @click="close"><X /></UiIconButton>
     </header>
     <p v-if="error" class="dt__note selectable" role="alert">{{ t('envs.desktop.help', { error }) }}</p>
     <div v-else class="dt__frame">
@@ -99,78 +95,13 @@ onMounted(() => { if (!desktop.value) connect() })
 </template>
 
 <style scoped>
-.dt {
-  background: var(--bg-panel);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-}
-.dt--failed { border-color: color-mix(in oklch, var(--ripe-error) 45%, transparent); }
-.dt__head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 38px;
-  padding: 0 var(--space-2) 0 var(--space-3);
-}
-.dt__status { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); }
-.dt__title {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-sm);
-  font-weight: 560;
-}
-.dt__url {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  color: var(--fg-subtle);
-}
-.dt__warn { flex: none; width: 14px; height: 14px; stroke-width: 1.85; color: var(--ripe-error); }
-.dt__actions { flex: none; display: inline-flex; align-items: center; gap: var(--space-1); }
-.dt__note {
-  margin: 0;
-  padding: 0 var(--space-3) var(--space-3);
-  font-size: var(--text-xs);
-  color: var(--ripe-error-fg);
-  text-wrap: pretty;
-}
-.dt__frame {
-  width: 100%;
-  aspect-ratio: 16 / 10;
-  max-height: 52vh;
-  border-top: 1px solid var(--line-soft);
-  background: var(--bg-inset);
-}
-/* Filled: over the Settings canvas, beside the rail (the view sets --rail-w), with the canvas's own corner. */
-.dt--full {
-  position: fixed;
-  inset: var(--titlebar-h) 0 0 var(--rail-w, 248px);
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  border-color: var(--line-soft);
-  border-right: 0;
-  border-bottom: 0;
-  border-radius: var(--radius-lg) 0 0 0;
-}
-.dt--full .dt__frame { flex: 1; min-height: 0; max-height: none; aspect-ratio: auto; }
+.dt { overflow: hidden; background: var(--bg-canvas); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+.dt__h { display: flex; align-items: center; gap: 8px; height: var(--h-bar); padding: 0 11px 0 23px; }
+.dt__url { margin-left: 8px; font-family: var(--font-mono); font-size: var(--text-code); color: var(--fg-subtle); }
+.dt__note { margin: 0; padding: 0 23px 12px; color: var(--fg-muted); text-wrap: pretty; }
+.dt__frame { width: 100%; aspect-ratio: 16 / 10; max-height: 52vh; border-top: 1px solid var(--line-soft); background: var(--bg-inset); }
 .dt__frame iframe { display: block; width: 100%; height: 100%; border: 0; }
-
-.ring {
-  flex: none;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  border: 1.75px solid var(--ripe-running);
-  border-right-color: transparent;
-  animation: dt-turn 0.7s linear infinite;
-}
-@keyframes dt-turn { to { transform: rotate(360deg); } }
+/* Filled: over the sheet, beside the settings' own list (the view sets --rail-w). */
+.is-full { position: fixed; inset: var(--titlebar-h) var(--sheet-gap) var(--sheet-gap) var(--rail-w, 304px); z-index: 2; display: flex; flex-direction: column; }
+.is-full .dt__frame { flex: 1; min-height: 0; max-height: none; aspect-ratio: auto; }
 </style>

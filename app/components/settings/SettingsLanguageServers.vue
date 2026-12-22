@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { CircleCheck, ExternalLink, RefreshCw, TriangleAlert } from 'lucide-vue-next'
 import type { LspServer, LspServerId } from '~/types/ipc'
 import { useLanguageServers } from '~/lsp/store'
 import { useWorkspace } from '~/stores/workspace'
@@ -7,12 +6,10 @@ import { useThreads } from '~/stores/threads'
 import { call, openExternal } from '~/composables/useBackend'
 import { isEnvPath } from '~/utils/envPath'
 import { baseName } from '~/utils/paths'
-import LoginTerminal from './LoginTerminal.vue'
+import SettingsCliJob from './SettingsCliJob.vue'
 import SettingsGroup from './SettingsGroup.vue'
 import SettingsItem from './SettingsItem.vue'
 import SettingsRow from './SettingsRow.vue'
-import SettingsStatus from './SettingsStatus.vue'
-import SettingsSwitch from './SettingsSwitch.vue'
 
 /**
  * Settings > Editor, code intelligence: language servers on or off, whether the folder in view lets them run
@@ -142,12 +139,12 @@ onMounted(() => void store.load(true))
   <SettingsGroup :title="t('settings.editor.intelligence')">
     <SettingsRow :label="t('settings.editor.servers')" :hint="t('settings.editor.serversHint')">
       <template #default="{ labelId }">
-        <SettingsSwitch :model-value="ws.editorLanguageServers" :labelledby="labelId" @update:model-value="v => ws.setEditor({ editorLanguageServers: v })" />
+        <UiSwitch :model-value="ws.editorLanguageServers" :labelledby="labelId" @update:model-value="v => ws.setEditor({ editorLanguageServers: v })" />
       </template>
     </SettingsRow>
     <SettingsRow v-if="project" sub :label="t('agents.languageServers.allowIn', { name: consentName })" :hint="consentHint">
       <template v-if="!remote && answers" #default="{ labelId }">
-        <SettingsSwitch :model-value="allowed" :labelledby="labelId" @update:model-value="allow" />
+        <UiSwitch :model-value="allowed" :labelledby="labelId" @update:model-value="allow" />
       </template>
     </SettingsRow>
   </SettingsGroup>
@@ -155,12 +152,14 @@ onMounted(() => void store.load(true))
   <SettingsGroup :title="t('agents.languageServers.servers')">
     <template #actions>
       <UiButton size="sm" variant="ghost" :loading="store.loading" @click="store.load(true)">
-        <RefreshCw v-if="!store.loading" />{{ t('agents.languageServers.lookAgain') }}
+        {{ t('agents.languageServers.lookAgain') }}
       </UiButton>
     </template>
 
-    <p v-if="store.error" class="ls-note is-error selectable" role="alert">{{ t('agents.languageServers.failed', { error: store.error }) }}</p>
-    <p v-else-if="!store.servers" class="ls-note" role="status">{{ t('agents.languageServers.looking') }}</p>
+    <SettingsRow v-if="store.error" :label="t('agents.languageServers.failed', { error: store.error })">
+      <template #label><span class="bad selectable" role="alert">{{ t('agents.languageServers.failed', { error: store.error }) }}</span></template>
+    </SettingsRow>
+    <SettingsRow v-else-if="!store.servers" :label="t('agents.languageServers.looking')" role="status" />
 
     <template v-if="store.servers">
       <SettingsItem
@@ -170,7 +169,7 @@ onMounted(() => void store.load(true))
         :meta-mono="!!(s.installed ? s.path : s.install)"
         :keywords="(s.installed ? s.path : s.install) ?? undefined"
       >
-        <template #name>{{ LANGUAGES[s.id] }}<span class="ls-server">{{ s.name }}</span></template>
+        <template #name>{{ LANGUAGES[s.id] }} <span class="m-second">{{ s.name }}</span></template>
         <template #meta>
           <bdi v-if="s.installed && s.path" class="selectable">{{ s.path }}</bdi>
           <span v-else-if="!s.installed && s.install" class="selectable">{{ s.install }}</span>
@@ -178,11 +177,9 @@ onMounted(() => void store.load(true))
         </template>
 
         <template v-if="job?.server.id !== s.id">
-          <SettingsStatus v-if="s.installed" tone="good">{{ t('agents.cli.installed') }}</SettingsStatus>
+          <UiStatus v-if="s.installed" tone="good">{{ t('agents.cli.installed') }}</UiStatus>
           <UiButton
             v-if="s.installed && s.update"
-            size="sm"
-            variant="ghost"
             :data-install="s.id"
             :disabled="busy"
             :aria-label="t('agents.cli.updateNamed', { name: s.name })"
@@ -190,7 +187,6 @@ onMounted(() => void store.load(true))
           >{{ t('agents.row.update') }}</UiButton>
           <UiButton
             v-else-if="!s.installed && s.install"
-            size="sm"
             :data-install="s.id"
             :disabled="busy"
             :aria-label="t('agents.cli.installNamed', { name: s.name })"
@@ -198,46 +194,30 @@ onMounted(() => void store.load(true))
           >{{ t('common.actions.install') }}</UiButton>
           <UiButton
             v-else-if="!s.installed"
-            size="sm"
-            variant="ghost"
             :aria-label="t('agents.cli.howToInstallNamed', { name: s.name })"
             @click="help(s)"
-          ><ExternalLink />{{ t('agents.cli.howToInstall') }}</UiButton>
+          >{{ t('agents.cli.howToInstall') }}</UiButton>
         </template>
 
         <template v-if="job?.server.id === s.id" #below>
-          <!-- The installer (or updater), running in place -->
-          <section class="job" :aria-label="job.kind === 'update' ? t('agents.cli.updateNamed', { name: s.name }) : t('agents.cli.installNamed', { name: s.name })">
-            <header class="job__head">
-              <span class="job__status" role="status">
-                <TriangleAlert v-if="job.phase === 'failed'" class="job__warn" aria-hidden="true" />
-                <CircleCheck v-else-if="job.phase === 'done'" class="job__ok" aria-hidden="true" />
-                <span v-else class="ring" :class="{ 'ring--work': job.phase === 'running' }" aria-hidden="true" />
-                <span class="job__title">{{ jobTitle }}</span>
-              </span>
-              <span v-if="job.phase !== 'checking'" class="job__actions">
-                <template v-if="job.phase === 'failed'">
-                  <UiButton size="sm" @click="job.kind === 'update' ? update(s) : install(s)">{{ t('common.actions.retry') }}</UiButton>
-                  <UiButton size="sm" variant="ghost" @click="help(s)"><ExternalLink />{{ t('agents.cli.howToInstall') }}</UiButton>
-                </template>
-                <UiButton size="sm" variant="ghost" @click="closeJob">{{ job.phase === 'running' ? t('common.actions.cancel') : t('common.actions.close') }}</UiButton>
-              </span>
-            </header>
-
-            <p v-if="job.phase === 'failed'" class="job__note selectable" role="alert">{{ job.note }} {{ t('agents.cli.outputKept') }}</p>
-
-            <div class="job__term">
-              <LoginTerminal
-                :key="job.attempt"
-                :start="startJob(s.id)"
-                :label="t('agents.cli.installer', { name: s.name })"
-                :rows="10"
-                @exit="onExit"
-                @failed="onFailed"
-              />
-            </div>
-            <p v-if="job.phase === 'running'" class="job__hint">{{ t('agents.cli.answerInstaller') }}</p>
-          </section>
+          <SettingsCliJob
+            :phase="job.phase"
+            :title="jobTitle"
+            :note="job.note"
+            :label="job.kind === 'update' ? t('agents.cli.updateNamed', { name: s.name }) : t('agents.cli.installNamed', { name: s.name })"
+            :term-label="t('agents.cli.installer', { name: s.name })"
+            :start="startJob(s.id)"
+            :attempt="job.attempt"
+            :rows="10"
+            help
+            @exit="onExit"
+            @failed="onFailed"
+            @retry="job.kind === 'update' ? update(s) : install(s)"
+            @close="closeJob"
+            @help="help(s)"
+          >
+            <template #hint>{{ t('agents.cli.answerInstaller') }}</template>
+          </SettingsCliJob>
         </template>
       </SettingsItem>
     </template>
@@ -245,62 +225,5 @@ onMounted(() => void store.load(true))
 </template>
 
 <style scoped>
-.ls-server {
-  font-family: var(--font-mono);
-  font-variant-ligatures: none;
-  font-size: 11px;
-  font-weight: 400;
-  color: var(--fg-faint);
-}
-.ls-note { margin: 0; padding: var(--space-3) var(--space-4); font-size: var(--text-sm); color: var(--fg-subtle); text-wrap: pretty; }
-.ls-note.is-error { color: var(--ripe-error-fg); }
-
-/* The installer: a terminal under the server's row. */
-.job {
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--bg-canvas);
-  overflow: hidden;
-}
-.job__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 38px;
-  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
-}
-.job__status { flex: 1 1 200px; min-width: 0; display: flex; align-items: center; gap: var(--space-2); }
-.job__title { min-width: 0; font-size: var(--text-sm); font-weight: 560; overflow-wrap: anywhere; }
-.job__actions { flex: none; display: inline-flex; align-items: center; gap: var(--space-1); }
-.job__warn { flex: none; width: 14px; height: 14px; stroke-width: 1.85; color: var(--ripe-error); }
-.job__ok { flex: none; width: 14px; height: 14px; stroke-width: 1.85; color: var(--ripe-done); }
-.job__note {
-  margin: 0;
-  padding: 0 var(--space-3) var(--space-2);
-  font-size: var(--text-xs);
-  color: var(--ripe-error-fg);
-  text-wrap: pretty;
-}
-.job__term { border-top: 1px solid var(--line-soft); background: var(--term-bg); }
-.job__hint {
-  margin: 0;
-  padding: var(--space-2) var(--space-3);
-  border-top: 1px solid var(--line-soft);
-  font-size: var(--text-xs);
-  color: var(--fg-subtle);
-  text-wrap: pretty;
-}
-.ring {
-  flex: none;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  border: 1.75px solid var(--fg-subtle);
-  border-right-color: transparent;
-  animation: ls-turn 0.7s linear infinite;
-}
-.ring--work { border-color: var(--ripe-running); border-right-color: transparent; }
-@keyframes ls-turn { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .ring { animation-duration: 2s; } }
+.bad { color: var(--ripe-error-fg); }
 </style>

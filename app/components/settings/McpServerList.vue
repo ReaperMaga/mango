@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Plug, Plus } from 'lucide-vue-next'
+import { Plug } from 'lucide-vue-next'
 import type { McpServerConfig } from '~/types/ipc'
 import { AGENTS } from '~/types/chat'
 import { useMcp } from '~/stores/mcp'
@@ -8,7 +8,7 @@ import { isEnvPath } from '~/utils/envPath'
 import { joinCommandLine } from '~/utils/mcpServers'
 import SettingsGroup from './SettingsGroup.vue'
 import SettingsItem from './SettingsItem.vue'
-import SettingsSwitch from './SettingsSwitch.vue'
+import SettingsRow from './SettingsRow.vue'
 
 /**
  * The MCP servers of one scope as a group of rows: every project on this computer (`project` null), or
@@ -65,10 +65,10 @@ function inheritedState(e: { server: McpServerConfig; skipped?: 'replaced' | 're
     :aside="project === null ? undefined : remote ? t('settings.mcp.asideRemote') : t('settings.mcp.asideProject')"
   >
     <template v-if="project !== null" #actions>
-      <UiButton size="sm" variant="ghost" @click="emit('open', null)"><Plus aria-hidden="true" />{{ t('settings.mcp.addShort') }}</UiButton>
+      <UiButton size="sm" variant="ghost" @click="emit('open', null)">{{ t('settings.mcp.addShort') }}</UiButton>
     </template>
 
-    <p v-if="mcp.loadError" class="mcpl__msg is-error selectable" role="alert">{{ t('settings.mcp.loadError') }} {{ mcp.loadError }}</p>
+    <SettingsRow v-if="mcp.loadError" :label="t('settings.mcp.loadError')"><template #hint><span class="bad selectable" role="alert">{{ mcp.loadError }}</span></template></SettingsRow>
 
     <SettingsItem
       v-for="s in own"
@@ -81,12 +81,10 @@ function inheritedState(e: { server: McpServerConfig; skipped?: 'replaced' | 're
     >
       <template #icon><Plug /></template>
       <template #meta>
-        <span>{{ transportLabel(s) }}</span>
-        <span>{{ agentsLabel(s) }}</span>
-        <span v-if="secrets(s)">{{ secrets(s) }}</span>
-        <span class="mcpl__target selectable">{{ target(s) }}</span>
+        {{ [transportLabel(s), agentsLabel(s), secrets(s)].filter(Boolean).join(' · ') }}
+        <span class="target m-mono selectable">{{ target(s) }}</span>
       </template>
-      <SettingsSwitch
+      <UiSwitch
         :model-value="s.enabled"
         :aria-label="s.name"
         :title="s.enabled ? t('settings.mcp.turnOff', { name: s.name }) : t('settings.mcp.turnOn', { name: s.name })"
@@ -103,29 +101,24 @@ function inheritedState(e: { server: McpServerConfig; skipped?: 'replaced' | 're
       :keywords="words(e.server)"
     >
       <template #icon><Plug /></template>
-      <template #name>{{ e.server.name }}<span class="mcpl__from">{{ t('settings.mcp.forAll') }}</span></template>
-      <template #meta>
-        <span>{{ transportLabel(e.server) }}</span>
-        <span>{{ inheritedState(e) }}</span>
-      </template>
-      <UiButton size="sm" variant="ghost" @click="ws.openSettings('mcp', e.server.name)">{{ t('settings.mcp.manage') }}</UiButton>
+      <template #name>{{ e.server.name }} <span class="m-second">{{ t('settings.mcp.forAll') }}</span></template>
+      <template #meta>{{ transportLabel(e.server) }} · {{ inheritedState(e) }}</template>
+      <UiButton variant="ghost" @click="ws.openSettings('mcp', e.server.name)">{{ t('settings.mcp.manage') }}</UiButton>
     </SettingsItem>
 
-    <p v-if="mcp.loaded && !own.length && !inherited.length" class="mcpl__msg">
-      <template v-if="project === null">{{ t('settings.mcp.emptyGlobal') }}</template>
-      <template v-else-if="remote">{{ t('settings.mcp.emptyRemote') }}</template>
-      <template v-else>{{ t('settings.mcp.emptyProject') }}</template>
-    </p>
+    <SettingsRow
+      v-if="mcp.loaded && !own.length && !inherited.length"
+      :label="t('settings.mcp.none')"
+      :hint="project === null ? t('settings.mcp.emptyGlobal') : remote ? t('settings.mcp.emptyRemote') : t('settings.mcp.emptyProject')"
+    />
 
-    <p v-if="error" class="mcpl__msg is-error selectable" role="alert">{{ error }}</p>
+    <SettingsRow v-if="error" :label="error"><template #label><span class="bad selectable" role="alert">{{ error }}</span></template></SettingsRow>
 
     <template v-if="$slots.note" #note><slot name="note" /></template>
   </SettingsGroup>
 </template>
 
 <style scoped>
-.mcpl__target { font-family: var(--font-mono); font-size: 11px; }
-.mcpl__from { font-weight: 400; color: var(--fg-faint); }
-.mcpl__msg { margin: 0; padding: var(--space-3) var(--space-4); font-size: var(--text-sm); color: var(--fg-subtle); text-wrap: pretty; }
-.mcpl__msg.is-error { color: var(--ripe-error-fg); }
+.target { display: block; font-size: var(--text-xs); overflow-wrap: anywhere; }
+.bad { color: var(--ripe-error-fg); }
 </style>

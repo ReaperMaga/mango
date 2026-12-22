@@ -27,8 +27,7 @@ import { MOCK_SUMMARY, asksForTasks, mockJobOf, mockTeamReply, type MockJob } fr
 import { runOutcome } from '../app/utils/runFacts.ts'
 import { applyPlan, applySteer, applyTaskReport, applyTasks, beginJob, parsePlan, parseTasks, submitReview } from '../app/utils/orchestration.ts'
 import { projectRun } from '../app/utils/runGraph.ts'
-import { reasonWords } from '../app/utils/runGraphCanvas.ts'
-import { layoutRun } from '../app/utils/runGraphLayout.ts'
+import { reasonWords } from '../app/utils/runGraphReasons.ts'
 
 const CODEX = { agent: 'codex' as const, model: 'default' }
 const block = (tag: string, v: unknown) => 'Looked at the project first.\n\n```' + tag + '\n' + JSON.stringify(v, null, 2) + '\n```\n'
@@ -571,8 +570,6 @@ test('issue feedback replaces an obsolete split before approval and the graph or
   const edge = (from: string, to: string) => g.edges.some(e => e.kind === 'dependency' && e.from === id(from) && e.to === id(to))
   assert.ok(edge('assign', 'plan') && edge('plan', 'approval') && edge('approval', 'task'))
   assert.equal(edge('approval', 'assign'), false)
-  const collapsed = layoutRun(g, [])
-  assert.ok(collapsed.nodes.has(id('assign')), 'a collapsed phase cannot hide the assignment before its own approval')
   assert.equal(live.nodes.get(id('assign'))?.status, 'finished')
   assert.equal(live.nodes.get(id('task'))?.reason?.code, 'approval')
   assert.ok(!answerDecision(saved, second.id, 1, '', 'approve'))

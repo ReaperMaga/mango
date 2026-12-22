@@ -6,11 +6,11 @@ import Icon from '../ui/Icon.vue'
 import OptionTag from '../ui/OptionTag.vue'
 import { personView } from '../ui/people.ts'
 import PersonTag from '../ui/PersonTag.vue'
-import { dateText, fullDate } from './dates.ts'
+import { fullDate, nearDateText } from './dates.ts'
 import { strings } from './strings.ts'
 
-/** An item's value, to read. Nothing for an empty one (a checkbox is never empty). `wrap`: over several lines. */
-const props = defineProps<{ property: Property; item: Item; wrap?: boolean }>()
+/** An item's value, to read. Nothing for an empty one (a checkbox is never empty). `wrap`: over several lines. `quiet`: one of several in a line. */
+const props = defineProps<{ property: Property; item: Item; wrap?: boolean; quiet?: boolean }>()
 const { mango, store } = usePlanner()
 
 const value = computed(() => valueOf(props.item, props.property))
@@ -54,12 +54,12 @@ function open() {
     <Icon :name="value === true ? 'square-check' : 'square'" />
   </span>
   <span v-else-if="options.length" class="pl-value pl-value--tags" :class="{ 'is-wrap': wrap }">
-    <OptionTag v-for="o in options" :key="o.id" :option="o" />
+    <OptionTag v-for="o in options" :key="o.id" :option="o" :quiet="quiet" />
   </span>
   <span v-else-if="persons.length" class="pl-value pl-value--people" :class="{ 'is-wrap': wrap }">
     <PersonTag v-for="p in persons" :key="p.id" :person="p" :former-word="strings.formerPerson" />
   </span>
-  <span v-else-if="date" class="pl-value pl-value--date" :title="fullDate(date.start)">{{ dateText(date, store.now.value) }}</span>
+  <span v-else-if="date" class="pl-value pl-value--date" :title="fullDate(date.start)">{{ nearDateText(date, store.now.value) }}</span>
   <span
     v-else-if="href"
     class="pl-value pl-value--url"
@@ -80,16 +80,16 @@ function open() {
 <style scoped>
 .pl-value { display: inline-block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
 .pl-value.is-wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
-.pl-value--tags { display: inline-flex; gap: var(--space-1); }
-.pl-value--tags.is-wrap { flex-wrap: wrap; white-space: normal; }
-.pl-value--people { display: inline-flex; gap: var(--space-2); }
+.pl-value--tags { display: inline-flex; gap: 12px; }
+.pl-value--tags.is-wrap { flex-wrap: wrap; gap: 0 12px; white-space: normal; }
+.pl-value--people { display: inline-flex; gap: 12px; }
 /* Out of room, the last name gives way first: the others stay readable. */
 .pl-value--people > :not(:last-child) { flex-shrink: 0; }
-.pl-value--people.is-wrap { flex-wrap: wrap; row-gap: var(--space-1); white-space: normal; }
+.pl-value--people.is-wrap { flex-wrap: wrap; row-gap: 0; white-space: normal; }
 .pl-value--date, .pl-value--number { font-variant-numeric: tabular-nums; }
 .pl-value--url { color: var(--accent-ink); cursor: pointer; }
 .pl-value--url:hover { text-decoration: underline; text-underline-offset: 3px; }
-.pl-value--check { display: inline-flex; color: var(--fg-faint); overflow: visible; }
+.pl-value--check { display: inline-flex; color: var(--fg-subtle); overflow: visible; }
 .pl-value--check.is-on { color: var(--accent-ink); }
 .pl-value--raw { color: var(--fg-subtle); }
 </style>

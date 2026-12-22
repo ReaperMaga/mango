@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CircleAlert, CornerDownRight, KeyRound, Settings2 } from 'lucide-vue-next'
+import { Check } from 'lucide-vue-next'
 import type { EnvRemote } from '~/types/ipc'
 import { ENV_WORK_DIR, useEnvironments } from '~/stores/environments'
 import { useWorkspace } from '~/stores/workspace'
@@ -120,13 +120,18 @@ const shownUrlError = computed(() => (touched.value ? urlError.value : null))
 
 const parent = computed(() => parentDir.value.trim().replace(/(.)[\\/]+$/, '$1'))
 const finalName = computed(() => folder.value.trim() || parsed.value?.name || '')
-const urlHint = computed(() => (parsed.value?.shorthand ? t('project.clone.clones', { url: parsed.value.url }) : undefined))
-const preview = computed(() => {
-  const leaf = finalName.value || 'repo'
-  if (where.value) return { base: parent.value === '/' ? '/' : `${parent.value || '…'}/`, leaf }
-  return { base: withTrailingSep(tildify(parent.value || '…')), leaf }
+const urlHint = computed(() => {
+  if (parsed.value?.shorthand) return t('project.clone.clones', { url: parsed.value.url })
+  return where.value || parsed.value?.lore ? undefined : t('project.clone.ownSignIn')
 })
-
+/** Where the clone lands: the Clone button's tooltip. */
+const into = computed(() => {
+  const leaf = finalName.value || 'repo'
+  const path = where.value
+    ? `${parent.value === '/' ? '' : parent.value || '…'}/${leaf}`
+    : `${withTrailingSep(tildify(parent.value || '…'))}${leaf}`
+  return `${t('project.clone.into')} ${path}${place.value ? ` ${t('project.clone.intoPlace', { place: place.value.label })}` : ''}`
+})
 const cloning = computed(() => phase.value === 'cloning')
 
 /* ---------- lifecycle ---------- */
@@ -148,40 +153,6 @@ function changeWhere(w: EnvRemote | null) {
   ws.setWhere(w)
   browsing.value = false
   reset()
-}
-
-/**
- * Where, as a segmented control when it is a choice of a few (this computer and one or two environments, all
- * usable); otherwise the full Where menu (more places, or ones still being checked or not running).
- * The places come from the menu's own list, so the two never disagree.
- */
-const segPlaces = computed(() => {
-  const box: { w: EnvRemote | null } = { w: null }
-  const places = whereItems(where.value, (w) => { box.w = w }, () => {}).slice(0, -1)
-  if (places.length < 2 || places.length > 3 || places.some(i => i.disabled || !i.onSelect)) return null
-  return places.map((item) => {
-    box.w = null
-    item.onSelect!()
-    const w = box.w as EnvRemote | null
-    const label = whereLabel(w)
-    return { key: w ? `${w.hostId}/${w.instance}` : 'here', where: w, icon: item.icon, label: label.label, sub: label.sub, checked: !!item.checked }
-  })
-})
-const segButtons = ref<HTMLButtonElement[]>([])
-/** Arrow keys move the choice along the control, as in a radio group. */
-function segKey(e: KeyboardEvent, i: number) {
-  const list = segPlaces.value
-  if (!list) return
-  const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0
-  if (!step) return
-  e.preventDefault()
-  const next = (i + step + list.length) % list.length
-  changeWhere(list[next]!.where)
-  segButtons.value[next]?.focus()
-}
-function manageEnvs() {
-  ws.dialog = null
-  envs.openView()
 }
 
 /* While browsing, Destination follows the folder list. */
@@ -383,94 +354,39 @@ watch(error, async (e) => {
 </script>
 
 <template>
-  <UiDialog :open="open" :title="t('project.clone.title')" :width="520" :dismissible="!cloning" @close="close">
+  <UiDialog :open="open" :title="t('project.clone.title')" :dismissible="!cloning" @close="close">
     <form id="clone-form" class="cl" novalidate @submit.prevent="submit">
       <UiField :label="t('project.clone.url')" for="cl-url" :error="shownUrlError" :hint="urlHint">
-        <input
-          id="cl-url"
-          v-model="url"
-          class="input cl__mono"
-          type="text"
-          placeholder="https://github.com/owner/repo.git"
-          autocomplete="off"
-          autocapitalize="off"
-          spellcheck="false"
-          :disabled="cloning"
-          :aria-invalid="!!shownUrlError || undefined"
-          @blur="url && (touched = true)"
-        >
+        <UiInput id="cl-url" v-model="url" placeholder="https://github.com/owner/repo.git" autocapitalize="off" :disabled="cloning" @blur="url && (touched = true)" />
       </UiField>
-
-      <UiField :label="t('project.where')" :for="segPlaces ? undefined : 'cl-where'">
-        <div v-if="segPlaces" class="cl__where-row">
-          <div class="cl__where" role="radiogroup" :aria-label="t('project.where')">
-            <button
-              v-for="(p, i) in segPlaces"
-              :key="p.key"
-              ref="segButtons"
-              type="button"
-              role="radio"
-              class="cl__where-opt"
-              :class="{ 'is-on': p.checked }"
-              :aria-checked="p.checked"
-              :tabindex="p.checked ? 0 : -1"
-              :disabled="cloning"
-              :title="p.sub ? `${p.label} ${p.sub}` : undefined"
-              @click="changeWhere(p.where)"
-              @keydown="segKey($event, i)"
-            >
-              <component :is="p.icon" v-if="p.icon" aria-hidden="true" />
-              <span class="cl__where-label">{{ p.label }}</span>
-              <span v-if="p.sub" class="cl__where-sub">{{ p.sub }}</span>
-            </button>
-          </div>
-          <UiIconButton :label="t('chat.place.manage')" :disabled="cloning" @click="manageEnvs"><Settings2 /></UiIconButton>
-        </div>
-        <ProjectWhere v-else id="cl-where" :model-value="where" :disabled="cloning" @update:model-value="changeWhere" />
+      <UiField
+        :label="t('project.where')"
+        for="cl-where"
+        :hint="!place ? undefined : parsed?.lore ? t('project.clone.noteLore', { place: place.label }) : t('project.clone.note', { place: place.label, tool: gitlabServer ? 'GitLab' : 'GitHub' })"
+      >
+        <template v-if="place && !parsed?.lore" #action>
+          <UiButton size="sm" variant="ghost" :disabled="cloning" @click="gitlabServer ? signInGitLab() : signInGitHub()">{{ t('project.clone.signIn', { server: gitlabServer ?? 'GitHub', place: place.label }) }}</UiButton>
+        </template>
+        <ProjectWhere id="cl-where" :model-value="where" :disabled="cloning" @update:model-value="changeWhere" />
       </UiField>
-
-      <p v-if="place && parsed?.lore" class="cl__note">{{ t('project.clone.noteLore', { place: place.label }) }}</p>
-      <p v-else-if="place" class="cl__note">
-        {{ t('project.clone.note', { place: place.label, tool: gitlabServer ? 'GitLab' : 'GitHub' }) }}
-        <button v-if="gitlabServer" type="button" class="cl__link" :disabled="cloning" @click="signInGitLab">{{ t('project.clone.signIn', { server: gitlabServer, place: place.label }) }}</button>
-        <button v-else type="button" class="cl__link" :disabled="cloning" @click="signInGitHub">{{ t('project.clone.signIn', { server: 'GitHub', place: place.label }) }}</button>
-      </p>
-
-      <div class="cl__row">
-        <UiField :label="where ? t('project.clone.destinationEnv') : t('project.clone.destination')" for="cl-parent" :error="touched ? parentError : null">
-          <div class="field-row">
-            <input
-              id="cl-parent"
-              v-model="parentDir"
-              class="input cl__mono"
-              type="text"
-              autocomplete="off"
-              spellcheck="false"
-              :disabled="cloning"
-            >
-            <UiButton size="sm" variant="ghost" :disabled="cloning" :aria-expanded="where ? browsing : undefined" @click="browse">{{ where && browsing ? t('common.actions.done') : t('project.browse') }}</UiButton>
-          </div>
+      <div class="cl__two">
+        <UiField :label="t('project.clone.destination')" for="cl-parent" :error="touched ? parentError : null">
+          <UiInput id="cl-parent" v-model="parentDir" :disabled="cloning">
+            <template #trail>
+              <UiIconButton :disabled="cloning" :aria-expanded="where ? browsing : undefined" :label="where && browsing ? t('common.actions.done') : t('project.browse')" @click="browse">
+                <Check v-if="where && browsing" /><UiFolderIcon v-else line />
+              </UiIconButton>
+            </template>
+          </UiInput>
         </UiField>
-
-        <UiField :label="t('project.clone.folder')" for="cl-folder" :error="folderError" :hint="t('project.clone.folderHint')">
-          <input
-            id="cl-folder"
-            v-model="folder"
-            class="input"
-            type="text"
-            :placeholder="parsed?.name || 'repo'"
-            autocomplete="off"
-            autocapitalize="off"
-            spellcheck="false"
-            :disabled="cloning"
-          >
+        <UiField :label="t('project.clone.folder')" :note="t('project.optional')" for="cl-folder" :error="folderError">
+          <UiInput id="cl-folder" v-model="folder" :placeholder="parsed?.name || 'repo'" autocapitalize="off" :disabled="cloning" />
         </UiField>
       </div>
       <ProjectEnvFolders
         v-if="where && browsing"
         v-model:dir="browseDir"
         v-model:selected="browseSelected"
-        class="cl__browse"
         :host-id="where.hostId"
         :instance="where.instance"
         :rows="5"
@@ -479,57 +395,27 @@ watch(error, async (e) => {
         @choose="useFolder"
       />
 
-      <p class="cl__preview" aria-live="polite">
-        <CornerDownRight aria-hidden="true" />
-        <span class="cl__preview-into">{{ t('project.clone.into') }}</span>
-        <span class="cl__preview-path selectable" :title="`${parent}/${finalName}`">
-          <span class="cl__preview-inner"><span class="cl__preview-base">{{ preview.base }}</span><span class="cl__preview-leaf" :class="{ 'is-empty': !finalName }">{{ preview.leaf }}</span></span>
-        </span>
-        <span v-if="place" class="cl__preview-place">{{ t('project.clone.intoPlace', { place: place.label }) }}</span>
-      </p>
-
-      <div v-if="phase !== 'idle' || log.length" class="cl__progress" :class="`is-${phase}`">
-        <div class="cl__status">
-          <span class="cl__stage tabular" aria-live="polite">{{ phase === 'error' ? t('project.clone.failed') : stage }}</span>
-        </div>
+      <div v-if="phase !== 'idle' || log.length" class="cl__progress">
+        <span class="m-cut tabular" :class="phase === 'error' ? 'is-fail' : 'm-second'" aria-live="polite">{{ phase === 'error' ? t('project.clone.failed') : stage }}</span>
         <div
           v-if="phase !== 'error'"
           class="cl__bar"
-          :class="{ 'is-indeterminate': percent === null }"
+          :class="{ 'is-open': percent === null }"
           role="progressbar"
           :aria-label="t('project.clone.progress')"
           aria-valuemin="0"
           aria-valuemax="100"
           :aria-valuenow="percent ?? undefined"
         >
-          <span class="cl__bar-fill" :style="percent !== null ? { width: `${percent}%` } : undefined" />
+          <span :style="percent !== null ? { width: `${percent}%` } : undefined" />
         </div>
-        <pre v-if="log.length" class="cl__log selectable" :aria-label="t('project.clone.output')"><span v-for="(l, i) in log" :key="i" class="cl__log-line">{{ l }}</span></pre>
+        <pre v-if="log.length" class="m-code m-code--in cl__log selectable" :aria-label="t('project.clone.output')">{{ log.join('\n') }}</pre>
       </div>
-
-      <p v-if="error" ref="errorEl" class="cl__error" role="alert">
-        <CircleAlert aria-hidden="true" />
-        <span>
-          <span class="cl__error-msg">{{ error.message }}.</span>
-          {{ error.hint }}
-        </span>
-      </p>
+      <p v-if="error" ref="errorEl" class="cl__error selectable" role="alert"><span class="is-fail">{{ error.message }}.</span> {{ error.hint }}</p>
     </form>
-
-    <!-- On this computer git clones with the user's own credentials; Mango never handles them. -->
-    <template v-if="!where && !parsed?.lore" #note>
-      <KeyRound class="cl__note-icon" aria-hidden="true" />{{ t('project.clone.ownSignIn') }}
-    </template>
     <template #footer>
-      <UiButton
-        variant="ghost"
-        :disabled="cloning"
-        :title="cloning ? t('project.clone.wait') : undefined"
-        @click="close"
-      >
-        {{ t('common.actions.cancel') }}
-      </UiButton>
-      <UiButton variant="primary" type="submit" form="clone-form" :loading="cloning" :kbd="cloning ? undefined : 'Enter'">
+      <UiButton variant="ghost" :disabled="cloning" :title="cloning ? t('project.clone.wait') : undefined" @click="close">{{ t('common.actions.cancel') }}</UiButton>
+      <UiButton variant="primary" type="submit" form="clone-form" :loading="cloning" :title="into">
         {{ cloning ? t('project.clone.cloning') : phase === 'error' ? t('common.actions.retry') : t('project.clone.clone') }}
       </UiButton>
     </template>
@@ -537,156 +423,15 @@ watch(error, async (e) => {
 </template>
 
 <style scoped>
-.cl { display: grid; }
-.cl .input.cl__mono { font-family: var(--font-mono); font-size: var(--text-xs); }
-.cl .input:disabled { color: var(--fg-muted); cursor: default; }
-.cl__row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-3); align-items: start; margin-top: var(--space-4); }
-.cl__row > .field { margin-top: 0; }
-
-.cl__browse { margin-top: var(--space-2); }
-
-/* Where: a segmented control when it is a choice of a few. */
-.cl__where-row { display: flex; align-items: center; gap: var(--space-1); }
-.cl__where {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  gap: var(--space-1);
-  padding: 3px;
-  border-radius: calc(var(--radius-md) + 1px);
-  background: var(--bg-inset);
-  box-shadow: inset 0 0 0 1px var(--line-soft);
-}
-.cl__where-opt {
-  flex: 1 1 0;
-  min-width: 0;
-  height: 28px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-xs);
-  font-weight: 500;
-  color: var(--fg-subtle);
-  white-space: nowrap;
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-.cl__where-opt:hover:not(:disabled):not(.is-on) { color: var(--fg); background: var(--bg-hover); }
-.cl__where-opt.is-on { background: var(--bg-raised); color: var(--fg); box-shadow: 0 1px 2px var(--scrim), inset 0 0 0 1px var(--line-soft); }
-.cl__where-opt:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.cl__where-opt:disabled { opacity: 0.55; }
-.cl__where-opt :deep(svg) { width: 14px; height: 14px; stroke-width: 1.75; flex: none; }
-.cl__where-label { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.cl__where-sub { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 400; color: var(--fg-faint); }
-
-.cl__note {
-  margin: var(--space-3) 0 0;
-  font-size: var(--text-xs);
-  line-height: var(--leading-normal);
-  color: var(--fg-subtle);
-}
-.cl__link {
-  display: inline;
-  padding: 0;
-  font: inherit;
-  font-weight: 560;
-  color: var(--accent-ink);
-  border-radius: var(--radius-xs);
-}
-.cl__link:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
-.cl__link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.cl__note-icon { width: 12px; height: 12px; stroke-width: 1.85; flex: none; }
-
-/* Where the clone lands, as a quiet line under the fields. */
-.cl__preview {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-  margin: var(--space-4) 0 0;
-  font-size: var(--text-xs);
-  color: var(--fg-faint);
-}
-.cl__preview :deep(svg) { width: 12px; height: 12px; stroke-width: 1.85; flex: none; }
-.cl__preview-into, .cl__preview-place { flex: none; }
-.cl__preview-path {
-  min-width: 0;
-  font-family: var(--font-mono);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  direction: rtl;
-  text-align: left;
-}
-.cl__preview-inner { direction: ltr; unicode-bidi: isolate; }
-.cl__preview-base { color: var(--fg-subtle); }
-.cl__preview-leaf { color: var(--fg); }
-.cl__preview-leaf.is-empty { color: var(--fg-faint); }
-
-/* ---------- progress ---------- */
-.cl__progress {
-  display: grid;
-  gap: var(--space-2);
-  margin-top: var(--space-3);
-}
-.cl__status { display: flex; justify-content: space-between; font-size: var(--text-xs); color: var(--fg-muted); }
-.cl__progress.is-error .cl__stage { color: var(--ripe-error); font-weight: 560; }
-
-.cl__bar {
-  position: relative;
-  height: 3px;
-  overflow: hidden;
-  border-radius: var(--radius-pill);
-  background: var(--bg-active);
-}
-.cl__bar-fill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 0;
-  border-radius: inherit;
-  background: var(--paint-accent);
-  transition: width var(--dur-med) var(--ease-out);
-}
-.cl__bar.is-indeterminate .cl__bar-fill {
-  width: 30%;
-  animation: cl-slide 1.2s var(--ease-in-out) infinite;
-}
-@keyframes cl-slide {
-  from { translate: -100% 0; }
-  to { translate: 340% 0; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .cl__bar.is-indeterminate .cl__bar-fill { animation: none; width: 100%; opacity: 0.35; }
-}
-
-.cl__log {
-  display: grid;
-  align-content: start;
-  margin: 0;
-  padding: var(--space-2) var(--space-3);
-  min-height: calc(6 * 1.55em + 2 * var(--space-2));
-  font-size: var(--text-2xs);
-  line-height: 1.55;
-  color: var(--fg-muted);
-  background: var(--bg-inset);
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-}
-.cl__log-line { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
-.cl__log-line:last-child { color: var(--fg); }
-
-.cl__error {
-  display: flex;
-  gap: var(--space-2);
-  margin: var(--space-3) 0 0;
-  font-size: var(--text-sm);
-  line-height: var(--leading-normal);
-  color: var(--ripe-error);
-}
-.cl__error :deep(svg) { width: 15px; height: 15px; margin-top: 2px; flex: none; }
-.cl__error > span { color: var(--fg-muted); }
-.cl__error-msg { color: var(--fg); }
+.cl { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.cl__two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.cl__progress { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.cl__bar { position: relative; height: 4px; overflow: hidden; border-radius: var(--radius-xs); background: var(--bg-active); }
+.cl__bar > span { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--accent); transition: width var(--dur-med) var(--ease-out); }
+.cl__bar.is-open > span { width: 30%; animation: cl-slide 1.2s var(--ease-in-out) infinite; }
+@keyframes cl-slide { from { translate: -100% 0; } to { translate: 340% 0; } }
+@media (prefers-reduced-motion: reduce) { .cl__bar.is-open > span { animation: none; width: 100%; opacity: 0.35; } }
+/* Six lines, so the dialog keeps its height while git talks. */
+.cl__log { box-sizing: border-box; height: calc(6 * var(--lh-sm) + 16px); margin: 0; overflow: hidden; white-space: pre; text-overflow: ellipsis; }
+.cl__error { margin: 0; color: var(--fg-muted); overflow-wrap: anywhere; }
 </style>

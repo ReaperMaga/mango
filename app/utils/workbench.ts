@@ -4,7 +4,6 @@ export type Widget = typeof WIDGETS[number]
 export interface Placement {
   sidebar: Side
   tools: Side
-  strip: Side
   dock: 'top' | 'bottom'
 }
 
@@ -23,7 +22,6 @@ export function workbenchOf(value?: unknown): Workbench {
     statusBar: v?.statusBar === 'top' ? 'top' : 'bottom',
     sidebar: v?.sidebar === 'right' ? 'right' : 'left',
     tools: v?.tools === 'left' ? 'left' : 'right',
-    strip: v?.strip === 'left' ? 'left' : 'right',
     dock: v?.dock === 'top' ? 'top' : 'bottom',
   }
 }

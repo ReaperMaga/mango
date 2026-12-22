@@ -47,7 +47,6 @@ export const files = {
     busy: '{name}: {work}',
     running: '{name} is running',
     startAgain: 'Start {name} again',
-    startAgainShort: 'Start again',
     restart: 'Restart',
     popup: 'Language servers',
     state: { ready: 'Running', starting: 'Starting', restarting: 'Restarting', failed: 'Failed' },
@@ -73,12 +72,7 @@ export const files = {
     label: 'Editor',
     saving: 'Saving…',
     modified: 'Modified',
-    svgAs: 'Show the SVG as',
-    preview: 'Preview',
-    code: 'Code',
-    markdownAs: 'Show the Markdown as',
     markdown: {
-      code: 'Editor only',
       split: 'Editor and preview',
       preview: 'Preview only',
       resize: 'Resize the editor and the preview',
@@ -108,6 +102,7 @@ export const files = {
     bytes: '{n} bytes | {n} bytes',
     tryingAgain: '{kept} Trying again: {error}',
     otherText: 'the file holds other text now. Try again to write over it.',
+    asPicture: 'Show as a picture',
   },
   markdown: {
     label: 'Preview of {name}',
@@ -159,8 +154,8 @@ export const files = {
     conflict: 'Merge conflict',
   },
   view: {
-    label: 'View options',
-    labelHidden: 'View options (some files are hidden)',
+    label: 'More: new file, view options',
+    labelHidden: 'More: new file, view options (some files are hidden)',
     show: 'Show',
     excluded: 'Excluded files',
     excludedHint: 'Ignored by git or excluded by you',
@@ -242,5 +237,18 @@ export const files = {
     noTrash: 'Remote environments have no trash.',
     partly: 'Deleted {name}, but not {names}',
     partlyHint: 'Delete what is left yourself.',
+  },
+  mark: {
+    edited: 'Edited',
+    new: 'New',
+    conflict: 'Conflict',
+  },
+  find: {
+    label: 'Find a file',
+    changed: 'Show changed files only',
+    searching: 'Searching…',
+    none: 'No file matches.',
+    noChanges: 'No changed files.',
+    partial: 'This project is large: not every folder was searched.',
   },
 }

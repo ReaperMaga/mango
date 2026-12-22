@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { ChevronRight, Plus, RotateCcw, X } from 'lucide-vue-next'
+import { X } from 'lucide-vue-next'
 import { useWorkspace } from '~/stores/workspace'
 import {
   DEFAULT_SYSTEM_GROUPS, cleanExt, defaultOpener, extProblem, newRuleOpener, openersFor,
   type DefaultGroup, type FileOpener,
 } from '~/utils/fileOpeners'
 import SettingsGroup from './SettingsGroup.vue'
-import SettingsSelect from './SettingsSelect.vue'
+import SettingsRow from './SettingsRow.vue'
 
 /**
  * Settings > Editor > File types: the user's own rules, one per extension (a Mango tab, the app the system
@@ -25,8 +25,8 @@ function setOpener(ext: string, open: FileOpener) {
   ws.setFileOpeners(ws.fileOpeners.map(r => (r.ext === ext ? { ext, open } : r)))
 }
 
-const list = ref<HTMLElement | null>(null)
-const input = ref<HTMLInputElement | null>(null)
+const list = ref<{ $el: HTMLElement } | null>(null)
+const input = ref<{ focus: () => void } | null>(null)
 
 function remove(ext: string) {
   const at = rules.value.findIndex(r => r.ext === ext)
@@ -34,7 +34,7 @@ function remove(ext: string) {
   // Focus goes to the row that took its place, else the field that adds one.
   void nextTick(() => {
     const next = rules.value[Math.min(at, rules.value.length - 1)]
-    const el = next && list.value?.querySelector<HTMLElement>(`[data-ext="${next.ext}"] .ftypes__remove`)
+    const el = next && list.value?.$el.querySelector<HTMLElement>(`[data-ext="${next.ext}"] .ftypes__remove`)
     ;(el ?? input.value)?.focus()
   })
 }
@@ -58,9 +58,9 @@ function add() {
   typed.value = ''
   tried.value = false
   void nextTick(() => {
-    const row = list.value?.querySelector<HTMLElement>(`[data-ext="${ext}"]`)
+    const row = list.value?.$el.querySelector<HTMLElement>(`[data-ext="${ext}"]`)
     row?.scrollIntoView({ block: 'nearest' })
-    row?.querySelector<HTMLElement>('.ssel')?.click()
+    row?.querySelector<HTMLElement>('button.m-box')?.click()
   })
 }
 watch(typed, () => { tried.value = false })
@@ -82,128 +82,85 @@ const kinds = Object.keys(DEFAULT_SYSTEM_GROUPS) as DefaultGroup[]
 </script>
 
 <template>
-  <SettingsGroup :title="t('settings.editor.fileTypes.title')" :note="t('settings.editor.fileTypes.note')">
+  <SettingsGroup ref="list" :title="t('settings.editor.fileTypes.title')" :note="t('settings.editor.fileTypes.note')">
     <template v-if="rules.length" #actions>
-      <UiButton size="sm" variant="ghost" class="ftypes__icon" @click="restore"><RotateCcw aria-hidden="true" />{{ t('settings.editor.fileTypes.restore') }}</UiButton>
+      <UiButton size="sm" variant="ghost" @click="restore">{{ t('settings.editor.fileTypes.restore') }}</UiButton>
     </template>
-    <div class="ftypes">
-      <ul v-if="rules.length" ref="list" class="ftypes__list">
-        <li v-for="r in rules" :key="r.ext" class="ftypes__row" :data-ext="r.ext">
-          <span :id="`ftype-${r.ext}`" class="ftypes__name">
-            <span class="sr-only">{{ t('settings.editor.fileTypes.openIn', { ext: r.ext }) }}</span>
-            <span class="ftypes__ext" aria-hidden="true">.{{ r.ext }}</span>
-          </span>
-          <span class="ftypes__default">{{ t('settings.editor.fileTypes.defaultIs', { opener: openerLabel(defaultOpener(r.ext)) }) }}</span>
-          <SettingsSelect
-            :model-value="r.open"
-            :options="optionsFor(r.ext)"
-            :labelledby="`ftype-${r.ext}`"
-            :label="t('settings.editor.fileTypes.openIn', { ext: r.ext })"
-            @update:model-value="v => setOpener(r.ext, v)"
+    <SettingsRow
+      v-for="r in rules"
+      :key="r.ext"
+      :data-ext="r.ext"
+      :label="`.${r.ext}`"
+      :hint="t('settings.editor.fileTypes.defaultIs', { opener: openerLabel(defaultOpener(r.ext)) })"
+    >
+      <template #label>
+        <span class="sr-only">{{ t('settings.editor.fileTypes.openIn', { ext: r.ext }) }}</span>
+        <span class="m-mono" aria-hidden="true">.{{ r.ext }}</span>
+      </template>
+      <template #default="{ labelId }">
+        <UiIconButton size="sm" class="ftypes__remove" :label="t('settings.editor.fileTypes.remove', { ext: r.ext })" @click="remove(r.ext)"><X /></UiIconButton>
+        <UiSelect
+          :model-value="r.open"
+          :options="optionsFor(r.ext)"
+          :labelledby="labelId"
+          :label="t('settings.editor.fileTypes.openIn', { ext: r.ext })"
+          @update:model-value="v => setOpener(r.ext, v)"
+        />
+      </template>
+    </SettingsRow>
+
+    <form @submit.prevent="add">
+      <SettingsRow :label="t('settings.editor.fileTypes.newType')">
+        <template #hint>
+          <span v-if="problem" id="ftypes-msg" class="bad" role="alert">{{ problem }}</span>
+          <template v-else>{{ rules.length ? t('settings.editor.fileTypes.newHint') : t('settings.editor.fileTypes.empty') }}</template>
+        </template>
+        <template #default="{ labelId }">
+          <UiInput
+            ref="input"
+            v-model="typed"
+            mono
+            :invalid="!!problem"
+            :aria-labelledby="labelId"
+            :placeholder="t('settings.editor.fileTypes.placeholder')"
+            autocapitalize="off"
+            :aria-describedby="problem ? 'ftypes-msg' : undefined"
           />
-          <UiIconButton size="sm" class="ftypes__remove" :label="t('settings.editor.fileTypes.remove', { ext: r.ext })" @click="remove(r.ext)"><X /></UiIconButton>
-        </li>
-      </ul>
-      <p v-else class="ftypes__empty">{{ t('settings.editor.fileTypes.empty') }}</p>
-      <form class="ftypes__foot" @submit.prevent="add">
-        <input
-          ref="input"
-          v-model="typed"
-          class="input-compact ftypes__in"
-          :class="{ 'is-error': problem }"
-          type="text"
-          :aria-label="t('settings.editor.fileTypes.newType')"
-          :placeholder="t('settings.editor.fileTypes.placeholder')"
-          autocomplete="off"
-          autocapitalize="off"
-          spellcheck="false"
-          :aria-invalid="!!problem || undefined"
-          :aria-describedby="problem ? 'ftypes-msg' : undefined"
-        >
-        <UiButton size="sm" variant="ghost" type="submit" class="ftypes__icon"><Plus aria-hidden="true" />{{ t('settings.editor.fileTypes.add') }}</UiButton>
-      </form>
-      <p v-if="problem" id="ftypes-msg" class="ftypes__msg" role="alert">{{ problem }}</p>
-    </div>
+          <UiButton type="submit">{{ t('settings.editor.fileTypes.add') }}</UiButton>
+        </template>
+      </SettingsRow>
+    </form>
   </SettingsGroup>
 
-  <SettingsGroup :title="t('settings.editor.fileTypes.builtIn')" :aside="t('settings.editor.fileTypes.builtInAside', { count: builtInCount })" bare>
+  <SettingsGroup :title="t('settings.editor.fileTypes.builtIn')" :aside="t('settings.editor.fileTypes.builtInAside', { count: builtInCount })">
     <template #actions>
-      <UiButton size="sm" variant="ghost" class="ftypes__toggle" :class="{ 'is-open': builtInOpen }" :aria-expanded="builtInOpen" aria-controls="ftypes-builtin" @click="builtInOpen = !builtInOpen">
-        <ChevronRight aria-hidden="true" />{{ builtInOpen ? t('settings.editor.fileTypes.hide') : t('settings.editor.fileTypes.show') }}
+      <UiButton size="sm" variant="ghost" :aria-expanded="builtInOpen" aria-controls="ftypes-builtin" @click="builtInOpen = !builtInOpen">
+        {{ builtInOpen ? t('settings.editor.fileTypes.hide') : t('settings.editor.fileTypes.show') }}
       </UiButton>
     </template>
-    <UiReveal>
-      <dl v-if="builtInOpen" id="ftypes-builtin" class="sgroup__card ftypes__builtin">
-        <div v-for="k in kinds" :key="k" class="ftypes__kind">
-          <dt class="ftypes__kindName">{{ t(`settings.editor.fileTypes.kinds.${k}`) }}</dt>
-          <dd class="ftypes__exts">
-            <span
-              v-for="ext in DEFAULT_SYSTEM_GROUPS[k]"
-              :key="ext"
-              class="ftypes__ext"
-              :class="{ 'is-overridden': overridden.has(ext) }"
-              :title="overridden.has(ext) ? t('settings.editor.fileTypes.yourRule', { opener: openerLabel(overridden.get(ext)!) }) : undefined"
-            >.{{ ext }}<span v-if="overridden.has(ext)" class="sr-only">, {{ t('settings.editor.fileTypes.yourRule', { opener: openerLabel(overridden.get(ext)!) }) }}</span></span>
-          </dd>
-        </div>
-      </dl>
-    </UiReveal>
+    <dl v-if="builtInOpen" id="ftypes-builtin" class="ftypes__builtin">
+      <div v-for="k in kinds" :key="k" class="ftypes__kind">
+        <dt>{{ t(`settings.editor.fileTypes.kinds.${k}`) }}</dt>
+        <dd>
+          <span
+            v-for="ext in DEFAULT_SYSTEM_GROUPS[k]"
+            :key="ext"
+            class="m-mono"
+            :class="{ 'is-overridden': overridden.has(ext) }"
+            :title="overridden.has(ext) ? t('settings.editor.fileTypes.yourRule', { opener: openerLabel(overridden.get(ext)!) }) : undefined"
+          >.{{ ext }}<span v-if="overridden.has(ext)" class="sr-only">, {{ t('settings.editor.fileTypes.yourRule', { opener: openerLabel(overridden.get(ext)!) }) }}</span></span>
+        </dd>
+      </div>
+    </dl>
   </SettingsGroup>
 </template>
 
 <style scoped>
-.ftypes__list { margin: 0; padding: 0; list-style: none; }
-.ftypes__row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-height: 42px;
-  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4);
-}
-.ftypes__row + .ftypes__row, .ftypes__foot, .ftypes__empty { box-shadow: 0 -1px 0 var(--line-soft); }
-.ftypes__empty:first-child { box-shadow: none; }
-.ftypes__name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* A file extension: code-like, so monospace. */
-.ftypes__ext { font-family: var(--font-mono); font-size: var(--text-sm); color: var(--fg); }
-.ftypes__default { flex: none; font-size: var(--text-xs); color: var(--fg-faint); white-space: nowrap; }
-.ftypes__row :deep(.ssel) { min-width: 140px; }
-.ftypes__empty { margin: 0; padding: var(--space-3) var(--space-4); font-size: var(--text-sm); color: var(--fg-subtle); }
-.ftypes__foot {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 46px;
-  padding: var(--space-1) var(--space-3) var(--space-1) var(--space-4);
-}
-.ftypes__in {
-  flex: 0 1 200px;
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-}
-.ftypes__msg {
-  margin: 0;
-  padding: 0 var(--space-4) var(--space-3);
-  font-size: var(--text-xs);
-  line-height: var(--leading-tight);
-  color: var(--ripe-error-fg);
-  text-wrap: pretty;
-}
-.ftypes__icon :deep(svg), .ftypes__toggle :deep(svg) { width: 14px; height: 14px; }
-.ftypes__toggle :deep(svg) { transition: transform var(--dur-fast) var(--ease-out); }
-.ftypes__toggle.is-open :deep(svg) { transform: rotate(90deg); }
-
-/* The built-in overview: one line per kind, its types as plain words. */
+.bad { color: var(--ripe-error-fg); }
 .ftypes__builtin { margin: 0; }
-.ftypes__kind {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2) var(--space-6);
-  padding: var(--space-3) var(--space-4);
-}
-.ftypes__kind + .ftypes__kind { box-shadow: 0 -1px 0 var(--line-soft); }
-.ftypes__kindName { flex: 0 0 120px; font-size: var(--text-sm); color: var(--fg-subtle); }
-.ftypes__exts { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); min-width: 0; margin: 0; }
-.ftypes__exts .ftypes__ext { color: var(--fg-muted); }
+.ftypes__kind { position: relative; display: grid; grid-template-columns: 176px minmax(0, 1fr); gap: 8px; padding: 10px 24px; }
+.ftypes__kind::before { content: ''; position: absolute; inset: 0 24px auto; border-top: 1px solid var(--line-soft); }
+.ftypes__kind dd { display: flex; flex-wrap: wrap; gap: 0 12px; margin: 0; color: var(--fg-muted); }
 /* A rule of the user's sends it elsewhere: the default no longer applies. */
-.ftypes__exts .ftypes__ext.is-overridden { color: var(--fg-faint); text-decoration: line-through; text-decoration-color: var(--fg-faint); }
+.is-overridden { color: var(--fg-subtle); text-decoration: line-through; }
 </style>

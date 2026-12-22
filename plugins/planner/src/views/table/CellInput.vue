@@ -90,22 +90,21 @@ function onKey(e: KeyboardEvent) {
 .pl-cell-input {
   position: absolute;
   z-index: 4;
-  inset: -1px 0 auto -1px;
-  width: calc(100% + 1px);
+  inset: 0 0 auto;
+  width: 100%;
   min-width: 160px;
-  height: 33px;
+  height: var(--h-row);
   margin: 0;
-  padding: 0 var(--space-2);
-  border: 1px solid var(--accent-line);
-  border-radius: var(--radius-xs);
+  padding: 0 7px;
+  border: 1px solid var(--focus-ring);
+  border-radius: var(--radius-sm);
   background: var(--bg-inset);
-  box-shadow: 0 0 0 3px var(--accent-soft);
   color: var(--fg);
   font-size: var(--text-sm);
-  line-height: 20px;
+  line-height: var(--lh-sm);
   resize: none;
 }
-textarea.pl-cell-input { padding-block: 5px; overflow-y: auto; scrollbar-width: thin; }
+textarea.pl-cell-input { padding-block: 3px; overflow-y: auto; }
 .pl-cell-input.is-numeric { text-align: right; font-variant-numeric: tabular-nums; }
 .pl-cell-input:focus-visible { outline: none; }
 </style>

@@ -19,6 +19,10 @@ export const common = {
     done: 'Done',
     loading: 'Loading…',
     choose: 'Choose',
+    show: 'Show',
+    hide: 'Hide',
+    clear: 'Clear',
+    more: 'More',
   },
   time: {
     now: 'now',

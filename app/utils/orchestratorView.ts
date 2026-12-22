@@ -100,41 +100,6 @@ export function runTone(state: RunState): '' | 'running' | 'waiting' | 'done' | 
   return r === 'working' || r === 'queued' ? '' : r
 }
 
-export interface MeterSegment {
-  /** Index into `phases`. */
-  phase: number
-  /** `skipped`: the person closed the phase's issue before it started (a quiet full mark, not a done one). */
-  state: 'done' | 'skipped' | 'current' | 'pending'
-  /** 0..1 of the segment filled. */
-  fill: number
-}
-
-/**
- * The meter's segments: one per phase, done ones full, the current one filled as far as the run is within it,
- * pending ones empty. Empty while there is no plan.
- */
-export function meterSegments(o: Orchestration, stats: Pick<OrchestrationStats, 'phase' | 'phasesDone' | 'progress'> | null): MeterSegment[] {
-  const total = o.phases.length
-  if (!total) return []
-  const done = stats?.phasesDone ?? o.phases.filter(p => p.status === 'done').length
-  // `statsOf` spreads 92% of the bar over the phases: what is left past the done ones is the current phase's share.
-  const within = stats ? Math.max(0, Math.min(1, (stats.progress * total) / 0.92 - done)) : 0
-  return o.phases.map((p, i): MeterSegment => {
-    if (p.skipped) return { phase: i, state: 'skipped', fill: 1 }
-    if (p.status === 'done') return { phase: i, state: 'done', fill: 1 }
-    if (i === stats?.phase && o.status !== 'draft') return { phase: i, state: 'current', fill: Math.max(0.08, within) }
-    return { phase: i, state: 'pending', fill: 0 }
-  })
-}
-
-/** Follow the live phase unless a specific phase is being inspected. A lead can revise the plan
- * between jobs, so an explicit selection follows the phase id, never its position. */
-export function selectedPhaseIndex(phases: Pick<Phase, 'id'>[], current: number | null, chosen: string | null): number {
-  const match = chosen === null ? -1 : phases.findIndex(phase => phase.id === chosen)
-  if (match >= 0) return match
-  return current !== null && phases[current] ? current : phases.length - 1
-}
-
 /** What a phase reads as: its status, or `skipped` when the person closed its issue before it started. */
 export const phaseState = (p: Pick<Phase, 'status' | 'skipped'>): Phase['status'] | 'skipped' => (p.skipped ? 'skipped' : p.status)
 
@@ -146,16 +111,6 @@ export function formatCost(usd: number | null): string | null {
   if (usd === null || !Number.isFinite(usd)) return null
   if (usd > 0 && usd < 0.01) return '<$0.01'
   return `$${usd.toFixed(usd >= 100 ? 0 : 2)}`
-}
-
-/**
- * Whether a sidebar filter (lower-cased, trimmed; empty matches) finds the run: by its title (or goal's first
- * line), a persona's name, or a team chat's title. `names`: limit the names to the visible group, including translations.
- */
-export function runMatches(o: Orchestration, chats: readonly { title: string }[], query: string, names?: readonly string[]): boolean {
-  if (!query) return true
-  const has = (s: string) => s.toLocaleLowerCase().includes(query)
-  return has(runHeader(o).title) || has(redactCredentials(o.goal).split('\n')[0] ?? '') || (names ? names.some(has) : o.personas.some(p => has(redactCredentials(p.name)))) || chats.some(c => has(c.title))
 }
 
 /** What a persona's dot shows: `idle` is the quiet hollow mark (`RipenessDot`'s own `idle`). */

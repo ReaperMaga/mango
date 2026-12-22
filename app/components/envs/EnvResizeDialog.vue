@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { CircleAlert } from 'lucide-vue-next'
 import { useEnvironments } from '~/stores/environments'
 import type { EnvInstance } from '~/types/ipc'
 
@@ -86,31 +85,21 @@ function close() {
 </script>
 
 <template>
-  <UiDialog :open="open" :title="t('envs.resize.title', { name: instance.name })" :dismissible="!busy" @close="close">
-    <form id="env-resize-form" class="rsz" novalidate @submit.prevent="submit">
-      <div class="rsz__sizes">
+  <UiDialog :open="open" :title="t('envs.resize.title', { name: instance.name })" :width="480" :dismissible="!busy" @close="close">
+    <form id="env-resize-form" class="f" novalidate @submit.prevent="submit">
+      <div class="f__three">
         <UiField :label="t('envs.common.cpus')" for="rsz-cpus" :error="touched ? cpusError : null">
-          <input id="rsz-cpus" v-model="cpus" class="input tabular" type="text" inputmode="numeric" :placeholder="t('envs.common.default')" autocomplete="off" :disabled="busy">
+          <UiInput id="rsz-cpus" v-model="cpus" inputmode="numeric" :placeholder="t('envs.create.noLimit')" :invalid="touched && !!cpusError" autocomplete="off" :disabled="busy" />
         </UiField>
         <UiField :label="t('envs.common.memoryGib')" for="rsz-mem" :error="touched ? memoryError : null">
-          <input id="rsz-mem" v-model="memory" class="input tabular" type="text" inputmode="numeric" :placeholder="instance.memory ?? t('envs.common.default')" autocomplete="off" :disabled="busy">
+          <UiInput id="rsz-mem" v-model="memory" inputmode="numeric" :placeholder="instance.memory ?? t('envs.create.noLimit')" :invalid="touched && !!memoryError" autocomplete="off" :disabled="busy" />
         </UiField>
         <UiField :label="t('envs.common.diskGib')" for="rsz-disk" :error="touched ? diskError : null">
-          <input id="rsz-disk" v-model="disk" class="input tabular" type="text" inputmode="numeric" :placeholder="instance.disk ?? t('envs.common.default')" autocomplete="off" :disabled="busy">
+          <UiInput id="rsz-disk" v-model="disk" inputmode="numeric" :placeholder="instance.disk ?? t('envs.create.noLimit')" :invalid="touched && !!diskError" autocomplete="off" :disabled="busy" />
         </UiField>
       </div>
-      <p class="rsz__lede">
-        <template v-if="vm && running">
-          {{ t('envs.resize.vmRunning') }}
-        </template>
-        <template v-else-if="vm">{{ t('envs.resize.vm') }}</template>
-        <template v-else>{{ t('envs.resize.container') }}</template>
-        {{ t('envs.resize.onlyGrows') }}
-      </p>
-      <p v-if="error" class="rsz__error" role="alert">
-        <CircleAlert aria-hidden="true" />
-        <span class="selectable">{{ t('envs.resize.failed', { error }) }}</span>
-      </p>
+      <p class="f__say">{{ vm ? (running ? t('envs.resize.vmRunning') : t('envs.resize.vm')) : t('envs.resize.container') }} {{ t('envs.resize.onlyGrows') }}</p>
+      <p v-if="error" class="f__bad selectable" role="alert">{{ t('envs.resize.failed', { error }) }}</p>
     </form>
     <template #footer>
       <UiButton variant="ghost" :disabled="busy" @click="close">{{ t('common.actions.cancel') }}</UiButton>
@@ -120,18 +109,9 @@ function close() {
 </template>
 
 <style scoped>
-.rsz { display: grid; gap: var(--space-4); }
-.rsz__sizes { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); align-items: start; }
-.rsz__sizes :deep(.field + .field) { margin-top: 0; }
-.rsz__lede { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); text-wrap: pretty; }
-.rsz__error {
-  display: flex;
-  gap: var(--space-2);
-  margin: 0;
-  font-size: var(--text-sm);
-  line-height: var(--leading-normal);
-  color: var(--ripe-error);
-}
-.rsz__error :deep(svg) { width: 15px; height: 15px; margin-top: 2px; flex: none; }
-.rsz__error span { color: var(--fg); }
+.f { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.f p { margin: 0; text-wrap: pretty; }
+.f__say { color: var(--fg-muted); }
+.f__bad { color: var(--ripe-error-fg); font-size: var(--text-xs); line-height: var(--lh-xs); }
+.f__three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 </style>

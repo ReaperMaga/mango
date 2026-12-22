@@ -7,18 +7,18 @@ related_targets: []
 
 # Workspace shell (app/)
 
-Scope: the whole Mango desktop app shell — welcome hub, workspace (sidebar, chat tabs/splits, composer), docked terminal. Visitor mode: Operate.
+Scope: the whole Mango desktop app: title bar, sidebar, chats, tool windows, terminal, settings, environments, the Orchestrator, plugins. Visitor mode: Operate.
 
-Audience/job: one developer running Claude Code and Codex threads in parallel across local repos; long sessions, mostly dark room, sometimes daylight. Task: open/create/clone a project, start and switch between several agent chats, use a real shell without leaving the app. Constraints: Tauri webview, custom titlebar, keyboard-first, dark + light themes. Reference for craft bar (not world): JetBrains Air.
+Audience/job: one developer running several coding agents in parallel across local and remote projects; long sessions, mostly dark room, sometimes daylight. Task: start and switch between chats, answer what waits, review and commit changes, use a real shell without leaving the app. Constraints: Tauri webview, custom title bar, keyboard-first, dark and light themes, 960x600 at the least.
 
-User skipped the decision round ("start right away if you have a proper idea"); direction chosen unattended from the roll.
+The owner asked for a complete redesign with an exact mockup first and approved that mockup on 2026-12-22. It is the authority for layout, measures and wording.
 
 ## Direction contract
 
-THESIS: Agent threads are fruit on a branch: each one visibly ripens from queued to running to needs-you to done. Refuses the category default of a grey IDE with one blue accent and identical grey status dots.
-OWN-WORLD: Mango orchard at dusk. Dark ground is leaf-shade green-black (hue ~160, very low chroma), panels lift in steps of lightness, never by borders alone. Accent is ripe mango flesh (warm orange-gold ~hue 65); unripe leaf green for queued; blush coral for needs-you; yellow-gold for done. Light theme: pale leaf-tinted paper white, accent deepened for contrast. Inter Variable for UI at 13px density, JetBrains Mono for code and terminal only. Radius scale 4/6/8/12 (controls 6, panels 8, floating layers and composer 12), soft offset shadows only on floating layers.
-STORY: The user sees every thread's state in one glance at the sidebar, jumps to any with a keystroke, splits two chats side by side, and pulls the terminal up from the bottom without losing context.
-FIRST VIEWPORT: Custom titlebar 40px (mark, project switcher + branch, centered command search, panel toggles, window controls). Left rail 260px: New chat, threads grouped by project with ripeness dots, footer settings. Center: chat tab strip, one or two chat panes, composer docked at pane bottom with agent picker. Bottom: terminal panel ~35% height, tabs, drag-resizable. Welcome hub when no project: open / new / clone actions and recent list, centered column.
-FORM: grounded candidate 7 of 7 (mango ripeness as status grammar), seed:b132fe9e3a62140f.
-SIGNATURE: the ripeness dot — a small fruit-shaped status mark whose colour and fill level change as a thread ripens (hollow when idle or queued, half-filled and breathing while running, full when it needs you or is done), used in sidebar, tabs and pane headers.
-FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
+THESIS: Consistency is the design. One sheet, one row, one field, one tab, one set of edges; a surface is laid out by choosing among them. Refuses the look of assembled parts: cards in cards, tinted panels, controls that differ from screen to screen, icons that hang off their text.
+OWN-WORLD: Neutral grays without a tint. A darker ground carries the title bar and the sidebar; everything else lies on one sheet divided by hairlines. The mango accent marks the one next step, status colours say how a chat is doing, and nothing else is coloured. Geist at 13/20, Geist Mono for machine text. Corners 4/6/10, shadows only on what floats.
+STORY: The user sees what needs them in one glance at the sidebar, answers it where the chat's composer is, and finds every tool (files, changes, forge, run, environment) as text tabs in one window at the right.
+FIRST VIEWPORT: Title bar 40px (sidebar button, mark, project, branch, worktrees; at the right what needs you, run, terminal). Sidebar 304px: New chat, Search, all projects as folders with their chats on tree lines, plugins, account. The sheet: chat tabs, a 776px reading column, the composer. Tool window 360px at the right when open.
+FORM: the approved mockup (`.impeccable/mocks/redesign/`, not in git).
+SIGNATURE: the ripeness dot, a small mango whose colour and fill level change as a chat ripens, in the sidebar, tabs and menus.
+FINISH: finish review, both themes at 1440x900 and 960x600, DESIGN.md and its sidecar in step with the code.

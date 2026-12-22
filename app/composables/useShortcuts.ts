@@ -4,6 +4,7 @@ import { useWorkspace } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
 import { useFiles } from '~/stores/files'
 import { isFileTab } from '~/utils/fileTabs'
+import { parseOrchestratorTab } from '~/utils/orchestratorTabs'
 import { isMarkdownFile } from '~/utils/markdownPreview'
 import { useBrowser } from '~/stores/browser'
 import { useGitLog } from '~/stores/gitLog'
@@ -181,8 +182,8 @@ export function useShortcuts() {
       if (id === 'close-tab' && !threads.activePane.threadId) return
       // The Markdown preview only claims the key in front of a Markdown file.
       if (id === 'markdown-preview' && !markdownTab()) return
-      // Find in chat only claims the key in front of a chat: an editor, or a view with a search of its own, keeps its find.
-      if (id === 'find-chat' && (!threads.byId(threads.activePane.threadId) || (e.target as HTMLElement | null)?.closest?.('[data-own-find]'))) return
+      // Find only claims the key in front of a chat or a team's run: an editor, or a view with a search of its own, keeps its find.
+      if (id === 'find-chat' && (!(threads.byId(threads.activePane.threadId) || parseOrchestratorTab(threads.activePane.threadId)) || (e.target as HTMLElement | null)?.closest?.('[data-own-find]'))) return
       e.preventDefault()
       actions[id]?.()
       return

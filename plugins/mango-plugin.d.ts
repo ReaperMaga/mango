@@ -214,6 +214,8 @@ export interface PluginToolWindow {
   title: string
   icon: PluginIcon
   badge?: Reactive<number | null>
+  /** Since 0.59.0. The one thing worth knowing about it, a few words at the end of its row in the sidebar ("6000.0.23f1", "3 due"). */
+  info?: Reactive<string>
   when?: () => boolean
   view: PluginView<ToolWindowContext>
 }
@@ -244,13 +246,13 @@ export interface PluginTabView {
   id: string
   icon: PluginIcon
   view: PluginView<TabContext>
-  /** Since 0.4.2. `none`: no header row above the view; it draws its own. */
+  /** Since 0.4.2. `none`: no header row above the view. Without effect since 0.59.0: each view draws its own. */
   header?: 'default' | 'none'
   /** Since 0.4.2. Open tabs come back after a restart, with their title and `state` (JSON). */
   restore?: boolean
 }
 
-/** Since 0.4.2. An icon on the tool strip at the right edge, under the tool windows; it opens a tab. */
+/** Since 0.4.2. The plugin's row under Plugins in the sidebar; it opens a tab. */
 export interface PluginNavItem {
   id: string
   title: string
@@ -260,6 +262,8 @@ export interface PluginNavItem {
   badge?: Reactive<number | null>
   /** Marked as the place in view. */
   active?: Reactive<boolean>
+  /** Since 0.59.0. The one thing worth knowing about it, a few words at the end of its row in the sidebar ("6000.0.23f1", "3 due"). */
+  info?: Reactive<string>
   when?: () => boolean
   run(): void
 }
@@ -289,6 +293,15 @@ export interface PluginUiComponents {
   IconButton: Component
   Menu: Component
   Field: Component
+  /** Since 0.59.0, with the other fields: every field of a view is one of these, never a bare `<input>`. */
+  Input: Component
+  Search: Component
+  Textarea: Component
+  Select: Component
+  Segmented: Component
+  Switch: Component
+  Checkbox: Component
+  Dialog: Component
   Icon: Component
   ThreadDot: Component
   ProjectBadge: Component

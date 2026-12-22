@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { resumable } from '~/utils/orchestratorView'
 import {
-  CircleArrowUp, Columns2, Globe, Download, FlaskConical, Gauge, Folder, FolderOpen, FolderPlus, GitBranch, GitCommitHorizontal, GitFork, GitGraph, FolderTree, GitPullRequest, Laptop, Tag, Workflow, MessageSquarePlus, Settings, Settings2, Play, Cable,
+  CircleArrowUp, Columns2, Globe, Download, FlaskConical, Gauge, FolderOpen, FolderPlus, GitBranch, GitCommitHorizontal, GitFork, GitGraph, FolderTree, GitPullRequest, Laptop, Tag, Workflow, MessageSquarePlus, Settings, Settings2, Play, Cable,
   Network, Pause,
-  Bell, CornerDownLeft, Focus, Keyboard, FolderCog, FileKey, FilePen, FolderGit2, Files, Link2, Moon, PanelBottom, PanelLeft, PanelTop, Search, Plug, Puzzle, Server, SquareTerminal, Sun, History, AppWindow,
+  Bell, Focus, Keyboard, FolderCog, FileKey, FilePen, FolderGit2, Files, Link2, Moon, PanelBottom, PanelLeft, PanelTop, Search, Plug, Puzzle, Server, SquareTerminal, Sun, History, AppWindow,
 } from 'lucide-vue-next'
 import type { Component } from 'vue'
 import { useWorkspace } from '~/stores/workspace'
@@ -18,6 +18,7 @@ import { useForge } from '~/stores/forge'
 import { useOrchestrator } from '~/stores/orchestrator'
 import { openOrchestrator, useOrchestratorWords } from '~/composables/orchestratorWords'
 import { titleOf } from '~/utils/orchestration'
+import { redactCredentials } from '~/utils/runRedaction'
 import { AGENTS, hasUnreadResult } from '~/types/chat'
 import { openLocalFolder } from '~/composables/useShortcuts'
 import type { ThreadStatus } from '~/types/chat'
@@ -30,11 +31,12 @@ import { iconComponent } from '~/plugin-host/icons'
 import { vcsTerms } from '~/utils/vcs'
 import { isEnvPath } from '~/utils/envPath'
 import { commandsOf } from '~/utils/runConfigs'
+import { shortAgo, useNow } from '~/utils/time'
 import { useLore } from '~/stores/lore'
 
 /**
- * Mod+K command palette: actions, every thread in the open projects, and
- * recent projects, filtered with a forgiving subsequence match.
+ * Mod+K command palette: every chat of the open projects, every command (Mango's and the plugins') and the recent
+ * projects, filtered with a forgiving subsequence match. Tab, or a heading, narrows it to one kind.
  */
 const { t } = useI18n()
 const ws = useWorkspace()
@@ -43,6 +45,7 @@ const envs = useEnvironments()
 const forge = useForge()
 const wts = useWorktrees()
 const win = useWindows()
+const now = useNow()
 const orch = useOrchestrator()
 const { personaName } = useOrchestratorWords()
 useOverlay(() => ws.paletteOpen)
@@ -60,7 +63,7 @@ function knownPlaces() {
   return out
 }
 
-type Group = 'Actions' | 'Plugins' | 'Threads' | 'Projects'
+type Group = 'Threads' | 'Actions' | 'Projects'
 
 interface Item {
   id: string
@@ -72,8 +75,10 @@ interface Item {
   status?: ThreadStatus
   unseen?: boolean
   keys?: string[]
-  /** short state tag, e.g. "Current" */
-  badge?: string
+  /** what stands at the row's end: a chat's age, whether a project is open */
+  end?: string
+  /** a project's own badge */
+  badge?: { name: string; path: string }
   /** extra words that match but aren't shown */
   keywords?: string
   /** order among equals when the query is empty */
@@ -85,11 +90,11 @@ interface Scored extends Item { score: number; hits: number[] }
 
 const query = ref('')
 const selected = ref(0)
-/** Which kinds of result show: all, or one (chats, commands with plugins' own, projects). Tab moves through them. */
+/** Which kinds of result show: all, or one. Tab moves through them. */
 type Scope = 'all' | 'chats' | 'commands' | 'projects'
 const SCOPES: Scope[] = ['all', 'chats', 'commands', 'projects']
 const scope = ref<Scope>('all')
-const SCOPE_GROUPS: Record<Scope, Group[] | null> = { all: null, chats: ['Threads'], commands: ['Actions', 'Plugins'], projects: ['Projects'] }
+const SCOPE_GROUPS: Record<Scope, Group[] | null> = { all: null, chats: ['Threads'], commands: ['Actions'], projects: ['Projects'] }
 const scopeTitles = computed<Record<Scope, string>>(() => ({ all: t('shell.palette.scopes.all'), chats: t('shell.palette.scopes.chats'), commands: t('shell.palette.scopes.commands'), projects: t('shell.palette.scopes.projects') }))
 function setScope(next: Scope) {
   scope.value = next
@@ -101,7 +106,7 @@ function stepScope(step: number) {
   setScope(SCOPES[(SCOPES.indexOf(scope.value) + step + SCOPES.length) % SCOPES.length]!)
 }
 const runError = ref<string | null>(null)
-const input = ref<HTMLInputElement | null>(null)
+const input = ref<{ focus: () => void } | null>(null)
 const list = ref<HTMLElement | null>(null)
 let returnFocus: HTMLElement | null = null
 /** error from a command that ran after the palette closed; shown when it reopens */
@@ -124,9 +129,9 @@ const actions = computed<Item[]>(() => {
   const dark = ws.resolvedTheme() === 'dark'
   const items: Item[] = []
   if (project && win.spec.kind !== 'chat') {
-    items.push({ id: 'new-chat', group: 'Actions', label: t('shell.chat.new'), detail: ws.activeProject?.name, icon: MessageSquarePlus, keys: ws.keyParts('new-chat'), keywords: 'thread conversation agent', run: () => threads.create(project) })
+    items.push({ id: 'new-chat', group: 'Threads', label: t('shell.chat.new'), detail: ws.activeProject?.name, icon: MessageSquarePlus, keys: ws.keyParts('new-chat'), keywords: 'thread conversation agent', run: () => threads.create(project) })
     if (wts.supported.value) {
-      items.push({ id: 'new-worktree-chat', group: 'Actions', label: t('shell.chat.newInTerm', { term: wts.term.value }), detail: t('shell.palette.worktreeDetail'), icon: FolderGit2, keys: ws.keyParts('new-chat-worktree'), keywords: 'worktree workspace parallel branch isolated new chat thread git unity', run: () => threads.createAwaitingWorktree(project) })
+      items.push({ id: 'new-worktree-chat', group: 'Threads', label: t('shell.chat.newInTerm', { term: wts.term.value }), detail: t('shell.palette.worktreeDetail'), icon: FolderGit2, keys: ws.keyParts('new-chat-worktree'), keywords: 'worktree workspace parallel branch isolated new chat thread git unity', run: () => threads.createAwaitingWorktree(project) })
       for (const w of wts.linked.value) {
         if (w.prunable) continue
         items.push({ id: `worktree:${w.path}`, group: 'Actions', label: t('shell.palette.goToTerm', { term: wts.term.value, name: wts.label(w) }), detail: wts.hint(w), icon: FolderGit2, keywords: `worktree workspace switch ${w.branch ?? ''}`, run: () => wts.goTo(w) })
@@ -151,20 +156,20 @@ const actions = computed<Item[]>(() => {
   }
   items.push({ id: 'new-window', group: 'Actions', label: t('shell.project.newWindow'), icon: AppWindow, keys: ws.keyParts('new-window'), keywords: 'window open another second monitor screen', run: () => win.openInNewWindow(null) })
   items.push(
-    { id: 'open-folder', group: 'Actions', label: t('shell.project.openFolder'), detail: whereDetail, icon: FolderOpen, keys: ws.keyParts('open-folder'), keywords: 'project directory', run: openFolderFlow },
-    { id: 'new-project', group: 'Actions', label: t('shell.project.new'), detail: whereDetail, icon: FolderPlus, keywords: 'create folder init', run: () => { ws.dialog = 'new' } },
-    { id: 'clone', group: 'Actions', label: t('shell.project.clone'), detail: whereDetail, icon: GitFork, keywords: 'git github gitlab remote', run: () => { ws.dialog = 'clone' } },
+    { id: 'open-folder', group: 'Projects', label: t('shell.project.openFolder'), detail: whereDetail, icon: FolderOpen, keys: ws.keyParts('open-folder'), keywords: 'project directory', run: openFolderFlow },
+    { id: 'new-project', group: 'Projects', label: t('shell.project.new'), detail: whereDetail, icon: FolderPlus, keywords: 'create folder init', run: () => { ws.dialog = 'new' } },
+    { id: 'clone', group: 'Projects', label: t('shell.project.clone'), detail: whereDetail, icon: GitFork, keywords: 'git github gitlab remote', run: () => { ws.dialog = 'clone' } },
   )
   // Straight into a known, usable environment: open a folder there (and make it the place for the next one).
   if (where) {
-    items.push({ id: 'open-folder-local', group: 'Actions', label: t('shell.palette.openLocal'), icon: Laptop, keywords: 'project directory local disk', run: () => { ws.setWhere(null); return openLocalFolder() } })
+    items.push({ id: 'open-folder-local', group: 'Projects', label: t('shell.palette.openLocal'), icon: Laptop, keywords: 'project directory local disk', run: () => { ws.setWhere(null); return openLocalFolder() } })
   }
   for (const p of knownPlaces()) {
     if (samePlace(p, where)) continue
     const l = envLabels(p.hostId, p.instance)
     items.push({
       id: `open-folder-env:${p.hostId}/${p.instance}`,
-      group: 'Actions',
+      group: 'Projects',
       label: t('shell.palette.openIn', { name: l.label }),
       detail: l.shared ? t('shell.palette.sharedWithYou') : l.host,
       icon: Server,
@@ -227,7 +232,7 @@ const actions = computed<Item[]>(() => {
     const p = ws.activeProject
     // The Orchestrator: open it (turning it on), and the controls that apply to its run now.
     const run = orch.current(p.path)
-    const runName = run ? titleOf(run) || t('orchestrator.untitled') : p.name
+    const runName = run ? redactCredentials(titleOf(run)) || t('orchestrator.untitled') : p.name
     const orchWords = 'orchestrator team personas agents phases goal lead worker reviewer review'
     items.push({ id: 'orchestrator', group: 'Actions', label: t('orchestrator.open'), detail: runName, icon: Network, keys: ws.keyParts('orchestrator'), keywords: orchWords, run: () => openOrchestrator(p.path, { enable: true }) })
     items.push({ id: 'orchestrator-inbox', group: 'Actions', label: t('runUI.needs'), detail: t('orchestrator.name'), icon: Network, keywords: `${orchWords} inbox decisions needs you`, run: () => { decisionInbox.value = '*' } })
@@ -249,7 +254,7 @@ const actions = computed<Item[]>(() => {
     }
   }
   items.push({ id: 'settings-mcp', group: 'Actions', label: t('shell.palette.mcp'), icon: Plug, keywords: 'mcp model context protocol servers tools add server claude codex opencode', run: () => ws.openSettings('mcp') })
-  items.push({ id: 'plugins-browse', group: 'Actions', label: t('shell.palette.browsePlugins'), icon: Puzzle, keywords: 'plugins extensions addons catalog install marketplace', run: () => openPlugins({ tab: 'browse' }) })
+  items.push({ id: 'plugins-browse', group: 'Actions', label: t('shell.palette.browsePlugins'), icon: Puzzle, keywords: 'plugins extensions addons catalog install marketplace', run: () => openPlugins() })
   items.push({ id: 'plugins-add', group: 'Actions', label: t('shell.palette.addPlugin'), icon: Puzzle, keywords: 'plugins install git repository url extension', run: () => openPlugins({ add: true }) })
   items.push({ id: 'settings-editor', group: 'Actions', label: t('shell.palette.editorSettings'), icon: FilePen, keywords: 'editor autosave auto save files smooth caret cursor language servers lsp completion preview tab tabs single click', run: () => ws.openSettings('editor') })
   items.push({ id: 'settings-terminal', group: 'Actions', label: t('shell.palette.terminalSettings'), icon: SquareTerminal, keywords: 'terminal shell bash zsh fish powershell cmd wsl git bash profile font cursor default', run: () => ws.openSettings('terminal') })
@@ -286,12 +291,12 @@ const pluginItems = computed<Item[]>(() =>
     const plugin = pluginNames[c.pluginId] ?? c.pluginId
     return {
       id: `plugin:${c.fullId}`,
-      group: 'Plugins' as const,
+      group: 'Actions' as const,
       label: chatTitle(c.title),
       detail: c.detail || plugin,
       icon: iconComponent(c.icon) ?? iconComponent('puzzle'),
       keywords: `${plugin} plugin ${c.keywords ?? ''}`,
-      rank: i,
+      rank: 1000 + i,
       run: () => c.run(),
     }
   }))
@@ -306,26 +311,25 @@ function teamDetail(chat: { id: string }) {
   return of ? t('orchestrator.palette.teamChat', { name: personaName(of.persona) }) : ''
 }
 
-const threadItems = computed<Item[]>(() => {
-  const many = ws.openProjects.length > 1
-  return ws.openProjects
+const threadItems = computed<Item[]>(() =>
+  ws.openProjects
     .flatMap(p => [...threads.forProject(p.path), ...teamChats(p.path)].map(chat => ({ chat, p })))
     .sort((a, b) => b.chat.updatedAt - a.chat.updatedAt)
     .map(({ chat, p }, i) => ({
       id: `thread:${chat.id}`,
       group: 'Threads' as const,
       label: chatTitle(chat.title),
-      detail: [chat.team ? teamDetail(chat) : AGENTS[chat.agent].name, many ? p.name : ''].filter(Boolean).join(' · '),
+      detail: [chat.team ? teamDetail(chat) : '', p.name].filter(Boolean).join(' · '),
+      end: threads.isBusyChat(chat.id) ? undefined : shortAgo(chat.updatedAt, now.value),
       status: chat.status,
       unseen: chat.status === 'waiting' || hasUnreadResult(chat),
       keywords: `${AGENTS[chat.agent].name} ${p.name} ${chat.model}`,
-      rank: i,
+      rank: 1000 + i,
       run: () => {
         if (ws.activeProjectPath !== chat.projectPath) ws.setActiveProject(chat.projectPath)
         threads.show(chat.id)
       },
-    }))
-})
+    })))
 
 const projectItems = computed<Item[]>(() =>
   ws.listedRecent.map((p, i) => {
@@ -339,10 +343,10 @@ const projectItems = computed<Item[]>(() =>
       group: 'Projects' as const,
       label: p.name,
       detail: remote ? `${remote.where} · ${remote.dir}` : tildify(p.path),
-      icon: remote ? Server : Folder,
-      badge: current ? t('shell.palette.current') : isOpen ? t('shell.palette.openBadge') : elsewhere ? t('shell.palette.otherWindow') : undefined,
+      badge: { name: p.name, path: p.path },
+      end: current ? t('shell.palette.current') : isOpen ? t('shell.palette.openBadge') : elsewhere ? t('shell.palette.otherWindow') : undefined,
       keywords: remote ? `${remote.where} ${remote.dir} remote environment` : `${p.path} ${p.branch ?? ''}`,
-      rank: i,
+      rank: 1000 + i,
       run: async () => {
         if (isOpen) ws.setActiveProject(p.path)
         else await ws.openProjectAsking(p.path)
@@ -403,9 +407,10 @@ function fuzzy(q: string, text: string): { score: number; hits: number[] } | nul
   return best
 }
 
-const GROUP_ORDER: Group[] = ['Actions', 'Plugins', 'Threads', 'Projects']
-const groupTitles = computed<Record<Group, string>>(() => ({ Actions: t('shell.palette.groups.actions'), Plugins: t('shell.palette.groups.plugins'), Threads: t('shell.palette.groups.threads'), Projects: t('shell.palette.groups.projects') }))
-const EMPTY_LIMIT: Record<Group, number> = { Actions: 20, Plugins: 8, Threads: 8, Projects: 6 }
+const GROUP_ORDER: Group[] = ['Threads', 'Actions', 'Projects']
+const GROUP_SCOPE: Record<Group, Scope> = { Threads: 'chats', Actions: 'commands', Projects: 'projects' }
+/** Without a query: the newest chats, so the commands stay within reach; everything of one kind when only it shows. */
+const EMPTY_LIMIT: Record<Group, number> = { Threads: 16, Actions: 100, Projects: 20 }
 
 const groups = computed(() => {
   const q = query.value.trim().toLowerCase().replace(/\s+/g, ' ')
@@ -433,7 +438,7 @@ const groups = computed(() => {
     }
     if (q) items.sort((a, b) => b.score - a.score || (a.rank ?? 0) - (b.rank ?? 0))
     // One kind in view: it has the room the others would have taken.
-    items = items.slice(0, only ? (q ? 40 : 60) : q ? 12 : EMPTY_LIMIT[group])
+    items = items.slice(0, only ? (q ? 40 : 100) : q ? 12 : EMPTY_LIMIT[group])
     if (items.length) out.push({ group, items, best: q ? items[0]!.score : 0 })
   }
   // With a query, the group holding the best match leads.
@@ -536,53 +541,41 @@ const activeId = computed(() => (flat.value.length ? `cmdk-opt-${selected.value}
     <Transition name="cmdk">
       <div v-if="ws.paletteOpen" class="cmdk" @mousedown.self="close">
         <div class="cmdk__panel" role="dialog" aria-modal="true" :aria-label="t('shell.palette.label')">
-          <div class="cmdk__search">
-            <Search class="cmdk__search-icon" aria-hidden="true" />
-            <input
-              ref="input"
-              v-model="query"
-              class="cmdk__input"
-              type="text"
-              :placeholder="t('shell.palette.placeholder')"
-              role="combobox"
-              aria-autocomplete="list"
-              aria-expanded="true"
-              aria-controls="cmdk-list"
-              :aria-activedescendant="activeId"
-              autocomplete="off"
-              spellcheck="false"
-              @keydown="onKeydown"
-            >
-            <kbd class="cmdk__esc" aria-hidden="true">Esc</kbd>
-          </div>
-
-          <div class="cmdk__scopes" role="group" :aria-label="t('shell.palette.scopeLabel')">
-            <button
-              v-for="sc in SCOPES"
-              :key="sc"
-              type="button"
-              class="cmdk__scope"
-              :class="{ 'is-on': scope === sc }"
-              :aria-pressed="scope === sc"
-              tabindex="-1"
-              @mousedown.prevent
-              @click="setScope(sc)"
-            >
-              {{ scopeTitles[sc] }}
-            </button>
-          </div>
-
+          <UiInput
+            ref="input"
+            v-model="query"
+            class="cmdk__q"
+            :icon="Search"
+            :placeholder="t('shell.palette.placeholder')"
+            :aria-label="t('shell.palette.placeholder')"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded="true"
+            aria-controls="cmdk-list"
+            :aria-activedescendant="activeId"
+            @keydown="onKeydown"
+          >
+            <template #trail><span class="m-small m-quiet" aria-hidden="true">Esc</span></template>
+          </UiInput>
           <p v-if="runError" class="cmdk__error" role="alert">{{ runError }}</p>
-
           <div id="cmdk-list" ref="list" class="cmdk__list" role="listbox" :aria-label="t('shell.palette.results')">
             <div v-for="g in groups" :key="g.group" role="group" :aria-labelledby="`cmdk-g-${g.group}`" class="cmdk__group">
-              <div :id="`cmdk-g-${g.group}`" class="cmdk__group-label" role="presentation">{{ groupTitles[g.group] }}</div>
+              <!-- The keyboard's way is Tab, from the field. -->
+              <div
+                :id="`cmdk-g-${g.group}`"
+                class="m-head cmdk__head"
+                role="presentation"
+                :title="scope === 'all' ? t('shell.palette.only') : t('shell.palette.all')"
+                @mousedown.prevent
+                @click="setScope(scope === 'all' ? GROUP_SCOPE[g.group] : 'all')"
+              >
+                {{ scopeTitles[GROUP_SCOPE[g.group]] }}
+              </div>
               <div
                 v-for="it in g.items"
                 :id="`cmdk-opt-${it.index}`"
                 :key="it.id"
-                class="cmdk__item"
-                :class="{ 'is-selected': it.index === selected }"
+                class="m-row"
                 role="option"
                 :aria-selected="it.index === selected"
                 :data-index="it.index"
@@ -590,219 +583,47 @@ const activeId = computed(() => (flat.value.length ? `cmdk-opt-${selected.value}
                 @mousedown.prevent
                 @click="run(it)"
               >
-                <span class="cmdk__item-icon">
-                  <UiRipenessDot v-if="it.status" :status="it.status" :unseen="it.unseen" :size="10" />
-                  <component :is="it.icon" v-else-if="it.icon" aria-hidden="true" />
+                <UiRipenessDot v-if="it.status" :status="it.status" :unseen="it.unseen" />
+                <UiProjectBadge v-else-if="it.badge" :name="it.badge.name" :path="it.badge.path" />
+                <component :is="it.icon" v-else-if="it.icon" aria-hidden="true" />
+                <span v-else />
+                <span class="m-row__t">
+                  <span class="cmdk__label m-cut"><template v-for="(s, si) in segments(it.label, it.hits)" :key="si"><mark v-if="s.hit">{{ s.text }}</mark><template v-else>{{ s.text }}</template></template></span>
+                  <span v-if="it.detail" class="m-small m-quiet m-cut">{{ it.detail }}</span>
                 </span>
-                <span class="cmdk__item-text">
-                  <span class="cmdk__item-label"><template v-for="(s, si) in segments(it.label, it.hits)" :key="si"><mark v-if="s.hit">{{ s.text }}</mark><template v-else>{{ s.text }}</template></template></span>
-                  <span v-if="it.detail" class="cmdk__item-detail" :class="{ 'is-mono': it.group === 'Projects' }">{{ it.detail }}</span>
-                </span>
-                <span v-if="it.badge" class="cmdk__badge">{{ it.badge }}</span>
-                <span v-else-if="it.keys?.length" class="cmdk__keys" aria-hidden="true">
-                  <kbd v-for="k in it.keys" :key="k">{{ k }}</kbd>
-                </span>
-                <CornerDownLeft v-else-if="it.index === selected" class="cmdk__enter" aria-hidden="true" />
+                <span class="m-row__e">{{ it.end ?? it.keys?.join(' ') }}</span>
               </div>
             </div>
-
-            <div v-if="!flat.length" class="cmdk__empty" role="presentation">
-              <i18n-t v-if="query.trim()" keypath="shell.palette.nothing" scope="global">
-                <template #query><span class="cmdk__empty-q">{{ t('shell.palette.query', { query: query.trim() }) }}</span></template>
-              </i18n-t>
-              <template v-else>{{ t('shell.palette.nothingHere') }}</template>
-            </div>
+            <p v-if="!flat.length" class="m-note cmdk__none" role="presentation">
+              {{ query.trim() ? t('shell.palette.nothing', { query: query.trim() }) : t('shell.palette.nothingHere') }}
+            </p>
           </div>
-
-          <div class="cmdk__foot" aria-hidden="true">
-            <span><kbd>↑</kbd><kbd>↓</kbd>{{ t('shell.palette.keys.move') }}</span>
-            <span><kbd>Enter</kbd>{{ t('shell.palette.keys.open') }}</span>
-            <span><kbd>Tab</kbd>{{ t('shell.palette.keys.scope') }}</span>
-            <span class="cmdk__count tabular">{{ t('shell.palette.count', flat.length) }}</span>
-          </div>
+          <span class="sr-only" role="status">{{ scopeTitles[scope] }}: {{ t('shell.palette.count', flat.length) }}</span>
         </div>
       </div>
     </Transition>
   </Teleport>
 </template>
-
 <style scoped>
-.cmdk {
-  position: fixed;
-  inset: 0;
-  z-index: 70;
-  display: flex;
-  justify-content: center;
-  align-items: flex-start;
-  padding: 64px var(--space-4) 0;
-  background: var(--scrim);
-}
-/* A raised layer floating over the islands: the only place with a shadow. */
-.cmdk__panel {
-  display: flex;
-  flex-direction: column;
-  width: 640px;
-  max-width: 100%;
-  max-height: min(560px, calc(100vh - 96px));
-  background: var(--bg-raised);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-pop);
-  overflow: hidden;
-}
-
-/* ---------- query ---------- */
-.cmdk__search {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex: none;
-  height: 48px;
-  padding: 0 14px;
-  border-bottom: 1px solid var(--line-soft);
-}
-.cmdk__search-icon { width: 16px; height: 16px; stroke-width: 1.75; color: var(--fg-subtle); flex: none; }
-.cmdk__input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  padding: 0;
-  font-size: var(--text-lg);
-  letter-spacing: -0.005em;
-  background: transparent;
-  border: 0;
-  outline: none;
-  caret-color: var(--accent);
-}
-.cmdk__input::placeholder { color: var(--fg-faint); }
-.cmdk__esc { flex: none; }
-
-/* ---------- scopes ---------- */
-.cmdk__scopes { flex: none; display: flex; gap: var(--space-1); padding: var(--space-2) 10px 2px; }
-.cmdk__scope {
-  height: 24px;
-  padding: 0 9px;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-xs);
-  font-weight: 500;
-  color: var(--fg-subtle);
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-.cmdk__scope:hover { background: var(--bg-hover); color: var(--fg-muted); }
-.cmdk__scope.is-on { background: var(--bg-active); color: var(--fg); }
-
-.cmdk__error {
-  margin: var(--space-2) 10px 0;
-  padding: var(--space-2) var(--space-3);
-  font-size: var(--text-sm);
-  color: var(--fg);
-  border: 1px solid color-mix(in oklch, var(--ripe-error) 35%, transparent);
-  border-radius: var(--radius-sm);
-  background: color-mix(in oklch, var(--ripe-error) 10%, transparent);
-}
-
-/* ---------- results ---------- */
-.cmdk__list {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 2px 6px var(--space-1);
-  scroll-padding: var(--space-2) 0;
-}
-.cmdk__group-label {
-  padding: 10px 10px var(--space-1);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  color: var(--fg-faint);
-}
-
-.cmdk__item {
-  display: grid;
-  grid-template-columns: 16px 1fr auto;
-  align-items: center;
-  gap: 10px;
-  height: 30px;
-  padding: 0 10px;
-  border-radius: var(--radius-sm);
-  color: var(--fg-muted);
-  cursor: pointer;
-}
-.cmdk__item.is-selected { background: var(--bg-active); color: var(--fg); }
-.cmdk__item-icon { display: grid; place-items: center; color: var(--fg-subtle); }
-.cmdk__item-icon > :deep(svg) { width: 14px; height: 14px; stroke-width: 1.75; }
-.cmdk__item.is-selected .cmdk__item-icon { color: var(--fg); }
-
-.cmdk__item-text {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  min-width: 0;
-  white-space: nowrap;
-}
-.cmdk__item-label {
-  flex: none;
-  max-width: 70%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: var(--text-sm);
-}
-.cmdk__item-label mark {
-  background: none;
-  color: var(--accent-ink);
-  font-weight: 600;
-}
-.cmdk__item-detail {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: var(--text-xs);
-  color: var(--fg-faint);
-}
-.cmdk__item-detail.is-mono { font-family: var(--font-mono); font-size: var(--text-2xs); }
-
-.cmdk__keys { display: inline-flex; gap: 3px; }
-.cmdk__badge { font-size: var(--text-xs); color: var(--fg-faint); }
-.cmdk__enter { width: 12px; height: 12px; stroke-width: 1.85; color: var(--fg-faint); }
-.cmdk__item.is-selected .cmdk__keys kbd { color: var(--fg-muted); }
-
-.cmdk__empty {
-  padding: var(--space-8) var(--space-4);
-  text-align: center;
-  font-size: var(--text-sm);
-  color: var(--fg-subtle);
-}
-.cmdk__empty-q { color: var(--fg-muted); }
-
-/* ---------- key hints ---------- */
-.cmdk__foot {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: var(--space-2) var(--space-4);
-  border-top: 1px solid var(--line-soft);
-  font-size: var(--text-xs);
-  color: var(--fg-faint);
-  white-space: nowrap;
-}
-.cmdk__foot > span { display: inline-flex; align-items: center; gap: 5px; }
-.cmdk__foot kbd { margin-right: 1px; }
-.cmdk__count { margin-left: auto; }
-
-/* ---------- motion: quick, from nearly-there ---------- */
-.cmdk-enter-active { transition: opacity 120ms var(--ease-out); }
-.cmdk-leave-active { transition: opacity 90ms var(--ease-out); }
-.cmdk-enter-active .cmdk__panel { transition: transform 150ms var(--ease-out), opacity 120ms var(--ease-out); }
-.cmdk-leave-active .cmdk__panel { transition: transform 90ms var(--ease-out), opacity 90ms var(--ease-out); }
+.cmdk { position: fixed; inset: 0; z-index: 70; display: flex; justify-content: center; align-items: flex-start; padding: 10vh 16px 0; background: var(--scrim); }
+.cmdk__panel { display: flex; flex-direction: column; width: 640px; max-width: 100%; max-height: calc(90vh - 16px); background: var(--bg-raised); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-pop); overflow: hidden; }
+/* The field is the panel's first row here, not a box in it. */
+.cmdk__q { flex: none; height: var(--h-two); padding: 0 15px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none; }
+.cmdk__q :deep(input) { font-size: var(--text-lg); }
+.cmdk__error { margin: 0; padding: 12px 15px 4px; color: var(--ripe-error-fg); font-size: var(--text-sm); line-height: var(--lh-sm); overflow-wrap: anywhere; }
+.cmdk__list { height: 420px; min-height: 0; padding: 7px 0 7px 7px; overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; scroll-padding: 8px 0; }
+.cmdk__group + .cmdk__group { margin-top: 8px; }
+.cmdk__head { font-weight: var(--strong); color: var(--fg-muted); }
+.cmdk__head:hover { color: var(--fg); }
+/* The pointer moves the selection, so only that is drawn. */
+.cmdk__list .m-row:not([aria-selected='true']):hover { background: none; color: var(--fg-muted); }
+.cmdk__list .m-row__t { gap: 12px; }
+.cmdk__none { margin: 0; }
+.cmdk__label { flex: 0 1 auto; max-width: 75%; }
+.cmdk__label mark { background: none; color: var(--fg); font-weight: var(--strong); }
+.cmdk-enter-active, .cmdk-enter-active .cmdk__panel { transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
+.cmdk-leave-active { transition: opacity var(--dur-fast) var(--ease-out); }
 .cmdk-enter-from, .cmdk-leave-to { opacity: 0; }
-.cmdk-enter-from .cmdk__panel, .cmdk-leave-to .cmdk__panel { opacity: 0; transform: translateY(-6px) scale(0.985); }
-
-@media (max-height: 640px) {
-  .cmdk { padding-top: 32px; }
-  .cmdk__panel { max-height: calc(100vh - 56px); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .cmdk-enter-from .cmdk__panel, .cmdk-leave-to .cmdk__panel { transform: none; }
-}
+.cmdk-enter-from .cmdk__panel { transform: translateY(-4px); }
+@media (prefers-reduced-motion: reduce) { .cmdk-enter-from .cmdk__panel { transform: none; } }
 </style>

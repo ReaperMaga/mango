@@ -115,7 +115,7 @@ function buildTheme(): ITheme {
     selectionInactiveBackground: c('--bg-active', '#ffffff1a'),
     scrollbarSliderBackground: c('--line', '#ffffff22'),
     scrollbarSliderHoverBackground: c('--line-strong', '#ffffff33'),
-    scrollbarSliderActiveBackground: c('--fg-faint', '#ffffff44'),
+    scrollbarSliderActiveBackground: c('--fg-subtle', '#ffffff44'),
     overviewRulerBorder: '#00000000',
     black,
     red,
@@ -362,7 +362,7 @@ onMounted(async () => {
     term.options.fontFamily = family
     scheduleFit()
   })
-  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-scheme', 'data-font-mono', 'data-layout'] })
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-scheme', 'data-font-mono'] })
 
   if (props.active && props.visible) term.focus()
   await spawn()
@@ -458,7 +458,8 @@ defineExpose({ focus: () => term?.focus(), fit: fitNow })
 .term-view {
   height: 100%;
   min-height: 0;
-  padding: 4px 14px 10px;
+  /* Text starts at 16, like the chat beside it; the scrollbar stands in the 8 at the right. */
+  padding: 12px 8px 8px 16px;
   background: var(--term-bg);
 }
 .term-view__host {

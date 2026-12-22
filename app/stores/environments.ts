@@ -352,11 +352,6 @@ export const useEnvironments = defineStore('environments', {
       if (this.selected?.hostId === id) this.selected = null
     },
 
-    /** Leave a joined environment: forget it and delete its key here (its owner can still revoke it). */
-    leave(id: string) {
-      return this.removeHost(id)
-    },
-
     async probe(hostId: string) {
       this.probing[hostId] = true
       try {

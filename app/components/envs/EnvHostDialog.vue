@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { CircleAlert, CircleCheck, TriangleAlert } from 'lucide-vue-next'
 import { isTauri, pickFiles } from '~/composables/useBackend'
 import { sshHostName, sshUser, useEnvironments } from '~/stores/environments'
 import type { EnvHost } from '~/types/ipc'
@@ -33,6 +32,13 @@ const ssh = ref('')
 const port = ref('')
 const identityFile = ref('')
 const incusRemote = ref('')
+/** Once the server said which remotes it has, one of them is picked; until then the name is typed. */
+const remoteOptions = computed(() => {
+  const found = probe.value?.ok ? probe.value.remotes : []
+  if (!found.length) return null
+  const names = incusRemote.value && !found.includes(incusRemote.value) ? [incusRemote.value, ...found] : found
+  return [{ value: '', label: t('envs.common.default') }, ...names.map(r => ({ value: r, label: r }))]
+})
 const publicAddress = ref('')
 const tsOn = ref(false)
 const tsTags = ref('')
@@ -238,217 +244,63 @@ function close() {
 </script>
 
 <template>
-  <UiDialog :open="open" :title="direct ? t('common.actions.rename') : machine ? t('envs.machine.editTitle') : adding ? t('envs.common.addServer') : t('envs.host.titleEdit')" :width="direct ? 420 : 520" @close="close">
-    <form v-if="direct" id="env-host-form" class="hf" novalidate @submit.prevent="submit">
-      <UiField
-        :label="t('envs.common.name')"
-        for="hf-name"
-        :hint="t('envs.host.joinedHint', { from: direct.sharedFrom, name: direct.instance })"
-        :error="errorFor('name')"
-      >
-        <input id="hf-name" v-model="name" class="input" type="text" :placeholder="direct.instance" autocomplete="off" spellcheck="false">
+  <UiDialog :open="open" :title="direct ? t('common.actions.rename') : machine ? t('envs.machine.editTitle') : adding ? t('envs.common.addServer') : t('envs.host.titleEdit')" :width="direct ? 480 : 560" @close="close">
+    <form v-if="direct" id="env-host-form" class="f" novalidate @submit.prevent="submit">
+      <UiField :label="t('envs.common.name')" for="hf-name" :hint="t('envs.host.joinedHint', { from: direct.sharedFrom, name: direct.instance })" :error="errorFor('name')">
+        <UiInput id="hf-name" v-model="name" data-autofocus :placeholder="direct.instance" :invalid="!!errorFor('name')" autocomplete="off" spellcheck="false" />
       </UiField>
-      <p v-if="serverError?.field === 'general'" class="hf__error" role="alert">
-        <CircleAlert aria-hidden="true" />
-        <span class="selectable">{{ serverError.message }}</span>
-      </p>
+      <p v-if="serverError?.field === 'general'" class="f__bad selectable" role="alert">{{ serverError.message }}</p>
     </form>
-    <form v-else id="env-host-form" class="hf" novalidate @submit.prevent="submit">
-      <p v-if="machine" class="hf__lede">{{ t('envs.machine.editLede', { instance: machine.instance }) }}</p>
-      <i18n-t v-else keypath="envs.host.lede" tag="p" class="hf__lede" scope="global">
-        <template #ssh><code>ssh</code></template>
-        <template #sudo><code>sudo</code></template>
-      </i18n-t>
-
-      <div class="hf__pair">
-        <UiField :label="t('envs.host.ssh')" for="hf-ssh" :error="errorFor('ssh')">
-          <input
-            id="hf-ssh"
-            v-model="ssh"
-            class="input hf__mono"
-            type="text"
-            placeholder="you@build-box"
-            autocomplete="off"
-            autocapitalize="off"
-            spellcheck="false"
-            :aria-invalid="!!errorFor('ssh') || undefined"
-            @blur="ssh && (touched = true)"
-          >
+    <form v-else id="env-host-form" class="f" novalidate @submit.prevent="submit">
+      <p v-if="machine" class="f__say">{{ t('envs.machine.editLede', { instance: machine.instance }) }}</p>
+      <div class="hf__two">
+        <UiField :label="t('envs.host.ssh')" for="hf-ssh" :hint="t('envs.host.sshHint', { config: '~/.ssh/config' })" :error="errorFor('ssh')">
+          <UiInput id="hf-ssh" v-model="ssh" placeholder="you@build-box" :invalid="!!errorFor('ssh')" autocomplete="off" autocapitalize="off" spellcheck="false" @blur="ssh && (touched = true)" />
         </UiField>
         <UiField :label="t('envs.host.port')" for="hf-port" :error="errorFor('port')">
-          <input
-            id="hf-port"
-            v-model="port"
-            class="input tabular"
-            type="text"
-            inputmode="numeric"
-            placeholder="22"
-            autocomplete="off"
-            :aria-invalid="!!errorFor('port') || undefined"
-          >
+          <UiInput id="hf-port" v-model="port" inputmode="numeric" placeholder="22" :invalid="!!errorFor('port')" autocomplete="off" />
         </UiField>
       </div>
-      <i18n-t keypath="envs.host.sshHint" tag="p" class="hf__hint" scope="global">
-        <template #config><code>~/.ssh/config</code></template>
-      </i18n-t>
-
-      <UiField :label="t('envs.common.name')" for="hf-name" :hint="t('envs.host.nameHint')" :error="errorFor('name')">
-        <input id="hf-name" v-model="name" class="input" type="text" :placeholder="t('envs.host.namePlaceholder')" autocomplete="off" spellcheck="false">
+      <UiField :label="t('envs.common.name')" for="hf-name" :error="errorFor('name')">
+        <UiInput id="hf-name" v-model="name" :placeholder="publicPlaceholder" :invalid="!!errorFor('name')" autocomplete="off" spellcheck="false" />
+      </UiField>
+      <UiField :label="t('envs.host.keyFile')" for="hf-key" :hint="t('envs.host.keyFileHint')" :error="errorFor('identityFile')">
+        <template v-if="canBrowse" #action><UiButton size="sm" variant="ghost" :disabled="password" @click="browseKey">{{ t('envs.host.browse') }}</UiButton></template>
+        <UiInput id="hf-key" v-model="identityFile" mono placeholder="~/.ssh/id_ed25519" :invalid="!!errorFor('identityFile')" autocomplete="off" spellcheck="false" :disabled="password" />
+      </UiField>
+      <UiCheckbox v-if="machine" v-model="password" :hint="t('envs.machine.passwordHint')">{{ t('envs.machine.passwordLabel') }}</UiCheckbox>
+      <UiField v-else :label="t('envs.host.remote')" for="hf-remote" :hint="t('envs.host.remoteHint')" :error="errorFor('incusRemote')">
+        <UiSelect v-if="remoteOptions" id="hf-remote" v-model="incusRemote" :options="remoteOptions" :label="t('envs.host.remote')" />
+        <UiInput v-else id="hf-remote" v-model="incusRemote" mono :placeholder="t('envs.common.default')" :invalid="!!errorFor('incusRemote')" autocomplete="off" spellcheck="false" />
+      </UiField>
+      <UiField :label="t('envs.common.publicAddress')" for="hf-public" :hint="machine ? t('envs.machine.publicHint') : t('envs.host.publicHint')" :error="errorFor('publicAddress')">
+        <UiInput id="hf-public" v-model="publicAddress" :placeholder="publicPlaceholder" :invalid="!!errorFor('publicAddress')" autocomplete="off" autocapitalize="off" spellcheck="false" />
       </UiField>
 
-      <UiField
-        :label="t('envs.host.keyFile')"
-        for="hf-key"
-        :hint="t('envs.host.keyFileHint')"
-        :error="errorFor('identityFile')"
-      >
-        <div class="field-row">
-          <input
-            id="hf-key"
-            v-model="identityFile"
-            class="input hf__mono"
-            type="text"
-            placeholder="~/.ssh/id_ed25519"
-            autocomplete="off"
-            spellcheck="false"
-            :disabled="password"
-          >
-          <UiButton v-if="canBrowse" size="sm" variant="ghost" :disabled="password" @click="browseKey">{{ t('envs.host.browse') }}</UiButton>
-        </div>
-      </UiField>
-
-      <label v-if="machine" class="hf__password">
-        <input v-model="password" type="checkbox">
-        <span class="hf__password-text">
-          <span class="hf__password-label">{{ t('envs.machine.passwordLabel') }}</span>
-          <span class="hf__hint">{{ t('envs.machine.passwordHint') }}</span>
-        </span>
-      </label>
-
-      <UiField
-        v-if="!machine"
-        :label="t('envs.host.remote')"
-        for="hf-remote"
-        :hint="t('envs.host.remoteHint')"
-        :error="errorFor('incusRemote')"
-      >
-        <input
-          id="hf-remote"
-          v-model="incusRemote"
-          class="input hf__mono"
-          type="text"
-          :placeholder="t('envs.common.default')"
-          autocomplete="off"
-          spellcheck="false"
-        >
-      </UiField>
-
-      <UiField
-        :label="t('envs.common.publicAddress')"
-        for="hf-public"
-        :hint="machine ? t('envs.machine.publicHint') : t('envs.host.publicHint')"
-        :error="errorFor('publicAddress')"
-      >
-        <input
-          id="hf-public"
-          v-model="publicAddress"
-          class="input hf__mono"
-          type="text"
-          :placeholder="publicPlaceholder"
-          autocomplete="off"
-          autocapitalize="off"
-          spellcheck="false"
-          :aria-invalid="!!errorFor('publicAddress') || undefined"
-        >
-      </UiField>
-
-      <div v-if="probe && !probing" class="hf__probe" role="status">
-        <template v-if="probe.reachable">
-          <p class="hf__probe-line">
-            <CircleCheck class="hf__probe-icon hf__probe-icon--ok" aria-hidden="true" />
-            <span class="hf__probe-word hf__probe-word--ok">{{ t('envs.state.connected') }}</span>
-            <span v-if="probe.os" class="hf__probe-more">{{ probe.os }}</span>
-            <span v-if="probe.ok && probe.incusVersion" class="hf__probe-more">· Incus {{ probe.incusVersion }}</span>
-          </p>
-          <p v-if="incusNote" class="hf__probe-note">{{ incusNote }}</p>
-          <div v-if="probe.ok && probe.remotes.length" class="hf__remotes" role="group" :aria-label="t('envs.host.remotes')">
-            <span class="hf__remotes-label">{{ t('envs.host.remotes') }}</span>
-            <button
-              v-for="r in probe.remotes"
-              :key="r"
-              type="button"
-              class="hf__remote"
-              :aria-pressed="incusRemote.trim() === r"
-              @click="incusRemote = r"
-            >
-              {{ r }}
-            </button>
-          </div>
-        </template>
-        <p v-else class="hf__probe-line hf__probe-line--bad">
-          <TriangleAlert class="hf__probe-icon hf__probe-icon--bad" aria-hidden="true" />
-          <span class="selectable">{{ probe.error ?? t('envs.common.noAnswer') }}</span>
-        </p>
+      <div class="hf__switch">
+        <span class="m-grow"><span id="hf-ts-label">Tailscale</span><span class="hf__hint">{{ t('envs.host.tailscaleHint') }}</span></span>
+        <UiSwitch v-model="tsOn" labelledby="hf-ts-label" />
       </div>
+      <template v-if="tsOn">
+        <UiField :label="t('envs.host.tags')" for="hf-tags" :hint="t('envs.host.tagsHint')" :error="errorFor('tags')">
+          <UiInput id="hf-tags" v-model="tsTags" mono placeholder="tag:mango" :invalid="!!errorFor('tags')" autocomplete="off" spellcheck="false" />
+        </UiField>
+        <UiField :label="t('envs.host.authKey')" for="hf-tskey" :hint="t('envs.host.authKeyHint')" :error="errorFor('authKeyFile')">
+          <UiInput id="hf-tskey" v-model="tsKeyFile" mono placeholder="~/.config/tailscale/authkey" :invalid="!!errorFor('authKeyFile')" autocomplete="off" spellcheck="false" />
+        </UiField>
+      </template>
 
-      <div class="hf__ts">
-        <div class="hf__switch-row">
-          <span class="hf__switch-text">
-            <span id="hf-ts-label" class="hf__switch-label">Tailscale</span>
-            <span class="hf__switch-hint">{{ t('envs.host.tailscaleHint') }}</span>
-          </span>
-          <button
-            type="button"
-            class="switch"
-            role="switch"
-            aria-labelledby="hf-ts-label"
-            :aria-checked="tsOn"
-            @click="tsOn = !tsOn"
-          >
-            <span class="switch__thumb" />
-          </button>
-        </div>
-
-        <template v-if="tsOn">
-          <UiField :label="t('envs.host.tags')" for="hf-tags" :hint="t('envs.host.tagsHint')" :error="errorFor('tags')">
-            <input id="hf-tags" v-model="tsTags" class="input hf__mono" type="text" placeholder="tag:mango" autocomplete="off" spellcheck="false">
-          </UiField>
-          <UiField
-            :label="t('envs.host.authKey')"
-            for="hf-tskey"
-            :hint="t('envs.host.authKeyHint')"
-            :error="errorFor('authKeyFile')"
-          >
-            <input
-              id="hf-tskey"
-              v-model="tsKeyFile"
-              class="input hf__mono"
-              type="text"
-              placeholder="~/.config/tailscale/authkey"
-              autocomplete="off"
-              spellcheck="false"
-            >
-          </UiField>
-        </template>
+      <p v-if="serverError?.field === 'general'" class="f__bad selectable" role="alert">{{ serverError.message }}</p>
+      <div v-if="probe && !probing" role="status">
+        <UiStatus :tone="probe.reachable ? 'good' : 'bad'">{{ probe.reachable ? t('envs.state.connected') : t('envs.state.cantReach') }}</UiStatus>
+        <span class="hf__hint selectable">{{ probe.reachable ? [probe.os, probe.incusVersion && `Incus ${probe.incusVersion}`, incusNote].filter(Boolean).join(' · ') : probe.error ?? t('envs.common.noAnswer') }}</span>
       </div>
-
-      <p v-if="serverError?.field === 'general'" class="hf__error" role="alert">
-        <CircleAlert aria-hidden="true" />
-        <span class="selectable">{{ serverError.message }}</span>
-      </p>
     </form>
 
+    <template v-if="!direct" #note>
+      <UiButton class="hf__check" variant="ghost" :loading="busy === 'check' || probing" :disabled="!!busy" :title="t('envs.host.checkTitle')" @click="check">{{ t('envs.host.check') }}</UiButton>
+    </template>
     <template #footer>
-      <UiButton
-        v-if="!direct"
-        class="hf__check"
-        :loading="busy === 'check' || probing"
-        :disabled="!!busy"
-        :title="t('envs.host.checkTitle')"
-        @click="check"
-      >
-        {{ t('envs.host.check') }}
-      </UiButton>
       <UiButton variant="ghost" :disabled="!!busy" @click="close">{{ adding && editing ? t('common.actions.close') : t('common.actions.cancel') }}</UiButton>
       <UiButton variant="primary" type="submit" form="env-host-form" :loading="busy === 'save'" :disabled="busy === 'check'">
         {{ adding ? (editing ? (setupNext ?? t('common.actions.done')) : t('envs.common.addServer')) : t('common.actions.save') }}
@@ -458,126 +310,12 @@ function close() {
 </template>
 
 <style scoped>
-.hf { display: grid; }
-.hf__lede {
-  margin: 0 0 var(--space-4);
-  font-size: var(--text-sm);
-  color: var(--fg-subtle);
-  text-wrap: pretty;
-}
-.hf code, .hf__hint code { font-size: var(--text-2xs); color: var(--fg-muted); }
-.hf__mono { font-family: var(--font-mono); }
-.hf .input.hf__mono { font-size: var(--text-xs); }
-
-.hf__pair {
-  display: grid;
-  grid-template-columns: 1fr 88px;
-  gap: var(--space-2);
-  align-items: start;
-}
-/* The pair shares one hint below both fields. */
-.hf__pair :deep(.field + .field) { margin-top: 0; }
-.hf__hint {
-  margin: 6px 0 var(--space-4);
-  font-size: var(--text-xs);
-  color: var(--fg-subtle);
-  line-height: var(--leading-tight);
-}
-.hf__password { display: flex; align-items: flex-start; gap: var(--space-2); margin-top: var(--space-3); cursor: pointer; }
-.hf__password input { flex: none; margin-top: 3px; accent-color: var(--accent); }
-.hf__password-text { display: grid; gap: 2px; min-width: 0; }
-.hf__password-label { font-size: var(--text-sm); color: var(--fg); }
-/* Checks the whole server, not one field: it leads the footer. */
-.hf__check { margin-right: auto; }
-
-/* ---- check result ---- */
-.hf__probe {
-  display: grid;
-  gap: var(--space-2);
-  margin-top: var(--space-3);
-}
-.hf__probe-line {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  margin: 0;
-  font-size: var(--text-sm);
-  line-height: var(--leading-normal);
-}
-.hf__probe-line--bad { color: var(--fg); }
-.hf__probe-icon { flex: none; width: 14px; height: 14px; margin-top: 2px; stroke-width: 1.85; }
-.hf__probe-icon--ok { color: var(--ripe-queued); }
-.hf__probe-icon--bad { color: var(--ripe-error); }
-.hf__probe-word { font-weight: 560; }
-.hf__probe-word--ok { color: var(--ripe-queued-fg); }
-.hf__probe-more { color: var(--fg-subtle); }
-.hf__probe-note { margin: 0; padding-left: 22px; font-size: var(--text-sm); color: var(--fg-muted); text-wrap: pretty; }
-.hf__remotes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
-.hf__remotes-label { margin-right: var(--space-1); font-size: var(--text-xs); color: var(--fg-subtle); }
-.hf__remote {
-  height: 22px;
-  padding: 0 var(--space-2);
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  color: var(--fg-muted);
-  background: var(--bg-hover);
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-xs);
-  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-.hf__remote:hover { color: var(--fg); border-color: var(--line-strong); }
-.hf__remote[aria-pressed='true'] { color: var(--fg); background: var(--bg-active); border-color: var(--line-strong); }
-
-/* ---- tailscale ---- */
-.hf__ts {
-  display: grid;
-  margin-top: var(--space-5);
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--line-soft);
-}
-.hf__ts > :deep(.field) { margin-top: var(--space-4); }
-.hf__switch-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-}
-.hf__switch-text { display: grid; gap: 2px; }
-.hf__switch-label { font-size: var(--text-sm); font-weight: 560; color: var(--fg); }
-.hf__switch-hint { font-size: var(--text-xs); color: var(--fg-subtle); }
-
-.switch {
-  position: relative;
-  flex: none;
-  width: 30px;
-  height: 18px;
-  border-radius: var(--radius-pill);
-  background: var(--bg-active);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
-  transition: background var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
-}
-.switch__thumb {
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: var(--fg-muted);
-  transition: translate var(--dur-med) var(--ease-out), background var(--dur-fast) var(--ease-out);
-}
-.switch[aria-checked='true'] { background: var(--paint-accent); box-shadow: inset 0 0 0 1px var(--accent); }
-.switch[aria-checked='true'] .switch__thumb { translate: 12px 0; background: var(--accent-fg); }
-.switch:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-pill); }
-
-.hf__error {
-  display: flex;
-  gap: var(--space-2);
-  margin: var(--space-4) 0 0;
-  font-size: var(--text-sm);
-  line-height: var(--leading-normal);
-  color: var(--ripe-error);
-}
-.hf__error :deep(svg) { width: 15px; height: 15px; margin-top: 2px; flex: none; }
-.hf__error span { color: var(--fg); }
+.f { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.f p { margin: 0; text-wrap: pretty; }
+.f__say { color: var(--fg-muted); }
+.f__bad { color: var(--ripe-error-fg); font-size: var(--text-xs); line-height: var(--lh-xs); }
+.hf__check { margin-left: -12px; }
+.hf__two { display: grid; grid-template-columns: minmax(0, 1fr) 88px; gap: 16px; }
+.hf__switch { display: flex; align-items: flex-start; gap: 16px; }
+.hf__hint { display: block; color: var(--fg-subtle); font-size: var(--text-xs); line-height: var(--lh-xs); text-wrap: pretty; }
 </style>

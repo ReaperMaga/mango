@@ -1,18 +1,15 @@
 <script setup lang="ts">
-import { Cable, Check, ChevronDown, ChevronRight, Play, Plus, RefreshCw, RotateCw, Search, Settings2, Square, Undo2, X } from 'lucide-vue-next'
-import type { Component } from 'vue'
+import { Check, ChevronDown, ChevronRight, Play, RotateCw, Square, X } from 'lucide-vue-next'
 import { useOverlay } from '~/composables/useOverlay'
 import { openExternal } from '~/composables/useBackend'
 import { useWorkspace } from '~/stores/workspace'
 import { useRunConfigs, type LiveForward } from '~/stores/run'
 import type { RunConfig } from '~/types/run'
 import { commandsOf, groupDir, isCompound, pickerSections } from '~/utils/runConfigs'
-import { runConfigIcon } from '~/utils/runKinds'
 
 /**
- * The run configuration picker under the titlebar's widget. A popup of its own (not UiMenu) because every row
- * shares one column grid: kind, name over its command, folder, and the end slot (run, the chosen one's check,
- * stop and run again while it runs), so names, folders and buttons line up down the list.
+ * The run configuration picker under the titlebar's widget. A popup of its own (not UiMenu): each row is a name with
+ * its command at the end, and an end slot with the chosen one's check, or run, run again and stop.
  *
  * A search on top finds any configuration by name, command or folder. Without one: the forwarded ports of a
  * remote project, the configurations run last (or a few to start with), and "All configurations", which unfolds
@@ -32,7 +29,8 @@ useOverlay(() => open.value)
 const root = ref<HTMLElement | null>(null)
 const pop = ref<HTMLElement | null>(null)
 const body = ref<HTMLElement | null>(null)
-const field = ref<HTMLInputElement | null>(null)
+const search = useTemplateRef<{ el: HTMLInputElement | null }>('field')
+const field = computed(() => search.value?.el ?? null)
 const query = ref('')
 const active = ref<string | null>(null)
 /* Set once the keyboard moves the highlight: only then does the highlighted row show its buttons (the pointer shows them on hover). */
@@ -83,18 +81,9 @@ type Row =
   | { type: 'all'; key: string; count: number }
   | { type: 'note'; key: string; label: string; hint?: string }
   | { type: 'empty'; key: string }
-interface FootRow { key: string; label: string; icon: Component; disabled?: boolean; onSelect: () => void }
+interface FootRow { key: string; label: string; disabled?: boolean; onSelect: () => void }
 
 const configRow = (c: RunConfig, withDir: boolean): Row => ({ type: 'config', key: `c:${c.id}`, c, dir: withDir ? groupDir(c) : '' })
-
-/* The folder and end columns are the same width in every row: sized here from the longest folder and whether
-   anything runs, so rows line up without a shared (sub)grid. */
-const columns = computed(() => {
-  const configRows = rows.value.filter((r): r is Extract<Row, { type: 'config' }> => r.type === 'config')
-  const longest = Math.max(0, ...configRows.map(r => (r.dir ?? '').length))
-  const running = configRows.some(r => !!liveOf(r.c))
-  return { '--rm-dir-ch': String(longest), '--rm-end-w': running ? '50px' : '24px' }
-})
 
 const rows = computed<Row[]>(() => {
   const out: Row[] = []
@@ -140,12 +129,12 @@ const rows = computed<Row[]>(() => {
 const footRows = computed<FootRow[]>(() => {
   const p = props.path
   const out: FootRow[] = [
-    { key: 'edit', label: t('run.edit'), icon: Settings2, onSelect: () => runs.openDialog(p) },
-    { key: 'add', label: t('run.add'), icon: Plus, onSelect: () => runs.openDialog(p, 'new') },
-    { key: 'look', label: detecting.value ? t('run.looking') : t('run.lookAgain'), icon: RefreshCw, disabled: detecting.value, onSelect: () => void runs.detect(p, true) },
+    { key: 'edit', label: t('run.edit'), onSelect: () => runs.openDialog(p) },
+    { key: 'add', label: t('run.add'), onSelect: () => runs.openDialog(p, 'new') },
+    { key: 'look', label: detecting.value ? t('run.looking') : t('run.lookAgain'), disabled: detecting.value, onSelect: () => void runs.detect(p, true) },
   ]
   const hidden = runs.hiddenFor(p).length
-  if (hidden) out.push({ key: 'restore', label: t('run.restore', hidden), icon: Undo2, onSelect: () => runs.restoreHidden(p) })
+  if (hidden) out.push({ key: 'restore', label: t('run.restore', hidden), onSelect: () => runs.restoreHidden(p) })
   return out
 })
 
@@ -158,7 +147,7 @@ const current = computed(() => rows.value.find(r => r.key === active.value) ?? f
 const rowId = (key: string) => `${uid}-${key.replace(/[^\w-]/g, '_')}`
 
 /* ---------- open, close, place ---------- */
-const GAP = 6
+const GAP = 4
 const MARGIN = 8
 
 /** The control in the slot that opens the menu. */
@@ -174,7 +163,7 @@ function place() {
 }
 
 function reveal() {
-  pop.value?.querySelector<HTMLElement>('.rm-row.is-active, .rm-foot .is-active')?.scrollIntoView({ block: 'nearest' })
+  pop.value?.querySelector<HTMLElement>('.pop-row.is-active')?.scrollIntoView({ block: 'nearest' })
 }
 
 async function show() {
@@ -336,151 +325,91 @@ defineExpose({ show, close, toggle })
   <div ref="root" class="rm">
     <slot :open="open" :toggle="toggle" />
     <Teleport to="body">
-      <Transition name="rm">
+      <Transition name="menu">
         <div
           v-if="open"
           ref="pop"
           class="rm-pop pop"
           :class="{ 'is-keyed': keyed }"
-          :style="{
-            top: `${pos.top}px`,
-            right: `${pos.right}px`,
-            maxHeight: `${pos.maxHeight}px`,
-            minWidth: minWidth ? `${minWidth}px` : undefined,
-          }"
+          :style="{ top: `${pos.top}px`, right: `${pos.right}px`, maxHeight: `${pos.maxHeight}px`, minWidth: minWidth ? `${minWidth}px` : undefined }"
           tabindex="-1"
           @keydown="onKey"
           @mousedown="onPopDown"
         >
-          <label class="pop-search">
-            <Search aria-hidden="true" />
-            <input
-              ref="field"
-              v-model="query"
-              type="text"
-              role="combobox"
-              aria-autocomplete="list"
-              aria-expanded="true"
-              :aria-controls="`${uid}-menu`"
-              :aria-activedescendant="active ? rowId(active) : undefined"
-              :aria-label="t('run.find')"
-              :placeholder="t('run.find')"
-              autocomplete="off"
-              spellcheck="false"
-            >
-            <span class="kbd-chip" aria-hidden="true">Esc</span>
-          </label>
+          <UiSearch
+            ref="field"
+            v-model="query"
+            class="pop-search"
+            :label="t('run.find')"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded="true"
+            :aria-controls="`${uid}-menu`"
+            :aria-activedescendant="active ? rowId(active) : undefined"
+          />
           <div :id="`${uid}-menu`" class="rm-menu" role="menu" :aria-label="t('run.configurations')">
             <div ref="body" class="rm-body">
-              <div class="rm-grid" :style="columns">
-                <template v-for="row in rows" :key="row.key">
-                  <div v-if="row.type === 'head'" class="pop-head" role="presentation">{{ row.label }}</div>
-                  <div v-else-if="row.type === 'sep'" class="pop-sep" role="separator" />
-
-                  <!-- A configuration: kind, name over its command (or that it runs), folder, the end slot. -->
-                  <div
-                    v-else-if="row.type === 'config'"
-                    :id="rowId(row.key)"
-                    class="pop-row rm-row"
-                    :class="{ 'is-active': row.key === active, 'is-checked': row.c.id === selected?.id, 'is-running': !!liveOf(row.c) }"
-                    role="menuitemradio"
-                    :aria-checked="row.c.id === selected?.id"
-                    aria-keyshortcuts="Shift+Enter"
-                    @mouseenter="active = row.key"
-                    @click="choose(row.key)"
-                  >
-                    <span class="pop-ic"><component :is="runConfigIcon(row.c)" /></span>
-                    <span class="rm-text rm-text--line">
-                      <span class="rm-name"><template v-for="(p, k) in pieces(row.c.name)" :key="k"><mark v-if="p.hit" class="rm-hit">{{ p.s }}</mark><template v-else>{{ p.s }}</template></template></span>
-                      <span v-if="liveOf(row.c)" class="rm-state">
-                        <span class="rm-dot" aria-hidden="true"><UiRipenessDot status="working" :size="10" /></span>{{ t('run.running') }}
-                      </span>
-                      <span v-else class="rm-cmd"><template v-for="(p, k) in pieces(commandHint(row.c))" :key="k"><mark v-if="p.hit" class="rm-hit">{{ p.s }}</mark><template v-else>{{ p.s }}</template></template></span>
-                    </span>
-                    <span v-if="row.dir" class="rm-dir" :title="row.dir"><bdi><template v-for="(p, k) in pieces(row.dir)" :key="k"><mark v-if="p.hit" class="rm-hit">{{ p.s }}</mark><template v-else>{{ p.s }}</template></template></bdi></span>
-                    <span v-else />
-                    <!-- Not nested <button>s (invalid inside the row): the keyboard runs with Shift+Enter. -->
-                    <span class="rm-end">
-                      <template v-if="liveOf(row.c)">
-                        <span
-                          class="rm-btn rm-btn--again"
-                          :title="`${t('run.rerunNamed', { name: row.c.name })} (Shift+Enter)`"
-                          :aria-label="t('run.rerunNamed', { name: row.c.name })"
-                          @click.stop="runRow(row.c)"
-                        ><RotateCw /></span>
-                        <span
-                          class="rm-btn rm-btn--stop"
-                          :title="stopLabel(row.c)"
-                          :aria-label="stopLabel(row.c)"
-                          @click.stop="stopRow(row.c)"
-                        ><Square /></span>
-                      </template>
-                      <span
-                        v-else
-                        class="rm-btn rm-btn--go"
-                        :class="{ 'is-chosen': row.c.id === selected?.id }"
-                        :title="`${t('run.runNamed', { name: row.c.name })} (Shift+Enter)`"
-                        :aria-label="t('run.runNamed', { name: row.c.name })"
-                        @click.stop="runRow(row.c)"
-                      >
-                        <Check v-if="row.c.id === selected?.id" class="rm-check" aria-hidden="true" />
-                        <Play class="rm-play" aria-hidden="true" />
-                      </span>
-                    </span>
-                  </div>
-
-                  <!-- A forwarded port: open it here; its end slot stops forwarding (Delete). -->
-                  <div
-                    v-else-if="row.type === 'forward'"
-                    :id="rowId(row.key)"
-                    class="pop-row rm-row"
-                    :class="{ 'is-active': row.key === active }"
-                    role="menuitem"
-                    @mouseenter="active = row.key"
-                    @click="choose(row.key)"
-                  >
-                    <span class="pop-ic"><Cable /></span>
-                    <span class="rm-text">
-                      <span class="rm-name rm-name--mono">localhost:{{ row.f.local }}</span>
-                      <span class="rm-sub">{{ row.f.local === row.f.port ? t('run.samePort') : t('run.toPort', { port: row.f.port }) }}</span>
-                    </span>
-                    <span />
-                    <span class="rm-end">
-                      <span
-                        class="rm-btn rm-btn--remove"
-                        :title="`${t('run.unforward', { port: row.f.local })} (Delete)`"
-                        :aria-label="t('run.unforward', { port: row.f.local })"
-                        @click.stop="unforward(row.f)"
-                      ><X /></span>
-                    </span>
-                  </div>
-
-                  <div
-                    v-else-if="row.type === 'all'"
-                    :id="rowId(row.key)"
-                    class="pop-row rm-row rm-all"
-                    :class="{ 'is-active': row.key === active }"
-                    role="menuitem"
-                    :aria-expanded="showAll"
-                    @mouseenter="active = row.key"
-                    @click="choose(row.key)"
-                  >
-                    <span class="pop-ic"><ChevronDown v-if="showAll" /><ChevronRight v-else /></span>
-                    <span class="pop-label">{{ t('run.all') }}</span>
-                    <span class="rm-count">{{ row.count }}</span>
-                  </div>
-
-                  <div v-else-if="row.type === 'note'" class="pop-row rm-note is-disabled" role="menuitem" aria-disabled="true">
-                    <span class="rm-text">
-                      <span class="pop-label">{{ row.label }}</span>
-                      <span v-if="row.hint" class="rm-sub">{{ row.hint }}</span>
-                    </span>
-                  </div>
-                  <div v-else-if="row.type === 'empty'" class="rm-empty" role="presentation">{{ t('run.dialog.noMatch') }}</div>
-                </template>
-              </div>
+              <template v-for="row in rows" :key="row.key">
+                <div v-if="row.type === 'head'" class="pop-head" role="presentation">{{ row.label }}</div>
+                <div v-else-if="row.type === 'sep'" class="pop-sep" role="separator" />
+                <!-- A configuration: its name, its folder, its command (or that it runs), the end slot. -->
+                <div
+                  v-else-if="row.type === 'config'"
+                  :id="rowId(row.key)"
+                  class="pop-row"
+                  :class="{ 'is-active': row.key === active }"
+                  role="menuitemradio"
+                  :aria-checked="row.c.id === selected?.id"
+                  aria-keyshortcuts="Shift+Enter"
+                  @mouseenter="active = row.key"
+                  @click="choose(row.key)"
+                >
+                  <span class="pop-label"><template v-for="(p, k) in pieces(row.c.name)" :key="k"><mark v-if="p.hit" class="rm-hit">{{ p.s }}</mark><template v-else>{{ p.s }}</template></template><span v-if="row.dir" class="rm-dir" :title="row.dir"><template v-for="(p, k) in pieces(row.dir)" :key="k"><mark v-if="p.hit" class="rm-hit">{{ p.s }}</mark><template v-else>{{ p.s }}</template></template></span></span>
+                  <span v-if="liveOf(row.c)" class="pop-aside is-done">{{ t('run.running') }}</span>
+                  <span v-else class="pop-aside" :title="commandHint(row.c)"><template v-for="(p, k) in pieces(commandHint(row.c))" :key="k"><mark v-if="p.hit" class="rm-hit">{{ p.s }}</mark><template v-else>{{ p.s }}</template></template></span>
+                  <!-- Not nested <button>s (invalid inside the row): the keyboard runs with Shift+Enter. -->
+                  <template v-if="liveOf(row.c)">
+                    <span class="rm-btn rm-btn--quiet" :title="`${t('run.rerunNamed', { name: row.c.name })} (Shift+Enter)`" :aria-label="t('run.rerunNamed', { name: row.c.name })" @click.stop="runRow(row.c)"><RotateCw /></span>
+                    <span class="rm-btn" :title="stopLabel(row.c)" :aria-label="stopLabel(row.c)" @click.stop="stopRow(row.c)"><Square /></span>
+                  </template>
+                  <span v-else class="rm-end">
+                    <Check v-if="row.c.id === selected?.id" class="rm-check" aria-hidden="true" />
+                    <span class="rm-btn rm-btn--quiet" :title="`${t('run.runNamed', { name: row.c.name })} (Shift+Enter)`" :aria-label="t('run.runNamed', { name: row.c.name })" @click.stop="runRow(row.c)"><Play /></span>
+                  </span>
+                </div>
+                <!-- A forwarded port: open it here; its end slot stops forwarding (Delete). -->
+                <div
+                  v-else-if="row.type === 'forward'"
+                  :id="rowId(row.key)"
+                  class="pop-row"
+                  :class="{ 'is-active': row.key === active }"
+                  role="menuitem"
+                  @mouseenter="active = row.key"
+                  @click="choose(row.key)"
+                >
+                  <span class="pop-label">localhost:{{ row.f.local }}</span>
+                  <span class="pop-aside">{{ row.f.local === row.f.port ? t('run.samePort') : t('run.toPort', { port: row.f.port }) }}</span>
+                  <span class="rm-btn" :title="`${t('run.unforward', { port: row.f.local })} (Delete)`" :aria-label="t('run.unforward', { port: row.f.local })" @click.stop="unforward(row.f)"><X /></span>
+                </div>
+                <div
+                  v-else-if="row.type === 'all'"
+                  :id="rowId(row.key)"
+                  class="pop-row"
+                  :class="{ 'is-active': row.key === active }"
+                  role="menuitem"
+                  :aria-expanded="showAll"
+                  @mouseenter="active = row.key"
+                  @click="choose(row.key)"
+                >
+                  <span class="pop-label">{{ t('run.all') }}</span>
+                  <span class="pop-aside tabular">{{ row.count }}</span>
+                  <span class="pop-ic"><ChevronDown v-if="showAll" /><ChevronRight v-else /></span>
+                </div>
+                <div v-else-if="row.type === 'note'" class="rm-note" role="menuitem" aria-disabled="true">{{ row.label }}<span v-if="row.hint" class="m-small">{{ row.hint }}</span></div>
+                <div v-else-if="row.type === 'empty'" class="rm-note" role="presentation">{{ t('run.dialog.noMatch') }}</div>
+              </template>
             </div>
-            <div class="pop-foot rm-foot" role="none">
+            <div class="pop-foot" role="none">
               <button
                 v-for="row in footRows"
                 :id="rowId(row.key)"
@@ -494,7 +423,6 @@ defineExpose({ show, close, toggle })
                 @mouseenter="!row.disabled && (active = row.key)"
                 @click="choose(row.key)"
               >
-                <span class="pop-ic"><component :is="row.icon" /></span>
                 <span class="pop-label">{{ row.label }}</span>
               </button>
             </div>
@@ -509,103 +437,27 @@ defineExpose({ show, close, toggle })
 .rm { display: inline-flex; min-width: 0; }
 </style>
 
-<!-- The popup lives in <body>, outside this component's scoped subtree. Surface and rows come from `.pop*` (base.css). -->
+<!-- The popup lives in <body>, outside this component's scoped subtree. Surface and rows come from `.pop*`. -->
 <style>
-.rm-pop {
-  position: fixed;
-  z-index: 80;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  width: max-content;
-  min-width: min(360px, calc(100vw - 16px));
-  max-width: min(560px, calc(100vw - 16px));
-  --pop-origin: top right;
-}
+.rm-pop { position: fixed; z-index: 80; display: flex; flex-direction: column; width: max-content; min-width: min(304px, calc(100vw - 16px)); max-width: min(480px, calc(100vw - 16px)); overflow: hidden; --pop-origin: top right; }
 /* The rows scroll between the search and the foot, which stay put. */
 .rm-menu { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
 .rm-body { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-
-/* One line per row: [kind] [name  command] [folder] [end]. Every row has the same columns (widths from `columns`),
-   so names, folders and buttons line up; the command gives way first, then the name. */
-.rm-grid { display: flex; flex-direction: column; }
-.pop-row.rm-row {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) min(calc(var(--rm-dir-ch, 0) * 0.6 * var(--text-2xs)), 220px) var(--rm-end-w, 24px);
-  column-gap: 10px;
-  align-items: center;
-  width: auto;
-  min-height: 30px;
-  padding: 0 var(--space-1) 0 var(--space-2);
-  cursor: default;
-}
-.rm-row:hover { background: var(--bg-active); color: var(--fg); }
-
-.rm-text { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.rm-text--line { flex-direction: row; align-items: baseline; gap: var(--space-2); }
-.rm-text--line .rm-name { flex: 0 1 auto; }
-.rm-text--line .rm-cmd, .rm-text--line .rm-state { flex: 1 1 0; min-width: 0; }
-.rm-name { color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rm-row.is-checked .rm-name, .rm-row.is-active .rm-name { color: var(--fg); }
-.rm-name--mono { font-family: var(--font-mono); font-size: var(--text-xs); font-weight: 400; }
-.rm-cmd, .rm-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--text-xs); color: var(--fg-faint); }
-.rm-cmd { font-family: var(--font-mono); font-size: calc(11px * var(--text-scale)); }
-.rm-state { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-xs); color: var(--ripe-running-fg); }
-.rm-dot { display: inline-grid; place-items: center; }
-.rm-hit { background: none; color: var(--accent-ink); font-weight: 600; }
-
-/* The folder: quiet mono text in its own column, starting at the same place in every row (no chip: an edge
-   that comes and goes with the row's highlight read as broken). A path too long for the window keeps its end. */
-.rm-dir {
-  justify-self: start;
-  max-width: 100%;
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  color: var(--fg-faint);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  direction: rtl;
-  text-align: left;
-}
-.rm-row.is-active .rm-dir, .rm-row:hover .rm-dir { color: var(--fg-subtle); }
-
-/* The end slot: run (green) on hover or keyboard focus; the chosen one's check, which turns into run; stop and
-   run again while it runs. Hidden buttons keep their place, so nothing shifts. */
-.rm-end { justify-self: end; display: flex; gap: 2px; }
-.rm-btn {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-sm);
-  color: var(--fg-faint);
-  visibility: hidden;
-}
-.rm-btn > * { grid-area: 1 / 1; }
-.rm-btn svg { width: 14px; height: 14px; stroke-width: 1.85; }
-.rm-btn:hover { background: var(--bg-hover); }
-.rm-row:hover .rm-btn, .is-keyed .rm-row.is-active .rm-btn { visibility: visible; }
-.rm-btn--go, .rm-btn--again { color: var(--ripe-done); }
-.rm-btn--go.is-chosen { visibility: visible; color: var(--accent-ink); }
-.rm-btn--go.is-chosen .rm-play { display: none; }
-.rm-row:hover .rm-btn--go.is-chosen, .is-keyed .rm-row.is-active .rm-btn--go.is-chosen { color: var(--ripe-done); }
-.rm-row:hover .rm-btn--go.is-chosen .rm-check, .is-keyed .rm-row.is-active .rm-btn--go.is-chosen .rm-check { display: none; }
-.rm-row:hover .rm-btn--go.is-chosen .rm-play, .is-keyed .rm-row.is-active .rm-btn--go.is-chosen .rm-play { display: block; }
-.rm-check { stroke-width: 2; }
-.rm-btn--stop { visibility: visible; color: var(--ripe-error-fg); }
-.rm-btn--stop svg { width: 12px; height: 12px; fill: currentColor; }
-.rm-btn--remove { color: var(--fg-subtle); }
-.rm-btn--remove svg { width: 12px; height: 12px; stroke-width: 2; }
-.rm-btn--remove:hover { color: var(--fg); }
-
-.pop-row.rm-all { min-height: 30px; color: var(--fg-subtle); }
-.rm-all .pop-label { grid-column: 2 / 3; }
-.rm-count { grid-column: 3 / -1; justify-self: end; margin-right: 6px; font-size: var(--text-xs); color: var(--fg-faint); font-variant-numeric: tabular-nums; }
-.rm-note { padding-top: 5px; padding-bottom: 5px; cursor: default; }
-.rm-empty { padding: var(--space-2) var(--space-2) var(--space-3); color: var(--fg-faint); font-size: var(--text-sm); }
-.rm-foot .pop-row:disabled { cursor: default; }
-
-/* It comes in with the shared pop-in (base.css); it goes with a short fade. */
-.rm-leave-active { transition: opacity var(--dur-fast) var(--ease-out); }
-.rm-leave-to { opacity: 0; }
+.rm-pop .pop-label { flex: 1 1 auto; min-width: 96px; }
+.rm-pop .pop-aside { flex: 0 1000 auto; min-width: 48px; max-width: none; text-align: right; }
+.rm-pop .pop-aside.is-done { flex: none; color: var(--ripe-done-fg); }
+.rm-dir { margin-left: 8px; color: var(--fg-subtle); font-size: var(--text-xs); }
+.rm-hit { background: none; color: var(--accent-ink); }
+/* The end slot keeps its place in every row, so commands line up: the check, which turns into run under the pointer. */
+.rm-end { position: relative; flex: none; width: 16px; height: 16px; }
+.rm-end > * { position: absolute; inset: 0; }
+.rm-check { width: 16px; height: 16px; stroke-width: 1.75; color: var(--accent-ink); }
+.rm-btn { display: grid; place-items: center; flex: none; width: 24px; height: 24px; margin: 0 -4px; border-radius: var(--radius-xs); color: var(--fg-subtle); }
+.rm-end > .rm-btn { inset: -4px; margin: 0; }
+.rm-btn svg { width: 14px; height: 14px; stroke-width: 1.75; }
+.rm-btn:hover { background: var(--bg-hover); color: var(--fg); }
+.rm-btn--quiet { visibility: hidden; }
+.rm-pop .pop-row:hover .rm-btn--quiet, .is-keyed .pop-row.is-active .rm-btn--quiet { visibility: visible; }
+.rm-pop .pop-row:hover .rm-check, .is-keyed .pop-row.is-active .rm-check { visibility: hidden; }
+.rm-note { display: grid; padding: 4px 8px; color: var(--fg-subtle); white-space: normal; overflow-wrap: anywhere; }
 </style>

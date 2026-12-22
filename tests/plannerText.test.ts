@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import {
   applyEdit, link, onEnter, onTab, taskMarks, toggleList, toggleTask, wrap, type Edit,
 } from '../plugins/planner/src/item/markdownEdit.ts'
-import { addMonths, dateText, moment, readDate, sameDayIn, weekdayNames } from '../plugins/planner/src/values/dates.ts'
+import { addMonths, dateText, moment, nearDateText, readDate, sameDayIn, weekdayNames } from '../plugins/planner/src/values/dates.ts'
 import { optionWords } from '../plugins/planner/src/values/optionWords.ts'
 
 /** A text with its selection written as `|` (twice for a range). */
@@ -99,6 +99,10 @@ test('dates as people type them', () => {
   assert.equal(sameDayIn('2026-01-31', 1), '2026-02-28')
   assert.equal(addMonths('2026-12', 1), '2027-01')
   assert.equal(dateText({ start: '2026-03-01' }, now), 'Mar 1')
+  const at = Date.parse('2026-03-01T12:00')
+  assert.deepEqual(['2026-02-28', '2026-03-01', '2026-03-02', '2026-03-03'].map(start => nearDateText({ start }, at)), ['Yesterday', 'Today', 'Tomorrow', 'Mar 3'])
+  assert.equal(nearDateText({ start: '2026-03-02T09:30' }, at), 'Tomorrow, 09:30')
+  assert.equal(nearDateText({ start: '2026-03-01', end: '2026-03-02' }, at), 'Mar 1 – Mar 2')
   assert.equal(dateText({ start: '2026-03-01T09:30', end: '2027-01-01T10:00' }, now), 'Mar 1, 2026, 09:30 – Jan 1, 2027, 10:00')
   assert.equal(weekdayNames(1)[0], 'Mon')
 })

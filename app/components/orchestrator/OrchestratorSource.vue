@@ -5,6 +5,7 @@ import { sourceReaders } from '~/composables/orchestratorImport'
 import { openExternal } from '~/composables/useBackend'
 import { useThreads } from '~/stores/threads'
 
+/** Where a run's goal came from: the chat, issue or failed job, opened with a click. */
 const props = defineProps<{ source: RunSource; removable?: boolean }>()
 defineEmits<{ remove: [] }>()
 const { t } = useI18n()
@@ -23,19 +24,16 @@ async function open() {
 </script>
 
 <template>
-  <div class="source">
-    <Link2 :size="14" />
-    <button type="button" :title="source.url || source.id" @click="open">
-      <template v-if="source.kind === 'issue'">{{ source.repo }}#{{ source.id }} · </template>
-      {{ source.title || source.id }}
-    </button>
-    <UiIconButton v-if="removable" size="sm" :label="t('setupUI.unlink')" @click="$emit('remove')"><X /></UiIconButton>
-    <span v-if="failed" role="status">{{ t('setupUI.unavailable') }}</span>
+  <div class="src">
+    <Link2 aria-hidden="true" />
+    <button type="button" class="m-cut" :title="source.url || source.id" @click="open">{{ source.kind === 'issue' ? `${source.repo}#${source.id} · ` : '' }}{{ source.title || source.id }}</button>
+    <span v-if="failed" class="m-small m-quiet" role="status">{{ t('setupUI.unavailable') }}</span>
+    <UiIconButton v-if="removable" :label="t('setupUI.unlink')" @click="$emit('remove')"><X /></UiIconButton>
   </div>
 </template>
 
 <style scoped>
-.source { display: flex; align-items: center; gap: var(--space-2); color: var(--fg-muted); }
-.source button:first-of-type { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--accent-ink); }
-.source button:first-of-type:hover { text-decoration: underline; }
+.src { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: var(--h-row); color: var(--fg-muted); }
+.src > svg { flex: none; width: 16px; height: 16px; stroke-width: 1.75; }
+.src button:hover { color: var(--fg); }
 </style>

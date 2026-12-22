@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { importCI } from '~/composables/orchestratorImport'
-import { ChevronDown, ChevronRight, Circle, CircleCheck, CircleDashed, CircleMinus, CircleSlash, CircleX } from 'lucide-vue-next'
+import { ChevronDown, ChevronRight } from 'lucide-vue-next'
 import type { GhRun, GhItem, GhJobStep, GhRunState } from '~/types/ipc'
 import { jobProvider, useLinks, type OpenCheck } from '~/stores/links'
 import { formatLocale } from '~/i18n'
 import { forgeName } from '~/utils/forge'
+import { RUN_ICON, runTone } from '~/utils/forgeState'
 import { parseStepLog, type LogEntry, type LogLine, type LogSpan } from '~/utils/actionsLog'
 import { formatDuration, useNow } from '~/utils/time'
 
@@ -58,7 +59,6 @@ watch(() => [detail.value?.loading, detail.value?.fetchedAt], schedule, { immedi
 onBeforeUnmount(() => clearTimeout(poller))
 
 /* ---------- states and times ---------- */
-const ICON = { failure: CircleX, cancelled: CircleSlash, pending: CircleDashed, queued: Circle, success: CircleCheck, neutral: CircleMinus, skipped: CircleSlash }
 const word = (s: GhRunState) => t(`links.run.${s}`)
 
 function took(from: string | null, to: string | null): string | null {
@@ -118,50 +118,45 @@ watch(() => job.value?.logReady, async (ready) => {
 </script>
 
 <template>
-  <article ref="root" class="cl" :aria-label="t('links.log.label', { name: check.name })" :aria-busy="detail?.loading || undefined">
-    <div class="cl__top">
-      <span v-if="state" class="cl__state" :class="`is-${state}`">
-        <component :is="ICON[state]" class="cl__icon" aria-hidden="true" />
-        <span>{{ word(state) }}</span>
-      </span>
-      <span class="cl__ref">
-        <span v-if="job?.workflow ?? check.workflow">{{ job?.workflow ?? check.workflow }}</span>
-        <span v-if="jobTook" class="tabular">{{ jobTook }}</span>
-      </span>
-    </div>
-    <h3 class="cl__title selectable">{{ job?.name || check.name }}</h3>
+  <article ref="root" :aria-label="t('links.log.label', { name: check.name })" :aria-busy="detail?.loading || undefined">
+    <header class="m-row m-row--end0 is-two">
+      <component :is="RUN_ICON[state ?? 'pending']" :class="runTone(state)" aria-hidden="true" />
+      <div class="m-row__m">
+        <h3 class="cl__title selectable">{{ job?.name || check.name }}</h3>
+        <p class="m-row__s">{{ [state ? word(state) : '', job?.workflow ?? check.workflow, jobTook].filter(Boolean).join(' · ') }}</p>
+      </div>
+    </header>
 
-    <p v-if="detail?.error" class="cl__error selectable" role="alert">
+    <p v-if="detail?.error" class="m-note is-fail selectable" role="alert">
       {{ job ? t('links.couldNotRefresh', { error: detail.error }) : detail.error }}
     </p>
     <LinksHostingButton :error="detail?.error" />
-
-    <div v-if="!job && detail?.loading !== false && !detail?.error" class="cl__skeleton" :aria-label="t('links.reading', { forge })">
-      <span v-for="w in [44, 70, 58, 66, 38, 52]" :key="w" :style="{ width: `${w}%` }" />
-    </div>
+    <p v-if="!job && detail?.loading !== false && !detail?.error" class="m-note" role="status">{{ t('links.reading', { forge }) }}</p>
 
     <template v-if="job">
-      <UiButton v-if="job.state === 'failure'" size="sm" @click="importCI(projectPath, run, job, head)">{{ t('setupUI.open') }}</UiButton>
-      <p v-if="!finished" class="cl__note">
-        {{ t('links.log.running') }}
-      </p>
-      <p v-else-if="job.logError" class="cl__note">{{ job.logError }}</p>
+      <p v-if="!finished" class="m-note">{{ t('links.log.running') }}</p>
+      <p v-else-if="job.logError" class="m-note">{{ job.logError }}</p>
+      <div v-if="job.state === 'failure'" class="cl__act"><UiButton @click="importCI(projectPath, run, job, head)">{{ t('setupUI.open') }}</UiButton></div>
 
       <ol class="cl__steps" :aria-label="t('links.log.steps')">
-        <li v-for="s in job.steps" :key="s.number" class="cl__step-item">
+        <li v-for="s in job.steps" :key="s.number">
           <button
             type="button"
-            class="cl__step"
-            :class="{ 'is-open': stepOpen(s) }"
+            class="m-row"
+            :class="{ 'is-new': stepOpen(s) }"
             :disabled="!hasLog(s) || undefined"
             :aria-expanded="hasLog(s) ? stepOpen(s) : undefined"
             @click="toggleStep(s)"
           >
-            <component :is="stepOpen(s) ? ChevronDown : ChevronRight" class="cl__chev" :class="{ 'is-hidden': !hasLog(s) }" aria-hidden="true" />
-            <component :is="ICON[s.state]" class="cl__icon" :class="`is-${s.state}`" aria-hidden="true" />
-            <span class="sr-only">{{ word(s.state) }}:</span>
-            <span class="cl__step-name">{{ s.name }}</span>
-            <span v-if="s.state !== 'skipped' && took(s.startedAt, s.completedAt)" class="cl__step-took tabular">{{ took(s.startedAt, s.completedAt) }}</span>
+            <component :is="RUN_ICON[s.state]" :class="runTone(s.state)" aria-hidden="true" />
+            <span class="m-row__t">
+              <span class="sr-only">{{ word(s.state) }}:</span>
+              <span class="m-cut">{{ s.name }}</span>
+            </span>
+            <span class="m-row__e">
+              <span v-if="s.state !== 'skipped' && took(s.startedAt, s.completedAt)" class="tabular">{{ took(s.startedAt, s.completedAt) }}</span>
+              <component :is="stepOpen(s) ? ChevronDown : ChevronRight" v-if="hasLog(s)" aria-hidden="true" />
+            </span>
           </button>
 
           <div v-if="stepOpen(s)" class="cl__log selectable" :style="{ '--gutter': gutter(s) }">
@@ -174,10 +169,10 @@ watch(() => job.value?.logReady, async (ready) => {
                 <span class="cl__t"><span v-for="(sp, i) in e.line.spans" :key="i" :class="spanClass(sp)">{{ sp.text }}</span></span>
               </div>
               <template v-else>
-                <div class="cl__line is-group">
+                <div class="cl__line">
                   <span class="cl__n" aria-hidden="true">{{ e.head.n }}</span>
                   <button type="button" class="cl__t cl__fold" :aria-expanded="groupOpen(s, e)" @click="toggleGroup(s, e)">
-                    <component :is="groupOpen(s, e) ? ChevronDown : ChevronRight" class="cl__fold-chev" aria-hidden="true" />
+                    <component :is="groupOpen(s, e) ? ChevronDown : ChevronRight" aria-hidden="true" />
                     <span><span v-for="(sp, i) in e.head.spans" :key="i" :class="spanClass(sp)">{{ sp.text }}</span></span>
                   </button>
                 </div>
@@ -193,116 +188,35 @@ watch(() => job.value?.logReady, async (ready) => {
         </li>
       </ol>
 
-      <p v-if="job.logTruncated" class="cl__note">{{ t('links.log.truncated', { forge }) }}</p>
+      <p v-if="job.logTruncated" class="m-note">{{ t('links.log.truncated', { forge }) }}</p>
     </template>
   </article>
 </template>
 
 <style scoped>
-.cl { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4) var(--space-6); }
-
-.cl__top { display: flex; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--text-xs); }
-.cl__state { flex: none; display: inline-flex; align-items: center; gap: 5px; font-weight: 560; }
-.cl__ref { display: flex; gap: var(--space-2); min-width: 0; margin-left: auto; color: var(--fg-faint); white-space: nowrap; }
-.cl__ref > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-
-.cl__title {
-  margin: 0;
-  font-size: var(--text-lg);
-  font-weight: 620;
-  line-height: var(--leading-tight);
-  letter-spacing: -0.01em;
-  color: var(--fg);
-  overflow-wrap: anywhere;
-  text-wrap: balance;
-}
-
-/* State colours: the mark grade on icons, the text grade on words. */
-.cl__icon { flex: none; width: 14px; height: 14px; stroke-width: 1.9; }
-.is-success .cl__icon, .cl__icon.is-success { color: var(--ripe-done); }
-.is-failure .cl__icon, .cl__icon.is-failure { color: var(--ripe-error); }
-.is-pending .cl__icon, .cl__icon.is-pending { color: var(--ripe-running); animation: cl-turn 2.4s linear infinite; }
-.is-queued .cl__icon, .cl__icon.is-queued,
-.is-cancelled .cl__icon, .cl__icon.is-cancelled,
-.is-skipped .cl__icon, .cl__icon.is-skipped,
-.is-neutral .cl__icon, .cl__icon.is-neutral { color: var(--fg-faint); }
-.cl__state.is-success { color: var(--ripe-done-fg); }
-.cl__state.is-failure { color: var(--ripe-error-fg); }
-.cl__state.is-pending { color: var(--ripe-running-fg); }
-.cl__state.is-queued, .cl__state.is-cancelled, .cl__state.is-skipped, .cl__state.is-neutral { color: var(--fg-subtle); }
-@keyframes cl-turn { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .cl__icon { animation: none !important; } }
-
-.cl__error {
-  margin: 0;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid color-mix(in oklch, var(--ripe-error) 45%, transparent);
-  border-radius: var(--radius-md);
-  background: color-mix(in oklch, var(--ripe-error) 10%, transparent);
-  font-size: var(--text-xs);
-  color: var(--ripe-error-fg);
-  overflow-wrap: anywhere;
-}
-.cl__note { margin: 0; font-size: var(--text-xs); color: var(--fg-subtle); max-width: 60ch; }
-.cl__skeleton { display: grid; gap: 12px; padding-top: var(--space-3); }
-.cl__skeleton span { height: 10px; border-radius: var(--radius-xs); background: var(--bg-hover); }
-
-/* Steps: one row each, the log opening underneath. */
-.cl__steps { display: grid; gap: 1px; margin: var(--space-1) calc(-1 * var(--space-2)) 0; padding: var(--space-2) 0 0; border-top: 1px solid var(--line-soft); list-style: none; }
-.cl__step {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  min-width: 0;
-  height: 28px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  text-align: left;
-  color: var(--fg-muted);
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-.cl__step:not(:disabled):hover { background: var(--bg-hover); color: var(--fg); }
-.cl__step.is-open { color: var(--fg); }
-.cl__step:disabled { cursor: default; }
-.cl__step:focus-visible, .cl__fold:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.cl__chev { flex: none; width: 12px; height: 12px; color: var(--fg-faint); }
-.cl__chev.is-hidden { visibility: hidden; }
-.cl__step-name { min-width: 0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cl__step-took { flex: none; font-size: var(--text-xs); color: var(--fg-faint); }
-
-/* The log: monospace, numbered, wrapped to the window rather than scrolled sideways. */
-.cl__log {
-  margin: 2px 0 var(--space-2);
-  padding: var(--space-2) 0;
-  border-radius: var(--radius-md);
-  background: var(--bg-inset);
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  line-height: 1.6;
-  color: var(--fg-muted);
-}
-.cl__omitted { margin: 0 0 var(--space-1); padding: 0 var(--space-3); font-family: var(--font-ui); font-size: var(--text-xs); color: var(--fg-subtle); }
-.cl__line { display: grid; grid-template-columns: var(--gutter, 4ch) minmax(0, 1fr); column-gap: var(--space-2); padding: 0 var(--space-2) 0 0; }
-.cl__line:hover { background: var(--bg-hover); }
-.cl__n { text-align: right; color: var(--fg-faint); font-variant-numeric: tabular-nums; user-select: none; }
+.cl__title { margin: 0; font-size: var(--text-sm); line-height: var(--lh-sm); font-weight: var(--strong); color: var(--fg); overflow-wrap: anywhere; }
+.m-row > svg.is-run { color: var(--ripe-running-fg); }
+.m-row > svg.is-fail { color: var(--ripe-error-fg); }
+.m-row > svg.is-done { color: var(--ripe-done-fg); }
+.m-note { margin: 0; }
+.m-note.is-fail { color: var(--ripe-error-fg); }
+.m-row__s { margin: 0; }
+/* A step with no log yet is not off: its state is what matters. */
+.m-row:disabled { opacity: 1; }
+.cl__act { padding: 4px 8px 8px; }
+.cl__steps { margin: 4px 0 0; padding: 0; list-style: none; }
+.cl__log { margin: 4px 0 8px; padding: 7px 0; border: 1px solid var(--line-soft); border-radius: var(--radius-sm); background: var(--bg-inset); font: 400 var(--text-code)/18px var(--font-mono); font-variant-ligatures: none; color: var(--fg-muted); }
+.cl__omitted { margin: 0; padding: 0 8px 4px; font: 400 var(--text-xs)/var(--lh-xs) var(--font-ui); color: var(--fg-subtle); }
+.cl__line { display: grid; grid-template-columns: var(--gutter) minmax(0, 1fr); gap: 8px; padding: 0 8px; }
+.cl__n { color: var(--fg-subtle); text-align: right; user-select: none; -webkit-user-select: none; }
 .cl__t { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .cl__line.is-inner .cl__t { padding-left: 16px; }
-
-.cl__fold { display: flex; align-items: flex-start; gap: 4px; width: 100%; text-align: left; font: inherit; color: var(--fg); border-radius: var(--radius-xs); }
-.cl__fold > span { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.cl__fold-chev { flex: none; width: 12px; height: 12px; margin-top: 0.3em; color: var(--fg-faint); }
-
-.cl__line.is-error { background: color-mix(in oklch, var(--ripe-error) 12%, transparent); }
-.cl__line.is-error .cl__t { color: var(--ripe-error-fg); }
-.cl__line.is-warning { background: color-mix(in oklch, var(--term-yellow) 9%, transparent); }
-.cl__line.is-warning .cl__t { color: var(--term-yellow); }
-.cl__line.is-notice .cl__t { color: var(--term-blue); }
-.cl__line.is-command .cl__t { color: var(--term-blue); }
-.cl__line.is-debug .cl__t { color: var(--fg-faint); }
-
-/* ANSI colours, from the terminal's palette. */
+.cl__line.is-error { background: var(--diff-del-bg); color: var(--fg); }
+.cl__line.is-warning .cl__t { color: var(--ripe-waiting-fg); }
+.cl__line:is(.is-notice, .is-command) .cl__t { color: var(--fg); }
+.cl__line.is-debug .cl__t { color: var(--fg-subtle); }
+.cl__fold { display: flex; gap: 4px; font: inherit; color: var(--fg); text-align: left; }
+.cl__fold svg { flex: none; width: 14px; height: 14px; margin-top: 2px; stroke-width: 1.75; color: var(--fg-subtle); }
 .fg-black, .fg-gray { color: var(--term-bright-black); }
 .fg-red { color: var(--term-red); }
 .fg-green { color: var(--term-green); }
@@ -311,8 +225,8 @@ watch(() => job.value?.logReady, async (ready) => {
 .fg-magenta { color: var(--term-magenta); }
 .fg-cyan { color: var(--term-cyan); }
 .fg-white { color: var(--fg); }
-.is-bold { font-weight: 600; }
-.is-dim { opacity: 0.7; }
+.is-bold { font-weight: var(--strong); }
+.is-dim { color: var(--fg-subtle); }
 .is-italic { font-style: italic; }
 .is-underline { text-decoration: underline; text-underline-offset: 2px; }
 </style>

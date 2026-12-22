@@ -14,6 +14,7 @@ import { ru } from '../app/i18n/messages/ru/index.ts'
 import { graphScenarios, mockRunGraph } from '../app/utils/mockRunGraph.ts'
 import { normalizeOrchestration } from '../app/utils/orchestration.ts'
 import { projectRun } from '../app/utils/runGraph.ts'
+import { STAGES, WORKFLOWS } from '../app/utils/runWorkflow.ts'
 
 type Tree = { [key: string]: string | Tree }
 const flatten = (tree: Tree, prefix = ''): Array<[string, string]> => Object.entries(tree).flatMap(([k, v]) =>
@@ -62,9 +63,6 @@ test('graph previews use saved observations and localized node, edge and state l
     for (const { graphUI, runUI } of [en, de, ru]) {
       if (run.outcome?.reason) assert.ok(runUI[`why_${run.outcome.reason}`].trim())
       for (const node of graph.nodes) assert.ok(graphUI.kind[node.kind].trim())
-      for (const edge of graph.edges) assert.ok(graphUI.edge[edge.kind].trim())
-      assert.ok(graphUI.freshness[live.freshness].trim())
-      assert.ok(graphUI.history[live.history].trim())
       for (const state of states) {
         assert.ok(graphUI.status[state.status].trim())
         if (state.reason) assert.ok(graphUI.reason[state.reason.code].trim())
@@ -119,10 +117,19 @@ test('every message compiles', (t) => {
 test('every key the code names exists', () => {
   for (const file of globSync('app/**/*.{vue,ts}')) {
     const code = readFileSync(file, 'utf8')
-    for (const [, key] of code.matchAll(/(?:\bt\(\s*|keypath=")'?([\w-]+(?:\.[\w-]+)+)['"]/g)) assert.ok(source.has(key!), `${file}: ${key}`)
+    for (const [, key] of code.matchAll(/(?:\bt\(\s*'|(?<!:)\bkeypath="|:keypath="')([\w-]+(?:\.[\w-]+)+)['"]/g)) assert.ok(source.has(key!), `${file}: ${key}`)
     for (const [, prefix] of code.matchAll(/\bt\(`([\w.-]+\.)\$\{/g)) {
       assert.ok([...source.keys()].some(k => k.startsWith(prefix!)), `${file}: ${prefix}`)
     }
+  }
+})
+
+/* These names are put together at run time (OrchestratorWorkflow's `stageName`), so the test above cannot see them. */
+test('every workflow and each of its stages has a name', () => {
+  const stageKey = (type: string) => ['plan', 'fix', 'review'].includes(type) ? `${type}Stage` : type.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase())
+  for (const [lang, { setupUI }] of Object.entries({ en, de, ru })) {
+    const names = setupUI as Record<string, string>
+    for (const key of [...WORKFLOWS.map(w => w.id), ...STAGES.map(stageKey)]) assert.ok(names[key]?.trim(), `${lang}: setupUI.${key}`)
   }
 })
 

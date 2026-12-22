@@ -19,6 +19,8 @@ const emit = defineEmits<{ close: [reason: 'escape' | 'outside'] }>()
 
 const GAP = 4
 const MARGIN = 8
+/** Around what is in it (`.pop`); an editor in place has none. */
+const PAD = props.cover ? 1 : 8
 const MAX_HEIGHT = 460
 const MIN_HEIGHT = 120
 const FOCUSABLE = 'input:not(:disabled), textarea:not(:disabled), select:not(:disabled), button:not(:disabled), [tabindex]'
@@ -49,7 +51,7 @@ function place() {
   const bottom = vh - (props.cover ? r.bottom : r.top) + gap
   const below = vh - top - MARGIN
   const above = vh - bottom - MARGIN
-  const wanted = Math.min(el.offsetHeight + 2, MAX_HEIGHT)
+  const wanted = Math.min(el.offsetHeight + PAD * 2, MAX_HEIGHT)
   const up = wanted > below && above > below
   const left = Math.max(MARGIN, Math.min(props.placement === 'bottom-end' ? r.right - width : r.left, vw - width - MARGIN))
   const clamp = (n: number) => `${Math.max(MARGIN, Math.min(n, vh - MARGIN - Math.min(wanted, MIN_HEIGHT)))}px`
@@ -138,26 +140,16 @@ defineExpose({ place })
 
 <template>
   <Teleport to="body">
-    <div ref="pop" class="pl-pop" :style="style" role="dialog" :aria-label="label" data-own-escape tabindex="-1" @keydown="onKey">
+    <div ref="pop" class="pl-pop" :class="cover ? 'is-cover' : 'pop'" :style="style" role="dialog" :aria-label="label" data-own-escape tabindex="-1" @keydown="onKey">
       <div ref="inner"><slot /></div>
     </div>
   </Teleport>
 </template>
 
 <style scoped>
-.pl-pop {
-  position: fixed;
-  z-index: 70;
-  overflow: hidden auto;
-  background: var(--bg-raised);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-pop);
-  color: var(--fg);
-  font-size: var(--text-sm);
-  animation: pl-pop-in var(--dur-fast) var(--ease-out);
-}
-.pl-pop:focus-visible { outline: none; border-radius: var(--radius-md); }
-@keyframes pl-pop-in { from { opacity: 0; transform: translateY(-2px); } }
+.pl-pop { position: fixed; z-index: 70; overflow: hidden auto; }
+.pl-pop:focus-visible { outline: none; }
+/* Over the value it edits: a field, not a menu. */
+.pl-pop.is-cover { background: var(--bg-inset); border: 1px solid var(--focus-ring); border-radius: var(--radius-sm); box-shadow: var(--shadow-pop); color: var(--fg); font-size: var(--text-sm); line-height: var(--lh-sm); }
 @media (prefers-reduced-motion: reduce) { .pl-pop { animation: none; } }
 </style>

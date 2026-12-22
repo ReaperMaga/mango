@@ -324,7 +324,8 @@ mango.chat.codeBlocks.register({
 
 ### UI
 
-**Tool windows** sit on the right beside Files, Changes and Pull requests, with a button in the tool strip.
+**Tool windows** are tabs of the window on the right, beside Files, Changes and GitHub. They open from the plugin's row
+under **Plugins** in the sidebar.
 
 ```js
 mango.ui.toolWindows.register({
@@ -339,11 +340,10 @@ mango.ui.toolWindows.open('scratchpad')   // this plugin's tool window, by its o
 mango.ui.toolWindows.close()
 ```
 
-**Panel tabs** sit in the bottom panel among the terminals and Mango's own Git log (like tool windows docked at the bottom of an IDE), and
-each gets a button at the foot of the tool strip, above the terminal's. There is one of each, and the user handles it
-like a terminal's tab: drags it along the strip, into the main area (a tab of its own, a split) and back, or closes it.
-Mango remembers where it is. A closed tab comes back into the panel from its button, `panelTabs.open` or a command of
-yours that calls it; `when` hides it from the panel and the tool strip. The view mounts the first time the tab shows and
+**Panel tabs** sit in the bottom panel among the terminals and Mango's own Git log (like tool windows docked at the bottom of an IDE).
+There is one of each, and the user handles it like a terminal's tab: drags it along the tabs, into the main area (a tab
+of its own, a split) and back, or closes it. Mango remembers where it is. A closed tab comes back into the panel from the
+panel's **+** menu, `panelTabs.open` or a command of yours that calls it; `when` hides it from both. The view mounts the first time the tab shows and
 stays mounted while it is moved or another tab is in front; `ctx.visible` says whether it is in view, so pause polling
 while it is false.
 
@@ -366,7 +366,7 @@ mango.ui.tabs.register({
   id: 'report',
   icon: 'file-text',
   view: { mount(el, ctx) { el.textContent = JSON.stringify(ctx.state) } },  // ctx: { state, projectPath, setTitle, setState, close }
-  header: 'none',   // since 0.4.2: no header row (icon, title, plugin name) above the view, which draws its own
+  header: 'none',   // since 0.4.2: no header row above the view. Only for Mango before 0.59.0: views have none since
   restore: true,    // since 0.4.2: open tabs come back after a restart
 })
 mango.ui.tabs.open('report', { title: 'Report', key: 'weekly', state: { week: 47 } })  // same key: focus the open tab
@@ -380,8 +380,8 @@ and small (up to 256 KB): what to show, not the data itself. `ctx.setState` repl
 `state` leaves the one it has. Give such a tab a fixed `key`. A restored tab waits, empty, until your plugin has
 registered its view, so register it in `activate` before anything slow. Turning the plugin off closes its tabs.
 
-**Navigation** (`ui.navItems`, since 0.4.2) is for a plugin whose main thing is a tab: an icon on the tool strip at the
-right edge, set apart under the tool windows. Not shown in a window of a single chat.
+**Navigation** (`ui.navItems`, since 0.4.2) is for a plugin whose main thing is a tab: it opens from the plugin's row under
+**Plugins** in the sidebar. Not shown in a window of a single chat.
 
 ```js
 mango.shortcuts.register({ id: 'open', label: 'Open report', key: 'Mod+Shift+R', run: openReport })
@@ -405,7 +405,15 @@ like the app. In a `mount` view, render them with `mango.vue.render` and a vnode
 | `Button` | `variant` (`primary`, `secondary`, `ghost`, `danger`; default `secondary`), `size` (`sm`, `md`, `lg`; default `md`), `loading`, `block`, `type` (`button`, `submit`); attributes such as `disabled` and `onClick` go to the button | default: the label, an icon before it |
 | `IconButton` | `label` (its tooltip and accessible name), `active`, `size` (`sm`, `md`; default `md`), `shortcut` (added to the tooltip); attributes go to the button | default: the icon |
 | `Menu` | `items` (`PluginMenuRow[]`), `placement` (`bottom-start`, `bottom-end`, `top-start`, `top-end`; default `bottom-start`), `width` (default 240), `maxWidth` (grow to fit up to this), `maxHeight`, `label` | default `{ open, toggle }`: the trigger. Event `closed`. Methods `show()`, `showAt(x, y)`, `close()`, `toggle()` |
-| `Field` | `label`, `hint`, `error`, `for` (the control's id) | default: the control (`<input class="input">`) |
+| `Field` | `label`, `note` (a quiet word after it), `hint`, `error`, `for` (the control's id) | default: the control; `action`: at the label's end |
+| `Input` (since 0.59.0) | `modelValue`, `type` (`text`, `password`, `number`, `search`, `url`, `email`), `icon` (any `PluginIcon`), `mono`, `invalid`, `disabled`, `row` (28px, in a bar); attributes and listeners go to the input, `class` and `style` to its box | event `update:modelValue`; slots `lead`, `trail`; methods `focus()`, `blur()`, `select()` |
+| `Search` (since 0.59.0) | `modelValue`, `label` (placeholder and name), `row` | event `update:modelValue`; slot `trail`; methods as `Input` |
+| `Textarea` (since 0.59.0) | `modelValue`, `rows`, `grow` (up to that many rows), `mono`, `invalid`, `disabled` | event `update:modelValue`; methods as `Input` |
+| `Select` (since 0.59.0) | `modelValue`, `options` (`{ value, label, aside, hint, icon, group, divider, disabled }`), `label`, `placeholder`, `text`, `search`, `disabled`, `invalid`, `mono`, `row` | event `update:modelValue`; slot `lead` |
+| `Segmented` (since 0.59.0) | `modelValue`, `options` (`{ value, label, icon, title, disabled }`, two to four), `label` | event `update:modelValue` |
+| `Switch` (since 0.59.0) | `modelValue`, `label` or `labelledby`, `disabled` | event `update:modelValue` |
+| `Checkbox` (since 0.59.0) | `modelValue` (a boolean, or a list with `value`), `label`, `hint`, `indeterminate`, `disabled` | event `update:modelValue`; default slot: its text |
+| `Dialog` (since 0.59.0) | `open`, `title`, `width` (default 480), `height`, `dismissible`, `flush` (no padding) | event `close`; slots default, `footer` (the buttons), `note` (a quiet line at its left) |
 | `Icon` | `icon` (any `PluginIcon`) | |
 | `ThreadDot` | `threadId`, `size` (default 12) | nothing renders for a chat that is gone |
 | `ProjectBadge` | `path`, `name` (default: the project's), `size` (`sm`, `md`; default `md`) | in the colour the user gave the project |
@@ -413,8 +421,9 @@ like the app. In a `mount` view, render them with `mango.vue.render` and a vnode
 
 ```js
 const { h } = mango.vue
-const { Button, Icon } = mango.ui.components
+const { Button, Field, Icon, Input } = mango.ui.components
 h(Button, { variant: 'primary', onClick: add }, () => [h(Icon, { icon: 'plus' }), 'Add'])
+h(Field, { label: 'Name', for: 'name' }, () => h(Input, { id: 'name', modelValue: name.value, 'onUpdate:modelValue': v => (name.value = v) }))
 ```
 
 **Menus of your own** (since 0.4.2), at a point (a right click) or hanging from an element. One is open at a time;
@@ -872,7 +881,7 @@ A plugin is published by pushing its folder to a git repository (its own, or a f
 install it with the repository URL and, if needed, the folder.
 
 - Bump `version` in the manifest for every release: Mango offers updates by commit, but shows the version.
-- Set `minAppVersion` to the oldest Mango you tested with. (`pnpm dev` and `pnpm app` count as the next patch release,
+- Set `minAppVersion` to the oldest Mango you tested with. (`pnpm dev` and `pnpm app` count as the next minor release,
   so a plugin for an API that is not released yet runs there.)
 - Ship the built `main.js` in the repository (Mango does not build plugins), and a README that says what the plugin
   does, which settings it has, and what it reaches outside the API (network, escape hatches).

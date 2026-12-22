@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowUpToLine, ChevronDown, Maximize2, Minimize2, Play, Plus, RefreshCw, RotateCw, Server, Settings, Square, SquareTerminal, X } from 'lucide-vue-next'
+import { ArrowUpToLine, ChevronDown, Ellipsis, Maximize2, Minimize2, Play, Plus, RefreshCw, RotateCw, Server, Settings, Square, SquareTerminal, X } from 'lucide-vue-next'
 import type { MenuItem } from '~/types/ui'
 import { useWorkspace, type TerminalTab } from '~/stores/workspace'
 import { envPath, isEnvPath, parseEnvPath } from '~/utils/envPath'
@@ -12,7 +12,7 @@ import { useRunConfigs } from '~/stores/run'
 import { terminalSlot } from '~/composables/useTerminalDrag'
 import { dragJustEnded, draggedPanelItem, pressPanelTab, pressTerminalTab } from '~/composables/useTabDrag'
 import { parseTerminalTab } from '~/utils/terminalTabs'
-import { allPanelTabs, findPanelTab, panelTabBadge, type PanelTab } from '~/composables/panelTabs'
+import { allPanelTabs, findPanelTab, panelTabBadge, panelTabOffered, type PanelTab } from '~/composables/panelTabs'
 import type { PanelTabContext } from '~/plugin-host/types'
 import { usePluginRuntime } from '~/plugin-host/runtime'
 import PluginIcon from '~/plugin-host/ui/PluginIcon.vue'
@@ -37,7 +37,7 @@ function tabTitle(tab: TerminalTab) {
   const place = remotePlace(tab.cwd)
   const where = tab.run
     ? `${tab.run.command} — ${place ? `${place.where} ${place.dir}` : tab.cwd ?? ''}`
-    : place ?t('terminal.shellInDir', { place: place.where, dir: place.dir }) : [tab.shell, tab.cwd ?? tab.title].filter(Boolean).join(' — ')
+    : place ? t('terminal.shellInDir', { place: place.where, dir: place.dir }) : [tab.shell, tab.cwd ?? tab.title].filter(Boolean).join(' — ')
   return tab.exited ? t('terminal.exitedTitle', { where }) : where
 }
 
@@ -304,38 +304,40 @@ const activeRun = computed(() => {
 /** The active project's environment, when it is remote: what a plain "new terminal" opens. */
 const projectEnv = computed(() => parseEnvPath(ws.activeProjectPath))
 
-/** "+" opens a shell where the project runs. */
-const newLabel = computed(() => projectEnv.value
-  ? t('terminal.newShellIn', { place: projectEnv.value.instance })
-  : ws.defaultTerminalProfile ? t('terminal.newNamed', { name: ws.defaultTerminalProfile.name }) : t('terminal.new'))
+/** Mango's and the plugins' tabs that are not in the panel now: "+" brings them back. */
+const otherTabs = computed(() => allPanelTabs().filter(x => panelTabOffered(x) && !ws.panelStrip.includes(x.fullId)))
 
 /**
- * Where a new terminal can run: the project's environment first (when remote), the shells found on this
- * machine, then every environment (a shell in its agent's home), and the way to settings.
+ * What "+" opens: a terminal where the project runs, the panel tabs that are closed (the Git log), the other shells
+ * of this computer, every environment (a shell in its agent's home), and the way to settings.
  */
-const profileItems = computed<MenuItem[]>(() => {
-  const fallback = ws.defaultTerminalProfile
-  const items: MenuItem[] = []
+const newItems = computed<MenuItem[]>(() => {
   const env = projectEnv.value
-  if (env) {
+  const fallback = ws.defaultTerminalProfile
+  const items: MenuItem[] = [{
+    label: t('terminal.new'),
+    aside: env?.instance ?? fallback?.name,
+    icon: env ? Server : SquareTerminal,
+    kbd: ws.keyLabel('new-terminal'),
+    onSelect: () => ws.newTerminal(),
+  }]
+  for (const tab of otherTabs.value) {
     items.push({
-      label: t('terminal.shellIn', { place: env.instance }),
-      hint: env.dir,
-      icon: Server,
-      kbd: t('terminal.default'),
-      onSelect: () => ws.newTerminal(),
+      label: tab.title,
+      icon: () => h(PluginIcon, { icon: tab.icon }),
+      kbd: 'shortcut' in tab ? ws.keyLabel(tab.shortcut) : undefined,
+      onSelect: () => ws.openPanelTab(tab.fullId),
     })
   }
-  const local: MenuItem[] = ws.terminalProfiles.map((p, i) => ({
-    ...(i === 0 && env ? { group: t('terminal.thisComputer'), divider: true } : {}),
+  const shells = ws.terminalProfiles.filter(p => env || p.id !== fallback?.id)
+  shells.forEach((p, i) => items.push({
+    ...(i === 0 ? { group: t('terminal.thisComputer'), divider: true } : {}),
     label: p.name,
-    hint: p.path,
+    aside: p.path,
     icon: SquareTerminal,
-    kbd: !env && p.id === fallback?.id ? t('terminal.default') : undefined,
     onSelect: () => ws.newTerminal(undefined, p.id),
   }))
-  if (!local.length) local.push({ label: ws.terminalProfilesLoading ? t('terminal.looking') : t('terminal.noShells'), disabled: true, divider: !!env })
-  items.push(...local)
+  if (!ws.terminalProfiles.length) items.push({ label: ws.terminalProfilesLoading ? t('terminal.looking') : t('terminal.noShells'), disabled: true, divider: true })
 
   // Every environment, grouped by server; the last item of whereItems is "Manage environments…".
   const envItems = whereItems(null, (where) => {
@@ -343,16 +345,27 @@ const profileItems = computed<MenuItem[]>(() => {
   }, () => useEnvironments().openView())
   items.push(...envItems.slice(1, -1))
   items.push(
-    { label: t('terminal.lookAgain'), icon: RefreshCw, divider: true, onSelect: () => ws.loadTerminalProfiles() },
-    { label: t('terminal.settings'), icon: Settings, onSelect: () => ws.openSettings('terminal') },
+    { label: t('terminal.lookAgain'), icon: RefreshCw, foot: true, onSelect: () => ws.loadTerminalProfiles() },
+    { label: t('terminal.settings'), icon: Settings, foot: true, onSelect: () => ws.openSettings('terminal') },
   )
   return items
 })
+
+/** The panel's own "⋯". */
+const panelItems = computed<MenuItem[]>(() => [
+  {
+    label: moveLabel.value,
+    icon: ArrowUpToLine,
+    disabled: !canMoveToEditor.value || (!showingTab.value && !ws.activeTerminalId),
+    onSelect: () => { showingTab.value ? ws.movePanelTabToEditor(showingTab.value.fullId) : ws.activeTerminalId && ws.moveTerminalToEditor(ws.activeTerminalId) },
+  },
+  { label: isMaximized.value ? t('terminal.restoreSize') : t('terminal.maximize'), icon: isMaximized.value ? Minimize2 : Maximize2, onSelect: toggleMaximize },
+])
 </script>
 
 <template>
   <section
-    class="terminal-panel island"
+    class="term"
     :class="{ 'is-dragging': dragging, 'is-animating': animating }"
     :style="panelStyle"
     :aria-label="hasPanelTabs ? t('terminal.bottomPanel') : t('terminal.label')"
@@ -360,7 +373,8 @@ const profileItems = computed<MenuItem[]>(() => {
     @transitionend="onPanelTransitionEnd"
   >
     <div
-      class="terminal-panel__handle" :class="{ reversed: ws.placement.dock === 'top' }"
+      class="term__handle"
+      :class="{ 'is-below': ws.placement.dock === 'top' }"
       role="separator"
       aria-orientation="horizontal"
       :aria-label="t('terminal.resize')"
@@ -374,10 +388,10 @@ const profileItems = computed<MenuItem[]>(() => {
       @dblclick="toggleTall"
     />
 
-    <header class="terminal-panel__header">
+    <header class="m-bar">
       <div
         ref="strip"
-        class="terminal-panel__tabs"
+        class="m-tabs term__tabs"
         role="tablist"
         :aria-label="hasPanelTabs ? t('terminal.panelTabs') : t('terminal.tabs')"
         data-term-strip
@@ -387,8 +401,8 @@ const profileItems = computed<MenuItem[]>(() => {
           <!-- A panel tab: moves and closes like a terminal's tab; no shell. -->
           <div
             v-if="item.kind === 'tab'"
-            class="term-tab"
-            :class="{ 'is-active': showingTab?.fullId === item.key, 'is-dragged': draggedPanelItem()?.id === item.key }"
+            class="m-tab term__tab"
+            :class="{ 'is-dragged': draggedPanelItem()?.id === item.key }"
             role="tab"
             :data-tab-id="item.key"
             :data-term-id="item.key"
@@ -405,24 +419,15 @@ const profileItems = computed<MenuItem[]>(() => {
             @keydown.space.prevent="activateTab(item.key)"
             @keydown="onTabKey($event, i)"
           >
-            <PluginIcon :icon="item.tab.icon" class="term-tab__icon" />
-            <span class="term-tab__title">{{ item.tab.title }}</span>
-            <span v-if="panelTabBadge(item.tab)" class="term-tab__badge tabular" aria-hidden="true">{{ panelTabBadge(item.tab) > 99 ? '99+' : panelTabBadge(item.tab) }}</span>
-            <button
-              type="button"
-              class="term-tab__close"
-              tabindex="-1"
-              :aria-label="t('terminal.closeNamed', { title: item.tab.title })"
-              :title="t('common.actions.close')"
-              @click.stop="ws.closePanelTab(item.key)"
-            >
-              <X aria-hidden="true" />
-            </button>
+            <PluginIcon :icon="item.tab.icon" class="term__icon" />
+            <span class="m-cut">{{ item.tab.title }}</span>
+            <span v-if="panelTabBadge(item.tab)" class="m-n tabular" aria-hidden="true">{{ panelTabBadge(item.tab) > 99 ? '99+' : panelTabBadge(item.tab) }}</span>
+            <button type="button" class="m-tab__x" tabindex="-1" :aria-label="t('terminal.closeNamed', { title: item.tab.title })" :title="t('common.actions.close')" @click.stop="ws.closePanelTab(item.key)"><X /></button>
           </div>
           <div
             v-else
-            class="term-tab"
-            :class="{ 'is-active': !showingTab && item.key === ws.activeTerminalId, 'is-exited': item.term.exited, 'is-dragged': draggedPanelItem()?.id === item.key }"
+            class="m-tab term__tab"
+            :class="{ 'is-dragged': draggedPanelItem()?.id === item.key }"
             role="tab"
             :data-tab-id="item.key"
             :data-term-id="item.key"
@@ -438,81 +443,39 @@ const profileItems = computed<MenuItem[]>(() => {
             @keydown.space.prevent="activate(item.key)"
             @keydown="onTabKey($event, i)"
           >
-            <component :is="item.term.run ? Play : isEnvPath(item.term.cwd) ? Server : SquareTerminal" class="term-tab__icon" :class="{ 'is-running': item.term.run && !item.term.exited }" aria-hidden="true" />
-            <span class="term-tab__title">{{ item.term.title }}</span>
-            <span v-if="item.term.shell" class="term-tab__shell">{{ item.term.shell }}</span>
-            <button
-              type="button"
-              class="term-tab__close"
-              tabindex="-1"
-              :aria-label="t('terminal.closeNamed', { title: item.term.title })"
-              :title="t('common.actions.close')"
-              @click.stop="ws.closeTerminal(item.key)"
-            >
-              <X aria-hidden="true" />
-            </button>
+            <component :is="item.term.run ? Play : isEnvPath(item.term.cwd) ? Server : SquareTerminal" :class="{ 'is-done': item.term.run && !item.term.exited }" aria-hidden="true" />
+            <span class="m-cut" :class="{ 'm-quiet': item.term.exited }">{{ item.term.title }}</span>
+            <span v-if="item.term.shell" class="m-n">{{ item.term.shell }}</span>
+            <button type="button" class="m-tab__x" tabindex="-1" :aria-label="t('terminal.closeNamed', { title: item.term.title })" :title="t('common.actions.close')" @click.stop="ws.closeTerminal(item.key)"><X /></button>
           </div>
         </template>
-        <div class="terminal-panel__new">
-          <UiIconButton :label="newLabel" size="sm" @click="ws.newTerminal()">
-            <Plus />
-          </UiIconButton>
-          <UiMenu :items="profileItems" placement="bottom-start" :width="280" :label="t('terminal.newWith')">
-            <template #default="{ toggle, open }">
-              <button
-                type="button"
-                class="terminal-panel__pick"
-                :class="{ 'is-open': open }"
-                :aria-label="t('terminal.choose')"
-                :title="open ? undefined : t('terminal.chooseTitle')"
-                aria-haspopup="menu"
-                :aria-expanded="open"
-                @click="() => { if (!open) refreshEnvs({ once: true }); toggle() }"
-              >
-                <ChevronDown />
-              </button>
-            </template>
-          </UiMenu>
-        </div>
       </div>
+      <UiMenu v-slot="{ toggle, open }" :items="newItems" :width="280" :max-width="420" :label="t('terminal.newWith')">
+        <UiIconButton :label="t('terminal.newWith')" @click="() => { if (!open) refreshEnvs({ once: true }); toggle() }"><Plus /></UiIconButton>
+      </UiMenu>
 
-      <div class="terminal-panel__actions">
+      <div class="m-bar__e">
         <!-- A run's tab in view: run it again, or stop it (a second Stop ends it at once). -->
         <template v-if="activeRun">
-          <UiIconButton :label="t('run.rerun')" size="sm" @click="runs.rerun(activeRun.id)">
-            <RotateCw />
-          </UiIconButton>
+          <UiIconButton :label="t('run.rerun')" @click="runs.rerun(activeRun.id)"><RotateCw /></UiIconButton>
           <UiIconButton
             :label="activeRun.run?.stopping ? t('run.stopNow') : t('run.stop')"
             :shortcut="ws.keyLabel('run-stop')"
-            size="sm"
-            class="terminal-panel__stop"
             :disabled="activeRun.exited"
             @click="runs.stop(activeRun.id)"
           >
             <Square />
           </UiIconButton>
-          <span class="terminal-panel__sep" aria-hidden="true" />
+          <span class="m-bar__sep" aria-hidden="true" />
         </template>
-        <UiIconButton
-          :label="moveLabel"
-          size="sm"
-          :disabled="!canMoveToEditor || (!showingTab && !ws.activeTerminalId)"
-          @click="showingTab ? ws.movePanelTabToEditor(showingTab.fullId) : ws.activeTerminalId && ws.moveTerminalToEditor(ws.activeTerminalId)"
-        >
-          <ArrowUpToLine />
-        </UiIconButton>
-        <UiIconButton :label="isMaximized ? t('terminal.restoreSize') : t('terminal.maximize')" size="sm" @click="toggleMaximize">
-          <Minimize2 v-if="isMaximized" />
-          <Maximize2 v-else />
-        </UiIconButton>
-        <UiIconButton :label="hasPanelTabs ? t('terminal.hidePanel') : t('terminal.hide')" size="sm" @click="ws.toggleTerminal(false)">
-          <ChevronDown />
-        </UiIconButton>
+        <UiMenu v-slot="{ toggle }" :items="panelItems" placement="bottom-end" :width="240" :label="t('terminal.actions')">
+          <UiIconButton :label="t('terminal.actions')" @click="toggle"><Ellipsis /></UiIconButton>
+        </UiMenu>
+        <UiIconButton :label="t('terminal.hidePanel')" :shortcut="ws.keyLabel('terminal')" @click="ws.toggleTerminal(false)"><ChevronDown /></UiIconButton>
       </div>
     </header>
 
-    <div class="terminal-panel__body" data-term-body>
+    <div class="term__body" data-term-body>
       <Teleport v-for="tab in ws.terminalTabs" :key="tab.id" :to="slotOf(tab) ?? 'body'" :disabled="!slotOf(tab)">
         <TerminalView
           v-show="slotOf(tab) || (!tab.inEditor && !showingTab && tab.id === ws.activeTerminalId)"
@@ -527,7 +490,7 @@ const profileItems = computed<MenuItem[]>(() => {
       <Teleport v-for="pt in mountedTabs" :key="pt.fullId" :to="tabSlot(pt.fullId) ?? 'body'" :disabled="!tabSlot(pt.fullId)">
         <div
           v-show="tabSlot(pt.fullId) || (!editorTabOf(pt.fullId) && showingTab?.fullId === pt.fullId)"
-          class="terminal-panel__view"
+          class="term__view"
           role="tabpanel"
           :aria-label="pt.title"
         >
@@ -542,231 +505,27 @@ const profileItems = computed<MenuItem[]>(() => {
 </template>
 
 <style scoped>
-.terminal-panel {
-  position: relative;
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  background: var(--bg-island);
-  /* An island (base.css) that lets its resize handle reach up into the gap. */
-  overflow: visible;
-}
-.terminal-panel.is-animating {
-  transition: height var(--dur-med) var(--ease-out);
-}
+/* The hairline to the content beside it is the sheet's (AppWorkspace). */
+.term { position: relative; flex: none; display: flex; flex-direction: column; min-height: 0; }
+.term.is-animating { transition: height var(--dur-med) var(--ease-out); }
 
-/* ---------- resize handle ---------- */
-/* In the gap above the island (its middle), so the island's edge stays clean. */
-.terminal-panel__handle {
-  position: absolute;
-  z-index: 5;
-  top: calc(-3px - var(--island-gap) / 2);
-  left: 0;
-  right: 0;
-  height: 6px;
-  cursor: row-resize;
-  touch-action: none;
-}
-.terminal-panel__handle.reversed { top: auto; bottom: calc(-3px - var(--island-gap) / 2); }
-.terminal-panel__handle::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 3px;
-  height: 1px;
-  background: transparent;
-  transition: background var(--dur-fast) var(--ease-out);
-}
-.terminal-panel__handle:hover::after {
-  background: var(--accent-line);
-  transition-delay: 150ms;
-}
-.terminal-panel.is-dragging .terminal-panel__handle::after {
-  background: var(--accent-line);
-  transition-delay: 0ms;
-}
-.terminal-panel.is-dragging .terminal-panel__body {
-  pointer-events: none;
-}
+/* The hairline is dragged by a wider, invisible grip over it. */
+.term__handle { position: absolute; z-index: 5; top: -4px; left: 0; right: 0; height: 7px; cursor: row-resize; touch-action: none; }
+.term__handle.is-below { top: auto; bottom: -4px; }
+.term__handle::after { content: ''; position: absolute; inset: 3px 0; transition: background var(--dur-fast) var(--ease-out); }
+.term__handle:hover::after, .term.is-dragging .term__handle::after { background: var(--line-strong); }
+.term.is-dragging .term__body { pointer-events: none; }
 
-/* ---------- header ---------- */
-/* Pill tabs like the chat's, tool buttons at the right. */
-.terminal-panel__header {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: 36px;
-  padding: 0 6px;
-}
+/* The tabs take the room they need and no more, so "+" follows the last one. */
+.term__tabs { flex: 0 1 auto; overflow-x: auto; scrollbar-width: none; }
+.term__tabs::-webkit-scrollbar { display: none; }
+.term__tab { max-width: 288px; }
+.term__tab[aria-selected='true'] { min-width: 96px; }
+.term__tab.is-dragged { opacity: 0.45; }
+.term__icon { width: 16px; height: 16px; flex: none; }
+.term__tab:not([aria-selected='true']) .m-tab__x { position: absolute; right: 6px; opacity: 0; background: var(--bg-raised); }
+.term__tab:hover .m-tab__x { opacity: 1 !important; }
 
-.terminal-panel__tabs {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  height: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-}
-.terminal-panel__tabs::-webkit-scrollbar {
-  display: none;
-}
-.terminal-panel__new {
-  margin-left: var(--space-1);
-}
-
-.term-tab {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 28px;
-  max-width: 220px;
-  padding: 0 6px 0 10px;
-  border-radius: var(--radius-md);
-  color: var(--fg-subtle);
-  font-size: var(--text-sm);
-  /* Room for descenders: the title clips its overflow (for the ellipsis), so a line-height of 1 cut the g and y. */
-  line-height: 1.4;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-.term-tab:hover {
-  color: var(--fg-muted);
-  background: var(--bg-hover);
-}
-.term-tab.is-active {
-  color: var(--fg);
-  background: var(--bg-panel);
-  box-shadow: inset 0 0 0 1px var(--line-soft);
-}
-.term-tab:focus-visible {
-  outline-offset: -1px;
-}
-/* Being dragged out: the tab stays put, faded, until it is dropped. */
-.term-tab.is-dragged {
-  opacity: 0.45;
-}
-
-.term-tab__icon {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  stroke-width: 1.75;
-  opacity: 0.75;
-}
-.term-tab.is-active .term-tab__icon {
-  opacity: 1;
-}
-/* A run that is still going: its play mark in the done grade, like a running configuration in an IDE. */
-.term-tab__icon.is-running,
-.term-tab.is-active .term-tab__icon.is-running {
-  color: var(--ripe-done-fg);
-  opacity: 1;
-}
-.terminal-panel__stop:not(:disabled) :deep(svg) { color: var(--ripe-error-fg); }
-.terminal-panel__sep {
-  width: 1px;
-  height: 14px;
-  margin: 0 var(--space-1);
-  background: var(--line);
-}
-
-.term-tab__shell {
-  flex: none;
-  font-size: var(--text-2xs);
-  color: var(--fg-faint);
-}
-.terminal-panel__new { display: flex; align-items: center; flex: none; }
-.terminal-panel__pick {
-  display: grid;
-  place-items: center;
-  width: 16px;
-  height: 22px;
-  margin-left: -2px;
-  border-radius: var(--radius-xs);
-  color: var(--fg-subtle);
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-.terminal-panel__pick svg { width: 12px; height: 12px; stroke-width: 2; }
-.terminal-panel__pick:hover, .terminal-panel__pick.is-open { background: var(--bg-hover); color: var(--fg); }
-.term-tab__title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.term-tab.is-exited .term-tab__title,
-.term-tab.is-exited .term-tab__icon {
-  color: var(--fg-faint);
-}
-
-.term-tab__close {
-  flex: none;
-  display: inline-grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border-radius: var(--radius-xs);
-  color: var(--fg-subtle);
-  opacity: 0;
-  transition: opacity var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-.term-tab__close :deep(svg) {
-  width: 12px;
-  height: 12px;
-  stroke-width: 2;
-}
-.term-tab:hover .term-tab__close,
-.term-tab.is-active .term-tab__close {
-  opacity: 1;
-}
-.term-tab__close:hover {
-  color: var(--fg);
-  background: var(--bg-hover);
-}
-
-.terminal-panel__actions {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-
-/* A plugin panel tab's count (e.g. unread), after its title. */
-.term-tab__badge {
-  flex: none;
-  min-width: 14px;
-  height: 14px;
-  padding: 0 4px;
-  border-radius: var(--radius-pill);
-  background: var(--bg-active);
-  color: var(--fg-muted);
-  font-size: var(--text-2xs);
-  font-weight: 600;
-  line-height: 14px;
-  text-align: center;
-}
-
-/* ---------- body ---------- */
-/* The island lets its handle out, so the body keeps the island's lower corners itself. */
-.terminal-panel__body {
-  flex: 1;
-  min-height: 0;
-  position: relative;
-  overflow: hidden;
-  border-radius: 0 0 var(--island-radius) var(--island-radius);
-}
-.terminal-panel__view {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: auto;
-}
+.term__body { position: relative; flex: 1; min-height: 0; overflow: hidden; border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
+.term__view { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: auto; }
 </style>

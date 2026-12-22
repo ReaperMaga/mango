@@ -64,34 +64,19 @@ onBeforeUnmount(() => clearTimeout(timer))
 
 <template>
   <div class="lsf">
-    <UiField :label="t('lore.signIn.domain')" :for="`${idPrefix}-domain`" :error="domainError" :hint="t('lore.signIn.domainHint')">
-      <input
-        :id="`${idPrefix}-domain`"
-        :value="draft.domain"
-        class="input lsf__mono"
-        type="text"
-        placeholder="lore.example.com"
-        autocomplete="off"
-        autocapitalize="off"
-        spellcheck="false"
-        :aria-invalid="!!domainError || undefined"
-        @input="set('domain', ($event.target as HTMLInputElement).value)"
-      >
-    </UiField>
-    <p v-if="sslip && draft.domain.trim() !== sslip" class="lsf__hint lsf__sslip">
-      <span>{{ t('lore.signIn.sslipHint', { name: sslip, address }) }}</span>
-      <UiButton variant="ghost" size="sm" @click="set('domain', sslip)">{{ t('lore.signIn.useSslip', { name: sslip }) }}</UiButton>
-    </p>
+    <div>
+      <UiField :label="t('lore.signIn.domain')" :for="`${idPrefix}-domain`" :error="domainError" :hint="t('lore.signIn.domainHint')">
+        <UiInput :id="`${idPrefix}-domain`" :model-value="draft.domain" mono placeholder="lore.example.com" autocapitalize="off" :invalid="!!domainError" @update:model-value="set('domain', String($event))" />
+      </UiField>
+      <p v-if="sslip && draft.domain.trim() !== sslip" class="lsf__hint">
+        {{ t('lore.signIn.sslipHint', { name: sslip, address }) }}
+        <button type="button" class="link" @click="set('domain', sslip)">{{ t('lore.signIn.useSslip', { name: sslip }) }}</button>
+      </p>
+    </div>
 
     <fieldset class="lsf__who" :aria-describedby="touched && problems.pick ? `${idPrefix}-pick` : undefined">
-      <legend class="lsf__label">{{ t('lore.signIn.who') }}</legend>
-      <label class="lsf__opt">
-        <input :checked="draft.passwords" type="checkbox" class="lsf__check" @change="set('passwords', ($event.target as HTMLInputElement).checked)">
-        <span class="lsf__opt-text">
-          <span class="lsf__opt-name">{{ t('lore.signIn.passwords') }}</span>
-          <span class="lsf__opt-desc">{{ t('lore.signIn.passwordsHint') }}</span>
-        </span>
-      </label>
+      <legend>{{ t('lore.signIn.who') }}</legend>
+      <UiCheckbox :model-value="draft.passwords" :label="t('lore.signIn.passwords')" :hint="t('lore.signIn.passwordsHint')" @update:model-value="set('passwords', $event)" />
       <UiField
         v-if="draft.passwords && firstUser"
         class="lsf__inner"
@@ -100,135 +85,37 @@ onBeforeUnmount(() => clearTimeout(timer))
         :error="firstUserError"
         :hint="t('lore.signIn.firstUserHint')"
       >
-        <input
-          :id="`${idPrefix}-first`"
-          :value="draft.firstUser"
-          class="input"
-          type="email"
-          placeholder="you@example.com"
-          autocomplete="off"
-          spellcheck="false"
-          @input="set('firstUser', ($event.target as HTMLInputElement).value)"
-        >
+        <UiInput :id="`${idPrefix}-first`" :model-value="draft.firstUser" type="email" placeholder="you@example.com" :invalid="!!firstUserError" @update:model-value="set('firstUser', String($event))" />
       </UiField>
-      <label class="lsf__opt">
-        <input :checked="draft.github" type="checkbox" class="lsf__check" @change="set('github', ($event.target as HTMLInputElement).checked)">
-        <span class="lsf__opt-text">
-          <span class="lsf__opt-name">{{ t('lore.signIn.github') }}</span>
-          <span class="lsf__opt-desc">{{ t('lore.signIn.githubHint') }}</span>
-        </span>
-      </label>
+      <UiCheckbox :model-value="draft.github" :label="t('lore.signIn.github')" :hint="t('lore.signIn.githubHint')" @update:model-value="set('github', $event)" />
       <div v-if="draft.github" class="lsf__inner lsf__gh">
-        <div class="lsf__row">
-          <UiField :label="t('lore.signIn.orgs')" :for="`${idPrefix}-orgs`" :error="orgsError">
-            <input
-              :id="`${idPrefix}-orgs`"
-              :value="draft.orgs"
-              class="input"
-              type="text"
-              placeholder="fruit-co"
-              autocomplete="off"
-              spellcheck="false"
-              @input="set('orgs', ($event.target as HTMLInputElement).value)"
-            >
-          </UiField>
-          <UiField :label="t('lore.signIn.clientId')" :for="`${idPrefix}-client`" :error="clientIdError">
-            <input
-              :id="`${idPrefix}-client`"
-              :value="draft.clientId"
-              class="input lsf__mono"
-              type="text"
-              placeholder="Ov23li…"
-              autocomplete="off"
-              spellcheck="false"
-              @input="set('clientId', ($event.target as HTMLInputElement).value)"
-            >
-          </UiField>
-        </div>
-        <p class="lsf__hint">{{ t('lore.signIn.githubApp') }}</p>
-        <span class="lsf__callback">
-          <span class="lsf__callback-label">{{ t('lore.signIn.callback') }}</span>
-          <code class="lsf__code selectable" :title="callback">{{ callback }}</code>
-          <UiIconButton :label="t('envs.lore.copy', { what: callback })" size="sm" @click="copyCallback">
-            <Check v-if="copied" /><Copy v-else />
-          </UiIconButton>
-        </span>
+        <UiField :label="t('lore.signIn.orgs')" :for="`${idPrefix}-orgs`" :error="orgsError">
+          <UiInput :id="`${idPrefix}-orgs`" :model-value="draft.orgs" placeholder="fruit-co" :invalid="!!orgsError" @update:model-value="set('orgs', String($event))" />
+        </UiField>
+        <UiField :label="t('lore.signIn.clientId')" :for="`${idPrefix}-client`" :error="clientIdError">
+          <UiInput :id="`${idPrefix}-client`" :model-value="draft.clientId" mono placeholder="Ov23li…" :invalid="!!clientIdError" @update:model-value="set('clientId', String($event))" />
+        </UiField>
+        <UiField class="is-wide" :label="t('lore.signIn.callback')" :hint="t('lore.signIn.githubApp')">
+          <span class="m-box is-mono">
+            <span class="m-box__v selectable" :title="callback">{{ callback }}</span>
+            <UiIconButton :label="t('envs.lore.copy', { what: callback })" size="sm" @click="copyCallback"><Check v-if="copied" /><Copy v-else /></UiIconButton>
+          </span>
+        </UiField>
       </div>
-      <p v-if="touched && problems.pick" :id="`${idPrefix}-pick`" class="lsf__error" role="alert">{{ t('lore.signIn.pickOne') }}</p>
+      <p v-if="touched && problems.pick" :id="`${idPrefix}-pick`" class="lsf__hint is-bad" role="alert">{{ t('lore.signIn.pickOne') }}</p>
     </fieldset>
   </div>
 </template>
 
 <style scoped>
-.lsf { display: grid; gap: var(--space-2); min-width: 0; }
-.lsf :deep(.field + .field) { margin-top: 0; }
-.lsf__mono { font-family: var(--font-mono); }
-.lsf .input.lsf__mono { font-size: var(--text-xs); }
-.lsf__label { padding: 0; font-size: var(--text-xs); font-weight: 560; color: var(--fg-muted); }
-.lsf__hint { margin: 0; max-width: 62ch; font-size: var(--text-xs); line-height: var(--leading-tight); color: var(--fg-subtle); text-wrap: pretty; }
-.lsf__error { margin: 0; font-size: var(--text-xs); color: var(--ripe-error-fg); }
-.lsf__sslip { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-2); margin-top: -2px; }
-
-.lsf__who { display: grid; gap: 2px; min-width: 0; margin: var(--space-2) 0 0; padding: 0; border: 0; }
-.lsf__who legend { float: left; width: 100%; margin-bottom: var(--space-1); }
-.lsf__opt {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  padding: 6px var(--space-2);
-  margin: 0 calc(var(--space-2) * -1);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: background var(--dur-fast) var(--ease-out);
-}
-.lsf__opt:hover { background: var(--bg-hover); }
-.lsf__opt-text { display: grid; min-width: 0; }
-.lsf__opt-name { font-size: var(--text-sm); font-weight: 560; color: var(--fg); }
-.lsf__opt-desc { font-size: var(--text-xs); color: var(--fg-subtle); text-wrap: pretty; }
-.lsf__check {
-  appearance: none;
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 14px;
-  height: 14px;
-  margin: 2px 0 0;
-  background: var(--bg-inset);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-xs);
-  cursor: inherit;
-  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
-}
-.lsf__check::after {
-  content: '';
-  width: 7px;
-  height: 4px;
-  margin-top: -2px;
-  border: solid var(--accent-fg);
-  border-width: 0 0 1.75px 1.75px;
-  rotate: -45deg;
-  opacity: 0;
-}
-.lsf__check:checked { background: var(--paint-accent); border-color: var(--accent); }
-.lsf__check:checked::after { opacity: 1; }
-.lsf__check:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-
-/* Under its option, lined up with the option's text (checkbox 14px + the gap). */
-.lsf__inner { margin: 2px 0 var(--space-2) calc(14px + var(--space-2)); }
-.lsf__gh { display: grid; gap: var(--space-2); min-width: 0; }
-.lsf__row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); align-items: start; }
-.lsf__callback { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; max-width: 100%; }
-.lsf__callback-label { flex: none; font-size: var(--text-xs); color: var(--fg-muted); }
-.lsf__code {
-  min-width: 0;
-  padding: 3px var(--space-2);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  color: var(--fg);
-  background: var(--bg-inset);
-  border-radius: var(--radius-xs);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+.lsf { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.lsf__hint { margin: 4px 0 0; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--fg-subtle); text-wrap: pretty; }
+.lsf__hint.is-bad { color: var(--ripe-error-fg); }
+.lsf__who { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.lsf__who legend { float: left; width: 100%; padding: 0; }
+/* Under its option, on the option's text (the 16px box and its gap). */
+.lsf__inner { margin-left: 24px; }
+.lsf__gh { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+.is-wide { grid-column: 1 / -1; }
+.link { font: inherit; color: var(--fg); border-radius: var(--radius-xs); text-decoration: underline; text-underline-offset: 3px; }
 </style>

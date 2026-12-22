@@ -39,9 +39,9 @@ const menu = (e: MouseEvent, p: Property) => void propertyMenu(planner, props.co
 </script>
 
 <template>
-  <div class="pl-panel pl-props">
+  <div class="pl-panel">
     <p v-if="!columns.length" class="pl-panel__note">{{ shell.noProperties }}</p>
-    <div v-else class="pl-panel__head">{{ shell.shown }}</div>
+    <div v-else class="pop-head">{{ shell.shown }}</div>
     <div ref="box">
       <div
         v-for="(c, i) in columns"
@@ -60,7 +60,7 @@ const menu = (e: MouseEvent, p: Property) => void propertyMenu(planner, props.co
         <component :is="IconButton" size="sm" :label="shell.propertyMenu" @click="menu($event, c.property)"><Icon name="ellipsis" /></component>
       </div>
     </div>
-    <div v-if="columns.length" class="pl-panel__sep" />
+    <div v-if="columns.length" class="pop-sep" />
     <button v-if="view.type === 'board'" type="button" class="pl-panel__row" role="switch" :aria-checked="view.cardPreview === 'body'" @click="store.updateView(collection.id, view.id, { cardPreview: view.cardPreview === 'body' ? 'none' : 'body' })">
       <Icon name="text" />
       <span class="pl-panel__label">{{ shell.bodyPreview }}</span>
@@ -71,8 +71,7 @@ const menu = (e: MouseEvent, p: Property) => void propertyMenu(planner, props.co
 </template>
 
 <style scoped>
-.pl-props { padding: var(--space-1); }
-.pl-props__main { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); height: 28px; text-align: left; border-radius: var(--radius-xs); }
-.pl-props__main > svg { flex: none; width: 15px; height: 15px; stroke-width: 1.75; color: var(--fg-subtle); }
-.pl-props__main > svg.pl-props__eye.is-off { color: var(--fg-faint); }
+.pl-props__main { flex: 1; min-width: 0; margin: 0 -4px; padding: 0 4px; display: flex; align-items: center; gap: 8px; height: var(--h-row); text-align: left; border-radius: var(--radius-xs); }
+.pl-props__main > svg { color: var(--fg-subtle); }
+.pl-props__main:focus-visible { outline-offset: -2px; border-radius: var(--radius-xs); }
 </style>

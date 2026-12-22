@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Network } from 'lucide-vue-next'
+import { ChevronLeft } from 'lucide-vue-next'
 import type { Thread } from '~/types/chat'
 import { titleOf } from '~/utils/orchestration'
 import { useOrchestrator } from '~/stores/orchestrator'
@@ -24,34 +24,9 @@ const label = computed(() => {
 </script>
 
 <template>
-  <button
-    v-if="of"
-    type="button"
-    class="tchip"
-    :title="t('orchestrator.chat.whoseTitle', { name: personaName(of.persona), role: roleText(of.persona.role), run: titleOf(of.run) || t('orchestrator.name') })"
-    @click="openOrchestrator(of.run.projectPath)"
-  >
-    <Network aria-hidden="true" />
-    <span class="tchip__text">{{ label }}</span>
-  </button>
+  <UiButton v-if="of" variant="ghost" size="sm" :title="t('orchestrator.chat.whoseTitle', { name: personaName(of.persona), role: roleText(of.persona.role), run: titleOf(of.run) || t('orchestrator.name') })" @click="openOrchestrator(of.run.projectPath)"><ChevronLeft aria-hidden="true" /><span class="tchip m-cut">{{ label }}</span></UiButton>
 </template>
 
 <style scoped>
-.tchip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  max-width: 220px;
-  height: 22px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-xs);
-  font-size: var(--text-xs);
-  font-weight: 540;
-  color: var(--fg-subtle);
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-.tchip:hover { background: var(--bg-hover); color: var(--fg); }
-.tchip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
-.tchip svg { width: 13px; height: 13px; flex: none; stroke-width: 1.85; color: var(--accent-ink); }
-.tchip__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tchip { max-width: 200px; }
 </style>

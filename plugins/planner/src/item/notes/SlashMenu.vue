@@ -54,45 +54,29 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
-    <div :id="id" ref="el" class="pl-slash" :style="style" role="listbox" :aria-label="strings.blockMenu" @mousedown.prevent>
+    <div :id="id" ref="el" class="pop pl-slash" :style="style" role="listbox" :aria-label="strings.blockMenu" @mousedown.prevent>
       <div
         v-for="(b, i) in blocks"
         :id="`${id}-${b.id}`"
         :key="b.id"
-        class="pl-slash__row"
+        class="pop-row"
         :class="{ 'is-active': i === active }"
         role="option"
         :aria-selected="i === active"
         @pointermove="i !== active && emit('hover', i)"
         @click="emit('pick', b)"
       >
-        <Icon :name="b.icon" class="pl-slash__icon" />
-        <span class="pl-slash__label">{{ strings.blocks[b.id] }}</span>
-        <span v-if="b.hint" class="pl-slash__hint" aria-hidden="true">{{ b.hint }}</span>
+        <span class="pop-ic"><Icon :name="b.icon" /></span>
+        <span class="pop-label">{{ strings.blocks[b.id] }}</span>
+        <span v-if="b.hint" class="pop-keys pl-slash__hint" aria-hidden="true">{{ b.hint }}</span>
       </div>
     </div>
   </Teleport>
 </template>
 
 <style scoped>
-.pl-slash {
-  position: fixed;
-  z-index: 70;
-  padding: var(--space-1);
-  overflow: hidden auto;
-  background: var(--bg-raised);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-pop);
-  color: var(--fg);
-  font-size: var(--text-sm);
-  animation: pl-slash-in var(--dur-fast) var(--ease-out);
-}
-.pl-slash__row { display: flex; align-items: center; gap: var(--space-2); min-height: 30px; padding: 0 var(--space-2); border-radius: var(--radius-sm); cursor: pointer; }
-.pl-slash__row.is-active { background: var(--bg-hover); }
-.pl-slash__icon { width: 15px; height: 15px; color: var(--fg-subtle); }
-.pl-slash__label { flex: 1; min-width: 0; }
-.pl-slash__hint { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--fg-subtle); }
-@keyframes pl-slash-in { from { opacity: 0; transform: translateY(-2px); } }
+.pl-slash { position: fixed; z-index: 70; overflow: hidden auto; }
+.pl-slash > .pop-row { cursor: pointer; }
+.pl-slash__hint { font-family: var(--font-mono); font-size: var(--text-code); }
 @media (prefers-reduced-motion: reduce) { .pl-slash { animation: none; } }
 </style>

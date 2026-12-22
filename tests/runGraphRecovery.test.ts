@@ -1,4 +1,3 @@
-import { layoutRun } from '../app/utils/runGraphLayout.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Orchestration, Persona, Phase, PhaseTask } from '../app/types/orchestration.ts'
@@ -14,7 +13,8 @@ import type { TurnResult } from '../app/utils/orchestrationEngine.ts'
 import { runOutcome } from '../app/utils/runFacts.ts'
 import { attemptKey, projectRun } from '../app/utils/runGraph.ts'
 import type { RunLiveInput } from '../app/utils/runGraph.ts'
-import { ancestors, criticalPath, focusNodes } from '../app/utils/runGraphTraversal.ts'
+import { criticalPath } from '../app/utils/runGraphTraversal.ts'
+import { ancestors, focusNodes } from './fixtures/graphQueries.ts'
 
 /*
  * Recovery and history in the live graph: accepted repairs, resolved attempts, wait reasons from the phase exits, the
@@ -252,9 +252,7 @@ test('a replacement approval during a phase keeps its executed work before the p
   const plan2 = id('plan', null, null, attemptKey(2, null, null).id)
   const approval2 = id('approval', null, null, attemptKey(2, null, null).id)
   const executed = id('task', 'p1', 'a'), remaining = id('task', 'p1', 'b'), build = id('build', 'p1')
-  const layout = layoutRun(graph, ['p1'])
-  const x = (id: string) => layout.nodes.get(id)!.x
-  assert.ok(x(executed) < x(plan2) && x(plan2) < x(approval2) && x(approval2) < x(remaining))
+  assert.ok(ancestors(graph, approval2).has(executed) && ancestors(graph, remaining).has(plan2))
   assert.ok(has(graph, executed, plan2, 'dependency'), 'executed work precedes the proposal')
   assert.ok(has(graph, plan2, approval2, 'dependency'))
   assert.ok(has(graph, approval2, build, 'dependency'), 'the build waits for the new approval')
@@ -455,9 +453,7 @@ test('each replacement plan during a phase splits only the work still to come at
   assert.ok(!ancestors(graph, tb).has(approval(3)), 'finished B does not follow the pending approval')
   assert.ok(ancestors(graph, plan(3)).has(approval(2)))
   assert.ok(ancestors(graph, id('build', 'p1')).has(approval(3)))
-  const layout = layoutRun(graph, ['p1'])
-  const x = (n: string) => layout.nodes.get(n)!.x
-  assert.ok(x(ta) < x(plan(2)) && x(approval(2)) < x(tb) && x(tb) < x(plan(3)) && x(approval(3)) < x(tc))
+  assert.ok(ancestors(graph, tc).has(ta) && ancestors(graph, tc).has(plan(2)))
   assert.equal(live.nodes.get(tb)?.status, 'finished')
   assert.equal(live.nodes.get(approval(3))?.status, 'waiting')
   assert.deepEqual(live.nodes.get(tc)?.reason, { code: 'approval', nodeId: approval(3) })

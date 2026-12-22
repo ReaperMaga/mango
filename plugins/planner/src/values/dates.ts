@@ -41,6 +41,16 @@ export function dateText(value: DateValue, now: number): string {
   return `${one(value.start, now, years)} – ${one(value.end, now, years)}`
 }
 
+/** As `dateText`, with yesterday, today and tomorrow by name. */
+export function nearDateText(value: DateValue, now: number): string {
+  const today = localDate(now), day = value.start.slice(0, 10)
+  const away = value.end ? undefined : [-1, 0, 1].find(n => addDays(today, n) === day)
+  if (away === undefined) return dateText(value, now)
+  const word = new Intl.RelativeTimeFormat(locale(), { numeric: 'auto' }).format(away, 'day')
+  const name = word.charAt(0).toLocaleUpperCase(locale()) + word.slice(1)
+  return value.start.includes('T') ? `${name}, ${format(TIME).format(moment(value.start))}` : name
+}
+
 export const monthText = (month: string) => format({ month: 'long', year: 'numeric' }).format(moment(`${month}-01`))
 export const fullDate = (date: string) => format({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(moment(date))
 

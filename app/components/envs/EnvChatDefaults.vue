@@ -6,14 +6,11 @@ import { useModels } from '~/stores/models'
 import { useProviders } from '~/stores/providers'
 import { envPath, placeKey } from '~/utils/envPath'
 import { resolveChatDefaults } from '~/utils/chatDefaults'
-import SettingsGroup from '~/components/settings/SettingsGroup.vue'
-import SettingsRow from '~/components/settings/SettingsRow.vue'
-import SettingsSegmented from '~/components/settings/SettingsSegmented.vue'
-import SettingsSelect from '~/components/settings/SettingsSelect.vue'
+import EnvFact from './EnvFact.vue'
 
 /**
- * Settings > Environments: what new chats in one environment start with, instead of this computer's
- * defaults in Settings > Chats. The models (and the effort levels each takes) are the ones the agent's
+ * What new chats in one environment start with, instead of this computer's defaults in Settings > Chats: the last
+ * rows among its agents. The models (and the effort levels each takes) are the ones the agent's
  * CLI inside the environment reports, read when the page opens and when the agent changes.
  */
 const props = defineProps<{ hostId: string; instance: string; running: boolean }>()
@@ -39,14 +36,21 @@ const now = computed(() => resolveChatDefaults({
 }))
 const agent = computed<AgentId>(() => now.value.agent)
 
-const agentOptions = computed(() => [
-  { value: 'default', label: t('settings.projects.default') },
-  ...providers.offered(place.value).map(id => ({ value: id, label: AGENTS[id].name })),
+/** Agent and model are one choice: a model belongs to its agent. The first leaves both to this computer's defaults. */
+const START = ''
+const startOptions = computed(() => [
+  { value: START, label: t('envs.kit.asHere', { agent: AGENTS[threads.defaultAgent].name }) },
+  ...providers.offered(place.value).flatMap((id, i) => [
+    { value: `${id}|`, label: t('envs.kit.itsDefault', { agent: AGENTS[id].name }), group: AGENTS[id].name, divider: i === 0 },
+    ...models.list(id, place.value).filter(m => m.id !== 'default').map(m => ({ value: `${id}|${m.id}`, label: `${AGENTS[id].name}, ${m.label}` })),
+  ]),
 ])
-const modelOptions = computed(() => [
-  { value: '', label: t('settings.projects.default') },
-  ...models.list(agent.value, place.value).filter(m => m.id !== 'default').map(m => ({ value: m.id, label: m.label })),
-])
+const start = computed(() => (ownAgent.value || prefs.value.model ? `${agent.value}|${prefs.value.model ?? ''}` : START))
+function setStart(v: string) {
+  const [id, model] = v.split('|')
+  // An effort belongs to one model: another starts from its own.
+  ws.setEnvPref(key.value, { agent: (id || null) as AgentId | null, model: model || null, effort: null })
+}
 /** The model the effort levels come from: the environment's own, else the agent's first. */
 const model = computed(() => prefs.value.model || models.list(agent.value, place.value)[0]?.id || AGENTS[agent.value].models[0]!.id)
 const effortLabel = (level: string) => (EFFORT_LABELS[level] ? t(`chat.effort.levels.${level}`) : level)
@@ -56,14 +60,6 @@ const effortOptions = computed(() => [
   ...efforts.value.map(level => ({ value: level, label: effortLabel(level) })),
 ])
 
-function setAgent(v: string) {
-  // A model and an effort belong to one agent: a different agent starts from its own.
-  ws.setEnvPref(key.value, { agent: v === 'default' ? null : v as AgentId, model: null, effort: null })
-}
-function setModel(v: string) {
-  // Pin the agent with the model, so the model stays theirs if the local default agent changes.
-  ws.setEnvPref(key.value, { agent: ownAgent.value ?? agent.value, model: v || null, effort: null })
-}
 function setEffort(v: string) {
   ws.setEnvPref(key.value, { agent: ownAgent.value ?? agent.value, model: prefs.value.model ?? model.value, effort: v || null })
 }
@@ -82,32 +78,20 @@ watch(() => props.running, (running) => { if (running) refresh() })
 </script>
 
 <template>
-  <SettingsGroup :title="t('envs.instance.defaults.title')">
-    <SettingsRow :label="t('settings.projects.agent')">
-      <template #default="{ labelId }">
-        <SettingsSegmented v-if="agentOptions.length <= 3" :model-value="ownAgent ?? 'default'" :options="agentOptions" :labelledby="labelId" @update:model-value="setAgent" />
-        <SettingsSelect v-else :model-value="ownAgent ?? 'default'" :options="agentOptions" :labelledby="labelId" :label="t('settings.projects.agent')" @update:model-value="setAgent" />
-      </template>
-    </SettingsRow>
-    <SettingsRow :label="t('settings.projects.model')">
-      <template #default="{ labelId }">
-        <SettingsSelect :model-value="prefs.model ?? ''" :options="modelOptions" :labelledby="labelId" :label="t('settings.projects.model')" @update:model-value="setModel" />
-      </template>
-    </SettingsRow>
-    <SettingsRow :label="t('settings.projects.effort')" :hint="efforts.length ? undefined : (running ? t('envs.instance.defaults.effortHint') : t('envs.instance.defaults.readStart'))" :disabled="!efforts.length">
-      <template #default="{ labelId }">
-        <SettingsSelect :model-value="prefs.effort ?? ''" :options="effortOptions" :labelledby="labelId" :label="t('settings.projects.effort')" @update:model-value="setEffort" />
-      </template>
-    </SettingsRow>
-    <template #note>
-      <i18n-t keypath="envs.instance.defaults.note" scope="global">
-        <template #chats><button type="button" class="ecd__link" @click="ws.openSettings('behavior')">{{ t('settings.nav.behavior') }}</button></template>
-      </i18n-t>
+  <EnvFact :label="t('envs.kit.startWith')">
+    <span />
+    <template #end>
+      <UiSelect class="ecd" :model-value="start" :options="startOptions" :label="t('envs.kit.startWith')" placement="bottom-end" @update:model-value="setStart" />
     </template>
-  </SettingsGroup>
+  </EnvFact>
+  <EnvFact v-if="ownAgent && efforts.length" :label="t('envs.kit.withEffort')">
+    <span />
+    <template #end>
+      <UiSelect class="ecd" :model-value="prefs.effort ?? ''" :options="effortOptions" :label="t('settings.projects.effort')" placement="bottom-end" @update:model-value="setEffort" />
+    </template>
+  </EnvFact>
 </template>
 
 <style scoped>
-.ecd__link { padding: 0; border: 0; background: none; color: var(--accent-ink); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
-.ecd__link:hover { text-decoration-thickness: 2px; }
+.ecd { width: 264px; }
 </style>

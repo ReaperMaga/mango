@@ -134,7 +134,7 @@ function applyTheme(monaco: MonacoApi) {
   const bare = (hex: string) => hex.slice(1, 7)
 
   const fg = c('--fg', dark ? '#e8ece9' : '#1f2522')
-  const faint = c('--fg-faint', dark ? '#8a958f' : '#6d7672')
+  const faint = c('--fg-subtle', dark ? '#8a958f' : '#6d7672')
   const keyword = c('--term-magenta', dark ? '#d39af0' : '#8e3fb0')
   const string = c('--term-green', dark ? '#8fcf9a' : '#2e8a4a')
   const number = c('--term-yellow', dark ? '#f4c062' : '#a86a00')
@@ -142,7 +142,7 @@ function applyTheme(monaco: MonacoApi) {
   const fn = c('--term-blue', dark ? '#7fb2f0' : '#2a64b8')
   const tag = c('--term-red', dark ? '#f0766b' : '#c4362c')
   const raised = c('--bg-raised', dark ? '#222a26' : '#ffffff')
-  const panel = c('--bg-panel', raised)
+  const panel = c('--bg-canvas', raised)
   const inset = c('--bg-inset', dark ? '#0f1311' : '#f6f8f7')
   const active = c('--bg-active', '#ffffff1a')
   const hover = c('--bg-hover', '#ffffff0d')
@@ -222,7 +222,7 @@ function applyTheme(monaco: MonacoApi) {
       'focusBorder': c('--accent-line', '#f5a52473'),
       'scrollbarSlider.background': line,
       'scrollbarSlider.hoverBackground': c('--line-strong', '#ffffff33'),
-      'scrollbarSlider.activeBackground': c('--fg-faint', '#ffffff44'),
+      'scrollbarSlider.activeBackground': c('--fg-subtle', '#ffffff44'),
       'scrollbar.shadow': '#00000000',
       // The minimap (Settings > Editor) on the editor's own ground; its slider like the scrollbar's.
       'minimap.background': c('--bg-canvas', dark ? '#141917' : '#fbfcfb'),

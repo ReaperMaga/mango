@@ -11,5 +11,5 @@ const { Icon } = usePlanner().mango.ui.components
 </template>
 
 <style scoped>
-:where(.pl-icon) { width: 15px; height: 15px; stroke-width: 1.75; flex: none; }
+:where(.pl-icon) { width: 16px; height: 16px; stroke-width: 1.75; flex: none; }
 </style>

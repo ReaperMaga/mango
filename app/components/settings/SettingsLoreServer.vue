@@ -7,7 +7,6 @@ import { useLore } from '~/stores/lore'
 import { useEnvironments } from '~/stores/environments'
 import LoreLoginJob from './LoreLoginJob.vue'
 import SettingsItem from './SettingsItem.vue'
-import SettingsStatus from './SettingsStatus.vue'
 import SettingsLoreForm from './SettingsLoreForm.vue'
 
 /**
@@ -163,25 +162,19 @@ onMounted(() => { if (!state.value) void lore.check(props.server.url) })
   <SettingsItem ref="item" :name="server.name" :meta="[server.url, ...status.details]">
     <template #icon><Server /></template>
     <template #meta>
-      <code class="url selectable">{{ server.url }}</code>
-      <span v-for="(d, i) in status.details" :key="i" class="selectable">{{ d }}</span>
-      <button
-        v-if="place"
+      <span class="m-mono url selectable">{{ server.url }}</span><template v-for="(d, i) in status.details" :key="i"> · <span class="selectable">{{ d }}</span></template><template v-if="place"> · <button
         type="button"
-        class="origin"
+        class="link"
         :title="server.insideUrl ? t('lore.servers.insideUrl', { url: server.insideUrl }) : t('lore.servers.openOrigin')"
         @click="openOrigin"
-      >
-        {{ t('lore.servers.setUpIn', { place: place.label }) }}
-      </button>
+      >{{ t('lore.servers.setUpIn', { place: place.label }) }}</button></template>
     </template>
 
-    <SettingsStatus :tone="status.tone" role="status">{{ status.word }}</SettingsStatus>
-    <UiButton v-if="canSignIn && !signingIn" size="sm" data-land @click="signIn">{{ t('lore.servers.signIn') }}</UiButton>
+    <UiStatus :tone="status.tone" role="status">{{ status.word }}</UiStatus>
+    <UiButton v-if="canSignIn && !signingIn" data-land @click="signIn">{{ t('lore.servers.signIn') }}</UiButton>
     <UiMenu :items="moreItems" placement="bottom-end" :width="200" :label="t('lore.servers.more', { name: server.name })">
       <template #default="{ toggle, open }">
         <UiIconButton
-          size="sm"
           data-land
           :label="t('lore.servers.more', { name: server.name })"
           :active="open"
@@ -193,7 +186,6 @@ onMounted(() => { if (!state.value) void lore.check(props.server.url) })
     </UiMenu>
 
     <template v-if="editing || actionError || signingIn" #below>
-      <div class="below">
         <SettingsLoreForm
           v-if="editing"
           :server="server"
@@ -204,26 +196,15 @@ onMounted(() => { if (!state.value) void lore.check(props.server.url) })
           @save="save"
           @cancel="editing = false"
         />
-        <p v-if="actionError" class="err selectable" role="alert">{{ actionError }}</p>
+        <p v-if="actionError" class="bad selectable" role="alert">{{ actionError }}</p>
         <LoreLoginJob v-if="signingIn" :url="server.url" :name="server.name" @close="signInClosed" />
-      </div>
     </template>
   </SettingsItem>
 </template>
 
 <style scoped>
-.url { font-size: 11px; color: var(--fg-subtle); overflow-wrap: anywhere; }
-.origin {
-  font: inherit;
-  color: var(--fg-subtle);
-  border-radius: var(--radius-xs);
-  text-decoration: underline;
-  text-decoration-color: transparent;
-  text-underline-offset: 2px;
-  transition: color var(--dur-fast) var(--ease-out), text-decoration-color var(--dur-fast) var(--ease-out);
-}
-.origin:hover { color: var(--fg-muted); text-decoration-color: currentColor; }
-.below { display: grid; gap: var(--space-2); }
-.below :deep(.job) { margin: 0; }
-.err { margin: 0; font-size: var(--text-xs); color: var(--ripe-error-fg); text-wrap: pretty; }
+.url { font-size: var(--text-xs); }
+.bad { margin: 0; color: var(--ripe-error-fg); text-wrap: pretty; }
+.link { font: inherit; color: var(--fg-muted); border-radius: var(--radius-xs); text-decoration: underline; text-underline-offset: 3px; }
+.link:hover { color: var(--fg); }
 </style>

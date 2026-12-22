@@ -30,6 +30,12 @@ const { t } = useI18n()
 /** Rows drawn before the reader asks for the rest. */
 const PAGE = 1200
 
+/** A hunk's line: what it is in ("@@ function save()"), or its ranges when git names nothing. */
+function hunkTitle(line: string): string {
+  const m = line.match(/^(@{2,}) .+? @{2,}\s*(.*)$/)
+  return m?.[2] ? `@@ ${m[2]}` : line
+}
+
 const parsed = computed(() => {
   const lines: Line[] = []
   let binary = false
@@ -57,7 +63,7 @@ const parsed = computed(() => {
       oldN = Number.parseInt(ranges[0]?.slice(1) ?? '', 10) || 0
       newN = Number.parseInt(ranges[ranges.length - 1]?.slice(1) ?? '', 10) || 0
       inHunk = true
-      lines.push({ kind: 'hunk', text: line, n: null, o: null, w: null })
+      lines.push({ kind: 'hunk', text: hunkTitle(line), n: null, o: null, w: null })
       continue
     }
     if (line.startsWith('diff --git ') || line.startsWith('diff --cc ') || line.startsWith('diff --combined ')) { inHunk = false; continue }
@@ -91,6 +97,54 @@ const showAll = ref(false)
 watch(() => props.text, () => (showAll.value = false))
 const visible = computed(() => (showAll.value ? parsed.value.lines : parsed.value.lines.slice(0, PAGE)))
 const hidden = computed(() => parsed.value.lines.length - visible.value.length)
+
+/** The first line of every run of changed lines: where the arrows stop. */
+const starts = computed(() => {
+  const at = new Set<Line>()
+  let inside = false
+  for (const l of visible.value) {
+    const changed = l.kind === 'add' || l.kind === 'del'
+    if (changed && !inside) at.add(l)
+    if (l.kind !== 'meta') inside = changed
+  }
+  return at
+})
+const hasChanges = computed(() => starts.value.size > 0)
+
+const scroller = ref<HTMLElement | null>(null)
+/** The change the arrows stand on; null once the reader scrolled away by hand. */
+const at = ref<number | null>(null)
+watch(() => props.text, () => { at.value = null })
+
+/** Scroll to the next (1) or previous (-1) change. */
+async function jump(dir: 1 | -1) {
+  const marks = () => [...(scroller.value?.querySelectorAll<HTMLElement>('[data-change]') ?? [])]
+  let all = marks()
+  if (!all.length || !scroller.value) return
+  const top = scroller.value.scrollTop
+  let to: number
+  if (at.value !== null) to = at.value + dir
+  else if (dir > 0) to = all.findIndex(m => m.offsetTop >= top)
+  else to = all.findLastIndex(m => m.offsetTop < top)
+  // The next change may be among the lines not drawn yet.
+  if (dir > 0 && (to < 0 || to >= all.length) && hidden.value > 0) {
+    const last = all.length
+    showAll.value = true
+    await nextTick()
+    all = marks()
+    to = Math.min(last, all.length - 1)
+  }
+  to = to < 0 ? (dir > 0 ? all.length - 1 : 0) : Math.min(to, all.length - 1)
+  at.value = to
+  scroller.value.scrollTo({ top: Math.max(0, all[to]!.offsetTop - 60) })
+}
+defineExpose({ jump, hasChanges })
+
+const release = () => { at.value = null }
+/** The nth change's row, for the mark on the one the arrows stand on. */
+const order = computed(() => new Map([...starts.value].map((l, i) => [l, i])))
+const isAt = (...lines: (Line | null)[]) => at.value !== null && lines.some(l => l && order.value.get(l) === at.value)
+const startsChange = (...lines: (Line | null)[]) => (lines.some(l => l && starts.value.has(l)) ? '' : undefined)
 
 /** What to say when there are no lines to draw. */
 const empty = computed(() => {
@@ -151,21 +205,27 @@ const sideBySide = computed(() => {
 
     <div
       v-if="visible.length && sideBySide"
-      class="gd__scroll gd__scroll--split selectable"
+      ref="scroller"
+      class="gd__scroll selectable"
       role="table"
       :aria-label="t('git.diff.splitLabel')"
       tabindex="0"
       :style="{ '--gd-digits': parsed.digits }"
+      @wheel.passive="release"
+      @pointerdown="release"
+      @keydown="release"
     >
       <template v-for="(r, i) in rows" :key="i">
-        <div v-if="r.head !== undefined" class="gd__head" role="row">{{ r.head }}</div>
-        <div v-else class="gd__pair" role="row">
-          <div class="gd__side" :class="r.left ? `gd__side--${r.left.kind}` : 'gd__side--none'" role="cell">
+        <div v-if="r.head !== undefined" class="gd__head" role="row"><span role="cell">{{ r.head }}</span></div>
+        <div v-else class="gd__pair" :class="{ 'is-at': isAt(r.left, r.right) }" role="row" :data-change="startsChange(r.left, r.right)">
+          <div class="gd__side" :class="`is-${r.left?.kind ?? 'none'}`" role="cell">
             <span class="gd__num tabular" aria-hidden="true">{{ r.left?.o ?? '' }}</span>
+            <span class="gd__sign" aria-hidden="true">{{ r.left ? sign[r.left.kind] : '' }}</span>
             <span class="gd__text">{{ r.left ? (r.left.text || ' ') : '' }}</span>
           </div>
-          <div class="gd__side" :class="r.right ? `gd__side--${r.right.kind}` : 'gd__side--none'" role="cell">
+          <div class="gd__side" :class="`is-${r.right?.kind ?? 'none'}`" role="cell">
             <span class="gd__num tabular" aria-hidden="true">{{ r.right?.w ?? '' }}</span>
+            <span class="gd__sign" aria-hidden="true">{{ r.right ? sign[r.right.kind] : '' }}</span>
             <span class="gd__text">{{ r.right ? (r.right.text || ' ') : '' }}</span>
           </div>
         </div>
@@ -174,19 +234,34 @@ const sideBySide = computed(() => {
 
     <div
       v-else-if="visible.length"
+      ref="scroller"
       class="gd__scroll selectable"
       role="table"
       :aria-label="t('git.diff.label')"
       tabindex="0"
       :style="{ '--gd-digits': parsed.digits }"
+      @wheel.passive="release"
+      @pointerdown="release"
+      @keydown="release"
     >
-      <!-- One box as wide as the longest line, so row tints reach the end when scrolled sideways. -->
+      <!-- One box as wide as the longest line, so row washes reach the end when scrolled sideways. -->
       <div class="gd__lines">
-        <div v-for="(l, i) in visible" :key="i" class="gd__line" :class="`gd__line--${l.kind}`" role="row">
-          <button v-if="comments && l.n" type="button" class="gd__num gd__comment tabular"
-            :aria-label="t('runUI.line', { n: l.n })" :title="t('runUI.line', { n: l.n })"
-            @click="$emit('comment', { n: l.n, side: l.kind === 'del' ? 'before' : 'after', text: l.text })">{{ l.n }}</button>
-          <span v-else class="gd__num tabular" aria-hidden="true">{{ l.n ?? '' }}</span>
+        <div
+          v-for="(l, i) in visible"
+          :key="i"
+          class="gd__line"
+          :class="[`is-${l.kind}`, { 'is-at': isAt(l) }]"
+          role="row"
+          :data-change="startsChange(l)"
+        >
+          <button v-if="comments && l.kind === 'del' && l.o" type="button" class="gd__num gd__comment tabular"
+            :aria-label="t('runUI.line', { n: l.o })" :title="t('runUI.line', { n: l.o })"
+            @click="$emit('comment', { n: l.o, side: 'before', text: l.text })">{{ l.o }}</button>
+          <span v-else class="gd__num tabular" aria-hidden="true">{{ l.o ?? '' }}</span>
+          <button v-if="comments && l.w" type="button" class="gd__num gd__comment tabular"
+            :aria-label="t('runUI.line', { n: l.w })" :title="t('runUI.line', { n: l.w })"
+            @click="$emit('comment', { n: l.w, side: 'after', text: l.text })">{{ l.w }}</button>
+          <span v-else class="gd__num tabular" aria-hidden="true">{{ l.w ?? '' }}</span>
           <span class="gd__sign" aria-hidden="true">{{ sign[l.kind] }}</span>
           <span class="gd__text" role="cell">{{ l.text || ' ' }}</span>
         </div>
@@ -201,116 +276,67 @@ const sideBySide = computed(() => {
 </template>
 
 <style scoped>
-.gd__line .gd__comment { pointer-events: auto; color: var(--accent-ink); cursor: pointer; }
-.gd__comment:hover { background: var(--accent-soft); }
-.gd {
-  margin: 2px 0 var(--space-2);
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-md);
-  background: var(--bg-inset);
-  overflow: hidden;
-}
-.gd__note {
-  margin: 0;
-  padding: var(--space-2) var(--space-3);
-  font-size: var(--text-xs);
-  line-height: var(--leading-normal);
-  color: var(--fg-subtle);
-  overflow-wrap: anywhere;
-}
-.gd__note code { font-size: var(--text-2xs); color: var(--fg-muted); }
-.gd__note--error { color: var(--ripe-error-fg); font-family: var(--font-mono); white-space: pre-wrap; }
-.gd__note + .gd__scroll, .gd__scroll + .gd__note, .gd__more + .gd__note, .gd__note + .gd__note { border-top: 1px solid var(--line-soft); }
+.gd { margin: 0 0 var(--space-2); border: 1px solid var(--line-soft); border-radius: var(--radius-lg); overflow: hidden; }
+.gd__note { margin: 0; padding: 8px 16px; font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
+.gd__note code { font: 400 var(--text-code)/var(--lh-sm) var(--font-mono); color: var(--fg); }
+.gd__note--error { color: var(--ripe-error-fg); white-space: pre-wrap; }
 
 .gd__scroll {
+  position: relative;
   max-height: 340px;
-  padding: 6px 0;
+  padding: 8px 0;
   overflow: auto;
-  font-family: var(--font-mono);
+  font: 400 var(--text-code)/var(--lh-sm) var(--font-mono);
   font-variant-ligatures: none;
-  font-size: var(--text-xs);
-  line-height: 1.7;
   tab-size: 4;
 }
-.gd__scroll:focus-visible { outline-offset: -2px; border-radius: var(--radius-md); }
+.gd__scroll:focus-visible { outline-offset: -2px; }
+
+/* Two columns of line numbers, the sign, the code. */
 .gd__lines { width: max-content; min-width: 100%; }
-.gd__line { display: flex; padding-right: var(--space-3); white-space: pre; }
+.gd__line { display: flex; padding-right: 16px; white-space: pre; }
 .gd__num {
   flex: none;
-  width: calc(var(--gd-digits, 2) * 1ch + var(--space-3));
-  padding-right: 2px;
+  width: calc(var(--gd-digits, 2) * 1ch + 16px);
+  padding: 0 8px 0 0;
   text-align: right;
-  color: var(--fg-faint);
+  font: inherit;
+  color: var(--fg-subtle);
   user-select: none;
   -webkit-user-select: none;
 }
-.gd__sign {
-  flex: none;
-  width: 18px;
-  text-align: center;
-  color: var(--fg-faint);
-  user-select: none;
-  -webkit-user-select: none;
-}
-.gd__text { color: var(--fg-muted); }
+.gd__sign { flex: none; width: 24px; padding-left: 8px; user-select: none; -webkit-user-select: none; }
+.gd__comment { cursor: pointer; }
+.gd__comment:hover { color: var(--fg); text-decoration: underline; }
+.gd__comment:focus-visible { outline-offset: -2px; }
 
-.gd__line--add { background: var(--diff-add-bg); }
-.gd__line--add .gd__sign, .gd__line--add .gd__text { color: var(--diff-add-fg); }
-.gd__line--del { background: var(--diff-del-bg); }
-.gd__line--del .gd__sign, .gd__line--del .gd__text { color: var(--diff-del-fg); }
-.gd__line--hunk { margin: 4px 0; padding-left: var(--space-3); border-block: 1px solid var(--line-soft); background: var(--bg-hover); }
-.gd__line--hunk:first-child { margin-top: -6px; border-top: 0; }
-.gd__line--hunk .gd__num, .gd__line--hunk .gd__sign { display: none; }
-.gd__line--hunk .gd__text, .gd__line--meta .gd__text { color: var(--fg-faint); }
+.is-add { background: var(--diff-add-bg); }
+.is-del { background: var(--diff-del-bg); }
+.is-add > .gd__sign { color: var(--diff-add-fg); }
+.is-del > .gd__sign { color: var(--diff-del-fg); }
+:is(.is-add, .is-del) > .gd__num { color: var(--fg-muted); }
+:is(.is-hunk, .is-meta) > .gd__text { color: var(--fg-subtle); }
+.gd__line.is-hunk:not(:first-child) { margin-top: 8px; }
+/* The change the arrows stand on. */
+.is-at .gd__num, .is-at .gd__sign { color: var(--fg); font-weight: var(--strong); }
 
 /* ---------- main pane (fill) ---------- */
-.gd--fill {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  margin: 0;
-  border: 0;
-  border-radius: 0;
-}
-.gd--fill .gd__scroll { flex: 1; min-height: 0; max-height: none; font-size: var(--text-sm); }
-.gd--fill .gd__scroll:focus-visible { border-radius: 0; }
+.gd--fill { display: flex; flex-direction: column; height: 100%; margin: 0; border: 0; border-radius: 0; }
+.gd--fill .gd__scroll { flex: 1; min-height: 0; max-height: none; }
+.gd--fill .gd__num { width: max(40px, calc(var(--gd-digits, 2) * 1ch + 16px)); }
+.gd--fill :is(.gd__line, .gd__side) > .gd__num:first-child { width: max(56px, calc(var(--gd-digits, 2) * 1ch + 24px)); }
 
 /* ---------- side by side ---------- */
-.gd__scroll--split { padding: 0 0 6px; }
-.gd__pair { display: grid; grid-template-columns: 1fr 1fr; }
-.gd__side {
-  display: flex;
-  min-width: 0;
-  padding-right: var(--space-3);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
+.gd__pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.gd__side { display: flex; min-width: 0; padding-right: 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.gd__side .gd__text { min-width: 0; }
 .gd__side + .gd__side { border-left: 1px solid var(--line-soft); }
-.gd__side .gd__num { margin-right: var(--space-3); }
-.gd__side--del { background: var(--diff-del-bg); }
-.gd__side--del .gd__text { color: var(--diff-del-fg); }
-.gd__side--add { background: var(--diff-add-bg); }
-.gd__side--add .gd__text { color: var(--diff-add-fg); }
-/* The side with no counterpart: a quiet hatch-free blank, slightly sunk. */
-.gd__side--none { background: var(--bg-hover); }
-.gd__head {
-  padding: 2px var(--space-3);
-  border-block: 1px solid var(--line-soft);
-  background: var(--bg-hover);
-  color: var(--fg-faint);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.gd__head:first-child { border-top: 0; }
+/* Nothing stood here on this side. */
+.gd__side.is-none { background: var(--bg-inset); }
+.gd__head { padding: 0 16px 0 calc(max(56px, var(--gd-digits, 2) * 1ch + 24px) + 24px); color: var(--fg-subtle); white-space: pre-wrap; overflow-wrap: anywhere; }
+.gd__head:not(:first-child) { padding-top: 8px; }
 
-.gd__more {
-  display: block;
-  width: 100%;
-  height: 28px;
-  border-top: 1px solid var(--line-soft);
-  font-size: var(--text-xs);
-  color: var(--fg-subtle);
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
+.gd__more { flex: none; display: block; width: 100%; height: var(--h-row); border-top: 1px solid var(--line-soft); font-size: var(--text-sm); color: var(--fg-muted); }
 .gd__more:hover { background: var(--bg-hover); color: var(--fg); }
+.gd__more:focus-visible { outline-offset: -2px; }
 </style>

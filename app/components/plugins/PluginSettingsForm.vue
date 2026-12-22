@@ -2,8 +2,6 @@
 import type { PluginSettingField } from '~/types/ipc'
 import { usePlugins } from '~/stores/plugins'
 import SettingsRow from '~/components/settings/SettingsRow.vue'
-import SettingsSwitch from '~/components/settings/SettingsSwitch.vue'
-import SettingsSelect from '~/components/settings/SettingsSelect.vue'
 
 /**
  * A plugin's declarative settings (`settings` in its manifest) as Settings rows, for a SettingsGroup: a
@@ -59,89 +57,46 @@ const hintOf = (f: PluginSettingField) => [f.description?.replace(/\.\s*$/, ''),
   <template v-for="f in fields" :key="f.key">
     <SettingsRow v-if="f.type === 'boolean'" :label="f.label" :hint="f.description">
       <template #default="{ labelId }">
-        <SettingsSwitch :model-value="bool(f)" :labelledby="labelId" @update:model-value="v => set(f, v)" />
+        <UiSwitch :model-value="bool(f)" :labelledby="labelId" @update:model-value="v => set(f, v)" />
       </template>
     </SettingsRow>
 
     <SettingsRow v-else-if="f.type === 'select'" :label="f.label" :hint="f.description">
       <template #default="{ labelId }">
-        <SettingsSelect :model-value="selected(f)" :options="options(f)" :labelledby="labelId" :label="f.label" @update:model-value="v => set(f, v)" />
+        <UiSelect :model-value="selected(f)" :options="options(f)" :labelledby="labelId" :label="f.label" @update:model-value="v => set(f, v)" />
       </template>
     </SettingsRow>
 
     <SettingsRow v-else-if="f.type === 'number'" :label="f.label" :hint="hintOf(f)">
       <template #default="{ labelId }">
-        <input
-          class="psf__input psf__input--number tabular"
+        <UiInput
+          class="psf__n tabular"
           type="number"
-          :value="str(f)"
+          :model-value="str(f)"
           :min="f.min"
           :max="f.max"
           :placeholder="f.placeholder"
           :aria-labelledby="labelId"
           @change="setNumber(f, $event)"
           @keydown.enter="($event.target as HTMLInputElement).blur()"
-        >
+        />
       </template>
     </SettingsRow>
 
     <SettingsRow v-else-if="f.type === 'text'" :label="f.label" :hint="f.description" stacked>
       <template #default="{ labelId }">
-        <textarea
-          class="psf__input psf__input--area"
-          rows="4"
-          :value="str(f)"
-          :placeholder="f.placeholder"
-          :aria-labelledby="labelId"
-          spellcheck="false"
-          @input="set(f, ($event.target as HTMLTextAreaElement).value)"
-        />
+        <UiTextarea :model-value="str(f)" :rows="4" :placeholder="f.placeholder" :aria-labelledby="labelId" spellcheck="false" @update:model-value="v => set(f, String(v))" />
       </template>
     </SettingsRow>
 
     <SettingsRow v-else :label="f.label" :hint="f.description">
       <template #default="{ labelId }">
-        <input
-          class="psf__input psf__input--text"
-          type="text"
-          :value="str(f)"
-          :placeholder="f.placeholder"
-          :aria-labelledby="labelId"
-          spellcheck="false"
-          autocomplete="off"
-          @input="set(f, ($event.target as HTMLInputElement).value)"
-        >
+        <UiInput :model-value="str(f)" :placeholder="f.placeholder" :aria-labelledby="labelId" spellcheck="false" autocomplete="off" @update:model-value="v => set(f, String(v))" />
       </template>
     </SettingsRow>
   </template>
 </template>
 
 <style scoped>
-/* Fields look like the settings select: a canvas well edged by a line, accent on focus. */
-.psf__input {
-  height: 28px;
-  padding: 0 10px;
-  color: var(--fg);
-  background: var(--bg-canvas);
-  border: 0;
-  border-radius: var(--radius-sm);
-  box-shadow: inset 0 0 0 1px var(--line);
-  font-size: var(--text-sm);
-  transition: box-shadow var(--dur-fast) var(--ease-out);
-}
-.psf__input::placeholder { color: var(--fg-faint); }
-.psf__input:hover:not(:focus) { box-shadow: inset 0 0 0 1px var(--line-strong); }
-.psf__input:focus-visible { outline: none; }
-.psf__input:focus { box-shadow: inset 0 0 0 1px var(--accent-line), 0 0 0 3px var(--accent-soft); }
-.psf__input--text { width: 260px; max-width: 100%; }
-.psf__input--number { width: 110px; }
-.psf__input--area {
-  display: block;
-  width: 100%;
-  height: auto;
-  min-height: 80px;
-  padding: var(--space-2) var(--space-3);
-  line-height: var(--leading-normal, 1.5);
-  resize: vertical;
-}
+.m-set__c > .psf__n.m-box { width: 112px; }
 </style>

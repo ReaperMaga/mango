@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { ChevronDown, Laptop, Server } from 'lucide-vue-next'
 import type { EnvRemote } from '~/types/ipc'
 import { useEnvironments } from '~/stores/environments'
 import { useWorkspace } from '~/stores/workspace'
@@ -7,29 +6,28 @@ import { useWorkspace } from '~/stores/workspace'
 /**
  * "Where": this computer or an environment, for Open folder, New project and Clone. A select
  * that lists the environments by server (the ones joined from a link last), refreshed when it opens.
- * `field` sits in a form like an input; `quiet` sits in running text (the welcome hub).
  */
-const props = withDefaults(defineProps<{
+const props = defineProps<{
   modelValue: EnvRemote | null
-  variant?: 'field' | 'quiet'
   id?: string
   disabled?: boolean
-  /** Names the choice for assistive tech when no <label> points at it, e.g. "Projects go to". */
-  label?: string
   /** Shown instead of "This computer" while nothing is chosen (a picker that needs an environment). */
   placeholder?: string
-}>(), { variant: 'field', id: undefined, disabled: false, label: undefined, placeholder: undefined })
+}>()
 const emit = defineEmits<{ 'update:modelValue': [where: EnvRemote | null] }>()
 
 const { t } = useI18n()
 const ws = useWorkspace()
 const envs = useEnvironments()
 
-const shown = computed(() => (!props.modelValue && props.placeholder ? { label: props.placeholder, sub: null } : whereLabel(props.modelValue)))
 const state = computed(() => (props.modelValue ? envState(props.modelValue.hostId, props.modelValue.instance) : null))
-/** A mark only when something is wrong or changing: a running environment needs no badge. */
-const mark = computed(() => (state.value && ['off', 'moving', 'bad'].includes(state.value.tone) ? state.value : null))
-
+/** Its state is said only when something is wrong or changing: a running environment needs no word. */
+const text = computed(() => {
+  if (!props.modelValue && props.placeholder) return ''
+  const { label, sub } = whereLabel(props.modelValue)
+  const off = state.value && ['off', 'moving', 'bad'].includes(state.value.tone) ? state.value.label : null
+  return `${sub ? `${label} · ${sub}` : label}${off ? ` · ${off}` : ''}`
+})
 const items = computed(() => whereItems(
   props.modelValue,
   w => emit('update:modelValue', w),
@@ -38,43 +36,9 @@ const items = computed(() => whereItems(
     envs.openView()
   },
 ))
-
-function open(toggle: () => void) {
-  toggle()
-  void refreshEnvs()
-}
 onMounted(() => { if (!envs.loaded) envs.load().catch(() => {}) })
 </script>
 
 <template>
-  <UiMenu :items="items" :width="300" :label="t('project.where')">
-    <template #default="{ toggle, open: isOpen }">
-      <button
-        :id="id"
-        type="button"
-        class="input-select"
-        :class="{ input: variant === 'field', 'input-select--small': variant === 'quiet' }"
-        aria-haspopup="menu"
-        :aria-expanded="isOpen"
-        :disabled="disabled"
-        :aria-label="label ? `${label}: ${shown.label}${shown.sub ? ` ${shown.sub}` : ''}` : undefined"
-        :title="mark ? `${shown.label} ${shown.sub ?? ''}: ${mark.label}` : undefined"
-        @click="open(toggle)"
-      >
-        <component :is="modelValue || placeholder ? Server : Laptop" class="pw__icon" aria-hidden="true" />
-        <span class="pw__label" :class="{ 'is-placeholder': !modelValue && placeholder }">{{ shown.label }}</span>
-        <span v-if="shown.sub" class="pw__sub">{{ shown.sub }}</span>
-        <EnvsEnvStatus v-if="mark" class="pw__mark" :status="mark.status" />
-        <ChevronDown class="select-caret" aria-hidden="true" />
-      </button>
-    </template>
-  </UiMenu>
+  <UiSelect :id="id" :items="items" :text="text" :placeholder="placeholder" :disabled="disabled" :label="t('project.where')" @click.capture="refreshEnvs()" />
 </template>
-
-<style scoped>
-.pw__icon { flex: none; width: 14px; height: 14px; stroke-width: 1.75; color: var(--fg-subtle); }
-.pw__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.pw__label.is-placeholder { color: var(--fg-faint); }
-.pw__sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle); font-weight: 400; }
-.pw__mark { flex: none; }
-</style>

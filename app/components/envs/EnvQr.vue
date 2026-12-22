@@ -52,10 +52,10 @@ const qr = computed(() => {
   display: grid;
   place-items: center;
   /* The quiet zone a scanner needs: about four modules at the usual sizes. */
-  padding: var(--space-3);
-  background: var(--bg-panel);
+  padding: 12px;
+  background: var(--bg-canvas);
   border: 1px solid var(--line);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
 }
 .qr__code { display: block; width: 100%; height: auto; }
 .qr__code path { fill: var(--fg); }

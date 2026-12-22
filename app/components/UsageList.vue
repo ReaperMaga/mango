@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ExternalLink, RotateCcw } from 'lucide-vue-next'
+import { ExternalLink } from 'lucide-vue-next'
 import { useUsage } from '~/stores/usage'
 import { useEnvironments } from '~/stores/environments'
 import { AGENTS, isProvider, type AgentId } from '~/types/chat'
@@ -13,7 +13,7 @@ import { limitLabel } from '~/utils/usageSummary'
 
 /**
  * Each agent's plan limits (the 5-hour and weekly windows, any per-model limit) and when each
- * starts over, as the CLI reports them. Shown in the Usage dialog and in each agent's page in Settings > Agents.
+ * starts over, as the CLI reports them: a line each, the number in its colour once it runs short.
  * Whoever shows it asks the store to read (`useUsage().refreshReadable()`).
  */
 const emit = defineEmits<{ 'sign-in': [agent?: AgentId] }>()
@@ -39,8 +39,8 @@ function manage(id: AgentId): { url: string; site: string; topUp: boolean; label
   return info?.manageUrl ? { url: info.manageUrl, site: siteOf(info.manageUrl), topUp: info.billing === 'tokens' } : null
 }
 
-type Level = 'ok' | 'high' | 'full'
-const level = (percent: number): Level => (percent >= 100 ? 'full' : percent >= 80 ? 'high' : 'ok')
+/** Quiet until it runs short, as at the sidebar's foot. */
+const level = (percent: number) => (percent >= 100 ? 'is-fail' : percent >= 80 ? 'is-run' : '')
 
 const clock = (at: number) => new Date(at).toLocaleTimeString(formatLocale(), { hour: '2-digit', minute: '2-digit' })
 
@@ -74,200 +74,64 @@ function signIn(agent?: AgentId) {
 </script>
 
 <template>
-    <section v-if="!ids.length && usage.loading" class="use__agent" aria-busy="true">
-      <ul class="use__rows" aria-hidden="true">
-        <li v-for="n in 2" :key="n" class="use__row is-skeleton">
-          <span class="use__label"><span class="use__ghost" /></span>
-          <span class="use__track" />
-          <span class="use__pct" />
-          <span class="use__reset"><span class="use__ghost use__ghost--short" /></span>
-        </li>
-      </ul>
-    </section>
-    <div v-else-if="!ids.length" class="use__msg use__empty">
-      <span>{{ t('shell.usage.none') }}</span>
-      <UiButton variant="ghost" size="sm" @click="signIn">{{ t('common.actions.signIn') }}</UiButton>
-    </div>
-    <section v-for="id in ids" :key="id" class="use__agent" :aria-busy="usage.entries[id].loading || undefined">
-      <header class="use__head">
-        <h3 class="use__name">{{ AGENTS[id].name }}</h3>
-        <span v-if="usage.entries[id].usage?.plan && !usage.entries[id].error" class="use__plan">{{ isProvider(id) ? usage.entries[id].usage!.plan : t('shell.usage.plan', { plan: usage.entries[id].usage!.plan! }) }}</span>
-        <span v-if="usage.entries[id].simulated" class="use__sim" :title="t('shell.usage.simulatedTitle')">{{ t('shell.usage.simulated') }}</span>
-        <span v-if="usage.entries[id].loading && usage.entries[id].usage" class="use__ring" role="status" :aria-label="t('shell.usage.reading')" />
-      </header>
-
-      <div v-if="usage.entries[id].resets.length" class="use__reset-note" role="status">
-        <RotateCcw class="use__reset-icon" aria-hidden="true" />
-        <ul class="use__reset-list">
-          <li v-for="r in usage.entries[id].resets" :key="`${r.windowId}-${r.at}`">
-            <i18n-t keypath="shell.usage.resetEarly" scope="global">
-              <template #window><strong>{{ limitLabel({ id: r.windowId, label: r.label }) }}</strong></template>
-              <template #from>{{ r.from }}</template>
-              <template #to>{{ r.to }}</template>
-            </i18n-t>
-            {{ ' ' }}
-            <span class="use__reset-when">{{ t('shell.usage.noticed', { when: whenText(r.at) }) }}</span>
-          </li>
-        </ul>
-        <UiButton variant="ghost" size="sm" @click="usage.dismissResets(id)">{{ t('shell.usage.dismiss') }}</UiButton>
+  <UiStatus v-if="!ids.length && usage.loading" tone="busy">{{ t('shell.usage.readingNow') }}</UiStatus>
+  <div v-else-if="!ids.length" class="use__line">
+    <span class="m-grow m-second">{{ t('shell.usage.none') }}</span>
+    <UiButton @click="signIn()">{{ t('common.actions.signIn') }}</UiButton>
+  </div>
+  <section v-for="id in ids" :key="id" :aria-busy="usage.entries[id].loading || undefined">
+    <header class="use__line use__head">
+      <UiAgentIcon :agent="id" />
+      <h3 class="m-name">{{ AGENTS[id].name }}</h3>
+      <span v-if="usage.entries[id].usage?.plan && !usage.entries[id].error" class="m-small m-quiet">{{ isProvider(id) ? usage.entries[id].usage!.plan : t('shell.usage.plan', { plan: usage.entries[id].usage!.plan! }) }}</span>
+      <span v-if="usage.entries[id].simulated" class="m-small m-quiet" :title="t('shell.usage.simulatedTitle')">{{ t('shell.usage.simulated') }}</span>
+    </header>
+    <template v-if="usage.entries[id].usage">
+      <div v-for="w in usage.entries[id].usage!.windows" :key="w.id" class="use__row">
+        <span class="m-cut">{{ limitLabel(w) }}</span>
+        <span class="m-small m-quiet tabular" :title="resetTitle(w.resetsAt)">{{ resetText(w.resetsAt, now) }}</span>
+        <span
+          class="use__pct tabular"
+          :class="level(w.percent)"
+          role="meter"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          :aria-valuenow="Math.round(w.percent)"
+          :aria-label="t('shell.usage.meter', { agent: AGENTS[id].name, window: limitLabel(w) })"
+        >{{ Math.round(w.percent) }}%</span>
       </div>
-
-      <template v-if="usage.entries[id].usage">
-        <ul v-if="usage.entries[id].usage!.windows.length" class="use__rows">
-          <li v-for="w in usage.entries[id].usage!.windows" :key="w.id" class="use__row" :class="`is-${level(w.percent)}`">
-            <span class="use__label">{{ limitLabel(w) }}</span>
-            <span
-              class="use__track"
-              role="meter"
-              aria-valuemin="0"
-              aria-valuemax="100"
-              :aria-valuenow="Math.round(w.percent)"
-              :aria-label="t('shell.usage.meter', { agent: AGENTS[id].name, window: limitLabel(w) })"
-            >
-              <span class="use__fill" :style="{ '--rest': `${100 - w.percent}%` }" />
-            </span>
-            <span class="use__pct tabular">{{ Math.round(w.percent) }}%</span>
-            <span class="use__reset tabular" :title="resetTitle(w.resetsAt)">{{ resetText(w.resetsAt, now) }}</span>
-          </li>
-        </ul>
-        <p v-if="usage.entries[id].usage!.balance" class="use__balance" :class="{ 'is-low': usage.entries[id].usage!.balance!.low }">
-          <span class="tabular">{{ usage.entries[id].usage!.balance!.text }}</span>
+      <p v-if="usage.entries[id].usage!.balance" class="use__more tabular" :class="{ 'is-fail': usage.entries[id].usage!.balance!.low }">{{ usage.entries[id].usage!.balance!.text }}</p>
+      <p v-if="usage.entries[id].usage!.note" class="use__more m-small m-quiet">{{ usage.entries[id].usage!.note }}</p>
+    </template>
+    <div v-if="usage.entries[id].resets.length" class="use__line use__more" role="status">
+      <div class="m-grow m-small">
+        <p v-for="r in usage.entries[id].resets" :key="`${r.windowId}-${r.at}`">
+          {{ t('shell.usage.resetEarly', { window: limitLabel({ id: r.windowId, label: r.label }), from: r.from, to: r.to }) }}
+          <span class="m-quiet">· {{ t('shell.usage.noticed', { when: whenText(r.at) }) }}</span>
         </p>
-        <p v-if="usage.entries[id].usage!.note || usage.entries[id].usage!.connect || manage(id)" class="use__note">
-          {{ usage.entries[id].usage!.note }}
-          <button v-if="usage.entries[id].usage!.connect" type="button" class="use__link" @click="signIn(id)">
-            {{ t('shell.usage.connectInSettings') }}
-          </button>
-          <button v-if="manage(id)" type="button" class="use__link" :title="manage(id)!.url" @click="openExternal(manage(id)!.url)">
-            {{ manage(id)!.label ?? (manage(id)!.topUp ? t('agents.providers.topUpOn', { site: manage(id)!.site }) : t('agents.subscription.manage', { site: manage(id)!.site })) }}<ExternalLink aria-hidden="true" />
-          </button>
-        </p>
-      </template>
-    </section>
+      </div>
+      <UiButton variant="ghost" size="sm" @click="usage.dismissResets(id)">{{ t('shell.usage.dismiss') }}</UiButton>
+    </div>
+    <div v-if="usage.entries[id].usage && (usage.entries[id].usage!.connect || manage(id))" class="use__more use__acts">
+      <UiButton v-if="usage.entries[id].usage!.connect" variant="ghost" size="sm" @click="signIn(id)">{{ t('shell.usage.connectInSettings') }}</UiButton>
+      <UiButton v-if="manage(id)" variant="ghost" size="sm" :title="manage(id)!.url" @click="openExternal(manage(id)!.url)">
+        <ExternalLink />{{ manage(id)!.label ?? (manage(id)!.topUp ? t('agents.providers.topUpOn', { site: manage(id)!.site }) : t('agents.subscription.manage', { site: manage(id)!.site })) }}
+      </UiButton>
+    </div>
+  </section>
 </template>
 
 <style scoped>
-.use__agent {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-4) 0;
-  border-bottom: 1px solid var(--line);
-}
-.use__agent:last-child { border-bottom: 0; padding-bottom: 0; }
-
-.use__head { display: flex; align-items: baseline; gap: var(--space-2); min-height: 20px; }
-.use__name { margin: 0; font-size: var(--text-md); font-weight: 600; }
-.use__plan { font-size: var(--text-xs); color: var(--fg-subtle); }
-.use__sim {
-  font-size: var(--text-2xs);
-  color: var(--fg-faint);
-  padding: 1px var(--space-1);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-xs);
-}
-.use__ring {
-  align-self: center;
-  width: 11px;
-  height: 11px;
-  margin-left: auto;
-  border-radius: 50%;
-  border: 1.75px solid var(--fg-subtle);
-  border-right-color: transparent;
-  animation: use-turn 0.7s linear infinite;
-}
-@keyframes use-turn { to { transform: rotate(360deg); } }
-
-.use__rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
-.use__row {
-  display: grid;
-  grid-template-columns: 116px minmax(80px, 1fr) 40px 136px;
-  align-items: center;
-  gap: var(--space-3);
-  min-height: 26px;
-  font-size: var(--text-sm);
-}
-.use__label { color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.use__track {
-  position: relative;
-  height: 6px;
-  overflow: hidden;
-  border-radius: var(--radius-pill);
-  background: var(--bg-active);
-}
-.use__fill {
-  position: absolute;
-  inset: 0;
-  background: var(--paint-accent);
-  /* Revealed by clipping, not by width: no layout work while it moves. */
-  clip-path: inset(0 var(--rest, 100%) 0 0 round var(--radius-pill));
-  transition: clip-path var(--dur-med) var(--ease-out);
-}
-.use__pct { text-align: right; font-weight: 560; color: var(--fg); }
-.use__reset { color: var(--fg-subtle); font-size: var(--text-xs); white-space: nowrap; }
-
-.use__row.is-high .use__fill { background: var(--ripe-waiting); }
-.use__row.is-high .use__pct { color: var(--ripe-waiting-fg); }
-.use__row.is-full .use__fill { background: var(--ripe-error); }
-.use__row.is-full .use__pct { color: var(--ripe-error-fg); }
-
-/* Loading: the rows' shape, quietly breathing, until the first answer. */
-.use__row.is-skeleton .use__track,
-.use__ghost { animation: use-breathe 1.4s var(--ease-in-out) infinite alternate; }
-.use__ghost {
-  display: block;
-  width: 64px;
-  height: 8px;
-  border-radius: var(--radius-pill);
-  background: var(--bg-active);
-}
-.use__ghost--short { width: 88px; }
-@keyframes use-breathe { from { opacity: 1; } to { opacity: 0.45; } }
-
-.use__reset-note {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
-  font-size: var(--text-sm);
-  color: var(--fg-muted);
-  background: var(--bg-inset);
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-sm);
-}
-.use__reset-icon { flex: none; width: 14px; height: 14px; margin-top: 3px; stroke-width: 1.85; color: var(--ripe-queued); }
-.use__reset-list { flex: 1; min-width: 0; margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; padding-top: 1px; }
-.use__reset-list strong { font-weight: 560; color: var(--fg); }
-.use__reset-when { margin-left: var(--space-1); font-size: var(--text-xs); color: var(--fg-subtle); }
-.use__reset-note :deep(.btn) { flex: none; }
-.use__msg {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--text-sm);
-  color: var(--fg-muted);
-}
-.use__msg :deep(.btn) { margin-left: auto; }
-.use__empty { padding: var(--space-4) 0 0; }
-.use__note { margin: 0; font-size: var(--text-xs); color: var(--fg-subtle); max-width: 62ch; }
-.use__balance { margin: 0; font-size: var(--text-md); font-weight: 560; color: var(--fg); }
-.use__balance.is-low { color: var(--ripe-error-fg); }
-.use__link {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  margin-left: var(--space-1);
-  padding: 0;
-  font: inherit;
-  color: var(--accent-ink);
-  background: none;
-  border: 0;
-  cursor: pointer;
-}
-.use__link:hover { text-decoration: underline; }
-.use__link svg { width: 11px; height: 11px; }
-
-@media (prefers-reduced-motion: reduce) {
-  .use__ring, .use__row.is-skeleton .use__track, .use__ghost { animation: none; }
-}
+.use__line { display: flex; align-items: center; gap: 8px; }
+.use__head { min-height: var(--h-row); }
+.use__head h3 { margin: 0; font-size: inherit; }
+.use__row { display: grid; grid-template-columns: minmax(0, 1fr) auto 40px; column-gap: 16px; align-items: center; min-height: 24px; padding-left: 24px; color: var(--fg-muted); }
+.use__pct { color: var(--fg); text-align: right; }
+.use__pct.is-run { color: var(--ripe-running-fg); }
+.is-fail { color: var(--ripe-error-fg); }
+.use__more { margin: 4px 0 0; padding-left: 24px; }
+.use__more p { margin: 0; }
+.use__acts { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Their text, not their box, stands on the text's edge. */
+.use__acts > .btn:first-child { margin-left: -8px; }
 </style>

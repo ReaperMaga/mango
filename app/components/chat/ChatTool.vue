@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { ArrowUpRight, ChevronRight, CircleAlert, FileText, FilePen, FilePlus, GitBranchPlus, Search, SquareTerminal, Globe, Wrench } from 'lucide-vue-next'
 import type { Part } from '~/types/chat'
 import { openImage } from '~/utils/imageViewer'
 import { useThreads } from '~/stores/threads'
@@ -10,23 +9,13 @@ import { toolLabel, toolSummary } from '~/utils/chatTexts'
 import { stateOf } from '~/utils/linkState'
 import { checkSummary } from '~/utils/linkChecks'
 import { lineCounts, stripCd } from '~/utils/toolRows'
-import { baseName } from '~/utils/paths'
 import { chatRowsKey } from '~/composables/chatRows'
 
 type ToolPart = Extract<Part, { type: 'tool' }>
+/** One thing the agent did: what kind, on what, and how it ended. The row opens its output or its diff. */
 const props = defineProps<{ part: ToolPart }>()
 const { t } = useI18n()
 const rows = inject(chatRowsKey, null)
-
-const ICONS = {
-  read: FileText,
-  edit: FilePen,
-  write: FilePlus,
-  search: Search,
-  bash: SquareTerminal,
-  web: Globe,
-  other: Wrench,
-} as const
 
 const expandable = computed(() => !!(props.part.output || props.part.diff?.length))
 const open = ref(props.part.status === 'error')
@@ -41,30 +30,24 @@ const created = computed(() => createdBy(props.part))
 const links = useLinks()
 
 /**
- * What the row says. The call's own description when its CLI gave one, else the verb; a file's row names the
- * file and leaves its path to the dimmed part. The command or path follows, without a `cd` into the chat's folder.
+ * What the row says: the verb, then the command (without a `cd` into the chat's folder), path or address. The
+ * call's own description, when its CLI gave one, is the row's tooltip.
  */
-const FILES = new Set(['read', 'edit', 'write'])
 const text = computed(() => {
   const p = props.part
-  const verb = p.label ? toolLabel(p.label) : t(`chat.tool.${p.status === 'running' ? 'doing' : 'done'}.${p.tool}`)
   const target = p.tool === 'bash' ? stripCd(p.target, rows?.folders.value ?? []) : p.target
-  // What follows the words is machine text (a command, a path, an address), except an 'other' tool's subject
-  // (a sub-agent's task, a plan's step), which is prose.
-  const mono = p.tool !== 'other'
-  if (p.description) return { label: p.description, detail: target, mono }
-  if (!p.label && FILES.has(p.tool) && target) {
-    const name = baseName(target)
-    return { label: `${verb} ${name}`, detail: name === target ? '' : target, mono }
+  return {
+    verb: p.label ? toolLabel(p.label) : t(`chat.tool.${p.status === 'running' ? 'doing' : 'done'}.${p.tool}`),
+    target: target || p.description || '',
+    title: [p.description, target].filter(Boolean).join('\n'),
+    // An 'other' tool's subject (a sub-agent's task, a plan's step) is prose; the rest is machine text.
+    mono: p.tool !== 'other' && !!target,
   }
-  return { label: verb, detail: target, mono }
 })
 
 const counts = computed(() => lineCounts(props.part.summary))
-const icon = computed(() => (props.part.status === 'error' ? CircleAlert : created.value.some(c => c.kind === 'pr') ? GitBranchPlus : ICONS[props.part.tool]))
-
-/** The pill for a created item: its state's icon, its number, and its checks when they are known (never read just for this). */
-const pills = computed(() => created.value.map((it) => {
+/** What the call opened: its number, and its checks when they are known (never read just for this). */
+const made = computed(() => created.value.map((it) => {
   const linked = (threads.rootOf(rows?.threadId.value ?? '')?.links ?? []).find(l => l.key === it.key)
   const item = links.details[it.key]?.item ?? null
   const state = item?.state ?? linked?.state
@@ -75,8 +58,11 @@ const pills = computed(() => created.value.map((it) => {
     const checks = checkSummary(item, t)
     if (checks) note = { tone: checks.tone, text: t(`chat.tool.checks.${checks.tone}`) }
   }
-  return { it, icon: look.icon, note }
+  return { it, note }
 }))
+
+/** A state's tone as one of the status inks. */
+const INK: Record<string, string> = { pending: 'is-run', running: 'is-run', failure: 'is-fail', error: 'is-fail', success: 'is-done', done: 'is-done' }
 
 const showTitle = (it: ItemRef) =>
   t(it.kind === 'issue' ? 'chat.tool.showIssue' : it.provider === 'gitlab' ? 'chat.tool.showMr' : 'chat.tool.showPr', { number: itemNumber(it) })
@@ -89,228 +75,65 @@ function showCreated(item: ItemRef) {
 </script>
 
 <template>
-  <div class="tool" :class="[`tool--${part.status}`, { 'is-open': open && expandable, 'is-expandable': expandable }]">
+  <div>
     <!-- The whole line opens the detail; its button carries the keyboard and the state. -->
-    <div class="tool__line" @click="toggle">
+    <div class="step" :class="{ can: expandable }" @click="toggle">
       <component
         :is="expandable ? 'button' : 'span'"
         :type="expandable ? 'button' : undefined"
-        class="tool__main"
+        class="tool"
         :aria-expanded="expandable ? open : undefined"
-        :title="text.label"
+        :title="text.title || undefined"
       >
-        <span class="tool__icon">
-          <span v-if="part.status === 'running'" class="tool__spin" aria-hidden="true" />
-          <component :is="icon" v-else aria-hidden="true" />
-        </span>
-        <span class="tool__label">{{ text.label }}</span>
+        <span class="step__v" :class="{ 'is-run': part.status === 'running' }">{{ text.verb }}</span>
+        <component :is="text.mono ? 'code' : 'span'" class="m-cut" :class="{ 'm-mono': text.mono }">{{ text.target }}</component>
       </component>
-      <button
-        v-for="p in pills"
-        :key="p.it.key"
-        type="button"
-        class="tool__pr"
-        :title="showTitle(p.it)"
-        @click.stop="showCreated(p.it)"
-      >
-        <component :is="p.icon" aria-hidden="true" />
-        <b class="tabular">{{ itemNumber(p.it) }}</b>
-        <span v-if="p.note" class="tool__pr-state" :class="`is-${p.note.tone}`"><i aria-hidden="true" />{{ p.note.text }}</span>
-      </button>
-      <component :is="text.mono ? 'code' : 'span'" v-if="text.detail" class="tool__cmd" :class="{ 'tool__cmd--words': !text.mono }" :title="text.detail">{{ text.detail }}</component>
-      <span v-else class="tool__fill" />
-      <span v-if="counts" class="tool__stat tabular">
-        <span class="tool__add">+{{ counts.add }}</span><span v-if="counts.del !== null" class="tool__del">−{{ counts.del }}</span>
-      </span>
-      <span v-else-if="part.summary" class="tool__sum tabular">{{ toolSummary(part.summary) }}</span>
-      <button v-if="child" type="button" class="tool__open" :title="t('chat.tool.openSub', { title: child.title })" @click.stop="threads.show(child.id)">
-        <span>{{ t('common.actions.open') }}</span><ArrowUpRight aria-hidden="true" />
-      </button>
-      <ChevronRight v-if="expandable" class="tool__caret" aria-hidden="true" />
+      <span v-if="counts" class="step__e tabular">+{{ counts.add }}{{ counts.del !== null ? ` −${counts.del}` : '' }}</span>
+      <span v-else-if="part.summary" class="step__e tabular" :class="{ 'is-fail': part.status === 'error' }">{{ toolSummary(part.summary) }}</span>
+      <span v-else-if="part.status === 'error'" class="step__e is-fail">{{ t('chat.tool.summary.failed') }}</span>
+      <UiButton v-for="m in made" :key="m.it.key" variant="ghost" size="sm" class="tool__go" :title="showTitle(m.it)" @click.stop="showCreated(m.it)">
+        <span class="tabular">{{ itemNumber(m.it) }}<span v-if="m.note" :class="INK[m.note.tone]"> · {{ m.note.text }}</span></span>
+      </UiButton>
+      <UiButton v-if="child" variant="ghost" size="sm" class="tool__go" :title="t('chat.tool.openSub', { title: child.title })" @click.stop="threads.show(child.id)">{{ t('common.actions.open') }}</UiButton>
     </div>
 
     <ul v-if="part.images?.length" class="tool__images" :aria-label="t('chat.tool.images')">
       <li v-for="(img, i) in part.images" :key="img.id">
-        <button type="button" class="tool__image" :aria-label="t('chat.view', { name: img.name })" :title="img.name" @click="openImage(part.images!, i)">
+        <button type="button" :aria-label="t('chat.view', { name: img.name })" :title="img.name" @click="openImage(part.images!, i)">
           <img v-if="img.thumb" :src="img.thumb" alt="">
         </button>
       </li>
     </ul>
 
-    <UiReveal>
-      <div v-if="open && expandable" class="tool__detail selectable">
-        <div v-if="part.diff?.length" class="diff" role="table" :aria-label="t('chat.tool.diff')">
-          <div v-for="(l, i) in part.diff" :key="i" class="diff__line" :class="`diff__line--${l.kind}`" role="row">
-            <span class="diff__sign" aria-hidden="true">{{ l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : l.kind === 'hunk' ? '⋯' : ' ' }}</span>
-            <span class="diff__text">{{ l.text || ' ' }}</span>
-          </div>
-        </div>
-        <pre v-else-if="part.output" class="tool__out">{{ part.output }}</pre>
+    <div v-if="open && part.diff?.length" class="m-code m-code--in tool__out diff selectable" role="table" :aria-label="t('chat.tool.diff')">
+      <div v-for="(l, i) in part.diff" :key="i" class="diff__line" :class="`is-${l.kind}`" role="row">
+        <span class="diff__sign" aria-hidden="true">{{ l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : l.kind === 'hunk' ? '⋯' : ' ' }}</span>
+        <span>{{ l.text || ' ' }}</span>
       </div>
-    </UiReveal>
+    </div>
+    <pre v-else-if="open && part.output" class="m-code m-code--in tool__out selectable">{{ part.output }}</pre>
   </div>
 </template>
 
 <style scoped>
-.tool { font-size: var(--text-sm); }
-/* A step: icon, what it did, then its command or path dimmed; the row reaches a little past the text column. */
-.tool__line {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 28px;
-  padding: 0 var(--space-2);
-  margin: 0 calc(var(--space-2) * -1);
-  border-radius: var(--radius-sm);
-  color: var(--fg-subtle);
-}
-.tool.is-expandable .tool__line { cursor: pointer; }
-.tool.is-expandable .tool__line:hover { background: var(--bg-hover); }
-.tool__main { flex: 0 1 auto; display: flex; align-items: center; gap: var(--space-2); min-width: 0; max-width: 60%; text-align: left; border-radius: var(--radius-xs); }
-.tool__main:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.tool__icon { width: 16px; height: 16px; display: grid; place-items: center; flex: none; color: var(--fg-subtle); }
-.tool__icon svg { width: 14px; height: 14px; stroke-width: 1.75; }
-.tool__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--fg-muted); }
-.tool__cmd {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-xs);
-  color: var(--fg-faint);
-}
-.tool__cmd--words { font-size: var(--text-sm); color: var(--fg-subtle); }
-.tool__fill { flex: 1; }
-.tool__stat { flex: none; display: inline-flex; gap: 6px; font-family: var(--font-mono); font-size: var(--text-xs); }
-.tool__add { color: var(--diff-add-fg); }
-.tool__del { color: var(--diff-del-fg); }
-.tool__sum { flex: none; font-size: var(--text-xs); color: var(--fg-faint); }
-.tool__caret { width: 13px; height: 13px; flex: none; color: var(--fg-faint); transition: transform var(--dur-fast) var(--ease-out); }
-.tool.is-open .tool__caret { transform: rotate(90deg); }
-
-/* What the step made, right after its name: a pill with the item's number and its checks. */
-.tool__pr {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 20px;
-  padding: 0 8px 0 7px;
-  border-radius: var(--radius-pill);
-  background: var(--bg-panel);
-  font-size: var(--text-xs);
-  color: var(--fg-muted);
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-.tool__pr:hover { background: var(--bg-active); color: var(--fg); }
-.tool__pr:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.tool__pr svg { width: 12px; height: 12px; stroke-width: 1.85; color: var(--accent-ink); }
-.tool__pr b { font-weight: 560; color: var(--fg); }
-.tool__pr-state { display: inline-flex; align-items: center; gap: 5px; }
-.tool__pr-state i { width: 7px; height: 7px; border-radius: 50%; }
-.tool__pr-state.is-pending, .tool__pr-state.is-running { color: var(--ripe-running-fg); }
-.tool__pr-state.is-pending i, .tool__pr-state.is-running i { background: var(--ripe-running); }
-.tool__pr-state.is-failure, .tool__pr-state.is-error { color: var(--ripe-error-fg); }
-.tool__pr-state.is-failure i, .tool__pr-state.is-error i { background: var(--ripe-error); }
-.tool__pr-state.is-success, .tool__pr-state.is-done { color: var(--ripe-done-fg); }
-.tool__pr-state.is-success i, .tool__pr-state.is-done i { background: var(--ripe-done); }
-.tool__pr-state.is-queued, .tool__pr-state.is-idle { color: var(--fg-subtle); }
-.tool__pr-state.is-queued i, .tool__pr-state.is-idle i { background: var(--fg-faint); }
-
-.tool__open {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  height: 22px;
-  padding: 0 6px 0 8px;
-  border-radius: var(--radius-xs);
-  font-size: var(--text-xs);
-  font-weight: 540;
-  color: var(--accent-ink);
-  transition: background var(--dur-fast) var(--ease-out);
-}
-.tool__open:hover { background: var(--bg-active); }
-.tool__open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.tool__open svg { width: 13px; height: 13px; stroke-width: 1.85; }
-
-.tool--running .tool__label { color: var(--fg); }
-.tool--error .tool__icon { color: var(--ripe-error); }
-.tool--error .tool__label, .tool--error .tool__sum { color: var(--ripe-error-fg); }
-
-.tool__spin {
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  border: 1.75px solid var(--ripe-running);
-  border-right-color: transparent;
-  animation: spin 0.75s linear infinite;
-}
-@keyframes spin { to { transform: rotate(360deg); } }
-
-.tool__images {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin: 2px 0 6px 24px;
-  padding: 0;
-  list-style: none;
-}
-.tool__image {
-  display: block;
-  height: 72px;
-  max-width: 160px;
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-md);
-  background: var(--bg-inset);
-  cursor: zoom-in;
-  transition: border-color var(--dur-fast) var(--ease-out);
-}
-.tool__image:hover { border-color: var(--line-strong); }
-.tool__image:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.tool__image img { display: block; height: 100%; width: auto; max-width: 160px; object-fit: cover; }
-
-.tool__detail {
-  margin: 4px 0 6px 24px;
-  border-radius: var(--radius-md);
-  background: var(--bg-inset);
-  overflow: hidden;
-}
-/*
- * Opened (an edit's diff, a command's output): the row becomes the header of a card on the panel step,
- * the detail its inset code area below.
- */
-.tool.is-open {
-  margin: 4px 0 4px calc(var(--space-2) * -1);
-  border-radius: var(--radius-lg);
-  background: var(--bg-panel);
-  overflow: hidden;
-}
-.tool.is-open .tool__line { margin: 0; min-height: 34px; padding: 0 var(--space-2) 0 var(--space-3); border-radius: 0; }
-.tool.is-open .tool__line:hover { background: none; }
-.tool.is-open .tool__detail { margin: 0; border-radius: 0; }
-.tool__out {
-  margin: 0;
-  padding: var(--space-3);
-  font-size: var(--text-xs);
-  line-height: 1.6;
-  color: var(--fg-muted);
-  white-space: pre-wrap;
-  max-height: 260px;
-  overflow: auto;
-}
-.diff { font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.7; padding: 6px 0; overflow-x: auto; }
-.diff__line { display: flex; padding-right: var(--space-3); white-space: pre; min-width: max-content; }
-.diff__sign { width: 24px; flex: none; text-align: center; color: var(--fg-faint); user-select: none; }
-.diff__text { color: var(--fg-muted); }
-.diff__line--add .diff__text { color: var(--fg); }
-.diff__line--hunk { margin: 4px 0; border-block: 1px solid var(--line-soft); background: var(--bg-hover); }
-.diff__line--hunk .diff__text, .diff__line--hunk .diff__sign { color: var(--fg-faint); }
-.diff__line--add { background: var(--diff-add-bg); }
-.diff__line--add .diff__sign { color: var(--diff-add-fg); }
-.diff__line--del { background: var(--diff-del-bg); }
-.diff__line--del .diff__sign { color: var(--diff-del-fg); }
+.can { cursor: pointer; }
+.tool { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; text-align: left; border-radius: var(--radius-xs); }
+.tool > .m-cut { color: var(--fg); }
+/* Its words, not its hover fill, end on the text edge. */
+.tool__go { margin-right: -8px; }
+.tool__go + .tool__go { margin-left: 0; }
+/* Output: its text on the text edge, its box half way out. */
+.tool__out { margin: 4px 12px 8px; }
+.tool__images { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 8px; padding: 0 24px; list-style: none; }
+.tool__images button { display: block; height: 80px; max-width: 200px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-sm); cursor: zoom-in; }
+.tool__images button:hover { border-color: var(--line-strong); }
+.tool__images img { display: block; height: 100%; max-width: 100%; object-fit: cover; }
+.diff { padding: 7px 0; white-space: pre; }
+.diff__line { display: flex; min-width: max-content; padding-right: 12px; }
+.diff__sign { flex: none; width: 24px; padding-left: 11px; color: var(--fg-subtle); user-select: none; }
+.is-add { background: var(--diff-add-bg); color: var(--fg); }
+.is-add .diff__sign { color: var(--diff-add-fg); }
+.is-del { background: var(--diff-del-bg); }
+.is-del .diff__sign { color: var(--diff-del-fg); }
+.is-hunk { color: var(--fg-subtle); }
 </style>

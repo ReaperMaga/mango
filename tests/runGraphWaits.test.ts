@@ -47,9 +47,9 @@ test('a held label is scrubbed like graph text', () => {
 })
 
 test('task details show the translated wait and link the holding task', () => {
-  const src = readFileSync(new URL('../app/components/orchestrator/OrchestratorTaskDetails.vue', import.meta.url), 'utf8')
-  assert.match(src, /taskWait\(props\.run, props\.phase, props\.task\)/)
-  assert.match(src, /@click="openHolder\(wait\.holder\)"/)
+  const src = readFileSync(new URL('../app/components/orchestrator/OrchestratorStepPanel.vue', import.meta.url), 'utf8')
+  assert.match(src, /taskWait\(run\.value, phase\.value, x\)/)
+  assert.match(src, /@click="selectTask\(run, steps, wait\.holder\.task\)"/)
   for (const key of ['waitWorker', 'heldDependency', 'heldFiles', 'heldFilesOverlap', 'heldResource', 'heldResourceAny']) {
     assert.match(readFileSync(new URL('../app/i18n/messages/runUI.ts', import.meta.url), 'utf8'), new RegExp(`\\b${key}: \\[`))
   }

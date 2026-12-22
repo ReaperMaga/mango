@@ -13,7 +13,6 @@ import { keyLabel } from '../../shell/keys.ts'
 import { strings as shared } from '../../strings.ts'
 import Icon from '../../ui/Icon.vue'
 import OptionTag from '../../ui/OptionTag.vue'
-import PropertyIcon from '../../ui/PropertyIcon.vue'
 import AddProperty from '../../values/AddProperty.vue'
 import { propertyMenu } from '../../values/PropertyMenu.ts'
 import ValuePopover from '../../values/ValuePopover.vue'
@@ -42,9 +41,10 @@ const uid = useId()
 const wordOf = (n: number) => itemWord(props.collection, n)
 
 const openKey = keyLabel(mango, 'Enter')
-const GUTTER = 46
+/** The checkbox stands where a row's icon does, the handle before it; the names start at 40. */
+const GUTTER = 32
 const ADD_W = 36
-const HEAD_H = 32
+const HEAD_H = 36
 const FOOT_H = 32
 /** The key of the header in `active`. */
 const HEAD = 'head'
@@ -62,18 +62,21 @@ const draftWidths = ref<Record<string, number>>({})
 const cols = computed<Col[]>(() => {
   const out: Col[] = []
   let left = 0
+  const fields = props.view.columns.flatMap((c) => {
+    const p = c.visible ? propertyOf(props.collection, c.propertyId) : null
+    return p ? [p] : []
+  })
+  const others = fields.reduce((n, p) => n + (draftWidths.value[p.id] ?? props.view.widths[p.id] ?? WIDTHS[p.type]), 0)
   const add = (id: string, field: Field, name: string, fallback: number) => {
     let width = draftWidths.value[id] ?? props.view.widths[id] ?? fallback
     // The title stays in view: it leaves room for the others in a narrow pane.
-    if (!field) width = Math.min(width, Math.max(130, Math.round(viewport.width * 0.55) - GUTTER))
+    if (!field && left + width + others > viewport.width - GUTTER - ADD_W) width = Math.min(width, Math.max(130, Math.round(viewport.width * 0.55) - GUTTER))
     out.push({ id, field, name, width, left })
     left += width
   }
-  add(TITLE, null, strings.title, 300)
-  for (const c of props.view.columns) {
-    const p = c.visible ? propertyOf(props.collection, c.propertyId) : null
-    if (p) add(p.id, p, p.name || shared.untitled, WIDTHS[p.type])
-  }
+  // Until it is given a width of its own, the title takes what the others leave.
+  add(TITLE, null, strings.title, Math.max(300, viewport.width - GUTTER - ADD_W - others))
+  for (const p of fields) add(p.id, p, p.name || shared.untitled, WIDTHS[p.type])
   return out
 })
 const colIndex = computed(() => new Map(cols.value.map((c, i) => [c.id, i])))
@@ -85,6 +88,13 @@ const sorted = computed(() => props.view.sorts.length > 0)
 
 const grid = ref<HTMLElement | null>(null)
 const scrollTop = ref(0)
+/** Something is under the title: its edge shows. */
+const aside = ref(false)
+function onScroll(e: Event) {
+  const el = e.target as HTMLElement
+  scrollTop.value = el.scrollTop
+  aside.value = el.scrollLeft > 0
+}
 const lines = computed(() => linesOf(props.result, props.readonly))
 const lineIndex = computed(() => new Map(lines.value.map((l, i) => [l.key, i])))
 const bodyHeight = computed(() => Math.max(0, viewport.height - HEAD_H - FOOT_H))
@@ -788,7 +798,7 @@ defineExpose({ newItem, focus })
     <div
       ref="grid"
       class="pl-grid"
-      :class="{ 'is-dragging': rowDrag || colDrag }"
+      :class="{ 'is-dragging': rowDrag || colDrag, 'is-aside': aside }"
       role="grid"
       tabindex="0"
       :aria-label="strings.grid(collection.name)"
@@ -797,7 +807,7 @@ defineExpose({ newItem, focus })
       :aria-activedescendant="activeId"
       :aria-readonly="readonly || undefined"
       aria-multiselectable="true"
-      @scroll.passive="scrollTop = ($event.target as HTMLElement).scrollTop"
+      @scroll.passive="onScroll"
       @keydown="onKey"
       @focus="onFocus"
       @mousedown="onMouseDown"
@@ -836,7 +846,6 @@ defineExpose({ newItem, focus })
             @click="headerMenu(c, $event.currentTarget as HTMLElement)"
             @contextmenu.prevent="headerMenu(c, { x: $event.clientX, y: $event.clientY })"
           >
-            <PropertyIcon :type="c.field?.type ?? 'text'" class="pl-th__icon" />
             <span class="pl-th__name">{{ c.name }}</span>
             <Icon v-if="sortOf(c.id)" class="pl-th__sort" :name="sortOf(c.id) === 'asc' ? 'arrow-up' : 'arrow-down'" />
             <span
@@ -852,8 +861,8 @@ defineExpose({ newItem, focus })
           <button
             v-if="!readonly"
             type="button"
-            class="pl-th-add"
-            :class="{ 'is-open': popover?.kind === 'add' }"
+            class="icon-btn icon-btn--sm pl-th-add"
+            :class="{ 'is-active': popover?.kind === 'add' }"
             :aria-label="strings.addProperty"
             :title="strings.addProperty"
             aria-haspopup="dialog"
@@ -925,17 +934,17 @@ defineExpose({ newItem, focus })
                 <template v-else-if="!c.field">
                   <Icon v-if="line.item.icon" :name="line.item.icon" class="pl-title__icon" />
                   <span class="pl-title__text" :class="{ 'is-untitled': !line.item.title }" :title="line.item.title || undefined">{{ line.item.title || strings.untitled }}</span>
-                  <component :is="ThreadDot" v-if="line.item.chats.length" :thread-id="line.item.chats.at(-1)!" :size="11" class="pl-title__dot" />
+                  <component :is="ThreadDot" v-if="line.item.chats.length" :thread-id="line.item.chats.at(-1)!" class="pl-title__dot" />
                   <button
                     type="button"
-                    class="pl-open"
+                    class="icon-btn icon-btn--sm pl-open"
                     tabindex="-1"
                     :aria-label="strings.openItem(line.item.title)"
                     :title="`${strings.open} (${openKey})`"
                     @mousedown.stop.prevent
                     @click.stop="emit('open', line.item.id)"
                   >
-                    <Icon name="panel-right-open" /><span>{{ strings.open }}</span>
+                    <Icon name="panel-right-open" />
                   </button>
                 </template>
                 <button
@@ -983,7 +992,7 @@ defineExpose({ newItem, focus })
                   <button
                     v-if="!readonly"
                     type="button"
-                    class="pl-line__add"
+                    class="icon-btn icon-btn--sm pl-line__add"
                     tabindex="-1"
                     :aria-label="strings.newItemIn(wordOf(1), groupName(line.group))"
                     :title="strings.newItemIn(wordOf(1), groupName(line.group))"
@@ -1049,56 +1058,56 @@ defineExpose({ newItem, focus })
 
 <style scoped>
 .pl-table { position: relative; container: pl-table / inline-size; height: 100%; min-width: 0; min-height: 0; }
-.pl-grid { position: relative; height: 100%; overflow: auto; overscroll-behavior: contain; background: var(--bg-canvas); font-size: var(--text-sm); }
+.pl-grid { --pl-sheet: var(--paint-sheet); position: relative; height: 100%; overflow: auto; overscroll-behavior: contain; font-size: var(--text-sm); line-height: var(--lh-sm); }
 .pl-grid:focus-visible { outline: none; }
 /* At least as high as the grid, so the footer sits at the bottom of a short table too. */
 .pl-grid__inner { position: relative; display: flex; flex-direction: column; min-height: 100%; }
 .pl-body { position: relative; flex: 1 0 auto; }
 
-/* ---------- rows ---------- */
+/* ---------- rows: the ground is opaque, as the title stays over what scrolls under it ---------- */
 .pl-tr {
-  --pl-ground: var(--bg-canvas);
+  --pl-ground: linear-gradient(var(--pl-sheet), var(--pl-sheet));
   position: absolute;
   left: 0;
   right: 0;
   display: flex;
-  height: 32px;
-  border-bottom: 1px solid var(--line-soft);
+  height: var(--h-row);
   background: var(--pl-ground);
 }
-.pl-tr:hover { --pl-ground: color-mix(in oklab, var(--bg-panel) 55%, var(--bg-canvas)); }
-.pl-tr.is-open { --pl-ground: var(--bg-panel); }
-.pl-tr.is-selected { --pl-ground: color-mix(in oklab, var(--accent) 9%, var(--bg-canvas)); }
+.pl-tr:hover { --pl-ground: linear-gradient(var(--bg-hover), var(--bg-hover)), linear-gradient(var(--pl-sheet), var(--pl-sheet)); }
+.pl-tr:is(.is-open, .is-selected) { --pl-ground: linear-gradient(var(--bg-active), var(--bg-active)), linear-gradient(var(--pl-sheet), var(--pl-sheet)); }
 .pl-tr.is-moving { opacity: 0.45; }
 .pl-tr.is-editing { z-index: 2; }
 .pl-tr--head, .pl-tr--foot { position: sticky; z-index: 3; flex: none; }
-.pl-tr--head { top: 0; }
-.pl-tr--foot { bottom: 0; height: 32px; border-top: 1px solid var(--line-soft); border-bottom: 0; }
-.pl-tr--head, .pl-tr--foot, .pl-tr--head:hover, .pl-tr--foot:hover { --pl-ground: var(--bg-canvas); }
+.pl-tr--head { top: 0; height: 36px; padding-top: 8px; }
+.pl-tr--foot { bottom: 0; height: 32px; border-top: 1px solid var(--line-soft); }
+.pl-tr--head, .pl-tr--foot, .pl-tr--group, .pl-tr--add, :is(.pl-tr--head, .pl-tr--foot, .pl-tr--group, .pl-tr--add):hover { --pl-ground: linear-gradient(var(--pl-sheet), var(--pl-sheet)); }
 
 /* The gutter and the title stay while the rest scrolls under them. */
 .pl-gutter, .is-title { position: sticky; z-index: 1; flex: none; background: var(--pl-ground); }
-.pl-gutter { left: 0; width: 46px; display: flex; align-items: center; justify-content: flex-end; padding-right: 2px; }
-.is-title { left: 46px; border-right: 1px solid var(--line-soft); }
+.pl-gutter { left: 0; width: 32px; display: flex; align-items: center; }
+.is-title { left: 32px; }
+.pl-grid.is-aside .is-title { box-shadow: 1px 0 0 0 var(--line-soft); }
 
-.pl-handle { display: grid; place-items: center; width: 18px; height: 24px; border-radius: var(--radius-xs); color: var(--fg-faint); cursor: grab; touch-action: none; opacity: 0; }
-.pl-handle :deep(svg) { width: 13px; height: 13px; }
-.pl-handle:hover { background: var(--bg-hover); color: var(--fg); }
+.pl-handle { display: grid; place-items: center; width: 14px; height: 24px; margin-right: -14px; border-radius: var(--radius-xs); color: var(--fg-subtle); cursor: grab; touch-action: none; opacity: 0; }
+.pl-handle :deep(svg) { width: 14px; height: 14px; }
+.pl-handle:hover { color: var(--fg); }
 .pl-tr:hover .pl-handle { opacity: 1; }
 
 .pl-check { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--radius-xs); }
-.pl-gutter .pl-check { opacity: 0; }
+.pl-gutter .pl-check { margin-left: 12px; opacity: 0; }
 .pl-tr:hover .pl-gutter .pl-check, .pl-gutter.is-on .pl-check { opacity: 1; }
-.pl-check.is-value { margin-left: -5px; }
-.pl-box { display: grid; place-items: center; width: 14px; height: 14px; border: 1px solid var(--line-strong); border-radius: var(--radius-xs); background: var(--bg-inset); }
-.pl-check:hover .pl-box { border-color: var(--fg-faint); }
-.pl-box.is-on, .pl-check:hover .pl-box.is-on { border-color: var(--accent); background: var(--accent); color: var(--accent-fg); }
-.pl-box :deep(svg) { width: 11px; height: 11px; stroke-width: 3; }
+.pl-check.is-value { margin-left: -4px; }
+/* As Mango's own checkbox. */
+.pl-box { display: grid; place-items: center; width: 16px; height: 16px; border: 1px solid var(--line-strong); border-radius: var(--radius-xs); }
+.pl-check:hover:not(:disabled) .pl-box { border-color: var(--fg-subtle); }
+.pl-box.is-on, .pl-check:hover:not(:disabled) .pl-box.is-on { border-color: var(--accent); background: var(--accent); color: var(--accent-fg); }
+.pl-box :deep(svg) { width: 12px; height: 12px; stroke-width: 3; }
 
 /* ---------- cells ---------- */
-.pl-th, .pl-td, .pl-tf { flex: none; display: flex; align-items: center; min-width: 0; padding: 0 var(--space-2); }
-.pl-td { position: relative; overflow: hidden; border-right: 1px solid transparent; color: var(--fg-muted); }
-.pl-td.is-title { position: sticky; gap: 6px; border-right-color: var(--line-soft); color: var(--fg); }
+.pl-th, .pl-td, .pl-tf { flex: none; display: flex; align-items: center; min-width: 0; padding: 0 8px; }
+.pl-td { position: relative; overflow: hidden; color: var(--fg-muted); }
+.pl-td.is-title { position: sticky; gap: 8px; color: var(--fg); }
 .pl-td.is-editing { overflow: visible; z-index: 2; }
 .pl-td.is-numeric { justify-content: flex-end; font-variant-numeric: tabular-nums; }
 .pl-td__value { display: flex; align-items: center; min-width: 0; max-width: 100%; overflow: hidden; white-space: nowrap; }
@@ -1114,82 +1123,49 @@ defineExpose({ newItem, focus })
   pointer-events: none;
 }
 .pl-td.is-active::after { border-color: var(--line-strong); }
-.pl-grid:focus-within .is-active::after { border: 2px solid var(--focus-ring); }
+.pl-grid:focus-within .is-active::after { border-color: var(--focus-ring); }
 .pl-td.is-editing::after { content: none; }
 
-.pl-title__icon { flex: none; width: 14px; height: 14px; color: var(--fg-subtle); }
-.pl-title__text { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-.pl-title__text.is-untitled { color: var(--fg-faint); font-weight: 400; }
+.pl-title__icon { flex: none; width: 16px; height: 16px; color: var(--fg-subtle); }
+.pl-title__text { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-title__text.is-untitled { color: var(--fg-subtle); }
 .pl-title__dot { flex: none; }
-.pl-open {
-  display: none;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  height: 22px;
-  margin: 0 -3px 0 auto;
-  padding: 0 6px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-xs);
-  background: var(--bg-raised);
-  color: var(--fg-muted);
-  font-size: var(--text-xs);
-  font-weight: 560;
-}
-.pl-open :deep(svg) { width: 12px; height: 12px; stroke-width: 1.85; }
-.pl-open:hover { border-color: var(--line-strong); color: var(--fg); }
-.pl-tr:hover .pl-open { display: inline-flex; }
+.pl-open { visibility: hidden; margin: 0 -4px 0 auto; }
+.pl-tr:hover .pl-open { visibility: visible; }
 
 /* ---------- header and footer ---------- */
-.pl-th {
-  position: relative;
-  gap: 6px;
-  color: var(--fg-subtle);
-  font-size: var(--text-xs);
-  font-weight: 560;
-  cursor: pointer;
-  transition: color var(--dur-fast) var(--ease-out);
-}
+.pl-th { position: relative; gap: 4px; color: var(--fg-subtle); font-size: var(--text-xs); cursor: pointer; transition: color var(--dur-fast) var(--ease-out); }
 .pl-th.is-title { position: sticky; z-index: 2; }
-.pl-th:hover { color: var(--fg); }
-.pl-th.is-moving { color: var(--accent-ink); }
-.pl-th__icon { flex: none; width: 13px; height: 13px; }
+.pl-th:hover, .pl-th.is-moving { color: var(--fg); }
 .pl-th__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pl-th__sort { flex: none; width: 12px; height: 12px; color: var(--accent-ink); }
+.pl-th__sort { flex: none; width: 14px; height: 14px; }
 .pl-th__resize { position: absolute; z-index: 1; top: 0; right: -4px; bottom: 0; width: 8px; cursor: col-resize; touch-action: none; }
 .pl-th.is-title .pl-th__resize { right: 0; }
-.pl-th__resize::after { content: ''; position: absolute; top: 6px; bottom: 6px; left: 3px; width: 2px; background: transparent; transition: background var(--dur-fast) var(--ease-out); }
-.pl-th__resize:hover::after, .pl-th__resize.is-on::after { background: var(--accent-line); }
-.pl-th-add { flex: none; display: grid; place-items: center; width: 28px; height: 24px; margin: 3px 4px; border-radius: var(--radius-xs); color: var(--fg-subtle); }
-.pl-th-add :deep(svg) { width: 14px; height: 14px; stroke-width: 1.75; }
-.pl-th-add:hover, .pl-th-add.is-open { background: var(--bg-hover); color: var(--fg); }
+.pl-th__resize::after { content: ''; position: absolute; top: 6px; bottom: 6px; left: 3px; width: 1px; background: transparent; transition: background var(--dur-fast) var(--ease-out); }
+.pl-tr--head:hover .pl-th__resize::after { background: var(--line); }
+.pl-tr--head .pl-th__resize:is(:hover, .is-on)::after { background: var(--focus-ring); }
+.pl-th-add { margin: 2px 4px; }
 .pl-tf { color: var(--fg-subtle); font-size: var(--text-xs); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pl-tf.is-numeric, .pl-th.is-numeric { justify-content: flex-end; }
 
 /* ---------- group and new item lines ---------- */
-.pl-tr--group:hover, .pl-tr--add:hover { --pl-ground: var(--bg-canvas); }
-.pl-tr--add { border-bottom-color: transparent; }
-.pl-line { position: sticky; left: 0; display: flex; align-items: center; gap: var(--space-2); width: calc(100cqi - 14px); padding: 0 var(--space-3); color: var(--fg-subtle); cursor: pointer; transition: color var(--dur-fast) var(--ease-out); }
-.pl-tr--group .pl-line { padding-left: 20px; }
-.pl-tr--add .pl-line { gap: 15px; padding-left: 25px; }
+.pl-line { position: sticky; left: 0; display: flex; align-items: center; gap: 8px; width: calc(100cqi - 14px); padding: 0 16px; color: var(--fg-subtle); cursor: pointer; transition: color var(--dur-fast) var(--ease-out); }
 .pl-line:hover { color: var(--fg); }
-.pl-line__chevron, .pl-line__plus { flex: none; width: 14px; height: 14px; stroke-width: 1.75; }
-.pl-line__chevron { color: var(--fg-faint); transition: transform var(--dur-fast) var(--ease-out); }
+.pl-line__chevron, .pl-line__plus { flex: none; width: 16px; height: 16px; }
+.pl-line__chevron { color: var(--fg-subtle); }
 .pl-line__chevron.is-open { transform: rotate(90deg); }
-.pl-line__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-muted); font-weight: 560; }
-.pl-line__count { color: var(--fg-faint); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
-.pl-line__note { color: var(--fg-faint); }
-.pl-line__add { display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--radius-xs); color: var(--fg-subtle); opacity: 0; }
-.pl-line__add :deep(svg) { width: 14px; height: 14px; stroke-width: 1.75; }
+.pl-line :deep(.pl-tag), .pl-line__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-muted); font-weight: var(--strong); }
+.pl-line__count { color: var(--fg-subtle); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.pl-line__note { color: var(--fg-subtle); }
+.pl-line__add { opacity: 0; }
 .pl-tr--group:hover .pl-line__add, .pl-line.is-active .pl-line__add { opacity: 1; }
-.pl-line__add:hover { background: var(--bg-hover); color: var(--fg); }
-.pl-none { position: sticky; left: 0; width: calc(100cqi - 14px); margin: 0; padding: var(--space-6); text-align: center; color: var(--fg-subtle); }
+.pl-none { position: sticky; left: 0; width: calc(100cqi - 14px); margin: 0; padding: 4px 16px; color: var(--fg-subtle); }
 
 /* ---------- dragging ---------- */
 .pl-dropline { position: absolute; z-index: 3; left: 0; right: 0; height: 2px; background: var(--accent); pointer-events: none; transition: top var(--dur-fast) var(--ease-out); }
 .pl-colline { position: absolute; z-index: 4; top: 0; bottom: 0; width: 2px; background: var(--accent); pointer-events: none; transition: left var(--dur-fast) var(--ease-out); }
 .is-dragging .pl-tr { pointer-events: none; }
 @media (prefers-reduced-motion: reduce) {
-  .pl-line__chevron, .pl-th, .pl-line, .pl-dropline, .pl-colline { transition: none; }
+  .pl-th, .pl-line, .pl-dropline, .pl-colline { transition: none; }
 }
 </style>

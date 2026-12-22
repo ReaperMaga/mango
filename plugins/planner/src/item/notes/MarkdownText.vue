@@ -99,19 +99,19 @@ defineExpose({
   grid-area: 1 / 1;
   width: 100%;
   min-height: 140px;
-  padding: 0 var(--space-2) var(--space-6);
+  padding: 0 8px 24px;
   border: 0;
   background: none;
   font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  line-height: var(--leading-chat);
+  font-size: var(--text-code);
+  line-height: var(--lh-sm);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   tab-size: 2;
 }
 .pl-md::after { content: attr(data-text); visibility: hidden; }
 .pl-md > textarea { resize: none; overflow: hidden; }
-.pl-md > textarea::placeholder { color: var(--fg-faint); }
+.pl-md > textarea::placeholder { color: var(--fg-subtle); }
 /* The caret shows that it is being edited. */
 .pl-md > textarea:focus-visible { outline: none; }
 </style>

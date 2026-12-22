@@ -3,7 +3,8 @@
 import { groupsOf, type Group, type QueryResult } from '../../query.ts'
 import type { Item } from '../../model.ts'
 
-export const ROW_H = 32
+/** `--h-row`. */
+export const ROW_H = 28
 
 export type Line =
   | { readonly kind: 'group'; readonly key: string; readonly group: Group }

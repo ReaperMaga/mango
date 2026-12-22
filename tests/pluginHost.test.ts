@@ -15,9 +15,10 @@ import {
 import { capped, emitAll, logText, parseSlash, runBeforeClose, runBeforeSend } from '../app/plugin-host/hooks.ts'
 
 test('a dev build runs plugins written for the next release, no further', () => {
-  assert.equal(devVersion('0.1.40'), '0.1.41')
+  assert.equal(devVersion('0.1.40'), '0.2.0')
   assert.equal(incompatibility(devVersion('0.1.40'), '0.1.41'), null)
-  assert.ok(incompatibility(devVersion('0.1.40'), '0.2.0'))
+  assert.equal(incompatibility(devVersion('0.1.40'), '0.2.0'), null)
+  assert.ok(incompatibility(devVersion('0.1.40'), '0.3.0'))
   assert.ok(incompatibility('0.1.40', '0.1.41'))
 })
 

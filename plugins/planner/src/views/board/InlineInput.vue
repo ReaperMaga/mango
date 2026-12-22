@@ -75,17 +75,7 @@ function onBlur() {
 </template>
 
 <style scoped>
-.pl-inline {
-  width: 100%;
-  min-width: 0;
-  height: 32px;
-  padding: 0 9px;
-  border: 1px solid var(--accent-line);
-  border-radius: var(--radius-sm);
-  background: var(--bg-inset);
-  color: var(--fg);
-  font-size: var(--text-sm);
-}
-.pl-inline:focus-visible { outline: none; border-radius: var(--radius-sm); box-shadow: 0 0 0 3px var(--accent-soft); }
-.pl-inline::placeholder { color: var(--fg-faint); }
+.pl-inline { width: 100%; min-width: 0; height: var(--h-ctl); padding: 0 7px; background: var(--bg-inset); border: 1px solid var(--focus-ring); border-radius: var(--radius-sm); color: var(--fg); font-size: var(--text-sm); line-height: var(--lh-sm); }
+.pl-inline:focus-visible { outline: none; border-radius: var(--radius-sm); }
+.pl-inline::placeholder { color: var(--fg-subtle); }
 </style>

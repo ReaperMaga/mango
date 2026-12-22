@@ -3,14 +3,16 @@ import assert from 'node:assert/strict'
 import { workbenchOf } from '../app/utils/workbench.ts'
 
 test('older windows and invalid positions fall back independently', () => {
-  const defaults = { sidebar: 'left', tools: 'right', strip: 'right', dock: 'bottom', widgets: [], statusBar: 'bottom' }
+  const defaults = { sidebar: 'left', tools: 'right', dock: 'bottom', widgets: [], statusBar: 'bottom' }
   assert.deepEqual(workbenchOf(), defaults)
   assert.deepEqual(workbenchOf(null), defaults)
-  assert.deepEqual(workbenchOf({ tools: 'top', dock: 'top', strip: 1 }), { ...defaults, dock: 'top' })
+  assert.deepEqual(workbenchOf({ tools: 'top', dock: 'top' }), { ...defaults, dock: 'top' })
+  // Layouts saved while the tool icons had a strip of their own keep the rest.
+  assert.deepEqual(workbenchOf({ sidebar: 'right', strip: 'left' }), { ...defaults, sidebar: 'right' })
 })
 
 test('the saved positions are independent of later edits to the preview', () => {
-  const draft = { sidebar: 'right', tools: 'left', strip: 'left', dock: 'top' }
+  const draft = { sidebar: 'right', tools: 'left', dock: 'top' }
   const saved = workbenchOf(draft)
   assert.deepEqual(saved, { ...draft, widgets: [], statusBar: 'bottom' })
   draft.sidebar = 'left'

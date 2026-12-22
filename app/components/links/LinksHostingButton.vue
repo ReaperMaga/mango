@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { Settings } from 'lucide-vue-next'
 import { useWorkspace } from '~/stores/workspace'
 
 /**
@@ -17,11 +16,10 @@ function go() {
 </script>
 
 <template>
-  <UiButton v-if="match" size="sm" variant="ghost" class="hosting" @click="go">
-    <Settings aria-hidden="true" />{{ t('links.hostingSettings') }}
-  </UiButton>
+  <UiButton v-if="match" size="sm" class="hosting" @click="go">{{ t('links.hostingSettings') }}</UiButton>
 </template>
 
 <style scoped>
-.hosting { align-self: flex-start; justify-self: start; }
+/* On the text's edge, under the sentence it answers. */
+.hosting { align-self: flex-start; justify-self: start; margin: 4px 8px 8px; }
 </style>

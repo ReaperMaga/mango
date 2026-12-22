@@ -184,7 +184,9 @@ export interface PluginToolWindow {
   icon: PluginIcon
   /** Small number on its button (e.g. unread count). */
   badge?: Reactive<number | null>
-  /** Hidden from the stripe while false. */
+  /** Since 0.59.0. The one thing worth knowing about it, a few words at the end of its row in the sidebar ("6000.0.23f1", "3 due"). */
+  info?: Reactive<string>
+  /** Hidden while false. */
   when?: () => boolean
   view: PluginView<ToolWindowContext>
 }
@@ -199,10 +201,9 @@ export interface PanelTabContext {
 }
 
 /**
- * A tab in the bottom panel among the terminals (like a JetBrains tool window docked at the bottom), with a
- * button at the foot of the tool strip. There is one of each: the user moves it like a terminal's tab (along
- * the strip, into the main area and back) and may close it; its button or `panelTabs.open` brings it back.
- * Where it is persists. `when` hides it from the panel's strip and the tool strip.
+ * A tab in the bottom panel among the terminals (like a JetBrains tool window docked at the bottom). There is
+ * one of each: the user moves it like a terminal's tab (along the tabs, into the main area and back) and may
+ * close it; the panel's + menu or `panelTabs.open` brings it back. Where it is persists. `when` hides it from both.
  */
 export interface PluginPanelTab {
   id: string
@@ -210,7 +211,7 @@ export interface PluginPanelTab {
   icon: PluginIcon
   /** Small number on the tab (e.g. unread count). */
   badge?: Reactive<number | null>
-  /** Hidden from the strip while false. */
+  /** Hidden while false. */
   when?: () => boolean
   view: PluginView<PanelTabContext>
 }
@@ -231,8 +232,8 @@ export interface PluginTabView {
   icon: PluginIcon
   view: PluginView<TabContext>
   /**
-   * Since 0.4.2. `none`: no header row above the view (icon, title, plugin name); the view draws its own.
-   * Default `default`.
+   * Since 0.4.2. `none`: no header row above the view. Without effect since 0.59.0: no view has one, each
+   * draws its own. Set it while your plugin still runs on an older Mango.
    */
   header?: 'default' | 'none'
   /**
@@ -243,8 +244,8 @@ export interface PluginTabView {
 }
 
 /**
- * Since 0.4.2. A place of the plugin's own in Mango's navigation: an icon on the tool strip at the right edge,
- * set apart under the tool windows, for a plugin whose main thing is a tab in the main area.
+ * Since 0.4.2. A place of the plugin's own in Mango's navigation: its row under Plugins in the sidebar, for a
+ * plugin whose main thing is a tab in the main area.
  */
 export interface PluginNavItem {
   id: string
@@ -256,6 +257,8 @@ export interface PluginNavItem {
   badge?: Reactive<number | null>
   /** Marked as the place in view, e.g. while its tab shows (`tabs.active`). */
   active?: Reactive<boolean>
+  /** Since 0.59.0. The one thing worth knowing about it, a few words at the end of its row in the sidebar ("6000.0.23f1", "3 due"). */
+  info?: Reactive<string>
   /** Hidden while false. */
   when?: () => boolean
   run(): void
@@ -293,6 +296,22 @@ export interface PluginUiComponents {
   Menu: Component
   /** UiField's props: label, hint and error around a control. */
   Field: Component
+  /** Since 0.59.0. UiInput's props, with `icon` as any `PluginIcon`; slots `lead` and `trail`; attributes go to the input. */
+  Input: Component
+  /** Since 0.59.0. UiSearch's props: a field that narrows a list, emptied with Escape. */
+  Search: Component
+  /** Since 0.59.0. UiTextarea's props. */
+  Textarea: Component
+  /** Since 0.59.0. UiSelect's props, with the options' `icon` as any `PluginIcon`; slot `lead`. */
+  Select: Component
+  /** Since 0.59.0. UiSegmented's props, with the options' `icon` as any `PluginIcon`. */
+  Segmented: Component
+  /** Since 0.59.0. UiSwitch's props. */
+  Switch: Component
+  /** Since 0.59.0. UiCheckbox's props; its text as `label` or default slot. */
+  Checkbox: Component
+  /** Since 0.59.0. UiDialog's props; slots default, `note` and `footer`; event `close`. */
+  Dialog: Component
   /** `icon`: any `PluginIcon`. */
   Icon: Component
   /** `threadId`: the status dot of a chat, as the sidebar draws it. Renders nothing for a chat that is gone. */
