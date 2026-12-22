@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { mockRunGraph } from '../app/utils/mockRunGraph.ts'
-import { graphTitle, projectRun } from '../app/utils/runGraph.ts'
+import { graphNote, graphTitle, projectRun } from '../app/utils/runGraph.ts'
+import { redactCredentials } from '../app/utils/runRedaction.ts'
 import { graphDetailLimits } from '../app/types/runGraph.ts'
 import { runHeader } from '../app/utils/orchestratorView.ts'
 
@@ -69,4 +70,27 @@ test('canvas names, tooltips, outline rows and inspector headings use projected 
   assert.match(inspector, /<h3 .*node\.title/)
   assert.match(inspector, /scrubText\(personaName\(p\), 120\)/)
   assert.doesNotMatch(canvas + inspector, /\b(?:task|phase)\.title\b/)
+})
+
+test('a failure diagnostic shown beside Graph passes the privacy boundary, the saved note unchanged (f-mxxsrn314i7k)', () => {
+  const pane = readFileSync(new URL('../app/components/orchestrator/OrchestratorPane.vue', import.meta.url), 'utf8')
+  assert.match(pane, /const note = computed\(\(\) => inGraph\.value \? graphNote\(diagnostic\.value\) : diagnostic\.value\)/)
+  assert.match(pane, /trackerProblem = computed\(\(\) => inGraph\.value \? graphNote\(run\.value\?\.tracker\?\.problem\) : run\.value\?\.tracker\?\.problem\)/)
+  assert.match(pane, /<span>{{ trackerProblem }}<\/span>/)
+  assert.match(pane, /role="status">{{ note }}<\/p>/)
+  assert.equal(graphNote('Run failed. password=FAKEERROR at step 2').includes('FAKEERROR'), false)
+  assert.match(graphNote('Run failed. password=FAKEERROR at step 2'), /^Run failed\./)
+  assert.equal(graphNote(null), null)
+})
+
+test('the sidebar beside Graph shows no authentication header from the title or goal (f-mxxsrn313mag)', () => {
+  const sidebar = readFileSync(new URL('../app/components/AppSidebarOrchestrator.vue', import.meta.url), 'utf8')
+  assert.match(sidebar, /name: redactCredentials\(personaName\(persona\)\)/)
+  const run = mockRunGraph('historical')
+  for (const [title, goal] of [['Authorization: Bearer EXAMPLECANARY', 'Goal'], ['', 'Authorization: Bearer EXAMPLECANARY\nmore']]) {
+    run.title = title!
+    run.goal = goal!
+    const shown = redactCredentials(runHeader(run).title)
+    assert.doesNotMatch(shown, /EXAMPLECANARY|Bearer/)
+  }
 })

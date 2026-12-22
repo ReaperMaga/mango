@@ -3,7 +3,7 @@ import { ArrowLeft, Inbox, Sparkles, Network, TriangleAlert } from 'lucide-vue-n
 import { openExternal } from '~/composables/useBackend'
 import { isEnvPath } from '~/utils/envPath'
 import { parseOrchestratorTab } from '~/utils/orchestratorTabs'
-import { graphTitle } from '~/utils/runGraph'
+import { graphNote, graphTitle } from '~/utils/runGraph'
 import { closureWait, followUpNeeded, recoveryAdvice, recoveryFailure, runHeader, runOutcomeView, runRipeness, runState, runTone } from '~/utils/orchestratorView'
 import { formatDuration, useNow } from '~/utils/time'
 import { useOrchestrator } from '~/stores/orchestrator'
@@ -69,7 +69,7 @@ const outcomeReason = computed(() => {
  * the engine's English hold text: the overview lists its reasons translated, so it never shows here, whatever the next
  * job is. Once a follow-up is saved for it, the header says it waits for Resume instead.
  */
-const note = computed(() => {
+const diagnostic = computed(() => {
   const o = run.value
   if (!o) return null
   const advice = recoveryAdvice(o, stats.value?.job)
@@ -86,6 +86,9 @@ const note = computed(() => {
   if (followUpNeeded(o) && ['stopped', 'closed', 'coordinatorGone'].includes(o.noteCode?.code ?? '')) return null
   return orch.noteOf(o.id)
 })
+/* Engine notes and tracker problems can quote agent or tool output: beside the graph they pass its privacy boundary. */
+const note = computed(() => inGraph.value ? graphNote(diagnostic.value) : diagnostic.value)
+const trackerProblem = computed(() => inGraph.value ? graphNote(run.value?.tracker?.problem) : run.value?.tracker?.problem)
 /** Another computer drives it (a remote project's run, mirrored into the environment): looked at here, not controlled. */
 const elsewhere = computed(() => !!run.value && orch.drivenElsewhere(run.value.id))
 /** The environment's coordinator owns the record but accepts Pause, Stop, messages and goal changes. */
@@ -186,7 +189,7 @@ function setUp() {
           <UiButton size="sm" variant="ghost" @click="viewing = null"><ArrowLeft /> {{ t('orchestrator.history.back') }}</UiButton>
         </div>
         <!-- The last write to GitHub that failed (the engine's words for it): advice, not a failure of the run. -->
-        <p v-if="run.tracker?.problem" class="orc__tracker-problem" role="status"><TriangleAlert aria-hidden="true" /><span>{{ run.tracker.problem }}</span></p>
+        <p v-if="trackerProblem" class="orc__tracker-problem" role="status"><TriangleAlert aria-hidden="true" /><span>{{ trackerProblem }}</span></p>
         <p v-if="note && !(run.waiting && needs.length)" class="orc__note selectable" :class="{ 'is-failed': run.status === 'failed' }" role="status">{{ note }}</p>
 
         <p v-if="takeOver" class="orc__takeover" role="note">{{ t('orchestrator.overview.takeOver') }}</p>

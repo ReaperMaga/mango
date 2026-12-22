@@ -91,6 +91,11 @@ export function graphTitle(text: string | undefined | null): string {
   return scrubText(text, graphDetailLimits.titleChars)
 }
 
+/** A diagnostic shown beside the graph (an engine note, a tracker problem): masked like node text, the saved one unchanged. */
+export function graphNote(text: string | undefined | null): string | null {
+  return text ? scrubText(text, 2000) || null : null
+}
+
 const titleText = (s: string | undefined | null) => graphTitle(s) || null
 
 /** Apply the same path rules to reservation labels, changed files and scopes. */
