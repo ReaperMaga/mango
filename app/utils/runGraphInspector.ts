@@ -11,11 +11,18 @@ import type { GraphDestination, GraphDetail, GraphInspector, GraphNodeKind, RunG
 import { graphDetailLimits } from '../types/runGraph.ts'
 import { findingsOf, leadOf, MAX_CHECKS } from './orchestration.ts'
 import { closureHolds } from './runDecisions.ts'
-import { criterionState, currentEvidence, exitedRun, matchesTest, outdatedEvidence } from './criterionEvidence.ts'
+import { criterionState, currentEvidence, outdatedEvidence } from './criterionEvidence.ts'
+import { evidenceView, type EvidenceKind } from './runEvidenceView.ts'
 import { cycleKey, findingsAddressed, relativePath, scrubText } from './runGraph.ts'
 import { checkSuperseded } from './runFacts.ts'
 
 type Result = Extract<GraphDetail, { kind: 'evidence' }>['result']
+type EvidenceFacts = Pick<Extract<GraphDetail, { kind: 'evidence' }>, 'exit' | 'durationMs' | 'source'>
+/** The inspector's word for each provenance (`runEvidenceView.ts`). */
+const RESULT: Record<EvidenceKind, Result> = {
+  observed: 'observed-pass', failed: 'observed-fail', reused: 'reused', reported: 'reported', manual: 'manual',
+  stale: 'stale', interrupted: 'interrupted', unavailable: 'unknown',
+}
 
 /** The parts of a node id (`graphNodeId`), or null for anything else. */
 export function parseNodeId(id: string): { kind: GraphNodeKind; phaseId: string | null; entity: string | null; attempt: string | null } | null {
@@ -57,10 +64,17 @@ export function inspectRunNode(o: Orchestration, graph: RunGraph, nodeId: string
   function put(kind: Exclude<GraphDetail['kind'], 'evidence'>, text: string | undefined | null) {
     add(kind, text)
   }
-  function evidence(text: string | undefined | null, result: Result) {
-    add('evidence', text, result)
+  function evidence(text: string | undefined | null, result: Result, facts?: EvidenceFacts) {
+    add('evidence', text, result, facts)
   }
-  function add(kind: GraphDetail['kind'], text: string | undefined | null, result?: Result) {
+  /** One saved evidence row, with its provenance, exit, measured duration and the results holding a reused source. */
+  function row(p: Phase, e: Evidence) {
+    const v = evidenceView(o, p, e)
+    evidence(v.command ?? v.summary, RESULT[v.kind], {
+      exit: v.exit, durationMs: v.durationMs, source: v.source ? { view: 'results', phase: v.source.phase } : null,
+    })
+  }
+  function add(kind: GraphDetail['kind'], text: string | undefined | null, result?: Result, facts?: EvidenceFacts) {
     if (typeof text !== 'string' || !text.trim()) return
     const clean = scrubText(text, graphDetailLimits.excerptChars)
     if (!clean) return
@@ -69,7 +83,7 @@ export function inspectRunNode(o: Orchestration, graph: RunGraph, nodeId: string
     if (seen.has(key)) return
     if (entries.length >= graphDetailLimits.entries) { truncated = true; return }
     seen.add(key)
-    entries.push(kind === 'evidence' ? { kind, text: clean, result: result ?? 'unknown' } : { kind, text: clean })
+    entries.push(kind === 'evidence' ? { kind, text: clean, result: result ?? 'unknown', ...facts } : { kind, text: clean })
   }
   function go(d: GraphDestination) {
     const key = JSON.stringify(d)
@@ -265,7 +279,9 @@ export function inspectRunNode(o: Orchestration, graph: RunGraph, nodeId: string
         const last = rows.at(-1)
         if (d.head && d.ciPassedHead === d.head) evidence(d.head.slice(0, 12), 'observed-pass')
         else if (d.ciPassedHead) evidence(d.ciPassedHead.slice(0, 12), 'stale')
-        else if (last?.status === 'interrupted') evidence(d.head?.slice(0, 12) ?? '—', 'interrupted')
+        // The bounded wait's outcome for this commit; its own 'passed' never stands in for ciPassedHead.
+        else if (d.ci && d.ci.head === d.head && d.ci.state === 'failed') evidence(d.head.slice(0, 12), 'observed-fail')
+        else if (last?.status === 'interrupted' || d.ci && d.ci.head === d.head && d.ci.state === 'cancelled') evidence(d.head?.slice(0, 12) ?? '—', 'interrupted')
         else evidence(d.head?.slice(0, 12) ?? '—', 'unknown')
       }
       break
@@ -319,10 +335,17 @@ export function inspectRunNode(o: Orchestration, graph: RunGraph, nodeId: string
   }
 
   function criteria(p: Phase) {
-    for (const c of p.criteria ?? []) evidence(c.description, criterionResult(p, c))
+    for (const c of p.criteria ?? []) {
+      // The criterion's current row carries the run's exit, duration and a reused source.
+      const e = currentEvidence(p, c)
+      const v = e && evidenceView(o, p, e)
+      evidence(c.description, criterionResult(p, c), v ? {
+        exit: v.exit, durationMs: v.durationMs, source: v.source ? { view: 'results', phase: v.source.phase } : null,
+      } : undefined)
+    }
     // Rows whose criterion is gone are listed too, with their own result: an orphan is never hidden.
     const orphan = (e: Evidence) => !!e.criterion && !p.criteria?.some(c => c.id === e.criterion)
-    for (const e of p.evidence ?? []) if ((!e.criterion || orphan(e)) && !e.file) evidence(e.source === 'tool' ? e.command : e.summary, evidenceResult(p, e))
+    for (const e of p.evidence ?? []) if ((!e.criterion || orphan(e)) && !e.file) row(p, e)
   }
 
   function taskDetails(p: Phase, t: PhaseTask, earlierTry: boolean) {
@@ -344,7 +367,7 @@ export function inspectRunNode(o: Orchestration, graph: RunGraph, nodeId: string
     put('report', t.report)
     if (t.handoff) put('report', t.handoff.report)
     for (const f of t.changes?.files ?? []) put('change', relativePath(f))
-    for (const e of p.evidence ?? []) if (e.task === t.id && !e.file) evidence(e.source === 'tool' ? e.command : e.summary, evidenceResult(p, e))
+    for (const e of p.evidence ?? []) if (e.task === t.id && !e.file) row(p, e)
     if (t.screenshot) put('artifact', t.screenshot.caption)
     go({ view: 'tasks', phase: p.id, task: t.id })
     chat(t.persona)
@@ -368,7 +391,7 @@ export function inspectRunNode(o: Orchestration, graph: RunGraph, nodeId: string
 function criterionResult(p: Phase, c: Criterion): Result {
   const state = criterionState(p, c)
   const e = currentEvidence(p, c)
-  if (state === 'passed') return e?.source === 'tool' ? 'observed-pass' : 'reported'
+  if (state === 'passed') return e?.source === 'tool' ? e.observation?.reusedFrom ? 'reused' : 'observed-pass' : e?.source === 'manual' ? 'manual' : 'reported'
   if (state === 'failed') return 'observed-fail'
   const latest = p.evidence?.findLast(x => x.criterion === c.id)
   if (latest?.observation?.state === 'interrupted') return 'interrupted'
@@ -376,23 +399,3 @@ function criterionResult(p: Phase, c: Criterion): Result {
   return latest ? 'reported' : 'unknown'
 }
 
-/**
- * One evidence row's own result. Only this exact row's observed exit can make it a pass: a row displaced by newer
- * evidence for its criterion (or a rerun of its command) is stale, and a row whose command does not match its test
- * criterion, or whose criterion is missing or not a test, never borrows the criterion's result.
- */
-function evidenceResult(p: Phase, e: Evidence): Result {
-  if (outdatedEvidence(p, e)) return 'stale'
-  if (e.observation?.state === 'interrupted') return 'interrupted'
-  if (e.source !== 'tool') return 'reported'
-  if (e.criterion) {
-    if (currentEvidence(p, { id: e.criterion }) !== e) return 'stale'
-    const criterion = p.criteria?.find(c => c.id === e.criterion)
-    if (!criterion || criterion.method !== 'test' || !matchesTest(criterion, e)) return 'unknown'
-  } else {
-    const latest = p.evidence?.findLast(x => x.source === 'tool' && !x.criterion && !outdatedEvidence(p, x) && x.command === e.command)
-    if (latest !== e) return 'stale'
-  }
-  if (!e.command?.trim() || !exitedRun(e)) return 'unknown'
-  return e.exit === 0 ? 'observed-pass' : 'observed-fail'
-}

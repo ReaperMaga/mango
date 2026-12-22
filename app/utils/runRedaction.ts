@@ -7,7 +7,9 @@
 const QUOTE = String.raw`"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)|'(?:\\[\s\S]|[^'\\])*(?:'|\\?$)|\x60[^\x60]*(?:\x60|$)`
 const WORD = String.raw`(?:\\[\s\S]|(?<=[A-Za-z])'(?=(?:s|t|re|ll|ve|d|m)(?![A-Za-z]))|[^\s"'\x60\\]|${QUOTE})+`
 const QUOTED_OR_WORD = String.raw`(?:${QUOTE}|(?:\\[\s\S]|[^\s"'\x60\\])+\\?)`
-const SECRET_NAME = String.raw`[\w.-]{0,40}(?:passw(?:or)?d|passphrase|(?:\b|[_-])(?:pass|pw|auth)\b|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|client[_-]?secret|credentials?|cookie|session[_-]?(?:id|key))[\w.-]{0,40}`
+// Model usage is everyday text here: token usage, counts, budgets and limits are not credentials.
+const METRIC = String.raw`(?:usage|counts?|budgets?|limits?|totals?|spend|spent|used|consumption|costs?|window|estimates?)`
+const SECRET_NAME = String.raw`[\w.-]{0,40}(?:passw(?:or)?d|passphrase|(?:\b|[_-])(?:pass|pw|auth)\b|pwd|secret|token(?!s\b|s?[_-]?${METRIC}\b)|api[_-]?key|apikey|access[_-]?key|private[_-]?key|client[_-]?secret|credentials?|cookie|session[_-]?(?:id|key))[\w.-]{0,40}`
 // Mask a whole disclosure rather than mistaking a verb or account name
 // for the value. Periods inside words and quoted line breaks are not ends.
 const SECRET_NOUN = /(?:passwords?|passwd|passphrases?|passcode|pwd|pw|pin|(?:api|access|private)[ _-]?key|(?:client[ _-]?)?secret|(?:access[ _-]?|auth[ _-]?|refresh[ _-]?)?token|credentials?|creds|zugangsdaten|[\p{L}-]{0,40}(?:passwort|kennwort|schlüssel)|пароль|токен|(?:api[ _-]?)?ключ)/u.source
@@ -86,6 +88,8 @@ const CREDENTIALS: readonly [RegExp, string | ((...args: string[]) => string)][]
   ...COMMAND_FLAGS.map(({ commands, flags, attached }): [RegExp, string] => [new RegExp(
     String.raw`(\b(?:${commands})(?:\.exe)?(?=\s)[^;|&\n]{0,400}?\s)("(?:${flags})"|'(?:${flags})'|(?:${flags}))(?:\s+|=)${attached ? '?' : ''}(?=\S)${WORD}`, 'g',
   ), '$1$2 [credential]']),
+  // `net user name password /add`, `net use \\host\share password`: the second argument, unless it prompts (`*`) or is a switch.
+  [new RegExp(String.raw`(\bnet(?:\.exe)?[ \t]+use(?:r)?[ \t]+${WORD}[ \t]+)(?![*/])${WORD}`, 'gi'), '$1[credential]'],
   [new RegExp(String.raw`\bhtpasswd(?:\.exe)?((?:\s+-[A-Za-z]{1,8}){1,8})((?:\s+${WORD}){2,3})`, 'g'), htpasswd],
   [new RegExp(String.raw`(^|\s)(${SECRET_FLAG})(?:\s+|=)(?=\S)${WORD}`, 'gi'), '$1[credential]'],
   // An account pair: `user admin, pass VALUE`, `login: admin pw VALUE`.
@@ -100,6 +104,9 @@ const CREDENTIALS: readonly [RegExp, string | ((...args: string[]) => string)][]
   // Environment names: `DB_PASS value`, `PGPASSWORD value psql`.
   [new RegExp(String.raw`(\b[\w.-]{1,40}[_-](?:pass|password|passwd|passphrase|passcode|pwd|token|secret|auth|(?:access|api|session|secret|private)[_-]?key|client[_-]?secret|access[_-]?token|refresh[_-]?token|session_token))\s+(?:(?:is|was|to|equals|now|currently|set)\s+){0,4}(?![:=])${WORD}`, 'gi'), '$1 [credential]'],
   [new RegExp(String.raw`\b([A-Z][A-Z0-9]{0,30}(?:PASSWORD|PASSWD|TOKEN|SECRET))[ \t]+(?![:=])(?=\S)${WORD}`, 'g'), '$1 [credential]'],
+  // Plural token names are usage counts only with a number after them (`max_tokens: 4096`), never `API_TOKENS=value`.
+  [new RegExp(String.raw`(\b(?:[\w.-]{0,30}(?:api|auth|access|refresh|bearer|bot|deploy|session|secret|github|gh|npm)[ _-]?|[A-Z][A-Z0-9_]{0,30}_)tokens)["'\x60*]{0,3}\s*[:=]\s*(?!["']?\d[\d.,_]*[km]?\b["']?(?:\s|$|[,;)}]))${WORD}`, 'gi'), '$1=[credential]'],
+  [new RegExp(String.raw`(\b[Tt]okens)["'\x60*]{0,3}\s*[:=]\s*(?=["']?(?:[A-Z0-9_]{6,}(?!\w)|(?=[\w+/.-]*[A-Za-z])(?=[\w+/.-]*\d)[\w+/.-]{10,}))${WORD}`, 'g'), '$1=[credential]'],
   // Labels with a value, shell assignments, header continuations and Markdown-wrapped names.
   [new RegExp(String.raw`(\b${SECRET_NAME})["'\x60*]{0,3}\s*[:=]\s*${WORD}`, 'gi'), '$1=[credential]'],
   [/=\[credential\][^\n]*(?:\n[ \t]+[^\n]*)+/g, '=[credential]'],
@@ -113,7 +120,7 @@ const CREDENTIALS: readonly [RegExp, string | ((...args: string[]) => string)][]
 ]
 
 // Restrict login to explicit assignments so "login form" cannot swallow a later disclosure.
-const SENTENCE = new RegExp(String.raw`${BOUNDARY}(?:${SECRET_NOUN}|login(?=\s*(?:[:=|→]|->|(?:is|was|ist)\b)))${END}(["'*\x60]{0,3}(?:\s+|(?=[:=,|→]|->))${CLAUSE})`, 'giu')
+const SENTENCE = new RegExp(String.raw`${BOUNDARY}(?:${SECRET_NOUN}|login(?=\s*(?:[:=|→]|->|(?:is|was|ist)\b)))${END}(?!\s+${METRIC}${END})(["'*\x60]{0,3}(?:\s+|(?=[:=,|→]|->))${CLAUSE})`, 'giu')
 
 export function redactCredentials(input: string): string {
   let text = input.slice(0, 20000).replace(/\x1b\[[0-9;]*[a-z]/gi, '')

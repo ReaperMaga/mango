@@ -1358,11 +1358,22 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
         if (!d) return { status: 'planned' }
         const rows = rowsOf.get(node.id) ?? []
         if (d.head && d.ciPassedHead === d.head) return { status: 'finished' }
+        // The bounded wait's saved progress for this commit (PhaseDelivery.ci). It never authorizes publication.
+        const wait = d.ci && d.ci.head === d.head ? d.ci : undefined
+        switch (wait?.state) {
+          case 'pending': return { status: halt ? inFlight(null, false) : stale ? 'unknown' : 'waiting', reason: { code: 'ci' } }
+          // An ended wait is not waiting for CI: the status and the wait's details say what happened.
+          case 'failed': return { status: 'failed' }
+          case 'timeout': return { status: 'failed', reason: { code: 'timeout' } }
+          case 'missing': case 'incomplete': return { status: 'unverified', reason: { code: 'unverified' } }
+          case 'changed': return { status: 'superseded', reason: { code: 'changed-input' } }
+          case 'cancelled': return { status: 'interrupted' }
+        }
         if (d.ciPassedHead && d.ciPassedHead !== d.head) return { status: 'superseded', reason: { code: 'changed-input' } }
         const last = rows.at(-1)
         if (last?.status === 'timedOut') return { status: 'failed', reason: { code: 'timeout' } }
-        if (last?.status === 'failed') return { status: 'failed', reason: { code: 'ci' } }
-        if (last?.status === 'unverified') return { status: 'unverified', reason: { code: 'ci' } }
+        if (last?.status === 'failed') return { status: 'failed' }
+        if (last?.status === 'unverified') return { status: 'unverified', reason: { code: 'unverified' } }
         if (last && last.endedAt === undefined) return { status: halt ? inFlight(null, false) : stale ? 'unknown' : 'waiting', reason: { code: 'ci' } }
         return { status: f.p.status === 'done' ? 'unverified' : projected ? 'planned' : 'queued', reason: f.p.status === 'done' ? { code: 'unverified' } : undefined }
       }
@@ -1602,7 +1613,8 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
       const current = new Map(tools.filter(e => !outdatedEvidence(p, e)).map(e => [e.command, e]))
       for (const [command, e] of current) {
         const observed = exitedRun(e) && (!e.observation || e.observation.state === 'exited')
-        tests.push(!command || !observed ? 'unverified' : e.exit === 0 ? 'passed' : 'failed')
+        // A row whose criterion is gone is shown, never counted as a pass (as in the inspector).
+        tests.push(!command || !observed ? 'unverified' : e.exit !== 0 ? 'failed' : e.criterion ? 'unverified' : 'passed')
       }
       if (tests.includes('failed')) return { status: 'failed' }
       const reportsOnly = !tests.length && (tools.length || p.delivery?.validation || p.evidence?.some(e => e.source === 'agent'))
@@ -1668,4 +1680,44 @@ function sharedPath(a: PhaseTask, b: PhaseTask | undefined): string | null {
   for (const x of a.writes ?? []) for (const y of [...b.writes ?? [], ...b.reads ?? []]) if (meets(x, y)) return relativePath(x, 160) || null
   for (const x of b.writes ?? []) for (const y of a.reads ?? []) if (meets(x, y)) return relativePath(x, 160) || null
   return null
+}
+
+/**
+ * Why a pending task waits, as Tasks and Workers name it: the kind (`placements`' waits), the task that holds what it
+ * needs (an open prerequisite, the task using the shared resource, the task whose files overlap), and the resource or
+ * shared path. Only what the record says: no holder when it cannot tell. Labels are scrubbed like the graph's.
+ */
+export type TaskWait = {
+  readonly key: 'waitDecision' | 'waitDependency' | 'waitResource' | 'waitFiles' | 'waitWorker'
+  readonly holder: { readonly phase: string; readonly task: string; readonly title: string } | null
+  readonly label: string | null
+}
+export function taskWait(o: Orchestration, p: Phase, t: PhaseTask): TaskWait | null {
+  if (t.status !== 'pending') return null
+  const { reservations, reasons, waits } = placements(o, p, p.tasks ?? [])
+  const kind = waits.get(t.id)
+  if (!kind && !reasons.has(t.id)) return null
+  const named = (x: PhaseTask | undefined): TaskWait['holder'] => {
+    if (!x) return null
+    const phase = o.phases.find(q => q.tasks?.includes(x)) ?? p
+    return { phase: phase.id, task: x.id, title: graphTitle(x.title) }
+  }
+  const active = o.phases.flatMap(q => q.tasks ?? []).filter(x => x !== t && (x.status === 'working' ||
+    x.status === 'done' && x.isolated && x.integration !== 'integrated' || reservations.has(x.id) ||
+    o.decisions?.some(d => d.task === x.id && d.status === 'pending')))
+  if (kind === 'waitDependency') {
+    const open = (t.dependsOn ?? []).map(id => p.tasks?.find(x => x.id === id)).find(x => x && !taskComplete(x))
+    return { key: kind, holder: named(open), label: null }
+  }
+  if (kind === 'waitResource') {
+    const held = active.find(x => x.resources?.some(r => t.resources?.includes(r)))
+    const label = held?.resources?.find(r => t.resources?.includes(r))
+    return { key: kind, holder: named(held), label: label ? scrubText(label, 100) || null : null }
+  }
+  if (kind === 'waitFiles') {
+    const held = active.find(x => !(reservations.get(x.id)?.isolated ?? x.isolated) && conflicts(t, x))
+    return { key: kind, holder: named(held), label: sharedPath(t, held) }
+  }
+  if (kind === 'waitDecision') return { key: kind, holder: null, label: null }
+  return { key: 'waitWorker', holder: null, label: null }
 }

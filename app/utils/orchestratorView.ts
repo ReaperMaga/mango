@@ -5,12 +5,12 @@
  */
 
 import type { ThreadStatus } from '../types/chat.ts'
-import type { Finding, Orchestration, OrchestrationStatus, Phase } from '../types/orchestration.ts'
+import type { CiWait, Finding, Orchestration, OrchestrationStatus, Phase, PhaseDelivery } from '../types/orchestration.ts'
 import type { EnvironmentCheck, Job, OrchestrationStats, PersonaState } from './orchestration.ts'
 import { clampRounds, dueReviewers, findingBlocks, ISSUE_PREFIX, MAX_CHECKS, reviewersOf, roundNeedsFix, waitingMessages } from './orchestration.ts'
 import { owedRechecks } from './runReviewImpact.ts'
 import { canRequestRewrite, rewriteBlocked } from './runDecisions.ts'
-import { managed } from './executionPolicy.ts'
+import { instructions, managed } from './executionPolicy.ts'
 import { managedReviewComplete } from './orchestrationWorkflow.ts'
 import { criterionState } from './criterionEvidence.ts'
 import { redactCredentials } from './runRedaction.ts'
@@ -451,4 +451,45 @@ export function recoveryAdvice(o: Orchestration, next: Job | null | undefined, v
   if (followUpQueued(o)) return 'queued'
   if (view?.checkOnResume) return 'check'
   return view && (view.outstanding.length || view.result === 'incomplete') ? 'resume' : ''
+}
+
+/** The waits Settings offers for pending CI, in minutes (`settings.ciWaitMs`; 0 is off, the default). */
+export const CI_WAIT_MINUTES = [0, 5, 10, 20, 30] as const
+
+/** Whether the run checks GitHub CI on its commits: its policy says so, or (a draft) its goal asks for it. */
+export function checksCi(o: Pick<Orchestration, 'policy' | 'goal' | 'status'>): boolean {
+  if (o.policy) return !!o.policy.ci
+  return o.status === 'draft' && !!instructions(o.goal).ci
+}
+
+export interface CiWaitView {
+  readonly state: CiWait['state']
+  /** First 12 characters of the commit the wait is for. */
+  readonly head: string
+  /** Whether it is the phase's current commit; a wait for an older one no longer says anything about it. */
+  readonly current: boolean
+  readonly elapsedMs: number
+  readonly limitMs: number
+  readonly total: number | null
+  readonly pending: number | null
+  /** Names of failed checks, redacted and bounded. */
+  readonly failed: readonly string[]
+}
+
+/** A phase's saved CI wait as the interface shows it. A pending wait's clock stops at its deadline. */
+export function ciWaitView(d: Pick<PhaseDelivery, 'ci' | 'head'> | undefined, now: number): CiWaitView | null {
+  const w = d?.ci
+  if (!w || typeof w.head !== 'string' || !Number.isFinite(w.startedAt) || !Number.isFinite(w.deadline)) return null
+  const end = w.state === 'pending' ? Math.min(now, w.deadline) : w.checkedAt ?? Math.min(now, w.deadline)
+  const count = (n: number | undefined) => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : null
+  return {
+    state: w.state,
+    head: w.head.slice(0, 12),
+    current: !d!.head || d!.head === w.head,
+    elapsedMs: Math.max(0, end - w.startedAt),
+    limitMs: Math.max(0, w.deadline - w.startedAt),
+    total: count(w.total),
+    pending: count(w.pending),
+    failed: (w.failed ?? []).slice(0, 10).map(name => plainLine(redactCredentials(String(name))).slice(0, 120)).filter(Boolean),
+  }
 }

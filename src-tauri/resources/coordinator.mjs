@@ -1,4 +1,4 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. f6839dfdb9c1111b77783beec95c2f43
+// Built from app/ by `pnpm coordinator:build`. Do not edit. 14574d5644510c530e2e355aeae963b5
 // Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/coordinator/workspaceRunner.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/chatSaves.ts app/utils/criterionEvidence.ts app/utils/envPath.ts app/utils/envShared.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/orchestratorView.ts app/utils/runAssignments.ts app/utils/runCapabilities.ts app/utils/runDecisions.ts app/utils/runFacts.ts app/utils/runInbox.ts app/utils/runKnowledge.ts app/utils/runObservations.ts app/utils/runRecord.ts app/utils/runRedaction.ts app/utils/runReviewImpact.ts app/utils/runTasks.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { accessSync, chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, statfsSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
@@ -6277,7 +6277,8 @@ function toShared(json, e) {
 var QUOTE = String.raw`"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)|'(?:\\[\s\S]|[^'\\])*(?:'|\\?$)|\x60[^\x60]*(?:\x60|$)`;
 var WORD = String.raw`(?:\\[\s\S]|(?<=[A-Za-z])'(?=(?:s|t|re|ll|ve|d|m)(?![A-Za-z]))|[^\s"'\x60\\]|${QUOTE})+`;
 var QUOTED_OR_WORD = String.raw`(?:${QUOTE}|(?:\\[\s\S]|[^\s"'\x60\\])+\\?)`;
-var SECRET_NAME = String.raw`[\w.-]{0,40}(?:passw(?:or)?d|passphrase|(?:\b|[_-])(?:pass|pw|auth)\b|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|client[_-]?secret|credentials?|cookie|session[_-]?(?:id|key))[\w.-]{0,40}`;
+var METRIC = String.raw`(?:usage|counts?|budgets?|limits?|totals?|spend|spent|used|consumption|costs?|window|estimates?)`;
+var SECRET_NAME = String.raw`[\w.-]{0,40}(?:passw(?:or)?d|passphrase|(?:\b|[_-])(?:pass|pw|auth)\b|pwd|secret|token(?!s\b|s?[_-]?${METRIC}\b)|api[_-]?key|apikey|access[_-]?key|private[_-]?key|client[_-]?secret|credentials?|cookie|session[_-]?(?:id|key))[\w.-]{0,40}`;
 var SECRET_NOUN = /(?:passwords?|passwd|passphrases?|passcode|pwd|pw|pin|(?:api|access|private)[ _-]?key|(?:client[ _-]?)?secret|(?:access[ _-]?|auth[ _-]?|refresh[ _-]?)?token|credentials?|creds|zugangsdaten|[\p{L}-]{0,40}(?:passwort|kennwort|schlüssel)|пароль|токен|(?:api[ _-]?)?ключ)/u.source;
 var CLAUSE = /(?:"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)|'(?:\\[\s\S]|[^'\\])*(?:'|\\?$)|\x60[^\x60]*(?:\x60|$)|[^\x60'".]|\.(?!\s|$))+/.source;
 var BOUNDARY = /(?<![\p{L}\d_])/u.source;
@@ -6356,6 +6357,7 @@ var CREDENTIALS = [
 	[new RegExp(String.raw`(?:^|\s)(?:-[uU](?:\s+|=)?|--(?:user|proxy-user|basic-auth)(?:\s+|=))(?=["']|[^\s:]*:)${WORD}`, "g"), " [credential]"],
 	[new RegExp(String.raw`(?:^|\s)["']?(?://[^\s"']{1,400}:)?_(?:authToken|auth|password)["']?(?:\s*=\s*|\s+)${WORD}`, "gi"), " [credential]"],
 	...COMMAND_FLAGS.map(({ commands, flags, attached }) => [new RegExp(String.raw`(\b(?:${commands})(?:\.exe)?(?=\s)[^;|&\n]{0,400}?\s)("(?:${flags})"|'(?:${flags})'|(?:${flags}))(?:\s+|=)${attached ? "?" : ""}(?=\S)${WORD}`, "g"), "$1$2 [credential]"]),
+	[new RegExp(String.raw`(\bnet(?:\.exe)?[ \t]+use(?:r)?[ \t]+${WORD}[ \t]+)(?![*/])${WORD}`, "gi"), "$1[credential]"],
 	[new RegExp(String.raw`\bhtpasswd(?:\.exe)?((?:\s+-[A-Za-z]{1,8}){1,8})((?:\s+${WORD}){2,3})`, "g"), htpasswd],
 	[new RegExp(String.raw`(^|\s)(${SECRET_FLAG})(?:\s+|=)(?=\S)${WORD}`, "gi"), "$1[credential]"],
 	[new RegExp(String.raw`(\b(?:user(?:name)?|login|account)[ \t]*[:=]?[ \t]*[^\s,;]{1,100}[ \t]*[,;]?[ \t]+(?:pass|pw)\b[ \t]*[:=]?[ \t]*)(?=\S)${WORD}`, "gi"), "$1[credential]"],
@@ -6364,6 +6366,8 @@ var CREDENTIALS = [
 	[new RegExp(String.raw`${BOUNDARY}${SECRET_NOUN}(?:\s+(?:is|to)|\s*[:=]|\s+(?=["']))\s*${QUOTED_OR_WORD}(?=\s+(?:verified|tested|passed|failed|done)\.?$)`, "giu"), "[credential]"],
 	[new RegExp(String.raw`(\b[\w.-]{1,40}[_-](?:pass|password|passwd|passphrase|passcode|pwd|token|secret|auth|(?:access|api|session|secret|private)[_-]?key|client[_-]?secret|access[_-]?token|refresh[_-]?token|session_token))\s+(?:(?:is|was|to|equals|now|currently|set)\s+){0,4}(?![:=])${WORD}`, "gi"), "$1 [credential]"],
 	[new RegExp(String.raw`\b([A-Z][A-Z0-9]{0,30}(?:PASSWORD|PASSWD|TOKEN|SECRET))[ \t]+(?![:=])(?=\S)${WORD}`, "g"), "$1 [credential]"],
+	[new RegExp(String.raw`(\b(?:[\w.-]{0,30}(?:api|auth|access|refresh|bearer|bot|deploy|session|secret|github|gh|npm)[ _-]?|[A-Z][A-Z0-9_]{0,30}_)tokens)["'\x60*]{0,3}\s*[:=]\s*(?!["']?\d[\d.,_]*[km]?\b["']?(?:\s|$|[,;)}]))${WORD}`, "gi"), "$1=[credential]"],
+	[new RegExp(String.raw`(\b[Tt]okens)["'\x60*]{0,3}\s*[:=]\s*(?=["']?(?:[A-Z0-9_]{6,}(?!\w)|(?=[\w+/.-]*[A-Za-z])(?=[\w+/.-]*\d)[\w+/.-]{10,}))${WORD}`, "g"), "$1=[credential]"],
 	[new RegExp(String.raw`(\b${SECRET_NAME})["'\x60*]{0,3}\s*[:=]\s*${WORD}`, "gi"), "$1=[credential]"],
 	[/=\[credential\][^\n]*(?:\n[ \t]+[^\n]*)+/g, "=[credential]"],
 	[new RegExp(String.raw`(\b${SECRET_NAME})\s+(?=[\w/+=.~-]*\d)[\w/+=.~-]{12,}`, "gi"), "$1 [credential]"],
@@ -6372,7 +6376,7 @@ var CREDENTIALS = [
 	[/\b(?:AIza[\w-]{20,}|npm_[A-Za-z0-9]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|glpat-[\w-]{16,}|sk-(?:ant-|proj-)?[\w-]{16,}|[rs]k_(?:live|test)_\w{16,}|xox[abprs]-[\w-]{10,}|(?:AKIA|ASIA)[0-9A-Z]{16}|hf_[A-Za-z]{30,}|SG\.[\w-]{16,}\.[\w-]{16,}|eyJ[\w-]{10,}\.[\w-]{10,}(?:\.[\w-]*)?)/g, "[credential]"],
 	[/\b[\w.%+-]{1,100}:[^\s@/]{1,200}@(?=[\w-])/g, "[credential]@"]
 ];
-var SENTENCE = new RegExp(String.raw`${BOUNDARY}(?:${SECRET_NOUN}|login(?=\s*(?:[:=|→]|->|(?:is|was|ist)\b)))${END}(["'*\x60]{0,3}(?:\s+|(?=[:=,|→]|->))${CLAUSE})`, "giu");
+var SENTENCE = new RegExp(String.raw`${BOUNDARY}(?:${SECRET_NOUN}|login(?=\s*(?:[:=|→]|->|(?:is|was|ist)\b)))${END}(?!\s+${METRIC}${END})(["'*\x60]{0,3}(?:\s+|(?=[:=,|→]|->))${CLAUSE})`, "giu");
 function redactCredentials(input) {
 	let text = input.slice(0, 2e4).replace(/\x1b\[[0-9;]*[a-z]/gi, "").replace(/<!--[\s\S]*?(?:-->|$)/g, "").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
 	for (const [pattern, replacement] of CREDENTIALS) text = text.replace(pattern, replacement);

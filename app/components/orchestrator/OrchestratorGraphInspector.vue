@@ -15,6 +15,7 @@ import { inspectRunNode } from '~/utils/runGraphInspector'
 import { distinctLabels, nodeLabeler, nodeLinks, type GraphLink, type LinkStyle } from '~/utils/runGraphLinks'
 import { useOrchestratorWords } from '~/composables/orchestratorWords'
 import { formatLocale } from '~/i18n'
+import { formatDuration } from '~/utils/time'
 
 /**
  * The run graph's inspector: what the sanitized projection (`inspectRunNode`) and the timings (`runTimings`) say about
@@ -128,6 +129,10 @@ const links = computed(() => {
 })
 const linkKindText = (side: 'into' | 'out', kind: LinkStyle) => t(`graphUI.inspect.${side === 'into' ? 'in' : 'out'}_${kind}`)
 
+/** A CI node's phase delivery, for its saved wait (`OrchestratorCiWait`). */
+const ciDelivery = computed(() => node.value?.kind === 'ci' && node.value.phaseId
+  ? props.run.phases.find(p => p.id === node.value!.phaseId)?.delivery : undefined)
+
 const groupOrder: GraphDetail['kind'][] = ['report', 'brief', 'evidence', 'finding', 'fix', 'change', 'scope', 'artifact']
 const groups = computed(() => {
   const entries = details.value?.entries ?? []
@@ -137,7 +142,11 @@ const groups = computed(() => {
 })
 const resultText = (r: Extract<GraphDetail, { kind: 'evidence' }>['result']) => t('graphUI.evidence.' + r)
 const resultTone = (r: Extract<GraphDetail, { kind: 'evidence' }>['result']) =>
-  r === 'observed-pass' ? 'is-ok' : r === 'observed-fail' ? 'is-error' : r === 'reported' ? 'is-muted' : 'is-warning'
+  r === 'observed-pass' || r === 'reused' ? 'is-ok' : r === 'observed-fail' ? 'is-error' : r === 'reported' || r === 'manual' ? 'is-muted' : 'is-warning'
+/** A tool run's exit and measured duration, when the record has them. */
+function evidenceFacts(e: Extract<GraphDetail, { kind: 'evidence' }>): string {
+  return [e.exit != null ? t('graphUI.detail.exitCode', { n: e.exit }) : '', e.durationMs != null ? formatDuration(e.durationMs) : ''].filter(Boolean).join(' · ')
+}
 
 function destinationText(d: GraphDestination): string {
   if (d.view === 'chat') {
@@ -154,8 +163,10 @@ const freshness = computed(() => {
   return ''
 })
 const historyNote = computed(() => props.live.history === 'partial' && (!state.value?.measurements || state.value.reason?.code === 'missing-history'))
+/** Statuses that prove a step ran: never called planned, whatever its inputs. */
+const RAN = new Set<GraphStatus>(['finished', 'failed', 'running', 'integrating', 'reviewing', 'verifying', 'waiting', 'interrupted', 'stopped', 'superseded'])
 const planned = computed(() => status.value === 'planned' ||
-  links.value.into.length > 0 && links.value.into.every(l => l.kind === 'planned'))
+  !RAN.has(status.value) && links.value.into.length > 0 && links.value.into.every(l => l.kind === 'planned'))
 const onCritical = computed(() => !!props.live.criticalPath?.nodeIds.includes(props.nodeId))
 
 // Focus: never taken on a live update; given back to where it came from when the inspector closes.
@@ -203,6 +214,8 @@ defineExpose({ focus })
         </div>
       </dl>
 
+      <OrchestratorCiWait v-if="ciDelivery" :delivery="ciDelivery" />
+
       <OrchestratorGraphTimings :timings="timings" :live="live" :node-id="nodeId" :node-label="nodeLabel" @select="emit('select', $event)" />
 
       <div v-for="group in groups" :key="group.kind" class="gi__group">
@@ -212,6 +225,8 @@ defineExpose({ focus })
             <li v-for="(e, i) in group.items" :key="i" class="gi__entry">
               <span class="run-note" :class="{ gi__mono: e.kind === 'change' }">{{ e.text }}</span>
               <span v-if="e.kind === 'evidence'" class="gi__chip" :class="resultTone(e.result)">{{ resultText(e.result) }}</span>
+              <span v-if="e.kind === 'evidence' && evidenceFacts(e)" class="gi__facts run-muted tabular">{{ evidenceFacts(e) }}</span>
+              <button v-if="e.kind === 'evidence' && e.source" type="button" class="run-link gi__facts" @click="emit('navigate', e.source)">{{ t('graphUI.detail.reusedSource') }}</button>
             </li>
           </ul>
         </OrchestratorDisclosure>
@@ -275,6 +290,7 @@ defineExpose({ focus })
 .gi__entries { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 .gi__entry { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); color: var(--fg); }
 .gi__entry .run-note { flex: 1 1 20ch; min-width: 0; }
+.gi__facts { flex: none; font-size: var(--text-xs); }
 .gi__mono { font-family: var(--font-mono); font-size: var(--text-xs); }
 .gi__links { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--space-3); border-top: 1px solid var(--line-soft); padding-top: var(--space-2); }
 .gi__side { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }

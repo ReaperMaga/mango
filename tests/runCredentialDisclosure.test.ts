@@ -106,3 +106,21 @@ test('redaction stays fast on long hostile command lines', () => {
     assert.ok(performance.now() - started < 500, text.slice(0, 20))
   }
 })
+
+test('model usage stays readable while token disclosures stay masked', () => {
+  for (const sample of ['token usage: 1200 tokens', 'Token usage was reduced from 20 to 10', 'token count is 512', 'token budget: 40k',
+    'input tokens: 1200', 'output tokens: 30', 'max_tokens: 4096', 'MAX_TOKENS=4096', 'MAX_TOKENS: 40k,', 'tokens: input and output', 'session tokens: 1200', 'The token limit was reached.', 'Token totals: 1200 in, 30 out.',
+  ]) assert.equal(redactCredentials(sample), sample)
+  for (const sample of ['token: CANARY', 'API token is CANARY', 'The token is CANARY', 'access token: CANARY', 'GH_TOKEN=CANARY', 'API_TOKENS: CANARY', 'api_tokens=CANARY', 'NPM_TOKENS="CANARY"', 'tokens: CANARY', 'access tokens: CANARY']) {
+    assert.doesNotMatch(redactCredentials(sample), /CANARY/, sample)
+  }
+})
+
+test('Windows account commands mask the password argument', () => {
+  for (const sample of ['net user admin CANARY /add', 'net user admin "two CANARY" /add', 'net.exe user svc CANARY', 'net use \\\\host\\share CANARY /user:admin']) {
+    const masked = redactCredentials('Ran. ' + sample + ' Done.')
+    assert.doesNotMatch(masked, /CANARY/, sample)
+    assert.match(masked, /^Ran\..*Done\.$/, sample)
+  }
+  for (const sample of ['net user admin /delete', 'net user admin * /add', 'net user']) assert.equal(redactCredentials(sample), sample)
+})

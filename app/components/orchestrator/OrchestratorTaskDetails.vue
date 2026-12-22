@@ -7,6 +7,7 @@ import { useThreads } from '~/stores/threads'
 import { useOrchestrator } from '~/stores/orchestrator'
 import { useOrchestratorWords } from '~/composables/orchestratorWords'
 import { formatDuration, useNow } from '~/utils/time'
+import { taskWait } from '~/utils/runGraph'
 
 const props = defineProps<{ run: Orchestration; phase: Phase; task: PhaseTask; reason?: string }>()
 const emit = defineEmits<{ select: [id: string] }>()
@@ -19,6 +20,20 @@ const assignment = computed(() => props.task.assigned ?? props.run.personas.find
 const checks = computed(() => props.phase.criteria?.filter(c => props.task.criteria?.includes(c.id)) ?? [])
 const title = (id: string) => props.phase.tasks?.find(task => task.id === id)?.title ?? t('runUI.unavailable')
 const orch = useOrchestrator()
+/** Why it waits, naming the task that holds what it needs where the record says so; text around one link. */
+const wait = computed(() => {
+  const w = taskWait(props.run, props.phase, props.task)
+  if (!w) return null
+  if (!w.holder) return { before: t('runUI.' + w.key), holder: null, after: '' }
+  const key = w.key === 'waitFiles' ? (w.label ? 'heldFiles' : 'heldFilesOverlap')
+    : w.key === 'waitResource' ? (w.label ? 'heldResource' : 'heldResourceAny') : 'heldDependency'
+  const [before = '', after = ''] = t('runUI.' + key, { task: '\u0000', label: w.label ?? '' }).split('\u0000')
+  return { before, holder: w.holder, after }
+})
+function openHolder(h: { phase: string; task: string }) {
+  if (h.phase === props.phase.id) emit('select', h.task)
+  else ui.go({ view: 'tasks', phase: h.phase, task: h.task })
+}
 const resolution = ref('')
 const resolving = ref(false)
 const resolutionError = ref('')
@@ -63,6 +78,7 @@ async function resolveTask(task: PhaseTask) {
       </template>
     </div>
     <p v-else-if="task.resolvedTree && task.integration === 'pending'" class="run-note">{{ t('runUI.resolvePending') }}</p>
+    <p v-else-if="wait" class="run-warning">{{ wait.before }}<button v-if="wait.holder" type="button" class="run-link holder" @click="openHolder(wait.holder)">{{ wait.holder.title }}</button>{{ wait.after }}</p>
     <p v-else-if="reason" class="run-warning selectable">{{ reason }}</p>
     <OrchestratorExcerpt v-if="task.report || task.brief && task.brief !== task.title" :text="task.report || task.brief" :plain="!task.report" :base="run.projectPath" />
     <OrchestratorScreenshot v-if="task.screenshot" :shot="task.screenshot" :base="run.projectPath" :title="task.title" />
@@ -96,6 +112,8 @@ async function resolveTask(task: PhaseTask) {
 
 <style scoped>
 .task-detail { color: var(--fg-muted); }
+/* Inside a warning line the link shares its hue: the underline tells it apart. */
+.holder { text-decoration: underline; text-underline-offset: 2px; }
 .tabular { margin-left: auto; }
 .run-muted svg { width: 14px; height: 14px; flex: none; }
 .resources { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }

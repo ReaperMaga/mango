@@ -221,6 +221,8 @@ const detail = {
   fix: ['Fixes', 'Korrekturen', 'Исправления'],
   artifact: ['Artifacts', 'Artefakte', 'Артефакты'],
   evidence: ['Evidence', 'Nachweise', 'Подтверждения'],
+  exitCode: ['Exit {n}', 'Exit-Code {n}', 'Код выхода {n}'],
+  reusedSource: ['Reused from an earlier run', 'Aus einem früheren Lauf übernommen', 'Взято из прошлого запуска'],
 } satisfies Words
 
 const evidence = {
@@ -230,6 +232,8 @@ const evidence = {
   interrupted: ['Check interrupted', 'Prüfung unterbrochen', 'Проверка прервана'],
   'observed-pass': ['Observed success', 'Erfolg beobachtet', 'Зафиксирован успех'],
   'observed-fail': ['Observed failure', 'Fehler beobachtet', 'Зафиксирована ошибка'],
+  manual: ['Confirmed by a person', 'Von einer Person bestätigt', 'Подтверждено человеком'],
+  reused: ['Reused success', 'Erfolg übernommen', 'Успех взят из прошлого запуска'],
 } satisfies Words
 
 const destination = {
