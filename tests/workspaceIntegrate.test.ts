@@ -183,3 +183,52 @@ test('engine: a crash right after an integration resumes from the last checkpoin
   assert.deepEqual(back.phases[0]!.changes!.files.filter(f => f === 'x' || f === 'y').sort(), ['x', 'y'])
 })
 
+// ---------- Coalesced snapshots: requests waiting behind the same queue share one read; nothing jumps an operation.
+
+test('snapshots waiting in the queue for the same phase are one read, with every check asked for; an operation between keeps them apart', async () => {
+  const phase = { id: 'phase', status: 'working', rounds: [], revision: 0 } as unknown as Phase
+  const other = { id: 'other', status: 'working', rounds: [], revision: 0 } as unknown as Phase
+  const o = run(phase)
+  o.phases.push(other)
+  const calls: string[] = []
+  let release!: () => void
+  const gate = new Promise<void>(r => { release = r })
+  const session = workspaceSession(o, async r => {
+    calls.push(r.op + ':' + r.phase + (r.verify ? ':' + r.verify.join('+') : ''))
+    if (calls.length === 1) await gate
+    return { changes: { base: 'a'.repeat(40), current: 'a'.repeat(40), patch: '', files: [] },
+      ...(r.verify ? { identities: Object.fromEntries(r.verify.map(c => [c, c.length.toString(16).padStart(64, '0')])) } : {}) }
+  }, async () => {})
+  const busy = session.after(phase)                       // in flight, holds the queue
+  await new Promise(r => setImmediate(r))
+  assert.equal(calls.length, 1, 'the first read started')
+  const a = session.after(phase, undefined, ['pnpm test'])
+  const b = session.verify(phase, ['cargo test'])
+  const c = session.after(phase)
+  const d = session.after(other)                          // another phase: its own read
+  const e = session.after(phase)                          // behind another read: not merged across it
+  release()
+  const [, ia, ib, ic] = await Promise.all([busy, a, b, c, d, e])
+  assert.deepEqual(calls, ['snapshot:phase', 'snapshot:phase:pnpm test+cargo test', 'snapshot:other', 'snapshot:phase'])
+  assert.equal(ia!['pnpm test'], ib!['pnpm test'])
+  assert.ok(ib!['cargo test'] && ic!['cargo test'], 'each caller gets the identities of the shared read')
+})
+
+test('a merged snapshot never asks more than ten checks: the eleventh waits for its own read', async () => {
+  const phase = { id: 'phase', status: 'working', rounds: [], revision: 0 } as unknown as Phase
+  const o = run(phase)
+  const calls: number[] = []
+  let release!: () => void
+  const gate = new Promise<void>(r => { release = r })
+  const session = workspaceSession(o, async r => {
+    calls.push(r.verify?.length ?? 0)
+    if (calls.length === 1) await gate
+    return { changes: { base: 'a'.repeat(40), current: 'a'.repeat(40), patch: '', files: [] } }
+  }, async () => {})
+  const all = [session.after(phase)]
+  await new Promise(r => setImmediate(r))
+  for (let i = 0; i < 11; i++) all.push(session.verify(phase, ['pnpm test ' + i]))
+  release()
+  await Promise.all(all)
+  assert.deepEqual(calls, [0, 10, 1])
+})

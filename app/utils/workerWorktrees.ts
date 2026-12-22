@@ -87,10 +87,30 @@ export function workspaceSession(o: Orchestration, driver: WorkspaceDriver, chec
   const allowed = () => !o.workflow?.readOnly && o.settings.mode !== 'plan' &&
     (!o.settings.planFirst || !!o.plan && o.plan.approved === o.plan.revision)
   let pending = Promise.resolve()
+  /** The last thing queued, when it is a phase snapshot that has not started: a later ask for the same phase joins it. */
+  let waiting: { phase: Phase; verify: Set<string>; read: Promise<Record<string, string> | undefined> } | undefined
   const serial = <T>(fn: () => Promise<T>) => {
+    waiting = undefined
     const next = pending.then(fn)
     pending = next.then(() => {}, () => {})
     return next
+  }
+  /**
+   * A shared-folder snapshot: asks waiting back to back for the same phase are one read, which starts after all of them
+   * were made (so it sees at least what each would have). Never across another operation, never more than ten checks.
+   */
+  function queuedSnapshot(p: Phase, verify: string[] = []) {
+    if (waiting?.phase === p && new Set([...waiting.verify, ...verify]).size <= 10) {
+      for (const c of verify) waiting.verify.add(c)
+      return waiting.read
+    }
+    const entry = { phase: p, verify: new Set(verify) } as NonNullable<typeof waiting>
+    entry.read = serial(() => {
+      if (waiting === entry) waiting = undefined
+      return snapshot(p, [...entry.verify])
+    })
+    waiting = entry
+    return entry.read
   }
   /** `verify`: check commands whose identities to answer for the content now (`WorkspaceRequest.verify`). */
   async function snapshot(p: Phase, verify?: string[]) {
@@ -133,17 +153,19 @@ export function workspaceSession(o: Orchestration, driver: WorkspaceDriver, chec
       })
     },
     /** After a turn: the phase's or task's changes, and the identities of `verify` (checks) for the content now. */
-    after: (phase?: Phase, task?: PhaseTask, verify?: string[]) => serial(async (): Promise<Record<string, string> | undefined> => {
-      if (!phase) return
-      if (!task?.isolated) return snapshot(phase, verify)
-      const { changes, workspace, identities } = await driver({ op: 'collect', ...phaseOp(phase, task), ...(verify?.length ? { verify } : {}) })
-      task.changes = changes
-      task.workspace = workspace
-      await checkpoint()
-      return identities
-    }),
+    after: (phase?: Phase, task?: PhaseTask, verify?: string[]): Promise<Record<string, string> | undefined> => {
+      if (!phase) return serial(async () => undefined)
+      if (!task?.isolated) return queuedSnapshot(phase, verify)
+      return serial(async () => {
+        const { changes, workspace, identities } = await driver({ op: 'collect', ...phaseOp(phase, task), ...(verify?.length ? { verify } : {}) })
+        task.changes = changes
+        task.workspace = workspace
+        await checkpoint()
+        return identities
+      })
+    },
     /** Before a shared-folder job: the identities of `verify` for the phase's content now (a snapshot, read-only). */
-    verify: (phase: Phase, verify: string[]) => serial(async () => (verify.length ? snapshot(phase, verify) : undefined)),
+    verify: (phase: Phase, verify: string[]) => (verify.length ? queuedSnapshot(phase, verify) : Promise.resolve(undefined)),
     integrate: (phase: Phase, task: PhaseTask, observe: (execute: () => Promise<void>) => Promise<void> = execute => execute()) => {
       const current = integrationGuard(o, phase, task)
       const expectedResult = task.workspace?.result
