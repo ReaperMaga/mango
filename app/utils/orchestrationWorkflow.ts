@@ -192,7 +192,10 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
       const rules = await call({ kind: 'rules', branch })
       requireThat(Array.isArray(rules) && !rules.length, 'The phase branch has GitHub protection rules. Publish manually or choose an unprotected branch.')
       await checkpoint?.()
-      await call({ kind: 'publish', branch, head }, authorize)
+      // Pushed before a crash, ahead of the save: the branch is there already and is not pushed again.
+      // (No branch yet, or an unreadable one: push, as always; the read after the push decides.)
+      const there = await call({ kind: 'branch', branch }).then(v => object(object(v).commit).sha, () => undefined)
+      if (there !== head) await call({ kind: 'publish', branch, head }, authorize)
     }
     requireThat(await remoteHead(branch) === head, 'Publish ' + branch + ' at the verified commit before continuing.')
     d.pushed = head

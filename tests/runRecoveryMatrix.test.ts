@@ -297,14 +297,7 @@ async function environment(c: Case, t: { after(f: () => void): void }): Promise<
   return { o, w, revisions, hit, unapproved, repeated, processes }
 }
 
-/**
- * A push performed right before a crash, ahead of the save of `delivery.pushed`, is pushed again on restart (the same
- * commit: Git makes nothing of it, but it is a second push). The fix is in `utils/orchestrationWorkflow.ts`, another
- * engineer's file: read the branch before the push and push only when it is not at the head already. Remove this once in.
- */
-const PUSH_GUARD = 'a crash right after a push pushes again: needs the branch read before the push in utils/orchestrationWorkflow.ts'
 for (const c of CASES) {
-  const todo = 'action' in c.at && c.at.action === 'publish' && c.at.after ? PUSH_GUARD : undefined
-  test('local: ' + label(c), { timeout: 20_000, todo }, async () => invariants(c, await local(c)))
-  test('environment: ' + label(c), { timeout: 20_000, todo }, async t => invariants(c, await environment(c, t)))
+  test('local: ' + label(c), { timeout: 20_000 }, async () => invariants(c, await local(c)))
+  test('environment: ' + label(c), { timeout: 20_000 }, async t => invariants(c, await environment(c, t)))
 }
