@@ -1,10 +1,11 @@
 import { call } from '~/composables/useBackend'
 import type { EnvRemote } from '~/types/ipc'
 import type { Orchestration } from '~/types/orchestration'
+import type { GraphLiveState } from '~/types/runGraph'
 import { envKey, envOf } from '~/utils/envShared'
 import { normalizeOrchestration } from '~/utils/orchestration'
 import {
-  ENVIRONMENT, RUN_BEAT_MS, drivenByEnvironment, drivenElsewhere, historyTip, lostTo, needsFetch, nextSeen, putDecision,
+  ENVIRONMENT, RUN_BEAT_MS, RUN_STALE_MS, drivenByEnvironment, drivenElsewhere, historyTip, lostTo, needsFetch, nextSeen, putDecision,
   sharedRunView, unwrapRun, wrapRun, type RunMeta, type Seen,
 } from '~/utils/sharedRuns'
 
@@ -74,6 +75,30 @@ let flushing: Promise<void> | null = null
 const syncing = new Map<string, Promise<void>>()
 const reported = new Set<string>()
 let beat: ReturnType<typeof setInterval> | null = null
+// Display only. Null means the latest poll failed. Never participate in driver election.
+const lastPoll = new Map<string, number | null>()
+// Listing sightings govern ownership. Only a snapshot accepted by the
+// store can advance the mirror's display clock.
+const adopted = new Map<string, Seen & { key: string }>()
+
+/** Sample on the view's clock. A silent coordinator can still own the run.
+ * Reading this must never poll, allocate a computer id or refresh a sighting. */
+export function runFreshness(o: Orchestration, now: number): Pick<GraphLiveState, 'freshness' | 'observedAt'> {
+  const env = envOf(o.projectPath)
+  if (!env || source?.drivenHere(o.id)) return { freshness: 'local', observedAt: null }
+  const key = envKey(env)
+  const snapshot = adopted.get(o.id)
+  const observedAt = snapshot?.key === key && Number.isSafeInteger(snapshot.at) && snapshot.at >= 0 &&
+    Number.isSafeInteger(now) && snapshot.at <= now ? snapshot.at : null
+  const poll = lastPoll.get(key)
+  if (poll === null) return { freshness: 'remote-stale', observedAt }
+  if (!snapshot || observedAt === null) return { freshness: 'unknown', observedAt }
+  const silent = (state.meta[o.id]?.running || o.status === 'running') && now - observedAt >= RUN_STALE_MS
+  if (state.known[o.id] !== snapshot.rev || state.seen[o.id]?.rev !== snapshot.rev ||
+    silent || poll !== undefined && now - poll >= RUN_STALE_MS)
+    return { freshness: 'remote-stale', observedAt }
+  return { freshness: poll === undefined || poll > now ? 'unknown' : 'remote-current', observedAt }
+}
 
 function read(): State {
   const empty: State = { known: {}, put: [], remove: {}, where: {}, meta: {}, seen: {}, tip: {} }
@@ -151,6 +176,7 @@ export function noteRunsSaved(changed: { id: string; projectPath: string }[], re
     const env = state.where[id]
     if (!env) continue
     state.remove[id] = env
+    adopted.delete(id)
     state.put = state.put.filter(x => x !== id)
     sent.delete(id)
     any = true
@@ -219,6 +245,7 @@ export function flushRemoteRuns(): Promise<void> {
         const answer = await call('runs_remote_put', { ...env, id, base, rev, data })
         if (JSON.stringify(source?.byId(id)) === json) done()
         if (answer === 'ok') {
+          adopted.delete(id)
           state.known[id] = rev
           const tip = historyTip(o)
           if (tip) state.tip[id] = tip
@@ -271,6 +298,12 @@ export function syncRunsOf(projectPath: string): Promise<void> {
   return env ? syncRunsEnv(env) : Promise.resolve()
 }
 
+/** Whether the last look at the project's environment worked (a local project has none to look at). */
+export function runsReadable(projectPath: string): boolean {
+  const env = envOf(projectPath)
+  return !env || lastPoll.get(envKey(env)) != null
+}
+
 /**
  * Read the runs an environment keeps: newer copies are fetched, deleted ones dropped, which runs are driven elsewhere
  * is worked out again (the bound may have passed), and what the environment lacks is sent. Calls for the same
@@ -289,6 +322,7 @@ export function syncRunsEnv(env: EnvRemote): Promise<void> {
     try {
       list = await call('runs_remote_list', env)
     } catch (e) {
+      lastPoll.set(key, null)
       report(env, 'read', e)
       return
     }
@@ -302,6 +336,7 @@ export function syncRunsEnv(env: EnvRemote): Promise<void> {
       if (state.remove[id] || before[id] !== state.known[id]) continue
       const local = s.byId(id)
       if (rev === null) {
+        adopted.delete(id)
         if (local && !s.drivenHere(id)) drop.push(id)
         delete state.known[id]; delete state.meta[id]; delete state.seen[id]; delete state.tip[id]
         continue
@@ -331,15 +366,18 @@ export function syncRunsEnv(env: EnvRemote): Promise<void> {
       for (const id of drop) sent.delete(id)
       s.drop(drop)
     }
+    let failed = false
     for (let i = 0; i < fetch.length; i += FETCH_CHUNK) {
       let texts: string[]
       try {
         texts = await call('runs_remote_fetch', { ...env, ids: fetch.slice(i, i + FETCH_CHUNK) })
       } catch (e) {
+        failed = true
         report(env, 'read', e)
         break
       }
       const incoming: { run: Orchestration; elsewhere: boolean; driver: string | null }[] = []
+      const pending = new Set(fetch.slice(i, i + FETCH_CHUNK))
       for (const text of texts) {
         const shared = unwrapRun(text, env)
         if (!shared) continue
@@ -347,6 +385,7 @@ export function syncRunsEnv(env: EnvRemote): Promise<void> {
         if (state.remove[id] || before[id] !== state.known[id]) continue
         state.meta[id] = { driver: shared.driver, running: shared.raw.status === 'running' }
         if (s.drivenHere(id)) {
+          pending.delete(id)
           // Driven here: this copy wins and is sent again, unless another computer has taken the run over since.
           if (lostTo(shared, me)) {
             s.lost(id)
@@ -364,18 +403,26 @@ export function syncRunsEnv(env: EnvRemote): Promise<void> {
       for (const o of s.adopt(incoming)) {
         const at = state.where[o.id]
         if (at) sent.set(o.id, wrapRun(JSON.stringify(o), null, at))
-        state.known[o.id] = there.get(o.id) ?? 0
+        const rev = there.get(o.id) ?? 0
+        state.known[o.id] = rev
+        if (pending.delete(o.id)) {
+          const previous = adopted.get(o.id)
+          adopted.set(o.id, { key, ...nextSeen(previous?.key === key ? previous : undefined, rev, now) })
+        }
         const tip = historyTip(o)
         if (tip) state.tip[o.id] = tip
         else delete state.tip[o.id]
         state.put = state.put.filter(id => id !== o.id)
       }
+      if (pending.size) failed = true
     }
+    lastPoll.set(key, failed ? null : now)
     // What the environment lacks: runs made here (or before this mirror existed).
     for (const o of s.runs()) {
       const at = envOf(o.projectPath)
       if (!at || envKey(at) !== key || state.remove[o.id] || there.has(o.id) || before[o.id] !== state.known[o.id]) continue
       state.where[o.id] = at
+      adopted.delete(o.id)
       delete state.known[o.id]
       delete state.tip[o.id]
       sent.delete(o.id)

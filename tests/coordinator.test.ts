@@ -10,8 +10,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AgentAdapter, AgentRunOptions } from '../app/agents/types.ts'
 import type { Orchestration } from '../app/types/orchestration.ts'
-import { newOrchestration, newPersona, normalizeOrchestration, startRun } from '../app/utils/orchestration.ts'
-import { mockTeamReply } from '../app/utils/mockTeam.ts'
+import { addMessage, newOrchestration, newPersona, nextJob, normalizeOrchestration, requestRecheck, resume, startRun } from '../app/utils/orchestration.ts'
+import { createControl, drive } from '../app/utils/orchestrationEngine.ts'
+import { runEnvelope, sharedRunView } from '../app/utils/sharedRuns.ts'
+import { runOutcome } from '../app/utils/runFacts.ts'
+import type { CoordinatorStore } from '../app/coordinator/store.ts'
+import { mockJobOf, mockTeamReply } from '../app/utils/mockTeam.ts'
 import { ENVIRONMENT, startCoordinator, type CoordinatorOptions } from '../app/coordinator/coordinator.ts'
 import { SharedFolders, diskStore, diskTemp } from '../app/coordinator/shared.ts'
 import { CLEARED, parseHandoff, providerSpawn } from '../app/coordinator/providers.ts'
@@ -72,7 +76,7 @@ function handOver(h: string, o: Orchestration, driver = ENVIRONMENT, rev = 1000)
 }
 
 /** A fake CLI: answers each job as the preview's simulated team does, after `delay` ms; `hold` keeps a turn open. */
-function fake(opts: { delay?: number; hold?: (prompt: string) => boolean; seen?: AgentRunOptions[] } = {}): AgentAdapter {
+function fake(opts: { delay?: number; hold?: (prompt: string) => boolean; seen?: AgentRunOptions[]; reply?: (prompt: string) => string | undefined } = {}): AgentAdapter {
   let n = 0
   return {
     id: 'claude',
@@ -83,7 +87,7 @@ function fake(opts: { delay?: number; hold?: (prompt: string) => boolean; seen?:
         if (over) return
         over = true
         if (status === 'done') {
-          o.emit({ type: 'text', id: 'x', text: mockTeamReply(o.prompt) ?? 'ok' })
+          o.emit({ type: 'text', id: 'x', text: opts.reply?.(o.prompt) ?? mockTeamReply(o.prompt) ?? 'ok' })
           o.emit({ type: 'usage', usage: { input: 100, output: 10 } })
         }
         o.emit({ type: 'turn-end', status })
@@ -115,6 +119,57 @@ function options(h: string, o: Orchestration, adapter: AgentAdapter, more: Parti
 
 const readRun = (h: string, id: string) => JSON.parse(readFileSync(join(h, '.local/share/mango/runs', `${id}.json`), 'utf8'))
 const coordFile = (h: string, name: string) => join(h, '.local/share/mango/coordinator', name)
+
+test('every checkpoint of a follow-up that adds work recovers locally and in the coordinator', async t => {
+  const o = team(0, 0)
+  o.settings.where = 'environment'
+  startRun(o)
+  const runTurn = async (_: string, prompt: string) => ({ status: 'done' as const, text: mockTeamReply(prompt)! })
+  assert.equal((await drive(o, { runTurn, control: createControl(), save() {} })).kind, 'done')
+  assert.equal(o.format, 2)
+  o.outcome = { kind: 'complete', at: o.endedAt! }
+  const count = o.phases.length
+  const control = createControl()
+  const snapshots = new Set<string>()
+  function save() {
+    snapshots.add(JSON.stringify(o))
+    if (o.phases.length > count) control.pause()
+  }
+  assert.ok(addMessage(o, 'Add a phase for CSV export'))
+  save()
+  resume(o)
+  save()
+  assert.equal((await drive(o, { runTurn, control, save, async checkpoint() { save() } })).kind, 'paused')
+  save()
+  assert.equal(o.phases.length, count + 1)
+  assert.equal(o.outcome, undefined)
+  for (const json of snapshots) {
+    const raw = JSON.parse(json)
+    if (raw.phases.length > count) {
+      assert.equal(raw.outcome, undefined)
+      assert.equal(raw.lastCheck, undefined)
+      assert.equal(raw.checks, 0)
+      assert.equal(raw.summary, undefined)
+    }
+    for (const view of [normalizeOrchestration(raw), sharedRunView({ raw, driver: ENVIRONMENT }, true)]) {
+      assert.ok(view)
+      assert.deepEqual(nextJob(view), nextJob(raw))
+    }
+    const h = home()
+    t.after(() => rmSync(h, { recursive: true, force: true }))
+    new SharedFolders(h).put('runs', o.id, 0, 1000, runEnvelope(json, ENVIRONMENT, o.format))
+    // No control is sent here, and the coordinator reads the control file at each checkpoint anyway: the 10 ms poll
+    // and 20 ms heartbeat only added timer interleavings (and file writes) that this recovery does not depend on.
+    const opts = options(h, o, fake(), { controlPollMs: 60_000, aliveMs: 60_000 })
+    const result = await startCoordinator(opts).done
+    // A failure names its cause: the saved note and the coordinator's log (a refused or failed save shows there).
+    assert.equal(result.end, 'done', JSON.stringify({ note: readRun(h, o.id).run.note, code: readRun(h, o.id).run.noteCode, lines: opts.lines }))
+    const finished = readRun(h, o.id).run
+    assert.equal(finished.phases.length, count + 1)
+    assert.equal(finished.checks, 1)
+    assert.equal(finished.lastCheck, 'complete')
+  }
+})
 
 test('a live coordinator waits read-only for a decision, rejects a stale answer and resumes once', { timeout: 12000 }, async t => {
   const h = home()
@@ -158,6 +213,7 @@ test('the coordinator gives every fresh conversation the goal files already in i
   const h = home()
   t.after(() => rmSync(h, { recursive: true, force: true }))
   const o = team()
+  o.settings.reviewRounds = 2 // The simulated reviewer requests a fix, then rechecks it.
   const path = '/home/agent/.local/share/mango/attachments/spec/brief.txt'
   o.goalAttachments = [{ id: 'spec', name: 'brief.txt', path, kind: 'file', mime: 'text/plain', size: 20 }]
   handOver(h, o)
@@ -169,12 +225,72 @@ test('the coordinator gives every fresh conversation the goal files already in i
   for (const turn of seen) assert.equal(turn.prompt.includes(path), !turn.sessionId)
 })
 
+for (const event of ['noProgress', 'checkLimit', 'goal', 'stop'] as const) {
+  test('the coordinator releases ownership at the check boundary for ' + event, { timeout: 8000 }, async t => {
+    const h = home()
+    const o = team(0, 0)
+    handOver(h, o)
+    const seen: AgentRunOptions[] = []
+    let checks = 0
+    const adapter = fake({ seen, reply(prompt) {
+      if (mockJobOf(prompt) !== 'check') return
+      checks++
+      if (event === 'stop') {
+        writeFileSync(coordFile(h, o.id + '.control'), 'stop')
+        return 'malformed'
+      }
+      if (event === 'goal') {
+        const inbox = coordFile(h, o.id + '.inbox')
+        mkdirSync(inbox, { recursive: true })
+        writeFileSync(join(inbox, 'msg-new.json'), JSON.stringify({ v: 1, id: 'msg-new', text: 'Replace the goal', goal: true }))
+        return 'malformed'
+      }
+      const phases = event === 'checkLimit' ? [{ title: 'More ' + checks, goal: 'More work' }] : []
+      return '```mango-check\n' + JSON.stringify({ complete: false, phases }) + '\n```'
+    } })
+    const opts = options(h, o, adapter, { controlPollMs: 60_000 })
+    const handle = startCoordinator(opts)
+    t.after(async () => { handle.terminate(); await handle.done; rmSync(h, { recursive: true, force: true }) })
+    assert.equal((await handle.done).end, event === 'stop' ? 'stopped' : 'paused')
+    const saved = readRun(h, o.id).run
+    assert.equal(saved.status, 'paused')
+    assert.equal(saved.waiting, undefined)
+    assert.equal(saved.summary, undefined)
+    assert.ok(!seen.some(turn => ['wrap', 'repair'].includes(mockJobOf(turn.prompt) ?? '')))
+    if (event === 'goal' || event === 'stop') {
+      assert.equal(saved.checks, 0)
+      if (event === 'goal') {
+        assert.equal(saved.goal, 'Replace the goal')
+        assert.equal(saved.messages[0].answered, undefined)
+      } else assert.equal(saved.noteCode.code, 'stopped')
+    } else {
+      assert.equal(saved.outcome.kind, 'incomplete')
+      assert.equal(saved.outcome.reason, event)
+      const count = seen.length
+      assert.equal((await startCoordinator(opts).done).end, 'paused')
+      assert.equal(seen.length, count)
+      const held = normalizeOrchestration(readRun(h, o.id).run)!
+      assert.equal(requestRecheck(held), event === 'noProgress')
+      if (event === 'noProgress') {
+        const folders = new SharedFolders(h)
+        const rev = folders.rev('runs', o.id)!
+        assert.equal(folders.put('runs', o.id, rev, rev + 1, runEnvelope(JSON.stringify(held), null, held.format)), 'ok')
+        assert.equal((await startCoordinator(opts).done).end, 'paused')
+        assert.deepEqual(seen.slice(count).map(turn => mockJobOf(turn.prompt)), ['check'])
+        assert.equal(readRun(h, o.id).run.checks, 2)
+        assert.equal((await startCoordinator(opts).done).end, 'paused')
+        assert.equal(seen.length, count + 1)
+      }
+    }
+  })
+}
+
 test('a follow-up arriving during wrap-up reaches the lead before the next inbox poll', async (t) => {
   const h = home()
   t.after(() => rmSync(h, { recursive: true, force: true }))
   const o = team(0, 0)
   handOver(h, o)
-  const adapter = fake({ hold(prompt) {
+  const adapter = fake({ reply: prompt => mockJobOf(prompt) === 'check' ? '{"complete":true}' : undefined, hold(prompt) {
     if (/^The work is finished/m.test(prompt)) {
       const inbox = coordFile(h, `${o.id}.inbox`)
       mkdirSync(inbox, { recursive: true })
@@ -335,6 +451,38 @@ test('a failing turn pauses the run with its note; the run never stays running',
   rmSync(h, { recursive: true })
 })
 
+test('a turn that hangs is stopped and sent again when the run decides for itself; otherwise it is left alone', async () => {
+  for (const unattended of [true, undefined]) {
+    const h = home()
+    const o = team(1, 0)
+    o.settings.unattended = unattended
+    handOver(h, o)
+    let hung = 0
+    const adapter: AgentAdapter = {
+      id: 'claude',
+      run(r) {
+        let over = false
+        const hang = mockTeamReply(r.prompt) !== null && /^Finish the whole phase/m.test(r.prompt) && !hung
+        if (hang) hung++
+        else setTimeout(() => { r.emit({ type: 'text', id: 'x', text: mockTeamReply(r.prompt) ?? 'ok' }); r.emit({ type: 'turn-end', status: 'done' }) }, 1)
+        return { respondApproval() {}, interrupt() { if (!over) { over = true; r.emit({ type: 'turn-end', status: 'stopped' }) } } }
+      },
+    }
+    const c = startCoordinator(options(h, o, adapter, { silence: { everyMs: 5, silentMs: 60, busyMs: 60 } }))
+    const end = await Promise.race([c.done, tick(unattended ? 5000 : 400)])
+    assert.equal(hung, 1)
+    if (unattended) {
+      assert.deepEqual(end, { code: 0, end: 'done' })
+      assert.equal(normalizeOrchestration(readRun(h, o.id).run)!.unattended!.total, 1)
+    } else {
+      assert.equal(end, undefined, 'still waiting')
+      writeFileSync(coordFile(h, `${o.id}.control`), 'stop')
+      await c.done
+    }
+    rmSync(h, { recursive: true })
+  }
+})
+
 /** A CLI that answers every job and leaves `command` running in the background; `onSteer`: what it does when reminded. */
 function leavesRunning(command: string, seen: { wrapped: number; steered: string[] }, onSteer?: (r: AgentRunOptions) => void): AgentAdapter {
   return {
@@ -394,8 +542,12 @@ test('a long build gets one reminder in the chat, and at the limit is stopped wi
     r.emit({ type: 'answered' })
   }), { backgroundGraceMs: 5, backgroundRemindMs: 10, backgroundLimitMs: 60 })
   const end = await startCoordinator(opts).done
-  assert.deepEqual(end, { code: 0, end: 'done' })
+  // The fake CLI leaves a build running even on its completion check.
+  assert.deepEqual(end, { code: 0, end: 'paused' })
   const run = readRun(h, o.id).run
+  assert.equal(run.lastCheck, undefined)
+  assert.equal(run.summary, undefined)
+  assert.match(run.note, /unverified/)
   assert.ok(seen.steered.length >= 3 && seen.steered.every(s => /still running: `Background work`/.test(s)), seen.steered.join('\n'))
   const chat = chatOf(h, run, 'w0')
   const reminder = chat.messages.find((m: any) => m.role === 'user' && m.fromAgent && /nobody is watching this job/.test(m.parts[0].text))
@@ -630,6 +782,36 @@ test('the person\'s messages: taken from the inbox (left ones too), added with t
   rmSync(h, { recursive: true, force: true })
 })
 
+test('environment reauthorizes after asynchronous origin, fetch and remote reads', async () => {
+  const { environmentWorkflow } = await import('../app/coordinator/workflow.ts')
+  const branch = 'feat/mango-8', head = 'a'.repeat(40)
+  for (const action of [
+    { kind: 'checkout', branch, base: 'main', start: head, fetch: true },
+    { kind: 'publish', branch, head },
+    { kind: 'open', branch, base: 'main', title: 'Update', body: 'Test' },
+    { kind: 'merge', number: 8, head },
+  ] as const) {
+    let revoked = false
+    const writes: string[][] = []
+    const driver = environmentWorkflow(async argv => {
+      if (argv[0] === 'remote') {
+        if (action.kind === 'open' || action.kind === 'merge') revoked = true
+        return 'git@github.com:you/shop.git'
+      }
+      if (argv[0] === 'status') return '# branch.oid ' + head + '\n# branch.head ' + branch + '\n'
+      if (argv[0] === 'fetch') return ''
+      if (argv[0] === 'rev-parse' || argv[0] === 'ls-remote') {
+        revoked = true
+        return argv[0] === 'rev-parse' ? head : ''
+      }
+      writes.push(argv)
+      return ''
+    }, async argv => { writes.push(argv); return '{}' })
+    await assert.rejects(driver('you/shop', action, () => { if (revoked) throw Error('Paused') }), /Paused/)
+    assert.deepEqual(writes, [])
+  }
+})
+
 test('the environment publishes only a clean verified phase SHA, with an explicit destination', async () => {
   const { environmentWorkflow } = await import('../app/coordinator/workflow.ts')
   const branch = 'feat/mango-8'
@@ -645,7 +827,7 @@ test('the environment publishes only a clean verified phase SHA, with an explici
     if (argv[0] === 'ls-remote') return existing
     return ''
   }, async () => { throw new Error('No live GitHub access') })
-  const push = () => workflow('you/shop', { kind: 'publish', branch, head })
+  const push = () => workflow('you/shop', { kind: 'publish', branch, head }, () => {})
   await assert.rejects(push(), /checkout changed/)
   await assert.rejects(workflow('you/shop', { kind: 'publish', branch: 'main', head }), /dedicated/)
   current = branch
@@ -702,4 +884,103 @@ test('coordinator handoff and recovery retain required PRs and never use the leg
   assert.equal(builds, 4)
   assert.equal(published, 4)
   assert.equal(done.phases[0].delivery.pull.number, 1)
+})
+
+test('a coordinator that loses the run while making a chat starts no turn and writes nothing more', async t => {
+  const h = home()
+  t.after(() => rmSync(h, { recursive: true, force: true }))
+  const o = team(0, 0)
+  handOver(h, o)
+  const disk = diskStore(h, o.id)
+  let taken = false
+  const after: string[] = []
+  // Another computer took the run over just as the lead's chat was named in it.
+  const store: CoordinatorStore = { ...disk, put(kind, id, base, rev, data, checkpoint) {
+    if (taken) { after.push(kind); return 'stale' }
+    if (kind === 'runs' && Object.keys(JSON.parse(data).run.chats ?? {}).length) { taken = true; return 'stale' }
+    return disk.put(kind, id, base, rev, data, checkpoint)
+  } }
+  const seen: AgentRunOptions[] = []
+  const opts = options(h, o, fake({ seen }), { store, controlPollMs: 60_000, aliveMs: 60_000 })
+  assert.deepEqual(await startCoordinator(opts).done, { code: 0, end: 'lost' })
+  assert.ok(taken)
+  assert.equal(seen.length, 0, 'no agent started')
+  assert.deepEqual(after, [], 'no run or chat saved after the loss')
+  assert.deepEqual(readdirSync(join(h, '.local/share/mango/chats')).filter(n => n.endsWith('.json')), [])
+  assert.equal(readRun(h, o.id).run.status, 'running', 'the copy there stays the one the new driver saw')
+})
+
+/** A run with a GitHub push still owed after its summary: the push failed, so Resume retries only that. */
+async function owedPush(h: string) {
+  const o = team(0, 0)
+  o.tracker = { kind: 'github', repo: 'you/shop', push: true }
+  handOver(h, o)
+  let n = 0
+  const gh = async (args: string[], input?: string) => {
+    if (args[1] === 'graphql') return JSON.stringify({ data: { repository: { issue: { number: 1, url: 'https://github.com/you/shop/issues/1', title: 'x', body: '', state: 'OPEN', comments: { nodes: [] } } } } })
+    if (input?.includes('"title"')) { n++; return JSON.stringify({ number: n, html_url: `https://github.com/you/shop/issues/${n}` }) }
+    return ''
+  }
+  const push = async () => { if (readRun(h, o.id).run.summary) throw new Error('Push rejected') }
+  const end = await startCoordinator(options(h, o, fake(), { gh, push, controlPollMs: 60_000, aliveMs: 60_000 })).done
+  assert.equal(end.end, 'paused')
+  const saved = readRun(h, o.id).run
+  assert.equal(saved.tracker.pushPending, true)
+  assert.ok(saved.summary)
+  return { o, gh }
+}
+
+for (const word of ['stop', 'pause'] as const) {
+  test(`a ${word} left before a recovered push is read before anything is published`, async t => {
+    const h = home()
+    t.after(() => rmSync(h, { recursive: true, force: true }))
+    const { o, gh } = await owedPush(h)
+    mkdirSync(coordFile(h, ''), { recursive: true })
+    writeFileSync(coordFile(h, o.id + '.control'), word)
+    const pushes: string[] = []
+    const seen: AgentRunOptions[] = []
+    // No poll runs: only the reads before driving and at the publication checkpoint can see it.
+    const opts = options(h, o, fake({ seen }), { gh, push: async repo => { pushes.push(repo) }, controlPollMs: 60_000, aliveMs: 60_000 })
+    assert.equal((await startCoordinator(opts).done).end, word === 'stop' ? 'stopped' : 'paused')
+    assert.deepEqual(pushes, [])
+    assert.equal(seen.length, 0)
+    const saved = normalizeOrchestration(readRun(h, o.id).run)!
+    assert.equal(saved.status, 'paused')
+    assert.equal(saved.tracker!.pushPending, true)
+    assert.equal(runOutcome(saved), word === 'stop' ? 'stopped' : 'paused')
+    assert.ok(!existsSync(coordFile(h, o.id + '.control')))
+    // Resume goes on with the push alone.
+    assert.equal((await startCoordinator(opts).done).end, 'done')
+    assert.deepEqual(pushes, ['you/shop'])
+    assert.equal(seen.length, 0)
+  })
+}
+
+test('Stop while the coordinator sleeps on a decision is saved as a stop, with the decision kept', { timeout: 12000 }, async t => {
+  const h = home()
+  const o = team(0, 0)
+  o.personas[0]!.agent = 'codex'
+  o.settings.planFirst = true
+  o.settings.where = 'environment'
+  handOver(h, o)
+  const seen: AgentRunOptions[] = []
+  const handle = startCoordinator(options(h, o, fake({ seen })))
+  t.after(async () => { handle.terminate(); await handle.done; rmSync(h, { recursive: true, force: true }) })
+  for (let i = 0; i < 250 && !readRun(h, o.id).run.waiting; i++) await tick()
+  const asleep = readRun(h, o.id).run as Orchestration
+  assert.equal(asleep.waiting, true)
+  const pending = asleep.decisions!.find(d => d.status === 'pending')!
+  assert.ok(pending)
+  writeFileSync(coordFile(h, o.id + '.control'), 'stop')
+  assert.deepEqual(await handle.done, { code: 0, end: 'stopped' })
+  const raw = readRun(h, o.id).run
+  assert.equal(raw.status, 'paused')
+  assert.equal(raw.waiting, undefined, 'nothing wakes it by itself')
+  assert.equal(raw.noteCode.code, 'stopped')
+  assert.equal(raw.events.at(-1).kind, 'stopped')
+  const saved = normalizeOrchestration(raw)!
+  assert.equal(runOutcome(saved), 'stopped')
+  assert.equal(saved.decisions!.find(d => d.id === pending.id)?.status, 'pending')
+  assert.equal(seen.length, 1, 'no turn after the stop')
+  assert.equal(readRun(h, o.id).run.status, 'paused')
 })

@@ -1,4 +1,5 @@
 import type { ExecutionPolicy, Orchestration, Phase, PhaseDelivery } from '../types/orchestration.ts'
+import { restoreCiWait } from './runCi.ts'
 
 // Accept a whole instruction or a list of known actions. A conditional suffix,
 // example or unrecognized clause must not grant partial permission to publish.
@@ -179,9 +180,13 @@ export function restoreDelivery(value: unknown): PhaseDelivery | undefined {
   if (d.integrating === 'build' || d.integrating === 'fix') out.integrating = d.integrating
   if (sha(d.head)) out.head = d.head
   if (sha(d.pushed)) out.pushed = d.pushed
+  if (sha(d.ciPassedHead) && d.ciPassedHead === out.head) out.ciPassedHead = d.ciPassedHead
   if (d.pull && Number.isSafeInteger(d.pull.number) && d.pull.number > 0 && typeof d.pull.url === 'string' && /^https:\/\/[^\s]+\/pull\/\d+$/.test(d.pull.url)) {
     out.pull = { number: d.pull.number, url: d.pull.url.slice(0, 500) }
   }
+  // The deadline survives a reload, so a restart never extends a wait.
+  const ci = restoreCiWait(d.ci)
+  if (ci) out.ci = ci
   if (typeof d.validation === 'string') out.validation = d.validation.trim().slice(0, 1000)
   if (d.merged === true) out.merged = true
   if (d.round !== undefined && Number.isInteger(d.round) && d.round >= 0 && d.round <= 5) out.round = d.round

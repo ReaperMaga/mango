@@ -15,6 +15,7 @@ import { resolveIn, worktreeCommands } from '~/agents/workdir'
 import { t } from '~/i18n'
 import { emitAgentEvent, pluginMcpFor, pluginSystemPrompt } from '~/plugin-host/registry'
 import { decideApproval, insideRoot, protectedPath, rulesApply, writtenPaths, type RuleDecision } from '~/utils/approvalRules'
+import { enforcesReadOnly } from '~/utils/runCapabilities'
 import { useWorkspace } from '~/stores/workspace'
 import { useAgentCalls } from '~/stores/agentCalls'
 import { useProviders } from '~/stores/providers'
@@ -426,6 +427,7 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
   // The browser preview has no backend to run CLIs: simulate, and say so.
   if (!isTauri()) {
     thread.simulated = true
+    if (!store._dispatchJob(threadId)) return false
     await runMockAgent(store, threadId, text.trim() || attachments.map(a => a.name).join(', '))
     return true
   }
@@ -527,6 +529,7 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
     emitAgentEvent(threadId, e)
     const t = store.byId(threadId)
     if (!t) return
+    const unattended = store._jobAlive(threadId)
     switch (e.type) {
       case 'session':
         t.sessionId = e.sessionId
@@ -612,6 +615,9 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
         const part = to && findIn(to, 'tool', e.id)
         if (!part) break
         part.status = e.status
+        if (e.exitCode !== undefined) part.exitCode = e.exitCode
+        if (e.final) part.final = true
+        if (e.durationMs !== undefined) part.durationMs = e.durationMs
         if (e.summary !== undefined) part.summary = e.summary
         if (e.output !== undefined) part.output = e.output
         if (e.diff !== undefined) part.diff = e.diff
@@ -675,6 +681,11 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
         const folder = ruleFolder
         void inspectApproval(store, threadId, event.ask, folder).then(({ ask, decision: decided }) => {
           if (over || withdrawn.delete(event.id)) return
+          // In Full auto what still asks is refused when nobody is there; the other modes were chosen to ask.
+          if (unattended && !decided && t.mode === 'auto') {
+            showApproval({ ...event, ask }, { action: 'deny', rules: [] })
+            return runs.get(threadId)?.run.respondApproval(event.id, false)
+          }
           if (folder !== ruleFolder) return showApproval({ ...event, ask: { kind: 'other' } })
           showApproval({ ...event, ask }, decided)
           if (decided) runs.get(threadId)?.run.respondApproval(event.id, decided.action === 'allow')
@@ -682,9 +693,11 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
         break
       }
       case 'question': {
-        const part: Part = { type: 'question', id: e.id, questions: e.questions, ...(e.title ? { title: e.title } : {}), ...(e.message ? { message: e.message } : {}), state: 'pending' }
+        const part: Part = { type: 'question', id: e.id, questions: e.questions, ...(e.title ? { title: e.title } : {}), ...(e.message ? { message: e.message } : {}), state: unattended ? 'dismissed' : 'pending' }
         push(main, part)
-        store._setStatus(threadId, 'waiting')
+        // Nobody is there to answer ("Decide for me"): the agent decides, as in an environment.
+        if (unattended) { store.persist(threadId); runs.get(threadId)?.run.answerQuestion?.(e.id, null) }
+        else store._setStatus(threadId, 'waiting')
         break
       }
       case 'approval-cancelled': {
@@ -756,7 +769,7 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
     const teamRun = thread.team ? useOrchestrator().byId(thread.team.run) : null
     const readOnly = !!teamRun && (teamRun.workflow?.readOnly || teamRun.settings.planFirst && thread.team?.persona !== 'casting' &&
       (!teamRun.plan || teamRun.plan.approved !== teamRun.plan.revision))
-    if (readOnly && thread.agent !== 'codex') throw new Error('Choose Codex for read-only execution.')
+    if (readOnly && !enforcesReadOnly(thread)) throw new Error('Choose Codex for read-only execution.')
     const [browserMcp, userMcp, agentsMcp] = readOnly ? [null, [], null] as const : await Promise.all([
       browserToolsFor(store, threadId),
       userMcpFor(thread.agent, (store.rootOf(threadId) ?? thread).projectPath),
@@ -778,6 +791,7 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
     const teamPrompt = cliOf(thread.agent) === 'claude' ? team.replace(/\s*\n\s*/g, ' ') : team
     const appendSystemPrompt = [teamPrompt, pluginPrompt].filter(Boolean).join(cliOf(thread.agent) === 'claude' ? ' ' : '\n\n')
     if (starting.get(threadId) !== turn) return standDown()
+    if (!store._dispatchJob(threadId)) return standDown()
     const run = adapter.run({
       cwd: place.cwd,
       remote: !!place.remote,

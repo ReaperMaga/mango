@@ -3,7 +3,8 @@ import { ArrowLeft, Inbox, Sparkles, Network, TriangleAlert } from 'lucide-vue-n
 import { openExternal } from '~/composables/useBackend'
 import { isEnvPath } from '~/utils/envPath'
 import { parseOrchestratorTab } from '~/utils/orchestratorTabs'
-import { runHeader, runRipeness, runState, runTone } from '~/utils/orchestratorView'
+import { graphNote, graphTitle } from '~/utils/runGraph'
+import { closureWait, followUpNeeded, recoveryAdvice, recoveryFailure, runHeader, runOutcomeView, runRipeness, runState, runTone } from '~/utils/orchestratorView'
 import { formatDuration, useNow } from '~/utils/time'
 import { useOrchestrator } from '~/stores/orchestrator'
 import { useOrchestratorWords } from '~/composables/orchestratorWords'
@@ -30,7 +31,7 @@ watch(() => orch.archivedFor(projectPath.value).map(o => o.id).join(), () => {
   if (viewing.value && !archived.value) viewing.value = null
 })
 const run = computed(() => archived.value ?? current.value)
-const ui = provideRunWorkspace(() => run.value)
+const ui = provideRunWorkspace(() => run.value, () => props.paneId)
 const needs = computed(() => run.value?.decisions?.filter(d => d.status === 'pending') ?? [])
 const inboxCount = computed(() => needs.value.length + (run.value ? teamPrompts(run.value).length : 0))
 watchEffect(() => {
@@ -43,6 +44,9 @@ watchEffect(() => {
   }
 })
 const header = computed(() => run.value && runHeader(run.value))
+const inGraph = computed(() => ui.current.view === 'graph')
+const displayedTitle = computed(() => inGraph.value ? graphTitle(run.value?.title) : run.value?.title)
+const displayedHeading = computed(() => inGraph.value ? graphTitle(header.value?.title) : header.value?.title)
 
 /* Time running and relative times move on by themselves. */
 const now = useNow(10_000)
@@ -52,12 +56,51 @@ const stats = computed(() => {
 })
 const state = computed(() => (run.value ? runState(run.value, stats.value, !!orch.pausing[run.value.id]) : null))
 
-/** Why it paused or failed, in the person's language (the engine's note). */
-const note = computed(() => (run.value ? orch.noteOf(run.value.id) : null))
+/** Why an ending is not simply done, in one line beside the state (the overview lists the rest). */
+const outcomeReason = computed(() => {
+  const v = run.value && runOutcomeView(run.value, stats.value?.job ?? null)
+  if (!v || !['incomplete', 'unverified', 'exceptions'].includes(v.result)) return null
+  const r = v.reasons.find(x => x !== 'outstanding') ?? v.reasons[0]
+  return r ? t(`runUI.why_${r}`) : null
+})
+
+/**
+ * Why it paused or failed, in the person's language (the engine's note). The incomplete completion gate's own note is
+ * the engine's English hold text: the overview lists its reasons translated, so it never shows here, whatever the next
+ * job is. Once a follow-up is saved for it, the header says it waits for Resume instead.
+ */
+const diagnostic = computed(() => {
+  const o = run.value
+  if (!o) return null
+  const advice = recoveryAdvice(o, stats.value?.job)
+  const failure = recoveryFailure(o)
+  if (failure !== null && (o.outcome?.kind === 'incomplete' || advice === 'queued')) {
+    return [t(`runUI.${failure.message}`), failure.detail].filter(Boolean).join(' ')
+  }
+  if (advice === 'queuedHeld') return t('runUI.queuedHeld')
+  if (advice === 'queued') return t('runUI.followUpQueued')
+  if (advice === 'reviewCap' || advice === 'mandatoryCap' || advice === 'reviewLimit') return null
+  if (o.outcome?.kind === 'incomplete' && !o.noteCode) return null
+  // A stop, a closed Mango or a lost coordinator on top of the incomplete gate: their notes advise Resume, which would only
+  // hold again. The state names the interruption and the overview the follow-up it needs.
+  if (followUpNeeded(o) && ['stopped', 'closed', 'coordinatorGone'].includes(o.noteCode?.code ?? '')) return null
+  return orch.noteOf(o.id)
+})
+/* Engine notes and tracker problems can quote agent or tool output: beside the graph they pass its privacy boundary. */
+const note = computed(() => inGraph.value ? graphNote(diagnostic.value) : diagnostic.value)
+const trackerProblem = computed(() => inGraph.value ? graphNote(run.value?.tracker?.problem) : run.value?.tracker?.problem)
 /** Another computer drives it (a remote project's run, mirrored into the environment): looked at here, not controlled. */
 const elsewhere = computed(() => !!run.value && orch.drivenElsewhere(run.value.id))
 /** The environment's coordinator owns the record but accepts Pause, Stop, messages and goal changes. */
 const inEnvironment = computed(() => !!run.value && orch.drivenByEnvironment(run.value.id))
+
+/**
+ * The run's controls. A run held on a decision hands control to the decision inbox, except a wait on closure decisions
+ * alone (sign-off, or findings the review limit left open): its settings stay reachable so the review limit can rise,
+ * and Resume goes on once the record has work again. Archived runs and runs another computer drives keep no controls.
+ */
+const controls = computed(() => !!run.value && !archived.value && (!elsewhere.value || inEnvironment.value) &&
+  !(run.value.waiting && run.value.status === 'paused' && needs.value.length && !closureWait(run.value)))
 
 /* A paused or failed run's settings can change (the store allows it); they open in a dialog. */
 const showSettings = ref(false)
@@ -77,7 +120,7 @@ function openIssue(url: string) {
 }
 
 function rename(e: Event) {
-  if (run.value) orch.update(run.value.id, { title: (e.target as HTMLInputElement).value })
+  if (run.value && !inGraph.value) orch.update(run.value.id, { title: (e.target as HTMLInputElement).value })
 }
 function setUp() {
   viewing.value = null
@@ -98,11 +141,11 @@ function setUp() {
               class="orc__title"
               type="text"
               maxlength="200"
-              :value="run.title"
-              :placeholder="header.title"
+              :value="displayedTitle"
+              :placeholder="displayedHeading"
               :aria-label="t('orchestrator.titleLabel')"
-              :title="header.title"
-              :readonly="elsewhere || !!archived"
+              :title="displayedHeading"
+              :readonly="inGraph || elsewhere || !!archived"
               spellcheck="false"
               autocomplete="off"
               @change="rename"
@@ -110,7 +153,9 @@ function setUp() {
             >
             <p class="orc__state" :title="stateText(state)">
               <UiRipenessDot :status="needs.length ? 'waiting' : runRipeness(state)" :size="12" />
-              <span class="orc__state-text" :class="needs.length ? 'is-waiting' : runTone(state) && `is-${runTone(state)}`">{{ needs.some(d => d.kind === 'plan') ? t('runUI.awaiting') : stateText(state) }}</span>
+              <span class="orc__state-text" :class="[needs.length ? 'is-waiting' : runTone(state) && `is-${runTone(state)}`, { 'is-whole': outcomeReason }]">{{ needs.some(d => d.kind === 'plan') ? t('runUI.awaiting') : stateText(state) }}</span>
+              <span v-if="outcomeReason" class="orc__spent orc__reason" :title="outcomeReason">{{ outcomeReason }}</span>
+              <span v-if="run.status === 'running' && run.unattended?.retryAt" class="orc__spent tabular">{{ t('runUI.retryAt', { time: new Date(run.unattended.retryAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }) }}</span>
               <span v-if="elsewhere" class="orc__spent orc__elsewhere">{{ inEnvironment ? t('orchestrator.overview.inEnvironment') : t('orchestrator.overview.elsewhere') }}</span>
               <span v-if="stats && stats.activeMs >= 1000" class="orc__spent tabular">{{ t('orchestrator.overview.spent', { time: formatDuration(stats.activeMs) }) }}</span>
               <!-- Planning on GitHub, chosen at setup: read-only here, with the run's own issue. -->
@@ -135,7 +180,7 @@ function setUp() {
             </UiButton>
             <OrchestratorHistory :project-path="projectPath" :viewing="viewing" @view="viewing = $event" />
             <UiButton v-if="run.waiting && run.status === 'paused' && ui.current.view !== 'plan' && needs.some(d => d.kind === 'plan')" size="sm" @click="ui.go({ view: 'plan' })">{{ t('runUI.reviewPlan') }}</UiButton>
-            <OrchestratorControls v-if="!archived && (!elsewhere || inEnvironment) && !(run.waiting && run.status === 'paused' && needs.length)" :run="run" :settings-open="showSettings" @settings="showSettings = !showSettings" />
+            <OrchestratorControls v-if="controls" :run="run" :settings-open="showSettings" @settings="showSettings = !showSettings" />
           </div>
         </div>
         <span v-if="!run.format" class="orc__spent">{{ t('runUI.legacy') }}</span>
@@ -145,7 +190,7 @@ function setUp() {
           <UiButton size="sm" variant="ghost" @click="viewing = null"><ArrowLeft /> {{ t('orchestrator.history.back') }}</UiButton>
         </div>
         <!-- The last write to GitHub that failed (the engine's words for it): advice, not a failure of the run. -->
-        <p v-if="run.tracker?.problem" class="orc__tracker-problem" role="status"><TriangleAlert aria-hidden="true" /><span>{{ run.tracker.problem }}</span></p>
+        <p v-if="trackerProblem" class="orc__tracker-problem" role="status"><TriangleAlert aria-hidden="true" /><span>{{ trackerProblem }}</span></p>
         <p v-if="note && !(run.waiting && needs.length)" class="orc__note selectable" :class="{ 'is-failed': run.status === 'failed' }" role="status">{{ note }}</p>
 
         <p v-if="takeOver" class="orc__takeover" role="note">{{ t('orchestrator.overview.takeOver') }}</p>
@@ -219,6 +264,9 @@ function setUp() {
 .orc__spent { max-width: 100%; color: var(--fg-faint); white-space: nowrap; }
 .orc__spent::before { content: '·'; margin-right: var(--space-2); }
 .orc__elsewhere { color: var(--fg-muted); white-space: nowrap; }
+/* The reason gives way before the state's words, never the other way round. */
+.orc__state-text.is-whole { flex-shrink: 0; }
+.orc__reason { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg-muted); }
 .orc__takeover { margin: 0 0 0; font-size: var(--text-sm); color: var(--fg-muted); }
 .orc__gh { display: flex; min-width: 0; align-items: center; }
 .orc__gh:has(a) { flex: none; }

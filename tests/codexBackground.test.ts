@@ -214,6 +214,7 @@ test('Codex: a background terminal is listed, ended on item/completed, and its o
   assert.deepEqual({ id: taskEnd.id, status: taskEnd.status }, { id: '42', status: 'done' })
   const toolEnd = t.events.find(e => e.type === 'tool-end' && (e as any).id === 'cmd_1') as any
   assert.equal(toolEnd.output, 'BGDONE')
+  assert.equal(toolEnd.exitCode, 0)
   assert.equal(await t.run.taskOutput('42'), 'BGDONE')
   assert.equal(await t.run.taskOutput('cmd_1'), 'BGDONE')
   assert.deepEqual(t.events.at(-1), { type: 'turn-end', status: 'done' })

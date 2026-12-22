@@ -1,0 +1,3392 @@
+{
+  "kind": "mango-orchestrator-git-benchmark",
+  "version": 1,
+  "measuredAt": "2026-12-21T04:41:25.045Z",
+  "source": {
+    "ref": "4fd8f04",
+    "commit": "4fd8f0408abe74db2b4726474d64307ffdae89cc",
+    "blobs": {
+      "app/coordinator/workspace.ts": "7eae2a2ed745978cfab45fbd6cb28ae577853897",
+      "app/utils/workerWorktrees.ts": "4d11daeeb42cce61d6725cf763f4ea9be5bdfb73",
+      "src-tauri/resources/coordinator.mjs": "a9daaa568550e3035f84c989fb8497141f56b51a"
+    }
+  },
+  "command": "node scripts/benchmark-worktrees.ts --source 4fd8f04 --repeats 7 --files 200 --modes in-process,desktop-process --scenarios preflight,shared-lead,disjoint-3,dependent,conflict-resolve,restart-recovery",
+  "platform": {
+    "os": "win32",
+    "release": "10.0.26200",
+    "arch": "x64",
+    "cpu": "AMD Ryzen 7 9800X3D 8-Core Processor",
+    "cores": 16,
+    "node": "v26.13.0",
+    "git": "git version 2.53.0.windows.2"
+  },
+  "workload": {
+    "repeats": 7,
+    "warmups": 1,
+    "trackedFiles": 201,
+    "repository": "fresh per repeat in the OS temp folder, removed afterwards; setup and removal are not timed",
+    "scenarios": {
+      "preflight": "one preflight on a clean repository",
+      "shared-lead": "two lead turns in the shared folder: snapshot before and after, with a staged, an unstaged and an untracked file",
+      "disjoint-3": "preflight, three isolated workers on disjoint files (unstaged edit, staged edit in its worktree, new file), collected and integrated in order",
+      "dependent": "worker 1 integrated, then worker 2 opens with the integrated input transferred into its worktree, edits another file, integrates",
+      "conflict-resolve": "two workers edit the same file; the second integration is refused (overlap), a person combines the file, a snapshot, then integration accepts that exact tree",
+      "restart-recovery": "two workers collected, the driver restarts from the saved record (reopen + collect again), integrates one, restarts again and integrates it again (idempotent) and the other"
+    }
+  },
+  "measures": {
+    "real": [
+      "wallMs",
+      "operations[].ms",
+      "gitSubprocesses",
+      "gitMs",
+      "gitBySubcommand",
+      "treeComputations",
+      "repeatedUnchangedTrees",
+      "nodeProcessStartMs"
+    ],
+    "counted": [
+      "driverRequests",
+      "snapshotRequests",
+      "checkpoints.count",
+      "driverRefreshes.count"
+    ],
+    "mocked": {
+      "checkpoints.mockedMs": "one atomic temp-write + rename of the serialized run per checkpoint; the real desktop cost (SQLite save, remote flush) and the coordinator cost (lock, history) are not measured here",
+      "driverRefreshes.proxyMs": "desktop only, git status --porcelain=v2 --branch -z + rev-parse after successful open and integrate. Other UI refresh work is excluded."
+    },
+    "notMeasured": [
+      "Rust exchange and Tauri IPC around run_workspace",
+      "SSH round trips for remote projects (env://)",
+      "the engine's own checkpoints outside workspaceSession",
+      "independent (alongside) phases"
+    ],
+    "units": "milliseconds; stats are n, median, min, max, p25, p75 and mad (median absolute deviation)"
+  },
+  "nodeProcessStartMs": {
+    "n": 7,
+    "median": 41.9,
+    "min": 41,
+    "max": 43.2,
+    "p25": 41.5,
+    "p75": 42.1,
+    "mad": 0.4
+  },
+  "results": {
+    "preflight": {
+      "in-process": {
+        "wallMs": {
+          "n": 7,
+          "median": 134.1,
+          "min": 90.6,
+          "max": 165.5,
+          "p25": 93.2,
+          "p75": 152.5,
+          "mad": 31.4
+        },
+        "driverRequests": {
+          "preflight": 1
+        },
+        "snapshotRequests": 0,
+        "refusedRequests": 0,
+        "checkpoints": {
+          "count": 0,
+          "mockedMs": {
+            "n": 7,
+            "median": 0,
+            "min": 0,
+            "max": 0,
+            "p25": 0,
+            "p75": 0,
+            "mad": 0
+          }
+        },
+        "driverRefreshes": {
+          "count": 0,
+          "proxyMs": {
+            "n": 7,
+            "median": 0,
+            "min": 0,
+            "max": 0,
+            "p25": 0,
+            "p75": 0,
+            "mad": 0
+          }
+        },
+        "operations": [
+          {
+            "label": "preflight",
+            "op": "preflight",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 134.1,
+              "min": 90.6,
+              "max": 165.5,
+              "p25": 93.2,
+              "p75": 152.5,
+              "mad": 31.4
+            },
+            "gitCalls": 4,
+            "gitMs": {
+              "n": 7,
+              "median": 133.2,
+              "min": 89.9,
+              "max": 164.6,
+              "p25": 92.4,
+              "p75": 151.5,
+              "mad": 31.4
+            }
+          }
+        ],
+        "gitSubprocesses": {
+          "median": 4,
+          "min": 4,
+          "max": 4
+        },
+        "gitMs": {
+          "n": 7,
+          "median": 133.2,
+          "min": 89.9,
+          "max": 164.6,
+          "p25": 92.4,
+          "p75": 151.5,
+          "mad": 31.4
+        },
+        "gitShareOfWall": 0.993,
+        "gitBySubcommand": {
+          "rev-parse": {
+            "calls": 3,
+            "ms": {
+              "n": 7,
+              "median": 95.9,
+              "min": 62.2,
+              "max": 110,
+              "p25": 64.3,
+              "p75": 100.7,
+              "mad": 14.1
+            }
+          },
+          "status": {
+            "calls": 1,
+            "ms": {
+              "n": 7,
+              "median": 37.3,
+              "min": 27.4,
+              "max": 54.6,
+              "p25": 28.3,
+              "p75": 50.8,
+              "mad": 9.7
+            }
+          }
+        },
+        "treeComputations": 0,
+        "repeatedUnchangedTrees": 0,
+        "failedGitCalls": 0
+      },
+      "desktop-process": {
+        "wallMs": {
+          "n": 7,
+          "median": 131.3,
+          "min": 126.6,
+          "max": 135.6,
+          "p25": 130.2,
+          "p75": 132.9,
+          "mad": 1.5
+        },
+        "driverRequests": {
+          "preflight": 1
+        },
+        "snapshotRequests": 0,
+        "refusedRequests": 0,
+        "checkpoints": {
+          "count": 0,
+          "mockedMs": {
+            "n": 7,
+            "median": 0,
+            "min": 0,
+            "max": 0,
+            "p25": 0,
+            "p75": 0,
+            "mad": 0
+          }
+        },
+        "driverRefreshes": {
+          "count": 0,
+          "proxyMs": {
+            "n": 7,
+            "median": 0,
+            "min": 0,
+            "max": 0,
+            "p25": 0,
+            "p75": 0,
+            "mad": 0
+          }
+        },
+        "operations": [
+          {
+            "label": "preflight",
+            "op": "preflight",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 131.3,
+              "min": 126.6,
+              "max": 135.6,
+              "p25": 130.2,
+              "p75": 132.9,
+              "mad": 1.5
+            }
+          }
+        ]
+      }
+    },
+    "shared-lead": {
+      "in-process": {
+        "wallMs": {
+          "n": 7,
+          "median": 1163.8,
+          "min": 1038.9,
+          "max": 4754.4,
+          "p25": 1076.4,
+          "p75": 2875,
+          "mad": 124.9
+        },
+        "driverRequests": {
+          "snapshot": 3
+        },
+        "snapshotRequests": 3,
+        "refusedRequests": 0,
+        "checkpoints": {
+          "count": 0,
+          "mockedMs": {
+            "n": 7,
+            "median": 0,
+            "min": 0,
+            "max": 0,
+            "p25": 0,
+            "p75": 0,
+            "mad": 0
+          }
+        },
+        "driverRefreshes": {
+          "count": 0,
+          "proxyMs": {
+            "n": 7,
+            "median": 0,
+            "min": 0,
+            "max": 0,
+            "p25": 0,
+            "p75": 0,
+            "mad": 0
+          }
+        },
+        "operations": [
+          {
+            "label": "lead:before",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 366.2,
+              "min": 325.4,
+              "max": 1705.2,
+              "p25": 346,
+              "p75": 821.2,
+              "mad": 35
+            },
+            "gitCalls": 12,
+            "gitMs": {
+              "n": 7,
+              "median": 363.8,
+              "min": 323.6,
+              "max": 1701.6,
+              "p25": 343.7,
+              "p75": 818.6,
+              "mad": 35
+            }
+          },
+          {
+            "label": "lead:after",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 362.7,
+              "min": 335.6,
+              "max": 1617.7,
+              "p25": 337.7,
+              "p75": 875.1,
+              "mad": 26.6
+            },
+            "gitCalls": 12,
+            "gitMs": {
+              "n": 7,
+              "median": 360.4,
+              "min": 333.5,
+              "max": 1615.2,
+              "p25": 335.9,
+              "p75": 872.6,
+              "mad": 26.1
+            }
+          },
+          {
+            "label": "lead2:after",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 380.1,
+              "min": 337.4,
+              "max": 1446.4,
+              "p25": 354.7,
+              "p75": 982.3,
+              "mad": 42.7
+            },
+            "gitCalls": 12,
+            "gitMs": {
+              "n": 7,
+              "median": 378.1,
+              "min": 335.4,
+              "max": 1443.5,
+              "p25": 352.7,
+              "p75": 979.7,
+              "mad": 42.7
+            }
+          }
+        ],
+        "gitSubprocesses": {
+          "median": 36,
+          "min": 36,
+          "max": 36
+        },
+        "gitMs": {
+          "n": 7,
+          "median": 1124.1,
+          "min": 993.3,
+          "max": 4516.4,
+          "p25": 1039.6,
+          "p75": 2774.3,
+          "mad": 130.8
+        },
+        "gitShareOfWall": 0.9620000000000001,
+        "gitBySubcommand": {
+          "rev-parse": {
+            "calls": 9,
+            "ms": {
+              "n": 7,
+              "median": 215.3,
+              "min": 187.4,
+              "max": 1096.2,
+              "p25": 198.9,
+              "p75": 435.3,
+              "mad": 18.2
+            }
+          },
+          "ls-files": {
+            "calls": 6,
+            "ms": {
+              "n": 7,
+              "median": 155.3,
+              "min": 138.6,
+              "max": 671.8,
+              "p25": 146.6,
+              "p75": 351.5,
+              "mad": 9.3
+            }
+          },
+          "diff": {
+            "calls": 9,
+            "ms": {
+              "n": 7,
+              "median": 231,
+              "min": 195.2,
+              "max": 1059.4,
+              "p25": 206.4,
+              "p75": 605,
+              "mad": 35.8
+            }
+          },
+          "read-tree": {
+            "calls": 3,
+            "ms": {
+              "n": 7,
+              "median": 74.8,
+              "min": 68.7,
+              "max": 284.8,
+              "p25": 70.8,
+              "p75": 170.7,
+              "mad": 5.3
+            }
+          },
+          "add": {
+            "calls": 3,
+            "ms": {
+              "n": 7,
+              "median": 263.5,
+              "min": 234,
+              "max": 952.5,
+              "p25": 251,
+              "p75": 474.4,
+              "mad": 29.4
+            }
+          },
+          "write-tree": {
+            "calls": 3,
+            "ms": {
+              "n": 7,
+              "median": 112.6,
+              "min": 93.3,
+              "max": 703.8,
+              "p25": 98.8,
+              "p75": 265.8,
+              "mad": 19.3
+            }
+          },
+          "branch": {
+            "calls": 3,
+            "ms": {
+              "n": 7,
+              "median": 73.7,
+              "min": 63.6,
+              "max": 318,
+              "p25": 69.9,
+              "p75": 189.1,
+              "mad": 10.1
+            }
+          }
+        },
+        "treeComputations": 3,
+        "repeatedUnchangedTrees": 0,
+        "failedGitCalls": 0
+      },
+      "desktop-process": {
+        "wallMs": {
+          "n": 7,
+          "median": 1108.8,
+          "min": 1098.5,
+          "max": 1169,
+          "p25": 1104.1,
+          "p75": 1130,
+          "mad": 6.1
+        },
+        "driverRequests": {
+          "snapshot": 3
+        },
+        "snapshotRequests": 3,
+        "refusedRequests": 0,
+        "checkpoints": {
+          "count": 0,
+          "mockedMs": {
+            "n": 7,
+            "median": 0,
+            "min": 0,
+            "max": 0,
+            "p25": 0,
+            "p75": 0,
+            "mad": 0
+          }
+        },
+        "driverRefreshes": {
+          "count": 0,
+          "proxyMs": {
+            "n": 7,
+            "median": 0,
+            "min": 0,
+            "max": 0,
+            "p25": 0,
+            "p75": 0,
+            "mad": 0
+          }
+        },
+        "operations": [
+          {
+            "label": "lead:before",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 356.6,
+              "min": 345,
+              "max": 364.4,
+              "p25": 349.8,
+              "p75": 357.3,
+              "mad": 4.8
+            }
+          },
+          {
+            "label": "lead:after",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 366.8,
+              "min": 356.6,
+              "max": 391,
+              "p25": 362.3,
+              "p75": 375.3,
+              "mad": 7
+            }
+          },
+          {
+            "label": "lead2:after",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 365.8,
+              "min": 353.5,
+              "max": 399.3,
+              "p25": 356.7,
+              "p75": 371.3,
+              "mad": 6.9
+            }
+          }
+        ]
+      }
+    },
+    "disjoint-3": {
+      "in-process": {
+        "wallMs": {
+          "n": 7,
+          "median": 8245.4,
+          "min": 8181.2,
+          "max": 8772.1,
+          "p25": 8185.5,
+          "p75": 8282.7,
+          "mad": 57.7
+        },
+        "driverRequests": {
+          "preflight": 1,
+          "snapshot": 4,
+          "open": 3,
+          "collect": 3,
+          "integrate": 3
+        },
+        "snapshotRequests": 4,
+        "refusedRequests": 0,
+        "checkpoints": {
+          "count": 15,
+          "mockedMs": {
+            "n": 7,
+            "median": 7.4,
+            "min": 6.6,
+            "max": 8.4,
+            "p25": 7,
+            "p75": 8,
+            "mad": 0.5
+          }
+        },
+        "driverRefreshes": {
+          "count": 0,
+          "proxyMs": {
+            "n": 7,
+            "median": 0,
+            "min": 0,
+            "max": 0,
+            "p25": 0,
+            "p75": 0,
+            "mad": 0
+          }
+        },
+        "operations": [
+          {
+            "label": "preflight",
+            "op": "preflight",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 84.7,
+              "min": 81,
+              "max": 90.2,
+              "p25": 83.5,
+              "p75": 86.3,
+              "mad": 1.6
+            },
+            "gitCalls": 4,
+            "gitMs": {
+              "n": 7,
+              "median": 84,
+              "min": 80.4,
+              "max": 89.3,
+              "p25": 82.9,
+              "p75": 85.6,
+              "mad": 1.5
+            }
+          },
+          {
+            "label": "t1:before",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 307.6,
+              "min": 290.3,
+              "max": 320.1,
+              "p25": 306.6,
+              "p75": 313.9,
+              "mad": 5.4
+            },
+            "gitCalls": 12,
+            "gitMs": {
+              "n": 7,
+              "median": 305.5,
+              "min": 288.5,
+              "max": 318.2,
+              "p25": 304.8,
+              "p75": 311.9,
+              "mad": 5.7
+            }
+          },
+          {
+            "label": "t1:before",
+            "op": "open",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 837.8,
+              "min": 781.5,
+              "max": 882,
+              "p25": 822.9,
+              "p75": 849.2,
+              "mad": 14.6
+            },
+            "gitCalls": 26,
+            "gitMs": {
+              "n": 7,
+              "median": 835,
+              "min": 778.7,
+              "max": 878.9,
+              "p25": 819.7,
+              "p75": 846.3,
+              "mad": 14.5
+            }
+          },
+          {
+            "label": "t2:before",
+            "op": "open",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 828,
+              "min": 806,
+              "max": 859.9,
+              "p25": 820.8,
+              "p75": 837.9,
+              "mad": 9
+            },
+            "gitCalls": 26,
+            "gitMs": {
+              "n": 7,
+              "median": 824.5,
+              "min": 803.2,
+              "max": 856.7,
+              "p25": 817.4,
+              "p75": 834.7,
+              "mad": 9
+            }
+          },
+          {
+            "label": "t3:before",
+            "op": "open",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 830.5,
+              "min": 787.1,
+              "max": 879.6,
+              "p25": 822.5,
+              "p75": 840.6,
+              "mad": 15.9
+            },
+            "gitCalls": 26,
+            "gitMs": {
+              "n": 7,
+              "median": 827.8,
+              "min": 783.7,
+              "max": 876.4,
+              "p25": 819.7,
+              "p75": 837.6,
+              "mad": 15.9
+            }
+          },
+          {
+            "label": "t1:after",
+            "op": "collect",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 371.8,
+              "min": 358.3,
+              "max": 411.2,
+              "p25": 364.6,
+              "p75": 376.5,
+              "mad": 7.7
+            },
+            "gitCalls": 14,
+            "gitMs": {
+              "n": 7,
+              "median": 369.9,
+              "min": 356.3,
+              "max": 409.1,
+              "p25": 362.8,
+              "p75": 374.2,
+              "mad": 7.4
+            }
+          },
+          {
+            "label": "t2:after",
+            "op": "collect",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 353.3,
+              "min": 345.8,
+              "max": 416.8,
+              "p25": 352.1,
+              "p75": 357.8,
+              "mad": 3.5
+            },
+            "gitCalls": 14,
+            "gitMs": {
+              "n": 7,
+              "median": 351.3,
+              "min": 343.9,
+              "max": 414.4,
+              "p25": 350.2,
+              "p75": 355.8,
+              "mad": 3.6
+            }
+          },
+          {
+            "label": "t3:after",
+            "op": "collect",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 376.1,
+              "min": 364.3,
+              "max": 433.8,
+              "p25": 371.4,
+              "p75": 378.9,
+              "mad": 4.5
+            },
+            "gitCalls": 14,
+            "gitMs": {
+              "n": 7,
+              "median": 374.2,
+              "min": 362.3,
+              "max": 431.5,
+              "p25": 369.5,
+              "p75": 377.1,
+              "mad": 4.5
+            }
+          },
+          {
+            "label": "t1:integrate",
+            "op": "integrate",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 1096.2,
+              "min": 1060.8,
+              "max": 1138.6,
+              "p25": 1079.7,
+              "p75": 1118.8,
+              "mad": 19.8
+            },
+            "gitCalls": 41,
+            "gitMs": {
+              "n": 7,
+              "median": 1092.2,
+              "min": 1057,
+              "max": 1134.7,
+              "p25": 1075.9,
+              "p75": 1115,
+              "mad": 19.7
+            }
+          },
+          {
+            "label": "t1:integrate",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 304.3,
+              "min": 294.2,
+              "max": 316.7,
+              "p25": 301.1,
+              "p75": 307.8,
+              "mad": 4.9
+            },
+            "gitCalls": 12,
+            "gitMs": {
+              "n": 7,
+              "median": 302.6,
+              "min": 292.6,
+              "max": 314.9,
+              "p25": 299.4,
+              "p75": 306.1,
+              "mad": 4.9
+            }
+          },
+          {
+            "label": "t2:integrate",
+            "op": "integrate",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 1100.2,
+              "min": 1074.7,
+              "max": 1198.2,
+              "p25": 1084.8,
+              "p75": 1134.1,
+              "mad": 25.5
+            },
+            "gitCalls": 41,
+            "gitMs": {
+              "n": 7,
+              "median": 1095.9,
+              "min": 1071.1,
+              "max": 1193.7,
+              "p25": 1080.7,
+              "p75": 1130.3,
+              "mad": 24.9
+            }
+          },
+          {
+            "label": "t2:integrate",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 309.1,
+              "min": 290.3,
+              "max": 332.8,
+              "p25": 302.6,
+              "p75": 313.9,
+              "mad": 6.8
+            },
+            "gitCalls": 12,
+            "gitMs": {
+              "n": 7,
+              "median": 307.5,
+              "min": 288.8,
+              "max": 330.8,
+              "p25": 300.8,
+              "p75": 312.2,
+              "mad": 6.7
+            }
+          },
+          {
+            "label": "t3:integrate",
+            "op": "integrate",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 1101.8,
+              "min": 1069.6,
+              "max": 1154.5,
+              "p25": 1099.9,
+              "p75": 1130.1,
+              "mad": 8.2
+            },
+            "gitCalls": 41,
+            "gitMs": {
+              "n": 7,
+              "median": 1097.6,
+              "min": 1066,
+              "max": 1150,
+              "p25": 1096.1,
+              "p75": 1126.4,
+              "mad": 8.7
+            }
+          },
+          {
+            "label": "t3:integrate",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 308.8,
+              "min": 289.4,
+              "max": 333.3,
+              "p25": 294.6,
+              "p75": 314.2,
+              "mad": 10.4
+            },
+            "gitCalls": 12,
+            "gitMs": {
+              "n": 7,
+              "median": 306.9,
+              "min": 287.6,
+              "max": 331.7,
+              "p25": 293.1,
+              "p75": 312.4,
+              "mad": 10
+            }
+          }
+        ],
+        "gitSubprocesses": {
+          "median": 295,
+          "min": 295,
+          "max": 295
+        },
+        "gitMs": {
+          "n": 7,
+          "median": 8168.1,
+          "min": 8103.5,
+          "max": 8678.3,
+          "p25": 8108.8,
+          "p75": 8197.8,
+          "mad": 56.3
+        },
+        "gitShareOfWall": 0.99,
+        "gitBySubcommand": {
+          "rev-parse": {
+            "calls": 63,
+            "ms": {
+              "n": 7,
+              "median": 1257.2,
+              "min": 1246.1,
+              "max": 1300,
+              "p25": 1251.1,
+              "p75": 1269.5,
+              "mad": 11.2
+            }
+          },
+          "status": {
+            "calls": 4,
+            "ms": {
+              "n": 7,
+              "median": 100.6,
+              "min": 96.7,
+              "max": 105.7,
+              "p25": 99.2,
+              "p75": 103.8,
+              "mad": 2.1
+            }
+          },
+          "ls-files": {
+            "calls": 56,
+            "ms": {
+              "n": 7,
+              "median": 1282.6,
+              "min": 1252.1,
+              "max": 1318.1,
+              "p25": 1275.2,
+              "p75": 1290.1,
+              "mad": 11.6
+            }
+          },
+          "diff": {
+            "calls": 57,
+            "ms": {
+              "n": 7,
+              "median": 1208.5,
+              "min": 1183.2,
+              "max": 1260.4,
+              "p25": 1199.3,
+              "p75": 1216.1,
+              "mad": 10.5
+            }
+          },
+          "read-tree": {
+            "calls": 31,
+            "ms": {
+              "n": 7,
+              "median": 672.3,
+              "min": 668.6,
+              "max": 702.9,
+              "p25": 670.7,
+              "p75": 679.8,
+              "mad": 3.7
+            }
+          },
+          "add": {
+            "calls": 28,
+            "ms": {
+              "n": 7,
+              "median": 1980.8,
+              "min": 1950.9,
+              "max": 2230.7,
+              "p25": 1975.7,
+              "p75": 2009.5,
+              "mad": 21.5
+            }
+          },
+          "write-tree": {
+            "calls": 31,
+            "ms": {
+              "n": 7,
+              "median": 876.7,
+              "min": 859.7,
+              "max": 1040,
+              "p25": 871.4,
+              "p75": 936.4,
+              "mad": 10.2
+            }
+          },
+          "branch": {
+            "calls": 4,
+            "ms": {
+              "n": 7,
+              "median": 79.6,
+              "min": 76.9,
+              "max": 82.9,
+              "p25": 79,
+              "p75": 82.4,
+              "mad": 2.3
+            }
+          },
+          "worktree": {
+            "calls": 3,
+            "ms": {
+              "n": 7,
+              "median": 300,
+              "min": 294,
+              "max": 307.9,
+              "p25": 298.5,
+              "p75": 304.3,
+              "mad": 2.9
+            }
+          },
+          "symbolic-ref": {
+            "calls": 9,
+            "ms": {
+              "n": 7,
+              "median": 182.4,
+              "min": 180.3,
+              "max": 191.5,
+              "p25": 181.6,
+              "p75": 188.3,
+              "mad": 2.1
+            }
+          },
+          "apply": {
+            "calls": 9,
+            "ms": {
+              "n": 7,
+              "median": 186.2,
+              "min": 182.2,
+              "max": 198.9,
+              "p25": 184.5,
+              "p75": 187.1,
+              "mad": 1.6
+            }
+          }
+        },
+        "treeComputations": 31,
+        "repeatedUnchangedTrees": 15,
+        "failedGitCalls": 0
+      },
+      "desktop-process": {
+        "wallMs": {
+          "n": 7,
+          "median": 9546.7,
+          "min": 9057.6,
+          "max": 9920.5,
+          "p25": 9375.5,
+          "p75": 9811.3,
+          "mad": 290.4
+        },
+        "driverRequests": {
+          "preflight": 1,
+          "snapshot": 4,
+          "open": 3,
+          "collect": 3,
+          "integrate": 3
+        },
+        "snapshotRequests": 4,
+        "refusedRequests": 0,
+        "checkpoints": {
+          "count": 15,
+          "mockedMs": {
+            "n": 7,
+            "median": 8.4,
+            "min": 7.3,
+            "max": 9.3,
+            "p25": 8.1,
+            "p75": 8.5,
+            "mad": 0.3
+          }
+        },
+        "driverRefreshes": {
+          "count": 6,
+          "proxyMs": {
+            "n": 7,
+            "median": 290.7,
+            "min": 267,
+            "max": 303.6,
+            "p25": 285.2,
+            "p75": 295.2,
+            "mad": 8.6
+          }
+        },
+        "operations": [
+          {
+            "label": "preflight",
+            "op": "preflight",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 142.8,
+              "min": 129.2,
+              "max": 155.4,
+              "p25": 133.6,
+              "p75": 148,
+              "mad": 9.1
+            }
+          },
+          {
+            "label": "t1:before",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 372.5,
+              "min": 349.9,
+              "max": 423.3,
+              "p25": 358.7,
+              "p75": 395.4,
+              "mad": 21.9
+            }
+          },
+          {
+            "label": "t1:before",
+            "op": "open",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 907,
+              "min": 824.6,
+              "max": 998.5,
+              "p25": 891,
+              "p75": 915.9,
+              "mad": 16
+            }
+          },
+          {
+            "label": "t2:before",
+            "op": "open",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 928.5,
+              "min": 855.2,
+              "max": 1011.4,
+              "p25": 913.5,
+              "p75": 954.5,
+              "mad": 25.7
+            }
+          },
+          {
+            "label": "t3:before",
+            "op": "open",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 884.8,
+              "min": 838.8,
+              "max": 986.5,
+              "p25": 876.3,
+              "p75": 923,
+              "mad": 37.5
+            }
+          },
+          {
+            "label": "t1:after",
+            "op": "collect",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 439.8,
+              "min": 389.3,
+              "max": 459,
+              "p25": 425.1,
+              "p75": 449.9,
+              "mad": 15.4
+            }
+          },
+          {
+            "label": "t2:after",
+            "op": "collect",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 429.2,
+              "min": 393,
+              "max": 448.6,
+              "p25": 421.6,
+              "p75": 435.6,
+              "mad": 8.2
+            }
+          },
+          {
+            "label": "t3:after",
+            "op": "collect",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 439,
+              "min": 406.7,
+              "max": 465,
+              "p25": 428.9,
+              "p75": 455.6,
+              "mad": 16.4
+            }
+          },
+          {
+            "label": "t1:integrate",
+            "op": "integrate",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 1169.6,
+              "min": 1122.6,
+              "max": 1286.4,
+              "p25": 1151,
+              "p75": 1210.7,
+              "mad": 36.4
+            }
+          },
+          {
+            "label": "t1:integrate",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 354.6,
+              "min": 338.9,
+              "max": 392.8,
+              "p25": 343.5,
+              "p75": 369.5,
+              "mad": 12
+            }
+          },
+          {
+            "label": "t2:integrate",
+            "op": "integrate",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 1181,
+              "min": 1087.5,
+              "max": 1223.7,
+              "p25": 1161.5,
+              "p75": 1192.6,
+              "mad": 13.1
+            }
+          },
+          {
+            "label": "t2:integrate",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 365.3,
+              "min": 339.7,
+              "max": 399.7,
+              "p25": 357.6,
+              "p75": 376.7,
+              "mad": 13.9
+            }
+          },
+          {
+            "label": "t3:integrate",
+            "op": "integrate",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 1209.6,
+              "min": 1094.4,
+              "max": 1333.8,
+              "p25": 1152.6,
+              "p75": 1264.1,
+              "mad": 59.8
+            }
+          },
+          {
+            "label": "t3:integrate",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 363.3,
+              "min": 338.6,
+              "max": 379.3,
+              "p25": 348.7,
+              "p75": 377.7,
+              "mad": 15.6
+            }
+          }
+        ]
+      }
+    },
+    "dependent": {
+      "in-process": {
+        "wallMs": {
+          "n": 7,
+          "median": 5576.2,
+          "min": 5517.1,
+          "max": 5651.5,
+          "p25": 5532.7,
+          "p75": 5597.1,
+          "mad": 39
+        },
+        "driverRequests": {
+          "snapshot": 3,
+          "open": 2,
+          "collect": 2,
+          "integrate": 2
+        },
+        "snapshotRequests": 3,
+        "refusedRequests": 0,
+        "checkpoints": {
+          "count": 10,
+          "mockedMs": {
+            "n": 7,
+            "median": 4.3,
+            "min": 4.2,
+            "max": 4.8,
+            "p25": 4.3,
+            "p75": 4.7,
+            "mad": 0.1
+          }
+        },
+        "driverRefreshes": {
+          "count": 0,
+          "proxyMs": {
+            "n": 7,
+            "median": 0,
+            "min": 0,
+            "max": 0,
+            "p25": 0,
+            "p75": 0,
+            "mad": 0
+          }
+        },
+        "operations": [
+          {
+            "label": "t1:before",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 302.6,
+              "min": 298.7,
+              "max": 326.3,
+              "p25": 302,
+              "p75": 305.2,
+              "mad": 1.1
+            },
+            "gitCalls": 12,
+            "gitMs": {
+              "n": 7,
+              "median": 300.9,
+              "min": 297.1,
+              "max": 324.2,
+              "p25": 300.2,
+              "p75": 303.5,
+              "mad": 1.2
+            }
+          },
+          {
+            "label": "t1:before",
+            "op": "open",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 821.8,
+              "min": 808.4,
+              "max": 843.3,
+              "p25": 815.5,
+              "p75": 824.8,
+              "mad": 6.2
+            },
+            "gitCalls": 26,
+            "gitMs": {
+              "n": 7,
+              "median": 819,
+              "min": 805.4,
+              "max": 840.6,
+              "p25": 812.9,
+              "p75": 821.9,
+              "mad": 6
+            }
+          },
+          {
+            "label": "t1:after",
+            "op": "collect",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 365,
+              "min": 356.2,
+              "max": 376.2,
+              "p25": 362.4,
+              "p75": 371.7,
+              "mad": 3.7
+            },
+            "gitCalls": 14,
+            "gitMs": {
+              "n": 7,
+              "median": 363.2,
+              "min": 354.3,
+              "max": 374.4,
+              "p25": 360.6,
+              "p75": 369.8,
+              "mad": 3.9
+            }
+          },
+          {
+            "label": "t1:integrate",
+            "op": "integrate",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 1093.7,
+              "min": 1084.6,
+              "max": 1184.6,
+              "p25": 1087.9,
+              "p75": 1101.2,
+              "mad": 8.6
+            },
+            "gitCalls": 41,
+            "gitMs": {
+              "n": 7,
+              "median": 1090.3,
+              "min": 1080.7,
+              "max": 1180.5,
+              "p25": 1084.1,
+              "p75": 1097.5,
+              "mad": 8.6
+            }
+          },
+          {
+            "label": "t1:integrate",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 305.1,
+              "min": 296.5,
+              "max": 324.4,
+              "p25": 302,
+              "p75": 315,
+              "mad": 5.8
+            },
+            "gitCalls": 12,
+            "gitMs": {
+              "n": 7,
+              "median": 303.5,
+              "min": 294.9,
+              "max": 322.9,
+              "p25": 300.5,
+              "p75": 313.2,
+              "mad": 5.7
+            }
+          },
+          {
+            "label": "t2:before",
+            "op": "open",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 876.9,
+              "min": 850.3,
+              "max": 919.2,
+              "p25": 868.9,
+              "p75": 898.4,
+              "mad": 10.4
+            },
+            "gitCalls": 29,
+            "gitMs": {
+              "n": 7,
+              "median": 873.7,
+              "min": 847.6,
+              "max": 916.3,
+              "p25": 865.5,
+              "p75": 895.1,
+              "mad": 10.3
+            }
+          },
+          {
+            "label": "t2:after",
+            "op": "collect",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 369.2,
+              "min": 358.9,
+              "max": 375.9,
+              "p25": 364,
+              "p75": 373.3,
+              "mad": 5.7
+            },
+            "gitCalls": 14,
+            "gitMs": {
+              "n": 7,
+              "median": 367.3,
+              "min": 356.8,
+              "max": 373.7,
+              "p25": 362.2,
+              "p75": 371.3,
+              "mad": 5.7
+            }
+          },
+          {
+            "label": "t2:integrate",
+            "op": "integrate",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 1101.3,
+              "min": 1079.8,
+              "max": 1106.6,
+              "p25": 1090,
+              "p75": 1102.5,
+              "mad": 5.2
+            },
+            "gitCalls": 41,
+            "gitMs": {
+              "n": 7,
+              "median": 1097.5,
+              "min": 1076.1,
+              "max": 1102.9,
+              "p25": 1086.3,
+              "p75": 1098.6,
+              "mad": 5.4
+            }
+          },
+          {
+            "label": "t2:integrate",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 310.3,
+              "min": 301.1,
+              "max": 321,
+              "p25": 304.9,
+              "p75": 316,
+              "mad": 6.1
+            },
+            "gitCalls": 12,
+            "gitMs": {
+              "n": 7,
+              "median": 308.7,
+              "min": 299.6,
+              "max": 319.6,
+              "p25": 303.4,
+              "p75": 314.4,
+              "mad": 6.1
+            }
+          }
+        ],
+        "gitSubprocesses": {
+          "median": 201,
+          "min": 201,
+          "max": 201
+        },
+        "gitMs": {
+          "n": 7,
+          "median": 5549,
+          "min": 5489.5,
+          "max": 5624.4,
+          "p25": 5506.2,
+          "p75": 5569.1,
+          "mad": 39
+        },
+        "gitShareOfWall": 0.995,
+        "gitBySubcommand": {
+          "rev-parse": {
+            "calls": 42,
+            "ms": {
+              "n": 7,
+              "median": 841,
+              "min": 831.3,
+              "max": 860.3,
+              "p25": 834.5,
+              "p75": 842.7,
+              "mad": 5.3
+            }
+          },
+          "ls-files": {
+            "calls": 38,
+            "ms": {
+              "n": 7,
+              "median": 873.8,
+              "min": 855,
+              "max": 917.5,
+              "p25": 871,
+              "p75": 889.7,
+              "mad": 5
+            }
+          },
+          "diff": {
+            "calls": 40,
+            "ms": {
+              "n": 7,
+              "median": 844.8,
+              "min": 835.5,
+              "max": 867.2,
+              "p25": 842.7,
+              "p75": 847.9,
+              "mad": 4
+            }
+          },
+          "read-tree": {
+            "calls": 21,
+            "ms": {
+              "n": 7,
+              "median": 455.1,
+              "min": 450.8,
+              "max": 470,
+              "p25": 452.9,
+              "p75": 457.3,
+              "mad": 2.4
+            }
+          },
+          "add": {
+            "calls": 19,
+            "ms": {
+              "n": 7,
+              "median": 1358.5,
+              "min": 1347.5,
+              "max": 1402.1,
+              "p25": 1350.5,
+              "p75": 1374.2,
+              "mad": 10.2
+            }
+          },
+          "write-tree": {
+            "calls": 21,
+            "ms": {
+              "n": 7,
+              "median": 577.5,
+              "min": 561.8,
+              "max": 592.1,
+              "p25": 572.3,
+              "p75": 582.7,
+              "mad": 6.3
+            }
+          },
+          "branch": {
+            "calls": 3,
+            "ms": {
+              "n": 7,
+              "median": 59.8,
+              "min": 58.2,
+              "max": 61.2,
+              "p25": 58.9,
+              "p75": 60.5,
+              "mad": 0.8
+            }
+          },
+          "status": {
+            "calls": 2,
+            "ms": {
+              "n": 7,
+              "median": 50.4,
+              "min": 49.2,
+              "max": 58.8,
+              "p25": 49.9,
+              "p75": 53.4,
+              "mad": 0.7
+            }
+          },
+          "worktree": {
+            "calls": 2,
+            "ms": {
+              "n": 7,
+              "median": 196.6,
+              "min": 192.5,
+              "max": 203.7,
+              "p25": 194.5,
+              "p75": 201.8,
+              "mad": 4.1
+            }
+          },
+          "symbolic-ref": {
+            "calls": 6,
+            "ms": {
+              "n": 7,
+              "median": 121.4,
+              "min": 120.3,
+              "max": 123.5,
+              "p25": 120.8,
+              "p75": 122.3,
+              "mad": 0.7
+            }
+          },
+          "apply": {
+            "calls": 7,
+            "ms": {
+              "n": 7,
+              "median": 143.9,
+              "min": 142.3,
+              "max": 148.4,
+              "p25": 143.1,
+              "p75": 147.2,
+              "mad": 1.6
+            }
+          }
+        },
+        "treeComputations": 21,
+        "repeatedUnchangedTrees": 9,
+        "failedGitCalls": 0
+      },
+      "desktop-process": {
+        "wallMs": {
+          "n": 7,
+          "median": 6029.8,
+          "min": 5866.3,
+          "max": 6232.5,
+          "p25": 5982.9,
+          "p75": 6141.4,
+          "mad": 82.3
+        },
+        "driverRequests": {
+          "snapshot": 3,
+          "open": 2,
+          "collect": 2,
+          "integrate": 2
+        },
+        "snapshotRequests": 3,
+        "refusedRequests": 0,
+        "checkpoints": {
+          "count": 10,
+          "mockedMs": {
+            "n": 7,
+            "median": 5,
+            "min": 4.4,
+            "max": 5.1,
+            "p25": 4.9,
+            "p75": 5,
+            "mad": 0
+          }
+        },
+        "driverRefreshes": {
+          "count": 4,
+          "proxyMs": {
+            "n": 7,
+            "median": 184.5,
+            "min": 175.1,
+            "max": 197.8,
+            "p25": 182,
+            "p75": 186.3,
+            "mad": 2.9
+          }
+        },
+        "operations": [
+          {
+            "label": "t1:before",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 343.4,
+              "min": 337.9,
+              "max": 365.7,
+              "p25": 340.2,
+              "p75": 345.4,
+              "mad": 2.2
+            }
+          },
+          {
+            "label": "t1:before",
+            "op": "open",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 841.6,
+              "min": 818.2,
+              "max": 875.6,
+              "p25": 827.1,
+              "p75": 846.6,
+              "mad": 9.9
+            }
+          },
+          {
+            "label": "t1:after",
+            "op": "collect",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 418.6,
+              "min": 391.6,
+              "max": 438.5,
+              "p25": 394.8,
+              "p75": 426.4,
+              "mad": 19.9
+            }
+          },
+          {
+            "label": "t1:integrate",
+            "op": "integrate",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 1105.7,
+              "min": 1056,
+              "max": 1183.1,
+              "p25": 1091.8,
+              "p75": 1140.2,
+              "mad": 19.2
+            }
+          },
+          {
+            "label": "t1:integrate",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 342.7,
+              "min": 334.1,
+              "max": 376.5,
+              "p25": 336.4,
+              "p75": 348.5,
+              "mad": 7.5
+            }
+          },
+          {
+            "label": "t2:before",
+            "op": "open",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 907.3,
+              "min": 877.6,
+              "max": 948.8,
+              "p25": 895.3,
+              "p75": 929.9,
+              "mad": 14
+            }
+          },
+          {
+            "label": "t2:after",
+            "op": "collect",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 406.1,
+              "min": 388.2,
+              "max": 416.4,
+              "p25": 401,
+              "p75": 409.2,
+              "mad": 3.7
+            }
+          },
+          {
+            "label": "t2:integrate",
+            "op": "integrate",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 1117.6,
+              "min": 1076.4,
+              "max": 1214.5,
+              "p25": 1110.6,
+              "p75": 1141.5,
+              "mad": 11.3
+            }
+          },
+          {
+            "label": "t2:integrate",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 346.4,
+              "min": 335.8,
+              "max": 398.1,
+              "p25": 340.4,
+              "p75": 365.7,
+              "mad": 9.7
+            }
+          }
+        ]
+      }
+    },
+    "conflict-resolve": {
+      "in-process": {
+        "wallMs": {
+          "n": 7,
+          "median": 5850.7,
+          "min": 5645.2,
+          "max": 6381.8,
+          "p25": 5794.7,
+          "p75": 6114.9,
+          "mad": 167.4
+        },
+        "driverRequests": {
+          "snapshot": 4,
+          "open": 2,
+          "collect": 2,
+          "integrate": 3
+        },
+        "snapshotRequests": 4,
+        "refusedRequests": 1,
+        "checkpoints": {
+          "count": 11,
+          "mockedMs": {
+            "n": 7,
+            "median": 5.4,
+            "min": 5.4,
+            "max": 6,
+            "p25": 5.4,
+            "p75": 5.7,
+            "mad": 0.1
+          }
+        },
+        "driverRefreshes": {
+          "count": 0,
+          "proxyMs": {
+            "n": 7,
+            "median": 0,
+            "min": 0,
+            "max": 0,
+            "p25": 0,
+            "p75": 0,
+            "mad": 0
+          }
+        },
+        "operations": [
+          {
+            "label": "t1:before",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 307.6,
+              "min": 287.6,
+              "max": 351.4,
+              "p25": 296.5,
+              "p75": 313.1,
+              "mad": 10.8
+            },
+            "gitCalls": 12,
+            "gitMs": {
+              "n": 7,
+              "median": 305.8,
+              "min": 285.5,
+              "max": 349.2,
+              "p25": 294.6,
+              "p75": 311.2,
+              "mad": 10.6
+            }
+          },
+          {
+            "label": "t1:before",
+            "op": "open",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 848.7,
+              "min": 770.7,
+              "max": 889.7,
+              "p25": 811.7,
+              "p75": 854.2,
+              "mad": 25
+            },
+            "gitCalls": 26,
+            "gitMs": {
+              "n": 7,
+              "median": 845.8,
+              "min": 768,
+              "max": 886.6,
+              "p25": 808.7,
+              "p75": 851.1,
+              "mad": 25
+            }
+          },
+          {
+            "label": "t2:before",
+            "op": "open",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 810.7,
+              "min": 780.7,
+              "max": 938.7,
+              "p25": 791.5,
+              "p75": 841.6,
+              "mad": 27.2
+            },
+            "gitCalls": 26,
+            "gitMs": {
+              "n": 7,
+              "median": 807.8,
+              "min": 778.2,
+              "max": 935.7,
+              "p25": 788.4,
+              "p75": 838.2,
+              "mad": 27.6
+            }
+          },
+          {
+            "label": "t1:after",
+            "op": "collect",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 382.8,
+              "min": 357.7,
+              "max": 448.6,
+              "p25": 362.8,
+              "p75": 422.8,
+              "mad": 25.1
+            },
+            "gitCalls": 14,
+            "gitMs": {
+              "n": 7,
+              "median": 380.6,
+              "min": 355.8,
+              "max": 446.4,
+              "p25": 360.9,
+              "p75": 420.8,
+              "mad": 24.8
+            }
+          },
+          {
+            "label": "t2:after",
+            "op": "collect",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 362.5,
+              "min": 350.5,
+              "max": 402.1,
+              "p25": 356.6,
+              "p75": 385.1,
+              "mad": 12
+            },
+            "gitCalls": 14,
+            "gitMs": {
+              "n": 7,
+              "median": 360.6,
+              "min": 348.4,
+              "max": 400.1,
+              "p25": 354.4,
+              "p75": 383,
+              "mad": 12.2
+            }
+          },
+          {
+            "label": "t1:integrate",
+            "op": "integrate",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 1117.5,
+              "min": 1046,
+              "max": 1192.4,
+              "p25": 1075.6,
+              "p75": 1122.1,
+              "mad": 27.4
+            },
+            "gitCalls": 41,
+            "gitMs": {
+              "n": 7,
+              "median": 1113.7,
+              "min": 1042.2,
+              "max": 1188.5,
+              "p25": 1071.6,
+              "p75": 1118.1,
+              "mad": 27.6
+            }
+          },
+          {
+            "label": "t1:integrate",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 317.2,
+              "min": 295.4,
+              "max": 324.6,
+              "p25": 306,
+              "p75": 321.6,
+              "mad": 7.5
+            },
+            "gitCalls": 12,
+            "gitMs": {
+              "n": 7,
+              "median": 315.4,
+              "min": 293.6,
+              "max": 322.8,
+              "p25": 304.2,
+              "p75": 318.1,
+              "mad": 7.4
+            }
+          },
+          {
+            "label": "t2:integrate-refused",
+            "op": "integrate",
+            "ok": false,
+            "error": "Worker changes overlap. Inspect both diffs and resolve the conflict.",
+            "ms": {
+              "n": 7,
+              "median": 561.9,
+              "min": 549,
+              "max": 654,
+              "p25": 558.8,
+              "p75": 579.5,
+              "mad": 4.2
+            },
+            "gitCalls": 22,
+            "gitMs": {
+              "n": 7,
+              "median": 559.8,
+              "min": 547.2,
+              "max": 651.8,
+              "p25": 557,
+              "p75": 577.1,
+              "mad": 3.7
+            }
+          },
+          {
+            "label": "resolve:snapshot",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 310.5,
+              "min": 299.6,
+              "max": 366,
+              "p25": 307.6,
+              "p75": 344.7,
+              "mad": 10.8
+            },
+            "gitCalls": 12,
+            "gitMs": {
+              "n": 7,
+              "median": 308.8,
+              "min": 297.9,
+              "max": 364.1,
+              "p25": 306.1,
+              "p75": 342.9,
+              "mad": 10.9
+            }
+          },
+          {
+            "label": "t2:integrate-resolved",
+            "op": "integrate",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 573.1,
+              "min": 545.8,
+              "max": 625.6,
+              "p25": 562.2,
+              "p75": 594.2,
+              "mad": 17.7
+            },
+            "gitCalls": 22,
+            "gitMs": {
+              "n": 7,
+              "median": 570.3,
+              "min": 543.1,
+              "max": 622.7,
+              "p25": 559.4,
+              "p75": 591.1,
+              "mad": 17.9
+            }
+          },
+          {
+            "label": "t2:integrate-resolved",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 301.5,
+              "min": 290.3,
+              "max": 341,
+              "p25": 296.1,
+              "p75": 320.8,
+              "mad": 7.5
+            },
+            "gitCalls": 12,
+            "gitMs": {
+              "n": 7,
+              "median": 299.6,
+              "min": 288.8,
+              "max": 339.1,
+              "p25": 294.5,
+              "p75": 319,
+              "mad": 7.7
+            }
+          }
+        ],
+        "gitSubprocesses": {
+          "median": 213,
+          "min": 213,
+          "max": 213
+        },
+        "gitMs": {
+          "n": 7,
+          "median": 5818.8,
+          "min": 5614.4,
+          "max": 6348.9,
+          "p25": 5761.8,
+          "p75": 6079.6,
+          "mad": 162.4
+        },
+        "gitShareOfWall": 0.995,
+        "gitBySubcommand": {
+          "rev-parse": {
+            "calls": 48,
+            "ms": {
+              "n": 7,
+              "median": 955.5,
+              "min": 916.8,
+              "max": 1010.4,
+              "p25": 940.1,
+              "p75": 977,
+              "mad": 17.7
+            }
+          },
+          "ls-files": {
+            "calls": 40,
+            "ms": {
+              "n": 7,
+              "median": 909.8,
+              "min": 880.7,
+              "max": 964.9,
+              "p25": 901.3,
+              "p75": 924.8,
+              "mad": 9.8
+            }
+          },
+          "diff": {
+            "calls": 45,
+            "ms": {
+              "n": 7,
+              "median": 952.1,
+              "min": 920.8,
+              "max": 1022.8,
+              "p25": 931.3,
+              "p75": 974.9,
+              "mad": 30.3
+            }
+          },
+          "read-tree": {
+            "calls": 21,
+            "ms": {
+              "n": 7,
+              "median": 448.8,
+              "min": 438.7,
+              "max": 478.4,
+              "p25": 446.1,
+              "p75": 460,
+              "mad": 3.8
+            }
+          },
+          "add": {
+            "calls": 20,
+            "ms": {
+              "n": 7,
+              "median": 1426.1,
+              "min": 1375,
+              "max": 1701.7,
+              "p25": 1395.1,
+              "p75": 1529.9,
+              "mad": 51
+            }
+          },
+          "write-tree": {
+            "calls": 21,
+            "ms": {
+              "n": 7,
+              "median": 606.2,
+              "min": 557.2,
+              "max": 690.8,
+              "p25": 583,
+              "p75": 618.1,
+              "mad": 15.1
+            }
+          },
+          "branch": {
+            "calls": 4,
+            "ms": {
+              "n": 7,
+              "median": 80.6,
+              "min": 78,
+              "max": 86.1,
+              "p25": 78.5,
+              "p75": 82.4,
+              "mad": 2.4
+            }
+          },
+          "status": {
+            "calls": 2,
+            "ms": {
+              "n": 7,
+              "median": 49,
+              "min": 48.2,
+              "max": 55.3,
+              "p25": 48.8,
+              "p75": 51.3,
+              "mad": 0.4
+            }
+          },
+          "worktree": {
+            "calls": 2,
+            "ms": {
+              "n": 7,
+              "median": 207.5,
+              "min": 186.8,
+              "max": 250.4,
+              "p25": 194.2,
+              "p75": 234.3,
+              "mad": 20.7
+            }
+          },
+          "symbolic-ref": {
+            "calls": 7,
+            "ms": {
+              "n": 7,
+              "median": 141.9,
+              "min": 134.3,
+              "max": 147.2,
+              "p25": 139.3,
+              "p75": 144.6,
+              "mad": 3.1
+            }
+          },
+          "apply": {
+            "calls": 3,
+            "ms": {
+              "n": 7,
+              "median": 61,
+              "min": 60.1,
+              "max": 64.5,
+              "p25": 60.2,
+              "p75": 63.3,
+              "mad": 0.9
+            }
+          }
+        },
+        "treeComputations": 21,
+        "repeatedUnchangedTrees": 12,
+        "failedGitCalls": 0
+      },
+      "desktop-process": {
+        "wallMs": {
+          "n": 7,
+          "median": 6450,
+          "min": 6164.7,
+          "max": 6704.9,
+          "p25": 6339.4,
+          "p75": 6588,
+          "mad": 142.3
+        },
+        "driverRequests": {
+          "snapshot": 4,
+          "open": 2,
+          "collect": 2,
+          "integrate": 3
+        },
+        "snapshotRequests": 4,
+        "refusedRequests": 1,
+        "checkpoints": {
+          "count": 11,
+          "mockedMs": {
+            "n": 7,
+            "median": 5.9,
+            "min": 5.6,
+            "max": 6.3,
+            "p25": 5.7,
+            "p75": 6.2,
+            "mad": 0.3
+          }
+        },
+        "driverRefreshes": {
+          "count": 4,
+          "proxyMs": {
+            "n": 7,
+            "median": 184.1,
+            "min": 172.2,
+            "max": 201,
+            "p25": 179.6,
+            "p75": 187,
+            "mad": 4.6
+          }
+        },
+        "operations": [
+          {
+            "label": "t1:before",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 342.2,
+              "min": 327.8,
+              "max": 354.5,
+              "p25": 340.5,
+              "p75": 346.8,
+              "mad": 2.8
+            }
+          },
+          {
+            "label": "t1:before",
+            "op": "open",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 874.8,
+              "min": 787.1,
+              "max": 888.8,
+              "p25": 832.4,
+              "p75": 879.7,
+              "mad": 14
+            }
+          },
+          {
+            "label": "t2:before",
+            "op": "open",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 862.5,
+              "min": 776.7,
+              "max": 895.9,
+              "p25": 831.6,
+              "p75": 874.9,
+              "mad": 14.7
+            }
+          },
+          {
+            "label": "t1:after",
+            "op": "collect",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 405.6,
+              "min": 383.7,
+              "max": 431.8,
+              "p25": 396.2,
+              "p75": 421.2,
+              "mad": 12
+            }
+          },
+          {
+            "label": "t2:after",
+            "op": "collect",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 410.1,
+              "min": 396.9,
+              "max": 432.9,
+              "p25": 404.6,
+              "p75": 414.9,
+              "mad": 5.5
+            }
+          },
+          {
+            "label": "t1:integrate",
+            "op": "integrate",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 1123.1,
+              "min": 1032.5,
+              "max": 1164.6,
+              "p25": 1089.2,
+              "p75": 1150.8,
+              "mad": 36.1
+            }
+          },
+          {
+            "label": "t1:integrate",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 346.7,
+              "min": 333.3,
+              "max": 356.1,
+              "p25": 338.7,
+              "p75": 350,
+              "mad": 3.4
+            }
+          },
+          {
+            "label": "t2:integrate-refused",
+            "op": "integrate",
+            "ok": false,
+            "error": "Worker changes overlap. Inspect both diffs and resolve the conflict.",
+            "ms": {
+              "n": 7,
+              "median": 602,
+              "min": 581.1,
+              "max": 618.7,
+              "p25": 597.1,
+              "p75": 616.5,
+              "mad": 13.5
+            }
+          },
+          {
+            "label": "resolve:snapshot",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 358.8,
+              "min": 347.4,
+              "max": 380,
+              "p25": 354.5,
+              "p75": 372.9,
+              "mad": 11.4
+            }
+          },
+          {
+            "label": "t2:integrate-resolved",
+            "op": "integrate",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 620.3,
+              "min": 584.7,
+              "max": 654,
+              "p25": 607.5,
+              "p75": 634.8,
+              "mad": 13.7
+            }
+          },
+          {
+            "label": "t2:integrate-resolved",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 345.9,
+              "min": 335.3,
+              "max": 379.7,
+              "p25": 343.5,
+              "p75": 352.1,
+              "mad": 4.8
+            }
+          }
+        ]
+      }
+    },
+    "restart-recovery": {
+      "in-process": {
+        "wallMs": {
+          "n": 7,
+          "median": 7090.4,
+          "min": 7032.2,
+          "max": 7308.5,
+          "p25": 7056.4,
+          "p75": 7251.5,
+          "mad": 58.1
+        },
+        "driverRequests": {
+          "snapshot": 4,
+          "open": 4,
+          "collect": 4,
+          "integrate": 3
+        },
+        "snapshotRequests": 4,
+        "refusedRequests": 0,
+        "checkpoints": {
+          "count": 18,
+          "mockedMs": {
+            "n": 7,
+            "median": 8.4,
+            "min": 7.9,
+            "max": 9.3,
+            "p25": 8.3,
+            "p75": 8.5,
+            "mad": 0.1
+          }
+        },
+        "driverRefreshes": {
+          "count": 0,
+          "proxyMs": {
+            "n": 7,
+            "median": 0,
+            "min": 0,
+            "max": 0,
+            "p25": 0,
+            "p75": 0,
+            "mad": 0
+          }
+        },
+        "operations": [
+          {
+            "label": "t1:before",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 299.4,
+              "min": 289.6,
+              "max": 326.4,
+              "p25": 296.8,
+              "p75": 303.2,
+              "mad": 3.8
+            },
+            "gitCalls": 12,
+            "gitMs": {
+              "n": 7,
+              "median": 297.6,
+              "min": 287.6,
+              "max": 324.4,
+              "p25": 295.3,
+              "p75": 301.5,
+              "mad": 3.5
+            }
+          },
+          {
+            "label": "t1:before",
+            "op": "open",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 807.2,
+              "min": 773,
+              "max": 813.9,
+              "p25": 785.2,
+              "p75": 813.4,
+              "mad": 6.8
+            },
+            "gitCalls": 26,
+            "gitMs": {
+              "n": 7,
+              "median": 804.4,
+              "min": 770.4,
+              "max": 811.4,
+              "p25": 782.4,
+              "p75": 810.6,
+              "mad": 7
+            }
+          },
+          {
+            "label": "t2:before",
+            "op": "open",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 807.9,
+              "min": 788.7,
+              "max": 860.3,
+              "p25": 795.5,
+              "p75": 815.2,
+              "mad": 12.2
+            },
+            "gitCalls": 26,
+            "gitMs": {
+              "n": 7,
+              "median": 805.3,
+              "min": 785.8,
+              "max": 857.6,
+              "p25": 792.8,
+              "p75": 812.2,
+              "mad": 12.3
+            }
+          },
+          {
+            "label": "t1:after",
+            "op": "collect",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 355.6,
+              "min": 347.6,
+              "max": 390.9,
+              "p25": 351.9,
+              "p75": 361.5,
+              "mad": 5.4
+            },
+            "gitCalls": 14,
+            "gitMs": {
+              "n": 7,
+              "median": 353.8,
+              "min": 346,
+              "max": 388.9,
+              "p25": 350,
+              "p75": 359.6,
+              "mad": 5.5
+            }
+          },
+          {
+            "label": "t2:after",
+            "op": "collect",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 356.8,
+              "min": 346,
+              "max": 391.3,
+              "p25": 352.3,
+              "p75": 361.1,
+              "mad": 4.7
+            },
+            "gitCalls": 14,
+            "gitMs": {
+              "n": 7,
+              "median": 354.9,
+              "min": 344.3,
+              "max": 388.9,
+              "p25": 350.4,
+              "p75": 359.2,
+              "mad": 4.7
+            }
+          },
+          {
+            "label": "restart:t1:before",
+            "op": "open",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 117.8,
+              "min": 113.3,
+              "max": 127.7,
+              "p25": 116.5,
+              "p75": 119,
+              "mad": 1.3
+            },
+            "gitCalls": 6,
+            "gitMs": {
+              "n": 7,
+              "median": 116.9,
+              "min": 112.4,
+              "max": 126.7,
+              "p25": 115.5,
+              "p75": 118,
+              "mad": 1.4
+            }
+          },
+          {
+            "label": "restart:t2:before",
+            "op": "open",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 115.8,
+              "min": 113.6,
+              "max": 128.4,
+              "p25": 114.7,
+              "p75": 120,
+              "mad": 2.2
+            },
+            "gitCalls": 6,
+            "gitMs": {
+              "n": 7,
+              "median": 114.9,
+              "min": 112.6,
+              "max": 127.4,
+              "p25": 113.8,
+              "p75": 118.8,
+              "mad": 2.3
+            }
+          },
+          {
+            "label": "restart:t1:after",
+            "op": "collect",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 341.3,
+              "min": 337.6,
+              "max": 376.2,
+              "p25": 339.5,
+              "p75": 354.2,
+              "mad": 3.6
+            },
+            "gitCalls": 14,
+            "gitMs": {
+              "n": 7,
+              "median": 339.4,
+              "min": 335.9,
+              "max": 374.3,
+              "p25": 337.7,
+              "p75": 352.3,
+              "mad": 3.4
+            }
+          },
+          {
+            "label": "restart:t2:after",
+            "op": "collect",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 347.6,
+              "min": 333.4,
+              "max": 363.6,
+              "p25": 336.9,
+              "p75": 358.1,
+              "mad": 12
+            },
+            "gitCalls": 14,
+            "gitMs": {
+              "n": 7,
+              "median": 345.9,
+              "min": 331.7,
+              "max": 361.7,
+              "p25": 335.1,
+              "p75": 356.1,
+              "mad": 12.1
+            }
+          },
+          {
+            "label": "restart:t1:integrate",
+            "op": "integrate",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 1067.9,
+              "min": 1039.6,
+              "max": 1133.3,
+              "p25": 1056.3,
+              "p75": 1088.9,
+              "mad": 18.2
+            },
+            "gitCalls": 41,
+            "gitMs": {
+              "n": 7,
+              "median": 1064.5,
+              "min": 1036.1,
+              "max": 1129.4,
+              "p25": 1053,
+              "p75": 1085.1,
+              "mad": 17.9
+            }
+          },
+          {
+            "label": "restart:t1:integrate",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 297.9,
+              "min": 294.3,
+              "max": 310.6,
+              "p25": 297.3,
+              "p75": 303.8,
+              "mad": 1.2
+            },
+            "gitCalls": 12,
+            "gitMs": {
+              "n": 7,
+              "median": 296.3,
+              "min": 292.9,
+              "max": 309,
+              "p25": 295.8,
+              "p75": 302.1,
+              "mad": 1.3
+            }
+          },
+          {
+            "label": "restart2:t1:integrate-again",
+            "op": "integrate",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 534.6,
+              "min": 509.7,
+              "max": 548.7,
+              "p25": 523.1,
+              "p75": 539.7,
+              "mad": 6
+            },
+            "gitCalls": 20,
+            "gitMs": {
+              "n": 7,
+              "median": 532.3,
+              "min": 507.4,
+              "max": 546.2,
+              "p25": 520.5,
+              "p75": 537.2,
+              "mad": 5.9
+            }
+          },
+          {
+            "label": "restart2:t1:integrate-again",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 298.8,
+              "min": 285.1,
+              "max": 310.1,
+              "p25": 292.1,
+              "p75": 304.9,
+              "mad": 7.8
+            },
+            "gitCalls": 12,
+            "gitMs": {
+              "n": 7,
+              "median": 297.4,
+              "min": 283.6,
+              "max": 308.5,
+              "p25": 290.6,
+              "p75": 303.3,
+              "mad": 7.6
+            }
+          },
+          {
+            "label": "restart2:t2:integrate",
+            "op": "integrate",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 1074.2,
+              "min": 1050.2,
+              "max": 1099.1,
+              "p25": 1057.8,
+              "p75": 1081,
+              "mad": 14.5
+            },
+            "gitCalls": 41,
+            "gitMs": {
+              "n": 7,
+              "median": 1070.3,
+              "min": 1046.7,
+              "max": 1095.2,
+              "p25": 1054.4,
+              "p75": 1077.2,
+              "mad": 14
+            }
+          },
+          {
+            "label": "restart2:t2:integrate",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 293.4,
+              "min": 289.7,
+              "max": 304.2,
+              "p25": 292.9,
+              "p75": 302.7,
+              "mad": 3.8
+            },
+            "gitCalls": 12,
+            "gitMs": {
+              "n": 7,
+              "median": 291.9,
+              "min": 288.3,
+              "max": 302.7,
+              "p25": 291.4,
+              "p75": 301.2,
+              "mad": 3.7
+            }
+          }
+        ],
+        "gitSubprocesses": {
+          "median": 270,
+          "min": 270,
+          "max": 270
+        },
+        "gitMs": {
+          "n": 7,
+          "median": 7051.5,
+          "min": 6993.2,
+          "max": 7266.8,
+          "p25": 7017.3,
+          "p75": 7209.9,
+          "mad": 58.2
+        },
+        "gitShareOfWall": 0.9940000000000001,
+        "gitBySubcommand": {
+          "rev-parse": {
+            "calls": 69,
+            "ms": {
+              "n": 7,
+              "median": 1332.1,
+              "min": 1318.1,
+              "max": 1390.7,
+              "p25": 1327.4,
+              "p75": 1370.6,
+              "mad": 13.9
+            }
+          },
+          "ls-files": {
+            "calls": 48,
+            "ms": {
+              "n": 7,
+              "median": 1075.8,
+              "min": 1069.7,
+              "max": 1098.5,
+              "p25": 1072,
+              "p75": 1094.7,
+              "mad": 6.2
+            }
+          },
+          "diff": {
+            "calls": 52,
+            "ms": {
+              "n": 7,
+              "median": 1072.6,
+              "min": 1060.8,
+              "max": 1112.3,
+              "p25": 1066.3,
+              "p75": 1095.9,
+              "mad": 11.8
+            }
+          },
+          "read-tree": {
+            "calls": 26,
+            "ms": {
+              "n": 7,
+              "median": 547.8,
+              "min": 540.3,
+              "max": 569,
+              "p25": 544.5,
+              "p75": 554.6,
+              "mad": 5.6
+            }
+          },
+          "add": {
+            "calls": 24,
+            "ms": {
+              "n": 7,
+              "median": 1688.1,
+              "min": 1645.7,
+              "max": 1736.7,
+              "p25": 1662.2,
+              "p75": 1706,
+              "mad": 27
+            }
+          },
+          "write-tree": {
+            "calls": 26,
+            "ms": {
+              "n": 7,
+              "median": 690.8,
+              "min": 687.7,
+              "max": 718.7,
+              "p25": 689,
+              "p75": 693.9,
+              "mad": 2.7
+            }
+          },
+          "branch": {
+            "calls": 4,
+            "ms": {
+              "n": 7,
+              "median": 78.6,
+              "min": 75.3,
+              "max": 82.9,
+              "p25": 77,
+              "p75": 79.6,
+              "mad": 1.4
+            }
+          },
+          "status": {
+            "calls": 2,
+            "ms": {
+              "n": 7,
+              "median": 49.5,
+              "min": 47.9,
+              "max": 52.9,
+              "p25": 48.4,
+              "p75": 50.9,
+              "mad": 1.3
+            }
+          },
+          "worktree": {
+            "calls": 2,
+            "ms": {
+              "n": 7,
+              "median": 196.5,
+              "min": 184.5,
+              "max": 203.6,
+              "p25": 189.8,
+              "p75": 201.3,
+              "mad": 5.9
+            }
+          },
+          "symbolic-ref": {
+            "calls": 11,
+            "ms": {
+              "n": 7,
+              "median": 220.2,
+              "min": 213,
+              "max": 231.8,
+              "p25": 215.7,
+              "p75": 222.1,
+              "mad": 4.4
+            }
+          },
+          "apply": {
+            "calls": 6,
+            "ms": {
+              "n": 7,
+              "median": 120.7,
+              "min": 117.8,
+              "max": 126.9,
+              "p25": 119.7,
+              "p75": 122.9,
+              "mad": 2
+            }
+          }
+        },
+        "treeComputations": 26,
+        "repeatedUnchangedTrees": 15,
+        "failedGitCalls": 0
+      },
+      "desktop-process": {
+        "wallMs": {
+          "n": 7,
+          "median": 8003.8,
+          "min": 7894.2,
+          "max": 9118.6,
+          "p25": 7929,
+          "p75": 8751.2,
+          "mad": 109.6
+        },
+        "driverRequests": {
+          "snapshot": 4,
+          "open": 4,
+          "collect": 4,
+          "integrate": 3
+        },
+        "snapshotRequests": 4,
+        "refusedRequests": 0,
+        "checkpoints": {
+          "count": 18,
+          "mockedMs": {
+            "n": 7,
+            "median": 8.4,
+            "min": 8.1,
+            "max": 10.5,
+            "p25": 8.2,
+            "p75": 9.2,
+            "mad": 0.3
+          }
+        },
+        "driverRefreshes": {
+          "count": 7,
+          "proxyMs": {
+            "n": 7,
+            "median": 310.2,
+            "min": 301.6,
+            "max": 417,
+            "p25": 305.3,
+            "p75": 347.9,
+            "mad": 5.6
+          }
+        },
+        "operations": [
+          {
+            "label": "t1:before",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 336.2,
+              "min": 329.3,
+              "max": 605.6,
+              "p25": 335.5,
+              "p75": 385.9,
+              "mad": 6.9
+            }
+          },
+          {
+            "label": "t1:before",
+            "op": "open",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 824.5,
+              "min": 797.8,
+              "max": 1249.7,
+              "p25": 814,
+              "p75": 867.1,
+              "mad": 26.7
+            }
+          },
+          {
+            "label": "t2:before",
+            "op": "open",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 827.8,
+              "min": 807.3,
+              "max": 939.3,
+              "p25": 822.3,
+              "p75": 865.1,
+              "mad": 12.1
+            }
+          },
+          {
+            "label": "t1:after",
+            "op": "collect",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 399.2,
+              "min": 389.6,
+              "max": 494.7,
+              "p25": 393.5,
+              "p75": 449.9,
+              "mad": 9.7
+            }
+          },
+          {
+            "label": "t2:after",
+            "op": "collect",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 401.2,
+              "min": 390.1,
+              "max": 507.1,
+              "p25": 392.6,
+              "p75": 458.2,
+              "mad": 11.1
+            }
+          },
+          {
+            "label": "restart:t1:before",
+            "op": "open",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 162.2,
+              "min": 159.9,
+              "max": 272.6,
+              "p25": 160.7,
+              "p75": 163.7,
+              "mad": 1.6
+            }
+          },
+          {
+            "label": "restart:t2:before",
+            "op": "open",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 158.7,
+              "min": 157.5,
+              "max": 187.9,
+              "p25": 158.1,
+              "p75": 163.2,
+              "mad": 1.2
+            }
+          },
+          {
+            "label": "restart:t1:after",
+            "op": "collect",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 380.9,
+              "min": 373.3,
+              "max": 460.6,
+              "p25": 377.4,
+              "p75": 409.4,
+              "mad": 7.6
+            }
+          },
+          {
+            "label": "restart:t2:after",
+            "op": "collect",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 392.5,
+              "min": 380,
+              "max": 428.1,
+              "p25": 388.3,
+              "p75": 397.2,
+              "mad": 6.4
+            }
+          },
+          {
+            "label": "restart:t1:integrate",
+            "op": "integrate",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 1109.4,
+              "min": 1063.3,
+              "max": 1244.3,
+              "p25": 1101.5,
+              "p75": 1148.4,
+              "mad": 27.4
+            }
+          },
+          {
+            "label": "restart:t1:integrate",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 337.3,
+              "min": 330.6,
+              "max": 358.3,
+              "p25": 333.4,
+              "p75": 346.2,
+              "mad": 6.7
+            }
+          },
+          {
+            "label": "restart2:t1:integrate-again",
+            "op": "integrate",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 563,
+              "min": 549.5,
+              "max": 600.8,
+              "p25": 555.6,
+              "p75": 580.5,
+              "mad": 11
+            }
+          },
+          {
+            "label": "restart2:t1:integrate-again",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 358.6,
+              "min": 330.6,
+              "max": 381.6,
+              "p25": 334.1,
+              "p75": 367.9,
+              "mad": 23
+            }
+          },
+          {
+            "label": "restart2:t2:integrate",
+            "op": "integrate",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 1105.7,
+              "min": 1087,
+              "max": 1234.2,
+              "p25": 1096.7,
+              "p75": 1159.4,
+              "mad": 18.7
+            }
+          },
+          {
+            "label": "restart2:t2:integrate",
+            "op": "snapshot",
+            "ok": true,
+            "ms": {
+              "n": 7,
+              "median": 344.2,
+              "min": 334.6,
+              "max": 369.8,
+              "p25": 336.1,
+              "p75": 367.1,
+              "mad": 9.6
+            }
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,8 +1,8 @@
 import { isProvider } from '~/types/chat'
-import { wrapRun } from '~/utils/sharedRuns'
+import { coordinatorGone, wrapRun } from '~/utils/sharedRuns'
 import { componentScripts, coordinatorCode } from './coordinatorCode'
 import { componentCommand } from './components'
-import { ACTIVE_TEAMS, LAUNCH, CONTROL_TEAM, pausedAnswer, readTeam, teamId, type TeamRun } from './teams'
+import { ACTIVE_TEAMS, LAUNCH, CONTROL_TEAM, pausedAnswer, pausedRecheck, readTeam, teamId, type TeamRun } from './teams'
 import type { AgentId } from '~/types/chat'
 import type { AgentTransport, SpawnFn } from '~/agents/types'
 import { sessionArgs, tunnelArgs } from './sessions'
@@ -1033,7 +1033,7 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
         for (const id of active.split('\n')) alive.add(id)
       }
       return scoped.map((team): TeamRun => driven.includes(team) && !alive.has(team.run.id)
-        ? { ...team, driver: null, run: { ...team.run, status: 'paused', note: 'Coordinator is no longer active.' } }
+        ? { ...team, driver: null, run: coordinatorGone({ ...team.run, status: 'paused' }) }
         : team).sort((a, b) => b.run.updatedAt - a.run.updatedAt)
     },
 
@@ -1048,16 +1048,24 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
         if (action.kind === 'resume' && !['draft', 'paused', 'failed'].includes(run.status)) throw new Error('Refresh the run before resuming.')
         const installed = await this.agentsInstalled(p.env, p.instance)
         if (run.personas.some(person => !installed.includes(person.agent))) throw new Error('Install the selected agents in Settings first.')
-        const rev = String(action.kind === 'start' ? now() : action.team.rev)
+        let rev = String(action.kind === 'start' ? now() : action.team.rev)
         if (action.kind === 'start') {
           const answer = await chatScript(at, PUT.replace('/mango/chats', '/mango/runs'), [id, '0', rev], wrapRun(JSON.stringify(run), null, at))
           if (answer.trim() !== 'ok') throw new Error('Run already exists.')
+        } else if (action.recheck) {
+          const latest = (await this.teamRuns(path)).find(t => t.run.id === id)
+          const updated = latest && pausedRecheck(latest, action)
+          if (!latest || !updated) throw new Error('Refresh the run before resuming.')
+          rev = String(Math.max(now(), latest.rev + 1))
+          const result = await chatScript(at, PUT.replace('/mango/chats', '/mango/runs'),
+            [id, String(latest.rev), rev], wrapRun(JSON.stringify(updated), null, at))
+          if (result.trim() !== 'ok') throw new Error('Refresh the run before resuming.')
         }
         const result = await execRaw(p, true, [[RUN_TAG, 'coord-' + id]], ['sh', '-c', LAUNCH, 'mango', id, rev, RUN_SCRIPT, p.dir], { stdin: coordinatorCode })
         if (result.code !== 0) throw new Error(result.stderr || 'Coordinator failed to start.')
       } else {
         const latest = (await this.teamRuns(path)).find(t => t.run.id === id)
-        if (latest?.run.status === 'paused' && action.kind === 'steer' && action.payload?.kind === 'answer') {
+        if (latest?.run.status === 'paused' && action.kind === 'steer' && (action.payload?.kind === 'answer' || action.payload?.kind === 'message')) {
           const updated = pausedAnswer(latest, action, teamId(newId()))
           if (!updated) throw new Error('This question has changed. Refresh the run.')
           const rev = Math.max(now(), latest.rev + 1)

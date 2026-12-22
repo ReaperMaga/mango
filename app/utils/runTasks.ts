@@ -1,5 +1,6 @@
 import type { Orchestration, Phase, PhaseTask, Persona } from '../types/orchestration.ts'
 import { recordId, validRunId } from './runWorkflow.ts'
+import { readOnlyRun } from './runCapabilities.ts'
 
 /** Treat paths conservatively across the supported filesystems. No glob or directory traversal syntax. */
 export function safeScope(path: unknown): path is string {
@@ -7,9 +8,9 @@ export function safeScope(path: unknown): path is string {
     !/[\x00-\x1f:*?"<>|]/.test(path) && path.split(/[\\/]/).every(part =>
       !!part && !/[. ]$/.test(part) && !/^(\.git|con|aux|nul|prn|com\d|lpt\d)(\.|$)/i.test(part))
 }
-function overlap(a: string, b: string) {
-  const norm = (x: string) => x.replaceAll('\\', '/').normalize().toLowerCase()
-  const x = norm(a), y = norm(b)
+export const normalizeScope = (x: string) => x.replaceAll('\\', '/').normalize().toLowerCase()
+export function overlap(a: string, b: string) {
+  const x = normalizeScope(a), y = normalizeScope(b)
   return x === y || x.startsWith(y + '/') || y.startsWith(x + '/')
 }
 export function conflicts(a: PhaseTask, b: PhaseTask) {
@@ -18,22 +19,33 @@ export function conflicts(a: PhaseTask, b: PhaseTask) {
     a.writes!.some(x => [...b.writes!, ...(b.reads ?? [])].some(y => overlap(x, y)))
   return affects(a, b) || affects(b, a)
 }
-export function validGraph(tasks: PhaseTask[], criteria: string[] = []) {
-  if (!Array.isArray(tasks) || tasks.some(t => !t || typeof t !== 'object')) return false
+export function validScope(t: PhaseTask, criteria: string[], groups?: string[]) {
+  for (const list of [t.reads, t.writes, t.resources, t.criteria]) {
+    if (list !== undefined && (!Array.isArray(list) || list.length > 20 || new Set(list).size !== list.length)) return false
+  }
+  return (t.groupId === undefined || validRunId(t.groupId) && (!groups || groups.includes(t.groupId))) &&
+    [...(t.reads ?? []), ...(t.writes ?? [])].every(safeScope) &&
+    !t.resources?.some(r => typeof r !== 'string' || !/^[\w.:-]{1,100}$/.test(r)) &&
+    !t.criteria?.some(c => !validRunId(c) || !criteria.includes(c))
+}
+
+export function validGraph(tasks: PhaseTask[], criteria: string[] = [], groups?: string[]) {
+  return validDag(tasks) && tasks.every(t => validScope(t, criteria, groups))
+}
+
+/** Separate structural corruption from an invalid individual assignment. */
+export function validDag(tasks: PhaseTask[]) {
+  if (!Array.isArray(tasks) || tasks.length > 48 || tasks.some(t => !t || typeof t !== 'object')) return false
   const ids = new Map(tasks.map(t => [t.id, t]))
   const keys = tasks.flatMap(t => t.key ? [t.key] : [])
-  if (tasks.length > 48 || ids.size !== tasks.length || new Set(keys).size !== keys.length) return false
+  if (ids.size !== tasks.length || new Set(keys).size !== keys.length) return false
   const done = new Set<string>(), active = new Set<string>()
   function visit(t: PhaseTask): boolean {
     if (done.has(t.id)) return true
     if (active.has(t.id) || !validRunId(t.id) || (t.key !== undefined && !validRunId(t.key))) return false
     active.add(t.id)
-    for (const list of [t.reads, t.writes, t.resources, t.criteria, t.dependsOn]) {
-      if (list !== undefined && (!Array.isArray(list) || list.length > 20 || new Set(list).size !== list.length)) return false
-    }
-    if (![...(t.reads ?? []), ...(t.writes ?? [])].every(safeScope) ||
-      t.resources?.some(r => typeof r !== 'string' || !/^[\w.:-]{1,100}$/.test(r)) ||
-      t.criteria?.some(c => !criteria.includes(c))) return false
+    if (t.dependsOn !== undefined && (!Array.isArray(t.dependsOn) || t.dependsOn.length > 20 ||
+      new Set(t.dependsOn).size !== t.dependsOn.length)) return false
     for (const id of t.dependsOn ?? []) {
       const parent = ids.get(id)
       if (!parent || !visit(parent)) return false
@@ -51,16 +63,23 @@ export function parseGraph(input: unknown, o: Orchestration, p?: Phase): PhaseTa
   for (const x of input) {
     if (!x || typeof x.title !== 'string' || !x.title.trim() || typeof x.brief !== 'string' || !x.brief.trim() ||
       (x.groupId !== undefined && !o.workerGroups?.some(g => g.id === x.groupId))) return null
-    const key = x.key ?? 'task-' + (tasks.length + 1)
-    if (!validRunId(key) || (x.dependsOn !== undefined && !Array.isArray(x.dependsOn))) return null
+    if (x.title.trim().length > 120 || x.brief.trim().length > 3000) return null
+    const key = x.key === undefined ? 'task-' + (tasks.length + 1) : x.key
+    if (!validRunId(key) || (x.dependsOn !== undefined && (!Array.isArray(x.dependsOn) || x.dependsOn.length > 20))) return null
+    if (x.criteria !== undefined && (!Array.isArray(x.criteria) || x.criteria.length > 20)) return null
+    const criteria = x.criteria?.map((value: unknown) => {
+      if (p?.criteria?.some(c => c.id === value)) return value
+      const matches = p?.criteria?.filter(c => c.description === value)
+      return matches?.length === 1 ? matches[0]!.id : ''
+    })
     tasks.push({
-      key, id: recordId('k'), title: x.title.trim().slice(0, 120), brief: x.brief.trim().slice(0, 3000),
+      key, id: recordId('k'), title: x.title.trim().replace(/\s*\n\s*/g, ' '), brief: x.brief.trim().replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n'),
       status: 'pending', persona: '', dependsOn: x.dependsOn ?? [], reads: x.reads, writes: x.writes,
-      groupId: x.groupId, criteria: x.criteria, resources: x.resources,
+      groupId: x.groupId, criteria, resources: x.resources,
     })
   }
   for (const t of tasks) t.dependsOn = t.dependsOn!.map(key => tasks.find(x => x.key === key)?.id ?? '')
-  return validGraph(tasks, p?.criteria?.map(c => c.id)) ? tasks : null
+  return validGraph(tasks, p?.criteria?.map(c => c.id), o.workerGroups?.map(g => g.id) ?? []) ? tasks : null
 }
 
 type Reservation = { persona: string; isolated: boolean }
@@ -81,10 +100,10 @@ function blocked(o: Orchestration, p: Phase, t: PhaseTask) {
 /** At most eight tasks in an assignment. A broad writer at the front of the queue
  * must not monopolize the folder when multiple narrower tasks could run together.
  * Prefer the first (critical path) combination on ties. */
-function sharedBatch(queue: PhaseTask[], active: PhaseTask[], capacity: number) {
+function sharedBatch(queue: PhaseTask[], active: PhaseTask[], capacity: number, readOnly = false) {
   if (capacity < 2 || queue.length > 8 || queue.length < 3) return queue
   const competes = (a: PhaseTask, b: PhaseTask) =>
-    conflicts(a, b) || !!a.resources?.some(r => b.resources?.includes(r))
+    !readOnly && conflicts(a, b) || !!a.resources?.some(r => b.resources?.includes(r))
   const candidates = queue.filter(t => !active.some(a => competes(a, t)))
   const blockedBy = candidates.map((t, i) => new Set(candidates.slice(0, i).filter(x => competes(t, x))))
   let best: PhaseTask[] = []
@@ -108,23 +127,32 @@ export function placements(o: Orchestration, p: Phase, tasks: PhaseTask[]) {
   const reservations = new Map<string, Reservation>()
   const reasons = new Map<string, string>()
   const waits = new Map<string, 'waitDecision' | 'waitDependency' | 'waitResource' | 'waitFiles'>()
-  // Unblock the longest chain first, then prefer known scopes over an exclusive unknown writer.
-  // Stable ties retain the lead's order. Bound recursion even for an invalid draft graph.
-  const depths = new Map<string, number>()
-  function depth(t: PhaseTask): number {
-    if (depths.has(t.id)) return depths.get(t.id)!
-    depths.set(t.id, 0)
-    const n = Math.max(0, ...tasks.filter(x => x.status === 'pending' && x.dependsOn?.includes(t.id)).map(x => 1 + depth(x)))
-    depths.set(t.id, n)
-    return n
+  /** The task holding the files or the resource a waiting task needs (its id), for the interface. */
+  const holders = new Map<string, string>()
+  // Enforced read-only turns cannot write: their tasks reserve no files (shared resources still count).
+  const readOnly = readOnlyRun(o)
+  // Unblock the most remaining work first: each task weighs its measured duration where an earlier attempt
+  // recorded one, else the typical measured duration in the phase, else one step (the chain's depth).
+  // Then prefer known scopes over an exclusive unknown writer; stable ties keep the lead's order.
+  // Bound recursion even for an invalid draft graph.
+  const measured = (t: PhaseTask) => t.startedAt !== undefined && t.endedAt !== undefined && t.endedAt > t.startedAt ? t.endedAt - t.startedAt : undefined
+  const known = (p.tasks ?? []).flatMap(t => measured(t) ?? []).sort((a, b) => a - b)
+  const typical = known.length ? known[Math.floor(known.length / 2)]! : 1
+  const remaining = new Map<string, number>()
+  function weight(t: PhaseTask): number {
+    if (remaining.has(t.id)) return remaining.get(t.id)!
+    remaining.set(t.id, 0)
+    const after = Math.max(0, ...tasks.filter(x => x.status === 'pending' && x.dependsOn?.includes(t.id)).map(x => (measured(x) ?? typical) + weight(x)))
+    remaining.set(t.id, after)
+    return after
   }
   const load = new Map(slots.map(s => [s.id, all.filter(t => t.persona === s.id && t.endedAt !== undefined).length]))
   const queue = tasks.filter(t => t.status === 'pending').sort((a, b) =>
-    depth(b) - depth(a) || Number(!!b.writes?.length) - Number(!!a.writes?.length))
+    weight(b) - weight(a) || Number(!!b.writes?.length) - Number(!!a.writes?.length))
   const shared = o.settings.workspace === 'shared' && queue.every(t => !t.handoff && !t.isolated)
   const ready = shared ? queue.filter(t => !blocked(o, p, t)) : []
   const capacity = slots.filter(s => !active.some(t => t.persona === s.id && t.status === 'working')).length
-  const ordered = shared ? [...sharedBatch(ready, active, capacity), ...queue.filter(t => !ready.includes(t))] : queue
+  const ordered = shared ? [...sharedBatch(ready, active, capacity, readOnly), ...queue.filter(t => !ready.includes(t))] : queue
   for (const t of ordered) {
     const reason = blocked(o, p, t)
     if (reason) {
@@ -136,15 +164,17 @@ export function placements(o: Orchestration, p: Phase, tasks: PhaseTask[]) {
     if (resource) {
       waits.set(t.id, 'waitResource')
       reasons.set(t.id, 'Resource in use by ' + resource.title)
+      holders.set(t.id, resource.id)
       continue
     }
-    const overlap = active.find(x => !x.isolated && conflicts(t, x))
+    const overlap = readOnly ? undefined : active.find(x => !x.isolated && conflicts(t, x))
     const isolated = t.isolated ?? (o.settings.workspace === 'isolated' ||
       o.settings.workspace === 'hybrid' && (!t.writes?.length || !!overlap ||
         tasks.some(x => x !== t && x.status === 'pending' && conflicts(t, x))))
     if (overlap && !isolated) {
       waits.set(t.id, 'waitFiles')
       reasons.set(t.id, 'File scope reserved by ' + overlap.title)
+      holders.set(t.id, overlap.id)
       continue
     }
     const eligible = t.handoff ? o.personas.filter(s => s.role === 'lead') : slots
@@ -157,7 +187,7 @@ export function placements(o: Orchestration, p: Phase, tasks: PhaseTask[]) {
     reservations.set(t.id, reservation)
     active.push({ ...t, ...reservation, status: 'working' })
   }
-  return { reservations, reasons, waits }
+  return { reservations, reasons, waits, holders }
 }
 
 /** Isolated work counts toward progress after integration, including manual resolutions. */

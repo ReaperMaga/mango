@@ -1,9 +1,10 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. d3208927afefcfda996ef232dc0e22df
-// Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/runDecisions.ts app/utils/runInbox.ts app/utils/runRecord.ts app/utils/runTasks.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
+// Built from app/ by `pnpm coordinator:build`. Do not edit. 4b398b8079537c464157b22aee80136d
+// Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/verificationContext.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/coordinator/workspaceRunner.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/chatSaves.ts app/utils/criterionEvidence.ts app/utils/envPath.ts app/utils/envShared.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/orchestratorView.ts app/utils/runAssignments.ts app/utils/runCapabilities.ts app/utils/runCi.ts app/utils/runDecisions.ts app/utils/runEvidence.ts app/utils/runFacts.ts app/utils/runInbox.ts app/utils/runKnowledge.ts app/utils/runObservations.ts app/utils/runRecord.ts app/utils/runRedaction.ts app/utils/runReviewImpact.ts app/utils/runTasks.ts app/utils/runUnattended.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
 import { execFile, execFileSync, spawn } from "node:child_process";
-import { accessSync, chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, statfsSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { accessSync, chmodSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, statfsSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
+import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { mkdir, open, writeFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 // app/agents/questions.ts
@@ -596,7 +597,8 @@ function describeTool(name, input, cwd) {
 			return {
 				tool: "bash",
 				target: String(i.command ?? ""),
-				...description ? { description } : {}
+				...description ? { description } : {},
+				...i.run_in_background === true ? { background: true } : {}
 			};
 		}
 		case "BashOutput": return {
@@ -1450,7 +1452,7 @@ function run$3(options) {
 			else if (t?.shape.tool === "search" || t?.shape.tool === "other" || t?.shape.tool === "web") output = text ? clip(text) : void 0;
 			const images = resultImages(b.content);
 			if (isError) summary = "failed";
-			else if (t?.shape.tool === "bash" && /running in background with ID/i.test(text)) summary = "in background";
+			else if (t?.shape.tool === "bash" && (t.shape.background || /running in background with ID/i.test(text))) summary = "in background";
 			else if (t?.shape.tool === "read" && images.length) summary = images.length === 1 ? "image" : `${images.length} images`;
 			else if (t?.shape.tool === "read") {
 				const n = typeof extra?.file?.numLines === "number" ? extra.file.numLines : text ? text.split("\n").length : 0;
@@ -1459,13 +1461,28 @@ function run$3(options) {
 			else if (diff && t?.shape.tool === "write") summary = `+${diff.filter((l) => l.kind === "add").length}`;
 			const sub = subagents.get(b.tool_use_id);
 			if (sub && !isError && (sub.background || extra?.status === "async_launched")) summary = "in background";
+			const failure = isError && typeof extra === "string" && !/\b(?:interrupted|cancelled|canceled|timed? out|timeout|background)\b/i.test(extra) ? /^Error: Exit code ([1-9]\d{0,8})(?:\r?\n|$)/.exec(extra) : null;
+			const succeeded = !isError && extra?.interrupted === false && typeof extra.stdout === "string" && [
+				extra.exitCode,
+				extra.exit_code,
+				extra.returnCodeInterpretation,
+				extra.exitMeaning,
+				extra.hiddenRunFailure,
+				extra.timedOutAfterMs
+			].every((x) => x === void 0);
+			const code = failure ? Number(failure[1]) : succeeded ? 0 : extra?.exitCode ?? extra?.exit_code;
+			const exited = t?.name === "Bash" && !interrupted && !t.shape.background && content.length === 1 && summary !== "in background" && !extra?.interrupted && !extra?.backgroundTaskId && !extra?.background_task_id && !extra?.timedOut && !extra?.timed_out && !extra?.partial && !extra?.signal && !extra?.cancelled && !extra?.canceled && (extra?.status === void 0 || extra.status === "completed" || extra.status === "exited") && Number.isSafeInteger(code) && (!isError || code !== 0) && (extra.exitCode === void 0 || extra.exitCode === code) && (extra.exit_code === void 0 || extra.exit_code === code);
 			emit({
 				type: "tool-end",
 				id: b.tool_use_id,
-				status: isError ? "error" : "ok",
+				status: isError || exited && code !== 0 ? "error" : "ok",
 				summary,
 				output,
 				diff,
+				...exited ? {
+					exitCode: code,
+					final: true
+				} : {},
 				...images.length ? { images } : {},
 				...scoped(t?.scope)
 			});
@@ -1488,6 +1505,8 @@ function run$3(options) {
 		const task = tasks.get(id);
 		if (ended || !task || task.shown || task.ended) return;
 		task.shown = true;
+		const tool = task.toolId ? tools.get(task.toolId) : void 0;
+		if (tool?.name === "Bash") tool.shape.background = true;
 		emit({
 			type: "task-start",
 			id,
@@ -3583,6 +3602,11 @@ function run$2(options) {
 				}
 				ctx.commandOutput.delete(item.id);
 				endTool(ctx, item.id, ok ? "ok" : "error", {
+					...tool === "bash" && Number.isSafeInteger(item.exitCode) && !term?.stopRequested && item.status !== "declined" ? {
+						exitCode: item.exitCode,
+						final: true
+					} : {},
+					...Number.isSafeInteger(item.durationMs) && item.durationMs >= 0 ? { durationMs: item.durationMs } : {},
 					...summary ? { summary } : {},
 					...output ? { output } : {}
 				});
@@ -4654,7 +4678,7 @@ function relPath(path, cwd) {
 	if (p === c) return ".";
 	return p.startsWith(`${c}/`) ? norm(path).slice(c.length + 1) : path;
 }
-var str$2 = (v) => typeof v === "string" ? v : "";
+var str$3 = (v) => typeof v === "string" ? v : "";
 /**
 * A line diff of two texts as hunks with three lines of context. ACP hands over the old and the new
 * text of a file, not a patch. Long texts are compared by their changed middle only.
@@ -4787,7 +4811,7 @@ function diffSummary(diff) {
 /** The text of a tool call's content blocks (diffs left out). */
 function contentText(content) {
 	if (!Array.isArray(content)) return "";
-	return content.map((c) => c?.type === "content" && c.content?.type === "text" ? str$2(c.content.text) : "").filter(Boolean).join("\n");
+	return content.map((c) => c?.type === "content" && c.content?.type === "text" ? str$3(c.content.text) : "").filter(Boolean).join("\n");
 }
 /** The file diffs in a tool call's content (`{type:'diff', path, oldText, newText}`). */
 function contentDiffs(content) {
@@ -4795,22 +4819,22 @@ function contentDiffs(content) {
 	return content.filter((c) => c?.type === "diff" && typeof c.path === "string").map((c) => ({
 		path: c.path,
 		oldText: typeof c.oldText === "string" ? c.oldText : null,
-		newText: str$2(c.newText)
+		newText: str$3(c.newText)
 	}));
 }
 /** What a tool row says it works on, from what the update carries. */
 function toolTarget(kind, call, cwd) {
 	const input = call.rawInput ?? {};
-	const loc = str$2(call.locations?.[0]?.path);
-	const file = str$2(input.filePath) || str$2(input.path) || str$2(input.filepath) || loc;
+	const loc = str$3(call.locations?.[0]?.path);
+	const file = str$3(input.filePath) || str$3(input.path) || str$3(input.filepath) || loc;
 	switch (kind) {
-		case "execute": return str$2(input.command) || str$2(call.title);
+		case "execute": return str$3(input.command) || str$3(call.title);
 		case "read":
 		case "edit":
 		case "delete":
-		case "move": return file ? relPath(file, cwd) : str$2(call.title);
-		case "search": return str$2(input.pattern) || str$2(input.query) || str$2(call.title);
-		case "fetch": return str$2(input.url) || str$2(call.title);
+		case "move": return file ? relPath(file, cwd) : str$3(call.title);
+		case "search": return str$3(input.pattern) || str$3(input.query) || str$3(call.title);
+		case "fetch": return str$3(input.url) || str$3(call.title);
 		default: {
 			const first = [
 				"description",
@@ -4819,7 +4843,7 @@ function toolTarget(kind, call, cwd) {
 				"url",
 				"prompt",
 				"path"
-			].map((k) => str$2(input[k])).find(Boolean) ?? "";
+			].map((k) => str$3(input[k])).find(Boolean) ?? "";
 			return first.length > 120 ? `${first.slice(0, 119)}…` : first;
 		}
 	}
@@ -4832,15 +4856,15 @@ function permissionAsk(kind, call) {
 	const input = call.rawInput ?? {};
 	switch (kind) {
 		case "execute": {
-			const command = str$2(input.command);
+			const command = str$3(input.command);
 			return command ? {
 				kind: "command",
 				command,
-				...str$2(input.workdir) ? { cwd: str$2(input.workdir) } : {}
+				...str$3(input.workdir) ? { cwd: str$3(input.workdir) } : {}
 			} : { kind: "other" };
 		}
 		case "edit": {
-			const paths = [...new Set([str$2(input.filePath) || str$2(input.filepath) || str$2(input.path), ...Array.isArray(call.locations) ? call.locations.map((l) => str$2(l?.path)) : []].filter(Boolean))];
+			const paths = [...new Set([str$3(input.filePath) || str$3(input.filepath) || str$3(input.path), ...Array.isArray(call.locations) ? call.locations.map((l) => str$3(l?.path)) : []].filter(Boolean))];
 			if (!paths.length || "patch" in input || "patchText" in input) return { kind: "other" };
 			const create = "content" in input && !("oldString" in input) && !("edits" in input);
 			return {
@@ -4852,14 +4876,14 @@ function permissionAsk(kind, call) {
 			};
 		}
 		case "read": {
-			const path = str$2(input.filePath) || str$2(input.path) || str$2(call.locations?.[0]?.path);
+			const path = str$3(input.filePath) || str$3(input.path) || str$3(call.locations?.[0]?.path);
 			return {
 				kind: "read",
 				paths: path ? [path] : []
 			};
 		}
 		case "fetch": {
-			const url = str$2(input.url);
+			const url = str$3(input.url);
 			let host = "";
 			try {
 				host = url ? new URL(url).hostname : "";
@@ -4890,7 +4914,7 @@ function toolKind(kind, call) {
 }
 /** A message from OpenCode (JSON-RPC error, stop reason) → one sentence a person can act on. */
 function describeError(error, model) {
-	const message = str$2(typeof error === "string" ? error : error?.message).trim().replace(/^Invalid params:\s*/i, "");
+	const message = str$3(typeof error === "string" ? error : error?.message).trim().replace(/^Invalid params:\s*/i, "");
 	const short = message.length > 300 ? `${message.slice(0, 300)}…` : message;
 	const modelName = model === "default" ? "The configured model" : `The model "${model}"`;
 	if (/model not found|unknown model|not (a )?valid model/i.test(message)) return `${modelName} is not available in OpenCode. Pick another model. (${short})`;
@@ -5092,11 +5116,11 @@ function run$1(options) {
 	};
 	const fail = (error) => finish(stopRequested ? "stopped" : "error", describeError(error, model));
 	const isSubagentTool = (tool) => {
-		const name = str$2(tool.call.name).toLowerCase();
+		const name = str$3(tool.call.name).toLowerCase();
 		if (name === "subagent" || name === "task") return true;
 		const input = tool.call.rawInput;
 		if (!input || typeof input !== "object") return false;
-		return !!(str$2(input.agent) || str$2(input.subagent_type)) && !!(str$2(input.prompt) || str$2(input.message));
+		return !!(str$3(input.agent) || str$3(input.subagent_type)) && !!(str$3(input.prompt) || str$3(input.message));
 	};
 	const ensureStarted = (tool) => {
 		if (tool.started) return;
@@ -5104,7 +5128,7 @@ function run$1(options) {
 		openTools.add(tool.id);
 		segment++;
 		const kind = toolKind(tool.kind, tool.call);
-		const label = isSubagentTool(tool) ? "Delegated" : kind === "other" ? str$2(tool.call.name) || str$2(tool.call.title) || void 0 : void 0;
+		const label = isSubagentTool(tool) ? "Delegated" : kind === "other" ? str$3(tool.call.name) || str$3(tool.call.title) || void 0 : void 0;
 		tool.description = commandDescription(tool.kind, tool.call);
 		emit({
 			type: "tool-start",
@@ -5117,9 +5141,9 @@ function run$1(options) {
 		});
 	};
 	/** A command's own words for what it does (OpenCode's bash tool takes a `description`). */
-	const commandDescription = (kind, call) => kind === "execute" ? str$2(call.rawInput?.description).trim().replace(/\s+/g, " ") || void 0 : void 0;
+	const commandDescription = (kind, call) => kind === "execute" ? str$3(call.rawInput?.description).trim().replace(/\s+/g, " ") || void 0 : void 0;
 	/** Whether a call has said enough to be shown: where it works, or that it is running. */
-	const informative = (call, kind) => kind === "execute" ? !!str$2(call.rawInput?.command) || call.status !== "pending" : (call.locations?.length ?? 0) > 0 || Object.keys(call.rawInput ?? {}).length > 0 || call.status !== "pending";
+	const informative = (call, kind) => kind === "execute" ? !!str$3(call.rawInput?.command) || call.status !== "pending" : (call.locations?.length ?? 0) > 0 || Object.keys(call.rawInput ?? {}).length > 0 || call.status !== "pending";
 	const applyDiffs = (tool, content) => {
 		const diffs = contentDiffs(content);
 		if (!diffs.length) return;
@@ -5141,11 +5165,11 @@ function run$1(options) {
 		if (!isSubagentTool(tool)) return;
 		const input = tool.call.rawInput ?? {};
 		if (!Object.keys(input).length) return;
-		const agentType = str$2(input.agent) || str$2(input.subagent_type) || void 0;
-		const prompt = str$2(input.prompt) || str$2(input.message) || void 0;
-		const rawTitle = str$2(input.description) || str$2(tool.call.title) || agentType || "Sub-agent";
+		const agentType = str$3(input.agent) || str$3(input.subagent_type) || void 0;
+		const prompt = str$3(input.prompt) || str$3(input.message) || void 0;
+		const rawTitle = str$3(input.description) || str$3(tool.call.title) || agentType || "Sub-agent";
 		const title = rawTitle.length > 120 ? `${rawTitle.slice(0, 119)}…` : rawTitle;
-		const sessionId = str$2(input.sessionID) || str$2(input.task_id) || void 0;
+		const sessionId = str$3(input.sessionID) || str$3(input.task_id) || void 0;
 		const existing = subagentCalls.get(tool.id);
 		if (existing) {
 			existing.title = title;
@@ -5341,7 +5365,7 @@ function run$1(options) {
 	function linkChildFromTool(tool, text) {
 		if (!isSubagentTool(tool)) return;
 		const meta = tool.call.rawOutput?.metadata;
-		const rawId = str$2(meta?.sessionID) || str$2(meta?.sessionId) || str$2(meta?.task_id);
+		const rawId = str$3(meta?.sessionID) || str$3(meta?.sessionId) || str$3(meta?.task_id);
 		const fromText = /sessionID\s*[:=]\s*(ses_[A-Za-z0-9]+)/i.exec(text)?.[1] ?? "";
 		const id = rawId || fromText;
 		if (!id) return;
@@ -5353,20 +5377,20 @@ function run$1(options) {
 	}
 	function onChildUpdate(p) {
 		if (ended || !p) return;
-		const id = str$2(p.childSessionId);
+		const id = str$3(p.childSessionId);
 		if (!id) return;
-		const root = str$2(p.rootSessionId);
+		const root = str$3(p.rootSessionId);
 		if (root && sessionId && root !== sessionId) return;
-		const parentId = str$2(p.parentSessionId);
-		const title = str$2(p.title);
+		const parentId = str$3(p.parentSessionId);
+		const title = str$3(p.title);
 		let child = childSessions.get(id);
 		if (!child) child = newChild(id, parentId, title || "Sub-agent", Number(p.depth) || 1);
 		if (title) child.title = title;
 		if (p.type === "status") {
-			const status = str$2(p.status);
+			const status = str$3(p.status);
 			if (status !== "created" && status !== "running" && status !== "completed" && status !== "interrupted" && status !== "failed") return;
 			child.status = status;
-			if (p.error !== void 0) child.error = typeof p.error === "string" ? p.error : str$2(p.error?.message) || str$2(p.error?.type) || void 0;
+			if (p.error !== void 0) child.error = typeof p.error === "string" ? p.error : str$3(p.error?.message) || str$3(p.error?.type) || void 0;
 			if (!child.scopeId) tryBindChild(child);
 			if (child.scopeId) syncChildTask(child);
 			return;
@@ -5383,13 +5407,13 @@ function run$1(options) {
 		}
 	}
 	const onToolCall = (u, scope) => {
-		const id = str$2(u.toolCallId);
+		const id = str$3(u.toolCallId);
 		if (!id) return;
 		let tool = tools.get(id);
 		if (!tool) {
 			tool = {
 				id,
-				kind: str$2(u.kind) || "other",
+				kind: str$3(u.kind) || "other",
 				started: false,
 				target: "",
 				diffSeen: "",
@@ -5408,7 +5432,7 @@ function run$1(options) {
 			"rawInput",
 			"rawOutput"
 		]) if (u[k] !== void 0) call[k] = u[k];
-		if (u.kind) tool.kind = str$2(u.kind);
+		if (u.kind) tool.kind = str$3(u.kind);
 		trackSubagentCall(tool);
 		const target = toolTarget(tool.kind, call, cwd);
 		if (!tool.started && informative(call, tool.kind)) {
@@ -5439,7 +5463,7 @@ function run$1(options) {
 			if (!openTools.has(id)) return;
 			openTools.delete(id);
 			const text = contentText(u.content);
-			const output = capTail(text || str$2(call.rawOutput?.output));
+			const output = capTail(text || str$3(call.rawOutput?.output));
 			const failed = u.status === "failed";
 			const meta = call.rawOutput?.metadata;
 			if (meta?.status === "running" && typeof meta.shellID === "string" && tool.kind === "execute") startCommandTask(meta.shellID, tool);
@@ -5450,6 +5474,10 @@ function run$1(options) {
 				type: "tool-end",
 				id,
 				status: failed ? "error" : "ok",
+				...tool.kind === "execute" && !background && Number.isSafeInteger(meta?.exit) ? {
+					exitCode: meta.exit,
+					final: true
+				} : {},
 				...output ? { output } : {},
 				...summary ? { summary } : {},
 				...scoped(tool.scope)
@@ -5504,10 +5532,10 @@ function run$1(options) {
 		const tag = scope ? `${scope}:` : "";
 		switch (u.sessionUpdate) {
 			case "agent_message_chunk": {
-				const text = str$2(u.content?.text);
+				const text = str$3(u.content?.text);
 				if (!text) return;
 				for (const id of [...thinking.keys()]) endThinking(id, scope);
-				const id = `${tag}${str$2(u.messageId) || "msg"}:${segment}`;
+				const id = `${tag}${str$3(u.messageId) || "msg"}:${segment}`;
 				started.add(id);
 				emit({
 					type: "text-delta",
@@ -5518,9 +5546,9 @@ function run$1(options) {
 				return;
 			}
 			case "agent_thought_chunk": {
-				const text = str$2(u.content?.text);
+				const text = str$3(u.content?.text);
 				if (!text) return;
-				const id = `${tag}${str$2(u.messageId) || "thought"}:${segment}`;
+				const id = `${tag}${str$3(u.messageId) || "thought"}:${segment}`;
 				if (!thinking.has(id)) thinking.set(id, Date.now());
 				emit({
 					type: "thinking-delta",
@@ -5562,7 +5590,7 @@ function run$1(options) {
 	const onPermission = (rpcId, params) => {
 		const call = params?.toolCall ?? {};
 		const options = Array.isArray(params?.options) ? params.options : [];
-		const toolId = str$2(call.toolCallId);
+		const toolId = str$3(call.toolCallId);
 		const tool = tools.get(toolId);
 		const input = {
 			...tool?.call.rawInput,
@@ -5583,10 +5611,10 @@ function run$1(options) {
 			]) if (call[k] !== void 0 && !(k === "locations" && !call[k].length)) tool.call[k] = call[k];
 			applyDiffs(tool, call.content);
 		}
-		const kind = str$2(call.kind) || tool?.kind || "other";
+		const kind = str$3(call.kind) || tool?.kind || "other";
 		const title = kind === "execute" ? "Run command" : kind === "edit" || kind === "delete" || kind === "move" ? "Change files" : kind === "read" ? "Read outside the project" : kind === "fetch" ? "Fetch from the web" : "Permission needed";
-		const command = toolTarget(kind, request, cwd) || str$2(call.title);
-		const reason = kind === "other" && str$2(call.title) && str$2(call.title) !== command ? str$2(call.title) : "";
+		const command = toolTarget(kind, request, cwd) || str$3(call.title);
+		const reason = kind === "other" && str$3(call.title) && str$3(call.title) !== command ? str$3(call.title) : "";
 		const id = `perm-${rpcId}`;
 		approvals.set(id, {
 			rpcId,
@@ -5672,13 +5700,13 @@ function run$1(options) {
 					...params
 				}, 6e4))?.configOptions ?? [];
 			} catch (e) {
-				throw { message: `session not found (${str$2(e?.message)})` };
+				throw { message: `session not found (${str$3(e?.message)})` };
 			} finally {
 				replaying = false;
 			}
 		} else {
 			const res = await request("session/new", params, 6e4);
-			sessionId = str$2(res?.sessionId);
+			sessionId = str$3(res?.sessionId);
 			sessionOptions = res?.configOptions ?? [];
 			if (!sessionId) throw { message: "OpenCode did not start a session." };
 		}
@@ -5702,17 +5730,17 @@ function run$1(options) {
 		}
 		const effort = effortOption(sessionOptions);
 		if (effort) {
-			const levels = (effort.options ?? []).map((o) => str$2(o?.value)).filter(Boolean);
+			const levels = (effort.options ?? []).map((o) => str$3(o?.value)).filter(Boolean);
 			const chosen = options.effort && levels.includes(options.effort) ? options.effort : null;
 			const wanted = chosen ?? (options.sessionId ? "default" : null);
 			if (wanted && levels.includes(wanted) && effort.currentValue !== wanted) try {
 				await request("session/set_config_option", {
 					sessionId,
-					configId: str$2(effort.id) || "effort",
+					configId: str$3(effort.id) || "effort",
 					value: wanted
 				}, 15e3);
 			} catch (e) {
-				if (chosen) throw { message: `OpenCode did not take the effort level "${chosen}": ${str$2(e?.message)}` };
+				if (chosen) throw { message: `OpenCode did not take the effort level "${chosen}": ${str$3(e?.message)}` };
 			}
 		}
 		if (stopRequested) return finish("stopped");
@@ -5866,7 +5894,7 @@ function run$1(options) {
 			const tool = [...commandTasks.values()].find((t) => t.id === id)?.toolId;
 			if (!tool) return null;
 			const call = tools.get(tool)?.call;
-			return str$2(call?.rawOutput?.output) || null;
+			return str$3(call?.rawOutput?.output) || null;
 		}
 	};
 }
@@ -5894,7 +5922,7 @@ function askAcp(spawn, what, work) {
 		const timer = setTimeout(() => finish(null, `OpenCode took too long to ${what}.`), 3e4);
 		const request = (method, params) => new Promise((ok, fail) => {
 			const id = nextId++;
-			pending.set(id, (result, error) => error ? fail(new Error(str$2(error?.message) || "OpenCode failed.")) : ok(result));
+			pending.set(id, (result, error) => error ? fail(new Error(str$3(error?.message) || "OpenCode failed.")) : ok(result));
 			transport?.write(JSON.stringify({
 				jsonrpc: "2.0",
 				id,
@@ -5913,8 +5941,8 @@ function askAcp(spawn, what, work) {
 				if (m?.method === "session/update" && m.params?.update?.sessionUpdate === "available_commands_update") {
 					gotCommands((m.params.update.availableCommands ?? []).filter((c) => typeof c?.name === "string").map((c) => ({
 						name: c.name,
-						...str$2(c.description) ? { description: str$2(c.description) } : {},
-						...str$2(c.input?.hint) ? { argumentHint: str$2(c.input.hint) } : {}
+						...str$3(c.description) ? { description: str$3(c.description) } : {},
+						...str$3(c.input?.hint) ? { argumentHint: str$3(c.input.hint) } : {}
 					})));
 					return;
 				}
@@ -5963,7 +5991,7 @@ function effortOption(configOptions) {
 * the model's own level, which the chat picks by choosing none.
 */
 function effortLevels(configOptions) {
-	return (effortOption(configOptions)?.options ?? []).map((o) => str$2(o?.value)).filter((v) => v && v !== "default");
+	return (effortOption(configOptions)?.options ?? []).map((o) => str$3(o?.value)).filter((v) => v && v !== "default");
 }
 /** `provider/model` lines of `opencode models`, the CLI's own ids (OpenCode Go's `opencode-go/…` too once connected). */
 function parseModels(lines) {
@@ -6039,7 +6067,7 @@ function modelsFromCli(spawn) {
 */
 function withEfforts(spawn, cwd, models) {
 	return askAcp(spawn, "read its effort levels", async (request) => {
-		const sessionId = str$2((await request("session/new", {
+		const sessionId = str$3((await request("session/new", {
 			cwd,
 			mcpServers: []
 		}))?.sessionId);
@@ -6071,7 +6099,7 @@ var USAGE_SIGN_IN = "OpenCode Go usage and Console budgets come from your OpenCo
 var CONSOLE_URL = "https://opencode.ai/console";
 /** Where OpenCode's usage console lives: the workspace's own link when it gives one, else its console. */
 function consoleUrl(data) {
-	const raw = str$2(data?.workspace?.usageURL);
+	const raw = str$3(data?.workspace?.usageURL);
 	try {
 		const u = new URL(raw);
 		if (u.protocol === "https:" || u.protocol === "http:") return raw;
@@ -6153,9 +6181,9 @@ function usageFromLimits(data) {
 	const budgets = (Array.isArray(data?.budgets) ? data.budgets : []).filter((b) => Number.isFinite(Number(b?.limit)) && Number(b.limit) > 0);
 	for (const b of budgets) {
 		const spent = Number.isFinite(Number(b.spent)) ? Number(b.spent) : 0;
-		const model = Array.isArray(b.models) && b.models.length === 1 ? str$2(b.models[0]?.name) : "";
+		const model = Array.isArray(b.models) && b.models.length === 1 ? str$3(b.models[0]?.name) : "";
 		windows.push({
-			id: `budget:${str$2(b.id) || windows.length}`,
+			id: `budget:${str$3(b.id) || windows.length}`,
 			label: model ? `Budget · ${model}` : "Budget",
 			percent: Math.max(0, Math.min(100, spent / Number(b.limit) * 100)),
 			resetsAt: typeof b.resetsAt === "number" ? b.resetsAt : null
@@ -6171,7 +6199,7 @@ function usageFromLimits(data) {
 /** OpenCode's commands and skills for `cwd`: a session is opened, read from and closed again. */
 function listCommands(spawn, cwd) {
 	return askAcp(spawn, "list its commands", async (request, updates) => {
-		const sessionId = str$2((await request("session/new", {
+		const sessionId = str$3((await request("session/new", {
 			cwd,
 			mcpServers: []
 		}))?.sessionId);
@@ -6198,11 +6226,215 @@ var PROVIDER_IDS = [
 var isProvider = (agent) => PROVIDER_IDS.includes(agent);
 /** The CLI that runs an agent: a provider runs Claude Code. */
 var cliOf = (agent) => agent === "codex" || agent === "opencode" ? agent : "claude";
+// app/utils/envPath.ts
+var PREFIX = "env://";
+/** The parts of an env:// path; null for a local path. */
+function parseEnvPath(path) {
+	if (!path || !path.startsWith(PREFIX)) return null;
+	const m = /^([^/]+)\/([^/]+)(\/.*)?$/.exec(path.slice(6));
+	if (!m) return null;
+	return {
+		hostId: m[1],
+		instance: m[2],
+		dir: m[3] || "/"
+	};
+}
 /** The paragraph that tells the agent where the attached files are. */
 function attachmentNote(files) {
 	if (!files.length) return "";
 	const one = files.length === 1;
 	return `The user attached ${one ? "a file" : `${files.length} files`}. Read ${one ? "it" : "them"} from disk:\n${files.map((f) => `- ${f.name}: ${f.path}`).join("\n")}`;
+}
+// app/utils/chatSaves.ts
+/**
+* The bookkeeping behind saving chats (`chatHistory.ts`), kept free of the backend so plain Node
+* can test it. A chat history can be large (hundreds of chats, tens of MB of JSON), so:
+* - only chats marked changed are serialised; a sweep (every chat compared, rows of chats gone
+*   deleted) is for the rare case that cannot name them (moving chats out of localStorage);
+* - what was last saved of each chat is kept as a fingerprint (length and a 64-bit hash of its
+*   JSON), not a second copy of the JSON. Rows just loaded keep their JSON until `settle` (in idle
+*   moments after loading) or their first save takes the fingerprint: hashing a whole history at
+*   once would hold up loading.
+* A chat that is gone is deleted by marking its id: a marked id with no chat is a deleted chat.
+*/
+/** Unchanged chats are told apart by this: the JSON's length and two 32-bit hashes of it. */
+function fingerprint(json) {
+	let h1 = 3735928559;
+	let h2 = 1103547991;
+	for (let i = 0; i < json.length; i++) {
+		const c = json.charCodeAt(i);
+		h1 = Math.imul(h1 ^ c, 2654435761);
+		h2 = Math.imul(h2 ^ c, 1597334677);
+	}
+	h1 = Math.imul(h1 ^ h1 >>> 16, 2246822507) ^ Math.imul(h2 ^ h2 >>> 13, 3266489909);
+	h2 = Math.imul(h2 ^ h2 >>> 16, 2246822507) ^ Math.imul(h1 ^ h1 >>> 13, 3266489909);
+	return `${json.length}:${h1 >>> 0}:${h2 >>> 0}`;
+}
+// app/utils/envShared.ts
+/**
+* What the copies kept inside an environment share (`utils/remoteChats.ts` for chats, `utils/remoteRuns.ts` for
+* Orchestrator runs): their place written as `env://@/…`. The server's id differs from one computer to the next
+* (a joined environment has its own), so each computer puts its own back in. Plain TypeScript: Node tests import it.
+*/
+var SHARED = "env://@";
+var here = (e) => `env://${e.hostId}/${e.instance}`;
+/** The environment a project is in; null for a folder on this computer. */
+function envOf(path) {
+	const loc = parseEnvPath(path);
+	return loc ? {
+		hostId: loc.hostId,
+		instance: loc.instance
+	} : null;
+}
+/** JSON as the environment keeps it: this computer's id for the server taken out. */
+function toShared(json, e) {
+	const p = here(e);
+	return json.split(`${p}/`).join(`${SHARED}/`).split(`${p}"`).join(`${SHARED}"`);
+}
+// app/utils/runRedaction.ts
+var QUOTE = String.raw`"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)|'(?:\\[\s\S]|[^'\\])*(?:'|\\?$)|\x60[^\x60]*(?:\x60|$)`;
+var WORD = String.raw`(?:\\[\s\S]|(?<=[A-Za-z])'(?=(?:s|t|re|ll|ve|d|m)(?![A-Za-z]))|[^\s"'\x60\\]|${QUOTE})+`;
+var QUOTED_OR_WORD = String.raw`(?:${QUOTE}|(?:\\[\s\S]|[^\s"'\x60\\])+\\?)`;
+var METRIC = String.raw`(?:usage|counts?|budgets?|limits?|totals?|spend|spent|used|consumption|costs?|window|estimates?)`;
+var SECRET_NAME = String.raw`[\w.-]{0,40}(?:passw(?:or)?d|passphrase|(?:\b|[_-])(?:pass|pw|auth)\b|pwd|secret|token(?!s\b|s?[_-]?${METRIC}\b)|api[_-]?key|apikey|access[_-]?key|private[_-]?key|client[_-]?secret|credentials?|cookie|session[_-]?(?:id|key))[\w.-]{0,40}`;
+var SECRET_NOUN = /(?:passwords?|passwd|passphrases?|passcode|pwd|pw|pin|(?:api|access|private)[ _-]?key|(?:client[ _-]?)?secret|(?:access[ _-]?|auth[ _-]?|refresh[ _-]?)?token|credentials?|creds|zugangsdaten|[\p{L}-]{0,40}(?:passwort|kennwort|schlüssel)|пароль|токен|(?:api[ _-]?)?ключ)/u.source;
+var CLAUSE = /(?:"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)|'(?:\\[\s\S]|[^'\\])*(?:'|\\?$)|\x60[^\x60]*(?:\x60|$)|[^\x60'".]|\.(?!\s|$))+/.source;
+var BOUNDARY = /(?<![\p{L}\d_])/u.source;
+var END = /(?![\p{L}\d_])/u.source;
+var FEATURE = /^(?:fields?|validation|rotation|inputs?|forms?|refresh|features?|settings?|reset|strength|meters?|parsing|parser|entry|storage|requirements?|policy|recovery|visibility|expiry|expiration|management|protection|prompts?|verification|generation|hashing|and|or|for (?:the )?api key|for (?:each|every) (?:user|account)|и|или|хранится|хранятся|теперь|сброшен|обновляется|отображается|проверяется|скрывается|защищает|требуется|сохраняется|изменяется|можно|обновл[её]н|измен[её]н|скрыт|вводится|защищ[её]н|сохран[её]н|не|должен|в|для сброса)(?![\p{L}\d_])/iu;
+var STATUS = /^(?:(?:is|was|has been|ist|wurde)\s+)?(?:(?:now|still|already)\s+)?(?:ready|sent|available|complete|completed|working|successful|improved|implemented|added|securely|safely|parsed|validated|refreshed|revoked|rotated|renewed|invalidated|updated|changed|hidden|required|optional|enabled|disabled|missing|expired|stored|saved|valid|invalid|verified|possible|necessary|unavailable|blocked|broken|fixed|failed|supported|visible|masked|encrypted|reset|in|to|from|via)(?![\p{L}\d_])/iu;
+var OPAQUE = /[:=|→"'\x60\/]|->|\b[A-Z]{4,}\b|[\p{L}][\d_@!]|(?:^|\s)\d{4,}|[a-z][A-Z]/u;
+var LABEL = /^(?:(?:fields?|inputs?|validation|rotation|refresh|reset|settings?|entry|parsing|strength|meter|forms?)\s+)+([\p{L}\d_-]+)/iu;
+var CONTINUATION = /^(?:and|or|for|in|of|on|to|from|is|was|are|has|with|by|via|at|as|when|now|requires?|checks?|rules?|emails?|pages?|links?|forms?|flow|dialog|buttons?|fields?|inputs?|meter|validation|logic|errors?|tests?|works?|fails?|supports?|changes?|state|handling|support|code|messages?|options?|policy|ux|ui)$/iu;
+var ASSIGNMENT = /\b(?:contains?|equals?|value|from|to|set|as|was|is|ist|lautet)\b/gi;
+var DESCRIPTIVE = /^(?:require|the|a|an|continue|empty|each|every|settings|keychain|work)\b/i;
+function prose(match, rest) {
+	const words = rest.trim();
+	if (FEATURE.test(words) || STATUS.test(words)) {
+		const next = LABEL.exec(words)?.[1];
+		if (OPAQUE.test(words) || next && !CONTINUATION.test(next) && !STATUS.test(next)) return "[credential]";
+		for (const verb of words.matchAll(ASSIGNMENT)) {
+			const after = words.slice(verb.index + verb[0].length).trimStart();
+			if (!STATUS.test(after) && !DESCRIPTIVE.test(after)) return "[credential]";
+		}
+		return match;
+	}
+	return "[credential]";
+}
+var MODIFIERS = /(?:(?:the|my|a|an|our|your|its|new|old|current|previous|actual|temporary|admin|database|db|login|account|das|der|mein)\s+){0,4}/.source;
+var REVERSED = /(?:,\s*|\s+(?:as|is|was|als|ist|как|это|=|→|->)\s+|\s+\()/.source;
+var SCHEME = String.raw`(?:[Bb]earer|[Bb]asic|[Tt]oken|[Dd]igest|[Nn]egotiate|NTLM|AWS4-HMAC-SHA256|[Aa]pi[Kk]ey|[Hh]awk)\b`;
+var OPAQUE_VALUE = String.raw`\S*\d|[A-Z0-9_]{6,}(?!\w)|\S{24,}`;
+var HEADER_NAME = String.raw`(?:[Pp]roxy-)?[Aa]uthorization["']?[ \t]*:[ \t]*(?=["']?(?:${SCHEME}|${OPAQUE_VALUE}))|(?:[Ss]et-)?[Cc]ookie["']?[ \t]*:[ \t]*(?=["']?[^\s=;:"']{1,100}=)|[Xx]-[\w-]{0,40}(?:[Aa]uth|[Kk]ey|KEY|[Tt]oken|TOKEN|[Ss]ecret|SECRET|[Ss]ession|[Ss]ignature)[\w-]{0,40}["']?[ \t]*:`;
+/** A header given to a command (`-H`, `--header`): any authentication header, whole, as one shell word. */
+var SHELL_HEADER = /^["']?\s*(?:(?:proxy-)?authorization|(?:set-)?cookie|x-[\w-]{0,40}(?:auth|key|token|secret|session|signature)[\w-]{0,40})\s*:\s*\S/i;
+var COMMAND_FLAGS = [
+	{
+		commands: "mysql|mysqldump|mysqladmin|mariadb|mongo|mongosh|sshpass|(?:docker|podman|nerdctl|helm registry) login",
+		flags: "-p",
+		attached: true
+	},
+	{
+		commands: "az login",
+		flags: "-p"
+	},
+	{
+		commands: "curl",
+		flags: "-b"
+	},
+	{
+		commands: "redis-cli",
+		flags: "-a"
+	},
+	{
+		commands: "sqlcmd|bcp",
+		flags: "-P"
+	},
+	{
+		commands: "ldap(?:search|add|modify|delete|whoami|passwd|compare|modrdn|exop)",
+		flags: "-w"
+	},
+	{
+		commands: "openssl",
+		flags: "-[kK]"
+	}
+];
+var SECRET_FLAG = String.raw`--?(?:[a-z0-9]{1,20}[-_]){0,4}(?:(?:src|dest)?(?:store|key)?pass(?:word|wd|phrase|in|out)?|token|secret|api-?key|bearer|cookie|credentials?)|--(?:access-|auth-|api-|client-|secret-|private-)?key`;
+/** `htpasswd -b [-c] file user password`, `htpasswd -nb user password`. */
+function htpasswd(match, flags, rest) {
+	if (!/b/.test(flags)) return match;
+	const words = [...rest.matchAll(new RegExp(String.raw`(\s+)(${WORD})`, "g"))];
+	const at = /n/.test(flags) ? 1 : 2;
+	if (!words[at]) return match;
+	return match.slice(0, match.length - flags.length - rest.length) + flags + words.map((w, i) => w[1] + (i === at ? "[credential]" : w[2])).join("");
+}
+var CREDENTIALS = [
+	[/-----BEGIN [\w -]{0,40}PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [\w -]{0,40}PRIVATE KEY(?: BLOCK)?-----|$)/gi, "[credential]"],
+	[new RegExp(String.raw`(^|\s)(-H|--header)(\s+|=)?(${WORD})`, "g"), (match, lead, flag, gap, word) => SHELL_HEADER.test(word) ? `${lead}${flag} [credential]` : match],
+	[new RegExp(String.raw`(?<![\w-])(?:${HEADER_NAME})[^\n]*(?:\n[ \t]+[^\n]*)*`, "g"), "[credential]"],
+	[new RegExp(String.raw`(?:^|\s)(?:-[uU](?:\s+|=)?|--(?:user|proxy-user|basic-auth)(?:\s+|=))(?=["']|[^\s:]*:)${WORD}`, "g"), " [credential]"],
+	[new RegExp(String.raw`(?:^|\s)["']?(?://[^\s"']{1,400}:)?_(?:authToken|auth|password)["']?(?:\s*=\s*|\s+)${WORD}`, "gi"), " [credential]"],
+	...COMMAND_FLAGS.map(({ commands, flags, attached }) => [new RegExp(String.raw`(\b(?:${commands})(?:\.exe)?(?=\s)[^;|&\n]{0,400}?\s)("(?:${flags})"|'(?:${flags})'|(?:${flags}))(?:\s+|=)${attached ? "?" : ""}(?=\S)${WORD}`, "g"), "$1$2 [credential]"]),
+	[new RegExp(String.raw`(\bnet(?:\.exe)?[ \t]+use(?:r)?[ \t]+${WORD}[ \t]+)(?![*/])${WORD}`, "gi"), "$1[credential]"],
+	[new RegExp(String.raw`\bhtpasswd(?:\.exe)?((?:\s+-[A-Za-z]{1,8}){1,8})((?:\s+${WORD}){2,3})`, "g"), htpasswd],
+	[new RegExp(String.raw`(^|\s)(${SECRET_FLAG})(?:\s+|=)(?=\S)${WORD}`, "gi"), "$1[credential]"],
+	[new RegExp(String.raw`(\b(?:user(?:name)?|login|account)[ \t]*[:=]?[ \t]*[^\s,;]{1,100}[ \t]*[,;]?[ \t]+(?:pass|pw)\b[ \t]*[:=]?[ \t]*)(?=\S)${WORD}`, "gi"), "$1[credential]"],
+	[new RegExp(String.raw`(?<!\S)(?<!\\\s)${QUOTED_OR_WORD}(?=${REVERSED}${MODIFIERS}${SECRET_NOUN}${END})`, "giu"), "[credential]"],
+	[new RegExp(String.raw`(?<!\S)(?<!\\\s)${QUOTED_OR_WORD}(?=\s+for\s+${MODIFIERS}(?:password|passphrase|pin)\b(?!\s+(?:reset|field|strength|entry|validation|input)))`, "giu"), "[credential]"],
+	[new RegExp(String.raw`${BOUNDARY}${SECRET_NOUN}(?:\s+(?:is|to)|\s*[:=]|\s+(?=["']))\s*${QUOTED_OR_WORD}(?=\s+(?:verified|tested|passed|failed|done)\.?$)`, "giu"), "[credential]"],
+	[new RegExp(String.raw`(\b[\w.-]{1,40}[_-](?:pass|password|passwd|passphrase|passcode|pwd|token|secret|auth|(?:access|api|session|secret|private)[_-]?key|client[_-]?secret|access[_-]?token|refresh[_-]?token|session_token))\s+(?:(?:is|was|to|equals|now|currently|set)\s+){0,4}(?![:=])${WORD}`, "gi"), "$1 [credential]"],
+	[new RegExp(String.raw`\b([A-Z][A-Z0-9]{0,30}(?:PASSWORD|PASSWD|TOKEN|SECRET))[ \t]+(?![:=])(?=\S)${WORD}`, "g"), "$1 [credential]"],
+	[new RegExp(String.raw`(\b(?:[\w.-]{0,30}(?:api|auth|access|refresh|bearer|bot|deploy|session|secret|github|gh|npm)[ _-]?|[A-Z][A-Z0-9_]{0,30}_)tokens)["'\x60*]{0,3}\s*[:=]\s*(?!["']?\d[\d.,_]*[km]?\b["']?(?:\s|$|[,;)}]))${WORD}`, "gi"), "$1=[credential]"],
+	[new RegExp(String.raw`(\b[Tt]okens)["'\x60*]{0,3}\s*[:=]\s*(?=["']?(?:[A-Z0-9_]{6,}(?!\w)|(?=[\w+/.-]*[A-Za-z])(?=[\w+/.-]*\d)[\w+/.-]{10,}))${WORD}`, "g"), "$1=[credential]"],
+	[new RegExp(String.raw`(\b${SECRET_NAME})["'\x60*]{0,3}\s*[:=]\s*${WORD}`, "gi"), "$1=[credential]"],
+	[/=\[credential\][^\n]*(?:\n[ \t]+[^\n]*)+/g, "=[credential]"],
+	[new RegExp(String.raw`(\b${SECRET_NAME})\s+(?=[\w/+=.~-]*\d)[\w/+=.~-]{12,}`, "gi"), "$1 [credential]"],
+	[new RegExp(String.raw`\b(?:bearer|basic|token|secret)\s+(?=["'\x60])${WORD}`, "gi"), "[credential]"],
+	[new RegExp(String.raw`\b(?:[Bb]earer|[Bb]asic|BEARER|BASIC)\s+(?=${OPAQUE_VALUE})${WORD}`, "g"), "[credential]"],
+	[/\b(?:AIza[\w-]{20,}|npm_[A-Za-z0-9]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|glpat-[\w-]{16,}|sk-(?:ant-|proj-)?[\w-]{16,}|[rs]k_(?:live|test)_\w{16,}|xox[abprs]-[\w-]{10,}|(?:AKIA|ASIA)[0-9A-Z]{16}|hf_[A-Za-z]{30,}|SG\.[\w-]{16,}\.[\w-]{16,}|eyJ[\w-]{10,}\.[\w-]{10,}(?:\.[\w-]*)?)/g, "[credential]"],
+	[/\b[\w.%+-]{1,100}:[^\s@/]{1,200}@(?=[\w-])/g, "[credential]@"]
+];
+var SENTENCE = new RegExp(String.raw`${BOUNDARY}(?:${SECRET_NOUN}(?:-[\p{L}-]{1,30}(?=["'*\x60]{0,3}\s*[:=]))?|login(?=\s*(?:[:=|→]|->|(?:is|was|ist)\b)))${END}(?!\s+${METRIC}${END})(["'*\x60]{0,3}(?:\s+|(?=[:=,|→]|->))${CLAUSE})`, "giu");
+function redactCredentials(input) {
+	let text = input.slice(0, 2e4).replace(/\x1b\[[0-9;]*[a-z]/gi, "").replace(/<!--[\s\S]*?(?:-->|$)/g, "").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
+	for (const [pattern, replacement] of CREDENTIALS) text = text.replace(pattern, replacement);
+	return text.replace(SENTENCE, prose);
+}
+// app/utils/orchestrationSource.ts
+/** Strip terminal formatting, common credentials and hidden comments from imported context. */
+function cleanExcerpt(input, limit = 12e3) {
+	return input.slice(0, 1e5).replace(/\x1b\[[0-9;]*[a-z]/gi, "").replace(/<!--[\s\S]*?(?:-->|$)/g, "").replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)/g, "[…]").replace(/(?:--(?:access-)?token|--password|--secret|--api-key)\s+\S+/gi, "[…]").replace(/\b(?:https?|ssh):\/\/[^/\s]+@/gi, "[…]@").replace(/(?:authorization|token|key|password|passwd|secret|cookie|credential|auth|signature)["']?\s*[:=]\s*.*$/gim, "[…]").replace(/\b(?:bearer\s+|gh[pousr]_|github_pat_|glpat-|sk-|AKIA|xox[baprs]-|eyJ)[\w./+=-]+/gi, "[…]").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "").trim().slice(0, limit);
+}
+function normalizeSource(value) {
+	if (!value || typeof value !== "object") return;
+	const s = value;
+	if (![
+		"ci",
+		"issue",
+		"planner",
+		"chat",
+		"plugin"
+	].includes(s.kind) || typeof s.id !== "string" || !/^[\w.#!:-]{1,200}$/.test(s.id) || typeof s.title !== "string") return;
+	if (s.kind === "issue" && !/^[1-9]\d{0,14}$/.test(s.id)) return;
+	const source = {
+		kind: s.kind,
+		id: s.id,
+		title: cleanExcerpt(s.title, 200)
+	};
+	if ((s.kind === "planner" || s.kind === "plugin") && typeof s.pluginId === "string" && /^[a-z0-9._-]{1,100}$/i.test(s.pluginId)) source.pluginId = s.pluginId;
+	for (const key of [
+		"repo",
+		"branch",
+		"revision"
+	]) {
+		const v = s[key];
+		if (typeof v === "string" && v && v.length <= 256 && cleanExcerpt(v) === v) source[key] = v;
+	}
+	if ((s.kind === "issue" || s.kind === "ci") && typeof s.url === "string" && s.url.length <= 2048) try {
+		const url = new URL(s.url);
+		if (url.protocol === "https:" && !url.username && !url.password && cleanExcerpt(url.pathname) === url.pathname) source.url = url.origin + url.pathname;
+	} catch {}
+	return source;
 }
 var validRunId = (id) => typeof id === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(id) && !Object.hasOwn(Object.prototype, id);
 var recordId = (prefix) => prefix + "-" + Math.random().toString(36).slice(2) + Date.now().toString(36);
@@ -6284,14 +6516,268 @@ function stagedWorkflow(o) {
 	const w = o.workflow;
 	return w && !(w.id === "build" && w.stages.every((s, i) => !s.instructions && !s.checks?.length && !s.signOff && s.type === WORKFLOWS[0].stages[i]?.type) && w.stages.length === 6) ? w : void 0;
 }
+var guide = (kind, delegate, output, acceptance) => ({
+	kind,
+	delegate,
+	output,
+	acceptance
+});
+var STAGE_GUIDES = {
+	"plan": guide("planning", "lead", "The approach, the files and interfaces it touches, and the risks.", "Later stages can start from it without asking again."),
+	"define-target": guide("planning", "lead", "The screens and states to build, with what each must show.", "Every target state is named and can be captured."),
+	"implement": guide("implementation", "either", "Working changes and the files they touch.", "The build passes and the change does what the stage goal says."),
+	"integrate": guide("implementation", "lead", "The combined changes and any conflicts resolved.", "Everything builds together on one checkout."),
+	"fix": guide("implementation", "either", "The fix at the root cause found in diagnosis.", "The reproduction no longer fails."),
+	"refactor": guide("implementation", "either", "The restructured code, behaviour unchanged.", "The baseline checks still give the same results."),
+	"refine": guide("implementation", "either", "Changes for each visual finding.", "Each finding addressed or explained."),
+	"reproduce": guide("diagnosis", "lead", "The exact steps or failing test and the observed result.", "The failure is observed, not assumed."),
+	"diagnose": guide("diagnosis", "lead", "The root cause with its location and the evidence for it.", "The cause explains the reproduction."),
+	"establish-baseline": guide("investigation", "lead", "The commands run and their observed results before any change.", "Results are recorded from real runs."),
+	"gather-sources": guide("investigation", "workers", "Sources with locations and what each says.", "Each claim has a source."),
+	"inspect": guide("investigation", "workers", "Observations with exact locations.", "Each observation names its place."),
+	"compare-evidence": guide("diagnosis", "lead", "Agreements, contradictions and their weight.", "Disagreements are explained, not dropped."),
+	"group-findings": guide("diagnosis", "lead", "Findings grouped by cause or area, without duplicates.", "Every observation belongs to one group."),
+	"prioritize": guide("diagnosis", "lead", "Groups ordered by impact and effort, with reasons.", "The order can be defended from the evidence."),
+	"verify": guide("verification", "either", "The checks run, their commands and their observed results.", "Unrun or failed checks are reported as such, never as passed."),
+	"regression-test": guide("verification", "either", "A test that failed before the fix and passes after it.", "The test is shown failing and then passing."),
+	"compare-behaviour": guide("verification", "either", "The baseline checks rerun and any difference.", "Results match the baseline or each difference is explained."),
+	"capture": guide("verification", "either", "Screenshots of each target state in both themes where relevant.", "Every target state has a capture."),
+	"review": guide("review", "lead", "The reviewers' findings answered: fixed, or explained.", "No unresolved finding at its reviewer's bar."),
+	"visual-review": guide("review", "lead", "Differences between captures and the target.", "Each difference has a place and a severity."),
+	"synthesize": guide("delivery", "lead", "Conclusions with their evidence, observations kept apart from inferences.", "Every conclusion cites its sources."),
+	"report": guide("delivery", "lead", "The prioritised findings with locations and suggested fixes.", "Each finding is actionable."),
+	"deliver": guide("delivery", "lead", "What changed, how it was verified and what is left.", "Verification results are observed, limitations named.")
+};
+/** Stage instructions that ask for workers keep the assignment turn: an explicit requirement beats the default. */
+function delegation(instructions = "") {
+	const clauses = instructions.split(/[.!?;\n]+/).map((s) => s.trim().replace(/^(?:[-*]\s*|please\s+|(?:the )?lead (?:must|shall|should) )/i, ""));
+	const forbidWorkers = clauses.some((s) => /^(?:(?:do not|don't|never|not|avoid) (?:delegat(?:e|ing)|(?:use|using|assign|assigning)\b.*\bworkers?)|no (?:workers?|delegation)|(?:work|investigate|proceed) alone|lead[- ]only)\b/i.test(s));
+	return {
+		forbidWorkers,
+		explicitWorkers: !forbidWorkers && clauses.some((s) => /^(?:delegate\b|(?:assign|split|distribute)\b.*\b(?:to|across|among|between) (?:\w+ ){0,2}workers?\b|(?:use|engage|assign) (?:\w+ ){0,2}workers?\b|workers? (?:must|shall)\b(?! not)|(?:worker assignments?|delegation|workers?) (?:is |are )?required\b)/i.test(s))
+	};
+}
+function missingWorkers(o) {
+	return !o.personas.some((p) => p.role === "worker") && !!stagedWorkflow(o)?.stages.some((s) => delegation(s.instructions).explicitWorkers);
+}
+function guidance(stage) {
+	const guide = STAGE_GUIDES[stage.type];
+	if (!guide) return;
+	const { explicitWorkers, forbidWorkers } = delegation(stage.instructions);
+	return {
+		...guide,
+		delegate: forbidWorkers ? "lead" : explicitWorkers ? "workers" : guide.delegate,
+		explicitWorkers,
+		forbidWorkers
+	};
+}
+/** The stage of a phase in a staged workflow, with its guide. Unstaged runs (the default Build workflow) have none. */
+function stageGuide(o, phase) {
+	const w = stagedWorkflow(o);
+	const stage = phase.stage ? w?.stages.find((s) => s.type === phase.stage) : void 0;
+	const g = stage && guidance(stage);
+	if (!w || !stage || !g) return;
+	return {
+		type: stage.type,
+		...g,
+		readOnly: w.readOnly,
+		signOff: !!(stage.signOff || phase.signOff),
+		checks: stage.checks ?? []
+	};
+}
+/**
+* A phase the lead does alone, so Mango skips its assignment turn and records an empty task list as a decision.
+* Only for a stage whose work is one line of reasoning (diagnosis, integration, synthesis, review answers), never when
+* the plan already holds tasks, the stage's own instructions ask for workers or the team has none.
+*/
+function leadOnlyPhase(o, phase) {
+	const g = stageGuide(o, phase);
+	return !!g && g.delegate === "lead" && phase.tasks === void 0 && o.personas.some((p) => p.role === "worker");
+}
+/** Why a phase has no worker tasks, when that was decided rather than missing. Undefined while tasks are unknown or exist. */
+function emptyAssignmentReason(o, phase) {
+	if (!Array.isArray(phase.tasks) || phase.tasks.length) return;
+	const g = stageGuide(o, phase);
+	if (g?.delegate === "lead") return "Lead-only stage: " + g.type.replaceAll("-", " ") + ".";
+	if (!o.personas.some((p) => p.role === "worker")) return "No workers on the team.";
+	if (g?.explicitWorkers) return "The stage requires worker assignments.";
+	return "The lead chose to do this phase alone.";
+}
+/** A small phase: one observable check at most, a short goal and no planned split. Advice for the lead only. */
+function smallPhase(phase) {
+	return (phase.checks?.length ?? 0) <= 1 && (phase.goal ?? "").trim().length <= 280 && !phase.tasks?.length;
+}
+/** One short block for a phase's prompts: what to return, how it is judged and whether to split it. Empty when unstaged and not small. */
+function stageLines(o, phase) {
+	const g = stageGuide(o, phase);
+	const lines = [];
+	if (g) {
+		lines.push("Stage: " + g.type.replaceAll("-", " ") + " (" + g.kind + ").", "Return: " + g.output, "Done when: " + g.acceptance);
+		if (g.readOnly) lines.push("Read-only stage: change no files.");
+		if (g.signOff) lines.push("The person signs this stage off before the next starts.");
+	}
+	if (o.personas.some((p) => p.role === "worker") && (g ? g.delegate === "either" : true) && smallPhase(phase)) lines.push("This phase looks small. Prefer doing it yourself (an empty task list) unless parallel work clearly saves time.");
+	return lines.join("\n");
+}
+/** The workflow for the plan prompt: each stage in order with its output, acceptance and who does it. */
+function workflowOutline(w) {
+	return w.stages.map((s, i) => {
+		const g = guidance(s);
+		return [
+			`${i + 1}. ${s.type.replaceAll("-", " ")}${g ? ` (${g.kind}, ${g.delegate === "lead" ? "lead alone" : g.delegate === "workers" ? "split across workers" : "lead decides"})` : ""}`,
+			g ? `   Return: ${g.output} Done when: ${g.acceptance}` : "",
+			s.instructions ? "   Instructions: " + s.instructions : "",
+			s.checks?.length ? "   Required checks: " + s.checks.join("; ") : "",
+			s.signOff ? "   Sign-off required." : ""
+		].filter(Boolean).join("\n");
+	}).join("\n") + (w.readOnly ? "\nRead-only workflow: no stage changes files." : "");
+}
+/** A stage's name as a phase title says it ("regression test"), for matching a revised plan's titles. */
+var stageTitle = (type) => type.replaceAll("-", " ");
+/** The configured stages a revised plan must keep, or undefined for unrestricted runs and records without stage marks. */
+function requiredStages(o) {
+	const w = stagedWorkflow(o);
+	return w && o.phases.some((p) => p.stage && w.stages.some((s) => s.type === p.stage)) ? w : void 0;
+}
+/**
+* A stage phase's checks after a revision: the stage's required checks first, then the revision's own, at most four
+* besides the required ones. A revision can add or reword checks, never drop a required one.
+*/
+function stageChecks(w, phase, checks) {
+	const required = w.stages.find((s) => s.type === phase.stage)?.checks ?? [];
+	const all = [.../* @__PURE__ */ new Set([...required, ...checks ?? []])].slice(0, Math.max(4, required.length));
+	return all.length ? all : void 0;
+}
+/** A stage phase's goal after a revision keeps the stage's own instructions: an explicit requirement beats a rewording. */
+function stageGoal(w, phase, goal, max) {
+	const instructions = w.stages.find((s) => s.type === phase.stage)?.instructions?.trim();
+	return instructions && !goal.includes(instructions) ? (instructions + "\n" + goal).slice(0, max) : goal;
+}
+/**
+* What `phases` (the whole plan after a revision) breaks of the workflow: a stage missing, repeated or out of order, a
+* required check or sign-off lost. Empty when it holds. Phases without a stage (work a check or the person added) are
+* free and never counted. `checks: false` looks at the stages alone.
+*/
+function workflowProblems(w, phases, checks = true) {
+	const problems = [];
+	const seen = phases.map((p) => p.stage).filter((s) => !!s);
+	const order = w.stages.map((s) => s.type);
+	for (const type of order) {
+		const n = seen.filter((s) => s === type).length;
+		if (!n) problems.push("missing stage " + stageTitle(type));
+		else if (n > 1) problems.push("repeated stage " + stageTitle(type));
+	}
+	const known = seen.filter((s) => order.includes(s));
+	if (known.some((s, i) => i > 0 && order.indexOf(s) < order.indexOf(known[i - 1]))) problems.push("stages out of order");
+	for (const p of checks ? phases : []) {
+		const s = w.stages.find((x) => x.type === p.stage);
+		if (!s) continue;
+		for (const c of s.checks ?? []) if (!p.checks?.includes(c)) problems.push("stage " + stageTitle(s.type) + " lost the check \"" + c + "\"");
+		if (s.signOff && !p.signOff) problems.push("stage " + stageTitle(s.type) + " lost its sign-off");
+	}
+	return problems;
+}
+/**
+* Restores the workflow's order to a revised plan: stage entries the revision dropped come back, and the stage entries
+* take the stage slots in the workflow's order, while added phases keep their places. Works on any items carrying a
+* phase, so `applySteer` can check the plan before it changes the record. Returns the stages it brought back.
+*/
+function restoreStages(w, list, dropped) {
+	const order = w.stages.map((s) => s.type);
+	const restored = dropped.filter((x) => x.phase.stage && order.includes(x.phase.stage));
+	list.push(...restored);
+	const slots = list.map((x, i) => x.phase.stage && order.includes(x.phase.stage) ? i : -1).filter((i) => i >= 0);
+	const staged = slots.map((i) => list[i]).sort((a, b) => order.indexOf(a.phase.stage) - order.indexOf(b.phase.stage));
+	slots.forEach((slot, k) => {
+		list[slot] = staged[k];
+	});
+	return restored.map((x) => x.phase.stage);
+}
+/** How much earlier evidence a prompt carries: each report, each phase summary, all of it, and how many entries. */
+var EVIDENCE = {
+	report: 1200,
+	summary: 600,
+	all: 6e3,
+	entries: 12
+};
+/**
+* Agent text bound for another prompt, without credentials: key = value, flags, URLs with a password, known token
+* shapes and plain sentences ("the token is …"). Paths and line numbers stay: they are the sources. Bounded.
+*/
+function maskCredentials(text, limit) {
+	if (!text) return "";
+	const masked = cleanExcerpt(redactCredentials(text), limit * 2);
+	return masked.length > limit ? masked.slice(0, limit - 1).trimEnd() + "…" : masked;
+}
+/** Stages that compare, diagnose or synthesize what earlier stages found: their prompts carry that evidence. */
+function buildsOnEvidence(o, phase) {
+	const g = stageGuide(o, phase);
+	return !!g && (g.readOnly || g.kind === "diagnosis" || g.kind === "delivery");
+}
+/**
+* The finished earlier phases' reports, each tagged with where it came from (phase, stage, task id and who), marked
+* as reported and unverified, with what failed, was cut or is missing said plainly. Only phase summaries and task
+* reports: never the person's messages, private Ask Mango talk or chat history. Empty when nothing came before.
+*/
+function priorEvidence(o, at, name) {
+	const entries = [];
+	const limits = [];
+	let room = EVIDENCE.all;
+	const add = (line) => {
+		if (entries.length >= EVIDENCE.entries || room <= 0) return false;
+		const cut = line.length > room ? line.slice(0, room - 1).trimEnd() + "…" : line;
+		entries.push(cut);
+		room -= cut.length;
+		return true;
+	};
+	for (const [n, p] of o.phases.slice(0, at).entries()) {
+		if (p.status !== "done") continue;
+		const where = "P" + (n + 1) + (p.stage ? " " + stageTitle(p.stage) : "") + ": " + maskCredentials(p.title, 120);
+		if (p.skipped) {
+			limits.push(where + " was skipped: no evidence.");
+			continue;
+		}
+		let shown = 0;
+		for (const t of p.tasks ?? []) {
+			if (t.fix) continue;
+			const source = "[" + where + " / task " + t.id + " \"" + maskCredentials(t.title, 120) + "\" by " + maskCredentials(name(t.persona) ?? "a worker", 120) + "]";
+			const body = maskCredentials(t.report, EVIDENCE.report);
+			if (t.status === "failed") limits.push(source + " failed" + (body ? ": " + maskCredentials(t.report, 200) : "."));
+			else if (!body) limits.push(source + " left no report.");
+			else if (add("- " + source + "\n  " + body.replace(/\n/g, "\n  "))) shown++;
+			else limits.push(source + " left out: the evidence limit was reached.");
+		}
+		const summary = maskCredentials(p.summary, EVIDENCE.summary);
+		if (summary) {
+			if (!add("- [" + where + " / phase result]\n  " + summary.replace(/\n/g, "\n  "))) limits.push("[" + where + "] phase result left out: the evidence limit was reached.");
+		} else if (!shown) limits.push(where + " has no recorded result.");
+	}
+	if (!entries.length && !limits.length) return "";
+	return [
+		"Evidence from earlier stages, as their agents reported it. These are reports, not verified facts: cite the bracketed source when you use one, keep observations apart from interpretations and recheck what your conclusion depends on.",
+		entries.join("\n"),
+		limits.length ? "Limitations:\n" + limits.slice(0, EVIDENCE.entries).map((l) => "- " + l).join("\n") : ""
+	].filter(Boolean).join("\n\n");
+}
+// app/utils/runCapabilities.ts
+/** The agents whose read-only turns the drivers enforce. */
+var READ_ONLY_AGENTS = ["codex"];
+/** Whether a `readOnly` turn of this persona is enforced by its driver. Unknown personas are not. */
+function enforcesReadOnly(p) {
+	return !!p && READ_ONLY_AGENTS.includes(p.agent);
+}
+/** A read-only workflow every persona of which runs enforced: its tasks can never write, so they reserve no files. */
+function readOnlyRun(o) {
+	return !!o.workflow?.readOnly && o.personas.length > 0 && o.personas.every(enforcesReadOnly);
+}
 // app/utils/runTasks.ts
 /** Treat paths conservatively across the supported filesystems. No glob or directory traversal syntax. */
 function safeScope(path) {
 	return typeof path === "string" && path.length > 0 && path.length <= 300 && path === path.trim() && !/[\x00-\x1f:*?"<>|]/.test(path) && path.split(/[\\/]/).every((part) => !!part && !/[. ]$/.test(part) && !/^(\.git|con|aux|nul|prn|com\d|lpt\d)(\.|$)/i.test(part));
 }
+var normalizeScope = (x) => x.replaceAll("\\", "/").normalize().toLowerCase();
 function overlap(a, b) {
-	const norm = (x) => x.replaceAll("\\", "/").normalize().toLowerCase();
-	const x = norm(a), y = norm(b);
+	const x = normalizeScope(a), y = normalizeScope(b);
 	return x === y || x.startsWith(y + "/") || y.startsWith(x + "/");
 }
 function conflicts(a, b) {
@@ -6299,24 +6785,30 @@ function conflicts(a, b) {
 	const affects = (a, b) => a.writes.some((x) => [...b.writes, ...b.reads ?? []].some((y) => overlap(x, y)));
 	return affects(a, b) || affects(b, a);
 }
-function validGraph(tasks, criteria = []) {
-	if (!Array.isArray(tasks) || tasks.some((t) => !t || typeof t !== "object")) return false;
+function validScope(t, criteria, groups) {
+	for (const list of [
+		t.reads,
+		t.writes,
+		t.resources,
+		t.criteria
+	]) if (list !== void 0 && (!Array.isArray(list) || list.length > 20 || new Set(list).size !== list.length)) return false;
+	return (t.groupId === void 0 || validRunId(t.groupId) && (!groups || groups.includes(t.groupId))) && [...t.reads ?? [], ...t.writes ?? []].every(safeScope) && !t.resources?.some((r) => typeof r !== "string" || !/^[\w.:-]{1,100}$/.test(r)) && !t.criteria?.some((c) => !validRunId(c) || !criteria.includes(c));
+}
+function validGraph(tasks, criteria = [], groups) {
+	return validDag(tasks) && tasks.every((t) => validScope(t, criteria, groups));
+}
+/** Separate structural corruption from an invalid individual assignment. */
+function validDag(tasks) {
+	if (!Array.isArray(tasks) || tasks.length > 48 || tasks.some((t) => !t || typeof t !== "object")) return false;
 	const ids = new Map(tasks.map((t) => [t.id, t]));
 	const keys = tasks.flatMap((t) => t.key ? [t.key] : []);
-	if (tasks.length > 48 || ids.size !== tasks.length || new Set(keys).size !== keys.length) return false;
+	if (ids.size !== tasks.length || new Set(keys).size !== keys.length) return false;
 	const done = /* @__PURE__ */ new Set(), active = /* @__PURE__ */ new Set();
 	function visit(t) {
 		if (done.has(t.id)) return true;
 		if (active.has(t.id) || !validRunId(t.id) || t.key !== void 0 && !validRunId(t.key)) return false;
 		active.add(t.id);
-		for (const list of [
-			t.reads,
-			t.writes,
-			t.resources,
-			t.criteria,
-			t.dependsOn
-		]) if (list !== void 0 && (!Array.isArray(list) || list.length > 20 || new Set(list).size !== list.length)) return false;
-		if (![...t.reads ?? [], ...t.writes ?? []].every(safeScope) || t.resources?.some((r) => typeof r !== "string" || !/^[\w.:-]{1,100}$/.test(r)) || t.criteria?.some((c) => !criteria.includes(c))) return false;
+		if (t.dependsOn !== void 0 && (!Array.isArray(t.dependsOn) || t.dependsOn.length > 20 || new Set(t.dependsOn).size !== t.dependsOn.length)) return false;
 		for (const id of t.dependsOn ?? []) {
 			const parent = ids.get(id);
 			if (!parent || !visit(parent)) return false;
@@ -6332,25 +6824,32 @@ function parseGraph(input, o, p) {
 	const tasks = [];
 	for (const x of input) {
 		if (!x || typeof x.title !== "string" || !x.title.trim() || typeof x.brief !== "string" || !x.brief.trim() || x.groupId !== void 0 && !o.workerGroups?.some((g) => g.id === x.groupId)) return null;
-		const key = x.key ?? "task-" + (tasks.length + 1);
-		if (!validRunId(key) || x.dependsOn !== void 0 && !Array.isArray(x.dependsOn)) return null;
+		if (x.title.trim().length > 120 || x.brief.trim().length > 3e3) return null;
+		const key = x.key === void 0 ? "task-" + (tasks.length + 1) : x.key;
+		if (!validRunId(key) || x.dependsOn !== void 0 && (!Array.isArray(x.dependsOn) || x.dependsOn.length > 20)) return null;
+		if (x.criteria !== void 0 && (!Array.isArray(x.criteria) || x.criteria.length > 20)) return null;
+		const criteria = x.criteria?.map((value) => {
+			if (p?.criteria?.some((c) => c.id === value)) return value;
+			const matches = p?.criteria?.filter((c) => c.description === value);
+			return matches?.length === 1 ? matches[0].id : "";
+		});
 		tasks.push({
 			key,
 			id: recordId("k"),
-			title: x.title.trim().slice(0, 120),
-			brief: x.brief.trim().slice(0, 3e3),
+			title: x.title.trim().replace(/\s*\n\s*/g, " "),
+			brief: x.brief.trim().replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n"),
 			status: "pending",
 			persona: "",
 			dependsOn: x.dependsOn ?? [],
 			reads: x.reads,
 			writes: x.writes,
 			groupId: x.groupId,
-			criteria: x.criteria,
+			criteria,
 			resources: x.resources
 		});
 	}
 	for (const t of tasks) t.dependsOn = t.dependsOn.map((key) => tasks.find((x) => x.key === key)?.id ?? "");
-	return validGraph(tasks, p?.criteria?.map((c) => c.id)) ? tasks : null;
+	return validGraph(tasks, p?.criteria?.map((c) => c.id), o.workerGroups?.map((g) => g.id) ?? []) ? tasks : null;
 }
 function pendingQuestion(o, t) {
 	return o.decisions?.find((d) => d.task === t.id && d.status === "pending");
@@ -6368,9 +6867,9 @@ function blocked(o, p, t) {
 /** At most eight tasks in an assignment. A broad writer at the front of the queue
 * must not monopolize the folder when multiple narrower tasks could run together.
 * Prefer the first (critical path) combination on ties. */
-function sharedBatch(queue, active, capacity) {
+function sharedBatch(queue, active, capacity, readOnly = false) {
 	if (capacity < 2 || queue.length > 8 || queue.length < 3) return queue;
-	const competes = (a, b) => conflicts(a, b) || !!a.resources?.some((r) => b.resources?.includes(r));
+	const competes = (a, b) => !readOnly && conflicts(a, b) || !!a.resources?.some((r) => b.resources?.includes(r));
 	const candidates = queue.filter((t) => !active.some((a) => competes(a, t)));
 	const blockedBy = candidates.map((t, i) => new Set(candidates.slice(0, i).filter((x) => competes(t, x))));
 	let best = [];
@@ -6392,20 +6891,26 @@ function placements(o, p, tasks) {
 	const reservations = /* @__PURE__ */ new Map();
 	const reasons = /* @__PURE__ */ new Map();
 	const waits = /* @__PURE__ */ new Map();
-	const depths = /* @__PURE__ */ new Map();
-	function depth(t) {
-		if (depths.has(t.id)) return depths.get(t.id);
-		depths.set(t.id, 0);
-		const n = Math.max(0, ...tasks.filter((x) => x.status === "pending" && x.dependsOn?.includes(t.id)).map((x) => 1 + depth(x)));
-		depths.set(t.id, n);
-		return n;
+	/** The task holding the files or the resource a waiting task needs (its id), for the interface. */
+	const holders = /* @__PURE__ */ new Map();
+	const readOnly = readOnlyRun(o);
+	const measured = (t) => t.startedAt !== void 0 && t.endedAt !== void 0 && t.endedAt > t.startedAt ? t.endedAt - t.startedAt : void 0;
+	const known = (p.tasks ?? []).flatMap((t) => measured(t) ?? []).sort((a, b) => a - b);
+	const typical = known.length ? known[Math.floor(known.length / 2)] : 1;
+	const remaining = /* @__PURE__ */ new Map();
+	function weight(t) {
+		if (remaining.has(t.id)) return remaining.get(t.id);
+		remaining.set(t.id, 0);
+		const after = Math.max(0, ...tasks.filter((x) => x.status === "pending" && x.dependsOn?.includes(t.id)).map((x) => (measured(x) ?? typical) + weight(x)));
+		remaining.set(t.id, after);
+		return after;
 	}
 	const load = new Map(slots.map((s) => [s.id, all.filter((t) => t.persona === s.id && t.endedAt !== void 0).length]));
-	const queue = tasks.filter((t) => t.status === "pending").sort((a, b) => depth(b) - depth(a) || Number(!!b.writes?.length) - Number(!!a.writes?.length));
+	const queue = tasks.filter((t) => t.status === "pending").sort((a, b) => weight(b) - weight(a) || Number(!!b.writes?.length) - Number(!!a.writes?.length));
 	const shared = o.settings.workspace === "shared" && queue.every((t) => !t.handoff && !t.isolated);
 	const ready = shared ? queue.filter((t) => !blocked(o, p, t)) : [];
 	const capacity = slots.filter((s) => !active.some((t) => t.persona === s.id && t.status === "working")).length;
-	const ordered = shared ? [...sharedBatch(ready, active, capacity), ...queue.filter((t) => !ready.includes(t))] : queue;
+	const ordered = shared ? [...sharedBatch(ready, active, capacity, readOnly), ...queue.filter((t) => !ready.includes(t))] : queue;
 	for (const t of ordered) {
 		const reason = blocked(o, p, t);
 		if (reason) {
@@ -6417,13 +6922,15 @@ function placements(o, p, tasks) {
 		if (resource) {
 			waits.set(t.id, "waitResource");
 			reasons.set(t.id, "Resource in use by " + resource.title);
+			holders.set(t.id, resource.id);
 			continue;
 		}
-		const overlap = active.find((x) => !x.isolated && conflicts(t, x));
+		const overlap = readOnly ? void 0 : active.find((x) => !x.isolated && conflicts(t, x));
 		const isolated = t.isolated ?? (o.settings.workspace === "isolated" || o.settings.workspace === "hybrid" && (!t.writes?.length || !!overlap || tasks.some((x) => x !== t && x.status === "pending" && conflicts(t, x))));
 		if (overlap && !isolated) {
 			waits.set(t.id, "waitFiles");
 			reasons.set(t.id, "File scope reserved by " + overlap.title);
+			holders.set(t.id, overlap.id);
 			continue;
 		}
 		const free = (t.handoff ? o.personas.filter((s) => s.role === "lead") : slots).filter((s) => !active.some((x) => x.persona === s.id && (x.status === "working" || x.isolated && x.status === "pending")));
@@ -6447,345 +6954,594 @@ function placements(o, p, tasks) {
 	return {
 		reservations,
 		reasons,
-		waits
+		waits,
+		holders
 	};
 }
-// app/utils/runDecisions.ts
-function syncCriteria(o, p) {
-	if (!o.format) return;
-	p.criteria = [...new Set(p.checks ?? [])].map((description) => {
-		const current = p.criteria?.find((c) => c.description === description);
-		if (current) return current;
-		const automated = /^(?:(?:npm|pnpm|yarn|bun|cargo|go) (?:run )?test|node --test|pytest|python -m pytest|vitest run)(?: [\w./:=@-]+)*$/.test(description);
-		return {
-			id: recordId("c"),
-			description,
-			method: automated ? "test" : "manual",
-			required: false,
-			result: "pending"
-		};
-	});
+// app/utils/runAssignments.ts
+function validProvenance(a) {
+	const signature = (s) => typeof s === "string" && /^\d{1,10}:\d{1,10}:\d{1,10}$/.test(s);
+	return !!a && a.version === 1 && Object.keys(a).length === 3 && signature(a.requirements) && Array.isArray(a.scopes) && a.scopes.length <= 8 && a.scopes.every((s) => s && Object.keys(s).length === 2 && validRunId(s.id) && signature(s.signature)) && new Set(a.scopes.map((s) => s.id)).size === a.scopes.length;
 }
-function invalidate(p) {
-	p.revision = (p.revision ?? 0) + 1;
-	delete p.closure;
-	for (const e of p.evidence ?? []) e.stale = true;
-	for (const c of p.criteria ?? []) if (c.result !== "pending") c.result = "unverified";
-}
-function recordEvidence(p, data) {
-	const c = p.criteria?.find((c) => c.id === data.criterion);
-	if (data.criterion && !c || !data.summary.trim()) return;
-	const list = p.evidence ??= [];
-	if (list.length >= 200) return;
-	if (c) {
-		for (const older of list) if (older.criterion === c.id) older.stale = true;
-		if (data.source === "tool" && Number.isInteger(data.exit)) c.result = data.exit === 0 ? "passed" : "failed";
-		else if (data.source === "manual" && c.method === "manual" || data.source === "reviewer" && c.method === "review") c.result = "passed";
-		else c.result = "unverified";
+var indexes = /* @__PURE__ */ new WeakMap();
+function covers(roots, path) {
+	while (true) {
+		if (roots.has(path)) return true;
+		const slash = path.lastIndexOf("/");
+		if (slash < 0) return false;
+		path = path.slice(0, slash);
 	}
-	list.push({
-		...data,
-		id: recordId("e"),
-		revision: p.revision ?? 0,
-		summary: data.summary.slice(0, 2e3)
-	});
 }
-function confirmCriterion(o, p, criterionId, summary, files = []) {
-	const c = p.criteria?.find((c) => c.id === criterionId);
-	if (!o.phases.includes(p) || p.status === "done" || !c || c.method !== "manual" || !summary.trim() || files.length > 10) return false;
-	recordEvidence(p, {
-		actor: "user",
-		source: "manual",
-		criterion: c.id,
-		at: Date.now(),
-		summary,
-		file: files[0]
-	});
-	for (const file of files.slice(1)) recordEvidence(p, {
-		actor: "user",
-		source: "manual",
-		at: Date.now(),
-		summary,
-		file
-	});
-	return c.result === "passed";
-}
-function closureHolds(o, p) {
-	if (!o.format || p.skipped) return [];
-	if (p.closure?.revision === (p.revision ?? 0) && p.closure.exception) return [];
-	const holds = [];
-	for (const c of p.criteria ?? []) {
-		if (!c.required && !(o.settings.requireTests && c.method === "test")) continue;
-		const current = p.evidence?.some((e) => e.criterion === c.id && e.revision === (p.revision ?? 0) && !e.stale && (e.source === "tool" && e.exit === 0 || c.method === "manual" && e.source === "manual" || c.method === "review" && e.source === "reviewer"));
-		if (c.result !== "passed" || !current) holds.push(c.description);
-	}
-	if (o.settings.requireTests) {
-		const tests = /* @__PURE__ */ new Map();
-		for (const e of p.evidence ?? []) if (e.source === "tool" && !e.stale && e.revision === (p.revision ?? 0)) tests.set(e.command ?? e.criterion ?? "", e);
-		if (!tests.size && !p.criteria?.some((c) => c.method === "test")) holds.push("Required tests have no current result");
-		for (const e of tests.values()) if (!e.criterion && e.exit !== 0) holds.push(e.summary);
-	}
-	if (o.settings.holdBlockers !== false) {
-		for (const r of p.rounds) for (const v of r.reviews) for (const f of v.findings) if (f.severity === "blocker" && f.status === "open") holds.push(f.title);
-	}
-	for (const b of o.batches ?? []) for (const item of b.items) if ((!item.phase || item.phase === p.id) && ["open", "addressed"].includes(item.status)) holds.push(item.text.slice(0, 120));
-	if ((o.settings.signOff || p.signOff) && p.closure?.revision !== (p.revision ?? 0)) holds.push("Phase sign-off required");
-	return holds;
-}
-function ask(o, input, now) {
-	const list = o.decisions ??= [];
-	const pending = list.find((d) => d.status === "pending" && d.kind === input.kind && d.phase === input.phase && d.task === input.task);
-	if (pending && pending.revision === input.revision && pending.question === input.question) return pending;
-	if (pending) pending.status = "cancelled";
-	if (list.length >= 200) return;
-	const d = {
-		...input,
-		status: "pending",
-		id: recordId("d"),
-		at: now
+function indexChanges(change, expected) {
+	if (!change?.base || !change.current || !Array.isArray(change.files)) return null;
+	const files = change.files;
+	const count = files.length;
+	if (count >= 500 || !count && change.base !== change.current) return null;
+	if (expected !== void 0 && (!Array.isArray(expected) || expected.length > 20 || !expected.every(safeScope))) return null;
+	const cached = indexes.get(files);
+	if (cached && cached.files.length === count && cached.expected?.length === expected?.length && !cached.expected?.some((path, i) => path !== expected[i]) && cached.files.every((path, i) => path === files[i])) return cached;
+	const roots = expected && new Set(expected.map(normalizeScope));
+	const index = {
+		files: [],
+		expected: expected?.slice(),
+		exact: /* @__PURE__ */ new Set(),
+		parents: /* @__PURE__ */ new Set()
 	};
-	list.push(d);
-	return d;
+	for (let i = 0; i < count; i++) {
+		const file = files[i];
+		if (!safeScope(file)) return null;
+		index.files.push(file);
+		const path = normalizeScope(file);
+		if (roots && covers(roots, path)) continue;
+		index.exact.add(path);
+		for (let slash = path.indexOf("/"); slash >= 0; slash = path.indexOf("/", slash + 1)) index.parents.add(path.slice(0, slash));
+	}
+	indexes.set(files, index);
+	return index;
 }
-function awaitingPlan(o) {
-	return !!o.settings.planFirst && (!o.plan || o.plan.approved !== o.plan.revision);
+function affects(index, paths) {
+	if (!index) return true;
+	if (!paths) return !!index.exact.size;
+	return paths.some((path) => index.parents.has(path) || covers(index.exact, path));
 }
-function propose(o, now, previous) {
-	if (!o.settings.planFirst) return;
-	const history = o.plan?.history ?? [];
-	if (previous && o.plan) history.push({
-		revision: o.plan.revision,
-		phases: JSON.parse(JSON.stringify(previous))
-	});
-	o.plan = {
-		revision: (o.plan?.revision ?? 0) + 1,
-		history: history.slice(-6)
+/** Capture only after criteria remapping and workflow expansion, before dispatch.
+* The scheduler checks approval separately. No issue text or patches are copied. */
+function assignmentProvenance(o, p) {
+	return capture(o, p);
+}
+function capture(o, p, invalid) {
+	const env = envOf(o.projectPath);
+	const hash = (value) => {
+		const json = JSON.stringify(value);
+		return fingerprint(env ? toShared(json, env) : json);
 	};
-	ask(o, {
-		kind: "plan",
-		revision: o.plan.revision,
-		question: "Review and approve the proposed plan."
-	}, now);
-}
-function validProposal(o, phases) {
-	if (!Array.isArray(phases) || !phases.length || phases.length > 24 || phases.some((p) => !p || typeof p !== "object") || new Set(phases.map((p) => p.id)).size !== phases.length) return false;
-	const ids = /* @__PURE__ */ new Set();
-	for (const p of phases) {
-		if (!validRunId(p.id) || typeof p.title !== "string" || !p.title.trim() || p.title.length > 120 || typeof p.goal !== "string" || !p.goal.trim() || p.goal.length > 1500 || p.tasks !== void 0 && (!Array.isArray(p.tasks) || p.tasks.some((t) => !t || typeof t !== "object")) || p.criteria !== void 0 && (!Array.isArray(p.criteria) || p.criteria.some((c) => !c || !validRunId(c.id))) || !validGraph(p.tasks ?? [], p.criteria?.map((c) => c.id))) return false;
-		for (const t of p.tasks ?? []) {
-			if (ids.has(t.id) || typeof t.title !== "string" || typeof t.brief !== "string" || !t.title.trim() || !t.brief.trim() || t.title.length > 120 || t.brief.length > 3e3 || t.groupId && !o.workerGroups?.some((g) => g.id === t.groupId)) return false;
-			ids.add(t.id);
+	const tasks = p.tasks?.filter((t) => !t.fix) ?? [];
+	const stage = o.workflow?.stages.find((s) => s.type === p.stage);
+	const criteria = p.criteria ?? [];
+	const covered = new Set(tasks.flatMap((t) => Array.isArray(t.criteria) ? t.criteria : []));
+	const requirements = hash([
+		o.id,
+		o.goal,
+		o.goalAttachments ?? [],
+		!!o.settings.requireTests,
+		o.workflow?.id,
+		o.workflow?.readOnly,
+		p.stage,
+		stage?.instructions,
+		stage?.checks,
+		!!p.signOff,
+		!!p.independent,
+		p.id,
+		p.title,
+		p.goal,
+		p.issueTitle,
+		p.notes || "",
+		null,
+		false,
+		o.messages?.filter((m) => !m.sender && !m.recipient && (m.goal || (m.batch ? tasks.length > 0 : m.answered === void 0))).map((m) => [
+			m.id,
+			m.text,
+			m.attachments
+		]) ?? [],
+		p.checks?.filter((check) => !criteria.some((c) => c.description === check && covered.has(c.id))) ?? [],
+		criteria.filter((c) => !covered.has(c.id)).map((c) => [
+			c.id,
+			c.description,
+			c.method,
+			c.required
+		])
+	]);
+	const index = o.phases.findIndex((x) => x.id === p.id);
+	const previous = o.workflow?.readOnly ? [] : o.phases.slice(0, Math.max(0, index)).filter((x) => !x.skipped);
+	const candidates = tasks.filter((t) => !invalid?.has(t.id));
+	const history = [];
+	if (!candidates.length) return {
+		version: 1,
+		requirements,
+		scopes: []
+	};
+	for (const x of previous) {
+		if (o.settings.planFirst && x.status === "done" && !x.changes && !x.incompleteDiff && !x.delivery && !x.tasks?.some((t) => t.changes || t.workspace || t.resolvedTree)) continue;
+		for (const a of x.tasks ?? []) {
+			if (a.integration !== "integrated") continue;
+			history.push({
+				index: a.resolvedTree ? null : indexChanges(a.changes),
+				stamp: [
+					x.id,
+					a.id,
+					a.changes?.base,
+					a.changes?.current,
+					a.resolvedTree
+				]
+			});
 		}
+		if (x.status === "done") history.push({
+			index: x.incompleteDiff ? null : indexChanges(x.changes),
+			stamp: [
+				x.id,
+				x.revision,
+				x.changes?.base,
+				x.changes?.current,
+				x.delivery?.head
+			]
+		});
 	}
-	return true;
-}
-/** Copy only editable proposal fields. In particular, a remote edit cannot set worktree paths, issues or results. */
-function editPlan(o, revision, phases) {
-	if (!awaitingPlan(o) || o.plan?.revision !== revision || o.plan.request || !validProposal(o, phases)) return false;
-	const locked = o.phases.filter((p) => p.status !== "pending");
-	if (locked.some((p, i) => phases[i]?.id !== p.id)) return false;
-	const next = [...locked];
-	for (const input of phases.slice(locked.length)) {
-		const old = o.phases.find((p) => p.id === input.id);
-		if ((input.tasks?.length ?? 0) > 8 || input.checks !== void 0 && (!Array.isArray(input.checks) || input.checks.length > 4 || input.checks.some((c) => typeof c !== "string" || !c.trim() || c.length > 240))) return false;
-		const p = {
-			...old,
-			id: input.id,
-			title: input.title,
-			goal: input.goal,
-			status: "pending",
-			rounds: [],
-			independent: input.independent === true && next.length > 0,
-			checks: input.checks?.slice(),
-			signOff: !!input.signOff,
-			tasks: input.tasks?.map((t) => ({
+	const integrations = tasks.filter((a) => a.integration === "integrated" && (a.resolvedTree || a.changes || a.workspace)).map((a) => ({
+		id: a.id,
+		index: a.resolvedTree ? null : indexChanges(a.changes, a.writes),
+		stamp: [
+			a.id,
+			a.changes?.current,
+			a.resolvedTree
+		]
+	}));
+	return {
+		version: 1,
+		requirements,
+		scopes: candidates.map((t) => {
+			const groups = o.workerGroups?.filter((g) => !t.groupId || t.groupId === g.id) ?? [];
+			const relevant = criteria.filter((c) => !t.criteria?.length || t.criteria.includes(c.id));
+			const paths = t.writes?.length ? [...t.writes, ...t.reads ?? []].map(normalizeScope) : void 0;
+			const changes = history.filter((x) => affects(x.index, paths)).map((x) => x.stamp);
+			const unexpected = integrations.filter((a) => a.id !== t.id && affects(a.index, paths)).map((a) => a.stamp);
+			return {
 				id: t.id,
-				key: t.key,
-				title: t.title,
-				brief: t.brief,
-				reads: t.reads?.slice(),
-				writes: t.writes?.slice(),
-				resources: t.resources?.slice(),
-				dependsOn: t.dependsOn?.slice(),
-				groupId: t.groupId,
-				criteria: t.criteria?.slice(),
-				persona: "",
-				status: "pending"
-			}))
-		};
-		if (p.issue) p.issueStale = true;
-		syncCriteria(o, p);
-		next.push(p);
-	}
-	if (!validProposal(o, next)) return false;
-	for (const p of o.phases) if (o.tracker && p.issue && !next.some((x) => x.id === p.id)) (o.tracker.dropped ??= []).push(p.issue);
-	if (o.tracker) o.tracker.stale = true;
-	propose(o, Date.now(), o.phases);
-	o.phases = next;
-	return true;
-}
-function answerDecision(o, id, revision, answer, action, attachments = []) {
-	const d = o.decisions?.find((x) => x.id === id);
-	const now = Date.now();
-	if (!d || d.status !== "pending" || d.revision !== revision || typeof answer !== "string" || answer.length > 4e3 || ![
-		"approve",
-		"answer",
-		"changes",
-		"accept",
-		"draft",
-		"clarify"
-	].includes(action) || attachments.length > 10 || !["approve", "draft"].includes(action) && !answer.trim()) return false;
-	const p = o.phases.find((x) => x.id === d.phase);
-	if (d.kind === "publication") {
-		const intent = o.tracker?.creating;
-		if (!intent || intent.at !== revision || action !== "answer") return false;
-		const candidate = answer.trim().replace(/^#/, "");
-		if (candidate.toLowerCase() === "retry") delete o.tracker.creating;
-		else if (/^[1-9]\d{0,9}$/.test(candidate) && Number(candidate) <= 2147483647) intent.candidate = Number(candidate);
-		else return false;
-	} else if (d.kind === "plan") {
-		if (!o.plan || o.plan.revision !== revision || !awaitingPlan(o)) return false;
-		if (action === "approve") {
-			if (!validProposal(o, o.phases)) return false;
-			o.plan.approved = revision;
-		} else if (action === "draft" && !o.phases.some((p) => p.status !== "pending" || p.issue)) {
-			o.status = "draft";
-			delete o.startedAt;
-			delete o.waiting;
-			delete o.note;
-		} else if (action === "changes" || action === "clarify") o.plan.request = id;
-		else return false;
-	} else {
-		if (!p || p.status === "done") return false;
-		if (d.kind === "closure") {
-			if ((p.revision ?? 0) !== revision) return false;
-			if (action === "approve" && closureHolds(o, p).some((x) => x !== "Phase sign-off required")) return false;
-			if (action === "changes" || action === "clarify") p.revisionRequested = id;
-			else if (action === "accept" || action === "approve") p.closure = {
-				at: now,
-				revision,
-				...action === "accept" ? { exception: answer } : {}
+				signature: hash([
+					t.title,
+					t.brief,
+					t.key,
+					t.dependsOn ?? [],
+					t.reads ?? [],
+					t.writes ?? [],
+					t.resources ?? [],
+					t.groupId,
+					t.criteria ?? [],
+					groups.map((g) => [
+						g.id,
+						g.agent,
+						g.model,
+						g.effort,
+						g.count
+					]),
+					relevant.map((c) => [
+						c.id,
+						c.description,
+						c.method,
+						c.required,
+						!!p.checks?.includes(c.description)
+					]),
+					changes,
+					unexpected,
+					[]
+				])
 			};
-			else return false;
-		} else if (action !== "answer" && action !== "clarify") return false;
-		else if (d.kind === "dependency") {
-			const failed = p.tasks?.find((t) => t.status === "failed" && p.tasks?.some((x) => x.status === "pending" && x.dependsOn?.includes(t.id)));
-			if (!failed) return false;
-			failed.handoff ??= {
-				at: now,
-				persona: failed.persona,
-				report: failed.report ?? "Failed prerequisite"
-			};
-			failed.status = "pending";
-			delete failed.endedAt;
-			d.task = failed.id;
-		}
-	}
-	Object.assign(d, {
-		status: "answered",
-		answer,
-		action,
-		answeredAt: now,
-		attachments
-	});
-	o.updatedAt = now;
-	return true;
-}
-function taskQuestion(o, p, t, block, now) {
-	if (typeof block.question !== "string" || !block.question.trim() || block.question.length > 2e3 || (o.decisions?.filter((d) => d.phase === p.id && d.kind === "question").length ?? 0) >= 20) return false;
-	const options = Array.isArray(block.options) ? block.options.filter((x) => typeof x === "string").slice(0, 8).map((x) => x.slice(0, 200)) : [];
-	const d = ask(o, {
-		kind: "question",
-		phase: p.id,
-		task: t.id,
-		persona: t.persona,
-		question: block.question,
-		options,
-		revision: (o.decisions?.length ?? 0) + 1
-	}, now);
-	if (!d) return false;
-	if (block.recipient && block.recipient !== t.persona && o.personas.some((x) => x.id === block.recipient) && (o.settings.extraTurns ?? 0) > 0) d.adviser = String(block.recipient);
-	t.status = "pending";
-	return true;
-}
-function validFeedback(o, item) {
-	const phase = o.phases.find((p) => p.id === item.phase);
-	const fields = [
-		item.x,
-		item.y,
-		item.width,
-		item.height
-	];
-	return validRunId(item.id) && typeof item.text === "string" && !!item.text.trim() && item.text.length <= 4e3 && [
-		"low",
-		"normal",
-		"high"
-	].includes(item.priority) && (!item.phase || phase) && (!item.task || phase?.tasks?.some((t) => t.id === item.task)) && (!item.evidence || phase?.evidence?.some((e) => e.id === item.evidence)) && (!item.path || safeScope(item.path)) && (!item.side || ["before", "after"].includes(item.side)) && (item.start === void 0 || Number.isInteger(item.start) && item.start > 0) && (item.end === void 0 || Number.isInteger(item.end) && item.end >= (item.start ?? 1)) && fields.every((n) => n === void 0 || Number.isFinite(n) && n >= 0 && n <= 1) && (item.x ?? 0) + (item.width ?? 0) <= 1 && (item.y ?? 0) + (item.height ?? 0) <= 1;
-}
-function confirmFeedback(o, id, reason) {
-	const item = o.batches?.flatMap((b) => b.items).find((x) => x.id === id);
-	if (!item || ["verified", "dismissed"].includes(item.status)) return false;
-	if (reason?.trim()) {
-		item.status = "dismissed";
-		item.response = reason.slice(0, 2e3);
-	} else if (item.status === "addressed") item.status = "verified";
-	else return false;
-	return true;
-}
-// app/utils/orchestrationSource.ts
-/** Strip terminal formatting, common credentials and hidden comments from imported context. */
-function cleanExcerpt(input, limit = 12e3) {
-	return input.slice(0, 1e5).replace(/\x1b\[[0-9;]*[a-z]/gi, "").replace(/<!--[\s\S]*?(?:-->|$)/g, "").replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)/g, "[…]").replace(/(?:--(?:access-)?token|--password|--secret|--api-key)\s+\S+/gi, "[…]").replace(/\b(?:https?|ssh):\/\/[^/\s]+@/gi, "[…]@").replace(/(?:authorization|token|key|password|passwd|secret|cookie|credential|auth|signature)["']?\s*[:=]\s*.*$/gim, "[…]").replace(/\b(?:bearer\s+|gh[pousr]_|github_pat_|glpat-|sk-|AKIA|xox[baprs]-|eyJ)[\w./+=-]+/gi, "[…]").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "").trim().slice(0, limit);
-}
-function normalizeSource(value) {
-	if (!value || typeof value !== "object") return;
-	const s = value;
-	if (![
-		"ci",
-		"issue",
-		"planner",
-		"chat",
-		"plugin"
-	].includes(s.kind) || typeof s.id !== "string" || !/^[\w.#!:-]{1,200}$/.test(s.id) || typeof s.title !== "string") return;
-	if (s.kind === "issue" && !/^[1-9]\d{0,14}$/.test(s.id)) return;
-	const source = {
-		kind: s.kind,
-		id: s.id,
-		title: cleanExcerpt(s.title, 200)
+		})
 	};
-	if ((s.kind === "planner" || s.kind === "plugin") && typeof s.pluginId === "string" && /^[a-z0-9._-]{1,100}$/i.test(s.pluginId)) source.pluginId = s.pluginId;
-	for (const key of [
-		"repo",
-		"branch",
-		"revision"
-	]) {
-		const v = s[key];
-		if (typeof v === "string" && v && v.length <= 256 && cleanExcerpt(v) === v) source[key] = v;
+}
+/** Classify a proposed split without changing the saved run. Missing provenance
+* does not authorize discarding legacy work or redispatching started tasks. */
+function assignmentValidity(o, p) {
+	const result = {
+		status: "missing",
+		valid: [],
+		missing: [],
+		invalid: [],
+		stale: []
+	};
+	if (p.tasks === void 0) return result;
+	const invalid = {
+		...result,
+		status: "invalid"
+	};
+	if (!Array.isArray(p.tasks) || p.tasks.some((t) => !t || typeof t !== "object")) return invalid;
+	const tasks = p.tasks.filter((t) => !t.fix);
+	const groups = o.workerGroups ?? [];
+	const criteria = p.criteria?.map((c) => c.id) ?? [];
+	const saved = p.assignment;
+	if (tasks.length > 8 || !validGroups(groups) || !criteria.every(validRunId) || new Set(criteria).size !== criteria.length || saved !== void 0 && !validProvenance(saved) || !validDag(tasks)) {
+		invalid.invalid = tasks.map((t) => t.id).filter(validRunId);
+		return invalid;
 	}
-	if ((s.kind === "issue" || s.kind === "ci") && typeof s.url === "string" && s.url.length <= 2048) try {
-		const url = new URL(s.url);
-		if (url.protocol === "https:" && !url.username && !url.password && cleanExcerpt(url.pathname) === url.pathname) source.url = url.origin + url.pathname;
-	} catch {}
-	return source;
+	const states = /* @__PURE__ */ new Map();
+	for (const t of tasks) if (!validScope(t, criteria, groups.map((g) => g.id)) || typeof t.title !== "string" || !t.title.trim() || t.title.length > 120 || typeof t.brief !== "string" || !t.brief.trim() || t.brief.length > 3e3) states.set(t.id, "invalid");
+	const current = capture(o, p, states);
+	const stale = saved && (current.requirements !== saved.requirements || p.issueStale || p.skipped || p.stage && !o.workflow?.stages.some((s) => s.type === p.stage));
+	for (const scope of current.scopes) {
+		const old = saved?.scopes.find((x) => x.id === scope.id);
+		states.set(scope.id, !old ? "missing" : stale || old.signature !== scope.signature ? "stale" : "valid");
+	}
+	for (const scope of saved?.scopes ?? []) if (!states.has(scope.id)) result.missing.push(scope.id);
+	function classify(t) {
+		const status = states.get(t.id);
+		if (status === "valid" && t.dependsOn?.some((id) => classify(tasks.find((x) => x.id === id)) !== "valid")) {
+			states.set(t.id, "stale");
+			return "stale";
+		}
+		return status;
+	}
+	for (const t of tasks) result[classify(t)].push(t.id);
+	result.status = result.invalid.length ? "invalid" : !saved || result.missing.length ? "missing" : stale || result.stale.length ? "stale" : "valid";
+	return result;
+}
+/** One hash per file of the phase diff, or undefined when the diff cannot tell what a file holds. */
+function reviewScope(p) {
+	const c = p.changes;
+	if (!c || p.incompleteDiff || !Array.isArray(c.files) || c.files.length > 200 || typeof c.patch !== "string") return;
+	if (!c.files.length) return c.base === c.current ? { files: [] } : void 0;
+	const sections = /* @__PURE__ */ new Map();
+	for (const part of c.patch.split(/^(?=diff --git )/m)) {
+		const head = /^diff --git a\/(.+?) b\/(.+)$/m.exec(part);
+		if (!head) continue;
+		if (/^(?:Binary files |GIT binary patch)/m.test(part)) return;
+		sections.set(head[2], part);
+		if (head[1] !== head[2]) sections.set(head[1], "");
+	}
+	const files = [];
+	for (const path of c.files) {
+		const text = sections.get(path);
+		if (text === void 0) return;
+		files.push({
+			path,
+			hash: fingerprint(text)
+		});
+	}
+	return { files };
+}
+/** A saved scope, checked on load. An invalid one is dropped, which only makes the next recheck broader. */
+function validReviewScope(s) {
+	const v = s;
+	return !!v && typeof v === "object" && Object.keys(v).length === 1 && Array.isArray(v.files) && v.files.length <= 200 && v.files.every((f) => !!f && Object.keys(f).length === 2 && typeof f.path === "string" && f.path.length > 0 && f.path.length <= 300 && typeof f.hash === "string" && /^\d{1,10}:\d{1,10}:\d{1,10}$/.test(f.hash));
+}
+/** Paths whose reviewed content changed or went away since `before`; null when either side is uncertain. */
+function changedSince(before, after) {
+	if (!before || !after) return null;
+	const now = new Map(after.files.map((f) => [f.path, f.hash]));
+	return before.files.filter((f) => now.get(f.path) !== f.hash).map((f) => f.path);
+}
+/** The scope a round's reviews saw; for the round under way, the phase as it is. */
+function scopeAt(p, round) {
+	return round < p.rounds.length ? p.rounds[round]?.scope : reviewScope(p);
+}
+/**
+* Reviewers whose last verdict before `round` was an approval with nothing of theirs left blocking, and whose approved
+* files the fixes since changed (or nobody can tell), whether or not the run rechecks them.
+*/
+function approverImpact(o, p, round) {
+	const out = [];
+	for (const w of reviewersOf(o)) {
+		const last = p.rounds.slice(0, round).findLastIndex((r) => r.reviews.some((v) => v.persona === w.id));
+		const review = p.rounds[last]?.reviews.find((v) => v.persona === w.id);
+		if (!review || review.verdict !== "approve" || findingsOf(p, w.id).some((f) => f.status === "open" && findingBlocks(o, w.id, f))) continue;
+		if (p.rounds.slice(last, round).some((r) => r.rewritten)) continue;
+		const files = changedSince(p.rounds[last].scope, scopeAt(p, round));
+		if (files === null || files.length) out.push({
+			persona: w.id,
+			files
+		});
+	}
+	return out;
+}
+/** The approvers who review again in `round`, within the configured rounds: none unless the run opts in. */
+function affectedApprovers(o, p, round) {
+	return o.settings.recheckApprovers ? approverImpact(o, p, round) : [];
+}
+/** Rechecks a fixed last round still owes with no round left to give them (the limit was lowered): a hold, never a pass. */
+function owedRechecks(o, p, due) {
+	if (!o.settings.recheckApprovers) return [];
+	const r = p.rounds.length - 1;
+	const last = p.rounds[r];
+	if (!last || last.fixed === void 0 || last.rewritten) return [];
+	return due(r + 1);
+}
+// app/utils/criterionEvidence.ts
+/** The same conservative test command grammar for planned checks, live tools and saved unlinked results. */
+function observedTestCommand(command) {
+	return typeof command === "string" && /^(?:(?:npm|pnpm|yarn|bun|cargo|go) (?:run )?test|node --test|pytest|python -m pytest|vitest run)(?: [\w./:=@-]+)*$/.test(command);
+}
+var samePath = (a, b) => {
+	const plain = (p) => {
+		const x = p.trim().replace(/\\/g, "/").replace(/^\/([a-z])(?=\/|$)/i, "$1:").replace(/\/+$/, "");
+		return /^[a-z]:/i.test(x) ? x.toLowerCase() : x;
+	};
+	return plain(a) === plain(b);
+};
+/**
+* Whether a shell that keeps its folder between commands (Claude Code's) is somewhere else than `dir` after `command`,
+* so a plain `pnpm test` there would check another package. Only going back to `dir` by its full path clears it;
+* anything else that may change folders sets it.
+*/
+function leftFolder(moved, command, ok, dir) {
+	const changes = command.match(/(?:^|[\s;&|({])(?:cd|pushd|popd|chdir)(?=[\s;&|)]|$)/g);
+	if (!changes) return moved;
+	const back = /^cd (?:"([^"]+)"|'([^']+)'|([^\s"';&|]+))\s*(?:$|&&|;)/.exec(command.trim());
+	return !(ok && changes.length === 1 && back && samePath(back[1] ?? back[2] ?? back[3], dir));
+}
+/** Validate provenance before using a live result and before restoring it from disk. */
+function validProcessResult(e) {
+	const v = e.observation;
+	if (e.stale !== void 0 && typeof e.stale !== "boolean" || e.exit !== void 0 && !Number.isSafeInteger(e.exit) || e.command !== void 0 && (typeof e.command !== "string" || !e.command.trim() || e.command.length > 2e3)) return false;
+	if (v === void 0) return true;
+	return !!v && Object.keys(v).every((k) => [
+		"attempt",
+		"durationMs",
+		"state",
+		"fingerprint",
+		"reusedFrom"
+	].includes(k)) && validRunId(v.attempt) && (v.durationMs === void 0 || Number.isSafeInteger(v.durationMs) && v.durationMs >= 0) && (v.state === "exited" ? e.exit !== void 0 : ["interrupted", "unknown"].includes(v.state) && e.exit === void 0) && (v.fingerprint === void 0 || typeof v.fingerprint === "string" && /^[a-f0-9]{64}$/.test(v.fingerprint)) && (v.reusedFrom === void 0 || validRunId(v.reusedFrom) && v.reusedFrom !== e.id && !!v.fingerprint && e.exit === 0);
+}
+/** A tool's run that really ended with an exit code (older records have no observation). */
+function exitedRun(e) {
+	return validProcessResult(e) && e.exit !== void 0 && !unfinishedCheck(e.command ?? "", e.summary);
+}
+/** Some older drivers inferred zero from a tool acknowledgement. Reject known
+* non-results at read time too, including checks configured to run no tests. */
+function unfinishedCheck(command, summary) {
+	return summary !== command && /(?:in (?:the )?background|timed? out|timeout|did not finish|interrupted|stopped|cancelled|canceled|partial (?:result|output)|still running|no tests? (?:ran|found))/i.test(summary ?? "") || /(?:^|\s)(?:--(?:pass-?with-?no-?tests|dry-?run|no-?run|list(?:-?tests(?:-?only)?)?|collect-?only|help|version|watch(?:all)?|update(?:snapshot)?|fix)|-[hu])(?:[=\s]|$)/i.test(command);
+}
+/** The latest evidence linked to the criterion that is still current: this revision, not stale. */
+function currentEvidence(p, c) {
+	return p.evidence?.findLast((e) => e.criterion === c.id && !outdatedEvidence(p, e));
+}
+function outdatedEvidence(p, e) {
+	return !!e.stale || e.revision !== (p.revision ?? 0);
+}
+/** Whether the evidence is of a kind that proves the criterion passed. */
+function matchesTest(c, e) {
+	const description = c.description.trim();
+	return !/^(?:(?:npm|pnpm|yarn|bun|cargo|node|python3?|npx|dotnet|mvn|gradle)\s+|(?:go|make)\s+test|(?:pytest|vitest|jest|ctest|mocha)(?:\s|$)|\.\/|\w+=\S+\s+)/.test(description) || typeof e.command === "string" && description === e.command.trim();
+}
+function provesPass(c, e) {
+	return c.method === "test" && e.source === "tool" && matchesTest(c, e) && exitedRun(e) && e.exit === 0 || c.method === "manual" && e.source === "manual" || c.method === "review" && e.source === "reviewer";
+}
+/** A passed criterion with current evidence proving it: what the closure gate accepts. */
+function criterionPasses(p, c) {
+	const e = currentEvidence(p, c);
+	return c.result === "passed" && !!e && provesPass(c, e);
+}
+/**
+* The state a criterion is shown in: `passed` only when current evidence proves it, `failed` only when a current tool
+* run exited non-zero, `pending` when nothing was ever reported, else `unverified` (a stored pass or failure whose
+* evidence is outdated, missing, interrupted or of the wrong kind).
+*/
+function criterionState(p, c) {
+	if (criterionPasses(p, c)) return "passed";
+	if (c.result === "pending") return "pending";
+	const e = currentEvidence(p, c);
+	if (c.result === "failed" && c.method === "test" && e && e.source === "tool" && matchesTest(c, e) && exitedRun(e) && e.exit !== 0) return "failed";
+	return "unverified";
 }
 // app/utils/runRecord.ts
 var integer = (n) => Number.isSafeInteger(n) && Number(n) >= 0;
-var text = (s, n = 4e3) => typeof s === "string" && s.length <= n;
+var text$1 = (s, n = 4e3) => typeof s === "string" && s.length <= n;
 var unique = (rows, limit) => Array.isArray(rows) && rows.length <= limit && rows.every((x) => validRunId(x.id)) && new Set(rows.map((x) => x.id)).size === rows.length;
 var copy = (v) => JSON.parse(JSON.stringify(v));
+var MAX_CI_WAIT_MS = 18e5;
+var only = (row, keys) => Object.keys(row).every((k) => keys.includes(k));
+function validAttempt(a) {
+	return validRunId(a.id) && only(a, [
+		"id",
+		"cycle",
+		"before",
+		"kind",
+		"operation",
+		"phase",
+		"task",
+		"persona",
+		"dispatch",
+		"round",
+		"revision",
+		"model",
+		"startedAt",
+		"endedAt",
+		"status",
+		"wait",
+		"tokensIn",
+		"tokensOut",
+		"costUsd"
+	]) && [
+		"plan",
+		"steer",
+		"assign",
+		"work",
+		"build",
+		"review",
+		"fix",
+		"check",
+		"wrap",
+		"earlyReview",
+		"integration",
+		"verification",
+		"ci",
+		"publication",
+		"repair",
+		"decision",
+		"idle"
+	].includes(a.kind) && [
+		"running",
+		"finished",
+		"failed",
+		"interrupted",
+		"superseded",
+		"unverified",
+		"timedOut"
+	].includes(a.status) && (a.operation === void 0 || a.kind === "publication" && [
+		"create",
+		"comment",
+		"edit",
+		"close",
+		"publish",
+		"open",
+		"merge"
+	].includes(a.operation)) && (a.before === void 0 || a.kind === "verification" && [
+		"review",
+		"close",
+		"build",
+		"fix"
+	].includes(a.before)) && [
+		a.phase,
+		a.task,
+		a.persona,
+		a.dispatch
+	].every((id) => id === void 0 || validRunId(id)) && (!a.task || !!a.phase) && (a.round === void 0 || !!a.phase && integer(a.round) && a.round < 5) && (a.model === void 0 || text$1(a.model, 256)) && integer(a.startedAt) && (a.endedAt === void 0 ? a.status === "running" || a.status === "interrupted" : a.status !== "running" && integer(a.endedAt) && a.endedAt >= a.startedAt) && (a.wait === void 0 || [
+		"dependency",
+		"reservation",
+		"resource",
+		"capacity",
+		"decision",
+		"integration",
+		"ci"
+	].includes(a.wait)) && [
+		a.cycle,
+		a.revision,
+		a.tokensIn,
+		a.tokensOut
+	].every((v) => v === void 0 || integer(v)) && (a.costUsd === void 0 || Number.isFinite(a.costUsd) && a.costUsd >= 0);
+}
+var encoder = new TextEncoder();
+/** Keep live rows first. Evict old intervals from the best represented phase,
+* including the run-wide group, so even long runs retain early history. */
+function trimAttempts(o) {
+	const rows = o.attempts;
+	const counts = /* @__PURE__ */ new Map();
+	let bytes = encoder.encode(JSON.stringify(rows)).length;
+	for (const a of rows) if (a.status === "running") bytes += 150;
+	else counts.set(a.phase, (counts.get(a.phase) ?? 0) + 1);
+	while (rows.length > 512 || bytes > 131072) {
+		o.attemptsTruncated = true;
+		let index = -1;
+		let score = 0;
+		for (const [i, a] of rows.entries()) {
+			if (a.status === "running") continue;
+			const weight = counts.get(a.phase) * 2 + Number(a.kind === "idle");
+			if (weight > score) {
+				index = i;
+				score = weight;
+			}
+		}
+		const removed = rows.splice(index, 1)[0];
+		if (removed.status === "running") bytes -= 150;
+		else counts.set(removed.phase, counts.get(removed.phase) - 1);
+		bytes -= encoder.encode(JSON.stringify(removed)).length + 1;
+	}
+}
+function restoreAttempts(o, raw) {
+	if (raw.attemptsTruncated === true) o.attemptsTruncated = true;
+	const rows = raw.attempts;
+	if (rows !== void 0) {
+		if (Array.isArray(rows) && rows.length <= 1024) {
+			const ids = /* @__PURE__ */ new Set();
+			const duplicates = /* @__PURE__ */ new Set();
+			for (const a of rows) if (a && validRunId(a.id)) {
+				if (ids.has(a.id)) duplicates.add(a.id);
+				ids.add(a.id);
+			}
+			const kept = rows.filter((a) => a && validAttempt(a) && !duplicates.has(a.id));
+			if (kept.length !== rows.length) o.attemptsTruncated = true;
+			if (kept.length || !rows.length) {
+				o.attempts = copy(kept);
+				trimAttempts(o);
+			}
+		} else o.attemptsTruncated = true;
+	}
+	let floor = 0;
+	function reserve(id) {
+		if (id && /^a[0-9]+$/.test(id)) floor = Math.max(floor, Number(id.slice(1)) + 1);
+	}
+	for (const a of o.attempts ?? []) reserve(a.id);
+	for (const p of o.phases) for (const e of p.evidence ?? []) reserve(e.observation?.attempt);
+	const n = raw.attemptSequence;
+	if (n !== void 0 && integer(n) && n >= floor) o.attemptSequence = n;
+	else if (o.attemptsTruncated || !integer(floor)) {
+		o.attemptSequence = Number.MAX_SAFE_INTEGER;
+		o.observationsPartial = true;
+	} else if (floor || n !== void 0) {
+		o.attemptSequence = floor;
+		if (n !== void 0) o.observationsPartial = true;
+	}
+}
+function validOutcome(v) {
+	return v && only(v, [
+		"kind",
+		"at",
+		"reason",
+		"detail"
+	]) && (integer(v.at) || v.kind === "unverified" && v.at === void 0) && [
+		"complete",
+		"exceptions",
+		"unverified",
+		"incomplete"
+	].includes(v.kind) && (v.reason === void 0 || [
+		"noProgress",
+		"checkLimit",
+		"phaseLimit",
+		"verification",
+		"exception"
+	].includes(v.reason)) && (v.detail === void 0 || text$1(v.detail, 2e3));
+}
 function changes(c) {
-	return text(c.base, 128) && text(c.current, 128) && text(c.patch, 2e6) && Array.isArray(c.files) && c.files.length <= 5e3 && c.files.every((x) => text(x, 1e3));
+	return text$1(c.base, 128) && text$1(c.current, 128) && text$1(c.patch, 2e6) && Array.isArray(c.files) && c.files.length <= 5e3 && c.files.every((x) => text$1(x, 1e3));
 }
 /** Extend the original reader only for explicit v2 records. Reject damaged gates rather than silently dropping them. */
 function restoreRun(o, raw, files) {
 	const s = raw.settings;
+	if (raw.observationsPartial === true) o.observationsPartial = true;
+	if (raw.completionCycle !== void 0) {
+		if (integer(raw.completionCycle)) o.completionCycle = raw.completionCycle;
+		else o.observationsPartial = true;
+	}
+	if (raw.checkHistory !== void 0) {
+		if (Array.isArray(raw.checkHistory) && raw.checkHistory.length <= 64 && raw.checkHistory.every((h, i, all) => h && only(h, [
+			"cycle",
+			"n",
+			"after",
+			"result",
+			"summarized"
+		]) && integer(h.cycle) && h.cycle <= (o.completionCycle ?? 0) && integer(h.n) && h.n > 0 && h.n <= 2 && integer(h.after) && h.after <= 24 && (!i || h.cycle > all[i - 1].cycle || h.cycle === all[i - 1].cycle && h.n > all[i - 1].n) && [
+			"complete",
+			"stuck",
+			"added",
+			"superseded"
+		].includes(h.result) && (h.summarized === void 0 || h.summarized === true))) o.checkHistory = copy(raw.checkHistory);
+		else o.observationsPartial = true;
+	}
+	if (s.ciWaitMs !== void 0) {
+		if (integer(s.ciWaitMs) && s.ciWaitMs <= 18e5) o.settings.ciWaitMs = s.ciWaitMs;
+		else o.observationsPartial = true;
+	}
+	if (raw.outcome !== void 0) {
+		if (validOutcome(raw.outcome) && (raw.outcome.kind !== "complete" || o.checks && o.lastCheck === "complete")) o.outcome = copy(raw.outcome);
+		else {
+			o.outcome = { kind: "unverified" };
+			o.observationsPartial = true;
+		}
+	}
 	if (!validRunId(raw.id) || !unique(raw.personas, 20) || !unique(raw.phases, 24) || ![
 		"draft",
 		"running",
 		"paused",
 		"done",
 		"failed"
-	].includes(raw.status) || raw.personas.length !== o.personas.length || raw.phases.length !== o.phases.length || raw.personas.some((p, i) => p.agent !== o.personas[i]?.agent || p.role !== o.personas[i]?.role || !text(p.model, 256)) || !validGroups(raw.workerGroups ?? []) || !integer(raw.revision ?? 0) || ![
+	].includes(raw.status) || raw.personas.length !== o.personas.length || raw.phases.length !== o.phases.length || raw.personas.some((p, i) => p.agent !== o.personas[i]?.agent || p.role !== o.personas[i]?.role || !text$1(p.model, 256)) || !validGroups(raw.workerGroups ?? []) || !integer(raw.revision ?? 0) || ![
 		"shared",
 		"isolated",
 		"hybrid"
@@ -6813,7 +7569,7 @@ function restoreRun(o, raw, files) {
 	}
 	if (raw.tracker?.creating !== void 0) {
 		const intent = raw.tracker.creating;
-		if (!o.tracker || !validRunId(intent.token) || !integer(intent.at) || !text(intent.title, 120) || intent.phase !== void 0 && !o.phases.some((p) => p.id === intent.phase) || intent.candidate !== void 0 && (!integer(intent.candidate) || intent.candidate < 1 || intent.candidate > 2147483647)) return false;
+		if (!o.tracker || !validRunId(intent.token) || !integer(intent.at) || !text$1(intent.title, 120) || intent.phase !== void 0 && !o.phases.some((p) => p.id === intent.phase) || intent.task !== void 0 && !o.phases.find((p) => p.id === intent.phase)?.tasks?.some((t) => t.id === intent.task) || intent.candidate !== void 0 && (!integer(intent.candidate) || intent.candidate < 1 || intent.candidate > 2147483647)) return false;
 		o.tracker.creating = copy(intent);
 	}
 	if (raw.waiting === true && o.status === "paused") o.waiting = true;
@@ -6832,6 +7588,21 @@ function restoreRun(o, raw, files) {
 	]) if (s[k] !== void 0) o.settings[k] = s[k];
 	o.settings.workspace = s.workspace ?? "shared";
 	if (s.extraTurns !== void 0) o.settings.extraTurns = s.extraTurns;
+	if (s.unattended === true) o.settings.unattended = true;
+	const u = raw.unattended;
+	if (u && typeof u === "object" && integer(u.total) && u.tries && typeof u.tries === "object") {
+		const tries = Object.entries(u.tries).slice(0, 500).map(([k, n]) => [k.slice(0, 300), integer(n) ? n : 1e3]);
+		o.unattended = {
+			total: u.total,
+			tries: Object.fromEntries(tries)
+		};
+		if (integer(u.retryAt)) o.unattended.retryAt = u.retryAt;
+		const r = u.rounds;
+		if (r && integer(r.was) && r.was <= 5 && o.phases.some((p) => p.id === r.phase)) o.unattended.rounds = {
+			phase: r.phase,
+			was: r.was
+		};
+	}
 	const member = (id) => o.personas.some((p) => p.id === id);
 	for (const [i, p] of raw.personas.entries()) if (p.groupId !== void 0) {
 		if (p.role !== "worker" || !o.workerGroups.some((g) => g.id === p.groupId)) return false;
@@ -6849,8 +7620,13 @@ function restoreRun(o, raw, files) {
 		const x = raw.phases[i];
 		if (p.status !== x.status || !integer(x.revision ?? 0) || x.rounds.length !== p.rounds.length || x.tasks?.length !== p.tasks?.length || !validGraph(x.tasks ?? [], x.criteria?.map((c) => c.id))) return false;
 		if (x.revision !== void 0) p.revision = x.revision;
+		if (integer(x.assignmentRevision)) p.assignmentRevision = x.assignmentRevision;
+		if (x.assignment !== void 0) {
+			if (!validProvenance(x.assignment)) return false;
+			p.assignment = copy(x.assignment);
+		}
 		if (x.criteria) {
-			if (!unique(x.criteria, 8) || x.criteria.some((c) => !text(c.description, 240) || typeof c.required !== "boolean" || ![
+			if (!unique(x.criteria, 8) || x.criteria.some((c) => !text$1(c.description, 240) || typeof c.required !== "boolean" || ![
 				"pending",
 				"passed",
 				"failed",
@@ -6863,16 +7639,17 @@ function restoreRun(o, raw, files) {
 			p.criteria = copy(x.criteria);
 		}
 		if (x.changes && changes(x.changes)) p.changes = copy(x.changes);
+		if (x.incompleteDiff || x.changes && !p.changes) p.incompleteDiff = true;
 		if (x.independent === true) p.independent = true;
 		if (x.earlyReview) {
-			if (!integer(x.earlyReview.at) || x.earlyReview.notes !== void 0 && !text(x.earlyReview.notes)) return false;
+			if (!integer(x.earlyReview.at) || x.earlyReview.notes !== void 0 && !text$1(x.earlyReview.notes)) return false;
 			p.earlyReview = copy(x.earlyReview);
 		}
 		if (x.signOff === true) p.signOff = true;
 		if (x.stage && o.workflow?.stages.some((s) => s.type === x.stage)) p.stage = x.stage;
 		if (validRunId(x.revisionRequested)) p.revisionRequested = x.revisionRequested;
 		if (x.closure) {
-			if (!integer(x.closure.revision) || !integer(x.closure.at) || x.closure.exception !== void 0 && !text(x.closure.exception)) return false;
+			if (!integer(x.closure.revision) || !integer(x.closure.at) || x.closure.exception !== void 0 && !text$1(x.closure.exception)) return false;
 			p.closure = copy(x.closure);
 		}
 		for (const [j, t] of (p.tasks ?? []).entries()) {
@@ -6887,8 +7664,9 @@ function restoreRun(o, raw, files) {
 			if (a.key) t.key = a.key;
 			if (a.groupId) t.groupId = a.groupId;
 			if (a.dispatch) t.dispatch = a.dispatch;
-			if (a.handoff && member(a.handoff.persona) && text(a.handoff.report, 6e3) && integer(a.handoff.at)) t.handoff = copy(a.handoff);
-			if (a.assigned && text(a.assigned.model, 256) && text(a.assigned.agent, 40)) t.assigned = copy(a.assigned);
+			if (integer(a.revision)) t.revision = a.revision;
+			if (a.handoff && member(a.handoff.persona) && text$1(a.handoff.report, 6e3) && integer(a.handoff.at)) t.handoff = copy(a.handoff);
+			if (a.assigned && text$1(a.assigned.model, 256) && text$1(a.assigned.agent, 40)) t.assigned = copy(a.assigned);
 			for (const k of [
 				"dependsOn",
 				"reads",
@@ -6914,12 +7692,14 @@ function restoreRun(o, raw, files) {
 					w.head,
 					w.base,
 					w.result ?? ""
-				].every((s) => text(s, 4096) && !/[\x00-\x1f]/.test(s))) return false;
+				].every((s) => text$1(s, 4096) && !/[\x00-\x1f]/.test(s))) return false;
 				t.workspace = copy(w);
 			}
 		}
 		for (const [j, r] of p.rounds.entries()) {
 			const rr = x.rounds[j];
+			if (rr.rewritten === true) r.rewritten = true;
+			if (validReviewScope(rr.scope)) r.scope = copy(rr.scope);
 			if (rr.reviews.length !== r.reviews.length || r.reviews.length > 11) return false;
 			for (const [k, v] of r.reviews.entries()) {
 				const rv = rr.reviews[k];
@@ -6928,25 +7708,37 @@ function restoreRun(o, raw, files) {
 					const old = rv.findings[l];
 					if (f.status !== old.status || f.severity !== old.severity) return false;
 					const a = old.recheck;
-					if (a && integer(a.at) && integer(a.round) && text(a.note, 600)) f.recheck = copy(a);
+					if (a && integer(a.at) && integer(a.round) && a.round > j && text$1(a.note, 600) && (p.rounds[a.round - 1]?.fixed !== void 0 || p.rounds[a.round - 1]?.rewritten) && p.rounds[a.round]?.reviews.some((check) => check.persona === v.persona && check.verdict !== "incomplete" && check.at === a.at)) f.recheck = copy(a);
+					else if (f.status === "fixed") {
+						f.status = "open";
+						o.observationsPartial = true;
+					}
 				}
 			}
 		}
 		if (x.evidence) {
-			if (!unique(x.evidence, 200) || x.evidence.some((e) => !integer(e.at) || !integer(e.revision) || !text(e.summary, 2e3) || ![
+			if (!unique(x.evidence, 200) || x.evidence.some((e) => !integer(e.at) || !integer(e.revision) || !text$1(e.summary, 2e3) || ![
 				"agent",
 				"manual",
 				"tool",
 				"reviewer"
-			].includes(e.source) || !validRunId(e.actor) || e.task && !p.tasks?.some((t) => t.id === e.task) || e.command && !text(e.command, 2e3))) return false;
+			].includes(e.source) || !validRunId(e.actor) || e.task && !p.tasks?.some((t) => t.id === e.task) || e.command && !text$1(e.command, 2e3))) return false;
 			p.evidence = x.evidence.map((e) => {
-				const result = copy(e);
+				const { observation, ...base } = e;
+				const result = copy(base);
+				if (!validProcessResult(e) || observation && (e.source !== "tool" || !e.command)) {
+					delete result.exit;
+					if (e.source !== "tool" || e.stale !== void 0 && typeof e.stale !== "boolean") result.stale = true;
+					o.observationsPartial = true;
+				} else if (observation) result.observation = copy(observation);
 				if (e.file) result.file = files([e.file])[0];
 				if (e.revision !== (p.revision ?? 0) || e.file && !result.file) result.stale = true;
 				return result;
 			});
 		}
+		for (const c of p.criteria ?? []) if (c.method === "test") c.result = criterionState(p, c);
 	}
+	restoreAttempts(o, raw);
 	if (raw.messages) {
 		if (!unique(o.messages ?? [], 50)) return false;
 		for (const x of o.messages ?? []) {
@@ -6961,7 +7753,7 @@ function restoreRun(o, raw, files) {
 		}
 	}
 	if (raw.decisions) {
-		if (!unique(raw.decisions, 200) || raw.decisions.some((d) => !integer(d.at) || !integer(d.revision) || !text(d.question, 2e3) || ![
+		if (!unique(raw.decisions, 200) || raw.decisions.some((d) => !integer(d.at) || !integer(d.revision) || !text$1(d.question, 2e3) || ![
 			"pending",
 			"answered",
 			"cancelled"
@@ -6971,7 +7763,7 @@ function restoreRun(o, raw, files) {
 			"closure",
 			"dependency",
 			"publication"
-		].includes(d.kind) || d.options && (!Array.isArray(d.options) || d.options.length > 8 || !d.options.every((s) => text(s, 200))) || d.answer !== void 0 && !text(d.answer) || d.persona && !member(d.persona) || d.adviser && !member(d.adviser) || d.attempted !== void 0 && !integer(d.attempted) || d.deliveredAt !== void 0 && !integer(d.deliveredAt) || d.action !== void 0 && ![
+		].includes(d.kind) || d.options && (!Array.isArray(d.options) || d.options.length > 8 || !d.options.every((s) => text$1(s, 200))) || d.answer !== void 0 && !text$1(d.answer) || d.persona && !member(d.persona) || d.adviser && !member(d.adviser) || d.attempted !== void 0 && !integer(d.attempted) || d.deliveredAt !== void 0 && !integer(d.deliveredAt) || d.action !== void 0 && ![
 			"approve",
 			"answer",
 			"changes",
@@ -6984,7 +7776,8 @@ function restoreRun(o, raw, files) {
 	}
 	if (raw.plan) {
 		const a = raw.plan;
-		if (!integer(a.revision) || a.approved !== void 0 && a.approved !== a.revision || !Array.isArray(a.history) || a.history.length > 6 || a.history.some((h) => !integer(h.revision) || !unique(h.phases, 24) || h.phases.some((p) => !text(p.title, 120) || !text(p.goal, 1500)))) return false;
+		if (!integer(a.revision) || a.approved !== void 0 && a.approved !== a.revision || !Array.isArray(a.history) || a.history.length > 6 || a.history.some((h) => !integer(h.revision) || !unique(h.phases, 24) || h.phases.some((p) => !text$1(p.title, 120) || !text$1(p.goal, 1500)))) return false;
+		if (a.refresh !== void 0 && (!Array.isArray(a.refresh) || !a.refresh.length || a.refresh.length > 24 || a.approved !== void 0 || a.request || new Set(a.refresh).size !== a.refresh.length || a.refresh.some((id) => !o.phases.some((p) => p.id === id && p.assignment)))) return false;
 		o.plan = copy(a);
 		for (const h of o.plan.history) h.phases = h.phases.map(snapshot);
 	}
@@ -7024,6 +7817,150 @@ function snapshot(p) {
 			writes: t.writes?.slice()
 		}))
 	};
+}
+// app/utils/runCi.ts
+var FAILED_NAMES = 10;
+var str$2 = (v) => typeof v === "string" ? v : "";
+/** One check-runs listing for `head`. Anything malformed or partial is `incomplete`, never a pass. */
+function classifyChecks(value, head) {
+	const v = value && typeof value === "object" && !Array.isArray(value) ? value : null;
+	const runs = v?.check_runs;
+	if (!v || !Array.isArray(runs) || !Number.isSafeInteger(v.total_count) || runs.length !== v.total_count || runs.some((r) => !r || typeof r !== "object")) return { state: "incomplete" };
+	if (!runs.length) return {
+		state: "missing",
+		total: 0
+	};
+	const total = runs.length;
+	if (runs.some((r) => r.head_sha !== head)) return {
+		state: "changed",
+		total
+	};
+	const failed = runs.filter((r) => r.status === "completed" && r.conclusion !== "success");
+	if (failed.length) return {
+		state: "failed",
+		total,
+		failed: failed.slice(0, FAILED_NAMES).map((r) => str$2(r.name).slice(0, 100) || "unnamed check")
+	};
+	const pending = runs.filter((r) => r.status !== "completed").length;
+	return pending ? {
+		state: "pending",
+		total,
+		pending
+	} : {
+		state: "passed",
+		total
+	};
+}
+/** Whether a wait is on (`ciWaitMs` above zero, within the bound). Off: one read decides, as before. */
+function ciWaitMs(settings) {
+	const ms = settings.ciWaitMs;
+	return Number.isSafeInteger(ms) && ms > 0 ? Math.min(ms, MAX_CI_WAIT_MS) : 0;
+}
+/** A wait saved in the record, if it is one (for `restoreDelivery`). Unknown shapes are dropped. */
+function restoreCiWait(value) {
+	const w = value;
+	if (!w || typeof w !== "object" || typeof w.head !== "string" || !/^[a-f0-9]{40}$/.test(w.head) || ![
+		"pending",
+		"passed",
+		"failed",
+		"missing",
+		"incomplete",
+		"changed",
+		"timeout",
+		"cancelled"
+	].includes(w.state) || !Number.isSafeInteger(w.startedAt) || !Number.isSafeInteger(w.deadline) || w.deadline < w.startedAt || w.deadline - w.startedAt > 18e5) return;
+	const count = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 1e4 ? n : void 0;
+	const out = {
+		head: w.head,
+		state: w.state,
+		startedAt: w.startedAt,
+		deadline: w.deadline
+	};
+	if (Number.isSafeInteger(w.checkedAt)) out.checkedAt = w.checkedAt;
+	if (count(w.total) !== void 0) out.total = count(w.total);
+	if (count(w.pending) !== void 0) out.pending = count(w.pending);
+	if (Array.isArray(w.failed)) out.failed = w.failed.filter((x) => typeof x === "string").slice(0, FAILED_NAMES).map((x) => x.slice(0, 100));
+	return out;
+}
+/** First pause between reads, and the longest; each pause doubles. */
+var CI_FIRST_POLL_MS = 15e3;
+var CI_MAX_POLL_MS = 12e4;
+/** Reads that throw in a row before the wait gives up with that error. */
+var READ_FAILURES = 3;
+/**
+* Waits up to `limitMs` for the checks of `head`. A pending wait in `prior` for the same head keeps its deadline (a
+* restart or Resume never extends it); any other prior state starts a new bounded wait. Ends `passed`, `failed`,
+* `changed`, `missing`, `incomplete`, `timeout` or `cancelled`; throws only when reads keep failing.
+*/
+async function waitForChecks(head, limitMs, prior, deps) {
+	const start = deps.now();
+	const resumed = prior?.head === head && (prior.state === "pending" || prior.state === "cancelled") ? prior : void 0;
+	const w = {
+		head,
+		state: "pending",
+		startedAt: resumed?.startedAt ?? start,
+		deadline: resumed?.deadline ?? start + limitMs
+	};
+	let pause = CI_FIRST_POLL_MS;
+	let failures = 0;
+	for (;;) {
+		if (deps.cancelled()) return end("cancelled");
+		let value;
+		try {
+			value = await deps.read();
+			failures = 0;
+		} catch (e) {
+			if (++failures >= READ_FAILURES || deps.now() >= w.deadline) throw e;
+			value = void 0;
+		}
+		if (deps.cancelled()) return end("cancelled");
+		const now = deps.now();
+		const result = value === void 0 ? { state: "incomplete" } : classifyChecks(value, head);
+		Object.assign(w, {
+			checkedAt: now,
+			state: result.state
+		});
+		for (const k of [
+			"total",
+			"pending",
+			"failed"
+		]) if (result[k] === void 0) delete w[k];
+		else w[k] = result[k];
+		if (result.state === "passed" || result.state === "failed" || result.state === "changed") return end(result.state);
+		if (now >= w.deadline) return end(result.state === "pending" ? "timeout" : result.state);
+		w.state = "pending";
+		deps.progress({ ...w });
+		await deps.sleep(Math.min(pause, w.deadline - now));
+		pause = Math.min(pause * 2, CI_MAX_POLL_MS);
+	}
+	function end(state) {
+		w.state = state;
+		deps.progress({ ...w });
+		return w;
+	}
+}
+/** A sleep that wakes early once `cancelled()` holds (checked every `stepMs`). */
+function cancellableSleep(cancelled, stepMs = 250) {
+	return (ms) => new Promise((resolve) => {
+		const until = Date.now() + ms;
+		const step = () => {
+			if (cancelled() || Date.now() >= until) return resolve();
+			setTimeout(step, Math.min(stepMs, until - Date.now()));
+		};
+		step();
+	});
+}
+/** What a person reads when the checks do not pass. */
+function ciProblem(w) {
+	switch (w.state) {
+		case "failed": return "GitHub checks failed on " + w.head.slice(0, 7) + ": " + (w.failed?.join(", ") || "unnamed check") + ". Fix them, then Resume.";
+		case "missing": return "No GitHub checks reported for " + w.head.slice(0, 7) + " before the wait ended. Check the CI configuration, then Resume.";
+		case "incomplete": return "GitHub returned an incomplete check listing for " + w.head.slice(0, 7) + ". Resume to read it again.";
+		case "changed": return "The GitHub checks belong to another commit than the submitted " + w.head.slice(0, 7) + ". Resume to verify the current commit.";
+		case "timeout": return "GitHub checks were still pending on " + w.head.slice(0, 7) + " when the wait ended. Resume after they finish.";
+		case "cancelled": return "The wait for GitHub checks was interrupted. Resume to go on waiting until its deadline.";
+		default: return "Required GitHub checks are missing, pending or failed. Resume after they pass.";
+	}
 }
 // app/utils/executionPolicy.ts
 function germanWorkflow(line) {
@@ -7206,32 +8143,1398 @@ function policyPrompt(o, phase) {
 		p.ci ? "GitHub checks must succeed on the submitted commit." : ""
 	].filter(Boolean).join("\n");
 }
-var sha = (s) => typeof s === "string" && /^[a-f0-9]{40}$/.test(s);
+var sha$1 = (s) => typeof s === "string" && /^[a-f0-9]{40}$/.test(s);
 var workflowRef = (s) => typeof s === "string" && /^[\w][\w./-]{0,199}$/.test(s) && !s.includes("..") && !s.endsWith("/");
 function restoreDelivery(value) {
 	const d = value;
-	if (!d || !workflowRef(d.branch) || !workflowRef(d.base) || !sha(d.start)) return;
+	if (!d || !workflowRef(d.branch) || !workflowRef(d.base) || !sha$1(d.start)) return;
 	const out = {
 		branch: d.branch,
 		base: d.base,
 		start: d.start
 	};
 	if (d.integrating === "build" || d.integrating === "fix") out.integrating = d.integrating;
-	if (sha(d.head)) out.head = d.head;
-	if (sha(d.pushed)) out.pushed = d.pushed;
+	if (sha$1(d.head)) out.head = d.head;
+	if (sha$1(d.pushed)) out.pushed = d.pushed;
+	if (sha$1(d.ciPassedHead) && d.ciPassedHead === out.head) out.ciPassedHead = d.ciPassedHead;
 	if (d.pull && Number.isSafeInteger(d.pull.number) && d.pull.number > 0 && typeof d.pull.url === "string" && /^https:\/\/[^\s]+\/pull\/\d+$/.test(d.pull.url)) out.pull = {
 		number: d.pull.number,
 		url: d.pull.url.slice(0, 500)
 	};
+	const ci = restoreCiWait(d.ci);
+	if (ci) out.ci = ci;
 	if (typeof d.validation === "string") out.validation = d.validation.trim().slice(0, 1e3);
 	if (d.merged === true) out.merged = true;
 	if (d.round !== void 0 && Number.isInteger(d.round) && d.round >= 0 && d.round <= 5) out.round = d.round;
 	return out;
 }
+// app/utils/orchestrationTracker.ts
+/** The hidden line that marks what Mango wrote: its issues' bodies and its comments. */
+var MARKER = "<!-- mango-orchestrator -->";
+/** Who may steer a phase through its issue's comments: people with write access to the repository. */
+var TRUSTED = /* @__PURE__ */ new Set([
+	"OWNER",
+	"MEMBER",
+	"COLLABORATOR"
+]);
+var LEN$1 = {
+	title: 120,
+	goal: 1500,
+	comment: 1500,
+	notes: 4e3,
+	author: 40
+};
+/** Mango wrote this (an issue body or a comment): it carries the marker. */
+var isMine = (text) => typeof text === "string" && text.includes("<!-- mango-orchestrator -->");
+/** The footer under what Mango writes: who wrote it, for which run, and the marker. */
+function footer(o) {
+	return `---\n<sub>Written by Mango's Orchestrator for the run “${oneLine(publicText(o, o.title.trim() || o.tracker?.issueTitle || titleOf(o) || "Untitled"), 120)}”.</sub>\n${MARKER}`;
+}
+function publicText(o, text) {
+	if (!o.format) return text;
+	const cleaned = cleanExcerpt(text, 3e4).replace(/(?:\b[A-Za-z]:[\\/]|\/(?:home|Users|root|tmp|private|var)\/)[^\s`]+/g, "[local path]");
+	return o.projectPath.length > 1 ? cleaned.replaceAll(o.projectPath, "[project]") : cleaned;
+}
+var sign = (o, text) => `${publicText(o, text).trim()}\n\n${footer(o)}`;
+var TYPE_LABELS = {
+	feat: "enhancement",
+	fix: "bug",
+	docs: "documentation"
+};
+/** Older plans and free-form replies can lack a prefix. Never use a pasted URL as the subject. */
+function issueTitle(candidates, fallback) {
+	let host = "";
+	for (const candidate of candidates) {
+		const line = candidate.trim().replace(/^#{1,6}\s+/, "");
+		const prefix = ISSUE_PREFIX.exec(line);
+		const subject = line.slice(prefix?.[0].length ?? 0).replace(/\[([^\]]+)\]\(https?:\/\/[^)]+\)/gi, "$1").replace(/https?:\/\/\S+/gi, (url) => {
+			try {
+				host ||= new URL(url).hostname;
+			} catch {}
+			return "";
+		}).replace(/\s+/g, " ").trim().replace(/[.。]+$/, "").trimEnd();
+		if (!/[\p{L}\p{N}]/u.test(subject)) continue;
+		return cut$1(`${prefix ? prefix[1].toLowerCase() + (prefix[2] ?? "") + prefix[3] : "feat"}: ${subject.replace(/^\p{Lu}(?=\p{Ll})/u, (c) => c.toLowerCase())}`, LEN$1.title);
+	}
+	return cut$1(`chore: ${fallback}${host ? ` for ${host}` : ""}`, LEN$1.title);
+}
+function phaseTitle(p) {
+	return issueTitle([
+		p.issueTitle ?? "",
+		p.title,
+		...p.goal.split("\n")
+	], "complete the planned work");
+}
+/** Labels are derived from a fixed vocabulary, never free-form strings supplied by the agent. */
+function labelsFor(title, kind) {
+	const type = ISSUE_PREFIX.exec(title)[1];
+	return [`orchestrator: ${kind}`, TYPE_LABELS[type] ?? type];
+}
+var GOAL = "## Goal";
+var CRITERIA = "## Acceptance criteria";
+/** A phase's editable goal and the same checks the team uses to verify it. */
+function phaseIssue(o, i) {
+	const p = o.phases[i];
+	const title = publicText(o, phaseTitle(p));
+	const checks = p.checks?.length ? `\n\n${CRITERIA}\n\n${p.checks.map((c) => `- [ ] ${c}`).join("\n")}` : "";
+	return {
+		title,
+		body: sign(o, `${GOAL}\n\n${p.goal || p.title}${checks}`),
+		labels: labelsFor(title, "phase")
+	};
+}
+/** The marker a created issue's body carries, so a lost answer can be reconciled with what GitHub accepted. */
+var creationMarker = (token) => "<!-- mango-create-" + token + " -->";
+function taskIssue(o, phase, task) {
+	const subject = task.title.replace(ISSUE_PREFIX, "");
+	const title = issueTitle([task.fix ? "fix: " + subject : task.title], "complete the assigned task");
+	return {
+		title,
+		body: sign(o, "Part of #" + phase.issue.number + "\n\n" + task.brief),
+		labels: labelsFor(title, "phase")
+	};
+}
+/** The run's issue: the goal and the phases as a task list GitHub ticks as their issues close. */
+function runIssue(o) {
+	const named = o.title.trim();
+	const proposed = o.tracker?.issueTitle ?? "";
+	const title = publicText(o, issueTitle([...ISSUE_PREFIX.test(named) ? [named, proposed] : [proposed, named], ...o.goal.split("\n")], "complete the project plan"));
+	const lines = o.phases.flatMap((p) => p.issue ? [`- [${p.issueClosed || p.skipped || p.status === "done" ? "x" : " "}] #${p.issue.number}`] : []);
+	return {
+		title,
+		body: sign(o, [`${GOAL}\n\n${cut$1(o.goal.trim(), 2e4)}`, lines.length ? `## Phases\n\n${lines.join("\n")}` : ""].filter(Boolean).join("\n\n")),
+		labels: labelsFor(title, "plan")
+	};
+}
+/** The comment that closes a phase's issue: the lead's summary, the review rounds, what was left open. */
+function phaseDoneComment(o, i) {
+	const p = o.phases[i];
+	const name = (id) => o.personas.find((x) => x.id === id)?.name || "A reviewer";
+	const rounds = p.rounds.map((r, k) => {
+		const said = r.reviews.map((v) => {
+			if (v.verdict === "incomplete") return `${name(v.persona)} could not complete the review (Codex Daybreak)`;
+			return `${name(v.persona)} ${v.verdict === "approve" ? "approved" : `asked for changes (${v.findings.length} finding${v.findings.length === 1 ? "" : "s"})`}`;
+		});
+		return `- Round ${k + 1}: ${said.join("; ") || "no reviews"}${r.fixed !== void 0 ? "; the lead fixed them" : ""}`;
+	});
+	const deferred = findingsOf(p).filter((f) => f.status === "deferred");
+	const repo = parseRepo(o.tracker?.repo);
+	const number = p.delivery?.pull?.number;
+	return (repo && number && Number.isSafeInteger(number) ? `Pull request: https://${repo.host}/${repo.owner}/${repo.repo}/pull/${number}\n\n` : "") + sign(o, [
+		`**Phase ${i + 1} is done.**`,
+		!o.decisions?.length && !o.batches?.length && !o.messages?.some((m) => m.recipient) && p.summary ? cut$1(p.summary, 4e3) : "",
+		rounds.length ? `**Reviews**\n\n${rounds.join("\n")}` : "",
+		deferred.length ? `**Left open**\n\n${deferred.slice(0, 30).map((f) => `- ${f.severity}: ${oneLine(f.title, 160)}${f.where ? ` (\`${oneLine(f.where, 200).replace(/`/g, "")}\`)` : ""}`).join("\n")}` : ""
+	].filter(Boolean).join("\n\n"));
+}
+/** The comment that closes the run's issue: the final summary. */
+function runDoneComment(o) {
+	return sign(o, [`**${o.outcome?.kind === "unverified" ? "The run ended with unverified work." : o.outcome?.kind === "exceptions" ? "The run finished with exceptions." : "The run is done."}**`, !o.decisions?.length && !o.batches?.length && !o.messages?.some((m) => m.recipient) && o.summary ? cut$1(o.summary, 6e3) : ""].filter(Boolean).join("\n\n"));
+}
+/** A retired task or phase is closed as not planned, never as completed. */
+function droppedComment(o) {
+	return sign(o, "**This work was dropped.** The revised plan no longer includes this work. The remaining work is tracked in the run’s other issues.");
+}
+/** A short comment on the run's issue when it paused or failed by itself (its note, in English). */
+function pausedComment(o) {
+	if (o.format && (o.decisions?.length || o.batches?.length || o.messages?.length || o.goalAttachments?.length)) return sign(o, `**The run ${o.status === "failed" ? "failed" : "paused"}.** Open Mango to see the details. Its issues stay open.`);
+	return sign(o, `**The run ${o.status === "failed" ? "failed" : "paused"}.**${o.note ? ` ${oneLine(o.note, 500)}` : ""} Its issues stay open; it goes on when resumed in Mango.`);
+}
+/** An issue body without Mango's footer (and marker): what the person may have edited. */
+function bodyText(body) {
+	let text = (typeof body === "string" ? body : "").replace(/\r\n?/g, "\n").split(MARKER).join("");
+	const at = text.lastIndexOf("\n---\n");
+	if (at >= 0 && /Mango's Orchestrator/.test(text.slice(at)) && text.length - at < 600) text = text.slice(0, at);
+	else text = text.replace(/\n<sub>Written by Mango's Orchestrator[^\n]*<\/sub>\s*$/, "");
+	return text.trim();
+}
+/** The comments that count as the people's notes: by someone with write access, and not Mango's own. */
+function trustedComments(comments) {
+	return (Array.isArray(comments) ? comments : []).filter((c) => !!c && typeof c.body === "string" && TRUSTED.has(String(c.association).toUpperCase()) && !isMine(c.body) && !!c.body.trim());
+}
+/** The notes for the lead from those comments: oldest first, each and all cut to size; null when there are none. */
+function notesFrom(comments) {
+	const lines = trustedComments(comments).map((c) => {
+		return `- ${oneLine(String(c.author ?? ""), LEN$1.author).replace(/[^\w.-]/g, "") || "someone"}: ${cut$1(c.body.trim(), LEN$1.comment).replace(/\n/g, "\n  ")}`;
+	});
+	const kept = [];
+	let size = 0;
+	for (const line of lines.reverse()) {
+		if (size + line.length > LEN$1.notes && kept.length) break;
+		kept.unshift(cut$1(line, LEN$1.notes));
+		size += line.length + 1;
+	}
+	return kept.length ? kept.join("\n") : null;
+}
+function readPhaseIssue(p, issue) {
+	const out = { notes: notesFrom(issue.comments) };
+	const title = oneLine(String(issue.title ?? ""), LEN$1.title);
+	const published = phaseTitle(p);
+	if (title && title !== published) {
+		const subject = title.replace(ISSUE_PREFIX, "").trim();
+		if (subject && subject !== p.title && subject !== published.replace(ISSUE_PREFIX, "")) out.title = subject;
+		if (ISSUE_PREFIX.test(title)) out.issueTitle = title;
+		else if (p.issueTitle) out.issueTitle = "";
+	}
+	let text = bodyText(issue.body);
+	if (text && text !== p.goal.trim()) {
+		let checks = [];
+		if (text.startsWith(GOAL + "\n")) {
+			const lines = text.split("\n").slice(1);
+			const at = lines.lastIndexOf(CRITERIA);
+			if (at >= 0) checks = phaseChecks(lines.splice(at).slice(1).filter((row) => row.trim())).checks ?? [];
+			text = lines.join("\n").trim();
+		}
+		if (checks.join("\n") !== (p.checks ?? []).join("\n")) out.checks = checks;
+	}
+	const goal = cut$1(text, LEN$1.goal);
+	if (goal && goal !== p.goal.trim()) out.goal = goal;
+	if (issue.state === "closed") out.skip = true;
+	return out;
+}
+function resumingSplit(p) {
+	return p.status === "working" && p.summary === void 0 && !!p.assignment && p.tasks?.some((t) => t.status === "pending" && t.startedAt === void 0 && !t.dispatch && !t.workspace && !t.integration && !t.handoff && !t.fix);
+}
+/** Reconcile the effective requirements, not the raw issue text. An owner
+* removing a mandatory check from the body cannot waive it or trigger an
+* endless approval loop. Keep the split's original signatures for nextJob. */
+function applyPhaseIssue(o, i, change, now = Date.now()) {
+	const p = o.phases[i];
+	if (!p || p.status !== "pending" && !resumingSplit(p)) return;
+	if (change.skip && (p.status !== "pending" || p.startedAt !== void 0)) throw new Error("This phase already started. Reopen its issue before resuming the remaining work.");
+	const stage = stageGuide(o, p);
+	const workflow = stage && o.workflow;
+	const proposed = change.goal || p.goal;
+	const goal = workflow ? stageGoal(workflow, p, proposed, LEN$1.goal) : proposed;
+	const given = change.checks ?? p.checks;
+	const checks = workflow ? stageChecks(workflow, p, given) : given;
+	const missingRequired = o.format && stage?.checks.some((description) => !p.criteria?.some((c) => c.description === description && c.required));
+	const changed = (change.title || p.title) !== p.title || goal !== p.goal || JSON.stringify(checks ?? []) !== JSON.stringify(p.checks ?? []) || change.notes !== (p.notes ?? null) || change.issueTitle !== void 0 && change.issueTitle !== (p.issueTitle ?? "") || stage?.signOff && !p.signOff || missingRequired;
+	if (!changed && !change.skip) return;
+	const before = o.settings.planFirst ? JSON.parse(JSON.stringify(o.phases)) : void 0;
+	if (change.title) p.title = change.title;
+	if (change.issueTitle) p.issueTitle = change.issueTitle;
+	else if (change.issueTitle === "") delete p.issueTitle;
+	p.goal = goal;
+	if (checks?.length) p.checks = checks;
+	else delete p.checks;
+	if (stage?.signOff) p.signOff = true;
+	if (change.notes) p.notes = change.notes;
+	else delete p.notes;
+	if (change.skip) {
+		p.status = "done";
+		p.skipped = true;
+		p.endedAt = now;
+		recordIncomplete(o, now);
+		o.events.push({
+			at: now,
+			kind: "phase-done",
+			phase: i,
+			text: `${oneLine(p.title, 120)} (skipped: its issue was closed)`
+		});
+	}
+	if (changed && o.format) {
+		revisePhase(o, p);
+		syncCriteria(o, p);
+		for (const c of p.criteria ?? []) if (stage?.checks.includes(c.description)) c.required = true;
+		if (!change.skip) propose(o, now, before, true);
+	}
+	o.updatedAt = Math.max(o.updatedAt, now);
+}
+/** Reuse an imported issue as context. Never rewrite, comment on or close the source itself. */
+function hasSourceIssue(o) {
+	const source = o.source;
+	const repo = parseRepo(o.tracker?.repo);
+	return !!(repo && source?.kind === "issue" && source.repo?.toLowerCase() === (repo.owner + "/" + repo.repo).toLowerCase() && /^[1-9]\d*$/.test(source.id) && source.url?.toLowerCase() === ("https://" + repo.host + "/" + source.repo + "/issues/" + source.id).toLowerCase());
+}
+/** The plan still has issues to write (or the run's issue to rewrite after phases were added). */
+var needsPublish = (o) => !awaitingPlan(o) && !!o.tracker && !!o.planned && o.phases.length > 0 && (o.phases.some((p) => !p.issue) || !o.tracker.issue && !hasSourceIssue(o));
+/** Done phases whose issue Mango still has to comment on and close. */
+var phasesToClose = (o) => awaitingPlan(o) ? [] : o.phases.flatMap((p, i) => p.status === "done" && !p.skipped && p.issue && !p.issueClosed ? [i] : []);
+/**
+* Read before starting or resuming unstarted assignments, once per drive. Not while the issue
+* still has the text from before a revised plan (`issueStale`): read then, it would undo the revision.
+*/
+function phaseToRead(o) {
+	if (!o.tracker || !o.planned || awaitingPlan(o)) return null;
+	const i = o.phases.findIndex((p) => p.status !== "done");
+	const p = o.phases[i];
+	return p && p.issue && !p.issueStale && (p.status === "pending" && p.startedAt === void 0 || resumingSplit(p)) ? i : null;
+}
+/** Phases whose issue is written again: a revised plan changed their title or goal, and the issue is still open. */
+var phasesToRewrite = (o) => o.tracker && !awaitingPlan(o) ? o.phases.flatMap((p, i) => p.issueStale && p.issue && !p.issueClosed ? [i] : []) : [];
+function oneLine(s, max) {
+	return cut$1(String(s ?? "").replace(/\s*\n\s*/g, " ").trim(), max);
+}
+function cut$1(s, max) {
+	return s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s;
+}
+// app/utils/orchestrationWorkflow.ts
+var MUTATIONS = /* @__PURE__ */ new Set([
+	"checkout",
+	"publish",
+	"open",
+	"merge"
+]);
+/** Distinguish a refused operation from a failed operation already attempted. */
+var WorkflowInterrupted = class extends Error {};
+function requireThat(condition, why) {
+	if (!condition) throw new Error(why);
+}
+function object(value) {
+	requireThat(value && typeof value === "object" && !Array.isArray(value), "Missing Git or GitHub evidence.");
+	return value;
+}
+function repository(o) {
+	const repo = parseRepo(runRepository(o));
+	requireThat(repo, "Connect the project to its GitHub repository before continuing.");
+	const name = repo.owner + "/" + repo.repo;
+	return {
+		name,
+		url: "https://" + repo.host + "/" + name
+	};
+}
+function verifyIssue(o, p, issue) {
+	const url = repository(o).url + "/issues/" + p.issue?.number;
+	requireThat(p.issue && !p.issueStale && issue.state === "open" && issue.number === p.issue.number && issue.url.toLowerCase() === url.toLowerCase() && p.issue.url.toLowerCase() === url.toLowerCase(), "Expected an open, current phase issue at " + url + ".");
+}
+/** The same saved review evidence is required by the live workflow and its historical view. */
+function managedReviewComplete(o, p) {
+	const reviews = p.rounds.flatMap((r) => r.reviews);
+	const reviewers = reviewersOf(o);
+	const required = o.policy?.review || reviewers.length > 0 && o.settings.reviewRounds > 0;
+	const last = p.rounds.at(-1);
+	return !findingsOf(p).some((f) => f.status !== "fixed") && !reviews.some((r) => r.verdict === "incomplete") && (!required || reviewers.length > 0 && o.settings.reviewRounds > 0 && !!last?.reviews.length && reviewers.every((w) => reviews.filter((v) => v.persona === w.id).at(-1)?.verdict === "approve")) && last?.fixed === void 0 && !last?.reviews.some((v) => v.verdict !== "approve");
+}
+function reviewGate(o, p) {
+	requireThat(!o.policy.validation || p.delivery?.validation, "Missing successful validation evidence for " + p.title + ".");
+	requireThat(managedReviewComplete(o, p), "Review is incomplete or changes remain on “" + p.title + "”. Increase review rounds or resolve the review before continuing.");
+}
+function phaseBranch(p) {
+	const branch = "feat/mango-" + (p.issue ? p.issue.number : p.id);
+	requireThat(/^feat\/mango-[\w-]{1,80}$/.test(branch), "Invalid phase branch.");
+	return branch;
+}
+function checkedCheckout(value) {
+	const { branch, head, dirty } = object(value);
+	requireThat(workflowRef(branch) && sha$1(head) && typeof dirty === "boolean", "Check out a named branch with an initial commit.");
+	return {
+		branch,
+		head,
+		dirty
+	};
+}
+function workflowFor(o, execute, tracker, save, interrupted, checkpoint, clock) {
+	let activePolicy = o.policy;
+	const checkControl = () => {
+		if (interrupted() || activePolicy !== o.policy) throw new WorkflowInterrupted("Workflow interrupted. Resume to verify the current requirements.");
+	};
+	/** A mutation is authorized here and again by the driver after its own waits; a read only checks control. */
+	const call = async (action, authorize) => {
+		const guard = () => {
+			checkControl();
+			authorize?.();
+		};
+		requireThat(!MUTATIONS.has(action.kind) || authorize, "A workflow mutation needs its authorization.");
+		guard();
+		requireThat(execute, "Git workflow operations are unavailable.");
+		return MUTATIONS.has(action.kind) ? execute(runRepository(o), action, guard) : execute(runRepository(o), action);
+	};
+	const inspect = async () => checkedCheckout(await call({ kind: "inspect" }));
+	const defaultBranch = async () => {
+		const data = object(await call({ kind: "repository" }));
+		requireThat(workflowRef(data.default_branch) && data.full_name === repository(o).name, "Verify the GitHub repository and default branch.");
+		return data.default_branch;
+	};
+	const remoteHead = async (branch) => {
+		const data = object(await call({
+			kind: "branch",
+			branch
+		}));
+		const head = object(data.commit).sha;
+		requireThat(data.name === branch && sha$1(head), "Could not verify branch " + branch + ".");
+		return head;
+	};
+	async function prepare(i, job) {
+		const p = o.phases[i];
+		const policy = o.policy;
+		const separate = policy.branches || automaticPush(o);
+		const identity = () => JSON.stringify([
+			o.goal,
+			o.plan?.revision,
+			o.plan?.approved,
+			o.plan?.request,
+			o.settings.planFirst,
+			p.id,
+			p.revision,
+			p.assignment,
+			p.tasks?.map((t) => [
+				t.id,
+				t.status,
+				t.dispatch,
+				t.writes,
+				t.assigned
+			])
+		]);
+		const asked = identity();
+		const authorizeCheckout = () => {
+			const next = nextJob(o);
+			requireThat(o.status === "running" && policy === o.policy && o.phases[i] === p && !p.delivery && p.status === "pending" && identity() === asked && !awaitingPlan(o) && !o.plan?.request && !waitingMessages(o).length && !o.decisions?.some((x) => x.status === "pending" && (x.kind !== "question" || x.phase === p.id)) && next.kind === job.kind && "phase" in next && next.phase === i, "The phase or plan changed before checkout. Resume to verify the current requirements.");
+		};
+		let current = await inspect();
+		if (!p.delivery) {
+			const untouchedPlan = (o.settings.planFirst ? o.plan && o.plan.approved === o.plan.revision : o.format === 2 && p.assignment) && p.tasks?.every((t) => t.status === "pending" && t.startedAt === void 0 && t.endedAt === void 0 && !t.dispatch && !t.workspace && !t.report && !t.changes && !t.integration && !t.handoff && !t.fix);
+			requireThat(p.status === "pending" && p.startedAt === void 0 && p.summary === void 0 && (!p.tasks || untouchedPlan), "This phase already started without verified workflow evidence. Start a new run for this work.");
+			const previous = o.phases[i - 1]?.delivery;
+			const stack = previous && !previous.merged && previous.pushed;
+			const remote = separate && !!runRepository(o);
+			const base = remote ? stack ? previous.branch : policy.base ?? await defaultBranch() : current.branch;
+			requireThat(workflowRef(base), "Invalid base branch.");
+			if (!remote && !previous && policy.base) requireThat(base === policy.base, "Check out the requested base " + policy.base + " first.");
+			const start = remote ? await remoteHead(base) : current.head;
+			if (stack) requireThat(start === previous.head, "The previous phase branch moved.");
+			const branch = separate ? phaseBranch(p) : current.branch;
+			if (separate) {
+				requireThat(!current.dirty && base !== branch && (!remote || branch !== await defaultBranch()), "A dedicated branch needs a clean working tree and a distinct base.");
+				if (current.branch !== branch) await call({
+					kind: "checkout",
+					branch,
+					base,
+					start,
+					fetch: remote
+				}, authorizeCheckout);
+				current = await inspect();
+				requireThat(current.branch === branch && current.head === start && !current.dirty, "Could not verify the new branch at the expected base commit.");
+			}
+			p.delivery = {
+				branch,
+				base,
+				start
+			};
+			save();
+		}
+		const d = p.delivery;
+		requireThat(current.branch === d.branch && (!separate || d.branch === phaseBranch(p) && d.base !== d.branch), "Switch back to the verified phase branch " + d.branch + ".");
+		if (separate && runRepository(o)) requireThat(d.branch !== await defaultBranch(), "The phase branch is now the default branch.");
+		return {
+			d,
+			current
+		};
+	}
+	async function verifyPull(d) {
+		requireThat(d.pull && d.head, "Missing pull request or phase commit.");
+		const v = object(await call({
+			kind: "pull",
+			number: d.pull.number
+		}));
+		const repo = repository(o);
+		const head = object(v.head);
+		const base = object(v.base);
+		requireThat(v.number === d.pull.number && v.html_url === repo.url + "/pull/" + v.number && object(head.repo).full_name === repo.name && object(base.repo).full_name === repo.name && head.ref === d.branch && base.ref === d.base && head.sha === d.head && (v.state === "open" || v.merged === true), "Expected a live pull request for " + d.branch + " at " + d.head + " targeting " + d.base + ".");
+		d.pull.url = v.html_url;
+		if (v.merged === true) d.merged = true;
+		else delete d.merged;
+	}
+	async function deliver(i, d, authorize) {
+		const p = o.phases[i];
+		const policy = o.policy;
+		const { branch, head, base } = d;
+		if (!policy.pullRequests && !automaticPush(o) && !policy.ci) return;
+		requireThat(head, "A verified commit is required before publication.");
+		if (automaticPush(o) && d.pushed !== head) {
+			requireThat(branch === phaseBranch(p) && branch !== await defaultBranch(), "Direct pushes are prohibited.");
+			const rules = await call({
+				kind: "rules",
+				branch
+			});
+			requireThat(Array.isArray(rules) && !rules.length, "The phase branch has GitHub protection rules. Publish manually or choose an unprotected branch.");
+			await checkpoint?.();
+			if (await call({
+				kind: "branch",
+				branch
+			}).then((v) => object(object(v).commit).sha, () => void 0) !== head) await call({
+				kind: "publish",
+				branch,
+				head
+			}, authorize);
+		}
+		requireThat(await remoteHead(branch) === head, "Publish " + branch + " at the verified commit before continuing.");
+		d.pushed = head;
+		save();
+		if (policy.pullRequests) {
+			if (!d.pull) {
+				const list = await call({
+					kind: "find",
+					branch
+				});
+				requireThat(Array.isArray(list) && list.length <= 1, "Cannot identify a unique pull request for " + branch + ".");
+				const { title } = phaseIssue(o, i);
+				const refs = [p.issue, ...(p.tasks ?? []).flatMap((t) => t.issue ? [t.issue] : [])].map((x) => "#" + x.number);
+				await checkpoint?.();
+				authorize();
+				const made = object(list[0] ?? await call({
+					kind: "open",
+					branch,
+					base,
+					title,
+					body: "Refs " + refs.join(", ") + "\n\n" + p.summary
+				}, authorize));
+				requireThat(typeof made.number === "number" && Number.isSafeInteger(made.number) && made.number > 0, "GitHub did not return a PR number.");
+				d.pull = {
+					number: made.number,
+					url: repository(o).url + "/pull/" + made.number
+				};
+				save();
+			}
+			const number = d.pull.number;
+			await verifyPull(d);
+			requireThat(d.pull.number === number, "The pull request changed during verification.");
+		}
+		const pull = d.pull?.number;
+		if (policy.ci) await checks(d);
+		if (policy.merge && !d.merged) {
+			await checkpoint?.();
+			const authorizeMerge = () => {
+				authorize();
+				requireThat(pull && pull === d.pull?.number && d.pushed === head && (!policy.ci || d.ciPassedHead === head), "The verified pull request or checks changed before merge.");
+			};
+			await call({
+				kind: "merge",
+				number: pull,
+				head
+			}, authorizeMerge);
+			await verifyPull(d);
+			requireThat(d.merged, "GitHub has not merged the verified PR.");
+		}
+		save();
+	}
+	async function checks(d) {
+		const head = d.head;
+		requireThat(head, "Missing commit for GitHub checks.");
+		delete d.ciPassedHead;
+		const limit = ciWaitMs(o.settings);
+		if (limit) return waitChecks(d, head, limit);
+		const v = object(await call({
+			kind: "checks",
+			head
+		}));
+		const runs = v.check_runs;
+		requireThat(Array.isArray(runs) && runs.length && runs.length === v.total_count && runs.every((x) => x.head_sha === head && x.status === "completed" && x.conclusion === "success"), "Required GitHub checks are missing, pending or failed. Resume after they pass.");
+		requireThat(d.head === head, "The submitted commit changed during GitHub checks.");
+		d.ciPassedHead = head;
+	}
+	/**
+	* The opted-in bounded wait (`settings.ciWaitMs`). Pause, Stop, lost ownership, the person's message, a revoked plan
+	* approval or a changed policy end it at once without publishing. A pass is checked again before anything goes on:
+	* the same submitted commit, the branch's remote head, and the pull request.
+	*/
+	async function waitChecks(d, head, limit) {
+		const cancelled = () => {
+			if (o.status !== "running" || waitingMessages(o).length || awaitingPlan(o)) return true;
+			try {
+				checkControl();
+				return false;
+			} catch {
+				return true;
+			}
+		};
+		const now = () => clock?.now() ?? Date.now();
+		const w = await waitForChecks(head, limit, d.ci, {
+			read: () => call({
+				kind: "checks",
+				head
+			}),
+			now,
+			cancelled,
+			sleep: clock?.sleep ?? cancellableSleep(cancelled),
+			progress: (x) => {
+				d.ci = x;
+				save();
+			}
+		});
+		if (w.state === "cancelled") {
+			checkControl();
+			throw new WorkflowInterrupted(ciProblem(w));
+		}
+		requireThat(w.state === "passed", ciProblem(w));
+		requireThat(d.head === head, "The submitted commit changed during GitHub checks.");
+		if (d.pushed) requireThat(d.pushed === head && await remoteHead(d.branch) === head, "The branch " + d.branch + " moved while GitHub checks ran.");
+		if (d.pull) {
+			const number = d.pull.number;
+			await verifyPull(d);
+			requireThat(d.pull.number === number, "The pull request changed while GitHub checks ran.");
+		}
+		checkControl();
+		requireThat(d.head === head, "The submitted commit changed during GitHub checks.");
+		d.ciPassedHead = head;
+	}
+	async function verifyCompleted(p) {
+		const policy = o.policy;
+		const d = p.delivery;
+		requireThat(!p.skipped && p.status === "done" && d && (!policy.issues || p.issue), "Missing workflow evidence for " + p.title + ".");
+		reviewGate(o, p);
+		if (o.settings.commit || policy.ci || policy.pullRequests || automaticPush(o)) requireThat(d.head && d.head !== d.start, "Missing commit for " + p.title + ".");
+		if (policy.pullRequests) {
+			requireThat(d.branch === phaseBranch(p) && d.branch !== d.base && d.pushed === d.head, "Missing implementation branch for " + p.title + ".");
+			await verifyPull(d);
+			if (policy.merge) requireThat(d.merged, "A required merge is missing.");
+		} else if (automaticPush(o)) requireThat(d.head === await remoteHead(d.branch), "Published branch changed.");
+		if (policy.ci) await checks(d);
+	}
+	async function audit() {
+		const policy = o.policy;
+		requireThat(canFinalize(o), "The lead did not confirm completion. Review the remaining work before continuing.");
+		for (const p of o.phases) {
+			if (policy.taskIssues) requireThat((p.tasks ?? []).every((t) => t.issue && t.issueClosed), "Missing task issue for " + p.title + ".");
+			await verifyCompleted(p);
+		}
+		const last = o.phases.at(-1).delivery;
+		const current = await inspect();
+		requireThat(current.branch === last.branch && current.head === (last.head ?? last.start) && (!last.head || !current.dirty), "The checkout changed after the last phase.");
+	}
+	async function beforeJob(job) {
+		const policy = o.policy;
+		activePolicy = policy;
+		if (policy.review) requireThat(reviewersOf(o).length && o.settings.reviewRounds, "Add a reviewer and enable review rounds.");
+		if (job.kind === "wrap" || job.kind === "done") return audit();
+		if (job.kind === "plan" && runRepository(o)) await inspect();
+		if (!("phase" in job)) return;
+		const p = o.phases[job.phase];
+		const delivery = p.delivery;
+		const reviewedHead = delivery?.head;
+		const reviewedRound = delivery?.round;
+		const inputs = () => JSON.stringify([
+			o.goal,
+			o.runningSince,
+			o.plan?.revision,
+			o.plan?.approved,
+			o.policy,
+			runRepository(o),
+			automaticPush(o),
+			o.settings,
+			o.workflow,
+			o.checks,
+			o.lastCheck,
+			reviewersOf(o).map((w) => [
+				w.id,
+				w.agent,
+				w.model,
+				w.strictness
+			]),
+			p.id,
+			p.revision,
+			p.status,
+			p.title,
+			p.goal,
+			p.checks,
+			p.summary,
+			p.issue,
+			p.issueStale,
+			p.issueClosed,
+			p.signOff,
+			p.tasks?.map((t) => [
+				t.id,
+				t.status,
+				t.dispatch,
+				t.integration,
+				t.issue,
+				t.issueClosed
+			]),
+			p.rounds,
+			p.criteria,
+			p.closure,
+			p.delivery?.branch,
+			p.delivery?.start,
+			p.delivery?.base,
+			p.delivery?.validation
+		]);
+		const initial = job.kind === "close" ? inputs() : void 0;
+		if (o.tracker) {
+			requireThat(tracker && p.issue && !p.issueClosed, "An open phase issue is required.");
+			verifyIssue(o, p, await tracker.read(p.issue.number));
+			if (policy.taskIssues && job.kind !== "assign") {
+				requireThat(!o.tracker.dropped?.length, "Sync retired issues before dispatching revised tasks.");
+				for (const task of p.tasks ?? []) {
+					if (task.issue && task.issueStale) {
+						requireThat(task.status === "pending" && !task.issueClosed, "Check the revised task issue before dispatch.");
+						const issue = task.issue;
+						verifyIssue(o, { issue }, await tracker.read(issue.number));
+						const { title, body } = taskIssue(o, p, task);
+						await checkpoint?.();
+						const currentTask = () => !interrupted() && o.phases[job.phase] === p && p.tasks?.includes(task) && task.issue === issue && task.issueStale && task.status === "pending" && taskIssue(o, p, task).title === title && taskIssue(o, p, task).body === body;
+						requireThat(currentTask(), "Task issue update interrupted.");
+						await tracker.edit(issue.number, body, title);
+						const updated = await tracker.read(issue.number);
+						verifyIssue(o, { issue }, updated);
+						requireThat(currentTask() && updated.title === title && updated.body.replaceAll("\r", "").trim() === body.replaceAll("\r", "").trim(), "The revised task issue is not synchronized. Check issue #" + issue.number + " and resume.");
+						delete task.issueStale;
+						save();
+						continue;
+					}
+					if (!task.issue) {
+						requireThat(task.status === "pending" && !interrupted(), "Missing issue before task " + task.title);
+						const { title, body, labels } = taskIssue(o, p, task);
+						const token = recordId("issue");
+						o.tracker.creating = {
+							token,
+							title,
+							at: Date.now(),
+							phase: p.id,
+							task: task.id
+						};
+						save();
+						await checkpoint?.();
+						if (interrupted() || o.phases[job.phase] !== p || !p.tasks?.includes(task) || task.issue || task.status !== "pending") {
+							delete o.tracker.creating;
+							save();
+							checkControl();
+							throw new WorkflowInterrupted("Task issue creation interrupted. Resume to verify the current requirements.");
+						}
+						task.issue = await tracker.create(title, body + "\n" + creationMarker(token), labels);
+						delete o.tracker.creating;
+						save();
+					}
+					if ([
+						"build",
+						"fix",
+						"close"
+					].includes(job.kind) || task.status === "pending") verifyIssue(o, task, await tracker.read(task.issue.number));
+				}
+			}
+		}
+		const { d, current } = await prepare(job.phase, job);
+		if (job.kind === "close") requireThat(delivery === d && reviewedHead === d.head && reviewedRound === d.round, "The reviewed revision changed before delivery.");
+		const round = p.rounds.filter((r) => r.fixed !== void 0).length;
+		const commit = o.settings.commit || policy.ci || policy.pullRequests || automaticPush(o);
+		if (job.kind === "review" || job.kind === "close") {
+			if (commit) {
+				requireThat(!current.dirty, "Commit all phase changes on " + d.branch + " before continuing.");
+				if (d.round !== round) {
+					const start = d.head ?? d.start;
+					requireThat(current.head !== start || d.head && d.round === void 0, "No new implementation commit on " + d.branch + ".");
+					if (current.head !== start) {
+						await call({
+							kind: "verify",
+							branch: d.branch,
+							start,
+							head: current.head
+						});
+						requireThat(o.phases[job.phase] === p && p.delivery === d && reviewedHead === d.head && reviewedRound === d.round, "The reviewed revision changed during verification.");
+						d.head = current.head;
+						delete d.ciPassedHead;
+					}
+					d.round = round;
+					save();
+				}
+			}
+			requireThat(current.head === (d.head ?? d.start), "The reviewed commit changed.");
+		} else if (current.head !== (d.head ?? d.start)) {
+			requireThat(o.settings.commit && d.integrating === job.kind, "Unexpected commit before integration.");
+			await call({
+				kind: "verify",
+				branch: d.branch,
+				start: d.head ?? d.start,
+				head: current.head
+			});
+		}
+		if (job.kind === "close") {
+			const head = d.head;
+			const authorize = () => {
+				checkControl();
+				const next = nextJob(o);
+				requireThat(o.status === "running" && policy === o.policy && initial === inputs() && o.phases[job.phase] === p && p.delivery === d && delivery === d && d.head === head && (!commit || d.round === round), "The phase or workflow changed. Resume to verify the current requirements.");
+				requireThat(next.kind === "close" && next.phase === job.phase && !p.skipped && !p.revisionRequested && !waitingMessages(o).length && !p.tasks?.some((t) => t.status === "working" || t.status === "pending" || t.isolated && t.status === "done" && t.integration !== "integrated") && !o.decisions?.some((x) => x.status === "pending") && !closureHolds(o, p).length && !d.integrating && o.outcome?.kind !== "incomplete" && (o.checks === 0 && !o.lastCheck || o.checks > 0 && o.checks < 2 && o.lastCheck === "added"), "Publication paused. Resolve pending messages, decisions and phase requirements before continuing.");
+				reviewGate(o, p);
+			};
+			authorize();
+			await deliver(job.phase, d, authorize);
+			authorize();
+		}
+	}
+	return {
+		beforeJob,
+		verifyCompleted
+	};
+}
+// app/utils/runDecisions.ts
+function syncCriteria(o, p, supplied = p.criteria) {
+	if (!o.format) return;
+	p.criteria = [...new Set(p.checks ?? [])].map((description) => {
+		const current = p.criteria?.find((c) => c.description === description);
+		if (current) return current;
+		const automated = observedTestCommand(description);
+		return {
+			id: recordId("c"),
+			description,
+			method: automated ? "test" : "manual",
+			required: false,
+			result: "pending"
+		};
+	});
+	for (const t of p.tasks ?? []) if (t.criteria) t.criteria = t.criteria.flatMap((id) => {
+		const description = supplied?.find((c) => c.id === id)?.description;
+		const current = p.criteria?.find((c) => c.id === id || c.description === description);
+		return current ? [current.id] : [];
+	});
+}
+/** The current round limit can be raised, but the absolute cap cannot. */
+function canRequestRewrite(o, phase) {
+	return !reviewersOf(o).length || phase.rounds.length < 5;
+}
+/** A pending rebuild or a saved rebuild still awaiting its first independent review. */
+function rewriteBlocked(o, p) {
+	return !canRequestRewrite(o, p) && (p.summary === void 0 || !!p.revisionRequested || !!p.rounds.at(-1)?.rewritten);
+}
+var REWRITE_LIMIT = "All five review rounds are used. Start a new run with the outstanding requirements.";
+function revisePhase(o, p) {
+	invalidate(p);
+	const i = o.phases.indexOf(p);
+	for (const t of p.tasks ?? []) if (t.status === "done" && t.isolated) supersedeTask(o, i, t);
+	delete p.summary;
+	delete p.screenshot;
+	if (p.delivery) {
+		delete p.delivery.validation;
+		delete p.delivery.ciPassedHead;
+		delete p.delivery.round;
+	}
+	for (const d of o.decisions ?? []) if (d.kind === "closure" && d.phase === p.id && d.status === "pending") d.status = "cancelled";
+}
+function invalidate(p) {
+	p.revision = (p.revision ?? 0) + 1;
+	delete p.closure;
+	for (const e of p.evidence ?? []) e.stale = true;
+	for (const c of p.criteria ?? []) if (c.result !== "pending") c.result = "unverified";
+}
+function recordEvidence(p, data) {
+	const c = p.criteria?.find((c) => c.id === data.criterion);
+	if (data.criterion && !c || !data.summary.trim()) return;
+	const list = p.evidence ??= [];
+	if (list.length >= 200) return;
+	if (c) {
+		for (const older of list) if (older.criterion === c.id) older.stale = true;
+		if (c.method === "test" && data.source === "tool" && matchesTest(c, data) && exitedRun(data) && !data.stale) c.result = data.exit === 0 ? "passed" : "failed";
+		else if (data.source === "manual" && c.method === "manual" || data.source === "reviewer" && c.method === "review") c.result = "passed";
+		else c.result = "unverified";
+	}
+	list.push({
+		...data,
+		id: recordId("e"),
+		revision: p.revision ?? 0,
+		summary: data.summary.slice(0, 2e3)
+	});
+}
+function confirmCriterion(o, p, criterionId, summary, files = []) {
+	const c = p.criteria?.find((c) => c.id === criterionId);
+	if (!o.phases.includes(p) || p.status === "done" || !c || c.method !== "manual" || !summary.trim() || files.length > 10) return false;
+	recordEvidence(p, {
+		actor: "user",
+		source: "manual",
+		criterion: c.id,
+		at: Date.now(),
+		summary,
+		file: files[0]
+	});
+	for (const file of files.slice(1)) recordEvidence(p, {
+		actor: "user",
+		source: "manual",
+		at: Date.now(),
+		summary,
+		file
+	});
+	return c.result === "passed";
+}
+function closureHolds(o, p, signingOff = false) {
+	if (!o.format || p.skipped) return [];
+	if (rewriteBlocked(o, p)) return [REWRITE_LIMIT];
+	const first = p.rounds.findLastIndex((r) => r.rewritten) + 1;
+	if (first && reviewersOf(o).some((w) => !p.rounds[first]?.reviews.some((v) => v.persona === w.id))) return ["Review required after rewrite. Increase review rounds to continue."];
+	if (owedRechecks(o, p, (r) => dueReviewers(o, p, r)).length) return ["Recheck required after the fix. Increase review rounds to continue."];
+	if (p.closure?.revision === (p.revision ?? 0) && p.closure.exception) return [];
+	const holds = [];
+	for (const c of p.criteria ?? []) {
+		if (!c.required && !(o.settings.requireTests && c.method === "test")) continue;
+		if (!criterionPasses(p, c)) holds.push(c.description);
+	}
+	if (o.settings.requireTests) {
+		const tests = /* @__PURE__ */ new Map();
+		for (const e of p.evidence ?? []) if (e.source === "tool" && !e.stale && e.revision === (p.revision ?? 0)) tests.set(e.command ?? e.criterion ?? "", e);
+		if (!tests.size && !p.criteria?.some((c) => c.method === "test")) holds.push("Required tests have no current result");
+		for (const e of tests.values()) {
+			if (e.criterion && p.criteria?.some((c) => c.id === e.criterion && c.method === "test")) continue;
+			if (e.criterion || !e.command || !observedTestCommand(e.command) || !exitedRun(e) || e.exit !== 0) holds.push(e.summary);
+		}
+	}
+	if (o.settings.holdBlockers !== false) {
+		for (const r of p.rounds) for (const v of r.reviews) for (const f of v.findings) if (f.status === "open" && findingBlocks(o, v.persona, f)) holds.push(f.title);
+	}
+	for (const b of o.batches ?? []) for (const item of b.items) if ((!item.phase || item.phase === p.id) && ["open", "addressed"].includes(item.status)) holds.push(item.text.slice(0, 120));
+	if (!signingOff && (o.settings.signOff || p.signOff) && p.closure?.revision !== (p.revision ?? 0)) holds.push("Phase sign-off required");
+	return holds;
+}
+function ask(o, input, now) {
+	const list = o.decisions ??= [];
+	const pending = list.find((d) => d.status === "pending" && d.kind === input.kind && d.phase === input.phase && d.task === input.task);
+	if (pending && pending.revision === input.revision && pending.question === input.question) return pending;
+	if (pending) pending.status = "cancelled";
+	if (list.length >= 200) return;
+	const d = {
+		...input,
+		status: "pending",
+		id: recordId("d"),
+		at: now
+	};
+	list.push(d);
+	return d;
+}
+function awaitingPlan(o) {
+	return !!o.settings.planFirst && (!o.plan || o.plan.approved !== o.plan.revision);
+}
+/** Keep user references valid across a replacement, including dropped scopes.
+* A matching task key identifies a successor only within the original phase.
+* Without one the feedback stays open on its phase, or on the run. */
+function reconcileScopes(o, previous) {
+	for (const old of previous) {
+		const phase = o.phases.find((p) => p.id === old.id);
+		if (phase === old) continue;
+		for (const batch of o.batches ?? []) {
+			if (!phase && batch.delegated === old.id) delete batch.delegated;
+			for (const item of batch.items) {
+				if (item.phase !== old.id) continue;
+				if (!phase) delete item.phase;
+				if (item.evidence && !phase?.evidence?.some((e) => e.id === item.evidence)) delete item.evidence;
+			}
+		}
+		for (const t of old.tasks ?? []) {
+			const successor = phase?.tasks?.find((x) => x.id === t.id || t.key && x.key === t.key);
+			if (successor === t) continue;
+			if (o.tracker && t.issue && !t.issueClosed) {
+				if (successor && !successor.issue) {
+					successor.issue = t.issue;
+					successor.issueStale = true;
+				} else if (!successor && !o.tracker.dropped?.some((x) => x.number === t.issue.number)) (o.tracker.dropped ??= []).push(t.issue);
+			}
+			for (const b of o.batches ?? []) for (const item of b.items) {
+				if (item.task !== t.id) continue;
+				if (successor) item.task = successor.id;
+				else delete item.task;
+			}
+			for (const m of o.messages ?? []) if (m.task === t.id) {
+				if (successor) m.task = successor.id;
+				else delete m.task;
+			}
+		}
+	}
+	for (const d of o.decisions ?? []) if (d.status === "pending" && d.phase) {
+		const p = o.phases.find((x) => x.id === d.phase);
+		if (!p || d.task && !p.tasks?.some((t) => t.id === d.task)) d.status = "cancelled";
+	}
+}
+function askPlan(o, now) {
+	if (!o.plan || o.plan.refresh?.length) return;
+	ask(o, {
+		kind: "plan",
+		revision: o.plan.revision,
+		question: "Review and approve the proposed plan."
+	}, now);
+}
+function propose(o, now, previous, revalidate = false) {
+	if (!o.settings.planFirst) return;
+	const history = o.plan?.history ?? [];
+	if (previous && o.plan) history.push({
+		revision: o.plan.revision,
+		phases: JSON.parse(JSON.stringify(previous))
+	});
+	for (const p of o.phases) if (p.status === "pending") p.tasks ??= [];
+	const refresh = revalidate ? o.phases.filter((p) => p.assignment && assignmentDue(o, p)).map((p) => p.id) : [];
+	for (const d of o.decisions ?? []) if (d.kind === "plan" && d.status === "pending") d.status = "cancelled";
+	o.plan = {
+		revision: (o.plan?.revision ?? 0) + 1,
+		history: history.slice(-6),
+		...refresh.length ? { refresh } : {}
+	};
+	askPlan(o, now);
+}
+function validProposal(o, phases) {
+	if (!Array.isArray(phases) || !phases.length || phases.length > 24 || phases.some((p) => !p || typeof p !== "object") || new Set(phases.map((p) => p.id)).size !== phases.length) return false;
+	const ids = /* @__PURE__ */ new Set();
+	for (const p of phases) {
+		const guide = stageGuide(o, p);
+		if (!validRunId(p.id) || typeof p.title !== "string" || !p.title.trim() || p.title.length > 120 || typeof p.goal !== "string" || !p.goal.trim() || p.goal.length > 1500 || p.tasks !== void 0 && (!Array.isArray(p.tasks) || p.tasks.some((t) => !t || typeof t !== "object")) || p.criteria !== void 0 && (!Array.isArray(p.criteria) || p.criteria.some((c) => !c || !validRunId(c.id))) || guide?.explicitWorkers && (!p.tasks?.length || !o.personas.some((w) => w.role === "worker")) || guide?.forbidWorkers && !!p.tasks?.length || !validGraph(p.tasks ?? [], p.criteria?.map((c) => c.id))) return false;
+		for (const t of p.tasks ?? []) {
+			if (ids.has(t.id) || typeof t.title !== "string" || typeof t.brief !== "string" || !t.title.trim() || !t.brief.trim() || t.title.length > 120 || t.brief.length > 3e3 || t.groupId && !o.workerGroups?.some((g) => g.id === t.groupId)) return false;
+			ids.add(t.id);
+		}
+	}
+	return true;
+}
+/** Copy only editable proposal fields. In particular, a remote edit cannot set worktree paths, issues or results. */
+function editPlan(o, revision, phases) {
+	if (!awaitingPlan(o) || o.plan?.revision !== revision || o.plan.request || o.plan.refresh || !validProposal(o, phases)) return false;
+	const locked = o.phases.filter((p) => p.status !== "pending");
+	if (locked.some((p, i) => phases[i]?.id !== p.id)) return false;
+	const next = [...locked];
+	for (const input of phases.slice(locked.length)) {
+		const old = o.phases.find((p) => p.id === input.id);
+		if ((input.tasks?.length ?? 0) > 8 || input.checks !== void 0 && (!Array.isArray(input.checks) || input.checks.length > 4 || input.checks.some((c) => typeof c !== "string" || !c.trim() || c.length > 240))) return false;
+		const p = {
+			...old,
+			id: input.id,
+			title: input.title,
+			goal: input.goal,
+			status: "pending",
+			rounds: [],
+			independent: input.independent === true && next.length > 0,
+			checks: input.checks?.slice(),
+			signOff: !!input.signOff,
+			tasks: input.tasks?.map((t) => ({
+				id: t.id,
+				key: t.key,
+				title: t.title,
+				brief: t.brief,
+				reads: t.reads?.slice(),
+				writes: t.writes?.slice(),
+				resources: t.resources?.slice(),
+				dependsOn: t.dependsOn?.slice(),
+				groupId: t.groupId,
+				criteria: t.criteria?.slice(),
+				persona: "",
+				status: "pending"
+			})) ?? []
+		};
+		if (p.issue) p.issueStale = true;
+		syncCriteria(o, p);
+		next.push(p);
+	}
+	const workflow = requiredStages(o);
+	if (!validProposal(o, next) || workflow && workflowProblems(workflow, next).length) return false;
+	for (const p of o.phases) if (o.tracker && p.issue && !next.some((x) => x.id === p.id)) (o.tracker.dropped ??= []).push(p.issue);
+	if (o.tracker) o.tracker.stale = true;
+	const previous = o.phases;
+	o.phases = next;
+	reconcileScopes(o, previous);
+	for (const p of next.slice(locked.length)) p.assignment = assignmentProvenance(o, p);
+	propose(o, Date.now(), previous);
+	return true;
+}
+function answerDecision(o, id, revision, answer, action, attachments = []) {
+	const d = o.decisions?.find((x) => x.id === id);
+	const now = Date.now();
+	if (!d || d.status !== "pending" || d.revision !== revision || typeof answer !== "string" || answer.length > 4e3 || ![
+		"approve",
+		"answer",
+		"changes",
+		"accept",
+		"draft",
+		"clarify"
+	].includes(action) || attachments.length > 10 || !["approve", "draft"].includes(action) && !answer.trim()) return false;
+	const p = o.phases.find((x) => x.id === d.phase);
+	if (d.kind === "publication") {
+		const intent = o.tracker?.creating;
+		if (!intent || intent.at !== revision || action !== "answer") return false;
+		const candidate = answer.trim().replace(/^#/, "");
+		if (candidate.toLowerCase() === "retry") delete o.tracker.creating;
+		else if (/^[1-9]\d{0,9}$/.test(candidate) && Number(candidate) <= 2147483647) intent.candidate = Number(candidate);
+		else return false;
+	} else if (d.kind === "plan") {
+		if (!o.plan || o.plan.refresh || o.plan.revision !== revision || !awaitingPlan(o)) return false;
+		if (action === "approve") {
+			if (!validProposal(o, o.phases)) return false;
+			o.plan.approved = revision;
+		} else if (action === "draft" && !o.phases.some((p) => p.status !== "pending" || p.issue)) {
+			o.status = "draft";
+			delete o.startedAt;
+			delete o.waiting;
+			delete o.note;
+		} else if (action === "changes" || action === "clarify") o.plan.request = id;
+		else return false;
+	} else {
+		if (!p || p.status === "done") return false;
+		if (d.kind === "closure") {
+			if ((p.revision ?? 0) !== revision || rewriteBlocked(o, p)) return false;
+			if (action === "approve" && closureHolds(o, p, true).length) return false;
+			if ((action === "approve" || action === "accept") && managed(o) && !managedReviewComplete(o, p)) return false;
+			if (action === "changes" || action === "clarify") {
+				if (!canRequestRewrite(o, p)) return false;
+				revisePhase(o, p);
+				p.revisionRequested = id;
+			} else if (action === "accept" || action === "approve") p.closure = {
+				at: now,
+				revision,
+				...action === "accept" ? { exception: answer } : {}
+			};
+			else return false;
+		} else if (action !== "answer" && action !== "clarify") return false;
+		else if (d.kind === "dependency") {
+			const failed = p.tasks?.find((t) => t.status === "failed" && p.tasks?.some((x) => x.status === "pending" && x.dependsOn?.includes(t.id)));
+			if (!failed) return false;
+			failed.handoff ??= {
+				at: now,
+				persona: failed.persona,
+				report: failed.report ?? "Failed prerequisite"
+			};
+			failed.status = "pending";
+			delete failed.endedAt;
+			d.task = failed.id;
+		}
+	}
+	Object.assign(d, {
+		status: "answered",
+		answer,
+		action,
+		answeredAt: now,
+		attachments
+	});
+	o.updatedAt = now;
+	return true;
+}
+function taskQuestion(o, p, t, block, now) {
+	if (typeof block.question !== "string" || !block.question.trim() || block.question.length > 2e3 || (o.decisions?.filter((d) => d.phase === p.id && d.kind === "question").length ?? 0) >= 20) return false;
+	const options = Array.isArray(block.options) ? block.options.filter((x) => typeof x === "string").slice(0, 8).map((x) => x.slice(0, 200)) : [];
+	const d = ask(o, {
+		kind: "question",
+		phase: p.id,
+		task: t.id,
+		persona: t.persona,
+		question: block.question,
+		options,
+		revision: (o.decisions?.length ?? 0) + 1
+	}, now);
+	if (!d) return false;
+	if (block.recipient && block.recipient !== t.persona && o.personas.some((x) => x.id === block.recipient) && (o.settings.extraTurns ?? 0) > 0) d.adviser = String(block.recipient);
+	t.status = "pending";
+	return true;
+}
+function validFeedback(o, item) {
+	const phase = o.phases.find((p) => p.id === item.phase);
+	const fields = [
+		item.x,
+		item.y,
+		item.width,
+		item.height
+	];
+	return validRunId(item.id) && typeof item.text === "string" && !!item.text.trim() && item.text.length <= 4e3 && [
+		"low",
+		"normal",
+		"high"
+	].includes(item.priority) && (!item.phase || phase) && (!item.task || phase?.tasks?.some((t) => t.id === item.task)) && (!item.evidence || phase?.evidence?.some((e) => e.id === item.evidence)) && (!item.path || safeScope(item.path)) && (!item.side || ["before", "after"].includes(item.side)) && (item.start === void 0 || Number.isInteger(item.start) && item.start > 0) && (item.end === void 0 || Number.isInteger(item.end) && item.end >= (item.start ?? 1)) && fields.every((n) => n === void 0 || Number.isFinite(n) && n >= 0 && n <= 1) && (item.x ?? 0) + (item.width ?? 0) <= 1 && (item.y ?? 0) + (item.height ?? 0) <= 1;
+}
+function confirmFeedback(o, id, reason) {
+	const item = o.batches?.flatMap((b) => b.items).find((x) => x.id === id);
+	if (!item || ["verified", "dismissed"].includes(item.status)) return false;
+	if (reason?.trim()) {
+		item.status = "dismissed";
+		item.response = reason.slice(0, 2e3);
+	} else if (item.status === "addressed") item.status = "verified";
+	else return false;
+	return true;
+}
+// app/utils/runFacts.ts
+/** Match the saved work reviewed by a completion turn. Excludes mutable controls,
+* publication receipts, wall clocks and chat history. */
+function completionRevision(o) {
+	const inputs = JSON.stringify([
+		o.goal,
+		o.plan?.revision,
+		o.plan?.approved,
+		o.phases.map((p) => [
+			p.id,
+			p.revision ?? 0,
+			p.title,
+			p.goal,
+			p.checks ?? [],
+			p.summary,
+			!!p.skipped,
+			p.delivery?.head,
+			p.delivery?.branch,
+			p.criteria?.map((c) => [
+				c.id,
+				c.description,
+				c.method,
+				c.required
+			]) ?? [],
+			p.tasks?.map((t) => [
+				t.id,
+				t.status,
+				t.dispatch,
+				t.integration,
+				t.workspace?.result
+			]) ?? []
+		])
+	]);
+	const env = envOf(o.projectPath);
+	return fingerprint(env ? toShared(inputs, env) : inputs);
+}
+function checkSuperseded(o) {
+	return o.lastCheck === "complete" && o.checkedRevision !== void 0 && o.checkedRevision !== completionRevision(o);
+}
+/** Only the driver allocates ids. Callers may supply the next id explicitly
+* or read it from the appended row. Never accept a replay of an old id. */
+function recordAttempt(o, attempt) {
+	const sequence = o.attemptSequence ?? 0;
+	const id = "a" + sequence;
+	if (o.format !== 2 || attempt.id !== void 0 && attempt.id !== id || !Number.isSafeInteger(sequence + 1) || sequence < 0 || o.attempts?.some((a) => a.id === id)) return false;
+	const row = {
+		...attempt,
+		id
+	};
+	if (!validAttempt(row)) return false;
+	const rows = o.attempts ??= [];
+	rows.push(row);
+	o.attemptSequence = sequence + 1;
+	trimAttempts(o);
+	return rows.at(-1)?.id === id;
+}
+/**
+* Whether a phase's saved pull request is the run's own: in the run's repository, its number in the URL, from the
+* phase's dedicated branch. Shared by the outcome and the graph, so neither calls a foreign pull request delivered.
+*/
+function ownPull(o, p) {
+	const d = p.delivery;
+	const repo = parseRepo(runRepository(o));
+	if (!repo || !d?.pull || !Number.isSafeInteger(d.pull.number) || d.pull.number < 1 || d.pull.url !== `https://${repo.host}/${repo.owner}/${repo.repo}/pull/${d.pull.number}`) return false;
+	try {
+		return d.branch === phaseBranch(p);
+	} catch {
+		return false;
+	}
+}
+/** Display only. The driver still schedules from the saved status, jobs and gates.
+* A legacy wrap can have reached "done" after a negative or missing check. */
+function runOutcome(o) {
+	if (o.status === "paused") {
+		const code = o.noteCode?.code;
+		if (code === "stopped" || !code && o.events.at(-1)?.kind === "stopped") return "stopped";
+		if (code === "closed" || code === "coordinatorGone") return "interrupted";
+		return o.outcome?.kind === "incomplete" ? "incomplete" : "paused";
+	}
+	if (o.status !== "done") return o.status;
+	if (o.outcome?.kind === "incomplete" || checkSuperseded(o) || o.lastCheck === "stuck" || o.lastCheck === "added" || o.phases.some((p) => p.status !== "done" || p.delivery?.integrating || !p.skipped && (p.revisionRequested || p.tasks?.some((t) => t.status === "pending" || t.status === "working" || t.isolated && t.status === "done" && t.integration !== "integrated"))) || o.decisions?.some((d) => d.status === "pending") || awaitingPlan(o) || o.plan?.request || waitingMessages(o).length || o.tracker?.pushPending || o.tracker?.creating) return "incomplete";
+	if (!Number.isInteger(o.checks) || o.checks < 1 || o.checks > 2 || o.lastCheck !== "complete" || o.outcome?.kind === "unverified" || o.phases.every((p) => p.skipped)) return "unverified";
+	const policy = managed(o) ? o.policy : void 0;
+	const reviewers = reviewersOf(o);
+	let exception = false;
+	for (const p of o.phases) {
+		if (policy) {
+			const d = p.delivery;
+			if (p.skipped || !d || policy.issues && !p.issue || policy.validation && !d.validation || !managedReviewComplete(o, p) || (o.settings.commit || policy.ci || policy.pullRequests || automaticPush(o)) && (!d.head || d.head === d.start) || (policy.ci || policy.pullRequests || automaticPush(o)) && d.pushed !== d.head || policy.ci && d.ciPassedHead !== d.head || policy.pullRequests && (!d.pull || d.branch === d.base || policy.merge && !d.merged) || policy.taskIssues && p.tasks?.some((t) => !t.issue || !t.issueClosed)) return "unverified";
+			if (policy.pullRequests && !ownPull(o, p)) return "unverified";
+		}
+		if (p.skipped) {
+			exception = true;
+			continue;
+		}
+		if (p.closure?.revision === (p.revision ?? 0) && p.closure.exception) {
+			exception = true;
+			if (!policy) continue;
+		}
+		if (closureHolds(o, p).length) return "unverified";
+		const first = p.rounds.findLastIndex((r) => r.rewritten) + 1;
+		if (o.settings.reviewRounds && reviewers.some((r) => !p.rounds[first]?.reviews.some((v) => v.persona === r.id))) return "unverified";
+		if (policy) continue;
+		for (const round of p.rounds) for (const review of round.reviews) {
+			if (review.verdict === "incomplete") return "unverified";
+			if (review.findings.some((f) => f.status !== "fixed" && findingBlocks(o, review.persona, f))) return "unverified";
+		}
+	}
+	if (o.outcome?.kind === "exceptions" && !exception) return "unverified";
+	return exception ? "exceptions" : "complete";
+}
+// app/utils/runKnowledge.ts
+/** Lines per section, characters per line, files per phase, characters in all. */
+var KNOWLEDGE = {
+	lines: 8,
+	line: 220,
+	files: 8,
+	all: 2400
+};
+var text = (s) => maskCredentials((s ?? "").replace(/\s+/g, " ").trim(), KNOWLEDGE.line);
+/** One phase's part, newest facts first. `finished`: summaries count only once a phase is done. */
+function phaseKnowledge(o, p, n, out) {
+	const at = `phase ${n + 1}`;
+	const revision = p.revision ?? 0;
+	for (const e of [...p.evidence ?? []].reverse()) {
+		if (e.stale || e.revision !== revision) {
+			out.stale++;
+			continue;
+		}
+		if (e.source === "tool" && e.command && exitedRun(e)) out.observed.push({
+			text: `${text(e.command)} exited ${e.exit}`,
+			source: `${at}, ${e.id}`
+		});
+		else if (e.source === "manual") out.observed.push({
+			text: `The person confirmed: ${text(e.summary)}`,
+			source: `${at}, ${e.id}`
+		});
+	}
+	for (const c of p.criteria ?? []) if (c.result === "passed" || c.result === "failed") out.observed.push({
+		text: `${text(c.description)}: ${c.result}`,
+		source: `${at}, ${c.id}`
+	});
+	else if (c.required) out.limits.push({
+		text: `${text(c.description)}: ${c.result === "pending" ? "not checked yet" : "unverified"}`,
+		source: `${at}, ${c.id}`
+	});
+	const files = p.changes?.files;
+	if (files?.length) {
+		const shown = files.slice(0, KNOWLEDGE.files).map((f) => text(f)).join(", ");
+		out.observed.push({
+			text: `Changed ${files.length} file${files.length === 1 ? "" : "s"}: ${shown}${files.length > KNOWLEDGE.files ? ", …" : ""}`,
+			source: `${at}, diff`
+		});
+	}
+	if (p.incompleteDiff) out.limits.push({
+		text: "The diff of this phase is incomplete: what changed is not fully known.",
+		source: at
+	});
+	for (const t of p.tasks ?? []) if (t.status === "failed") out.limits.push({
+		text: `Task failed: ${text(t.title)}`,
+		source: `${at}, ${t.id}`
+	});
+	for (const r of p.rounds) for (const v of r.reviews) {
+		if (v.verdict === "incomplete") out.limits.push({
+			text: "A review could not be completed and gave no approval.",
+			source: `${at}, review`
+		});
+		for (const f of v.findings) if (f.status === "deferred") out.limits.push({
+			text: `Open ${f.severity} finding: ${text(f.title)}${f.where ? ` (${text(f.where)})` : ""}`,
+			source: `${at}, ${f.id}`
+		});
+	}
+	if (p.status === "done" && !p.skipped && p.summary?.trim()) out.interpreted.push({
+		text: text(p.summary),
+		source: `${at}, lead summary`
+	});
+	if (p.skipped) out.limits.push({
+		text: "Skipped: the person closed its issue.",
+		source: at
+	});
+	if (!o.settings.recheckApprovers && p.rounds.length) {
+		const changed = [...new Set(approverImpact(o, p, p.rounds.length).flatMap((x) => x.files ?? []))];
+		if (changed.length) {
+			const shown = changed.slice(0, KNOWLEDGE.files).map((f) => text(f)).join(", ");
+			out.limits.push({
+				text: `Fixes changed approved files without a recheck: ${shown}${changed.length > KNOWLEDGE.files ? ", …" : ""}`,
+				source: `${at}, review`
+			});
+		}
+	}
+	for (const d of o.decisions ?? []) {
+		if (d.phase !== p.id || d.status !== "answered" || !d.answer?.trim() || d.kind === "plan" || d.kind === "publication") continue;
+		if (d.adviser) out.interpreted.push({
+			text: `Advice on "${text(d.question)}": ${text(d.answer)}`,
+			source: `${at}, ${d.id}`
+		});
+		else out.observed.push({
+			text: `The person decided on "${text(d.question)}": ${text(d.answer)}`,
+			source: `${at}, ${d.id}`
+		});
+	}
+}
+/**
+* `scope` `run`: the finished phases before `at` and phase `at` itself (a fresh lead's orientation); `phase`: phase `at`
+* alone (a review). Newest phases first, so the bound drops the oldest.
+*/
+function runKnowledge(o, at, scope = "run") {
+	const out = {
+		observed: [],
+		interpreted: [],
+		limits: [],
+		stale: 0
+	};
+	const from = scope === "phase" ? at : 0;
+	for (let n = Math.min(at, o.phases.length - 1); n >= from; n--) {
+		const p = o.phases[n];
+		if (n < at && p.status !== "done") continue;
+		phaseKnowledge(o, p, n, out);
+	}
+	return out;
+}
+/** The prompt text: '' when there is nothing to say. Each section and the whole stay within `KNOWLEDGE`. */
+function knowledgeLines(k) {
+	let room = KNOWLEDGE.all;
+	const section = (title, lines) => {
+		const shown = [];
+		for (const l of lines.slice(0, KNOWLEDGE.lines)) {
+			const line = `- ${l.text} [${l.source}]`;
+			if (line.length > room) break;
+			shown.push(line);
+			room -= line.length;
+		}
+		if (!shown.length) return "";
+		const more = lines.length - shown.length;
+		return `${title}\n${shown.join("\n")}${more > 0 ? `\n- and ${more} more` : ""}`;
+	};
+	return [
+		section("Observed by Mango in the record (source in brackets):", k.observed),
+		section("What the finished phases built, as the lead summarized it (claims, not checked by Mango):", k.interpreted),
+		section("Limits and open points:", k.limits),
+		k.stale ? `${k.stale} earlier observation${k.stale === 1 ? " is" : "s are"} stale: the phase changed after ${k.stale === 1 ? "it" : "them"}, so ${k.stale === 1 ? "it is" : "they are"} left out.` : ""
+	].filter(Boolean).join("\n\n");
+}
 /** How long one message may be (a goal message: as long as a goal). */
 var MESSAGE_MAX = 4e3;
 var GOAL_MAX = 2e4;
-var LEN$1 = {
+var LEN = {
 	name: 40,
 	focus: 160,
 	brief: 4e3,
@@ -7295,19 +9598,47 @@ var PROVIDERS = [
 	"custom"
 ];
 var clampParallel = (n) => clampInt(n, 1, 4, DEFAULT_SETTINGS.parallel);
-var clampRounds = (n) => clampInt(n, 0, 5, DEFAULT_SETTINGS.reviewRounds);
+var clampRounds = (n) => typeof n === "number" && Number.isInteger(n) && n >= 0 ? Math.min(n, 5) : DEFAULT_SETTINGS.reviewRounds;
 /**
 * What the run does next, from the record alone. The person's waiting messages come before anything else but closing
 * a phase (which takes no turn): the lead takes them in the plan, or in a turn of its own (`steer`) once the turns in
 * flight are over, so nothing new starts on a plan they may change.
 */
 function nextJob(o) {
+	const current = o.phases.find((p) => p.status !== "done");
+	if ((!o.planned || current) && missingWorkers(o)) return {
+		kind: "hold",
+		phase: -1,
+		reason: "This workflow requires a worker. Add a worker before starting."
+	};
+	if (current && rewriteBlocked(o, current)) return {
+		kind: "hold",
+		phase: -1,
+		reason: REWRITE_LIMIT
+	};
 	const waiting = waitingMessages(o);
 	if (!o.planned || o.plan?.request) return waiting.length ? {
 		kind: "plan",
 		messages: waiting
 	} : { kind: "plan" };
 	const i = o.phases.findIndex((p) => p.status !== "done");
+	if (o.settings.planFirst && o.plan?.refresh?.length) {
+		if (waiting.length) return {
+			kind: "steer",
+			at: i >= 0 ? i : AFTER_PHASES,
+			messages: waiting
+		};
+		const phase = o.phases.findIndex((p) => p.id === o.plan.refresh[0]);
+		if (phase >= 0 && assignmentDue(o, o.phases[phase])) return {
+			kind: "assign",
+			phase
+		};
+		return {
+			kind: "hold",
+			phase: -1,
+			reason: "Awaiting plan approval."
+		};
+	}
 	if (awaitingPlan(o)) return {
 		kind: "hold",
 		phase: -1,
@@ -7315,7 +9646,28 @@ function nextJob(o) {
 	};
 	const job = i >= 0 ? phaseJob(o, i) : null;
 	if (job?.kind === "close") {
-		const holds = closureHolds(o, o.phases[i]);
+		const p = o.phases[i];
+		if (managed(o) && waiting.length) return {
+			kind: "steer",
+			at: i,
+			messages: waiting
+		};
+		if (pendingDecision(o, p)) return {
+			kind: "hold",
+			phase: -1,
+			reason: "Waiting for a decision."
+		};
+		if (managed(o) && !managedReviewComplete(o, p) && !waiting.length) return {
+			kind: "hold",
+			phase: -1,
+			reason: p.rounds.length >= 5 ? REWRITE_LIMIT : "Review is incomplete. Increase review rounds or resolve the review before continuing."
+		};
+		const holds = closureHolds(o, p);
+		if (!holds.length && managed(o) && o.lastCheck === "added" && o.checks >= 2) return {
+			kind: "hold",
+			phase: -1,
+			reason: "The last allowed check added work that cannot be verified. Send a revised goal before publication."
+		};
 		if (!holds.length) return job;
 		if (!waiting.length) return {
 			kind: "hold",
@@ -7345,8 +9697,14 @@ function nextJob(o) {
 		}
 	}
 	if (job) return job;
-	if (o.checks === 0 || o.lastCheck === "added" && o.checks < 2) return { kind: "check" };
-	if (o.summary === void 0) return { kind: "wrap" };
+	const hold = completionHold(o);
+	if (hold) return {
+		kind: "hold",
+		phase: -1,
+		reason: hold
+	};
+	if (!confirmed(o)) return { kind: "check" };
+	if (!o.summary?.trim()) return { kind: "wrap" };
 	return { kind: "done" };
 }
 /** Only approved, disjoint worktree tasks can use spare slots in the next phase.
@@ -7361,11 +9719,35 @@ function parallelWork(o) {
 	if (!p || p.signOff || p.summary !== void 0 || p.revisionRequested || !next?.independent || !next.tasks?.length || !p.tasks?.some((t) => t.status === "working") || [...p.tasks, ...next.tasks].some((t) => !t.key || !t.writes?.length || t.fix || t.handoff || t.isolated === false || t.status === "failed" || t.integration === "conflict")) return;
 	if (p.tasks.some((a) => next.tasks.some((b) => conflicts(a, b) || a.resources?.some((r) => b.resources?.includes(r))))) return;
 	const { reservations } = placements(o, next, next.tasks);
-	if (reservations.size) return {
+	if (!reservations.size || refreshSplit(o, next) || refreshSplit(o, p)) return;
+	return {
 		kind: "work",
 		phase: i + 1,
 		tasks: [...reservations.keys()]
 	};
+}
+/** A published issue can be transferred or closed. A launch cannot. */
+function reserved(t) {
+	return t.status !== "pending" || t.startedAt !== void 0 || !!(t.dispatch || t.workspace || t.integration || t.handoff || t.fix);
+}
+/** Without provenance, keep legacy assignments. An empty array means replace every scope. */
+function refreshSplit(o, p) {
+	if (!o.format || !p.assignment || !workersOf(o).length || p.summary !== void 0) return;
+	const state = assignmentValidity(o, p);
+	if (state.status === "valid") return;
+	const tasks = p.tasks ?? [];
+	const keep = tasks.filter((t) => state.valid.includes(t.id) || reserved(t));
+	if (tasks.length && keep.length === tasks.length && !state.missing.length) return;
+	return keep;
+}
+/** Shared with the read-only graph. Never spend a split turn when the lead
+* has already chosen to work alone or the existing graph is current. */
+function assignmentDue(o, p) {
+	if (p.summary !== void 0 || p.revisionRequested || p.status === "done") return false;
+	const guide = stageGuide(o, p);
+	if (guide?.forbidWorkers) return false;
+	if (!p.tasks?.length && guide?.explicitWorkers && workersOf(o).length) return true;
+	return p.tasks === void 0 ? !o.settings.planFirst && workersOf(o).length > 0 && !leadOnlyPhase(o, p) : !!refreshSplit(o, p);
 }
 function phaseJob(o, i) {
 	const p = o.phases[i];
@@ -7386,10 +9768,11 @@ function phaseJob(o, i) {
 			phase: i,
 			reason: [...reasons.values()].join("\n") || "Waiting for integration."
 		};
+		const capacity = o.workerGroups?.length ? reservations.size : Math.max(0, clampParallel(o.settings.parallel) - tasks.filter((t) => t.status === "working").length);
 		return {
 			kind: "work",
 			phase: i,
-			tasks: [...reservations.keys()]
+			tasks: [...reservations.keys()].slice(0, capacity)
 		};
 	};
 	const userFixes = p.tasks?.filter((t) => t.fix?.batch) ?? [];
@@ -7399,11 +9782,16 @@ function phaseJob(o, i) {
 		phase: i
 	};
 	if (p.summary === void 0) {
-		if (p.tasks === void 0 && workersOf(o).length) return {
+		if (o.tracker && p.assignment && p.issueStale) return {
+			kind: "hold",
+			phase: -1,
+			reason: "Sync the revised issue before assigning work."
+		};
+		if (assignmentDue(o, p)) return {
 			kind: "assign",
 			phase: i
 		};
-		const tasks = p.tasks?.filter((t) => !t.fix) ?? [];
+		const tasks = p.tasks ?? [];
 		if (tasks.some(unfinished)) return work(tasks);
 		return {
 			kind: "build",
@@ -7412,7 +9800,7 @@ function phaseJob(o, i) {
 	}
 	const r = p.rounds.length - 1;
 	const round = p.rounds[r];
-	if (round?.delegated && round.fixed === void 0) {
+	if (round?.delegated && !round.rewritten && round.fixed === void 0) {
 		const tasks = p.tasks?.filter((t) => !t.fix?.batch && t.fix?.round === r) ?? [];
 		return tasks.some(unfinished) ? work(tasks) : {
 			kind: "fix",
@@ -7421,6 +9809,19 @@ function phaseJob(o, i) {
 		};
 	}
 	const max = clampRounds(o.settings.reviewRounds);
+	if (round?.rewritten && reviewersOf(o).length) {
+		if (r + 1 >= max) return {
+			kind: "hold",
+			phase: -1,
+			reason: "Review required after rewrite. Increase review rounds to continue."
+		};
+		return {
+			kind: "review",
+			phase: i,
+			round: r + 1,
+			personas: dueReviewers(o, p, r + 1)
+		};
+	}
 	if (!max || !reviewersOf(o).length) return {
 		kind: "close",
 		phase: i
@@ -7486,13 +9887,15 @@ function startable(o, tasks) {
 	}
 	return out;
 }
-/** Who reviews in round `r`: everyone in round 0, then those who asked for changes in the round before. */
+/** All reviewers after each build, then the owners of the outstanding changes. */
 function dueReviewers(o, p, r) {
 	const reviewers = reviewersOf(o).map((x) => x.id);
 	if (r === 0) return reviewers;
 	const before = p.rounds[r - 1];
 	if (!before) return [];
-	return reviewers.filter((id) => before.reviews.some((v) => v.persona === id && v.verdict === "changes"));
+	if (before.rewritten) return reviewers;
+	const affected = o.format && before.fixed !== void 0 ? affectedApprovers(o, p, r).map((x) => x.persona) : [];
+	return reviewers.filter((id) => before.reviews.some((v) => v.persona === id && needsRecheck(o, p, v)) || affected.includes(id));
 }
 function owedReviews(o, p, r) {
 	const done = new Set((p.rounds[r]?.reviews ?? []).map((v) => v.persona));
@@ -7500,11 +9903,15 @@ function owedReviews(o, p, r) {
 }
 /** A reviewer's findings in a phase, every round. */
 var findingsOf = (p, persona) => p.rounds.flatMap((r) => r.reviews.filter((v) => !persona || v.persona === persona).flatMap((v) => v.findings));
-/** Unlike applyReview, a missing verdict must never resolve earlier findings by omission. */
+/** A missing verdict never resolves earlier findings. */
 function incompleteReview(o, phase, round, persona, now) {
 	const p = o.phases[phase];
 	const r = p.rounds[round] ??= { reviews: [] };
 	if (r.reviews.some((v) => v.persona === persona)) return;
+	if (o.format && !r.reviews.length && !r.scope) {
+		const scope = reviewScope(p);
+		if (scope) r.scope = scope;
+	}
 	r.reviews.push({
 		persona,
 		verdict: "incomplete",
@@ -7529,15 +9936,19 @@ function incompleteNotice(o) {
 	const phases = o.phases.flatMap((p, i) => p.rounds.some((r) => r.reviews.some((v) => v.verdict === "incomplete")) ? [i + 1] : []);
 	return phases.length ? `Disclose incomplete reviews in phases ${phases.join(", ")}. These reviews gave no approval. Do not retry them.` : "";
 }
-/**
-* Round `r` needs the lead: a review in it asks for changes and that reviewer still has an open finding that holds the
-* phase at its strictness (`blocksAt`: level 1 a blocker; 2 and 3 a blocker or major; 4 and 5 any). Without the run,
-* every reviewer counts as the default level.
-*/
+/** Policy only. Callers decide whether open, deferred or historical findings count. */
+function findingBlocks(o, persona, f) {
+	const current = o ? strictnessOf(personaOf(o, persona)) : f.strictness ?? 3;
+	return !!o && managed(o) || blocksAt(current, f.severity) || blocksAt(f.strictness ?? current, f.severity);
+}
+function blockingFinding(o, persona, f) {
+	return f.status === "open" && findingBlocks(o, persona, f);
+}
+function needsRecheck(o, p, v) {
+	return v.verdict === "changes" || v.verdict !== "incomplete" && findingsOf(p, v.persona).some((f) => blockingFinding(o, v.persona, f));
+}
 function roundNeedsFix(p, r, o) {
-	if (o && managed(o)) return !!p.rounds[r]?.reviews.some((v) => v.verdict === "changes");
-	const level = (id) => o ? strictnessOf(personaOf(o, id)) : 3;
-	return (p.rounds[r]?.reviews ?? []).some((v) => v.verdict === "changes" && findingsOf(p, v.persona).some((f) => f.status === "open" && blocksAt(level(v.persona), f.severity)));
+	return !!p.rounds[r]?.reviews.some((v) => v.verdict !== "incomplete" && (o && managed(o) && v.verdict === "changes" || findingsOf(p, v.persona).some((f) => blockingFinding(o, v.persona, f))));
 }
 /** The talk key of the check and the wrap-up: after every phase (phases a check adds are below it). */
 var AFTER_PHASES = 1e3;
@@ -7583,7 +9994,7 @@ function pushEvent(o, e) {
 	};
 	if (e.persona) event.persona = e.persona;
 	if (e.phase !== void 0) event.phase = e.phase;
-	if (e.text) event.text = clean(e.text, LEN$1.event);
+	if (e.text) event.text = clean(e.text, LEN.event);
 	o.events.push(event);
 	if (o.events.length > 200) o.events.splice(0, o.events.length - 200);
 	o.updatedAt = Math.max(o.updatedAt, at);
@@ -7598,6 +10009,7 @@ function beginJob(o, job, now = Date.now()) {
 	if (!("phase" in job)) return;
 	const p = o.phases[job.phase];
 	if (!p) return;
+	if (job.kind === "assign" && o.settings.planFirst && p.status === "pending") return;
 	if (p.status === "pending" && job.kind !== "close") {
 		p.startedAt ??= now;
 		log(o, "phase-started", now, {
@@ -7605,6 +10017,7 @@ function beginJob(o, job, now = Date.now()) {
 			text: p.title
 		});
 	}
+	if (job.kind === "build" && leadOnlyPhase(o, p)) p.tasks = [];
 	if (p.delivery && (job.kind === "build" || job.kind === "fix")) p.delivery.integrating = job.kind;
 	if (job.kind === "work" && p.summary !== void 0) p.status = "fixing";
 	else if (job.kind === "assign" || job.kind === "work" || job.kind === "build") p.status = "working";
@@ -7646,6 +10059,7 @@ function plannedPhase(o, x) {
 }
 function applyPlan(o, plan, now = Date.now(), taken) {
 	const before = o.phases;
+	if (o.planned && o.status !== "draft" && !o.plan?.request) return;
 	const keep = before.filter((p) => p.status !== "pending");
 	const workflow = stagedWorkflow(o);
 	const proposed = workflow ? workflow.stages.slice(keep.length).map((s, i) => {
@@ -7657,9 +10071,10 @@ function applyPlan(o, plan, now = Date.now(), taken) {
 				title,
 				s.instructions,
 				suggestion?.goal
-			].filter(Boolean).join("\n").slice(0, LEN$1.goal),
+			].filter(Boolean).join("\n").slice(0, LEN.goal),
 			checks: s.checks?.length ? s.checks : suggestion?.checks,
 			tasks: suggestion?.tasks,
+			criteria: suggestion?.criteria,
 			stage: s.type,
 			signOff: s.signOff
 		};
@@ -7679,22 +10094,24 @@ function applyPlan(o, plan, now = Date.now(), taken) {
 			if (previous.criteria) {
 				const supplied = p.criteria;
 				p.criteria = previous.criteria;
-				syncCriteria(o, p);
-				for (const t of p.tasks ?? []) if (t.criteria) t.criteria = t.criteria.map((id) => {
-					const description = supplied?.find((c) => c.id === id)?.description;
-					return p.criteria?.find((c) => c.description === description)?.id ?? id;
-				});
+				syncCriteria(o, p, supplied);
 			}
 		}
 		syncCriteria(o, p);
+		if (stageGuide(o, p)?.forbidWorkers) p.tasks = [];
 		if (o.settings.planFirst) p.tasks ??= [];
 		if (p.stage) {
 			for (const c of p.criteria ?? []) if (workflow?.stages.find((s) => s.type === p.stage)?.checks?.includes(c.description)) c.required = true;
 		}
+		if (o.format && p.tasks !== void 0 && workersOf(o).length) p.assignment = assignmentProvenance({
+			...o,
+			messages: o.messages?.filter((m) => m.goal || m.batch || m.answered !== void 0)
+		}, p);
 	}
 	if (o.tracker) {
 		for (const p of remaining) if (p.issue) (o.tracker.dropped ??= []).push(p.issue);
 	}
+	reconcileScopes(o, before);
 	propose(o, now, before);
 	if (o.tracker && plan.issueTitle) o.tracker.issueTitle = plan.issueTitle;
 	o.planned = true;
@@ -7729,9 +10146,13 @@ function addMessage(o, text, opts = {}, now = Date.now()) {
 	if (!body) return null;
 	if (opts.goal) {
 		if (body === o.goal.trim() && (!opts.attachments || JSON.stringify(opts.attachments) === JSON.stringify(o.goalAttachments ?? []))) return null;
+		resetCompletion(o);
 		o.goal = body;
+		if (o.format) {
+			for (const p of o.phases) if (p.status !== "done" && !(p.delivery?.pushed && p.delivery.pushed === p.delivery.head)) revisePhase(o, p);
+		}
 		if (opts.attachments) o.goalAttachments = opts.attachments.slice();
-		if (o.planned && o.settings.planFirst) propose(o, now, o.phases);
+		if (o.planned && o.settings.planFirst) propose(o, now, o.phases, true);
 	}
 	if (!opts.sender && !opts.batch) preparePolicy(o, body);
 	if (o.status === "done") {
@@ -7760,7 +10181,7 @@ function addMessage(o, text, opts = {}, now = Date.now()) {
 }
 /** Marks `ids` taken by the lead, with what it said about them. */
 function answerMessages(o, ids, answer, now = Date.now()) {
-	const said = clean(answer, LEN$1.answer, true);
+	const said = clean(answer, LEN.answer, true);
 	for (const m of o.messages ?? []) {
 		if (!ids.includes(m.id) || m.answered !== void 0) continue;
 		m.answered = now;
@@ -7770,8 +10191,8 @@ function answerMessages(o, ids, answer, now = Date.now()) {
 			for (const item of batch?.items ?? []) if (item.status === "open") {
 				item.response = said;
 				if (current?.summary !== void 0 && (!item.phase || item.phase === current.id)) {
+					revisePhase(o, current);
 					current.revisionRequested = m.id;
-					delete current.closure;
 				}
 			}
 		}
@@ -7828,18 +10249,27 @@ function applySteer(o, job, parsed, answer, now = Date.now()) {
 		added: 0,
 		dropped: 0
 	};
+	const waiting = waitingMessages(o);
+	if (!job.messages.length || !job.messages.every((id) => waiting.includes(id))) return out;
 	answerMessages(o, job.messages, answer, now);
+	let refused = "";
 	const first = o.phases.findIndex((p) => p.status !== "done");
 	const from = first < 0 ? o.phases.length : first;
 	let rest = from;
 	while (o.phases[rest] && (o.phases[rest].status !== "pending" || o.phases[rest].startedAt !== void 0)) rest++;
 	const pending = o.phases.slice(rest);
 	if (parsed.change && pending.every((p) => p.status === "pending" && p.startedAt === void 0)) {
-		const wanted = parsed.phases.map((x) => plannedPhase(o, x));
+		const flow = requiredStages(o);
+		const key = (t) => t.trim().toLowerCase();
+		const names = (p) => [key(p.title), ...p.stage ? [key(stageTitle(p.stage))] : []];
+		const done = new Set(o.phases.slice(0, from).flatMap(names));
+		const wanted = parsed.phases.map((x) => plannedPhase(o, x)).filter((x) => !flow || !done.has(key(x.title)));
 		const edit = (p, x) => {
-			const goal = x.goal || p.goal;
-			const issueTitle = x.issueTitle ?? (x.title === p.title && goal === p.goal ? p.issueTitle : void 0);
-			const checks = x.checks ?? (goal === p.goal ? p.checks : void 0);
+			const said = x.goal || p.goal;
+			const goal = flow && p.stage ? stageGoal(flow, p, said, LEN.goal) : said;
+			const issueTitle = x.issueTitle ?? (x.title === p.title && said === p.goal ? p.issueTitle : void 0);
+			const given = x.checks ?? (said === p.goal ? p.checks : void 0);
+			const checks = flow && p.stage ? stageChecks(flow, p, given) : given;
 			if (p.title === x.title && p.goal === goal && p.issueTitle === issueTitle && checks?.join("\n") === p.checks?.join("\n")) return;
 			p.title = x.title;
 			p.goal = goal;
@@ -7848,25 +10278,31 @@ function applySteer(o, job, parsed, answer, now = Date.now()) {
 			if (checks) p.checks = checks;
 			else delete p.checks;
 			if (o.format) {
-				invalidate(p);
+				revisePhase(o, p);
 				syncCriteria(o, p);
 			}
 			out.changed++;
 			if (p.issue && !p.issueClosed) p.issueStale = true;
 		};
+		const current = [];
 		for (const phase of o.phases.slice(from, rest)) {
-			const x = wanted.shift();
-			if (x) edit(phase, x);
+			if (!flow) {
+				const x = wanted.shift();
+				if (x) current.push([phase, x]);
+				continue;
+			}
+			const k = wanted.findIndex((x) => names(phase).includes(key(x.title)));
+			const i = k >= 0 ? k : wanted[0] && !pending.some((p) => names(p).includes(key(wanted[0].title))) ? 0 : -1;
+			if (i >= 0) current.push([phase, wanted.splice(i, 1)[0]]);
 		}
 		const next = wanted.slice(0, Math.max(0, 24 - rest));
-		const key = (t) => t.trim().toLowerCase();
 		const used = /* @__PURE__ */ new Set();
 		const picked = next.map((x) => {
-			const same = pending.find((p) => !used.has(p) && key(p.title) === key(x.title));
+			const same = pending.find((p) => !used.has(p) && (flow ? names(p) : [key(p.title)]).includes(key(x.title)));
 			if (same) used.add(same);
 			return same;
 		});
-		for (const [k, x] of next.entries()) {
+		for (const [k] of next.entries()) {
 			if (picked[k]) continue;
 			const free = pending.find((p) => !used.has(p));
 			if (free) {
@@ -7874,56 +10310,97 @@ function applySteer(o, job, parsed, answer, now = Date.now()) {
 				picked[k] = free;
 			}
 		}
-		const kept = next.map((x, k) => {
-			const p = picked[k];
-			if (p) {
-				edit(p, x);
-				delete p.independent;
-				return p;
-			}
-			out.added++;
-			return newPhase({
+		const plan = next.map((x, k) => ({
+			phase: picked[k] ?? newPhase({
 				...x,
 				goal: x.goal || x.title
+			}),
+			x
+		}));
+		const restored = flow ? restoreStages(flow, plan, pending.filter((p) => !used.has(p)).map((phase) => ({ phase }))) : [];
+		const broken = flow && workflowProblems(flow, [...o.phases.slice(0, rest), ...plan.map((e) => e.phase)], false).filter((problem) => !workflowProblems(flow, o.phases, false).includes(problem));
+		if (rest + plan.length > 24) refused = "plan kept: the revision exceeds the phase limit";
+		else if (broken?.length) refused = "plan kept: the revision breaks the workflow (" + broken.join(", ") + ")";
+		else {
+			for (const [p, x] of current) edit(p, x);
+			const kept = plan.map(({ phase: p, x }) => {
+				if (!pending.includes(p)) {
+					out.added++;
+					return p;
+				}
+				if (x) edit(p, x);
+				delete p.independent;
+				return p;
 			});
-		});
-		for (const p of pending) {
-			if (used.has(p)) continue;
-			out.dropped++;
-			if (p.issue && !p.issueClosed && o.tracker) (o.tracker.dropped ??= []).push(p.issue);
-		}
-		const moved = kept.some((p, k) => pending[k] !== p) || kept.length !== pending.length;
-		o.phases.splice(rest, pending.length, ...kept);
-		if (o.tracker && (out.changed || out.added || out.dropped || moved)) o.tracker.stale = true;
-		if (out.added && first < 0) {
-			o.checks = 0;
-			delete o.lastCheck;
-			delete o.summary;
+			for (const p of pending) {
+				if (kept.includes(p)) continue;
+				out.dropped++;
+				if (p.issue && !p.issueClosed && o.tracker) (o.tracker.dropped ??= []).push(p.issue);
+			}
+			if (restored.length) out.restored = restored;
+			const moved = kept.some((p, k) => pending[k] !== p) || kept.length !== pending.length;
+			o.phases.splice(rest, pending.length, ...kept);
+			reconcileScopes(o, pending);
+			if (o.tracker && (out.changed || out.added || out.dropped || moved)) o.tracker.stale = true;
+			if (out.added && (first < 0 || o.outcome?.kind === "incomplete")) resetCompletion(o);
 		}
 	}
 	if (parsed.change && o.format) {
 		for (const p of o.phases) syncCriteria(o, p);
-		if (out.changed || out.added || out.dropped || before.some((p, i) => o.phases[i]?.id !== p.id)) propose(o, now, before);
+		if (out.changed || out.added || out.dropped || before.some((p, i) => o.phases[i]?.id !== p.id)) propose(o, now, before, true);
 	}
+	advanceRefresh(o, now);
+	if (!o.outcome && o.summary?.trim() && !managed(o) && o.tracker?.push && o.settings.commit && canFinalize(o)) o.tracker.pushPending = true;
 	const parts = [
 		out.changed ? `${counted(out.changed, "phase")} changed` : "",
 		out.added ? `${out.added} added` : "",
 		out.dropped ? `${out.dropped} dropped` : ""
 	].filter(Boolean);
+	const kept = out.restored?.length ? `; required stages kept: ${out.restored.map(stageTitle).join(", ")}` : "";
 	log(o, "steered", now, {
 		persona: leadOf(o)?.id,
-		text: parts.length ? `plan revised: ${parts.join(", ")}` : "plan kept"
+		text: refused || (parts.length ? `plan revised: ${parts.join(", ")}` : "plan kept") + kept
 	});
 	return out;
 }
+/** A concurrent message can transiently stale every pending scope. Once
+* answered, skip current scopes without spending another assignment turn. */
+function advanceRefresh(o, now) {
+	if (!o.settings.planFirst || !o.plan?.refresh || waitingMessages(o).length) return;
+	o.plan.refresh = o.plan.refresh.filter((id) => {
+		const p = o.phases.find((p) => p.id === id);
+		return p && assignmentDue(o, p);
+	});
+	if (!o.plan.refresh.length) {
+		delete o.plan.refresh;
+		askPlan(o, now);
+	}
+}
 function applyTasks(o, phase, tasks, now = Date.now()) {
 	const p = o.phases[phase];
-	if (!p) return;
-	p.tasks = tasks.slice(0, 8).map((t) => ({
+	const preparing = !!p && o.settings.planFirst && o.plan?.refresh?.[0] === p.id;
+	if (!p || stageGuide(o, p)?.forbidWorkers || awaitingPlan(o) && !preparing || p.summary !== void 0 || waitingMessages(o).length) return;
+	const keep = refreshSplit(o, p);
+	const requiresSplit = !keep?.length && stageGuide(o, p)?.explicitWorkers && workersOf(o).length;
+	if (!keep && (p.tasks?.some(reserved) || o.settings.planFirst && (!requiresSplit || p.tasks?.length))) return;
+	if (requiresSplit && !tasks.length) return;
+	const next = [...keep ?? [], ...tasks.slice(0, 8).map((t) => ({
 		...t,
 		id: t.id ?? uid("k"),
 		status: "pending"
-	}));
+	}))];
+	if (next.length > 8 || !validGraph(next, p.criteria?.map((c) => c.id), o.workerGroups?.map((g) => g.id))) return;
+	const before = o.settings.planFirst && !preparing ? JSON.parse(JSON.stringify(o.phases)) : void 0;
+	const prior = { ...p };
+	p.tasks = next;
+	reconcileScopes(o, [prior]);
+	if (o.format && (keep || !next.length || next.some((t) => t.key))) p.assignment = assignmentProvenance(o, p);
+	if (before) propose(o, now, before);
+	if (preparing && o.plan?.refresh) {
+		o.plan.refresh.shift();
+		advanceRefresh(o, now);
+	}
+	if (o.settings.planFirst && o.plan) p.assignmentRevision = o.plan.revision;
 	log(o, "assigned", now, {
 		phase,
 		persona: leadOf(o)?.id,
@@ -7937,6 +10414,7 @@ function startTask(o, phase, id, now = Date.now()) {
 	if (o.format) {
 		t.dispatch = uid("dispatch");
 		t.startedAt ??= now;
+		t.revision = o.phases[phase].revision ?? 0;
 	}
 	t.status = "working";
 	log(o, "task-started", now, {
@@ -7949,12 +10427,16 @@ function startTask(o, phase, id, now = Date.now()) {
 function applyTaskReport(o, phase, id, reply, now = Date.now(), screenshot) {
 	const t = taskOf(o, phase, id);
 	if (!t) return;
+	if (o.format && t.isolated && t.revision !== void 0 && t.revision !== (o.phases[phase].revision ?? 0)) {
+		t.report = clean(proseOf(reply), LEN.report, true) || "Done.";
+		return supersedeTask(o, phase, t, now);
+	}
 	if (o.format) {
 		t.endedAt = now;
 		if (t.isolated) t.integration = "pending";
 	}
 	t.status = "done";
-	t.report = clean(proseOf(reply), LEN$1.report, true) || "Done.";
+	t.report = clean(proseOf(reply), LEN.report, true) || "Done.";
 	if (screenshot) t.screenshot = screenshot;
 	log(o, "task-done", now, {
 		phase,
@@ -7967,8 +10449,15 @@ function noteStoppedWork(o, job, persona, titles, now = Date.now()) {
 	log(o, "work-stopped", now, {
 		..."phase" in job ? { phase: job.phase } : {},
 		persona,
-		text: clean(titles.join(", "), LEN$1.event) || "background work"
+		text: clean(titles.join(", "), LEN.event) || "background work"
 	});
+}
+var SUPERSEDED_TASK = "Not integrated: the phase requirements changed after this task started. Its worktree result is kept for reference.";
+/** An isolated result made for older requirements fails to the lead with its report, instead of integrating. */
+function supersedeTask(o, phase, t, now = Date.now()) {
+	if (!t.isolated || t.integration === "integrating" || t.integration === "integrated" || t.integration === "conflict") return;
+	delete t.integration;
+	failTask(o, phase, t.id, SUPERSEDED_TASK + (t.report ? "\n" + t.report : ""), now);
 }
 /** A task that could not be done: the lead gets the failure at integration. */
 function failTask(o, phase, id, note, now = Date.now()) {
@@ -7976,7 +10465,7 @@ function failTask(o, phase, id, note, now = Date.now()) {
 	if (!t) return;
 	if (o.format) t.endedAt = now;
 	t.status = "failed";
-	t.report = clean(note, LEN$1.report, true);
+	t.report = clean(note, LEN.report, true);
 	log(o, "task-failed", now, {
 		phase,
 		persona: t.persona,
@@ -7998,11 +10487,11 @@ function feedbackFor(o, p) {
 /** A human batch gets a single optional handoff from the lead. It never creates a reviewer round. */
 function canDelegateFeedback(o, p) {
 	const batches = feedbackFor(o, p);
-	return batches.length > 0 && !batches.some((b) => b.delegated) && workersOf(o).length > 0 && (p.tasks?.filter((t) => !!t.fix?.batch).length ?? 0) < 8;
+	return !stageGuide(o, p)?.forbidWorkers && !o.settings.planFirst && batches.length > 0 && !batches.some((b) => b.delegated) && workersOf(o).length > 0 && (p.tasks?.filter((t) => !!t.fix?.batch).length ?? 0) < 8;
 }
 function applyBuild(o, phase, reply, now = Date.now()) {
 	const p = o.phases[phase];
-	if (!p) return;
+	if (!p || p.status === "done" || rewriteBlocked(o, p)) return;
 	if (o.format) {
 		if (isFixHandoff(reply) && canDelegateFeedback(o, p)) {
 			const batches = feedbackFor(o, p);
@@ -8018,18 +10507,20 @@ function applyBuild(o, phase, reply, now = Date.now()) {
 			return;
 		}
 		invalidate(p);
+		const previous = p.rounds.at(-1);
+		if (previous) previous.rewritten = true;
 		for (const batch of o.batches ?? []) for (const item of batch.items) {
 			if (item.status !== "open" || !o.messages?.some((m) => m.batch === batch.id && m.answered)) continue;
 			const original = o.phases.find((x) => x.id === item.phase);
 			if (!original || original === p || original.status === "done") {
 				item.status = "addressed";
-				item.response = clean(proseOf(reply), LEN$1.answer, true);
+				item.response = clean(proseOf(reply), LEN.answer, true);
 			}
 		}
 		delete p.revisionRequested;
 	}
 	if (p.delivery) delete p.delivery.integrating;
-	p.summary = clean(proseOf(reply), LEN$1.summary, true) || "Built.";
+	p.summary = clean(proseOf(reply), LEN.summary, true) || "Built.";
 	log(o, "built", now, {
 		phase,
 		persona: leadOf(o)?.id,
@@ -8037,11 +10528,33 @@ function applyBuild(o, phase, reply, now = Date.now()) {
 	});
 	settle(o, now);
 }
+function reviewTargets(p, round, persona) {
+	return p.rounds.slice(0, round).flatMap((r) => r.reviews.filter((v) => v.persona === persona).flatMap((v) => v.findings.filter((f) => f.status === "open")));
+}
+/** A first review can report new problems alongside notes on deferred work. Never use a
+* shortened ID to close a finding, or salvage an approval from out-of-phase references. */
+function reviewForRound(o, phase, round, persona, parsed) {
+	const p = o.phases[phase];
+	if (!p) return null;
+	if (validReview(p, round, persona, parsed)) return parsed;
+	if (round !== 0 || !phase || parsed.verdict !== "changes" || !parsed.findings.length || parsed.findings.some((f) => f.ref) || !parsed.fixed.length) return null;
+	const refs = /* @__PURE__ */ new Map();
+	for (const [i, earlier] of o.phases.slice(0, phase + 1).entries()) for (const r of earlier.rounds) for (const v of r.reviews) for (const f of v.findings) {
+		const eligible = i < phase && earlier.status === "done" && v.persona === persona && f.status === "deferred";
+		for (const key of /* @__PURE__ */ new Set([f.id, f.id.slice(-4)])) refs.set(key, eligible && !refs.has(key) ? f.id : null);
+	}
+	const resolved = parsed.fixed.map((id) => refs.get(id));
+	if (resolved.some((id) => !id) || new Set(resolved).size !== resolved.length) return null;
+	return {
+		...parsed,
+		fixed: []
+	};
+}
 /**
-* Each fixed ID must belong to this reviewer. Only the original format resolved omitted findings.
+* Each fixed ID must belong to this reviewer, including when continuing a legacy run.
 */
 function validReview(p, round, persona, parsed) {
-	const prior = p.rounds.slice(0, round).flatMap((r) => r.reviews.filter((v) => v.persona === persona).flatMap((v) => v.findings.filter((f) => f.status === "open")));
+	const prior = reviewTargets(p, round, persona);
 	const repeated = parsed.findings.flatMap((f) => f.ref ? [f.ref] : []);
 	const ids = [...parsed.fixed, ...repeated];
 	return new Set(ids).size === ids.length && ids.every((id) => prior.some((f) => f.id === id)) && parsed.fixed.every((id) => {
@@ -8051,8 +10564,12 @@ function validReview(p, round, persona, parsed) {
 }
 function applyReview(o, phase, round, persona, parsed, now = Date.now()) {
 	const p = o.phases[phase];
-	if (!p || round < 0 || o.format && !validReview(p, round, persona, parsed)) return;
+	if (!p || p.status === "done" || personaOf(o, persona)?.role !== "reviewer" || !Number.isInteger(round) || round < 0 || round >= clampRounds(o.settings.reviewRounds) || round > p.rounds.length || round < p.rounds.length - 1 || p.rounds[round]?.reviews.some((v) => v.persona === persona) || p.rounds[round]?.rewritten || round > 0 && (!p.rounds[round - 1]?.rewritten && p.rounds[round - 1]?.fixed === void 0 || !dueReviewers(o, p, round).includes(persona)) || !validReview(p, round, persona, parsed)) return;
 	while (p.rounds.length <= round) p.rounds.push({ reviews: [] });
+	if (o.format && !p.rounds[round].reviews.length) {
+		const scope = reviewScope(p);
+		if (scope) p.rounds[round].scope = scope;
+	}
 	const earlier = p.rounds.slice(0, round).flatMap((r) => r.reviews.filter((v) => v.persona === persona).flatMap((v) => v.findings)).filter((f) => f.status === "open");
 	const still = /* @__PURE__ */ new Set();
 	const raised = [];
@@ -8060,12 +10577,15 @@ function applyReview(o, phase, round, persona, parsed, now = Date.now()) {
 		const old = f.ref ? earlier.find((e) => e.id === f.ref) : void 0;
 		if (old) {
 			still.add(old.id);
-			if (!o.format || old.severity !== "blocker") old.severity = f.severity;
+			if (old.severity === "minor" || f.severity === "blocker") old.severity = f.severity;
+			const level = strictnessOf(personaOf(o, persona));
+			if (!old.strictness || old.strictness < level) old.strictness = level;
 			if (f.detail) old.detail = f.detail;
 			continue;
 		}
 		raised.push({
 			id: uid("f"),
+			strictness: strictnessOf(personaOf(o, persona)),
 			severity: f.severity,
 			title: f.title,
 			detail: f.detail,
@@ -8075,7 +10595,7 @@ function applyReview(o, phase, round, persona, parsed, now = Date.now()) {
 	}
 	let fixed = 0;
 	for (const e of earlier) {
-		if (still.has(e.id) || (o.format || managed(o)) && !parsed.fixed.includes(e.id)) continue;
+		if (still.has(e.id) || !parsed.fixed.includes(e.id)) continue;
 		if (o.format) e.recheck = {
 			at: now,
 			round,
@@ -8084,18 +10604,14 @@ function applyReview(o, phase, round, persona, parsed, now = Date.now()) {
 		e.status = "fixed";
 		fixed++;
 	}
-	const holds = managed(o) || strictnessOf(personaOf(o, persona)) >= 4 ? () => true : (f) => f.severity === "blocker";
 	const review = {
 		persona,
-		verdict: raised.some(holds) || earlier.some((f) => (o.format || managed(o) ? f.status === "open" : still.has(f.id)) && holds(f)) ? "changes" : parsed.verdict,
+		verdict: [...raised, ...earlier].some((f) => blockingFinding(o, persona, f)) ? "changes" : parsed.verdict,
 		summary: parsed.summary,
 		findings: raised,
 		at: now
 	};
-	const reviews = p.rounds[round].reviews;
-	const at = reviews.findIndex((v) => v.persona === persona);
-	if (at >= 0) reviews[at] = review;
-	else reviews.push(review);
+	p.rounds[round].reviews.push(review);
 	const parts = [review.verdict === "approve" ? "approved" : "asked for changes", counted(raised.length, "new finding")];
 	if (still.size) parts.push(`${still.size} still open`);
 	if (fixed) parts.push(`${fixed} fixed`);
@@ -8110,10 +10626,10 @@ function applyReview(o, phase, round, persona, parsed, now = Date.now()) {
 function applyFix(o, phase, round, reply, now = Date.now()) {
 	const p = o.phases[phase];
 	const r = p?.rounds[round];
-	if (!p || !r) return;
+	if (!p || !r || p.status === "done" || r.rewritten || r.fixed !== void 0 || round !== p.rounds.length - 1) return;
 	if (p.delivery) delete p.delivery.integrating;
 	if (!r.delegated && workersOf(o).length) {
-		const tasks = parseFixTasks(reply, o, p, round);
+		const tasks = o.settings.planFirst && isFixHandoff(reply) ? [] : parseFixTasks(reply, o, p, round);
 		if (tasks) {
 			r.delegated = true;
 			(p.tasks ??= []).push(...tasks);
@@ -8125,9 +10641,9 @@ function applyFix(o, phase, round, reply, now = Date.now()) {
 			return;
 		}
 	}
-	const addressed = r.reviews.filter((v) => v.verdict === "changes").flatMap((v) => findingsOf(p, v.persona)).filter((f) => f.status === "open").length;
+	const addressed = r.reviews.filter((v) => needsRecheck(o, p, v)).flatMap((v) => findingsOf(p, v.persona)).filter((f) => f.status === "open").length;
 	if (o.format) invalidate(p);
-	r.fixed = clean(proseOf(reply), LEN$1.summary, true) || "Fixed.";
+	r.fixed = clean(proseOf(reply), LEN.summary, true) || "Fixed.";
 	p.status = "reviewing";
 	log(o, "fixed", now, {
 		phase,
@@ -8136,10 +10652,13 @@ function applyFix(o, phase, round, reply, now = Date.now()) {
 	});
 	settle(o, now);
 }
+function pendingDecision(o, p) {
+	return o.decisions?.some((d) => d.status === "pending" && d.phase === p.id && d.kind !== "closure");
+}
 /** Closes a phase: whatever is still open is deferred. */
-function closePhase(o, phase, now = Date.now()) {
+function closePhase$1(o, phase, now = Date.now()) {
 	const p = o.phases[phase];
-	if (!p || p.status === "done" || awaitingPlan(o) || closureHolds(o, p).length || o.format && (p.tasks?.some((t) => unfinished(t) || t.isolated && t.status === "done" && t.integration !== "integrated") || p.revisionRequested || p.summary === void 0)) return;
+	if (!p || p.status === "done" || awaitingPlan(o) || pendingDecision(o, p) || closureHolds(o, p).length || managed(o) && !managedReviewComplete(o, p) || !p.skipped && phaseJob(o, phase).kind !== "close" || o.format && (p.tasks?.some((t) => unfinished(t) || t.isolated && t.status === "done" && t.integration !== "integrated") || p.revisionRequested || p.summary === void 0)) return;
 	const open = findingsOf(p).filter((f) => f.status === "open");
 	for (const f of open) f.status = "deferred";
 	if (open.length) log(o, "deferred", now, {
@@ -8152,7 +10671,12 @@ function closePhase(o, phase, now = Date.now()) {
 	p.status = "done";
 	p.startedAt ??= now;
 	p.endedAt = now;
-	if (!managed(o) && o.tracker?.push && o.settings.commit && !p.skipped) o.tracker.pushPending = true;
+	if (o.unattended?.rounds?.phase === p.id) {
+		o.settings.reviewRounds = o.unattended.rounds.was;
+		delete o.unattended.rounds;
+	}
+	recordIncomplete(o, now);
+	if (!managed(o) && o.tracker?.push && o.settings.commit && !p.skipped && o.outcome?.kind !== "incomplete") o.tracker.pushPending = true;
 	log(o, "phase-done", now, {
 		phase,
 		text: p.title
@@ -8163,16 +10687,128 @@ function settle(o, now = Date.now()) {
 	for (let guard = 0; guard <= o.phases.length; guard++) {
 		const job = nextJob(o);
 		if (job.kind !== "close" || managed(o)) return;
-		closePhase(o, job.phase, now);
+		closePhase$1(o, job.phase, now);
 	}
 }
-function applyCheck(o, parsed, now = Date.now()) {
+/** Keep the result and placement of a check even after steering clears the
+* current verdict. No prompts, answers or inputs are copied into history. */
+function rememberCheck(o, after) {
+	if (!o.format || !o.checks || !o.lastCheck) return;
+	const cycle = o.completionCycle ?? 0;
+	const history = o.checkHistory ??= [];
+	let check = history.find((h) => h.cycle === cycle && h.n === o.checks);
+	if (!check) {
+		history.push({
+			cycle,
+			n: o.checks,
+			after,
+			result: o.lastCheck
+		});
+		if (history.length > 64) {
+			history.shift();
+			o.observationsPartial = true;
+		}
+		check = history.at(-1);
+	}
+	if (o.summary) check.summarized = true;
+}
+/** A revised goal or new work requested by the person starts a new bounded cycle.
+* A plain Resume or a follow-up question never buys more checks. */
+function resetCompletion(o) {
+	if (o.format && (o.checks || o.summary || o.attempts?.some((a) => (a.kind === "check" || a.kind === "wrap") && (a.cycle ?? 0) === (o.completionCycle ?? 0)))) {
+		rememberCheck(o, o.phases.filter((p) => p.status === "done").length);
+		o.completionCycle = (o.completionCycle ?? 0) + 1;
+	}
+	if (o.outcome?.kind === "incomplete" && !o.noteCode) delete o.note;
+	if (o.summary !== void 0 && o.tracker) delete o.tracker.pushPending;
+	o.checks = 0;
+	delete o.lastCheck;
+	delete o.checkedRevision;
+	delete o.checkDetail;
+	delete o.recheckRequested;
+	delete o.recheckInFlight;
+	delete o.outcome;
+	delete o.summary;
+}
+function confirmed(o) {
+	return Number.isInteger(o.checks) && o.checks > 0 && o.checks <= 2 && o.lastCheck === "complete" && !checkSuperseded(o);
+}
+function incompleteReason(o) {
+	if (o.outcome?.kind === "incomplete") return o.outcome.reason ?? "verification";
+	if (!Number.isInteger(o.checks) || o.checks < 0 || o.checks > 2) return "verification";
+	if (o.recheckRequested && o.checks > 0 && o.checks < 2) return;
+	if (o.lastCheck === "superseded" && o.checks > 0 && o.checks < 2) return;
+	if (o.lastCheck === "stuck") return checkRoom(o) ? "noProgress" : "phaseLimit";
+	if (o.lastCheck === "added" && o.checks >= 2) return "checkLimit";
+	if (!confirmed(o) && (o.summary !== void 0 || (o.checks === 0 ? o.lastCheck !== void 0 : o.lastCheck !== "added"))) return "verification";
+}
+function restoreCompletion(o, now) {
+	if (checkSuperseded(o) || confirmed(o) && o.phases.some((p) => p.status !== "done")) {
+		o.outcome = {
+			kind: "incomplete",
+			reason: "verification",
+			at: now
+		};
+		delete o.summary;
+		delete o.lastCheck;
+		delete o.checkedRevision;
+		if (o.tracker) delete o.tracker.pushPending;
+	}
+	recordIncomplete(o, now);
+}
+/** Both normal closure and skipping a closed issue can finish the last added phase. */
+function recordIncomplete(o, now) {
+	const reason = incompleteReason(o);
+	const i = o.phases.findIndex((p) => p.status !== "done");
+	const p = o.phases[i];
+	if (reason && (!p || reason === "checkLimit" && managed(o) && !awaitingPlan(o) && phaseJob(o, i).kind === "close" && managedReviewComplete(o, p) && !pendingDecision(o, p) && !closureHolds(o, p).length)) {
+		if (o.outcome?.kind !== "incomplete") o.outcome = {
+			kind: "incomplete",
+			at: now,
+			reason,
+			...o.checkDetail ? { detail: o.checkDetail } : {}
+		};
+		if (o.tracker) delete o.tracker.pushPending;
+	}
+}
+function completionHold(o) {
+	if (o.decisions?.some((d) => d.status === "pending") || awaitingPlan(o)) return "Waiting for a decision.";
+	if (!o.phases.length || o.phases.some((p) => p.status !== "done" || p.delivery?.integrating || !p.skipped && (p.revisionRequested || p.tasks?.some((t) => unfinished(t) || t.isolated && t.status === "done" && t.integration !== "integrated")))) return "Waiting for completed, integrated work.";
+	if (o.phases.some((p) => closureHolds(o, p).length)) return "Phase requirements are unresolved.";
+	const reason = incompleteReason(o);
+	if (reason) return (reason === "checkLimit" ? "The last allowed check added work that has not been checked." : reason === "phaseLimit" ? "The completion check reached the phase limit." : reason === "noProgress" ? "The lead reported incomplete work without adding a phase." : "No positive completion check was recorded.") + " Send the team a revised goal or ask it to add a follow-up phase.";
+}
+function canSummarize(o) {
+	return !!o.planned && !o.plan?.request && confirmed(o) && !completionHold(o) && (!managed(o) || o.phases.every((p) => managedReviewComplete(o, p)));
+}
+function canFinalize(o) {
+	return !waitingMessages(o).length && canSummarize(o);
+}
+function checkRoom(o) {
+	if (o.recheckRequested) return 0;
+	return Math.max(0, Math.min(3 - o.phases.filter((p) => p.added).length, 24 - o.phases.length));
+}
+/** A crash between dispatch and acceptance cannot replay a paid manual check.
+* The last checkpoint may be all we have, even with no observation history. */
+function settleInterruptedRecheck(o, now) {
+	if (!o.recheckInFlight) return;
+	delete o.recheckInFlight;
+	if (!o.recheckRequested) return;
+	delete o.recheckRequested;
+	o.checks = 2;
+	recordIncomplete(o, now);
+}
+function applyCheck(o, parsed, now = Date.now(), explanation = "") {
+	if (o.status !== "running" || nextJob(o).kind !== "check" || typeof parsed.complete !== "boolean" || parsed.complete && parsed.phases.length) return;
+	delete o.summary;
+	delete o.outcome;
+	delete o.checkDetail;
+	delete o.checkedRevision;
 	o.checks++;
 	let outcome = "complete";
 	let added = 0;
 	if (!parsed.complete) {
-		const room = Math.max(0, Math.min(3 - o.phases.filter((p) => p.added).length, 24 - o.phases.length));
-		const phases = parsed.phases.slice(0, room);
+		const phases = parsed.phases.slice(0, checkRoom(o));
 		for (const x of phases) o.phases.push({
 			...newPhase(plannedPhase(o, x)),
 			added: true
@@ -8184,21 +10820,64 @@ function applyCheck(o, parsed, now = Date.now()) {
 		}
 		outcome = added ? "added" : "stuck";
 	}
+	if (!parsed.complete && o.recheckRequested && parsed.phases.length) {
+		const titles = parsed.phases.slice(0, 3).map((p) => maskCredentials(p.title, 90)).filter(Boolean);
+		o.checkDetail = [maskCredentials(explanation, 260), ...titles].filter(Boolean).join("\n").slice(0, 600);
+		o.outcome = {
+			kind: "incomplete",
+			at: now,
+			reason: "phaseLimit",
+			detail: o.checkDetail
+		};
+	}
+	delete o.recheckRequested;
+	delete o.recheckInFlight;
 	o.lastCheck = outcome;
-	const text = outcome === "complete" ? "goal met" : outcome === "added" ? `${counted(added, "phase")} added` : "not complete, no phases left to add";
+	rememberCheck(o, o.phases.length - added);
+	if (parsed.complete) o.checkedRevision = completionRevision(o);
+	else if (!o.checkDetail && explanation && (!added || o.checks >= 2)) o.checkDetail = maskCredentials(explanation, 600);
+	recordIncomplete(o, now);
+	const text = outcome === "complete" ? "goal met" : outcome === "added" ? `${counted(added, "phase")} added` : "not complete, no phase added";
 	log(o, "checked", now, {
 		persona: leadOf(o)?.id,
 		text
 	});
+	if (parsed.complete && parsed.finalSummary && reusableSummary(o, parsed.finalSummary)) applyWrap(o, parsed.finalSummary, now);
+}
+/** Reuse is only a writing shortcut. The check, delivery audit and final push
+* still run. Require a dedicated wrap for exceptions and incomplete reviews. */
+function reusableSummary(o, summary) {
+	if (o.settings.commit && !managed(o)) return false;
+	if (typeof summary !== "string" || !canFinalize(o) || summary.length > LEN.summary || summary.trim().length < 80 || summary.trim().split(/\s+/).length > 250 || proseOf(summary) !== summary.trim() || runOutcome({
+		...o,
+		status: "done"
+	}) !== "complete") return false;
+	const lead = leadOf(o)?.id;
+	if (lead && o.messages?.some((m) => !m.sender && (m.recipient === lead || m.recipient === "team") && m.answered === void 0 && !m.delivered?.includes(lead))) return false;
+	const links = new Set(summary.match(/https?:\/\/[^\s<>()\[\]]+/gi)?.map((url) => url.replace(/[.,;:!?]+$/, "")));
+	if (o.phases.some((p) => findingsOf(p).some((f) => f.status !== "fixed") || p.delivery?.pull && !links.has(p.delivery.pull.url))) return false;
+	return /\b(?:changed|built|implemented|delivered|added|fixed|updated|saved|created|investigated|documented|compared|found)\b.{12,}/i.test(summary) && /\b(?:try|run|use|open|start|usage)\b.{5,}/i.test(summary) && /\b(?:checked|verified|tests?|tested|validation)\b.{8,}/i.test(summary) && /\b(?:limitations?|remaining|risks?|unverified|left|known issues)\b.{4,}/i.test(summary);
 }
 /** Save the summary before publishing any final commits. Resume never needs another wrap-up turn. */
 function applyWrap(o, reply, now = Date.now()) {
-	o.summary = clean(proseOf(reply), LEN$1.summary, true) || "Done.";
-	if (managed(o)) return;
+	if (o.status !== "running" || o.summary?.trim() || !canSummarize(o)) return;
+	o.summary = clean(proseOf(reply), LEN.summary, true) || "Done.";
+	if (waitingMessages(o).length || managed(o)) return;
 	if (o.tracker?.push && o.settings.commit) o.tracker.pushPending = true;
-	else if (!waitingMessages(o).length) finishRun(o, now);
+	else finishRun(o, now);
 }
 function finishRun(o, now) {
+	if (o.status !== "running" || !canFinalize(o) || !o.summary?.trim() || o.tracker?.creating || o.tracker?.pushPending) return;
+	const kind = runOutcome({
+		...o,
+		status: "done"
+	});
+	if (kind !== "complete" && kind !== "exceptions" && (kind !== "unverified" || managed(o))) return;
+	o.outcome = {
+		kind,
+		at: now,
+		reason: kind === "exceptions" ? "exception" : kind === "unverified" ? "verification" : void 0
+	};
 	stopClock(o, now);
 	o.status = "done";
 	o.endedAt = now;
@@ -8225,12 +10904,13 @@ function startRun(o, now = Date.now()) {
 function pause(o, note, now = Date.now(), stopped = false, code) {
 	stopClock(o, now);
 	o.status = "paused";
+	if (o.outcome?.kind === "incomplete" && !o.decisions?.some((d) => d.status === "pending")) delete o.waiting;
 	setNote(o, note, code);
 	log(o, stopped ? "stopped" : "paused", now, { text: o.note });
 }
 /** The note and its code, set (or cleared) together. */
 function setNote(o, note, code) {
-	if (note?.trim()) o.note = clean(note, LEN$1.note);
+	if (note?.trim()) o.note = clean(note, LEN.note);
 	else delete o.note;
 	const c = o.note ? normalizeNote(code) : null;
 	if (c) o.noteCode = c;
@@ -8239,7 +10919,13 @@ function setNote(o, note, code) {
 /** Goes on after a pause (or a failure): tasks that were working start again. */
 function resume(o, now = Date.now()) {
 	delete o.waiting;
+	settleInterruptedRecheck(o, now);
 	preparePolicy(o);
+	restoreCompletion(o, now);
+	const next = nextJob(o);
+	if (next.kind === "fix" || next.kind === "review") {
+		for (const d of o.decisions ?? []) if (d.kind === "closure" && d.status === "pending" && d.phase === o.phases[next.phase]?.id) d.status = "cancelled";
+	}
 	if (!managed(o) && o.status === "paused" && o.settings.continueBlockedReviews) {
 		const blocked = /* @__PURE__ */ new Set([daybreakPause(o), ...o.noteCode?.blockedReviewers ?? []]);
 		const phase = o.phases.findIndex((p) => p.status !== "done");
@@ -8261,7 +10947,7 @@ function resume(o, now = Date.now()) {
 function fail(o, note, now = Date.now(), code) {
 	stopClock(o, now);
 	o.status = "failed";
-	setNote(o, clean(note, LEN$1.note) || "Failed.", code);
+	setNote(o, clean(note, LEN.note) || "Failed.", code);
 	log(o, "failed", now, { text: o.note });
 }
 var ROLE_WORD = {
@@ -8316,7 +11002,7 @@ function systemPromptFor(o, persona) {
 	const hasReviewers = reviewersOf(o).length > 0;
 	const flow = [
 		"The lead plans the work in phases.",
-		hasWorkers ? "In each phase the lead splits the work into tasks for the workers, then integrates and finishes it." : "The lead builds each phase.",
+		hasWorkers ? "The lead plans useful parallel tasks, integrates worker results and finishes each phase." : "The lead builds each phase.",
 		hasReviewers ? hasWorkers ? "The lead may delegate independent review fixes to workers, then verifies and integrates all fixes." : "Then the reviewers inspect the phase and the lead fixes what they find." : ""
 	].filter(Boolean).join(" ");
 	const rules = [];
@@ -8324,8 +11010,8 @@ function systemPromptFor(o, persona) {
 	if (o.workflow?.readOnly) rules.push("- Read-only investigation. Do not edit files, commit, run builds or publish. Return evidence, sources, disagreements and conclusions in chat.");
 	if (persona.role === "lead") {
 		rules.push("- You own the plan, the integration and the result. A phase is done when it works, not when the code is written.");
-		if (o.settings.commit && !managed(o)) rules.push("- In an empty Git repository, use main for the first commit. If the repository already has commits, keep the current branch.");
-		rules.push(o.settings.commit ? "- At the end of each phase, and after each round of fixes, commit the work with a Conventional Commit message (feat: ..., fix: ...). You are the only one who commits." : "- Do not commit: the person commits. Nobody else on the team commits either.");
+		if (o.settings.commit && !o.workflow?.readOnly && !managed(o)) rules.push("- In an empty Git repository, use main for the first commit. If the repository already has commits, keep the current branch.");
+		rules.push(o.settings.commit && !o.workflow?.readOnly ? "- At the end of each phase, and after each round of fixes, commit the work with a Conventional Commit message (feat: ..., fix: ...). You are the only one who commits." : "- Do not commit: the person commits. Nobody else on the team commits either.");
 	} else if (persona.role === "worker") {
 		rules.push("- Do the task you are given and only that. Other workers may be changing other files in this folder at the same time: do not touch their area and never revert changes you did not make.");
 		rules.push("- Do not commit, stash or switch branches: the lead commits.");
@@ -8335,7 +11021,7 @@ function systemPromptFor(o, persona) {
 	}
 	if (managed(o)) rules.push("- Mango manages the GitHub workflow. Never push, merge, switch branches, or close issues. Follow the run requirements in every job.");
 	else if (o.tracker?.push) rules.push("- Mango pushes the current branch after each phase and at the end. Do not push yourself.");
-	rules.push("- Work in the real project: read the code before you judge or change it, and run the checks it has (build, tests, linter).");
+	if (!o.workflow?.readOnly) rules.push("- Work in the real project: read the code before you judge or change it, and run the checks it has (build, tests, linter).");
 	if (o.settings.where === "environment") rules.push("- For scratch builds use mktemp -d so it respects TMPDIR. Hard-coded /tmp paths can exhaust RAM. Check free space first and clean up only your own temporary build files.");
 	rules.push(o.format ? "- Use a structured task question when a product decision blocks work. A product answer never grants tool permission." : "- Nobody watches this chat and nobody answers questions. When something is unclear, choose the sensible option and say what you chose.");
 	rules.push("- Keep replies brief. When a job asks for a fenced block, put it at the end of your reply exactly in the format shown, with valid JSON.");
@@ -8379,6 +11065,9 @@ function replyTagOf(job) {
 		default: return null;
 	}
 }
+function reviewIdInstructions(targets) {
+	return ["Omit \"id\" on new findings. Never use IDs from other phases or reviewers, including deferred findings.", targets.length ? `Use only these exact IDs, each once at most, in "fixed" or as a finding "id": ${targets.map((f) => f.id).join(", ")}. For fixed blockers supply the recheck and evidence in summary. Omission leaves a finding unresolved.` : "You have no open findings in this phase. Return \"fixed\": [] and omit \"id\" on every finding."].join(" ");
+}
 function phaseHeader(o, i) {
 	const p = o.phases[i];
 	const checks = p.checks?.length ? `\nAcceptance criteria:\n${p.checks.map((c) => `- ${c}`).join("\n")}` : "";
@@ -8392,33 +11081,16 @@ function earlierPhases(o, i) {
 	if (!done.length) return "";
 	return `Done so far:\n${done.map(({ p, n }) => `- ${n + 1}. ${p.title}${p.skipped ? " (skipped: the person closed its issue)" : p.summary ? `: ${firstLine$1(p.summary)}` : ""}`).join("\n")}`;
 }
-/** What a finished phase built, as much as a new conversation needs to find its way (each and all capped). */
-var ORIENT = {
-	summary: 400,
-	all: 2400,
-	findings: 10
-};
 /**
 * Where the run stands, for a persona whose conversation starts now and remembers nothing (`settings.freshPhases`):
-* the plan with each phase's state, what the finished phases built (capped), and the findings deferred so far. `at`:
-* the phase now (`o.phases.length` after the last).
+* the plan with each phase's state, then what the record holds (`runKnowledge`: observed facts, the lead's summaries
+* and the open points, each source-linked and bounded). `at`: the phase now (`o.phases.length` after the last).
 */
 function orientation(o, at) {
-	const plan = planLines(o, at);
-	let room = ORIENT.all;
-	const built = [];
-	for (const [n, p] of o.phases.entries()) {
-		if (p.status !== "done" || p.skipped || !p.summary || room <= 0) continue;
-		const line = `- ${n + 1}. ${clean(p.summary, Math.min(ORIENT.summary, room))}`;
-		built.push(line);
-		room -= line.length;
-	}
-	const deferred = o.phases.slice(0, at).flatMap((p) => findingsOf(p).filter((f) => f.status === "deferred"));
 	return [
 		"You start this in a new conversation and remember nothing of the run so far: read the code rather than assume what is there.",
-		plan,
-		built.length ? `What the finished phases built:\n${built.join("\n")}` : "",
-		deferred.length ? `Review findings left open so far:\n${deferred.slice(0, ORIENT.findings).map((f) => `- ${f.severity}: ${f.title}${f.where ? ` (${f.where})` : ""}`).join("\n")}${deferred.length > ORIENT.findings ? `\n- and ${deferred.length - ORIENT.findings} more` : ""}` : "",
+		planLines(o, at),
+		knowledgeLines(runKnowledge(o, at)),
 		messageLines(o)
 	].filter(Boolean).join("\n\n");
 }
@@ -8437,6 +11109,19 @@ function commitLine(o, p, what) {
 	if (!o.settings.commit) return "Do not commit.";
 	return p?.issue ? `${what} with a Conventional Commit message, with "Refs #${p.issue.number}" in its body (not "Closes": Mango closes the issue).` : `${what} with a Conventional Commit message.`;
 }
+/**
+* How a required test counts, for the lead's build and fix turns: Mango keeps only a check it saw exit as a command of
+* its own, after which the turn ran and changed nothing (`observedChecks` in `runInbox.ts`). Empty when none is due.
+*/
+function checkLine(o, p) {
+	const due = (p.criteria ?? []).filter((c) => c.method === "test" && (c.required || o.settings.requireTests)).map((c) => c.description.trim());
+	const commands = [...new Set(due.filter(observedTestCommand))].slice(0, 10);
+	if (!commands.length && (!o.settings.requireTests || due.length)) return "";
+	const lead = leadOf(o);
+	const dir = o.projectPath.startsWith("env://") ? parseEnvPath(o.projectPath)?.dir : o.projectPath;
+	const back = dir && lead && cliOf(lead.agent) === "claude" ? `First run \`cd "${dir}"\` on its own. ` : "";
+	return `End this turn with the required ${commands.length ? `checks: ${commands.map((c) => "`" + c + "`").join(", ")}` : "test run (such as `pnpm test`)"}. ` + back + `Run each as its own foreground command, exactly as written, in the folder you started in: nothing chained, piped or redirected. Mango counts only these results, and any command or edit after them discards them${o.settings.commit ? ", so commit first" : ""}.`;
+}
 function findingLine(f, mark) {
 	return `- [${f.id}] ${f.severity}${mark ? ` (${mark})` : ""}: ${f.title}${f.where ? ` (${f.where})` : ""}${f.detail ? `\n  ${f.detail.replace(/\n/g, "\n  ")}` : ""}`;
 }
@@ -8446,6 +11131,7 @@ var SCREENSHOT_PROMPT = [
 	"```mango-screenshot\n{\"path\":\"/absolute/path/to/screenshot.png\",\"caption\":\"What the screenshot shows\"}\n```"
 ].join("\n");
 function fixOptions(o, p, round) {
+	if (o.settings.planFirst) return "Fix and verify the findings yourself. Do not delegate new worker assignments.";
 	if (p.rounds[round]?.delegated) {
 		const reports = (p.tasks?.filter((t) => !t.fix?.batch && t.fix?.round === round) ?? []).map((t) => {
 			return `- ${personaOf(o, t.persona)?.name || "Worker"} [${t.fix.findings.join(", ")}] ${t.title} (${t.status === "failed" ? "FAILED" : "reported"}):\n  ${clean(t.report ?? "No report", 1500, true).replace(/\n/g, "\n  ")}`;
@@ -8465,10 +11151,9 @@ function fixOptions(o, p, round) {
 		"The remaining instructions apply only if you choose to fix directly."
 	].join("\n\n");
 }
-/**
-* The message for a job, written for `persona`. For a work job, `task` names the task (default: the job's first
-* task for this persona).
-*/
+function planTasks(o) {
+	return o.settings.planFirst || o.format === 2 && workersOf(o).length > 0;
+}
 function graphInstructions(o) {
 	return "You have " + workersOf(o).length + " worker slots. Aim for one useful independent starting task per available worker where possible. Separate implementation, tests, UI and documentation by file ownership. Specify a shared interface in the briefs so work can begin together. Use dependsOn only when a task actually consumes an unfinished output. Never invent work, omit real dependencies or understate file scopes. Give up to 8 self-contained tasks with key, title, brief (objective, constraints, inputs and required checks), dependsOn (array of prerequisite keys), reads and writes (arrays of relative file paths, no globs), resources (shared resource names). Mango assigns available workers. Optional groupId from " + (o.workerGroups?.map((g) => g.id).join(", ") || "none") + ". Workspace mode is " + o.settings.workspace + ".";
 }
@@ -8493,35 +11178,50 @@ function earlyReviewPrompt(o, i) {
 		"Return concise advisory notes only. Do not edit, delegate, commit, publish, or approve anything."
 	].filter(Boolean).join("\n\n");
 }
+/** A task prompt targets the named worker assignment even when the persona has several jobs. */
 function promptFor(o, job, persona, opts = {}) {
 	const validation = o.policy?.validation && (job.kind === "build" || job.kind === "fix") ? "After integration, include a fenced mango-validation JSON block with \"passed\" (boolean) and \"evidence\" (the commands and observed results). Do not report unverified checks as passed." : "";
+	const phase = "phase" in job ? o.phases[job.phase] : void 0;
+	const workerScope = job.kind === "work" && persona.role === "worker" ? "Keep your assigned branch and HEAD unchanged. Never merge, pull, rebase, reset, switch, checkout, commit or stash. Edit only assigned files and leave changes unstaged." : "";
 	return [
-		policyPrompt(o, "phase" in job ? o.phases[job.phase] : void 0),
+		policyPrompt(o, phase),
+		phase ? stageLines(o, phase) : "",
 		jobPrompt(o, job, persona, opts),
+		workerScope,
 		validation
 	].filter(Boolean).join("\n\n");
 }
 function jobPrompt(o, job, persona, opts) {
 	const workers = workersOf(o);
+	/**
+	* What earlier stages found, for a stage that compares, diagnoses or synthesizes it: a worker never saw it, and a
+	* lead in a new conversation remembers none of it (a read-only workflow leaves nothing in the code to reread).
+	*/
+	const evidence = (at, lead) => {
+		const p = o.phases[at];
+		return p && buildsOnEvidence(o, p) && (!lead || opts.fresh) ? priorEvidence(o, at, (id) => personaOf(o, id)?.name) : "";
+	};
 	if (o.workflow?.readOnly) {
 		if (job.kind === "work") {
 			const t = o.phases[job.phase]?.tasks?.find((t) => t.id === opts.task);
 			return [
 				phaseHeader(o, job.phase),
+				evidence(job.phase, false),
 				"Your task: " + t?.title,
 				t?.brief,
 				"Inspect only. Report evidence with sources and uncertainties."
-			].join("\n\n");
+			].filter(Boolean).join("\n\n");
 		}
 		if (job.kind === "build" || job.kind === "fix") {
 			const p = o.phases[job.phase];
 			return [
 				phaseHeader(o, job.phase),
+				evidence(job.phase, true),
 				job.kind === "build" ? "Finish the whole phase with a written report." : "The reviewers asked for changes to this report.",
-				...p.tasks?.map((t) => t.title + ": " + t.report) ?? [],
+				...p.tasks?.map((t) => maskCredentials(t.title, LEN.title) + ": " + maskCredentials(t.report, LEN.report)) ?? [],
 				...findingsOf(p).map((f) => findingLine(f)),
 				"Cite sources and locations, distinguish observations from inferences and explain unresolved disagreements. Do not change files."
-			].join("\n\n");
+			].filter(Boolean).join("\n\n");
 		}
 	}
 	/** A lead whose conversation starts now gets where the run stands. */
@@ -8529,30 +11229,48 @@ function jobPrompt(o, job, persona, opts) {
 	switch (job.kind) {
 		case "plan": return [
 			"Plan the work for the team's goal.",
-			o.tracker && o.title.trim() ? `The person named the run “${clean(o.title, LEN$1.title)}”. Use that context for the plan issueTitle.` : "",
+			o.tracker && o.title.trim() ? `The person named the run “${clean(o.title, LEN.title)}”. Use that context for the plan issueTitle.` : "",
 			job.messages?.length ? planMessages(o, job.messages) : "",
 			"First look at the project as it is: its files, stack, conventions and what already exists. Do not change any files in this turn.",
-			canOverlapPhases(o) ? "Split the goal into ordered, testable phases. Only set \"independent\": true on a phase that can start before its immediate predecessor finishes, with no dependency, shared resources or overlapping file scopes. Integration and reviews remain ordered." : "Then split the goal into phases, usually 2 to 8. Each phase delivers a working, testable increment that builds on the last one; the first lays the foundation. Phases are done one after another, each one reviewed before the next starts, so order them by dependency and keep each one a meaningful step, neither a single small edit nor half the project.",
-			o.workflow ? "Follow this workflow in order. Include all stage outputs and checks. " + JSON.stringify(o.workflow) : "",
+			canOverlapPhases(o) ? "Split the goal into ordered, testable phases. Only set \"independent\": true on a phase that can start before its immediate predecessor finishes, with no dependency, shared resources or overlapping file scopes. Integration and reviews remain ordered." : "Size the plan to the work. One testable phase is enough for a small change. For larger goals order meaningful increments by dependency. Each is reviewed before the next starts.",
+			o.workflow && stagedWorkflow(o) ? "Follow every required stage in order. Explicit instructions take precedence.\n" + workflowOutline(o.workflow) : "",
 			stagedWorkflow(o) ? "Return one phase per stage in the same order." : "",
 			o.format ? "Include checks as up to four observable acceptance criteria strings per phase." : "",
-			o.settings.planFirst ? "Include tasks for each phase in its tasks array. For task criteria, use the exact corresponding check strings. " + graphInstructions(o) : "",
+			planTasks(o) ? [
+				o.settings.planFirst ? "Include tasks for each phase for approval." : "Provide a tasks array in each phase when you know the file scopes.",
+				"Use [] for a small or diagnostic phase you can do alone unless workers are required. For task criteria, use exact check strings.",
+				graphInstructions(o)
+			].join(" ") : "",
 			o.plan?.request ? "Revise the following pending proposal only, retaining the user edits where possible. " + JSON.stringify(o.phases.filter((p) => p.status === "pending")).slice(0, 32e3) + "\n" + o.decisions?.find((d) => d.id === o.plan?.request)?.answer : "",
 			"Write a goal for each phase that says concretely what it delivers and how to tell it works.",
 			o.tracker ? GITHUB_STYLE : "",
 			`Reply with a few lines on your approach, then this block:\n\n${replyFormat("mango-plan", !!o.tracker)}`
 		].filter(Boolean).join("\n\n");
-		case "assign": return [
-			phaseHeader(o, job.phase),
-			orient(job.phase) || earlierPhases(o, job.phase),
-			issueNotes(o.phases[job.phase]),
-			o.phases[job.phase - 1]?.earlyReview?.notes ? "Preliminary ideas from your earlier review. Recheck against the current goal and project: " + o.phases[job.phase - 1].earlyReview.notes : "",
-			`Split this phase into tasks for the workers:\n${workers.map((w) => `- ${w.name}${w.focus ? `: ${w.focus}` : ""}`).join("\n")}`,
-			o.workerGroups?.length ? graphInstructions(o) : `Up to ${clampParallel(o.settings.parallel)} tasks run at the same time in this same folder, so give tasks that touch different files where you can, and say in each brief which files or areas it owns. Each brief must stand on its own: the worker sees only it and the project. Say what to build, where, which conventions to follow and how to tell it is done.`,
-			"For a visible change, name the screen and state to demonstrate in the brief. Mango asks each worker for a text report and a screenshot when possible.",
-			`Use at most 8 tasks. You integrate and finish the phase yourself afterwards, so leave the glue to yourself. If the phase is better done by you alone, reply with an empty task list. Do not change files in this turn.`,
-			`Reply with the block:\n\n${o.workerGroups?.length ? graphFormat : REPLY_FORMATS["mango-tasks"]}`
-		].filter(Boolean).join("\n\n");
+		case "assign": {
+			const phase = o.phases[job.phase];
+			const keep = refreshSplit(o, phase);
+			return [
+				keep ? "Replace only missing or stale scopes. Keep these tasks unchanged and omit them from your answer. You may depend on their keys. " + JSON.stringify(keep.map((t) => ({
+					key: t.key,
+					title: t.title,
+					writes: t.writes,
+					reads: t.reads,
+					status: t.status
+				}))) + "\nRecheck all dependencies and criteria against the current files." : "",
+				phase.checks?.length ? "Acceptance criteria: " + JSON.stringify(phase.checks) : "",
+				phaseHeader(o, job.phase),
+				orient(job.phase) || earlierPhases(o, job.phase),
+				evidence(job.phase, true),
+				issueNotes(o.phases[job.phase]),
+				o.phases[job.phase - 1]?.earlyReview?.notes ? "Preliminary ideas from your earlier review. Recheck against the current goal and project: " + o.phases[job.phase - 1].earlyReview.notes : "",
+				`Split this phase into tasks for the workers:\n${workers.map((w) => `- ${w.name}${w.focus ? `: ${w.focus}` : ""}`).join("\n")}`,
+				keep || o.workerGroups?.length ? graphInstructions(o) : `Up to ${clampParallel(o.settings.parallel)} tasks run at the same time in this same folder, so give tasks that touch different files where you can, and say in each brief which files or areas it owns. Each brief must stand on its own: the worker sees only it and the project. Say what to build, where, which conventions to follow and how to tell it is done.`,
+				"For a visible change, name the screen and state to demonstrate in the brief. Mango asks each worker for a text report and a screenshot when possible.",
+				`Use at most ${8 - (keep?.length ?? 0)} new tasks. You integrate and finish the phase yourself afterwards. Do not change files in this turn.`,
+				stageGuide(o, phase)?.explicitWorkers ? "The stage instructions request worker assignments." : "If the phase is better done by you alone, reply with an empty task list.",
+				`Reply with the block:\n\n${keep || o.workerGroups?.length ? graphFormat : REPLY_FORMATS["mango-tasks"]}`
+			].filter(Boolean).join("\n\n");
+		}
 		case "work": {
 			const tasks = o.phases[job.phase]?.tasks ?? [];
 			const task = tasks.find((t) => t.id === opts.task) ?? tasks.find((t) => job.tasks.includes(t.id) && t.persona === persona.id) ?? tasks.find((t) => t.persona === persona.id);
@@ -8562,7 +11280,8 @@ function jobPrompt(o, job, persona, opts) {
 			const before = o.phases.slice(0, job.phase).filter((p) => p.status === "done" && !p.skipped);
 			return [
 				phaseHeader(o, job.phase),
-				opts.fresh && before.length ? `Done before this phase: ${before.map((p) => p.title).join(", ")}. Read the code for how it was built.` : "",
+				issueNotes(o.phases[job.phase]),
+				evidence(job.phase, false) || (opts.fresh && before.length ? `Done before this phase: ${before.map((p) => p.title).join(", ")}. Read the code for how it was built.` : ""),
 				`Your task: ${task?.title ?? "the task below"}\n${task?.brief ?? ""}`.trim(),
 				task?.handoff ? "A prerequisite failed. Resolve and verify its outputs before dependents start. Original report: " + task.handoff.report : "",
 				task?.key ? "Your scope: " + JSON.stringify({
@@ -8587,34 +11306,40 @@ function jobPrompt(o, job, persona, opts) {
 			return [
 				phaseHeader(o, job.phase),
 				orient(job.phase) || earlierPhases(o, job.phase),
+				evidence(job.phase, true),
 				issueNotes(o.phases[job.phase]),
 				o.phases[job.phase].earlyReview?.notes ? "Your preliminary notes. Verify them against the final changes: " + o.phases[job.phase].earlyReview.notes : "",
 				canDelegateFeedback(o, o.phases[job.phase]) ? "The user feedback ids below are finding IDs for the optional fix handoff. " + fixOptions(o, o.phases[job.phase], -1) : feedbackFor(o, o.phases[job.phase]).length ? "Integrate and verify the submitted feedback now. Do not delegate again." : "",
 				...feedbackFor(o, o.phases[job.phase]).flatMap((b) => b.items.filter((item) => item.status === "open" && (!item.phase || item.phase === o.phases[job.phase]?.id || o.phases.find((p) => p.id === item.phase)?.status === "done")).map((item) => "Implement and recheck user feedback " + item.id + ": " + item.text)),
 				o.decisions?.some((d) => d.id === o.phases[job.phase]?.revisionRequested) ? "Apply the requested changes and verify again: " + o.decisions?.find((d) => d.id === o.phases[job.phase]?.revisionRequested)?.answer : "",
-				reports.length ? `The workers finished their tasks. Their reports:\n\n${reports.join("\n\n")}\n\nCheck their work in the code (do not trust the reports alone), integrate it, do what failed or is missing, and finish the phase.` : "Build this phase yourself.",
-				"Finish the whole phase: no stubs or placeholders. Run the build and the tests, start the app if it has one and try what the phase delivers, and fix what fails.",
+				reports.length ? `The workers finished their tasks. Their reports:\n\n${reports.join("\n\n")}\n\nCheck their work in the code (do not trust the reports alone), integrate it, do what failed or is missing, and finish the phase.` : ["Build this phase yourself.", emptyAssignmentReason(o, o.phases[job.phase])].filter(Boolean).join(" "),
+				stageGuide(o, o.phases[job.phase])?.delegate === "lead" && !managed(o) ? "Finish the whole phase with the stated stage output and direct evidence. Preserve required checks and leave later stages for their own phases." : "Finish the whole phase: no stubs or placeholders. Run the build and the tests, start the app if it has one and try what the phase delivers, and fix what fails.",
 				commitLine(o, o.phases[job.phase], "When it works, commit the phase"),
+				checkLine(o, o.phases[job.phase]),
 				"Write the phase results for the user and reviewers (under 150 words). Say what changed, where, how to try it, and what remains missing or unverified. Include concrete evidence appropriate to the project, such as a command and its actual output, an API response, a test result or observed UI behavior. Omit sensitive data.",
 				SCREENSHOT_PROMPT
 			].filter(Boolean).join("\n\n");
 		}
 		case "review": {
 			const p = o.phases[job.phase];
-			const mine = job.round > 0 ? findingsOf(p, persona.id).filter((f) => f.status === "open") : [];
+			const mine = reviewTargets(p, job.round, persona.id);
 			const answer = job.round > 0 ? p.rounds[job.round - 1]?.fixed : void 0;
+			const impact = job.round > 0 && !mine.length ? affectedApprovers(o, p, job.round).find((x) => x.persona === persona.id) : void 0;
+			const files = impact?.files?.slice(0, 20).map((f) => maskCredentials(f, 300));
 			return [
 				`Review ${phaseHeader(o, job.phase).replace(/^Phase/, "phase")}`,
 				`The lead's summary:\n${p.summary ?? "(none)"}`,
+				knowledgeLines(runKnowledge(o, job.phase, "phase")),
 				messageLines(o),
 				job.round > 0 ? [
-					`This is round ${job.round + 1}. The lead answered your earlier findings:\n${answer ?? "(no answer)"}`,
+					p.rounds[job.round - 1]?.rewritten ? "Review the full rewritten phase and recheck all your open findings." : `This is round ${job.round + 1}. The lead answered your earlier findings:\n${answer ?? "(no answer)"}`,
 					mine.length ? `Your findings still open:\n${mine.map((f) => findingLine(f)).join("\n")}` : "",
+					impact ? files ? `You approved this phase before. The fixes changed files you approved: ${files.join(", ")}${impact.files.length > files.length ? " and more" : ""}. Recheck those changes within your focus.` : "You approved this phase before. Mango cannot tell which files the fixes changed: recheck the phase within your focus." : "",
 					"Check each of them in the code. Put the ids of those now fixed in \"fixed\". List one that still stands again in \"findings\" with its \"id\" set to the same id. Add new findings only for real problems the fixes caused or you missed."
 				].filter(Boolean).join("\n\n") : "Look at what this phase changed (git diff and git log help) and at the code around it, within your focus. Run the tests and the app where that helps.",
 				job.round > 0 ? "Verify each earlier finding yourself, in the code and by running it: never take the lead's word for a fix." : "",
 				"Limit verification to the project code and isolated local tests with synthetic data. Do not probe live services, use real credentials or perform destructive tests. Report any checks outside this scope as unverified.",
-				o.format ? "Use only earlier IDs raised by you. Do not combine a repeated ID with fixed. For fixed blockers supply the recheck and evidence in summary. Omission leaves a finding unresolved." : "",
+				reviewIdInstructions(mine),
 				managed(o) ? "Approve only after every finding is verified fixed. Include each fixed ID explicitly." : STRICTNESS_BAR[strictnessOf(persona)],
 				`Do not change any files. Severity: blocker = broken, insecure or missing a core part of the phase goal; major = a real bug or gap that should be fixed now; minor = polish. ${managed(o) || strictnessOf(persona) >= 4 ? "Approve only when no finding of yours is left open." : strictnessOf(persona) <= 1 ? "Approve when no blocker is left." : "Approve when nothing blocker or major is left."} At most 20 findings, most important first.`,
 				`Reply with a short note, then the block:\n\n${REPLY_FORMATS["mango-review"]}`
@@ -8622,10 +11347,9 @@ function jobPrompt(o, job, persona, opts) {
 		}
 		case "fix": {
 			const p = o.phases[job.phase];
-			const groups = (p.rounds[job.round]?.reviews ?? []).filter((v) => v.verdict === "changes").map((v) => {
+			const groups = (p.rounds[job.round]?.reviews ?? []).filter((v) => needsRecheck(o, p, v)).map((v) => {
 				const open = findingsOf(p, v.persona).filter((f) => f.status === "open");
-				const level = strictnessOf(personaOf(o, v.persona));
-				const marked = open.map((f) => findingLine(f, managed(o) || blocksAt(level, f.severity) ? "must fix" : "optional"));
+				const marked = open.map((f) => findingLine(f, findingBlocks(o, v.persona, f) ? "must fix" : "optional"));
 				return open.length ? `${personaOf(o, v.persona)?.name ?? "A reviewer"} (${personaOf(o, v.persona)?.focus ?? "review"}): ${v.summary}\n${marked.join("\n")}` : "";
 			}).filter(Boolean);
 			return [
@@ -8635,21 +11359,24 @@ function jobPrompt(o, job, persona, opts) {
 				fixOptions(o, p, job.round),
 				"Fix every finding marked \"must fix\" properly, whatever its severity: those hold the phase. Fix the optional ones when they are cheap. If a finding is wrong, do not change the code for it: say why. Run the build and the tests again afterwards.",
 				commitLine(o, p, "Commit the fixes"),
+				checkLine(o, p),
 				"Reply with one line per finding id: what you did, or why not. Include the observed result of checking the fixes. The reviewers read this.",
 				SCREENSHOT_PROMPT
 			].filter(Boolean).join("\n\n");
 		}
 		case "check": {
 			const deferred = o.phases.flatMap((p) => findingsOf(p).filter((f) => f.status === "deferred"));
-			const room = Math.max(0, 3 - o.phases.filter((p) => p.added).length);
+			const room = checkRoom(o);
 			return [
 				"Every planned phase is done. Check whether the team's goal is really met.",
 				incompleteNotice(o),
 				opts.fresh ? orientation(o, o.phases.length) : `The phases:\n${o.phases.map((p, n) => `- ${n + 1}. ${p.title}${p.skipped ? " (skipped: the person closed its issue)" : p.summary ? `: ${firstLine$1(p.summary)}` : ""}`).join("\n")}`,
 				deferred.length ? `Review findings left open:\n${deferred.slice(0, 30).map((f) => findingLine(f)).join("\n")}` : "",
 				opts.fresh ? "" : messageLines(o),
-				"Look at the real project, not the summaries: build it, run the tests, start it and try the main things the goal asks for. Do not change files in this turn.",
+				o.workflow?.readOnly ? "Check the conclusions against primary sources. Cite evidence and limitations. Do not edit files or run builds." : "Look at the real project, not the summaries: build it, run the tests, start it and try the main things the goal asks for. Do not change files in this turn.",
 				room ? `If the goal is met, reply "complete": true. If something important is missing or broken, reply "complete": false with up to ${room} phases that finish it (only what the goal needs, not nice-to-haves).` : "If the goal is met, reply \"complete\": true; otherwise \"complete\": false with no phases, and say in a line what is missing.",
+				o.settings.commit && !managed(o) ? "Leave the final summary and any outstanding commit to the wrap-up turn." : "Only if complete and no required commit remains, include \"finalSummary\" in the block. Under 250 words. Use four lines starting with Changed, Try, Checked and Limitations. Explain what you delivered, how to try it, actual checks and results, and remaining weaknesses. Omit sensitive data.",
+				managed(o) ? "Include every verified pull request URL: " + o.phases.map((p) => p.delivery?.pull?.url).filter(Boolean).join(" ") : "",
 				room && o.tracker ? GITHUB_STYLE : "",
 				`Reply with a few lines, then the block:\n\n${replyFormat("mango-check", !!o.tracker)}`
 			].filter(Boolean).join("\n\n");
@@ -8661,7 +11388,7 @@ function jobPrompt(o, job, persona, opts) {
 				incompleteNotice(o),
 				opts.fresh ? orientation(o, o.phases.length).replace(/\n\nReview findings left open so far:[\s\S]*$/, "") : "",
 				deferred.length ? `Findings that were left open:\n${deferred.slice(0, 30).map((f) => findingLine(f)).join("\n")}` : "",
-				managed(o) ? "Read only. Do not commit or make changes. Include each verified PR in the summary.\n" + o.phases.map((p) => p.delivery?.pull?.url).filter(Boolean).join("\n") : o.settings.commit ? "Commit anything still uncommitted first." : "",
+				o.workflow?.readOnly ? "Read only. Cite sources and unresolved questions." : managed(o) ? "Read only. Do not commit or make changes. Include each verified PR in the summary.\n" + o.phases.map((p) => p.delivery?.pull?.url).filter(Boolean).join("\n") : o.settings.commit ? "Commit anything still uncommitted first." : "",
 				"Cover what was built, how to run and try it, what was checked, and what is left or known to be weak. Under 250 words, plain prose or short lists. Do not change files otherwise. No block."
 			].filter(Boolean).join("\n\n");
 		}
@@ -8680,6 +11407,7 @@ function jobPrompt(o, job, persona, opts) {
 				after ? `Every planned phase is done. If the messages need more work, reply "change": true with the phases to add, in order (at most ${room}); otherwise "change": false.` : started ? `If the plan should change, reply "change": true with the rest of the plan as it should be now, in order: first phase ${at + 1} (in progress: keep it first; you may reword its title and goal, which holds for the rest of the phase), then the phases not started yet. Keep, reword, reorder, drop or add them (at most ${room} after phase ${at + 1}). Otherwise reply "change": false.` : `If the plan should change, reply "change": true with every phase not started yet, as it should be now, in order: keep, reword, reorder, drop or add them (at most ${room}). Otherwise reply "change": false.`,
 				o.phases[at + 1]?.startedAt ? "The next phase also has work in progress. Keep both started phases first, in their current order." : "",
 				"A phase's goal says concretely what it delivers and how to tell it works. Leave out phases that are done.",
+				requiredStages(o) && o.phases.slice(at).some((p) => p.stage) ? "This run follows a set workflow. Keep every stage not done yet (" + o.phases.slice(at).filter((p) => p.stage).map((p) => stageTitle(p.stage)).join(", ") + ") in its order with its checks and sign-off. You may reword a stage's goal and add phases; a stage you leave out stays in the plan." : "",
 				o.tracker ? `${GITHUB_STYLE} For unchanged phases repeat only the exact title.` : "",
 				`Reply with a few lines for the person: what you understood and what changes. Then the block:\n\n${replyFormat("mango-steer", !!o.tracker)}`
 			].filter(Boolean).join("\n\n");
@@ -8696,8 +11424,12 @@ function planMessages(o, ids) {
 	return `After starting the run, the person who set the goal also wrote (it outranks the goal where they differ):\n${msgs.map((m) => `- ${m.text.replace(/\n/g, "\n  ")}`).join("\n")}`;
 }
 /** Asks again for only the block, when a reply had none that could be read. The engine asks once. */
-function repairPrompt(tag, github = false, o) {
-	return [`Your last reply had no \`${tag}\` block Mango could read. Do not redo the work and do not change files.`, tag === "mango-tasks" && o?.workerGroups?.length ? graphInstructions(o) + "\n```mango-tasks\n{\"tasks\":[{\"key\":\"api\",\"title\":\"Short title\",\"brief\":\"Scope and checks\",\"dependsOn\":[],\"reads\":[\"src/types.ts\"],\"writes\":[\"src/api.ts\"],\"resources\":[]}]}\n```" : `Reply with only that block, valid JSON, exactly in this format:\n\n${replyFormat(tag, github)}`].join("\n\n");
+function repairPrompt(tag, github = false, o, review) {
+	return [
+		`Your last reply had no \`${tag}\` block Mango could read. Do not redo the work and do not change files.`,
+		review ? "Keep your verdict and findings. Check the finding references. " + reviewIdInstructions(reviewTargets(review.phase, review.round, review.persona)) : "",
+		tag === "mango-tasks" && o?.workerGroups?.length ? graphInstructions(o) + "\n```mango-tasks\n{\"tasks\":[{\"key\":\"api\",\"title\":\"Short title\",\"brief\":\"Scope and checks\",\"dependsOn\":[],\"reads\":[\"src/types.ts\"],\"writes\":[\"src/api.ts\"],\"resources\":[]}]}\n```" : `Reply with only that block, valid JSON, exactly in this format:\n\n${replyFormat(tag, github)}`
+	].filter(Boolean).join("\n\n");
 }
 function submitReview(o, items, id = uid("batch")) {
 	if (!o.format || !validRunId(id) || !Array.isArray(items) || !items.length || items.length > 30 || (o.batches?.length ?? 0) >= 30 || o.batches?.some((b) => b.id === id) || new Set(items.map((x) => x.id)).size !== items.length || items.some((x) => !validFeedback(o, x) || o.batches?.some((b) => b.items.some((i) => i.id === x.id)))) return false;
@@ -8898,7 +11630,7 @@ function proseOf(text) {
 	return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 function issueFields(x) {
-	const issueTitle = clean(str$1(x.issueTitle), LEN$1.title);
+	const issueTitle = clean(str$1(x.issueTitle), LEN.title);
 	return {
 		...issueTitle ? { issueTitle } : {},
 		...phaseChecks(x.checks)
@@ -8910,24 +11642,26 @@ function phaseChecks(value) {
 	const checks = value.slice(0, 4).map((x) => typeof x === "string" ? clean(x.trim().replace(/^[-*]\s+(?:\[[ xX]\]\s*)?/, ""), 240) : "").filter(Boolean);
 	return checks.length ? { checks } : {};
 }
-function phasesFrom(v, max) {
+function phasesFrom(v, max, rows) {
 	if (!Array.isArray(v)) return [];
 	const out = [];
 	for (const x of v) {
 		if (out.length >= max) break;
 		if (typeof x === "string" && x.trim()) {
 			out.push({
-				title: clean(x, LEN$1.title),
-				goal: clean(x, LEN$1.goal)
+				title: clean(x, LEN.title),
+				goal: clean(x, LEN.goal)
 			});
+			rows?.push({});
 			continue;
 		}
 		if (!isObject(x)) continue;
-		const title = clean(str$1(x.title ?? x.name), LEN$1.title);
-		const goal = clean(str$1(x.goal ?? x.description ?? x.summary), LEN$1.goal, true);
+		const title = clean(str$1(x.title ?? x.name), LEN.title);
+		const goal = clean(str$1(x.goal ?? x.description ?? x.summary), LEN.goal, true);
 		if (!title && !goal) continue;
+		rows?.push(x);
 		out.push({
-			title: title || clean(goal, LEN$1.title),
+			title: title || clean(goal, LEN.title),
 			goal: goal || title,
 			...issueFields(x)
 		});
@@ -8938,24 +11672,42 @@ function phasesFrom(v, max) {
 function parsePlan(text, o) {
 	const v = taggedJson(text, "mango-plan");
 	if (o?.settings.planFirst && (!Array.isArray(v?.phases) || v.phases.length > 12 || v.phases.some((p) => !p || typeof p.title !== "string" || typeof p.goal !== "string" || !p.title.trim() || !p.goal.trim()))) return null;
-	const phases = phasesFrom(v?.phases, 12);
-	if (o?.settings.planFirst && Array.isArray(v?.phases)) for (const [i, p] of phases.entries()) {
-		const raw = v.phases[i];
-		if (i > 0 && raw.independent === true && canOverlapPhases(o)) p.independent = true;
-		const candidate = newPhase(p);
-		syncCriteria(o, candidate);
-		p.criteria = candidate.criteria;
-		const tasks = parseGraph(Array.isArray(raw?.tasks) ? raw.tasks.map((t) => {
-			if (!Array.isArray(t?.criteria)) return t;
-			return {
-				...t,
-				criteria: t.criteria.map((c) => candidate.criteria?.find((x) => x.description === c)?.id ?? c)
-			};
-		}) : raw?.tasks ?? [], o, candidate);
-		if (!tasks) return null;
-		p.tasks = tasks;
+	const rows = [];
+	const phases = phasesFrom(v?.phases, 12, rows);
+	if (o && planTasks(o) && Array.isArray(v?.phases)) {
+		const stages = stagedWorkflow(o)?.stages.slice(o.phases.filter((x) => x.status !== "pending").length);
+		if (o.settings.planFirst && workersOf(o).length && stages?.slice(phases.length).some((s) => stageGuide(o, {
+			...newPhase({
+				title: s.type,
+				goal: s.type
+			}),
+			stage: s.type
+		})?.explicitWorkers)) return null;
+		for (const [i, p] of phases.entries()) {
+			const raw = rows[i];
+			if (!o.settings.planFirst && raw.tasks === void 0) continue;
+			if (i > 0 && raw.independent === true && canOverlapPhases(o)) p.independent = true;
+			const checks = stages?.[i]?.checks;
+			const candidate = newPhase(checks?.length ? {
+				...p,
+				checks
+			} : p);
+			syncCriteria(o, candidate);
+			p.criteria = candidate.criteria;
+			const tasks = parseGraph(raw.tasks === void 0 ? [] : raw.tasks, o, candidate);
+			candidate.stage = stages?.[i]?.type;
+			if (stageGuide(o, candidate)?.forbidWorkers) {
+				p.tasks = [];
+				continue;
+			}
+			if (!tasks || !tasks.length && stageGuide(o, candidate)?.explicitWorkers) {
+				if (o.settings.planFirst) return null;
+				continue;
+			}
+			p.tasks = tasks;
+		}
 	}
-	const issueTitle = clean(str$1(v?.issueTitle), LEN$1.title);
+	const issueTitle = clean(str$1(v?.issueTitle), LEN.title);
 	return phases.length ? {
 		...issueTitle ? { issueTitle } : {},
 		phases
@@ -8969,22 +11721,42 @@ function parseTasks(text, o) {
 	const v = taggedJson(text, "mango-tasks");
 	const list = v ? v.tasks : void 0;
 	if (!Array.isArray(list)) return null;
-	if (o.format && (o.workerGroups?.length || list.some((x) => x?.key || x?.dependsOn || x?.writes || x?.reads))) return parseGraph(list, o, o.phases.find((p) => p.status !== "done"));
+	const refreshing = o.plan?.refresh?.[0];
+	const phase = o.phases.find((p) => refreshing ? p.id === refreshing : p.status !== "done");
+	if (phase && stageGuide(o, phase)?.forbidWorkers) return list.length ? null : [];
+	const keep = phase && refreshSplit(o, phase);
+	if (phase && !keep?.length && stageGuide(o, phase)?.explicitWorkers && workersOf(o).length) {
+		if (!list.length) return null;
+		if (!keep) return parseGraph(list, o, phase);
+	}
+	if (keep) {
+		const graph = parseGraph([...keep.map((t) => ({
+			...t,
+			dependsOn: t.dependsOn?.map((id) => keep.find((x) => x.id === id)?.key)
+		})), ...list], o, phase);
+		if (!graph) return null;
+		const ids = new Map(keep.map((t, i) => [graph[i].id, t.id]));
+		return graph.slice(keep.length).map((t) => ({
+			...t,
+			dependsOn: t.dependsOn?.map((id) => ids.get(id) ?? id)
+		}));
+	}
+	if (o.format && (o.workerGroups?.length || list.some((x) => x?.key || x?.dependsOn || x?.writes || x?.reads))) return parseGraph(list, o, phase);
 	const lead = leadOf(o);
 	const eligible = o.personas.filter((p) => p.role === "worker" || p.role === "lead");
 	const out = [];
 	for (const x of list) {
 		if (out.length >= 8) break;
 		if (!isObject(x)) continue;
-		const title = clean(str$1(x.title), LEN$1.title);
-		const brief = clean(str$1(x.brief ?? x.description ?? x.task), LEN$1.taskBrief, true);
+		const title = clean(str$1(x.title), LEN.title);
+		const brief = clean(str$1(x.brief ?? x.description ?? x.task), LEN.taskBrief, true);
 		if (!title && !brief) continue;
 		const who = str$1(x.persona ?? x.worker ?? x.assignee).trim().toLowerCase();
 		const persona = eligible.find((p) => p.id.toLowerCase() === who) ?? eligible.find((p) => p.name.trim().toLowerCase() === who) ?? lead;
 		if (!persona) continue;
 		out.push({
 			persona: persona.id,
-			title: title || clean(brief, LEN$1.title),
+			title: title || clean(brief, LEN.title),
 			brief: brief || title
 		});
 	}
@@ -9017,7 +11789,7 @@ function parseFixTasks(text, o, p, round, batch) {
 		id: item.id,
 		title: item.text,
 		where: item.path
-	})) : p.rounds[round].reviews.filter((v) => v.verdict === "changes").flatMap((v) => findingsOf(p, v.persona)).filter((f) => f.status === "open");
+	})) : p.rounds[round].reviews.filter((v) => needsRecheck(o, p, v)).flatMap((v) => findingsOf(p, v.persona)).filter((f) => f.status === "open");
 	const assigned = /* @__PURE__ */ new Set();
 	const claimed = /* @__PURE__ */ new Set();
 	const tasks = [];
@@ -9029,7 +11801,7 @@ function parseFixTasks(text, o, p, round, batch) {
 		const ids = new Set(x.findings.map((id) => str$1(id).trim()));
 		const chosen = open.filter((f) => ids.has(f.id));
 		const files = fixFiles(x.files);
-		const brief = clean(str$1(x.brief), LEN$1.taskBrief, true);
+		const brief = clean(str$1(x.brief), LEN.taskBrief, true);
 		if (!brief || !files.length || !chosen.length || chosen.length !== ids.size || chosen.some((f) => assigned.has(f.id))) continue;
 		const paths = [...files, ...chosen.flatMap((f) => f.where ? [f.where.replace(/:\d+(?::\d+)?$/, "")] : [])].map((path) => path.replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase());
 		if (paths.some((path) => claimed.has(path))) continue;
@@ -9038,7 +11810,7 @@ function parseFixTasks(text, o, p, round, batch) {
 		tasks.push({
 			id: uid("k"),
 			persona: worker.id,
-			title: clean(str$1(x.title).trim() || chosen[0].title, LEN$1.title),
+			title: clean(str$1(x.title).trim() || chosen[0].title, LEN.title),
 			brief,
 			fix: {
 				round,
@@ -9074,17 +11846,28 @@ function parseReview(text, strict = false) {
 	if (!v || !("verdict" in v || "findings" in v)) return null;
 	if (strict && (v.verdict !== "approve" && v.verdict !== "changes" || !Array.isArray(v.findings))) return null;
 	const findings = [];
+	const references = /* @__PURE__ */ new Set();
+	for (const value of Array.isArray(v.fixed) ? v.fixed : []) {
+		const id = str$1(value).trim();
+		if (id && references.has(id)) return null;
+		if (id) references.add(id);
+	}
+	for (const x of Array.isArray(v.findings) ? v.findings : []) {
+		const id = isObject(x) && clean(str$1(x.id), 40);
+		if (id && references.has(id)) return null;
+		if (id) references.add(id);
+	}
 	for (const x of Array.isArray(v.findings) ? v.findings : []) {
 		if (findings.length >= 20) break;
 		if (!isObject(x)) continue;
-		const title = clean(str$1(x.title ?? x.issue), LEN$1.findingTitle);
-		const detail = clean(str$1(x.detail ?? x.details ?? x.description), LEN$1.detail, true);
+		const title = clean(str$1(x.title ?? x.issue), LEN.findingTitle);
+		const detail = clean(str$1(x.detail ?? x.details ?? x.description), LEN.detail, true);
 		if (!title && !detail) continue;
-		const where = clean(str$1(x.where ?? x.location ?? x.file), LEN$1.where);
+		const where = clean(str$1(x.where ?? x.location ?? x.file), LEN.where);
 		const ref = clean(str$1(x.id), 40);
 		findings.push({
 			severity: SEVERITY[str$1(x.severity).trim().toLowerCase()] ?? "major",
-			title: title || clean(detail, LEN$1.findingTitle),
+			title: title || clean(detail, LEN.findingTitle),
 			detail,
 			...where ? { where } : {},
 			...ref ? { ref } : {}
@@ -9103,15 +11886,16 @@ function parseReview(text, strict = false) {
 	};
 }
 /** The completion check; null when there is none. A "not complete" without phases is still an answer. */
-function parseCheck(text, strict = false) {
+function parseCheck(text) {
 	const v = taggedJson(text, "mango-check");
-	if (!v || !("complete" in v || "phases" in v)) return null;
-	const phases = phasesFrom(v.phases, 3);
-	if (strict && (typeof v.complete !== "boolean" || v.complete && phases.length)) return null;
-	const complete = v.complete === true || v.complete === "true" || v.complete === void 0 && !phases.length;
+	if (!v || typeof v.complete !== "boolean") return null;
+	if (v.complete && v.phases !== void 0 && (!Array.isArray(v.phases) || v.phases.length)) return null;
+	const summary = v.finalSummary ?? v.summary;
+	const finalSummary = v.complete && typeof summary === "string" && summary.length <= LEN.summary && !summary.includes("```") && clean(summary, LEN.summary, true);
 	return {
-		complete,
-		phases: complete ? [] : phases
+		complete: v.complete,
+		phases: phasesFrom(v.phases, 3),
+		...finalSummary ? { finalSummary } : {}
 	};
 }
 /**
@@ -9124,10 +11908,10 @@ function parseSteer(text) {
 	const phases = [];
 	for (const x of Array.isArray(v.phases) ? v.phases : []) {
 		if (phases.length >= 24) break;
-		const title = clean(typeof x === "string" ? x : isObject(x) ? str$1(x.title ?? x.name) : "", LEN$1.title);
-		const goal = isObject(x) ? clean(str$1(x.goal ?? x.description ?? x.summary), LEN$1.goal, true) : "";
+		const title = clean(typeof x === "string" ? x : isObject(x) ? str$1(x.title ?? x.name) : "", LEN.title);
+		const goal = isObject(x) ? clean(str$1(x.goal ?? x.description ?? x.summary), LEN.goal, true) : "";
 		if (title || goal) phases.push({
-			title: title || clean(goal, LEN$1.title),
+			title: title || clean(goal, LEN.title),
 			goal,
 			...isObject(x) ? issueFields(x) : {}
 		});
@@ -9183,6 +11967,7 @@ var EVENT_KINDS = [
 	"task-done",
 	"task-failed",
 	"work-stopped",
+	"repaired",
 	"built",
 	"reviewed",
 	"fixed",
@@ -9222,7 +12007,7 @@ function normalizeNote(v) {
 	const n = { code: v.code };
 	if (typeof v.persona === "string" && v.persona) n.persona = clean(v.persona, 80);
 	if (typeof v.tag === "string" && v.tag) n.tag = clean(v.tag, 40);
-	if (typeof v.detail === "string" && v.detail.trim()) n.detail = clean(v.detail, LEN$1.note);
+	if (typeof v.detail === "string" && v.detail.trim()) n.detail = clean(v.detail, LEN.note);
 	if (Array.isArray(v.blockedReviewers)) n.blockedReviewers = v.blockedReviewers.slice(0, 12).filter((id) => typeof id === "string" && id.length <= 80);
 	return n;
 }
@@ -9234,10 +12019,10 @@ function normalizePersona(v) {
 	if (!id) return null;
 	const p = {
 		id,
-		name: clean(str$1(v.name), LEN$1.name),
+		name: clean(str$1(v.name), LEN.name),
 		role: oneOf(v.role, ROLES, "worker"),
-		focus: clean(str$1(v.focus), LEN$1.focus),
-		brief: clean(str$1(v.brief), LEN$1.brief, true),
+		focus: clean(str$1(v.focus), LEN.focus),
+		brief: clean(str$1(v.brief), LEN.brief, true),
 		agent: oneOf(v.agent, AGENT_IDS, "claude"),
 		model: str$1(v.model) || "default"
 	};
@@ -9256,11 +12041,13 @@ function normalizeFinding(v) {
 			"major",
 			"minor"
 		], "major"),
-		title: clean(str$1(v.title), LEN$1.findingTitle),
-		detail: clean(str$1(v.detail), LEN$1.detail, true),
+		title: clean(str$1(v.title), LEN.findingTitle),
+		detail: clean(str$1(v.detail), LEN.detail, true),
 		status: oneOf(v.status, FINDING_STATUSES, "open")
 	};
-	if (typeof v.where === "string" && v.where) f.where = clean(v.where, LEN$1.where);
+	if (typeof v.where === "string" && v.where) f.where = clean(v.where, LEN.where);
+	const strictness = clampStrictness(v.strictness);
+	if (strictness) f.strictness = strictness;
 	return f;
 }
 function normalizeScreenshot(value, remote) {
@@ -9273,8 +12060,8 @@ function normalizePhase(v, personas, lead, workers, remote) {
 	if (!isObject(v)) return null;
 	const p = {
 		id: str$1(v.id) || uid("ph"),
-		title: clean(str$1(v.title), LEN$1.title) || "Phase",
-		goal: clean(str$1(v.goal), LEN$1.goal, true),
+		title: clean(str$1(v.title), LEN.title) || "Phase",
+		goal: clean(str$1(v.goal), LEN.goal, true),
 		...issueFields(v),
 		status: oneOf(v.status, PHASE_STATUSES, "pending"),
 		rounds: []
@@ -9291,8 +12078,8 @@ function normalizePhase(v, personas, lead, workers, remote) {
 			const task = {
 				id,
 				persona,
-				title: clean(str$1(t.title), LEN$1.title),
-				brief: clean(str$1(t.brief), LEN$1.taskBrief, true),
+				title: clean(str$1(t.title), LEN.title),
+				brief: clean(str$1(t.brief), LEN.taskBrief, true),
 				status: oneOf(t.status, TASK_STATUSES, "pending")
 			};
 			if (t.fix !== void 0) {
@@ -9313,17 +12100,18 @@ function normalizePhase(v, personas, lead, workers, remote) {
 			if (issue) {
 				task.issue = issue;
 				if (t.issueClosed === true) task.issueClosed = true;
+				else if (t.issueStale === true) task.issueStale = true;
 			}
 			const batch = task.fix?.batch ? -2 : task.fix?.round ?? -1;
 			const n = counts.get(batch) ?? 0;
 			if (n >= 8) return null;
 			counts.set(batch, n + 1);
-			if (typeof t.report === "string") task.report = clean(t.report, LEN$1.report, true);
+			if (typeof t.report === "string") task.report = clean(t.report, LEN.report, true);
 			if (task.status === "done" && isObject(t.screenshot)) task.screenshot = normalizeScreenshot(t.screenshot, remote);
 			return task;
 		}).filter((t) => !!t);
 	}
-	if (typeof v.summary === "string") p.summary = clean(v.summary, LEN$1.summary, true);
+	if (typeof v.summary === "string") p.summary = clean(v.summary, LEN.summary, true);
 	if (isObject(v.screenshot)) {
 		const { round } = v.screenshot;
 		if (typeof round === "number" && Number.isInteger(round) && round >= 0 && round <= 5) p.screenshot = {
@@ -9344,7 +12132,7 @@ function normalizePhase(v, personas, lead, workers, remote) {
 			at: time(x.at) ?? 0
 		})) };
 		if (r.delegated === true) round.delegated = true;
-		if (typeof r.fixed === "string") round.fixed = clean(r.fixed, LEN$1.summary, true);
+		if (typeof r.fixed === "string") round.fixed = clean(r.fixed, LEN.summary, true);
 		return round;
 	});
 	if (v.added === true) p.added = true;
@@ -9379,7 +12167,7 @@ function normalizeMessage(v) {
 	const answered = time(v.answered);
 	if (answered) {
 		m.answered = answered;
-		if (typeof v.answer === "string" && v.answer.trim()) m.answer = clean(v.answer, LEN$1.answer, true);
+		if (typeof v.answer === "string" && v.answer.trim()) m.answer = clean(v.answer, LEN.answer, true);
 	}
 	return m;
 }
@@ -9479,13 +12267,14 @@ function normalizeOrchestration(value) {
 				mode: oneOf(s.mode, MODES, DEFAULT_SETTINGS.mode),
 				reviewRounds: clampRounds(s.reviewRounds),
 				...s.continueBlockedReviews === true ? { continueBlockedReviews: true } : {},
+				...s.recheckApprovers === true ? { recheckApprovers: true } : {},
 				parallel: clampParallel(s.parallel),
 				commit: typeof s.commit === "boolean" ? s.commit : DEFAULT_SETTINGS.commit,
 				freshPhases: typeof s.freshPhases === "boolean" ? s.freshPhases : oneOf(value.status, STATUSES, "draft") === "draft",
 				where: s.where === "environment" && remote ? "environment" : "here"
 			},
 			phases: (Array.isArray(value.phases) ? value.phases : []).map((p) => normalizePhase(p, ids, lead, workers, remote)).filter((p) => !!p).slice(0, 24),
-			checks: clampInt(value.checks, 0, 2, 0),
+			checks: 0,
 			chats: {},
 			events: (Array.isArray(value.events) ? value.events : []).filter(isObject).map((e) => {
 				const kind = e.kind;
@@ -9496,7 +12285,7 @@ function normalizeOrchestration(value) {
 				};
 				if (typeof e.persona === "string") ev.persona = e.persona;
 				if (typeof e.phase === "number" && Number.isInteger(e.phase)) ev.phase = e.phase;
-				if (typeof e.text === "string") ev.text = clean(e.text, LEN$1.event);
+				if (typeof e.text === "string") ev.text = clean(e.text, LEN.event);
 				return ev;
 			}).filter((e) => !!e).slice(-200),
 			createdAt: time(value.createdAt) ?? now,
@@ -9506,19 +12295,26 @@ function normalizeOrchestration(value) {
 		const files = storedFiles(value.goalAttachments, remote);
 		if (files.length) o.goalAttachments = files;
 		if (typeof value.note === "string" && value.note.trim()) {
-			o.note = clean(value.note, LEN$1.note);
+			o.note = clean(value.note, LEN.note);
 			const code = normalizeNote(value.noteCode);
 			if (code) o.noteCode = code;
 		}
 		if (value.planned === true || o.phases.length) o.planned = true;
 		if (o.planned && !o.phases.length && o.status === "draft") delete o.planned;
-		const check = oneOf(value.lastCheck, [
-			"complete",
-			"added",
-			"stuck"
-		], "complete");
-		if (value.lastCheck !== void 0) o.lastCheck = check;
-		if (typeof value.summary === "string") o.summary = clean(value.summary, LEN$1.summary, true);
+		const { checks, lastCheck } = value;
+		const validCount = typeof checks === "number" && Number.isInteger(checks) && checks >= 0 && checks <= 2;
+		if (validCount) o.checks = checks;
+		const validChecks = (checks === void 0 || validCount) && (lastCheck === void 0 || lastCheck === "complete" || lastCheck === "added" || lastCheck === "stuck" || lastCheck === "superseded");
+		if (validChecks) {
+			if (lastCheck !== void 0) o.lastCheck = lastCheck;
+			if (lastCheck === "complete" && value.checkedRevision !== void 0) o.checkedRevision = typeof value.checkedRevision === "string" ? value.checkedRevision.slice(0, 64) : "";
+			if ((lastCheck === "added" || lastCheck === "stuck") && typeof value.checkDetail === "string") o.checkDetail = cleanExcerpt(value.checkDetail, 600);
+			if (value.recheckRequested === true && !lastCheck && o.checks > 0 && o.checks < 2 && value.summary === void 0 && value.outcome === void 0) {
+				o.recheckRequested = true;
+				if (value.recheckInFlight !== void 0) o.recheckInFlight = true;
+			}
+		} else if (value.format === 2) o.observationsPartial = true;
+		if (typeof value.summary === "string") o.summary = clean(value.summary, LEN.summary, true);
 		if (isObject(value.talks)) {
 			const talks = {};
 			for (const [k, v] of Object.entries(value.talks)) if (ids.has(k) && typeof v === "number" && Number.isInteger(v) && v >= -1 && v <= 1e3) talks[k] = v;
@@ -9539,7 +12335,7 @@ function normalizeOrchestration(value) {
 				tracker.push = true;
 				if (t.pushPending === true && o.status !== "draft" && o.status !== "done") tracker.pushPending = true;
 			}
-			if (typeof t.issueTitle === "string" && t.issueTitle.trim()) tracker.issueTitle = clean(t.issueTitle, LEN$1.title);
+			if (typeof t.issueTitle === "string" && t.issueTitle.trim()) tracker.issueTitle = clean(t.issueTitle, LEN.title);
 			const repo = parseRepo(t.repo);
 			if (repo) tracker.repo = repoText(repo);
 			const issue = normalizeIssueRef(t.issue);
@@ -9547,9 +12343,9 @@ function normalizeOrchestration(value) {
 				tracker.issue = issue;
 				if (t.issueClosed === true) tracker.issueClosed = true;
 			}
-			if (typeof t.problem === "string" && t.problem.trim()) tracker.problem = clean(t.problem, LEN$1.note);
+			if (typeof t.problem === "string" && t.problem.trim()) tracker.problem = clean(t.problem, LEN.note);
 			if (t.stale === true) tracker.stale = true;
-			const dropped = (Array.isArray(t.dropped) ? t.dropped : []).map(normalizeIssueRef).filter((x) => !!x).slice(0, 24);
+			const dropped = (Array.isArray(t.dropped) ? t.dropped : []).map(normalizeIssueRef).filter((x) => !!x).slice(0, 216);
 			if (dropped.length) tracker.dropped = dropped;
 			o.tracker = tracker;
 		}
@@ -9579,7 +12375,20 @@ function normalizeOrchestration(value) {
 			}
 		}
 		if (value.format === 2 && !restoreRun(o, value, (value) => storedFiles(value, remote))) return null;
+		for (const p of o.phases) for (const r of p.rounds) for (const v of r.reviews) for (const f of v.findings) f.strictness ??= strictnessOf(personaOf(o, v.persona));
 		restorePolicy(o, value.policy);
+		const outcome = value.outcome;
+		if (!o.format && outcome?.kind === "incomplete" && validOutcome(outcome)) o.outcome = { ...outcome };
+		if (o.status === "paused" || o.status === "failed") {
+			if (!validChecks && o.planned) o.outcome = {
+				kind: "incomplete",
+				reason: "verification",
+				at: o.updatedAt
+			};
+			advanceRefresh(o, o.updatedAt);
+			restoreCompletion(o, o.updatedAt);
+			if (value.status === "running" || o.outcome?.kind === "incomplete") delete o.waiting;
+		}
 		return o;
 	} catch {
 		return null;
@@ -9602,526 +12411,565 @@ function clampInt(v, min, max, fallback) {
 var firstLine$1 = (s) => clean(s.split("\n").find((l) => l.trim()) ?? "", 160);
 /** "1 task", "3 tasks": the log's English counts. */
 var counted = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
-// app/utils/orchestrationTracker.ts
-/** The hidden line that marks what Mango wrote: its issues' bodies and its comments. */
-var MARKER = "<!-- mango-orchestrator -->";
-/** Who may steer a phase through its issue's comments: people with write access to the repository. */
-var TRUSTED = /* @__PURE__ */ new Set([
-	"OWNER",
-	"MEMBER",
-	"COLLABORATOR"
-]);
-var LEN = {
-	title: 120,
-	goal: 1500,
-	comment: 1500,
-	notes: 4e3,
-	author: 40
+// app/utils/workerWorktrees.ts
+/**
+* An integration that no longer applies when its turn in the serialized queue came: the run was paused, stopped or taken
+* over, the plan changed, the person's message waits, or the phase or task is not the one asked for. Nothing was changed in
+* the checkout; the task stays as it was, so the engine asks again (`nextJob`) once the run goes on.
+*/
+var IntegrationDeferred = class extends Error {
+	constructor(why) {
+		super(`Integration deferred: ${why}.`);
+		this.name = "IntegrationDeferred";
+	}
 };
-/** Mango wrote this (an issue body or a comment): it carries the marker. */
-var isMine = (text) => typeof text === "string" && text.includes("<!-- mango-orchestrator -->");
-/** The footer under what Mango writes: who wrote it, for which run, and the marker. */
-function footer(o) {
-	return `---\n<sub>Written by Mango's Orchestrator for the run “${oneLine(publicText(o, o.title.trim() || o.tracker?.issueTitle || titleOf(o) || "Untitled"), 120)}”.</sub>\n${MARKER}`;
-}
-function publicText(o, text) {
-	if (!o.format) return text;
-	const cleaned = cleanExcerpt(text, 3e4).replace(/(?:\b[A-Za-z]:[\\/]|\/(?:home|Users|root|tmp|private|var)\/)[^\s`]+/g, "[local path]");
-	return o.projectPath.length > 1 ? cleaned.replaceAll(o.projectPath, "[project]") : cleaned;
-}
-var sign = (o, text) => `${publicText(o, text).trim()}\n\n${footer(o)}`;
-var TYPE_LABELS = {
-	feat: "enhancement",
-	fix: "bug",
-	docs: "documentation"
+/**
+* A task workspace that was not opened because its launch no longer applies: the run was paused, stopped or taken over,
+* the plan changed, or the task was re-dispatched. No folder was touched; the engine treats the turn as never started.
+*/
+var WorkspaceDeferred = class extends Error {
+	constructor(why) {
+		super(`Workspace deferred: ${why}.`);
+		this.name = "WorkspaceDeferred";
+	}
 };
-/** Older plans and free-form replies can lack a prefix. Never use a pasted URL as the subject. */
-function issueTitle(candidates, fallback) {
-	let host = "";
-	for (const candidate of candidates) {
-		const line = candidate.trim().replace(/^#{1,6}\s+/, "");
-		const prefix = ISSUE_PREFIX.exec(line);
-		const subject = line.slice(prefix?.[0].length ?? 0).replace(/\[([^\]]+)\]\(https?:\/\/[^)]+\)/gi, "$1").replace(/https?:\/\/\S+/gi, (url) => {
-			try {
-				host ||= new URL(url).hostname;
-			} catch {}
-			return "";
-		}).replace(/\s+/g, " ").trim().replace(/[.。]+$/, "").trimEnd();
-		if (!/[\p{L}\p{N}]/u.test(subject)) continue;
-		return cut$1(`${prefix ? prefix[1].toLowerCase() + (prefix[2] ?? "") + prefix[3] : "feat"}: ${subject.replace(/^\p{Lu}(?=\p{Ll})/u, (c) => c.toLowerCase())}`, LEN.title);
-	}
-	return cut$1(`chore: ${fallback}${host ? ` for ${host}` : ""}`, LEN.title);
+/** Capture the launch before any wait: an `open` is for exactly this dispatch of this task. */
+function launchGuard(o, phase, task) {
+	const identity = () => JSON.stringify([
+		o.id,
+		o.plan?.revision,
+		o.plan?.approved,
+		o.policy,
+		phase.id,
+		phase.revision,
+		task.id,
+		task.dispatch,
+		task.persona,
+		task.assigned,
+		task.writes,
+		task.reads,
+		task.isolated
+	]);
+	const asked = identity();
+	return () => o.status === "running" && !awaitingPlan(o) && !o.plan?.request && !waitingMessages(o).length && o.phases.includes(phase) && phase.status !== "done" && !!phase.tasks?.includes(task) && task.status === "working" && (!o.format || !!task.dispatch) && identity() === asked;
 }
-function phaseTitle(p) {
-	return issueTitle([
-		p.issueTitle ?? "",
-		p.title,
-		...p.goal.split("\n")
-	], "complete the planned work");
+/** Capture the assignment before waiting on either the engine or the serialized checkout queue. */
+function integrationGuard(o, phase, task) {
+	const identity = () => JSON.stringify([
+		o.id,
+		o.plan?.revision,
+		o.plan?.approved,
+		o.policy,
+		phase.id,
+		phase.revision,
+		task.id,
+		task.workspace?.result,
+		task.dispatch,
+		task.persona,
+		task.title,
+		task.brief,
+		task.revision,
+		task.assigned,
+		task.writes,
+		task.reads,
+		task.resolvedTree
+	]);
+	const asked = identity();
+	return () => o.status === "running" && !awaitingPlan(o) && !o.plan?.request && !waitingMessages(o).length && o.phases.find((p) => p.status !== "done") === phase && phase.tasks?.includes(task) && task.isolated && task.status === "done" && task.integration === "integrating" && identity() === asked;
 }
-/** Labels are derived from a fixed vocabulary, never free-form strings supplied by the agent. */
-function labelsFor(title, kind) {
-	const type = ISSUE_PREFIX.exec(title)[1];
-	return [`orchestrator: ${kind}`, TYPE_LABELS[type] ?? type];
-}
-var GOAL = "## Goal";
-var CRITERIA = "## Acceptance criteria";
-/** A phase's editable goal and the same checks the team uses to verify it. */
-function phaseIssue(o, i) {
-	const p = o.phases[i];
-	const title = publicText(o, phaseTitle(p));
-	const checks = p.checks?.length ? `\n\n${CRITERIA}\n\n${p.checks.map((c) => `- [ ] ${c}`).join("\n")}` : "";
-	return {
-		title,
-		body: sign(o, `${GOAL}\n\n${p.goal || p.title}${checks}`),
-		labels: labelsFor(title, "phase")
-	};
-}
-function taskIssue(o, phase, task) {
-	const subject = task.title.replace(ISSUE_PREFIX, "");
-	const title = issueTitle([task.fix ? "fix: " + subject : task.title], "complete the assigned task");
-	return {
-		title,
-		body: sign(o, "Part of #" + phase.issue.number + "\n\n" + task.brief),
-		labels: labelsFor(title, "phase")
-	};
-}
-/** The run's issue: the goal and the phases as a task list GitHub ticks as their issues close. */
-function runIssue(o) {
-	const named = o.title.trim();
-	const proposed = o.tracker?.issueTitle ?? "";
-	const title = publicText(o, issueTitle([...ISSUE_PREFIX.test(named) ? [named, proposed] : [proposed, named], ...o.goal.split("\n")], "complete the project plan"));
-	const lines = o.phases.flatMap((p) => p.issue ? [`- [${p.issueClosed || p.skipped || p.status === "done" ? "x" : " "}] #${p.issue.number}`] : []);
-	return {
-		title,
-		body: sign(o, [`${GOAL}\n\n${cut$1(o.goal.trim(), 2e4)}`, lines.length ? `## Phases\n\n${lines.join("\n")}` : ""].filter(Boolean).join("\n\n")),
-		labels: labelsFor(title, "plan")
-	};
-}
-/** The comment that closes a phase's issue: the lead's summary, the review rounds, what was left open. */
-function phaseDoneComment(o, i) {
-	const p = o.phases[i];
-	const name = (id) => o.personas.find((x) => x.id === id)?.name || "A reviewer";
-	const rounds = p.rounds.map((r, k) => {
-		const said = r.reviews.map((v) => {
-			if (v.verdict === "incomplete") return `${name(v.persona)} could not complete the review (Codex Daybreak)`;
-			return `${name(v.persona)} ${v.verdict === "approve" ? "approved" : `asked for changes (${v.findings.length} finding${v.findings.length === 1 ? "" : "s"})`}`;
-		});
-		return `- Round ${k + 1}: ${said.join("; ") || "no reviews"}${r.fixed !== void 0 ? "; the lead fixed them" : ""}`;
+/**
+* `cancelled`: the driver's own Pause, Stop and ownership, read again after every wait and right before a mutation.
+* The record's gates (plan approval, the person's waiting messages, which phase and task are current) are read here.
+*/
+function workspaceSession(o, driver, checkpoint, cancelled = () => false) {
+	const phaseOp = (p, task) => ({
+		run: o.id,
+		phase: p.id,
+		...task ? {
+			task: task.id,
+			writes: task.writes ?? []
+		} : {}
 	});
-	const deferred = findingsOf(p).filter((f) => f.status === "deferred");
-	const repo = parseRepo(o.tracker?.repo);
-	const number = p.delivery?.pull?.number;
-	return (repo && number && Number.isSafeInteger(number) ? `Pull request: https://${repo.host}/${repo.owner}/${repo.repo}/pull/${number}\n\n` : "") + sign(o, [
-		`**Phase ${i + 1} is done.**`,
-		!o.decisions?.length && !o.batches?.length && !o.messages?.some((m) => m.recipient) && p.summary ? cut$1(p.summary, 4e3) : "",
-		rounds.length ? `**Reviews**\n\n${rounds.join("\n")}` : "",
-		deferred.length ? `**Left open**\n\n${deferred.slice(0, 30).map((f) => `- ${f.severity}: ${oneLine(f.title, 160)}${f.where ? ` (\`${oneLine(f.where, 200).replace(/`/g, "")}\`)` : ""}`).join("\n")}` : ""
-	].filter(Boolean).join("\n\n"));
-}
-/** The comment that closes the run's issue: the final summary. */
-function runDoneComment(o) {
-	return sign(o, [`**The run is done.**`, !o.decisions?.length && !o.batches?.length && !o.messages?.some((m) => m.recipient) && o.summary ? cut$1(o.summary, 6e3) : ""].filter(Boolean).join("\n\n"));
-}
-/** The comment on a phase's issue when a revised plan dropped the phase before it started. */
-function droppedComment(o) {
-	return sign(o, "**This phase was dropped.** The lead revised the plan after a message from the person who set the goal; the work left is in the run's other issues.");
-}
-/** A short comment on the run's issue when it paused or failed by itself (its note, in English). */
-function pausedComment(o) {
-	if (o.format && (o.decisions?.length || o.batches?.length || o.messages?.length || o.goalAttachments?.length)) return sign(o, `**The run ${o.status === "failed" ? "failed" : "paused"}.** Open Mango to see the details. Its issues stay open.`);
-	return sign(o, `**The run ${o.status === "failed" ? "failed" : "paused"}.**${o.note ? ` ${oneLine(o.note, 500)}` : ""} Its issues stay open; it goes on when resumed in Mango.`);
-}
-/** An issue body without Mango's footer (and marker): what the person may have edited. */
-function bodyText(body) {
-	let text = (typeof body === "string" ? body : "").replace(/\r\n?/g, "\n").split(MARKER).join("");
-	const at = text.lastIndexOf("\n---\n");
-	if (at >= 0 && /Mango's Orchestrator/.test(text.slice(at)) && text.length - at < 600) text = text.slice(0, at);
-	else text = text.replace(/\n<sub>Written by Mango's Orchestrator[^\n]*<\/sub>\s*$/, "");
-	return text.trim();
-}
-/** The comments that count as the people's notes: by someone with write access, and not Mango's own. */
-function trustedComments(comments) {
-	return (Array.isArray(comments) ? comments : []).filter((c) => !!c && typeof c.body === "string" && TRUSTED.has(String(c.association).toUpperCase()) && !isMine(c.body) && !!c.body.trim());
-}
-/** The notes for the lead from those comments: oldest first, each and all cut to size; null when there are none. */
-function notesFrom(comments) {
-	const lines = trustedComments(comments).map((c) => {
-		return `- ${oneLine(String(c.author ?? ""), LEN.author).replace(/[^\w.-]/g, "") || "someone"}: ${cut$1(c.body.trim(), LEN.comment).replace(/\n/g, "\n  ")}`;
-	});
-	const kept = [];
-	let size = 0;
-	for (const line of lines.reverse()) {
-		if (size + line.length > LEN.notes && kept.length) break;
-		kept.unshift(cut$1(line, LEN.notes));
-		size += line.length + 1;
-	}
-	return kept.length ? kept.join("\n") : null;
-}
-function readPhaseIssue(p, issue) {
-	const out = { notes: notesFrom(issue.comments) };
-	const title = oneLine(String(issue.title ?? ""), LEN.title);
-	const published = phaseTitle(p);
-	if (title && title !== published) {
-		const subject = title.replace(ISSUE_PREFIX, "").trim();
-		if (subject && subject !== p.title && subject !== published.replace(ISSUE_PREFIX, "")) out.title = subject;
-		if (ISSUE_PREFIX.test(title)) out.issueTitle = title;
-		else if (p.issueTitle) out.issueTitle = "";
-	}
-	let text = bodyText(issue.body);
-	if (text && text !== p.goal.trim()) {
-		let checks = [];
-		if (text.startsWith(GOAL + "\n")) {
-			const lines = text.split("\n").slice(1);
-			const at = lines.lastIndexOf(CRITERIA);
-			if (at >= 0) checks = phaseChecks(lines.splice(at).slice(1).filter((row) => row.trim())).checks ?? [];
-			text = lines.join("\n").trim();
+	const allowed = () => !o.workflow?.readOnly && o.settings.mode !== "plan" && (!o.settings.planFirst || !!o.plan && o.plan.approved === o.plan.revision);
+	let pending = Promise.resolve();
+	/** The last thing queued, when it is a phase snapshot that has not started: a later ask for the same phase joins it. */
+	let waiting;
+	const serial = (fn) => {
+		waiting = void 0;
+		const next = pending.then(fn);
+		pending = next.then(() => {}, () => {});
+		return next;
+	};
+	/**
+	* A shared-folder snapshot: asks waiting back to back for the same phase are one read, which starts after all of them
+	* were made (so it sees at least what each would have). Never across another operation, never more than ten checks.
+	*/
+	function queuedSnapshot(p, verify = []) {
+		if (waiting?.phase === p && (/* @__PURE__ */ new Set([...waiting.verify, ...verify])).size <= 10) {
+			for (const c of verify) waiting.verify.add(c);
+			return waiting.read;
 		}
-		if (checks.join("\n") !== (p.checks ?? []).join("\n")) out.checks = checks;
-	}
-	const goal = cut$1(text, LEN.goal);
-	if (goal && goal !== p.goal.trim()) out.goal = goal;
-	if (issue.state === "closed") out.skip = true;
-	return out;
-}
-/**
-* Applies what was read to a phase that has not started: its title and goal follow the issue, its notes are the
-* people's latest, and a closed issue skips it (done, `skipped`: `nextJob` and the statistics count it as done).
-*/
-function applyPhaseIssue(o, i, change, now = Date.now()) {
-	const p = o.phases[i];
-	if (!p || p.status !== "pending") return;
-	const before = o.settings.planFirst ? JSON.parse(JSON.stringify(o.phases)) : void 0;
-	const changed = change.title || change.goal || change.checks || change.notes !== (p.notes ?? null);
-	if (change.title) p.title = change.title;
-	if (change.issueTitle) p.issueTitle = change.issueTitle;
-	else if (change.issueTitle === "") delete p.issueTitle;
-	if (change.goal) p.goal = change.goal;
-	if (change.checks?.length) p.checks = change.checks;
-	else if (change.checks) delete p.checks;
-	if (change.notes) p.notes = change.notes;
-	else delete p.notes;
-	if (change.skip) {
-		p.status = "done";
-		p.skipped = true;
-		p.endedAt = now;
-		o.events.push({
-			at: now,
-			kind: "phase-done",
-			phase: i,
-			text: `${oneLine(p.title, 120)} (skipped: its issue was closed)`
+		const entry = {
+			phase: p,
+			verify: new Set(verify)
+		};
+		entry.read = serial(() => {
+			if (waiting === entry) waiting = void 0;
+			return snapshot(p, [...entry.verify]);
 		});
+		waiting = entry;
+		return entry.read;
 	}
-	if (changed && !change.skip && o.format) {
-		syncCriteria(o, p);
-		propose(o, now, before);
+	/** `verify`: check commands whose identities to answer for the content now (`WorkspaceRequest.verify`). */
+	async function snapshot(p, verify) {
+		if (!o.format || !allowed()) return;
+		const result = await driver({
+			op: "snapshot",
+			...phaseOp(p),
+			...verify?.length ? { verify } : {}
+		}).catch(() => null);
+		if (result?.changes) p.changes = result.changes;
+		else {
+			delete p.changes;
+			p.incompleteDiff = true;
+		}
+		return result?.identities;
 	}
-	o.updatedAt = Math.max(o.updatedAt, now);
+	return {
+		before: (phase, task) => {
+			const launch = phase && task?.isolated ? launchGuard(o, phase, task) : void 0;
+			return serial(async () => {
+				if (!phase) return;
+				const prior = o.phases[o.phases.indexOf(phase) - 1];
+				const alongside = phase.independent && prior && prior.status !== "done" ? prior.id : void 0;
+				if (!alongside && !phase.changes) await snapshot(phase);
+				if (!launch && !task?.isolated) return;
+				if (!task?.isolated || !launch) throw new WorkspaceDeferred("the workspace mode changed");
+				const check = () => {
+					if (cancelled() || !allowed() || !launch()) throw new WorkspaceDeferred("the run or assignment changed");
+				};
+				check();
+				await checkpoint();
+				check();
+				const { workspace } = await driver({
+					op: "open",
+					...phaseOp(phase, task),
+					alongside,
+					reads: task.reads
+				}, check);
+				if (!workspace) throw new Error("The task workspace could not be opened.");
+				check();
+				task.workspace = workspace;
+				await checkpoint();
+				return workspace;
+			});
+		},
+		/** After a turn: the phase's or task's changes, and the identities of `verify` (checks) for the content now. */
+		after: (phase, task, verify) => {
+			if (!phase) return serial(async () => void 0);
+			if (!task?.isolated) return queuedSnapshot(phase, verify);
+			return serial(async () => {
+				const { changes, workspace, identities } = await driver({
+					op: "collect",
+					...phaseOp(phase, task),
+					...verify?.length ? { verify } : {}
+				});
+				task.changes = changes;
+				task.workspace = workspace;
+				await checkpoint();
+				return identities;
+			});
+		},
+		/** Before a shared-folder job: the identities of `verify` for the phase's content now (a snapshot, read-only). */
+		verify: (phase, verify) => verify.length ? queuedSnapshot(phase, verify) : Promise.resolve(void 0),
+		integrate: (phase, task, observe = (execute) => execute()) => {
+			const current = integrationGuard(o, phase, task);
+			const expectedResult = task.workspace?.result;
+			const check = () => {
+				if (o.workflow?.readOnly || o.settings.mode === "plan") throw new Error("Workspace changes require edit permission and approval of the current plan.");
+				if (cancelled() || !allowed() || !current()) throw new IntegrationDeferred("the run or assignment changed");
+			};
+			return serial(async () => {
+				if (!expectedResult) throw new Error("The worker change is unavailable.");
+				check();
+				await checkpoint();
+				check();
+				if (!phase.changes) {
+					await snapshot(phase);
+					check();
+				}
+				let after;
+				await observe(async () => {
+					check();
+					const result = await driver({
+						op: "integrate",
+						...phaseOp(phase, task),
+						expectedResult,
+						acceptCurrent: task.resolvedTree
+					}, check);
+					if (result.workspace?.result !== expectedResult) throw new Error("The worker change has moved.");
+					after = result.phase;
+				});
+				if (after) phase.changes = after;
+				else await snapshot(phase);
+			});
+		}
+	};
 }
-/** Reuse an imported issue as context. Never rewrite, comment on or close the source itself. */
-function hasSourceIssue(o) {
-	const source = o.source;
-	const repo = parseRepo(o.tracker?.repo);
-	return !!(repo && source?.kind === "issue" && source.repo?.toLowerCase() === (repo.owner + "/" + repo.repo).toLowerCase() && /^[1-9]\d*$/.test(source.id) && source.url?.toLowerCase() === ("https://" + repo.host + "/" + source.repo + "/issues/" + source.id).toLowerCase());
+// app/utils/runObservations.ts
+/** Call only when taking ownership, never when projecting a remote snapshot.
+* The last heartbeat isn't an end time. */
+function interruptAttempts(o) {
+	for (const row of o.attempts ?? []) if (row.status === "running") row.status = "interrupted";
 }
-/** The plan still has issues to write (or the run's issue to rewrite after phases were added). */
-var needsPublish = (o) => !awaitingPlan(o) && !!o.tracker && !!o.planned && o.phases.length > 0 && (o.phases.some((p) => !p.issue) || !o.tracker.issue && !hasSourceIssue(o));
-/** Done phases whose issue Mango still has to comment on and close. */
-var phasesToClose = (o) => awaitingPlan(o) ? [] : o.phases.flatMap((p, i) => p.status === "done" && !p.skipped && p.issue && !p.issueClosed ? [i] : []);
+function attemptScope(phase, task) {
+	return phase ? {
+		phase: phase.id,
+		revision: phase.revision ?? 0,
+		task: task?.id,
+		dispatch: task?.dispatch
+	} : {};
+}
+/** Called only after the inbox accepted an answer. Pending decisions already
+* carry their start time. Waits have no agent or token usage. */
+function observeAnswer(o, id) {
+	const d = o.decisions?.find((x) => x.id === id);
+	if (!o.format || d?.status !== "answered" || d.answeredAt === void 0) return;
+	if (!recordAttempt(o, {
+		kind: "decision",
+		dispatch: d.id,
+		revision: d.revision,
+		phase: d.phase,
+		task: d.task,
+		wait: "decision",
+		startedAt: d.at,
+		endedAt: d.answeredAt,
+		status: "finished"
+	})) o.observationsPartial = true;
+}
+function begin(o, deps, fields, startedAt) {
+	if (!o.format) return;
+	const now = () => deps.now?.() ?? Date.now();
+	if (!recordAttempt(o, {
+		...fields,
+		startedAt: startedAt ?? now(),
+		status: "running"
+	})) {
+		o.observationsPartial = true;
+		return;
+	}
+	const row = o.attempts.at(-1);
+	deps.save();
+	return (status, usage) => {
+		if (row.status !== "running") return;
+		row.status = status;
+		const end = now();
+		if (end >= row.startedAt && Number.isSafeInteger(end)) row.endedAt = end;
+		else {
+			row.status = "interrupted";
+			o.observationsPartial = true;
+		}
+		if (usage) {
+			if (Number.isSafeInteger(usage.input) && usage.input >= 0) row.tokensIn = usage.input;
+			if (Number.isSafeInteger(usage.output) && usage.output >= 0) row.tokensOut = usage.output;
+			if (usage.costUsd !== void 0 && Number.isFinite(usage.costUsd) && usage.costUsd >= 0) row.costUsd = usage.costUsd;
+		}
+		return row;
+	};
+}
+/** Each call is one turn. Rejected replies can still have measured usage. */
+function observeTurns(o, deps, scope) {
+	let latest;
+	let calls = 0;
+	function invalidate(status) {
+		if (latest?.status === "finished") latest.status = status;
+	}
+	const run = async (persona, prompt, opts, current) => {
+		const repair = ++calls > 1;
+		const dispatch = repair ? latest?.id : scope.dispatch;
+		latest = void 0;
+		let close;
+		let settled = false;
+		const observer = {
+			scope: {
+				kind: scope.kind,
+				phase: scope.phase,
+				task: scope.task,
+				round: scope.round
+			},
+			started(model) {
+				if (settled || close) return;
+				close = begin(o, deps, {
+					...scope,
+					dispatch,
+					kind: repair ? "repair" : scope.kind,
+					persona,
+					model: model?.slice(0, 256) || void 0
+				});
+			},
+			ended(status, usage) {
+				if (settled) return;
+				settled = true;
+				latest = close?.(deps.control.stopping || status === "stopped" ? "interrupted" : status === "error" ? "failed" : "finished", usage);
+			}
+		};
+		try {
+			const result = await deps.runTurn(persona, prompt, opts, current, observer);
+			observer.ended(result.status);
+			if (!close && o.format && !result.notStarted) o.observationsPartial = true;
+			if (deps.control.stopping || result.status === "stopped") invalidate("interrupted");
+			else if (result.status === "error") invalidate("failed");
+			else if (result.stoppedWork?.length) invalidate("unverified");
+			return result;
+		} catch (error) {
+			observer.ended("error");
+			invalidate("failed");
+			throw error;
+		}
+	};
+	return {
+		run,
+		invalidate
+	};
+}
+/** Start the guarded operation before saving telemetry. A coordinator save can
+* itself detect lost ownership, so never insert it between a guard and a write.
+* The caller's next checkpoint includes the end of the operation. */
+async function observeOperation(o, deps, scope, execute, result) {
+	const startedAt = o.format ? deps.now?.() ?? Date.now() : void 0;
+	let close;
+	try {
+		const pending = execute();
+		close = begin(o, deps, scope, startedAt);
+		const value = await pending;
+		close?.(deps.control.stopping ? "interrupted" : result?.(value) ?? "finished");
+		return value;
+	} catch (error) {
+		close ??= begin(o, deps, scope, startedAt);
+		close?.(deps.control.stopping || deps.control.pausing ? "interrupted" : error instanceof IntegrationDeferred ? "superseded" : "failed");
+		throw error;
+	}
+}
+// app/utils/runUnattended.ts
+var MINUTE = 6e4;
+/** Pauses before a job blocked by a usage or rate limit is sent again: about ten hours in all, then the run pauses. */
+var LIMIT_WAITS = [
+	5,
+	15,
+	30,
+	60,
+	60,
+	60,
+	60,
+	60,
+	60,
+	60,
+	60,
+	60
+].map((m) => m * MINUTE);
+/** Pauses before a failed job is sent again. */
+var RETRY_WAITS = [
+	0,
+	3e4,
+	2 * MINUTE
+];
+/** Times a phase goes back to the team for the same unmet requirement. */
+var MAX_REWORK = 2;
+/** As the CLIs word it: “You've hit your 5-hour limit · resets 11:30pm”, “Codex usage limit reached”, or the provider's own error. */
+var LIMIT = /usage limit|rate.?limit|hit (?:your|the)\b[^.\n]{0,40}\blimit|limit reached|quota|too many requests|\b429\b|\b529\b|overloaded|at capacity/i;
+/** Nothing here can sign in or install: one more try, then the person. */
+var SIGN_IN = /not (?:logged|signed) in|log ?in again|sign ?in|authenticat|unauthori[sz]ed|invalid api key|no key for|\b401\b|enoent|not installed|not found on path/i;
+var isLimitError = (text) => !!text && LIMIT.test(text);
+/** Counts one try for `key`, unless it or the run has none left. */
+function take(s, key, max) {
+	if (s.total >= 60 || (s.tries[key] ?? 0) >= max) return false;
+	s.tries[key] = (s.tries[key] ?? 0) + 1;
+	s.total++;
+	return true;
+}
 /**
-* The phase whose issue is read before its first job: the current one, while it has not started. Not while its issue
-* still has the text from before a revised plan (`issueStale`): read then, it would undo the revision.
+* Changes a paused run so that it can go on, and says how long to wait first (ms). The caller resumes it.
 */
-function phaseToRead(o) {
-	if (!o.tracker || !o.planned || awaitingPlan(o)) return null;
+function unblock(o, now) {
+	if (!o.settings.unattended || o.status !== "paused" || o.archived) return null;
+	if (o.decisions?.some((d) => d.status === "pending" && d.kind === "publication")) return null;
+	const s = o.unattended ??= {
+		tries: {},
+		total: 0
+	};
 	const i = o.phases.findIndex((p) => p.status !== "done");
 	const p = o.phases[i];
-	return p && p.status === "pending" && p.startedAt === void 0 && p.issue && !p.issueStale ? i : null;
+	const scope = p?.id ?? "end";
+	const code = o.noteCode;
+	const conflict = p?.tasks?.find((t) => t.integration === "conflict");
+	if (p && conflict) {
+		if (take(s, "merge:" + conflict.id, 1)) return 0;
+		if (!take(s, "handover:" + conflict.id, 1)) return null;
+		const where = conflict.workspace?.path ? ` Its version is in ${conflict.workspace.path}.` : "";
+		delete conflict.integration;
+		failTask(o, i, conflict.id, `The change could not be brought into the project${code?.detail ? `: ${code.detail}` : ""}.${where} Bring what is good of it into the project by hand and check it.\n${conflict.report ?? ""}`, now);
+		return 0;
+	}
+	if (code) return retry(o, s, scope, i, now);
+	const pending = o.decisions?.filter((d) => d.status === "pending") ?? [];
+	if (pending.length) {
+		let moved = false;
+		for (const d of pending) {
+			if (d.status !== "pending") continue;
+			if (!settleDecision(o, s, d, now)) return null;
+			moved = true;
+		}
+		return moved ? 0 : null;
+	}
+	if (o.plan && awaitingPlan(o)) return approvePlan(o, s, now) ? 0 : null;
+	if (p) return p.status !== "pending" && moreRounds(o, s, p) ? 0 : null;
+	if (o.outcome?.kind === "incomplete" && o.outcome.reason === "noProgress" && o.checks < 2 && take(s, "goal", 2)) return addMessage(o, `Mango: the completion check said the goal is not met, but no work was added. Add the phase that closes the gap, or keep the plan if the goal is met after all.${o.checkDetail ? ` What it said: ${o.checkDetail}` : ""}`, {}, now) ? 0 : null;
+	return null;
 }
-/** Phases whose issue is written again: a revised plan changed their title or goal, and the issue is still open. */
-var phasesToRewrite = (o) => o.tracker && !awaitingPlan(o) ? o.phases.flatMap((p, i) => p.issueStale && p.issue && !p.issueClosed ? [i] : []) : [];
-function oneLine(s, max) {
-	return cut$1(String(s ?? "").replace(/\s*\n\s*/g, " ").trim(), max);
-}
-function cut$1(s, max) {
-	return s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s;
-}
-// app/utils/orchestrationWorkflow.ts
-function requireThat(condition, why) {
-	if (!condition) throw new Error(why);
-}
-function object(value) {
-	requireThat(value && typeof value === "object" && !Array.isArray(value), "Missing Git or GitHub evidence.");
-	return value;
-}
-function repository(o) {
-	const repo = parseRepo(runRepository(o));
-	requireThat(repo, "Connect the project to its GitHub repository before continuing.");
-	const name = repo.owner + "/" + repo.repo;
-	return {
-		name,
-		url: "https://" + repo.host + "/" + name
+/**
+* What need not wait for the run to come to rest: a worker's question (while the others work on; an adviser goes first)
+* and, unless the person is pausing to look at it (`plan`), the plan.
+*/
+function settleNow(o, now, plan) {
+	if (!o.settings.unattended) return;
+	const s = o.unattended ??= {
+		tries: {},
+		total: 0
 	};
+	for (const d of o.decisions ?? []) if (d.status === "pending" && (d.kind === "question" && !d.adviser || d.kind === "plan" && plan)) settleDecision(o, s, d, now);
 }
-function verifyIssue(o, p, issue) {
-	const url = repository(o).url + "/issues/" + p.issue?.number;
-	requireThat(p.issue && !p.issueStale && issue.state === "open" && issue.number === p.issue.number && issue.url.toLowerCase() === url.toLowerCase() && p.issue.url.toLowerCase() === url.toLowerCase(), "Expected an open, current phase issue at " + url + ".");
+function decide(o, d, answer, action) {
+	if (!answerDecision(o, d.id, d.revision, answer, action)) return false;
+	d.auto = true;
+	return true;
 }
-function reviewGate(o, p) {
-	requireThat(!o.policy.validation || p.delivery?.validation, "Missing successful validation evidence for " + p.title + ".");
-	const reviews = p.rounds.flatMap((r) => r.reviews);
-	const reviewers = reviewersOf(o);
-	const required = o.policy.review || reviewers.length > 0 && o.settings.reviewRounds > 0;
-	requireThat(!findingsOf(p).some((f) => f.status !== "fixed") && !reviews.some((r) => r.verdict === "incomplete") && (!required || reviewers.length && reviewers.every((w) => reviews.filter((v) => v.persona === w.id).at(-1)?.verdict === "approve")) && !p.rounds.at(-1)?.fixed && !p.rounds.at(-1)?.reviews.some((v) => v.verdict !== "approve"), "Review is incomplete or changes remain on “" + p.title + "”. Increase review rounds or resolve the review before continuing.");
-}
-function phaseBranch(p) {
-	const branch = "feat/mango-" + (p.issue ? p.issue.number : p.id);
-	requireThat(/^feat\/mango-[\w-]{1,80}$/.test(branch), "Invalid phase branch.");
-	return branch;
-}
-function workflowFor(o, execute, tracker, save, interrupted) {
-	let activePolicy = o.policy;
-	const call = async (action) => {
-		requireThat(!interrupted() && activePolicy === o.policy, "Workflow interrupted. Resume to verify the current requirements.");
-		requireThat(execute, "Git workflow operations are unavailable.");
-		return execute(runRepository(o), action);
-	};
-	const inspect = async () => {
-		const { branch, head, dirty } = object(await call({ kind: "inspect" }));
-		requireThat(workflowRef(branch) && sha(head) && typeof dirty === "boolean", "Check out a named branch with an initial commit.");
-		return {
-			branch,
-			head,
-			dirty
-		};
-	};
-	const defaultBranch = async () => {
-		const data = object(await call({ kind: "repository" }));
-		requireThat(workflowRef(data.default_branch) && data.full_name === repository(o).name, "Verify the GitHub repository and default branch.");
-		return data.default_branch;
-	};
-	const remoteHead = async (branch) => {
-		const data = object(await call({
-			kind: "branch",
-			branch
-		}));
-		const head = object(data.commit).sha;
-		requireThat(data.name === branch && sha(head), "Could not verify branch " + branch + ".");
-		return head;
-	};
-	async function prepare(i) {
-		const p = o.phases[i];
-		const policy = o.policy;
-		const separate = policy.branches || automaticPush(o);
-		let current = await inspect();
-		if (!p.delivery) {
-			const untouchedPlan = o.settings.planFirst && o.plan && o.plan.approved === o.plan.revision && p.tasks?.every((t) => t.status === "pending" && !t.startedAt && !t.dispatch && !t.workspace && !t.report);
-			requireThat(p.status === "pending" && !p.startedAt && !p.summary && (!p.tasks || untouchedPlan), "This phase already started without verified workflow evidence. Start a new run for this work.");
-			const previous = o.phases[i - 1]?.delivery;
-			const stack = previous && !previous.merged && previous.pushed;
-			const remote = separate && !!runRepository(o);
-			const base = remote ? stack ? previous.branch : policy.base ?? await defaultBranch() : current.branch;
-			requireThat(workflowRef(base), "Invalid base branch.");
-			if (!remote && !previous && policy.base) requireThat(base === policy.base, "Check out the requested base " + policy.base + " first.");
-			const start = remote ? await remoteHead(base) : current.head;
-			if (stack) requireThat(start === previous.head, "The previous phase branch moved.");
-			const branch = separate ? phaseBranch(p) : current.branch;
-			if (separate) {
-				requireThat(!current.dirty && base !== branch && (!remote || branch !== await defaultBranch()), "A dedicated branch needs a clean working tree and a distinct base.");
-				if (current.branch !== branch) await call({
-					kind: "checkout",
-					branch,
-					base,
-					start,
-					fetch: remote
-				});
-				current = await inspect();
-				requireThat(current.branch === branch && current.head === start && !current.dirty, "Could not verify the new branch at the expected base commit.");
+function settleDecision(o, s, d, now) {
+	switch (d.kind) {
+		case "plan": return approvePlan(o, s, now, d);
+		case "question": return take(s, "question:" + (d.task ?? d.phase), 5) && decide(o, d, "Nobody is there to ask. Decide yourself: take the option that serves the goal best and is easy to change later, go on, and name your choice and why in your report.", "answer");
+		case "dependency": {
+			if (!take(s, "dependency:" + d.phase, 3)) return false;
+			if (decide(o, d, "The lead takes the failed task over.", "answer")) return true;
+			const i = o.phases.findIndex((p) => p.id === d.phase);
+			const stuck = o.phases[i]?.tasks?.filter((t) => t.status === "pending") ?? [];
+			if (!stuck.length) return false;
+			d.status = "cancelled";
+			for (const t of stuck) {
+				failTask(o, i, t.id, `This task could not start: ${d.question}`.slice(0, 1e3), now);
+				delete t.handoff;
+				t.status = "failed";
+				t.endedAt = now;
 			}
-			p.delivery = {
-				branch,
-				base,
-				start
-			};
-			save();
+			return true;
 		}
-		const d = p.delivery;
-		requireThat(current.branch === d.branch && (!separate || d.branch === phaseBranch(p) && d.base !== d.branch), "Switch back to the verified phase branch " + d.branch + ".");
-		if (separate && runRepository(o)) requireThat(d.branch !== await defaultBranch(), "The phase branch is now the default branch.");
-		return {
-			d,
-			current
-		};
+		case "closure": return closePhase(o, s, d, now);
+		case "publication": return false;
 	}
-	async function verifyPull(d) {
-		requireThat(d.pull && d.head, "Missing pull request or phase commit.");
-		const v = object(await call({
-			kind: "pull",
-			number: d.pull.number
-		}));
-		const repo = repository(o);
-		const head = object(v.head);
-		const base = object(v.base);
-		requireThat(v.number === d.pull.number && v.html_url === repo.url + "/pull/" + v.number && object(head.repo).full_name === repo.name && object(base.repo).full_name === repo.name && head.ref === d.branch && base.ref === d.base && head.sha === d.head && (v.state === "open" || v.merged === true), "Expected a live pull request for " + d.branch + " at " + d.head + " targeting " + d.base + ".");
-		d.pull.url = v.html_url;
-		if (v.merged === true) d.merged = true;
-		else delete d.merged;
-	}
-	async function deliver(i, d) {
-		const p = o.phases[i];
-		const policy = o.policy;
-		const { branch, head, base } = d;
-		if (!policy.pullRequests && !automaticPush(o) && !policy.ci) return;
-		requireThat(head, "A verified commit is required before publication.");
-		if (automaticPush(o) && d.pushed !== head) {
-			requireThat(branch === phaseBranch(p) && branch !== await defaultBranch(), "Direct pushes are prohibited.");
-			const rules = await call({
-				kind: "rules",
-				branch
-			});
-			requireThat(Array.isArray(rules) && !rules.length, "The phase branch has GitHub protection rules. Publish manually or choose an unprotected branch.");
-			await call({
-				kind: "publish",
-				branch,
-				head
-			});
-		}
-		requireThat(await remoteHead(branch) === head, "Publish " + branch + " at the verified commit before continuing.");
-		d.pushed = head;
-		save();
-		if (policy.pullRequests) {
-			if (!d.pull) {
-				const list = await call({
-					kind: "find",
-					branch
-				});
-				requireThat(Array.isArray(list) && list.length <= 1, "Cannot identify a unique pull request for " + branch + ".");
-				const { title } = phaseIssue(o, i);
-				const refs = [p.issue, ...(p.tasks ?? []).flatMap((t) => t.issue ? [t.issue] : [])].map((x) => "#" + x.number);
-				const made = object(list[0] ?? await call({
-					kind: "open",
-					branch,
-					base,
-					title,
-					body: "Refs " + refs.join(", ") + "\n\n" + p.summary
-				}));
-				requireThat(typeof made.number === "number" && Number.isSafeInteger(made.number) && made.number > 0, "GitHub did not return a PR number.");
-				d.pull = {
-					number: made.number,
-					url: repository(o).url + "/pull/" + made.number
-				};
-				save();
-			}
-			await verifyPull(d);
-		}
-		if (policy.ci) await checks(head);
-		if (policy.merge && !d.merged) {
-			await call({
-				kind: "merge",
-				number: d.pull.number,
-				head
-			});
-			await verifyPull(d);
-			requireThat(d.merged, "GitHub has not merged the verified PR.");
-		}
-		save();
-	}
-	async function checks(head) {
-		const v = object(await call({
-			kind: "checks",
-			head
-		}));
-		const runs = v.check_runs;
-		requireThat(Array.isArray(runs) && runs.length && runs.length === v.total_count && runs.every((x) => x.head_sha === head && x.status === "completed" && x.conclusion === "success"), "Required GitHub checks are missing, pending or failed. Resume after they pass.");
-	}
-	async function verifyCompleted(p) {
-		const policy = o.policy;
-		const d = p.delivery;
-		requireThat(!p.skipped && p.status === "done" && d && (!policy.issues || p.issue), "Missing workflow evidence for " + p.title + ".");
-		reviewGate(o, p);
-		if (o.settings.commit || policy.ci || policy.pullRequests || automaticPush(o)) requireThat(d.head && d.head !== d.start, "Missing commit for " + p.title + ".");
-		if (policy.pullRequests) {
-			requireThat(d.branch === phaseBranch(p) && d.branch !== d.base && d.pushed === d.head, "Missing implementation branch for " + p.title + ".");
-			await verifyPull(d);
-			if (policy.merge) requireThat(d.merged, "A required merge is missing.");
-		} else if (automaticPush(o)) requireThat(d.head === await remoteHead(d.branch), "Published branch changed.");
-		if (policy.ci) await checks(d.head);
-	}
-	async function audit() {
-		const policy = o.policy;
-		requireThat(o.phases.length > 0 && o.lastCheck === "complete", "The lead did not confirm completion. Review the remaining work before continuing.");
-		for (const p of o.phases) {
-			if (policy.taskIssues) requireThat((p.tasks ?? []).every((t) => t.issue && t.issueClosed), "Missing task issue for " + p.title + ".");
-			await verifyCompleted(p);
-		}
-		const last = o.phases.at(-1).delivery;
-		const current = await inspect();
-		requireThat(current.branch === last.branch && current.head === (last.head ?? last.start) && (!last.head || !current.dirty), "The checkout changed after the last phase.");
-	}
-	async function beforeJob(job) {
-		const policy = o.policy;
-		activePolicy = policy;
-		if (policy.review) requireThat(reviewersOf(o).length && o.settings.reviewRounds, "Add a reviewer and enable review rounds.");
-		if (job.kind === "wrap" || job.kind === "done") return audit();
-		if (job.kind === "plan" && runRepository(o)) await inspect();
-		if (!("phase" in job)) return;
-		const p = o.phases[job.phase];
-		if (o.tracker) {
-			requireThat(tracker && p.issue && !p.issueClosed, "An open phase issue is required.");
-			verifyIssue(o, p, await tracker.read(p.issue.number));
-			if (policy.taskIssues) for (const task of p.tasks ?? []) {
-				if (!task.issue) {
-					requireThat(task.status === "pending" && !interrupted(), "Missing issue before task " + task.title);
-					const { title, body, labels } = taskIssue(o, p, task);
-					task.issue = await tracker.create(title, body, labels);
-					save();
-				}
-				if ([
-					"build",
-					"fix",
-					"close"
-				].includes(job.kind) || task.status === "pending") verifyIssue(o, task, await tracker.read(task.issue.number));
-			}
-		}
-		const { d, current } = await prepare(job.phase);
-		const round = p.rounds.filter((r) => r.fixed !== void 0).length;
-		const commit = o.settings.commit || policy.ci || policy.pullRequests || automaticPush(o);
-		if (job.kind === "review" || job.kind === "close") {
-			if (commit) {
-				requireThat(!current.dirty, "Commit all phase changes on " + d.branch + " before continuing.");
-				if (d.round !== round) {
-					const start = d.head ?? d.start;
-					requireThat(current.head !== start, "No new implementation commit on " + d.branch + ".");
-					await call({
-						kind: "verify",
-						branch: d.branch,
-						start,
-						head: current.head
-					});
-					d.head = current.head;
-					d.round = round;
-					save();
-				}
-			}
-			requireThat(current.head === (d.head ?? d.start), "The reviewed commit changed.");
-		} else if (current.head !== (d.head ?? d.start)) {
-			requireThat(o.settings.commit && d.integrating === job.kind, "Unexpected commit before integration.");
-			await call({
-				kind: "verify",
-				branch: d.branch,
-				start: d.head ?? d.start,
-				head: current.head
-			});
-		}
-		if (job.kind === "close") {
-			reviewGate(o, p);
-			await deliver(job.phase, d);
+}
+function approvePlan(o, s, now, asked) {
+	if (!o.plan || o.plan.refresh?.length) return false;
+	const d = asked ?? ask(o, {
+		kind: "plan",
+		revision: o.plan.revision,
+		question: "Review and approve the proposed plan."
+	}, now);
+	if (!d) return false;
+	if (validProposal(o, o.phases)) return decide(o, d, "", "approve");
+	return take(s, "plan", 2) && decide(o, d, "This plan cannot be used as it is. Give every phase a goal and checks, name only team members, and leave no circular dependencies between tasks.", "changes");
+}
+/** A phase that may not close yet: verified or repaired by the team first, then closed with what is not proven. */
+function closePhase(o, s, d, now) {
+	const p = o.phases.find((x) => x.id === d.phase);
+	if (!p) return false;
+	for (const b of o.batches ?? []) for (const item of b.items) if (item.status === "addressed" && (!item.phase || item.phase === p.id)) item.status = "verified";
+	const holds = closureHolds(o, p, true);
+	if (!holds.length) return decide(o, d, "", "approve");
+	if (repairable(o, p)) {
+		if (moreRounds(o, s, p)) return true;
+		if (canRequestRewrite(o, p) && take(s, "rework:" + p.id, MAX_REWORK)) {
+			if (reviewersOf(o).length && o.settings.reviewRounds) roundsFor(o, s, p, p.rounds.length + 1);
+			return decide(o, d, `Mango cannot close this phase yet. Still missing:\n${holds.map((h) => "- " + h).join("\n")}`.slice(0, 4e3), "changes");
 		}
 	}
-	return {
-		beforeJob,
-		verifyCompleted
+	if (managed(o) || !take(s, "accept:" + p.id, 1)) return false;
+	return decide(o, d, `Mango went on by itself. Not proven: ${holds.join("; ")}`.slice(0, 4e3), "accept");
+}
+/** Whether the team can do anything about what holds the phase; a check only a person can confirm is not such a thing. */
+function repairable(o, p) {
+	return (p.criteria ?? []).filter((c) => c.required || o.settings.requireTests && c.method === "test").some((c) => c.method !== "manual" && !criterionPasses(p, c)) || !!o.settings.requireTests && !p.criteria?.some((c) => c.method === "test") || o.settings.holdBlockers !== false && p.rounds.some((r) => r.reviews.some((v) => v.findings.some((f) => f.status === "open" && findingBlocks(o, v.persona, f)))) || !!o.batches?.some((b) => b.items.some((item) => item.status === "open" && (!item.phase || item.phase === p.id)));
+}
+function roundsFor(o, s, p, rounds) {
+	const to = Math.min(5, rounds);
+	if (clampRounds(o.settings.reviewRounds) >= to) return;
+	if (s.rounds?.phase !== p.id) s.rounds = {
+		phase: p.id,
+		was: s.rounds?.was ?? o.settings.reviewRounds
 	};
+	o.settings.reviewRounds = to;
+}
+/** One more review round for this phase only, when that is what it needs: the open findings get fixed and rechecked. */
+function moreRounds(o, s, p) {
+	if (!o.settings.reviewRounds || !reviewersOf(o).length || p.rounds.length >= 5) return false;
+	const settings = {
+		...o.settings,
+		reviewRounds: p.rounds.length + 1
+	};
+	const next = nextJob({
+		...o,
+		settings,
+		decisions: o.decisions?.filter((d) => !(d.kind === "closure" && d.phase === p.id && d.status === "pending"))
+	});
+	if (next.kind !== "fix" && next.kind !== "review" || o.phases[next.phase] !== p || !take(s, "rounds:" + p.id, 3)) return false;
+	roundsFor(o, s, p, p.rounds.length + 1);
+	for (const d of o.decisions ?? []) if (d.kind === "closure" && d.phase === p.id && d.status === "pending") d.status = "cancelled";
+	return true;
+}
+/** A failed job: again after a pause, then in a new conversation, then around it where the run can do without. */
+function retry(o, s, scope, i, now) {
+	const code = o.noteCode;
+	const who = personaOf(o, code.persona);
+	switch (code.code) {
+		case "daybreak": return withoutReviewer(o, s, i, [code.persona, ...code.blockedReviewers ?? []], now) ? 0 : null;
+		case "turnError":
+		case "unreadable":
+		case "workflow":
+		case "trackerFailed":
+		case "pushFailed": break;
+		default: return null;
+	}
+	const key = `${code.code}:${code.persona ?? ""}:${scope}`;
+	if (isLimitError(code.detail)) {
+		const n = s.tries["limit:" + scope] ?? 0;
+		return take(s, "limit:" + scope, LIMIT_WAITS.length) ? LIMIT_WAITS[n] : null;
+	}
+	const n = s.tries[key] ?? 0;
+	if (take(s, key, SIGN_IN.test(code.detail ?? "") ? 1 : RETRY_WAITS.length)) {
+		if (n > 0 && who && o.talks?.[who.id] !== void 0) o.talks[who.id] = o.talks[who.id] === -1 ? AFTER_PHASES : -1;
+		return SIGN_IN.test(code.detail ?? "") ? 3e4 : RETRY_WAITS[n];
+	}
+	if (who?.role === "reviewer") return withoutReviewer(o, s, i, [who.id], now) ? 0 : null;
+	const p = o.phases[i];
+	if (code.code === "workflow" && p?.summary !== void 0 && canRequestRewrite(o, p) && take(s, "rework:" + p.id, MAX_REWORK)) {
+		const d = ask(o, {
+			kind: "closure",
+			revision: p.revision ?? 0,
+			phase: p.id,
+			question: (code.detail ?? "The delivery check failed.").slice(0, 2e3)
+		}, now);
+		if (!d) return null;
+		if (reviewersOf(o).length && o.settings.reviewRounds) roundsFor(o, s, p, p.rounds.length + 1);
+		return decide(o, d, `Mango's check before delivery failed: ${code.detail ?? "no detail"}\nFind the cause, fix it and verify it.`.slice(0, 4e3), "changes") ? 0 : null;
+	}
+	return null;
+}
+/** A reviewer that cannot answer: its review counts as incomplete, never as an approval. A managed run needs every review. */
+function withoutReviewer(o, s, i, ids, now) {
+	const job = nextJob(o);
+	if (managed(o) || job.kind !== "review" || job.phase !== i) return false;
+	const gone = job.personas.filter((id) => ids.includes(id));
+	if (!gone.length || !take(s, `skip:${gone.join()}:${o.phases[i].id}`, 5)) return false;
+	for (const id of gone) incompleteReview(o, i, job.round, id, now);
+	return true;
 }
 var JOB_BACKGROUND_LIMIT_MS = 18e5;
 var minutes = (ms) => {
@@ -10217,6 +13065,31 @@ function watchBackground(hooks, times = {}) {
 		}
 	};
 }
+var SILENT_ERROR = "The agent gave no sign of life and was stopped";
+/**
+* Stops a turn that hangs, so the run can repair it. `state`: when the agent last did anything, whether it runs a command
+* or waits for background work (`busy`), or waits for the person (`paused`: not counted). Time is counted in checks,
+* so a computer that slept does not make every turn look dead when it wakes.
+*/
+function watchSilence(hooks, times = {}) {
+	const everyMs = times.everyMs ?? 3e4;
+	let last = -1;
+	let quiet = 0;
+	const timer = setInterval(() => {
+		const s = hooks.state();
+		if (s.at !== last || s.paused) {
+			last = s.at;
+			quiet = 0;
+			return;
+		}
+		quiet += everyMs;
+		if (quiet < (s.busy ? times.busyMs ?? 36e5 : times.silentMs ?? 12e5)) return;
+		clearInterval(timer);
+		hooks.stop();
+	}, everyMs);
+	timer.unref?.();
+	return { end: () => clearInterval(timer) };
+}
 function createControl() {
 	let pausing = false;
 	let stopping = false;
@@ -10244,6 +13117,142 @@ function createControl() {
 		changed: () => new Promise((resolve) => waiters.push(resolve))
 	};
 }
+var LAUNCH_FIELDS = [
+	"status",
+	"dispatch",
+	"startedAt",
+	"persona",
+	"isolated",
+	"assigned"
+];
+/** The tasks of a work job before `beginJob`; call `launched` right after it. */
+function launchesOf(o, job) {
+	const p = o.phases[job.phase];
+	const before = /* @__PURE__ */ new Map();
+	for (const t of p?.tasks ?? []) {
+		if (!job.tasks.includes(t.id)) continue;
+		const task = Object.fromEntries(LAUNCH_FIELDS.map((k) => [k, k === "assigned" && t.assigned ? { ...t.assigned } : t[k]]));
+		before.set(t.id, {
+			task,
+			phase: {
+				status: p.status,
+				startedAt: p.startedAt
+			}
+		});
+	}
+	return { launched(id) {
+		const b = before.get(id);
+		if (b) b.dispatch = p?.tasks?.find((t) => t.id === id)?.dispatch;
+		return b;
+	} };
+}
+/**
+* Put a worker launch back as it was before `beginJob`, only when the engine can prove it never started: the driver
+* refused it (or the checkpoint before it failed) before the agent received the prompt, no attempt was recorded for
+* its dispatch, and the task holds nothing but what `beginJob` gave it (no worktree, report, changes or integration).
+* Anything else is uncertain and keeps its dispatch, so the scheduler keeps treating it as started.
+* A batch's members are released one by one; the phase goes back to pending once none of its tasks has begun.
+*/
+function releaseLaunch(o, phase, task, b) {
+	if (!o.format || !phase || !task || !b?.dispatch || !phase.tasks?.includes(task)) return false;
+	if (task.status !== "working" || task.dispatch !== b.dispatch || task.workspace || task.report !== void 0 || task.endedAt !== void 0 || task.changes || task.integration || task.resolvedTree) return false;
+	if (o.attempts?.some((a) => a.dispatch === b.dispatch)) return false;
+	for (const k of LAUNCH_FIELDS) {
+		const value = b.task[k];
+		if (value === void 0) delete task[k];
+		else Object.assign(task, { [k]: structuredClone(value) });
+	}
+	const untouched = (t) => t.status === "pending" && t.startedAt === void 0 && !t.dispatch && !t.workspace;
+	if (b.phase.status === "pending" && b.phase.startedAt === void 0 && (phase.status === "working" || phase.status === "fixing") && phase.summary === void 0 && !phase.rounds.length && phase.tasks.every(untouched)) {
+		phase.status = "pending";
+		delete phase.startedAt;
+	}
+	return true;
+}
+/** Snapshot only the inputs that authorize this turn. Saving a heartbeat, collecting
+* a diff or receiving a parallel review must not invalidate another persona's job. */
+function turnGuard(o, id, job, taskId) {
+	const owner = personaOf(o, id);
+	const phase = job && "phase" in job ? o.phases[job.phase] : void 0;
+	const task = phase?.tasks?.find((t) => t.id === taskId);
+	const phases = phase ? [phase] : o.phases.slice();
+	const round = job && "round" in job ? job.round : void 0;
+	const prior = round !== void 0 && round > 0 ? phase?.rounds[round - 1] : void 0;
+	const stamp = () => JSON.stringify([
+		o.goal,
+		o.plan?.revision,
+		o.plan?.approved,
+		o.plan?.request,
+		o.settings.planFirst,
+		o.settings.reviewRounds,
+		o.runningSince,
+		owner?.role,
+		owner?.agent,
+		owner?.model,
+		owner?.effort,
+		owner?.strictness,
+		phases.map((p) => [
+			p.id,
+			p.revision,
+			p.revisionRequested,
+			p.status,
+			p.goal,
+			p.checks,
+			p.summary
+		]),
+		job?.kind === "assign" || job?.kind === "plan" ? [o.workerGroups, o.workflow] : void 0,
+		job?.kind === "assign" && phase ? [
+			phase.assignment,
+			assignmentProvenance({
+				...o,
+				messages: []
+			}, phase),
+			phase.tasks?.map((t) => [
+				t.id,
+				t.status,
+				t.dispatch,
+				t.issue,
+				t.integration,
+				t.workspace?.result
+			])
+		] : void 0,
+		task?.dispatch,
+		task?.assigned,
+		task?.brief,
+		task?.writes,
+		prior?.fixed,
+		job?.kind === "fix" && phase?.rounds[job.round]?.fixed,
+		job?.kind === "check" || job?.kind === "wrap" ? [
+			o.checks,
+			o.lastCheck,
+			o.summary,
+			o.recheckRequested,
+			completionRevision(o)
+		] : void 0
+	]);
+	const initial = stamp();
+	const messages = waitingMessages(o);
+	return () => {
+		if (o.status !== "running" || !owner || personaOf(o, id) !== owner || initial !== stamp()) return false;
+		if (job && "phase" in job) {
+			if (!phase || phase !== o.phases[job.phase]) return false;
+			if (round !== void 0 && round > 0 && phase.rounds[round - 1] !== prior) return false;
+			if (taskId && (!task || !phase.tasks?.includes(task) || task.id !== taskId || task.persona !== id || task.status !== "working")) return false;
+			if (job.kind === "review" && (phase.rounds.length < job.round || phase.rounds.length > job.round + 1 || phase.rounds[job.round]?.reviews.some((v) => v.persona === id))) return false;
+		} else if (phases.length !== o.phases.length || phases.some((p, i) => o.phases[i] !== p)) return false;
+		if (job?.kind === "check") return nextJob({
+			...o,
+			messages: []
+		}).kind === "check";
+		if (job?.kind === "wrap") return !o.decisions?.some((d) => d.status === "pending") && o.lastCheck === "complete";
+		if (job?.kind === "plan" || job?.kind === "steer") {
+			const waiting = waitingMessages(o);
+			return nextJob(o).kind === job.kind && messages.every((id) => waiting.includes(id));
+		}
+		if (job?.kind === "assign" && phase && o.settings.planFirst && o.plan?.refresh) return !o.plan.request && o.plan.refresh[0] === phase.id;
+		return !awaitingPlan(o) && !o.plan?.request;
+	};
+}
 /** The note the engine writes on a run, in English (`noteCode` carries it for the interface to translate). */
 function noteText(code, name) {
 	const who = name(code.persona);
@@ -10266,7 +13275,26 @@ function noteText(code, name) {
 * The record is changed in place and `save` is called after every change.
 */
 async function drive(o, deps) {
+	delete o.unattended?.retryAt;
+	for (;;) {
+		const end = await driveOnce(o, deps);
+		if (end.kind !== "unblocked") return end;
+		if (!end.wait) continue;
+		const ctl = deps.control;
+		const had = waitingMessages(o).length;
+		const over = () => ctl.pausing || ctl.stopping || waitingMessages(o).length > had || !!deps.owns && !deps.owns();
+		o.unattended.retryAt = (deps.now?.() ?? Date.now()) + end.wait;
+		deps.save();
+		await (deps.sleep ?? cancellableSleep(over))(end.wait);
+		delete o.unattended?.retryAt;
+		deps.save();
+	}
+}
+/** One stretch of `drive`, up to where it ends or "Decide for me" has to settle something. */
+async function driveOnce(o, deps) {
 	const now = () => deps.now?.() ?? Date.now();
+	interruptAttempts(o);
+	if (o.recheckInFlight) settleInterruptedRecheck(o, now());
 	preparePolicy(o);
 	const ctl = deps.control;
 	const name = (id) => personaOf(o, id)?.name || "A team member";
@@ -10277,30 +13305,75 @@ async function drive(o, deps) {
 	});
 	/** Turns in flight, by persona. */
 	const inflight = /* @__PURE__ */ new Map();
+	/** Personas whose turn in flight is a read-only early review: advice that never writes the checkout. */
+	const advisory = /* @__PURE__ */ new Set();
 	let problem = null;
 	let hold = "";
 	if (o.workflow && (!validateWorkflow(o.workflow) || o.workflow.readOnly && (o.settings.commit || o.tracker))) problem = problemOf({
 		code: "turnError",
 		detail: "Invalid workflow or incompatible publication settings."
 	});
-	const publishable = () => !awaitingPlan(o) && !o.workflow?.readOnly;
-	const pushDue = () => publishable() && o.tracker?.pushPending;
+	const publishable = () => !awaitingPlan(o) && !o.workflow?.readOnly && !(managed(o) && waitingMessages(o).length);
+	const pushDue = () => publishable() && !managed(o) && o.tracker?.pushPending && o.outcome?.kind !== "incomplete" && !waitingMessages(o).length && !o.decisions?.some((d) => d.status === "pending") && (o.summary === void 0 || canFinalize(o));
+	function stillChecked() {
+		if (!checkSuperseded(o)) return true;
+		restoreCompletion(o, now());
+		deps.save();
+		return false;
+	}
 	let landed = 0;
 	const launch = (unit) => {
-		const phase = "phase" in unit.job ? o.phases[unit.job.phase] : void 0;
-		const task = phase?.tasks?.find((t) => t.id === unit.task);
-		const dispatch = task?.dispatch;
+		const current = turnGuard(o, unit.persona, unit.job, unit.task);
+		const job = unit.job;
+		const phase = "phase" in job ? o.phases[job.phase] : void 0;
+		const turn = observeTurns(o, deps, {
+			kind: unit.earlyReview ? "earlyReview" : job.kind,
+			...attemptScope(phase, phase?.tasks?.find((t) => t.id === unit.task)),
+			...job.kind === "plan" && o.settings.planFirst ? { revision: (o.plan?.revision ?? 0) + 1 } : {},
+			...job.kind === "check" ? { revision: o.checks + 1 } : {},
+			...job.kind === "check" || job.kind === "wrap" ? { cycle: o.completionCycle } : {},
+			...job.kind === "steer" ? { dispatch: job.messages[0] } : {},
+			round: "round" in job ? job.round : void 0
+		});
 		if (inflight.has(unit.persona)) throw new Error("A team member already has a turn in progress.");
-		const done = runUnit(o, unit, deps, problemOf).then((out) => {
+		if (unit.earlyReview && enforcesReadOnly(personaOf(o, unit.persona))) advisory.add(unit.persona);
+		const done = runUnit(o, unit, deps, problemOf, current, turn).then((out) => {
 			inflight.delete(unit.persona);
 			landed++;
-			if (ctl.stopping || o.status !== "running" || phase && !o.phases.includes(phase) || task && (!phase?.tasks?.includes(task) || task.dispatch !== dispatch || task.status !== "working")) return;
+			if (ctl.stopping || o.status !== "running") return turn.invalidate("interrupted");
+			if ("released" in out && out.released) return deps.save();
+			if (!stillChecked() || !current()) {
+				turn.invalidate("superseded");
+				problem ??= problemOf({
+					code: "turnError",
+					persona: unit.persona,
+					detail: "The run changed during this turn. Its reply was discarded. Review the changes before resuming."
+				});
+				return;
+			}
 			if ("problem" in out) {
+				turn.invalidate("failed");
 				if (problem && unit.job.kind === "review" && out.problem.code.code === "daybreak") (problem.code.blockedReviewers ??= []).push(unit.persona);
 				problem ??= out.problem;
 				return;
 			}
+			if (unit.job.kind === "assign" && waitingMessages(o).length) {
+				turn.invalidate("superseded");
+				deps.save();
+				return;
+			}
+			if (unit.job.kind === "check" && waitingMessages(o).length && !out.notStarted) {
+				turn.invalidate("superseded");
+				o.checks++;
+				o.lastCheck = "superseded";
+				delete o.recheckRequested;
+				delete o.recheckInFlight;
+				recordIncomplete(o, now());
+				deps.save();
+				return;
+			}
 			out.apply();
+			settleNow(o, now(), !ctl.pausing);
 			closeTried.clear();
 			rewriteTried.clear();
 			droppedTried = false;
@@ -10313,11 +13386,18 @@ async function drive(o, deps) {
 				persona: unit.persona,
 				detail: errorText(e)
 			});
+		}).finally(() => {
+			advisory.delete(unit.persona);
+			if (job.kind === "check" && o.recheckInFlight) {
+				settleInterruptedRecheck(o, now());
+				deps.save();
+			}
 		});
 		inflight.set(unit.persona, done);
 	};
 	function dispatch(job) {
 		const tasks = o.phases[job.phase].tasks;
+		const batch = launchesOf(o, job);
 		beginJob(o, job, now());
 		deps.save();
 		for (const id of job.tasks) {
@@ -10325,7 +13405,8 @@ async function drive(o, deps) {
 			if (t.status === "working") launch({
 				persona: t.persona,
 				job,
-				task: id
+				task: id,
+				before: batch.launched(id)
 			});
 		}
 	}
@@ -10337,7 +13418,7 @@ async function drive(o, deps) {
 		const extra = parallelWork(o);
 		if (extra) dispatch(extra);
 		const lead = leadOf(o);
-		if (!o.format || !o.settings.earlyReview || p.earlyReview || lead?.agent !== "codex" || inflight.has(lead.id) || !p.tasks.some((t) => t.status === "done" && t.report) || p.tasks.some((t) => t.handoff || t.fix) || o.decisions?.some((d) => d.status === "pending")) return;
+		if (!o.format || !o.settings.earlyReview || p.earlyReview || !lead || !enforcesReadOnly(lead) || inflight.has(lead.id) || !p.tasks.some((t) => t.status === "done" && t.report) || p.tasks.some((t) => t.handoff || t.fix) || o.decisions?.some((d) => d.status === "pending")) return;
 		p.earlyReview = { at: now() };
 		deps.save();
 		launch({
@@ -10350,6 +13431,12 @@ async function drive(o, deps) {
 			earlyReview: true
 		});
 	}
+	/**
+	* A build or fix of the current phase may start while every other turn is a worker of a later phase in its own
+	* worktree (approved overlap, `parallelWork`): those never touch this checkout and integrate only once their phase
+	* is current. Any other lead turn waits for all of them.
+	*/
+	const besideFutureWork = (job) => (job.kind === "build" || job.kind === "fix") && !inflight.has(leadOf(o)?.id ?? "") && [...inflight.keys()].every((id) => !advisory.has(id) && o.phases.slice(job.phase + 1).some((p) => p.tasks?.some((t) => t.persona === id && t.isolated && t.status === "working")));
 	/** Verify every refill. Only an already prepared phase may dispatch beside other turns. */
 	const startJobs = async () => {
 		for (let guard = 0; guard < 64; guard++) {
@@ -10358,14 +13445,24 @@ async function drive(o, deps) {
 			if (managed(o)) {
 				if (inflight.size && (job.kind !== "work" || !job.tasks.length || !o.phases[job.phase]?.delivery)) return;
 				const policy = o.policy;
-				if (job.kind !== "hold") await gate.beforeJob(job);
-				if (problem || ctl.pausing || ctl.stopping || o.status !== "running") return;
+				if (job.kind !== "hold" && !(job.kind === "assign" && o.settings.planFirst)) {
+					observingPhase = "phase" in job ? o.phases[job.phase] : void 0;
+					observingJob = job;
+					try {
+						await gate.beforeJob(job);
+					} finally {
+						observingPhase = void 0;
+						observingJob = void 0;
+					}
+				}
+				if (problem || ctl.pausing || ctl.stopping || o.status !== "running" || !stillChecked()) return;
 				const current = nextJob(o);
 				if (policy !== o.policy || job.kind !== current.kind || job.kind === "work" && (current.kind !== "work" || current.phase !== job.phase || current.tasks.join() !== job.tasks.join())) continue;
 			}
 			switch (job.kind) {
 				case "hold": {
 					if (inflight.size) return;
+					recordIncomplete(o, now());
 					const p = o.phases[job.phase];
 					if (p && !o.decisions?.some((d) => d.status === "pending" && d.phase === p.id && d.kind === "question")) {
 						const blocked = p.tasks?.some((t) => t.status === "pending");
@@ -10383,13 +13480,13 @@ async function drive(o, deps) {
 					if (managed(o) && gh) {
 						await finishTracker();
 						if (o.tracker?.problem || !hasSourceIssue(o) && !o.tracker?.issueClosed) throw new Error(o.tracker?.problem || "Run issue is still open.");
-						if (nextJob(o).kind !== "done") return;
+						if (ctl.stopping || ctl.pausing || nextJob(o).kind !== "done") return;
 					}
 					finishRun(o, now());
 					deps.save();
 					return;
 				case "close":
-					closePhase(o, job.phase, now());
+					closePhase$1(o, job.phase, now());
 					deps.save();
 					continue;
 				case "work": {
@@ -10417,12 +13514,14 @@ async function drive(o, deps) {
 						...job,
 						tasks: ids
 					};
+					const batch = launchesOf(o, sub);
 					beginJob(o, sub, now());
 					deps.save();
 					for (const id of ids) launch({
 						persona: tasks.find((t) => t.id === id).persona,
 						job: sub,
-						task: id
+						task: id,
+						before: batch.launched(id)
 					});
 					return;
 				}
@@ -10441,7 +13540,7 @@ async function drive(o, deps) {
 					return;
 				}
 				default: {
-					if (inflight.size) return;
+					if (inflight.size && !besideFutureWork(job)) return;
 					const lead = leadOf(o);
 					if (!lead) {
 						problem ??= problemOf({ code: "noLead" }, true);
@@ -10458,8 +13557,53 @@ async function drive(o, deps) {
 			}
 		}
 	};
-	const gh = o.tracker && deps.tracker ? deps.tracker : null;
-	const gate = workflowFor(o, deps.workflow, gh, deps.save, () => ctl.stopping || ctl.pausing);
+	let observingPhase;
+	let observingJob;
+	const tracker = o.tracker && deps.tracker;
+	function observePublication(operation, execute, number) {
+		if (managed(o) && waitingMessages(o).length) throw new WorkflowInterrupted("Publication paused for feedback.");
+		return observeOperation(o, deps, {
+			kind: "publication",
+			operation,
+			...attemptScope(observingPhase ?? (number ? o.phases.find((p) => p.issue?.number === number || p.tasks?.some((t) => t.issue?.number === number)) : o.phases.find((p) => p.id === o.tracker?.creating?.phase)))
+		}, execute);
+	}
+	const gh = tracker ? {
+		read: (n) => tracker.read(n),
+		create: (...args) => observePublication("create", () => tracker.create(...args)),
+		comment: (n, body) => observePublication("comment", () => tracker.comment(n, body), n),
+		close: (n, dropped) => observePublication("close", () => tracker.close(n, dropped), n),
+		edit: (n, ...args) => observePublication("edit", () => tracker.edit(n, ...args), n)
+	} : null;
+	const gate = workflowFor(o, deps.workflow && ((repo, action, authorize) => {
+		const execute = () => authorize ? deps.workflow(repo, action, authorize) : deps.workflow(repo, action);
+		if (action.kind === "checks") {
+			const phase = observingPhase ?? o.phases.find((p) => p.delivery?.head === action.head);
+			return observeOperation(o, deps, {
+				kind: "ci",
+				...attemptScope(phase)
+			}, execute, (value) => {
+				if (phase?.delivery?.head !== action.head) return "superseded";
+				const data = value;
+				const runs = data?.check_runs;
+				if (!Array.isArray(runs) || !runs.length || runs.length !== data?.total_count || !runs.every((x) => x?.head_sha === action.head)) return "unverified";
+				if (runs.some((x) => x.status === "completed" && x.conclusion === "failure")) return "failed";
+				return runs.every((x) => x.status === "completed" && x.conclusion === "success") ? "finished" : "unverified";
+			});
+		}
+		if (action.kind === "verify") {
+			const before = observingJob?.kind;
+			const round = observingJob && "round" in observingJob ? observingJob.round : observingPhase?.rounds.filter((r) => r.fixed !== void 0).length;
+			return observeOperation(o, deps, {
+				kind: "verification",
+				...attemptScope(observingPhase),
+				round,
+				before: before === "review" || before === "close" || before === "build" || before === "fix" ? before : void 0
+			}, execute);
+		}
+		if (action.kind === "publish" || action.kind === "open" || action.kind === "merge") return observePublication(action.kind, execute);
+		return execute();
+	}), gh, deps.save, () => ctl.stopping || ctl.pausing || !!deps.owns && !deps.owns() || !!observingPhase && waitingMessages(o).length > 0 || o.status !== "running" || o.planned && !o.plan?.request && awaitingPlan(o) || !!o.decisions?.some((d) => d.status === "pending" && d.kind === "publication"), deps.checkpoint);
 	/** Phases whose issue was read in this drive, and whose close was tried since the last job landed. */
 	const read = /* @__PURE__ */ new Set();
 	const closeTried = /* @__PURE__ */ new Set();
@@ -10480,7 +13624,6 @@ async function drive(o, deps) {
 		if (o.tracker) o.tracker.problem = `${what}: ${said(e)}`;
 		if (managed(o)) throw new Error(o.tracker?.problem);
 	};
-	const creationMarker = (token) => "<!-- mango-create-" + token + " -->";
 	const askPublication = (why) => {
 		const intent = o.tracker.creating;
 		const question = [
@@ -10529,7 +13672,8 @@ async function drive(o, deps) {
 		try {
 			const result = await gh.read(intent.candidate);
 			const ref = normalizeIssueRef(result);
-			const destination = intent.phase ? o.phases.find((p) => p.id === intent.phase) : t;
+			const phase = intent.phase ? o.phases.find((p) => p.id === intent.phase) : void 0;
+			const destination = intent.task ? phase?.tasks?.find((x) => x.id === intent.task && !x.issue) : intent.phase ? phase : t;
 			if (!ref || ref.number !== intent.candidate || !result.body.includes(creationMarker(intent.token)) || !destination) {
 				delete intent.candidate;
 				return askPublication("The issue does not match this run.");
@@ -10633,20 +13777,27 @@ async function drive(o, deps) {
 			deps.save();
 		}
 		if (o.format) await deps.checkpoint?.();
-		if (!publishable() || ctl.stopping || ctl.pausing) throw new Error("Issue closure paused.");
+		const check = () => {
+			if (!publishable() || ctl.stopping || ctl.pausing || number === t.issue?.number && (!stillChecked() || !canFinalize(o))) throw new Error("Issue closure paused.");
+		};
+		check();
 		const marker = intent ? `\n<!-- mango-close-${intent.token} -->` : "";
 		if (!commented.has(number)) {
-			if (!(reconcile && (await gh.read(number)).comments.some((c) => c.body.replaceAll("\r", "").includes(marker)))) try {
-				await gh.comment(number, body + marker);
-			} catch (e) {
-				if (t.closing && /^HTTP [45]\d\d\b/.test(said(e))) {
-					t.closing = t.closing.filter((x) => x.number !== number);
-					if (!t.closing.length) delete t.closing;
+			if (!(reconcile && (await gh.read(number)).comments.some((c) => c.body.replaceAll("\r", "").includes(marker)))) {
+				check();
+				try {
+					await gh.comment(number, body + marker);
+				} catch (e) {
+					if (t.closing && /^HTTP [45]\d\d\b/.test(said(e))) {
+						t.closing = t.closing.filter((x) => x.number !== number);
+						if (!t.closing.length) delete t.closing;
+					}
+					throw e;
 				}
-				throw e;
 			}
 			commented.add(number);
 		}
+		check();
 		await gh.close(number, dropped);
 		if (t.closing) {
 			t.closing = t.closing.filter((x) => x.number !== number);
@@ -10676,10 +13827,19 @@ async function drive(o, deps) {
 			if (closeTried.has(p.id)) continue;
 			closeTried.add(p.id);
 			try {
-				if (managed(o)) await gate.verifyCompleted(p);
+				if (managed(o)) {
+					observingPhase = p;
+					try {
+						await gate.verifyCompleted(p);
+					} finally {
+						observingPhase = void 0;
+					}
+				}
 				if (o.policy?.taskIssues) for (const task of p.tasks ?? []) {
 					if (task.issueClosed) continue;
 					if (!task.issue) throw new Error("Missing issue for " + task.title);
+					await deps.checkpoint?.();
+					if (!publishable() || ctl.stopping || ctl.pausing) throw new WorkflowInterrupted("Issue closure paused.");
 					await gh.close(task.issue.number);
 					task.issueClosed = true;
 					deps.save();
@@ -10708,6 +13868,7 @@ async function drive(o, deps) {
 				applyPhaseIssue(o, i, readPhaseIssue(p, issue), now());
 			} catch (e) {
 				trouble(`Could not read issue #${p.issue.number}`, e);
+				if (p.assignment) throw new Error(o.tracker.problem);
 			}
 			deps.save();
 		}
@@ -10741,12 +13902,20 @@ async function drive(o, deps) {
 				const consult = questions.find((d) => d.status === "pending" && d.adviser && d.attempted === void 0 && !current?.tasks?.some((t) => t.persona === d.adviser && t.isolated && t.status !== "done"));
 				if (!inflight.size && !awaitingPlan(o) && current && consult?.adviser && !o.messages?.some((m) => !m.answered && !m.recipient) && questions.filter((d) => d.attempted !== void 0).length < Math.min(4, o.settings.extraTurns ?? 0)) {
 					const owner = consult.adviser;
+					const currentQuestion = turnGuard(o, owner);
+					const canAdvise = () => currentQuestion() && !waitingMessages(o).length && consult.status === "pending" && !!o.decisions?.includes(consult) && consult.adviser === owner;
 					consult.attempted = now();
 					deps.save();
 					try {
 						await deps.checkpoint?.();
-						if (ctl.stopping || ctl.pausing) break;
-						const response = await deps.runTurn(owner, [
+						if (ctl.stopping || ctl.pausing || !canAdvise()) break;
+						const advice = observeTurns(o, deps, {
+							kind: "decision",
+							...attemptScope(current),
+							task: consult.task,
+							dispatch: consult.id
+						});
+						const response = await advice.run(owner, [
 							policyPrompt(o, current),
 							"A teammate needs one short advisory answer. Do not edit files, delegate, or make product decisions. If unsure, reply NEEDS_USER.",
 							current.title,
@@ -10754,13 +13923,14 @@ async function drive(o, deps) {
 						].join("\n\n"), {
 							phase: current,
 							readOnly: !!o.workflow?.readOnly
-						});
-						if (!ctl.stopping && consult.status === "pending" && response.status === "done" && response.text.trim() && !response.text.includes("NEEDS_USER")) {
+						}, canAdvise);
+						if (!ctl.stopping && !canAdvise()) advice.invalidate("superseded");
+						if (!ctl.stopping && canAdvise() && response.status === "done" && response.text.trim() && !response.text.includes("NEEDS_USER")) {
 							consult.answer = "Advisory response from " + owner + ": " + response.text.trim().slice(0, 3600);
 							consult.action = "answer";
 							consult.answeredAt = now();
 							consult.status = "answered";
-						} else if (response.status !== "done") problem = problemOf({
+						} else if (response.status !== "done" && !(response.notStarted && ctl.pausing && response.status === "stopped")) problem = problemOf({
 							code: response.status === "stopped" ? "turnStopped" : "turnError",
 							persona: owner,
 							detail: response.error
@@ -10776,19 +13946,29 @@ async function drive(o, deps) {
 					continue;
 				}
 				const pending = current?.tasks?.find((t) => t.status === "done" && t.isolated && t.integration !== "integrated");
-				const isolatedOnly = inflight.size > 0 && [...inflight.keys()].every((id) => o.phases.some((p) => p.tasks?.some((t) => t.status === "working" && t.persona === id && t.isolated)));
-				if (current && pending && (!inflight.size || isolatedOnly) && !awaitingPlan(o)) {
+				const isolatedOnly = inflight.size > 0 && [...inflight.keys()].every((id) => advisory.has(id) || o.phases.some((p) => p.tasks?.some((t) => t.status === "working" && t.persona === id && t.isolated)));
+				if (current && pending && (!inflight.size || isolatedOnly) && !awaitingPlan(o) && !waitingMessages(o).length && !trackerDue()) {
 					try {
 						if (!deps.integrate) throw new Error("This driver cannot integrate isolated work.");
 						pending.integration = "integrating";
+						const due = integrationGuard(o, current, pending);
 						deps.save();
 						await deps.checkpoint?.();
-						if (ctl.stopping || ctl.pausing) break;
-						await deps.integrate(current, pending);
+						if (ctl.stopping || ctl.pausing || !!deps.owns && !deps.owns() || !due()) throw new IntegrationDeferred("the run changed");
+						await deps.integrate(current, pending, (execute) => observeOperation(o, deps, {
+							kind: "integration",
+							...attemptScope(current, pending)
+						}, execute));
 						pending.integration = "integrated";
 						deps.save();
 						await deps.checkpoint?.();
 					} catch (e) {
+						if (e instanceof IntegrationDeferred) {
+							if (pending.integration === "integrating") delete pending.integration;
+							deps.save();
+							if (!ctl.pausing && !ctl.stopping && waitingMessages(o).length) continue;
+							break;
+						}
 						pending.integration = "conflict";
 						problem = problemOf({
 							code: "turnError",
@@ -10802,8 +13982,15 @@ async function drive(o, deps) {
 					try {
 						if (!o.tracker.repo || !deps.push) throw new Error("No GitHub push destination is available.");
 						await deps.checkpoint?.();
-						if (!publishable() || ctl.stopping || ctl.pausing) continue;
-						await deps.push(o.tracker.repo);
+						if (!stillChecked() || !pushDue() || ctl.stopping || ctl.pausing) continue;
+						const repo = o.tracker.repo;
+						const phase = o.summary === void 0 ? o.phases.findLast((p) => p.status === "done" && !p.skipped) : void 0;
+						await observeOperation(o, deps, {
+							kind: "publication",
+							operation: "publish",
+							...attemptScope(phase),
+							cycle: phase ? void 0 : o.completionCycle
+						}, () => deps.push(repo));
 						delete o.tracker.pushPending;
 						deps.save();
 					} catch (e) {
@@ -10823,10 +14010,11 @@ async function drive(o, deps) {
 				if (before !== landed) continue;
 				spareCapacity();
 			} catch (e) {
-				problem = problemOf({
+				if (!(ctl.pausing && e instanceof WorkflowInterrupted)) problem = problemOf({
 					code: "workflow",
 					detail: said(e)
 				});
+				if (o.tracker?.creating && !(e instanceof WorkflowInterrupted)) askPublication();
 			}
 			if ((pushDue() || trackerDue()) && !problem && !inflight.size) continue;
 		}
@@ -10858,8 +14046,24 @@ async function drive(o, deps) {
 		await sayPaused();
 		return { kind: "failed" };
 	}
+	const settled = () => {
+		const wait = ctl.pausing || ctl.stopping ? null : unblock(o, now());
+		if (wait === null) return null;
+		resume(o, now());
+		const resumed = o.events.findLastIndex((e) => e.kind === "resumed");
+		if (resumed >= 0) o.events.splice(resumed, 1);
+		const paused = o.events.findLast((e) => e.kind === "paused");
+		if (paused) paused.kind = "repaired";
+		deps.save();
+		return {
+			kind: "unblocked",
+			wait
+		};
+	};
 	if (p) {
 		pause(o, p.note, now(), false, p.code);
+		const on = settled();
+		if (on) return on;
 		deps.save();
 		await sayPaused();
 		return {
@@ -10890,33 +14094,58 @@ async function drive(o, deps) {
 			await gh.comment(t.issue.number, pausedComment(o));
 		} catch {}
 	}
-	if (hold && !ctl.pausing) o.waiting = true;
+	if (hold && !ctl.pausing && o.outcome?.kind !== "incomplete" && o.decisions?.some((d) => d.status === "pending")) o.waiting = true;
+	else delete o.waiting;
 	pause(o, hold || void 0, now());
+	const on = settled();
+	if (on) return on;
 	deps.save();
 	return {
 		kind: "paused",
-		by: "person"
+		by: !ctl.pausing && o.outcome?.kind === "incomplete" ? "engine" : "person"
 	};
 }
 /** One persona's turn for its part of a job, the repair ask when its block did not read, and what to apply. */
-async function runUnit(o, unit, deps, problemOf) {
+async function runUnit(o, unit, deps, problemOf, current, turn) {
 	const persona = personaOf(o, unit.persona);
 	if (!persona) return { problem: problemOf({ code: "noLead" }) };
 	const { job } = unit;
+	const displaced = () => (job.kind === "check" || job.kind === "assign") && waitingMessages(o).length > 0;
+	const canStart = () => !deps.control.stopping && !deps.control.pausing && current() && !displaced();
 	const now = () => deps.now?.() ?? Date.now();
-	const interrupted = (r) => {
+	const interrupted = (r, repair = false) => {
+		if (r.notStarted && r.status === "stopped") {
+			if (early && phase?.earlyReview === early) delete phase.earlyReview;
+			if (!repair && current() && o.talks) {
+				if (previousTalk === void 0) delete o.talks[unit.persona];
+				else o.talks[unit.persona] = previousTalk;
+			}
+			const released = !repair && releaseLaunch(o, phase, task, unit.before);
+			deps.save();
+			if (released && (deps.control.pausing || deps.control.stopping)) return {
+				notStarted: true,
+				released: true,
+				apply() {}
+			};
+			if (deps.control.pausing || displaced()) return {
+				notStarted: true,
+				apply() {
+					if (task && task.dispatch === unit.before?.dispatch && task.status === "working") task.status = "pending";
+				}
+			};
+		}
 		if (r.status === "stopped") return { problem: problemOf({
 			code: "turnStopped",
 			persona: unit.persona
 		}) };
 		if (persona.agent === "codex" && isDaybreakError(r.error)) {
-			if (job.kind === "review" && o.settings.continueBlockedReviews && !managed(o)) return { apply: () => incompleteReview(o, job.phase, job.round, unit.persona, now()) };
+			if (job.kind === "review" && (o.settings.continueBlockedReviews || o.settings.unattended) && !managed(o)) return { apply: () => incompleteReview(o, job.phase, job.round, unit.persona, now()) };
 			return { problem: problemOf({
 				code: "daybreak",
 				persona: unit.persona
 			}) };
 		}
-		if (job.kind === "work" && unit.task) {
+		if (job.kind === "work" && unit.task && !(o.settings.unattended && isLimitError(r.error))) {
 			const why = r.error?.trim() || "the agent stopped unexpectedly";
 			return { apply: () => failTask(o, job.phase, unit.task, `The worker's turn failed: ${why}`, now()) };
 		}
@@ -10927,22 +14156,28 @@ async function runUnit(o, unit, deps, problemOf) {
 		}) };
 	};
 	const fresh = startsFresh(o, job, unit.persona);
+	const previousTalk = o.talks?.[unit.persona];
 	const anew = startsTalk(o, job, unit.persona);
 	noteTalk(o, job, unit.persona);
 	deps.save();
 	const phase = "phase" in job ? o.phases[job.phase] : void 0;
 	const task = phase?.tasks?.find((t) => t.id === unit.task);
+	const early = unit.earlyReview && phase?.earlyReview;
 	if (unit.earlyReview && phase && job.kind === "work") {
 		const prompt = earlyReviewPrompt(o, job.phase);
 		await deps.checkpoint?.();
-		if (deps.control.stopping || deps.control.pausing || awaitingPlan(o) || waitingMessages(o).length) return { apply() {} };
-		const result = await deps.runTurn(persona.id, prompt, {
+		if (!canStart()) return interrupted({
+			status: "stopped",
+			text: "",
+			notStarted: true
+		});
+		const result = await turn.run(persona.id, prompt, {
 			readOnly: true,
 			...fresh ? {
 				fresh,
 				part: job.phase
 			} : {}
-		});
+		}, canStart);
 		if (result.status !== "done") return interrupted(result);
 		if (result.stoppedWork?.length) return { problem: problemOf({
 			code: "turnError",
@@ -10953,7 +14188,7 @@ async function runUnit(o, unit, deps, problemOf) {
 			if (phase.earlyReview) phase.earlyReview.notes = result.text.trim().slice(0, 4e3);
 		} };
 	}
-	const readOnly = o.workflow?.readOnly || job.kind === "plan" && !!o.settings.planFirst;
+	const readOnly = o.workflow?.readOnly || !!o.settings.planFirst && (job.kind === "plan" || job.kind === "assign" || awaitingPlan(o) || !!o.plan?.request);
 	const selected = o.messages?.filter((m) => (m.recipient === unit.persona || m.recipient === "team") && !m.delivered?.includes(unit.persona)) ?? [];
 	const taskName = (id) => o.phases.flatMap((p) => p.tasks ?? []).find((t) => t.id === id)?.title;
 	const captures = (phase?.evidence ?? []).filter((e) => e.source === "agent" && e.file && !e.stale).slice(-10);
@@ -10987,15 +14222,36 @@ async function runUnit(o, unit, deps, problemOf) {
 		phase?.criteria?.length ? "Acceptance criteria: " + JSON.stringify(phase.criteria) : "",
 		readOnly ? "Read only. Do not edit files, commit or publish. Return your result in this conversation." : ""
 	].filter(Boolean).join("\n\n");
-	if (o.format && deps.checkpoint) await deps.checkpoint();
-	if (deps.control.stopping) return interrupted({
-		status: "stopped",
-		text: ""
-	});
-	if (job.kind !== "plan" && awaitingPlan(o)) return { apply() {
-		if (task) task.status = "pending";
-	} };
-	let r = await deps.runTurn(unit.persona, prompt, Object.keys(opts).length ? opts : void 0);
+	const manual = job.kind === "check" && o.recheckRequested;
+	if (manual) o.recheckInFlight = true;
+	try {
+		if ((o.format || manual) && deps.checkpoint) await deps.checkpoint();
+	} catch (error) {
+		if (manual) delete o.recheckInFlight;
+		if (releaseLaunch(o, phase, task, unit.before)) deps.save();
+		throw error;
+	}
+	if (!canStart()) {
+		if (manual) delete o.recheckInFlight;
+		return interrupted({
+			status: "stopped",
+			text: "",
+			notStarted: true
+		});
+	}
+	let r;
+	try {
+		r = await turn.run(unit.persona, prompt, Object.keys(opts).length ? opts : void 0, canStart);
+	} catch (error) {
+		if (!(error instanceof WorkspaceDeferred)) throw error;
+		turn.invalidate(deps.control.stopping || deps.control.pausing ? "interrupted" : "superseded");
+		r = {
+			status: "stopped",
+			text: "",
+			notStarted: true
+		};
+	}
+	if (manual && r.notStarted) delete o.recheckInFlight;
 	const delivered = () => {
 		for (const d of decisions) d.deliveredAt = now();
 		for (const m of selected) {
@@ -11004,11 +14260,13 @@ async function runUnit(o, unit, deps, problemOf) {
 		}
 	};
 	if (r.status !== "done") return interrupted(r);
+	if (!current() || displaced()) return { apply() {} };
 	const stopped = [...r.stoppedWork ?? []];
 	const noteStopped = () => {
 		if (stopped.length) noteStoppedWork(o, job, unit.persona, stopped, now());
 	};
-	if (stopped.length && managed(o)) return { problem: problemOf({
+	const requiresFinishedTurn = managed(o) || job.kind === "check" || job.kind === "review" || job.kind === "wrap";
+	if (stopped.length && requiresFinishedTurn) return { problem: problemOf({
 		code: "workflow",
 		detail: backgroundStoppedNote(stopped)
 	}) };
@@ -11045,7 +14303,44 @@ async function runUnit(o, unit, deps, problemOf) {
 				} catch {}
 			}
 		}
+		const build = job.kind === "build" && !isFixHandoff(text) ? phase?.delivery : void 0;
+		let builtHead;
+		if (build && phase && managed(o) && o.settings.commit && deps.workflow && (!o.settings.reviewRounds || !reviewersOf(o).length)) {
+			const start = build.head ?? build.start;
+			const branch = build.branch;
+			const run = deps.workflow;
+			const repo = runRepository(o);
+			const checkout = checkedCheckout(await run(repo, { kind: "inspect" }));
+			if (!current() || deps.control.stopping || deps.owns?.() === false) return { apply() {} };
+			if (checkout.branch !== branch || checkout.dirty || checkout.head === start && !build.head) return { problem: problemOf({
+				code: "workflow",
+				detail: "Verify the implementation commit on the phase branch before continuing."
+			}) };
+			const head = checkout.head;
+			if (head !== start) await observeOperation(o, deps, {
+				kind: "verification",
+				...attemptScope(phase),
+				before: "close",
+				round: 0
+			}, () => run(repo, {
+				kind: "verify",
+				branch,
+				start,
+				head
+			}));
+			if (!current() || deps.control.stopping || deps.owns?.() === false) return { apply() {} };
+			if (build !== phase.delivery || build.branch !== branch || (build.head ?? build.start) !== start || build.integrating !== "build" || repo !== runRepository(o)) return { problem: problemOf({
+				code: "workflow",
+				detail: "The phase changed while checking the implementation commit."
+			}) };
+			builtHead = head;
+		}
 		return { apply: () => {
+			if (build && builtHead) {
+				build.head = builtHead;
+				build.round = 0;
+				delete build.ciPassedHead;
+			}
 			delivered();
 			noteStopped();
 			if (o.format && phase && task && job.kind === "work") {
@@ -11098,19 +14393,29 @@ async function runUnit(o, unit, deps, problemOf) {
 	}
 	const validated = () => {
 		const v = parse(o, tag, r);
-		if (v && o.format && job.kind === "review" && phase && !validReview(phase, job.round, unit.persona, v)) return null;
+		if (v && job.kind === "review") return reviewForRound(o, job.phase, job.round, unit.persona, v);
 		return v;
 	};
 	let parsed = validated();
 	if (parsed === null) {
-		if (deps.control.stopping) return interrupted({
+		turn.invalidate("unverified");
+		const canRepair = () => canStart() && !o.decisions?.some((d) => d.status === "pending");
+		if (job.kind === "check" && o.recheckRequested) return { apply: () => settleInterruptedRecheck(o, now()) };
+		if (!canRepair()) return interrupted({
 			status: "stopped",
-			text: ""
-		});
-		r = await deps.runTurn(unit.persona, [policyPrompt(o, phase), repairPrompt(tag, !!o.tracker, o)].filter(Boolean).join("\n\n") + (tag === "mango-tasks" ? "\nUse unique keys, acyclic dependencies and safe relative paths." : ""), readOnly ? { readOnly } : void 0);
-		if (r.status !== "done") return interrupted(r);
+			text: "",
+			notStarted: true
+		}, true);
+		const review = job.kind === "review" && phase ? {
+			phase,
+			round: job.round,
+			persona: unit.persona
+		} : void 0;
+		r = await turn.run(unit.persona, [policyPrompt(o, phase), repairPrompt(tag, !!o.tracker, o, review)].filter(Boolean).join("\n\n") + (tag === "mango-tasks" ? "\nUse unique keys, acyclic dependencies and safe relative paths." : ""), readOnly ? { readOnly } : void 0, canRepair);
+		if (displaced() && (r.status === "done" || r.notStarted)) return { apply() {} };
+		if (r.status !== "done") return interrupted(r, true);
 		stopped.push(...r.stoppedWork ?? []);
-		if (stopped.length && managed(o)) return { problem: problemOf({
+		if (stopped.length && requiresFinishedTurn) return { problem: problemOf({
 			code: "workflow",
 			detail: backgroundStoppedNote(stopped)
 		}) };
@@ -11132,7 +14437,7 @@ async function runUnit(o, unit, deps, problemOf) {
 function parse(o, tag, r) {
 	for (const text of [r.text, r.full]) {
 		if (!text) continue;
-		const v = tag === "mango-plan" ? parsePlan(text, o) : tag === "mango-tasks" ? parseTasks(text, o) : tag === "mango-review" ? parseReview(text, managed(o)) : tag === "mango-check" ? parseCheck(text, managed(o)) : tag === "mango-steer" ? parseSteer(text) : null;
+		const v = tag === "mango-plan" ? parsePlan(text, o) : tag === "mango-tasks" ? parseTasks(text, o) : tag === "mango-review" ? parseReview(text, managed(o)) : tag === "mango-check" ? parseCheck(text) : tag === "mango-steer" ? parseSteer(text) : null;
 		if (v !== null) return v;
 	}
 	return null;
@@ -11154,7 +14459,7 @@ function applyTagged(o, job, unit, v, answer, now) {
 		case "review":
 			applyReview(o, job.phase, job.round, unit.persona, v, now);
 			break;
-		case "check": applyCheck(o, v, now);
+		case "check": applyCheck(o, v, now, answer);
 	}
 }
 function applyProse(o, job, unit, text, now, screenshot) {
@@ -11383,6 +14688,9 @@ function startTurn(t, hooks, now = Date.now) {
 				const part = find("tool", e.id);
 				if (!part) break;
 				part.status = e.status;
+				if (e.exitCode !== void 0) part.exitCode = e.exitCode;
+				if (e.final) part.final = true;
+				if (e.durationMs !== void 0) part.durationMs = e.durationMs;
 				if (e.summary !== void 0) part.summary = e.summary;
 				if (e.output !== void 0) part.output = e.output;
 				if (e.diff !== void 0) part.diff = e.diff;
@@ -11523,8 +14831,9 @@ function startTurn(t, hooks, now = Date.now) {
 }
 // app/coordinator/tracker.ts
 /** Match git::push_run. Check the effective push URL, including pushurl and Git URL rewrites.
-* Never send the remote URL to the log or a run's record. */
-async function pushRun(repoText, git) {
+* Never send the remote URL to the log or a run's record. `authorize` runs after the reads, right before the push, and
+* throws to refuse it (a Stop or a lost run read while they ran). */
+async function pushRun(repoText, git, authorize) {
 	const repo = parseRepo(repoText);
 	if (!repo) throw new Error("The run has no GitHub repository.");
 	const { host, owner, repo: name } = repo;
@@ -11549,13 +14858,15 @@ async function pushRun(repoText, git) {
 		"--untracked-files=no"
 	]);
 	if (/^# branch\.(head \(detached\)|oid \(initial\))/m.test(status)) throw new Error("Check out a branch with at least one commit before pushing.");
+	const track = /^# branch\.upstream /m.test(status) ? [] : ["--set-upstream"];
+	authorize?.();
 	await git([
 		"-c",
 		"remote.origin.mirror=false",
 		"push",
 		"--no-follow-tags",
 		"--recurse-submodules=no",
-		.../^# branch\.upstream /m.test(status) ? [] : ["--set-upstream"],
+		...track,
 		"origin",
 		"HEAD"
 	]);
@@ -11665,78 +14976,6 @@ function issueThreadFrom(v) {
 		comments
 	};
 }
-// app/utils/workerWorktrees.ts
-function workspaceSession(o, driver, checkpoint) {
-	const phaseOp = (p, task) => ({
-		run: o.id,
-		phase: p.id,
-		...task ? {
-			task: task.id,
-			writes: task.writes ?? []
-		} : {}
-	});
-	const allowed = () => !o.workflow?.readOnly && o.settings.mode !== "plan" && (!o.settings.planFirst || !!o.plan && o.plan.approved === o.plan.revision);
-	let pending = Promise.resolve();
-	const serial = (fn) => {
-		const next = pending.then(fn);
-		pending = next.then(() => {}, () => {});
-		return next;
-	};
-	async function snapshot(p) {
-		if (!o.format || !allowed()) return;
-		const result = await driver({
-			op: "snapshot",
-			...phaseOp(p)
-		}).catch(() => null);
-		if (result?.changes) p.changes = result.changes;
-	}
-	return {
-		before: (phase, task) => serial(async () => {
-			if (!phase) return;
-			const prior = o.phases[o.phases.indexOf(phase) - 1];
-			const alongside = phase.independent && prior && prior.status !== "done" ? prior.id : void 0;
-			if (!alongside && !phase.changes) await snapshot(phase);
-			if (!task?.isolated) return;
-			if (!allowed()) throw new Error("Workspace changes require edit permission and approval of the current plan.");
-			await checkpoint();
-			const { workspace } = await driver({
-				op: "open",
-				...phaseOp(phase, task),
-				alongside,
-				reads: task.reads
-			});
-			if (!workspace) throw new Error("The task workspace could not be opened.");
-			task.workspace = workspace;
-			await checkpoint();
-			return workspace;
-		}),
-		after: (phase, task) => serial(async () => {
-			if (!phase) return;
-			if (!task?.isolated) return snapshot(phase);
-			const { changes, workspace } = await driver({
-				op: "collect",
-				...phaseOp(phase, task)
-			});
-			task.changes = changes;
-			task.workspace = workspace;
-			await checkpoint();
-		}),
-		integrate: (phase, task) => serial(async () => {
-			if (!task.isolated || !task.workspace?.result) throw new Error("The worker change is unavailable.");
-			await checkpoint();
-			if (!allowed()) throw new Error("Workspace changes require edit permission and approval of the current plan.");
-			if (!phase.changes) await snapshot(phase);
-			if ((await driver({
-				op: "integrate",
-				...phaseOp(phase, task),
-				expectedResult: task.workspace.result,
-				acceptCurrent: task.resolvedTree
-			})).workspace?.result !== task.workspace.result) throw new Error("The worker change has moved.");
-			await snapshot(phase);
-			await checkpoint();
-		})
-	};
-}
 // app/utils/runInbox.ts
 function validInboxFiles(files, remote) {
 	if (files === void 0) return [];
@@ -11810,22 +15049,112 @@ function applyInboxAction(o, payload, message) {
 		default: return false;
 	}
 }
-/** Never execute commands from agent prose. Use only a finished tool row from this turn after its last edit. */
-function observedChecks(phase, turn) {
-	const rows = turn.filter((m) => m.role === "agent").flatMap((m) => m.parts).filter((p) => p.type === "tool");
-	const lastWrite = rows.findLastIndex((r) => r.tool === "edit" || r.tool === "write");
-	return rows.slice(lastWrite + 1).flatMap((r) => {
-		const command = r.target.trim();
-		if (r.tool !== "bash" || r.status === "running" || !/^(?:(?:npm|pnpm|yarn|bun|cargo|go) (?:run )?test|node --test|pytest|python -m pytest|vitest run)(?: [\w./:=@-]+)*$/.test(command)) return [];
+/** A tool acknowledgement alone says nothing about the process exit. Only
+* retain the suffix after the last possible mutation (including delegation). */
+function observedChecks(phase, turn, shell) {
+	const tools = (messages) => messages.filter((m) => m.role === "agent").flatMap((m) => m.parts).filter((p) => p.type === "tool");
+	const rows = tools(turn);
+	let away = false;
+	const follow = (r) => {
+		if (shell && r.tool === "bash" && typeof r.target === "string") away = leftFolder(away, r.target, r.status === "ok", shell.dir);
+	};
+	if (shell) tools(shell.before).forEach(follow);
+	const checks = [];
+	for (const r of rows) {
+		if (r.tool === "read" || r.tool === "search") continue;
+		const command = typeof r.target === "string" ? r.target.trim() : "";
+		follow(r);
+		if (away || r.tool !== "bash" || r.status !== "ok" && r.status !== "error" || !observedTestCommand(command) || !exitedRun({
+			command,
+			exit: r.exitCode,
+			summary: r.summary
+		}) || r.status !== "ok" && r.exitCode === 0) {
+			checks.length = 0;
+			continue;
+		}
 		const criterion = phase?.criteria?.find((c) => c.method === "test" && c.description.trim() === command);
-		const exit = r.status === "ok" ? 0 : Number(/^exit (\d+)$/.exec(r.summary ?? "")?.[1] ?? 1);
-		return [{
+		checks.push({
 			criterion: criterion?.id ?? "",
 			command,
-			exit,
-			summary: cleanExcerpt(r.summary || command, 600)
-		}];
-	}).slice(-20);
+			exit: r.exitCode,
+			summary: cleanExcerpt(r.summary || command, 600),
+			...Number.isSafeInteger(r.durationMs) && r.durationMs >= 0 ? { durationMs: r.durationMs } : {},
+			...r.id ? { tool: r.id } : {}
+		});
+	}
+	return checks.slice(-20);
+}
+// app/utils/runEvidence.ts
+var MAX_OFFERED = 10;
+/** The latest eligible observation per command: the checks a job may be told about. */
+function reusableEvidence(p) {
+	const byCommand = /* @__PURE__ */ new Map();
+	for (const e of p?.evidence ?? []) {
+		if (e.source !== "tool" || !e.command || outdatedEvidence(p, e)) continue;
+		const v = e.observation;
+		if (e.exit !== 0 || !exitedRun(e) || !v || v.state !== "exited" || !v.fingerprint) byCommand.delete(e.command);
+		else byCommand.set(e.command, e);
+	}
+	return [...byCommand.values()].slice(-10);
+}
+/** The commands whose identities a driver asks the workspace protocol for, at most ten. */
+function verifyCommands(...lists) {
+	return [...new Set(lists.flat().flatMap((c) => c.command ? [c.command] : []))].slice(0, MAX_OFFERED);
+}
+/** The candidates still valid for the content as it is now (`identities` from the protocol). */
+function matchingEvidence(candidates, identities) {
+	return candidates.filter((e) => !!identities && identities[e.command] === e.observation.fingerprint);
+}
+/** The lines a job's prompt gets for checks that already passed on this exact content. Empty when there are none. */
+function reuseNote(matching, nameOf, review) {
+	if (!matching.length) return "";
+	return [
+		"Mango observed these checks pass on exactly the current content (same command, files, dependencies, configuration, folder and environment):",
+		...matching.map((e) => "- `" + e.command + "` exited 0 (run by " + nameOf(e.actor) + " at " + new Date(e.at).toISOString() + (e.observation?.durationMs !== void 0 ? ", took " + Math.round(e.observation.durationMs / 1e3) + " s" : "") + ")"),
+		review ? "You may rely on them, or reproduce any of them independently if you doubt the result." : "You need not run them again unless you change files. Run any other check you need."
+	].join("\n");
+}
+/** The id an observation names: the tool call's when it is a valid id, else a new one. */
+var attemptOf = (tool) => validRunId(tool) ? tool : recordId("tool");
+/**
+* A turn's observed checks as evidence for the engine: each with its identity when the protocol proved one for the
+* content after the turn (`observedChecks` keeps only checks after the turn's last edit), else without one.
+*/
+function observedResults(checks, identities) {
+	return checks.map((c) => {
+		const fingerprint = identities?.[c.command];
+		return {
+			criterion: c.criterion,
+			command: c.command,
+			exit: c.exit,
+			summary: c.summary,
+			observation: {
+				attempt: attemptOf(c.tool),
+				state: "exited",
+				...c.durationMs !== void 0 ? { durationMs: c.durationMs } : {},
+				...fingerprint ? { fingerprint } : {}
+			}
+		};
+	});
+}
+/**
+* The measured duplicates avoided: offered checks the job did not run itself (no tool row with that command), whose
+* identity right after the job is still the original's. Each becomes evidence pointing at its source.
+*/
+function reusedResults(offered, turn, identities) {
+	const ran = new Set(turn.flatMap((m) => m.parts).flatMap((p) => p.type === "tool" && p.tool === "bash" ? [p.target.trim()] : []));
+	return offered.filter((e) => !ran.has(e.command) && identities?.[e.command] === e.observation.fingerprint).map((e) => ({
+		criterion: e.criterion ?? "",
+		command: e.command,
+		exit: 0,
+		summary: "Reused: passed on identical content (evidence " + (e.observation.reusedFrom ?? e.id) + ")",
+		observation: {
+			attempt: recordId("reuse"),
+			state: "exited",
+			fingerprint: e.observation.fingerprint,
+			reusedFrom: e.observation.reusedFrom ?? e.id
+		}
+	}));
 }
 // app/utils/sharedRuns.ts
 /** Older desktops only check the discriminator. A version number by itself would let them rewrite new runs. */
@@ -11857,11 +15186,19 @@ function holdsTip(o, tip) {
 	if (!tip) return true;
 	return (o.events ?? []).some((e) => eventKey(e) === tip);
 }
+/** This computer drives the run, and the environment's copy says another computer took it over since. */
+var lostTo = (copy, me) => copy.raw.status === "running" && !!copy.driver && copy.driver !== me;
 // app/coordinator/coordinator.ts
 /** The driver a run driven in its environment names (no computer has it). */
 var ENVIRONMENT = "environment";
 var FRESH_PHASE = (n, title) => `New conversation for phase ${n}: ${title}. The agent no longer sees the messages above; they stay here for you.`;
 var FRESH_AFTER = "New conversation for the final check and summary. The agent no longer sees the messages above; they stay here for you.";
+/** A turn refused before its agent started: nothing ran, so nothing of it needs undoing or reading. */
+var NOT_STARTED = {
+	status: "stopped",
+	text: "",
+	notStarted: true
+};
 function startCoordinator(opts) {
 	const control = createControl();
 	const active = /* @__PURE__ */ new Set();
@@ -11904,9 +15241,13 @@ async function run(opts, control, active, stopNow) {
 	}
 	const read = folders.read("runs", opts.runId);
 	let raw = null;
+	let driver = null;
 	try {
 		const env = read ? JSON.parse(read.text) : null;
-		if (supportedEnvelope(env)) raw = env.run;
+		if (supportedEnvelope(env)) {
+			raw = env.run;
+			driver = typeof env.driver === "string" && env.driver.trim() ? env.driver : null;
+		}
 	} catch {}
 	const loaded = raw ? normalizeOrchestration(raw) : null;
 	if (!raw || !loaded || loaded.id !== opts.runId) {
@@ -11923,10 +15264,20 @@ async function run(opts, control, active, stopNow) {
 			end: "unreadable"
 		};
 	}
+	if (lostTo({
+		raw,
+		driver
+	}, "environment")) {
+		log(`Another computer drives the run ${opts.runId}: nothing to do.`);
+		return {
+			code: 2,
+			end: "owned"
+		};
+	}
 	const tip = folders.readTip?.() ?? null;
 	if (!holdsTip(loaded, tip)) return behind(opts, loaded, read.rev, tip, nextRev);
 	const o = loaded;
-	if (o.format === 2 && (o.settings.planFirst && leadOf(o)?.agent !== "codex" || o.workflow?.readOnly && o.personas.some((p) => p.agent !== "codex"))) {
+	if (o.format === 2 && (o.settings.planFirst && !enforcesReadOnly(leadOf(o)) || o.workflow?.readOnly && o.personas.some((p) => !enforcesReadOnly(p)))) {
 		log("This coordinator requires Codex for read-only turns.");
 		return {
 			code: 2,
@@ -11949,18 +15300,30 @@ async function run(opts, control, active, stopNow) {
 			end: "not-running"
 		};
 	}
+	interruptAttempts(o);
 	let runRev = read.rev;
 	let lost = false;
 	let savedOk = false;
 	let waiting = false;
 	let wake;
+	/** An accepted answer or message whose save was refused (busy): the run wakes once that save went through. */
+	let owedWake = false;
+	function stillOwned(checkRevision = false) {
+		if (lost) return false;
+		if (folders.owns?.() !== false && (!checkRevision || folders.rev("runs", o.id) === runRev)) return true;
+		lost = true;
+		log("Run ownership changed. Stopping this coordinator.");
+		stopNow();
+		wake?.();
+		return false;
+	}
 	/** Saves the run with driver `environment`; a refusal means another computer took it over. */
 	const saveRun = () => {
-		if (lost) return;
+		if (!stillOwned()) return;
 		savedOk = false;
 		const rev = nextRev(runRev);
 		if (o.format) o.revision = (o.revision ?? 0) + 1;
-		const record = o.waiting && o.status === "paused" && !control.pausing && !control.stopping ? {
+		const record = o.waiting && o.outcome?.kind !== "incomplete" && o.status === "paused" && !control.pausing && !control.stopping ? {
 			...o,
 			status: "running"
 		} : o;
@@ -11976,6 +15339,10 @@ async function run(opts, control, active, stopNow) {
 			runRev = rev;
 			savedOk = true;
 			folders.writeTip?.(historyTip(record) ?? null);
+			if (owedWake) {
+				owedWake = false;
+				if (waiting) wake?.();
+			}
 			return;
 		}
 		if (answer === "busy") {
@@ -11998,6 +15365,7 @@ async function run(opts, control, active, stopNow) {
 		}
 		if (goneChats.has(t.id)) return;
 		for (let attempt = 0; attempt < 2; attempt++) {
+			if (!stillOwned(true)) return;
 			const base = chatRev.get(t.id) ?? 0;
 			const rev = nextRev(base);
 			let answer;
@@ -12019,7 +15387,7 @@ async function run(opts, control, active, stopNow) {
 		}
 	};
 	const saveChatSoon = (t) => {
-		if (chatTimers.has(t.id)) return;
+		if (lost || chatTimers.has(t.id)) return;
 		chatTimers.set(t.id, setTimeout(() => {
 			chatTimers.delete(t.id);
 			saveChat(t);
@@ -12077,48 +15445,73 @@ async function run(opts, control, active, stopNow) {
 		chats.set(t.id, t);
 		return t;
 	};
+	/** Saved, still ours, and the control file and inbox read: the engine checks Pause, Stop and messages right after. */
 	const checkpoint = async () => {
 		saveRun();
 		if (!savedOk || lost) throw new Error("This coordinator could not save the run.");
+		readControl();
+		if (lost) throw new Error("This coordinator could not save the run.");
 	};
-	const workspace = workspaceSession(o, opts.workspace ?? (async () => {
+	/**
+	* A mutation's authorization as this coordinator gives it to a driver: the control file and the inbox are read first (a
+	* Pause, Stop, the person's message or an answered decision left meanwhile), then ownership, then the run's own guard.
+	* Synchronous, like every read of the store here, and called again by a driver right before it changes anything.
+	*/
+	const reauthorize = (authorize) => () => {
+		readControl();
+		if (!stillOwned(true)) throw new Error("Another computer drives this run now.");
+		authorize();
+	};
+	const workspaceDriver = opts.workspace ?? (async () => {
 		throw new Error("No workspace driver.");
-	}), checkpoint);
-	const runTurn = async (personaId, prompt, topts = {}) => {
+	});
+	const workspace = workspaceSession(o, async (request, authorize) => {
+		if (lost) throw new Error("Another computer drives this run now.");
+		if (!authorize) return workspaceDriver(request);
+		const guard = reauthorize(authorize);
+		guard();
+		return workspaceDriver(request, guard);
+	}, checkpoint, () => lost || control.stopping || control.pausing);
+	const runTurn = async (personaId, prompt, topts = {}, current, observer) => {
 		const p = personaOf(o, personaId);
 		if (!p) return {
 			status: "error",
 			text: "",
-			error: "This persona is no longer in the team"
+			error: "This persona is no longer in the team",
+			notStarted: true
 		};
-		if (control.stopping) return {
-			status: "stopped",
-			text: ""
-		};
+		if (lost || control.stopping) return NOT_STARTED;
 		const cli = cliOf(p.agent);
 		const adapter = opts.adapters[cli];
 		if (!adapter) return {
 			status: "error",
 			text: "",
-			error: `${cli} cannot run here`
+			error: `${cli} cannot run here`,
+			notStarted: true
 		};
 		const provider = isProvider(p.agent) ? opts.handoff.providers[p.agent] : void 0;
 		if (isProvider(p.agent) && !provider) return {
 			status: "error",
 			text: "",
-			error: `No key for ${p.agent} was handed to the environment`
+			error: `No key for ${p.agent} was handed to the environment`,
+			notStarted: true
 		};
-		if (topts.readOnly && cli !== "codex") return {
+		if (topts.readOnly && !enforcesReadOnly({ agent: cli })) return {
 			status: "error",
 			text: "",
-			error: "Read-only turns require Codex."
+			error: "Read-only turns require Codex.",
+			notStarted: true
 		};
 		const worktree = await workspace.before(topts.phase, topts.task);
-		if (control.stopping) return {
-			status: "stopped",
-			text: ""
-		};
+		const phase = topts.phase;
+		const offered = o.format && phase && !topts.task?.isolated ? reusableEvidence(phase) : [];
+		const matching = offered.length && !lost && !control.stopping ? matchingEvidence(offered, await workspace.verify(phase, verifyCommands(offered))) : [];
+		const reuse = reuseNote(matching, (id) => personaOf(o, id)?.name || id, p.role === "reviewer");
+		readControl();
+		const refused = () => lost || control.stopping || control.pausing || !!current && !current();
+		if (refused()) return NOT_STARTED;
 		const t = chatFor(p);
+		if (refused()) return NOT_STARTED;
 		const previous = t.worktree;
 		t.worktree = worktree ? prefix + worktree.path : void 0;
 		t.branch = worktree?.branch ?? null;
@@ -12140,7 +15533,7 @@ async function run(opts, control, active, stopNow) {
 				createdAt: now()
 			});
 		}
-		const text = [jobInput(o, p, prompt, !t.sessionId).prompt, attachmentNote(topts.attachments ?? [])].filter(Boolean).join("\n\n");
+		const text = [jobInput(o, p, reuse ? prompt + "\n\n" + reuse : prompt, !t.sessionId).prompt, attachmentNote(topts.attachments ?? [])].filter(Boolean).join("\n\n");
 		const job = {
 			id: msgId(),
 			role: "user",
@@ -12155,6 +15548,30 @@ async function run(opts, control, active, stopNow) {
 		const askedAt = t.messages.length - 1;
 		t.updatedAt = now();
 		saveChat(t);
+		let spawnFor;
+		try {
+			spawnFor = opts.spawnFor(cli, provider, worktree?.path);
+		} catch (e) {
+			return {
+				status: "error",
+				text: "",
+				error: e instanceof Error ? e.message : String(e),
+				notStarted: true
+			};
+		}
+		let starts = 0;
+		let refusedStarts = 0;
+		const spawn = async (...args) => {
+			starts++;
+			try {
+				return await spawnFor(...args);
+			} catch (e) {
+				refusedStarts++;
+				throw e;
+			}
+		};
+		readControl();
+		if (refused()) return NOT_STARTED;
 		const sys = systemPromptFor(o, p);
 		let agentRun = null;
 		let steerable = false;
@@ -12167,6 +15584,9 @@ async function run(opts, control, active, stopNow) {
 		const commands = /* @__PURE__ */ new Map();
 		const titles = () => [...running.values()].map((x) => x.title);
 		let stoppedWork;
+		let alive = 0;
+		let silent = false;
+		const tools = /* @__PURE__ */ new Set();
 		const limitMs = opts.backgroundLimitMs ?? 18e5;
 		const watch = watchBackground({
 			endless: () => allEndless([...running.values()].map((x) => [x.command, x.title])),
@@ -12202,6 +15622,9 @@ async function run(opts, control, active, stopNow) {
 		});
 		const emit = (e) => {
 			const mine = !("agent" in e && e.agent);
+			alive++;
+			if (e.type === "tool-start") tools.add(e.id);
+			else if (e.type === "tool-end") tools.delete(e.id);
 			if (mine && e.type === "tool-start" && e.target) commands.set(e.id, e.target);
 			else if (mine && e.type === "tool-update" && e.target) commands.set(e.id, e.target);
 			else if (mine && e.type === "task-start") running.set(e.id, {
@@ -12228,13 +15651,14 @@ async function run(opts, control, active, stopNow) {
 				needContext: !(t.context && t.context.max > 0),
 				...sys ? { appendSystemPrompt: cli === "claude" ? sys.replace(/\s*\n\s*/g, " ") : sys } : {},
 				...provider ? { provider: provider.name } : {},
-				spawn: opts.spawnFor(cli, provider, worktree?.path),
+				spawn,
 				onSteerReady: () => {
 					steerable = true;
 				},
 				emit
 			});
 			active.add(agentRun);
+			observer?.started(p.model);
 			const mine = agentRun;
 			live.set(personaId, async (message) => {
 				if (!steerable || turn.ended || !mine.steer) return false;
@@ -12255,19 +15679,39 @@ async function run(opts, control, active, stopNow) {
 				error: e instanceof Error ? e.message : String(e)
 			});
 		}
-		const how = await turn.finished;
+		const silence = o.settings.unattended ? watchSilence({
+			state: () => ({
+				at: alive,
+				busy: tools.size + running.size > 0
+			}),
+			stop() {
+				if (!turn.ended) {
+					silent = true;
+					agentRun?.interrupt();
+				}
+			}
+		}, opts.silence) : void 0;
+		const ended = await turn.finished;
+		silence?.end();
+		const how = silent && ended.status !== "done" ? {
+			...ended,
+			status: "error",
+			error: SILENT_ERROR
+		} : ended;
+		observer?.ended(how.status, turn.messages.at(-1)?.usage);
 		watch.end();
 		live.delete(personaId);
 		if (agentRun) active.delete(agentRun);
 		saveChat(t);
-		takeInbox();
+		readControl();
 		log(`${p.name || p.id}: ${how.status}`);
 		const end = t.messages.findIndex((m, i) => i > askedAt && m.role === "agent" && !!m.outcome);
 		const mine = end >= 0 ? t.messages.slice(0, end + 1) : t.messages;
 		if (how.status === "error") return {
 			status: "error",
 			text: "",
-			error: failureOf(mine, askedAt) ?? how.error ?? "The agent stopped unexpectedly"
+			error: failureOf(mine, askedAt) ?? how.error ?? "The agent stopped unexpectedly",
+			...starts === refusedStarts ? { notStarted: true } : {}
 		};
 		if (how.status !== "done") return {
 			status: "stopped",
@@ -12275,11 +15719,15 @@ async function run(opts, control, active, stopNow) {
 		};
 		const reply = finalReply(mine, askedAt);
 		const full = mine.slice(askedAt + 1).filter((m) => m.role === "agent").flatMap((m) => m.parts).flatMap((x) => x.type === "text" && x.text.trim() ? [x.text.trim()] : []).join("\n\n");
-		if (!control.stopping) await workspace.after(topts.phase, topts.task);
+		const observed = !stoppedWork && o.format ? observedChecks(topts.phase, mine.slice(askedAt), cli === "claude" ? {
+			dir: worktree?.path ?? dir,
+			before: mine.slice(0, askedAt)
+		} : void 0) : [];
+		const ids = !control.stopping ? await workspace.after(topts.phase, topts.task, verifyCommands(observed, matching)) : void 0;
 		return {
 			status: "done",
 			text: reply,
-			checks: !stoppedWork && o.format ? observedChecks(topts.phase, mine.slice(askedAt)) : [],
+			checks: !stoppedWork && o.format ? [...observedResults(observed, ids), ...reusedResults(matching, mine.slice(askedAt + 1), ids)] : [],
 			...full && full !== reply ? { full } : {},
 			...stoppedWork ? { stoppedWork } : {}
 		};
@@ -12298,13 +15746,15 @@ async function run(opts, control, active, stopNow) {
 				} catch {
 					log("Ignored an invalid decision or review.");
 				}
+				if (accepted && payload.kind === "answer") observeAnswer(o, payload.id);
 				o.receipts = [...(o.receipts ?? []).slice(-63), {
 					id: m.id,
 					accepted
 				}];
 				o.updatedAt = now();
 				saveRun();
-				if (accepted && savedOk && waiting && payload.kind !== "plan") wake?.();
+				if (lost) return;
+				if (accepted && waiting && payload.kind !== "plan") wakeAfterSave();
 				continue;
 			}
 			const files = validInboxFiles(payload?.attachments, true);
@@ -12319,7 +15769,8 @@ async function run(opts, control, active, stopNow) {
 			if (!added) continue;
 			log(m.goal ? "The person changed the goal." : "A message from the person for the team.");
 			saveRun();
-			if (savedOk && waiting && !added.recipient && !o.decisions?.some((d) => d.kind === "plan" && d.status === "pending")) wake?.();
+			if (lost) return;
+			if (waiting && !added.recipient && !o.decisions?.some((d) => d.kind === "plan" && d.status === "pending")) wakeAfterSave();
 			const lead = leadOf(o);
 			const hand = m.steer && lead && !added.recipient && !files.length ? live.get(lead.id) : void 0;
 			if (hand) hand(liveMessagePrompt(added)).then((took) => {
@@ -12329,12 +15780,31 @@ async function run(opts, control, active, stopNow) {
 			}, () => {});
 		}
 	};
-	takeInbox();
+	/** Wakes the sleeping run now when its save went through, else once a retried save does (`owedWake`). */
+	function wakeAfterSave() {
+		if (savedOk) wake?.();
+		else owedWake = true;
+	}
 	folders.alive(true);
-	const alive = setInterval(() => folders.alive(true), opts.aliveMs ?? 3e4);
-	const poll = setInterval(() => {
+	const alive = setInterval(() => {
+		if (!lost) folders.alive(true);
+	}, opts.aliveMs ?? 3e4);
+	function readControl() {
+		if (!stillOwned(true)) {
+			wake?.();
+			return;
+		}
 		if (control.stopping || control.pausing) wake?.();
+		if (owedWake) saveRun();
+		if (lost) {
+			wake?.();
+			return;
+		}
 		takeInbox();
+		if (lost) {
+			wake?.();
+			return;
+		}
 		const word = folders.takeControl();
 		if (word === null) return;
 		if (word === "stop") {
@@ -12345,11 +15815,36 @@ async function run(opts, control, active, stopNow) {
 			control.pause();
 		}
 		wake?.();
-	}, opts.controlPollMs ?? 1e3);
+	}
+	const poll = setInterval(readControl, opts.controlPollMs ?? 1e3);
 	const beat = setInterval(saveRun, opts.beatMs ?? 12e4);
+	const mine = (fn) => async (...args) => {
+		if (lost) throw new Error("Another computer drives this run now.");
+		return fn(...args);
+	};
+	const gh = opts.gh && mine(opts.gh);
+	const pushTo = opts.push;
+	const push = pushTo && (async (repo) => {
+		const authorize = () => {
+			readControl();
+			if (!stillOwned(true)) throw new Error("Another computer drives this run now.");
+			if (control.stopping || control.pausing) throw new Error("The run was paused or stopped before the push.");
+			if (o.status !== "running" || !o.tracker?.pushPending || o.tracker.repo !== repo || waitingMessages(o).length || o.decisions?.some((d) => d.status === "pending")) throw new Error("The run changed before the push.");
+		};
+		authorize();
+		return pushTo(repo, authorize);
+	});
+	const execute = opts.workflow;
+	const workflow = execute && (async (repo, action, authorize) => {
+		if (lost) throw new Error("Another computer drives this run now.");
+		if (!authorize) return execute(repo, action);
+		const guard = reauthorize(authorize);
+		guard();
+		return execute(repo, action, guard);
+	});
 	let tracker;
-	if (o.tracker && opts.gh) try {
-		tracker = ghTracker(o.tracker.repo, opts.gh);
+	if (o.tracker && gh) try {
+		tracker = ghTracker(o.tracker.repo, gh);
 	} catch (e) {
 		log(`Planning on GitHub is off for this run: ${e instanceof Error ? e.message : String(e)}`);
 	}
@@ -12358,26 +15853,38 @@ async function run(opts, control, active, stopNow) {
 	let end = null;
 	try {
 		for (;;) {
+			readControl();
+			if (lost) break;
 			end = await drive(o, {
 				control,
 				save: saveRun,
 				runTurn,
 				now,
-				push: opts.push,
-				workflow: opts.workflow,
+				push,
+				workflow,
 				tracker,
 				checkpoint,
 				integrate: workspace.integrate,
+				owns: () => !lost,
 				saveScreenshot: folders.saveScreenshot?.bind(folders, dir)
 			});
-			if (!o.waiting || control.pausing || control.stopping || lost || !savedOk) break;
+			if (!o.waiting || o.outcome?.kind === "incomplete" || control.pausing || control.stopping || lost || !savedOk) break;
 			waiting = true;
 			await new Promise((resolve) => {
 				wake = resolve;
 			});
 			waiting = false;
 			wake = void 0;
-			if (lost || control.pausing || control.stopping || o.status === "draft") break;
+			owedWake = false;
+			if (lost) break;
+			if (control.stopping) {
+				delete o.waiting;
+				const code = { code: "stopped" };
+				pause(o, noteText(code, () => ""), now(), true, code);
+				end = { kind: "stopped" };
+				break;
+			}
+			if (control.pausing || o.status === "draft") break;
 			resume(o, now());
 		}
 	} catch (e) {
@@ -12387,6 +15894,7 @@ async function run(opts, control, active, stopNow) {
 		clearInterval(poll);
 		clearInterval(beat);
 		for (const t of chats.values()) saveChat(t);
+		interruptAttempts(o);
 		delete o.waiting;
 		if (o.status === "running") pause(o, end ? void 0 : "The coordinator in the environment stopped on an error. Resume to go on.", now());
 		saveRun();
@@ -12428,6 +15936,7 @@ function behind(opts, stale, base, tip, nextRev) {
 		if (missed.length) o.messages = [...o.messages ?? [], ...missed];
 	}
 	delete o.waiting;
+	interruptAttempts(o);
 	pause(o, newer ? "An older copy of this run had replaced the newer one. Mango put the newer one back: check it, then Resume." : "This copy of the run is older than the one the coordinator in the environment saved last, which is gone. Check it, then Resume to go on from it.", now);
 	o.updatedAt = now;
 	if (o.format) o.revision = Math.max(o.revision ?? 0, stale.revision ?? 0) + 1;
@@ -12564,6 +16073,7 @@ function diskStore(home, runId) {
 	const control = join(own, `${runId}.control`);
 	const inbox = join(own, `${runId}.inbox`);
 	const owner = join(own, `${runId}.owner`);
+	const owns = () => Number(readText(owner)?.split("\n", 1)[0]) === process.pid;
 	const tipFile = join(folders.dir("runs"), `${runId}.tip`);
 	return {
 		async saveScreenshot(dir, path) {
@@ -12628,8 +16138,9 @@ function diskStore(home, runId) {
 			}
 			return false;
 		},
+		owns,
 		release() {
-			if (Number(readText(owner)?.split("\n", 1)[0]) !== process.pid) return;
+			if (!owns()) return;
 			try {
 				rmSync(owner, { force: true });
 			} catch {}
@@ -12647,6 +16158,7 @@ function diskStore(home, runId) {
 		},
 		checkpoints: () => folders.checkpoints("runs", runId),
 		alive(on) {
+			if (!owns()) return;
 			if (!on) {
 				try {
 					rmSync(alive, { force: true });
@@ -12837,6 +16349,179 @@ var SharedFolders = class {
 		} catch {}
 	}
 };
+// app/coordinator/verificationContext.ts
+/**
+* The identity of what a check ran against, for reusing its result (`utils/runEvidence.ts`). Computed by the workspace
+* protocol (`workspace.ts`, `verify` on `snapshot` and `collect`) on the desktop and in the environment alike.
+*
+* One SHA-256 over: the command (from the fixed check grammar, never executed here), the folder it ran in (relative to
+* the repository), the workspace content as a Git tree (tracked, modified and untracked files, through the private
+* index), the small ignored files beside it (local configuration such as `.env`, hashed, never kept), the dependency
+* install state (the package manager's own marker in `node_modules`), the toolchain's version output and selected
+* environment variables (hashed, never kept or logged).
+*
+* Anything it cannot prove gives no identity: an unknown command or ecosystem (Python: its environment is not visible),
+* an ignored directory it cannot account for (build output a test may read), an installed `node_modules` without its
+* marker, a large ignored file, a submodule, a toolchain that does not answer. Limits: the toolchain and environment are those of the
+* process computing the identity, which the agent's own shell may not share; files outside the repository are not seen.
+*/
+/** Ignored directories a check may leave behind or regenerate, accounted for by ecosystem. */
+var DERIVED = {
+	node: [
+		"node_modules/",
+		"coverage/",
+		".nyc_output/",
+		".cache/",
+		".turbo/"
+	],
+	rust: ["target/"],
+	go: []
+};
+/** Each ecosystem's install markers: the first one present stands for the installed dependencies. */
+var MARKERS = [
+	"node_modules/.modules.yaml",
+	"node_modules/.package-lock.json",
+	"node_modules/.yarn-state.yml",
+	"node_modules/.yarn-integrity"
+];
+var TOOLS = {
+	npm: {
+		eco: "node",
+		versions: [["node", ["--version"]], ["npm", ["--version"]]]
+	},
+	pnpm: {
+		eco: "node",
+		versions: [["node", ["--version"]], ["pnpm", ["--version"]]]
+	},
+	yarn: {
+		eco: "node",
+		versions: [["node", ["--version"]], ["yarn", ["--version"]]]
+	},
+	node: {
+		eco: "node",
+		versions: [["node", ["--version"]]]
+	},
+	vitest: {
+		eco: "node",
+		versions: [["node", ["--version"]]]
+	},
+	cargo: {
+		eco: "rust",
+		versions: [["cargo", ["--version"]], ["rustc", ["--version"]]]
+	},
+	go: {
+		eco: "go",
+		versions: [["go", ["version"]]]
+	}
+};
+var ENV = [
+	"PATH",
+	"NODE_ENV",
+	"NODE_OPTIONS",
+	"CI",
+	"TZ",
+	"LANG",
+	"LC_ALL",
+	"RUSTFLAGS",
+	"CARGO_TARGET_DIR",
+	"GOFLAGS",
+	"GOOS",
+	"GOARCH",
+	"CGO_ENABLED"
+];
+var MAX_IGNORED = 200;
+var MAX_IGNORED_BYTES = 1048576;
+var sha = (...parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+/** The identity for `command` in this workspace, or null when any part of it cannot be proven. Never throws. */
+function verificationIdentity(input) {
+	try {
+		const command = input.command.trim();
+		if (!observedTestCommand(command) || !/^[a-f0-9]{40,64}$/.test(input.tree)) return null;
+		const tool = TOOLS[command.split(" ")[0]];
+		if (!tool) return null;
+		const derived = DERIVED[tool.eco];
+		if (/^160000 /m.test(input.git([
+			"ls-tree",
+			"-r",
+			"--full-tree",
+			input.tree
+		]))) return null;
+		const prefix = input.git(["rev-parse", "--show-prefix"]).trim();
+		const ignored = input.git([
+			"ls-files",
+			"--others",
+			"--ignored",
+			"--exclude-standard",
+			"--directory",
+			"-z"
+		]).split("\0").filter(Boolean).sort();
+		if (ignored.length > MAX_IGNORED) return null;
+		const files = [];
+		for (const entry of ignored) {
+			if (entry.endsWith("/")) {
+				if (!derived.includes(entry)) return null;
+				continue;
+			}
+			const at = join(input.dir, entry);
+			const stat = lstatSync(at);
+			if (!stat.isFile() || stat.size > MAX_IGNORED_BYTES) return null;
+			files.push(entry, sha(readFileSync(at).toString("base64")));
+		}
+		let installed = "none";
+		if (tool.eco === "node" && existsSync(join(input.dir, "node_modules"))) {
+			const marker = MARKERS.find((m) => existsSync(join(input.dir, m)));
+			if (!marker) return null;
+			installed = marker + ":" + sha(readFileSync(join(input.dir, marker)).toString("base64"));
+		}
+		const versions = tool.versions.map(([bin, args]) => bin + ":" + input.version(bin, args).trim());
+		const named = new Map(Object.entries(input.env).map(([k, v]) => [k.toUpperCase(), v]));
+		const env = ENV.map((k) => {
+			const v = input.env[k] ?? named.get(k);
+			return k + ":" + (v === void 0 ? "-" : sha(v));
+		});
+		return sha("mango-verification-v1", command, prefix, input.tree, ...files, installed, ...versions, ...env);
+	} catch {
+		return null;
+	}
+}
+/** On Windows the package managers are `.cmd` files, which only `cmd` runs. */
+var CMD_SHIMS = [
+	"npm",
+	"pnpm",
+	"yarn"
+];
+/**
+* A toolchain's version output, run in `cwd` (a version manager may pick by folder). `bin` and `args` come only from
+* `TOOLS`, so nothing of a project or a reply reaches `cmd`, which is also told not to look for them in `cwd`.
+*/
+function toolVersion(bin, args, cwd, env, platform = process.platform) {
+	const options = {
+		cwd,
+		env,
+		windowsHide: true,
+		encoding: "utf8",
+		stdio: [
+			"ignore",
+			"pipe",
+			"ignore"
+		],
+		timeout: 2e4,
+		maxBuffer: 65536
+	};
+	if (platform !== "win32" || !CMD_SHIMS.includes(bin)) return execFileSync(bin, args, options);
+	return execFileSync(env.ComSpec || "cmd.exe", [
+		"/d",
+		"/s",
+		"/c",
+		[bin, ...args].join(" ")
+	], {
+		...options,
+		env: {
+			...env,
+			NoDefaultCurrentDirectoryInExePath: "1"
+		}
+	});
+}
 // app/coordinator/workspace.ts
 /** The coordinator and desktop execute this same Git protocol in the project root.
 * The private index captures uncommitted inputs without staging anything in the user's index.
@@ -12850,7 +16535,7 @@ var safe = (s) => !!s && !/[:\\\x00-\x1f]/.test(s) && !s.split("/").some((v) => 
 var same = (a, b) => realpathSync.native(a) === realpathSync.native(b);
 var split = (s) => s.split("\0").filter(Boolean);
 var digest = (...parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 24);
-function workspaceOperation(folder, request) {
+function workspaceOperation(folder, request, authorize) {
 	if (+process.versions.node.split(".")[0] < 20) throw new Error("Install Node 20 or newer to use worker worktrees.");
 	const dir = realpathSync.native(folder);
 	const { run, phase, task, op, writes, alongside } = request;
@@ -12897,13 +16582,21 @@ function workspaceOperation(folder, request) {
 			throw new Error(why || "Git could not check the worker workspace.");
 		}
 	}
-	if (!same(dir, git(dir, ["rev-parse", "--show-toplevel"]).trim())) throw new Error("Open the Git repository root to use worktrees.");
-	const head = oid(git(dir, [
+	const lines = (out, n) => {
+		const v = out.replace(/\r?\n$/, "").split(/\r?\n/);
+		if (v.length !== n) throw new Error("Git could not check the worker workspace.");
+		return v;
+	};
+	const [top, commonDir, headLine] = lines(git(dir, [
 		"rev-parse",
+		"--show-toplevel",
+		"--git-common-dir",
 		"--verify",
 		"HEAD"
-	]).trim());
-	const common = realpathSync.native(resolve(dir, git(dir, ["rev-parse", "--git-common-dir"]).trim()));
+	]), 3);
+	if (!same(dir, top)) throw new Error("Open the Git repository root to use worktrees.");
+	const head = oid(headLine);
+	const common = realpathSync.native(resolve(dir, commonDir));
 	const data = join(common, "mango-runs", digest(dir, run));
 	const clean = () => !git(dir, [
 		"status",
@@ -12988,7 +16681,8 @@ function workspaceOperation(folder, request) {
 		oid(to),
 		"--"
 	]);
-	function changes(base, now) {
+	/** The files that differ between two trees: what most checks need, without the patch text. */
+	function names(base, now) {
 		const files = split(git(dir, [
 			"diff",
 			"--no-renames",
@@ -12999,6 +16693,10 @@ function workspaceOperation(folder, request) {
 			"--"
 		]));
 		if (files.some((f) => !safe(f) || excluded.test(f))) throw new Error("Review sensitive or unsupported files before integrating.");
+		return files;
+	}
+	function changes(base, now) {
+		const files = names(base, now);
 		const patch = git(dir, [
 			"diff",
 			"--no-ext-diff",
@@ -13016,21 +16714,49 @@ function workspaceOperation(folder, request) {
 		};
 	}
 	const checkout = () => git(dir, ["branch", "--show-current"]).trim();
+	/** `verify`: what each check would run against in `at`, whose content is `content` (read-only, no identity when unproven). */
+	function identities(at, content) {
+		const asked = Array.isArray(request.verify) ? [...new Set(request.verify)] : [];
+		if (!asked.length) return {};
+		if (asked.length > 10 || !asked.every((c) => typeof c === "string" && observedTestCommand(c))) throw new Error("Invalid verification request.");
+		const out = {};
+		for (const command of asked) {
+			const id = verificationIdentity({
+				dir: at,
+				tree: content,
+				command,
+				env,
+				git: (args) => git(at, args),
+				version: (bin, args) => toolVersion(bin, args, at, env)
+			});
+			if (id) out[command] = id;
+		}
+		return { identities: out };
+	}
+	/** The phase's record as of the lead folder's tree `now`, and its changes since the phase's base: what a snapshot leaves. */
+	function phaseSnapshot(now) {
+		const at = digest(dir, run, phase, "");
+		const f = join(data, at + ".json");
+		const base = (existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : void 0)?.base ?? now;
+		save(f, JSON.stringify({
+			base,
+			head,
+			branch: "feat/mango-" + at,
+			key: at,
+			path: join(dirname(dir), basename(dir) + "-mango-" + at),
+			snapshot: now,
+			checkout: checkout()
+		}));
+		return changes(base, now);
+	}
 	const saved = read();
 	if (op === "snapshot") {
 		if (task !== void 0) throw new Error("A phase snapshot cannot replace a worker record.");
 		const now = tree(dir);
-		const base = saved?.base ?? now;
-		store({
-			base,
-			head,
-			branch,
-			key,
-			path,
-			snapshot: now,
-			checkout: checkout()
-		});
-		return { changes: changes(base, now) };
+		return {
+			changes: phaseSnapshot(now),
+			...identities(dir, now)
+		};
 	}
 	if (!task) throw new Error("Missing worker task.");
 	const rec = saved ?? {
@@ -13066,6 +16792,7 @@ function workspaceOperation(folder, request) {
 	} else if (!saved) throw new Error("Missing worktree record.");
 	if (op === "open" && !existsSync(path)) {
 		if (rec.result || rec.before) throw new Error("The worker worktree is no longer available.");
+		authorize?.();
 		git(dir, [
 			"worktree",
 			"add",
@@ -13076,24 +16803,33 @@ function workspaceOperation(folder, request) {
 			head
 		]);
 	}
-	if (realpathSync.native(path) !== path || !same(common, resolve(path, git(path, ["rev-parse", "--git-common-dir"]).trim())) || git(path, [
+	const moved = () => /* @__PURE__ */ new Error("The worker branch or revision changed. Inspect it before integrating.");
+	if (realpathSync.native(path) !== path) throw moved();
+	const [pathCommon, pathHead] = lines(git(path, [
+		"rev-parse",
+		"--git-common-dir",
+		"--verify",
+		"HEAD"
+	]), 2);
+	if (!same(common, resolve(path, pathCommon)) || git(path, [
 		"symbolic-ref",
 		"--short",
 		"HEAD"
-	]).trim() !== branch || git(path, ["rev-parse", "HEAD"]).trim() !== rec.head) throw new Error("The worker branch or revision changed. Inspect it before integrating.");
+	]).trim() !== branch || pathHead !== rec.head) throw moved();
 	if (op === "open") {
 		if (!rec.before) {
 			const initial = tree(path);
 			if (initial !== rec.base) {
 				const input = diff(head, rec.base);
 				if (!input || initial !== git(dir, ["rev-parse", "HEAD^{tree}"]).trim()) throw new Error("Worker inputs have changed.");
+				authorize?.();
 				git(path, [
 					"apply",
 					"--whitespace=nowarn",
 					"-"
 				], input);
+				if (tree(path) !== rec.base) throw new Error("Could not transfer the integrated inputs.");
 			}
-			if (tree(path) !== rec.base) throw new Error("Could not transfer the integrated inputs.");
 			rec.before = rec.base;
 			store(rec);
 		}
@@ -13106,7 +16842,8 @@ function workspaceOperation(folder, request) {
 		store(rec);
 		return {
 			workspace: rec,
-			changes: delta
+			changes: delta,
+			...identities(path, result)
 		};
 	}
 	if (op !== "integrate" || !rec.before || rec.result !== result || request.expectedResult !== result) throw new Error("The worker change moved. Inspect it before integrating.");
@@ -13123,30 +16860,32 @@ function workspaceOperation(folder, request) {
 	}
 	if (request.acceptCurrent !== void 0 && !rec.applied) {
 		if (now !== oid(request.acceptCurrent)) throw new Error("The resolution changed. Inspect the combined files again.");
-		const extra = changes(last(), now);
-		if (extra.files.length >= 500 || extra.files.some((f) => !delta.files.includes(f))) throw new Error("Set aside unrelated changes before accepting this resolution.");
+		const extra = names(last(), now);
+		if (extra.length >= 500 || extra.some((f) => !delta.files.includes(f))) throw new Error("Set aside unrelated changes before accepting this resolution.");
 		rec.applying = now;
 	}
 	if (rec.applied || rec.applying === now) {
 		if (rec.applied && rec.applied !== now) throw new Error("The integrated files changed. Check them before continuing.");
 		rec.applied = now;
+		authorize?.();
 		integrated(now);
 		return {
 			workspace: rec,
-			changes: delta
+			changes: delta,
+			phase: phaseSnapshot(now)
 		};
 	}
 	if (previous) {
-		const changed = changes(rec.base, previous.snapshot);
+		const changed = names(rec.base, previous.snapshot);
 		const norm = (p) => p.normalize().toLowerCase().replaceAll("\\", "/");
-		if (changed.files.length >= 500 || !rec.inputs || changed.files.some((file) => rec.inputs.some((path) => {
+		if (changed.length >= 500 || !rec.inputs || changed.some((file) => rec.inputs.some((path) => {
 			const a = norm(file), b = norm(path);
 			return a === b || a.startsWith(b + "/") || b.startsWith(a + "/");
 		}))) throw new Error("The previous phase changed an independent task input. Inspect both diffs before integrating.");
 	}
 	if (now !== baseline && last() !== now) throw new Error("The project changed outside this run. Inspect both changes before integrating.");
-	const other = changes(rec.base, now);
-	if (other.files.length >= 500 || delta.files.some((f) => other.files.includes(f))) throw new Error("Worker changes overlap. Inspect both diffs and resolve the conflict.");
+	const other = names(rec.base, now);
+	if (other.length >= 500 || delta.files.some((f) => other.includes(f))) throw new Error("Worker changes overlap. Inspect both diffs and resolve the conflict.");
 	const patch = diff(rec.base, result);
 	if (patch) {
 		git(dir, [
@@ -13167,26 +16906,107 @@ function workspaceOperation(folder, request) {
 		});
 		store(rec);
 		if (head !== git(dir, ["rev-parse", "HEAD"]).trim() || now !== tree(dir)) throw new Error("The project changed during integration.");
+		authorize?.();
 		git(dir, [
 			"apply",
 			"--whitespace=nowarn",
 			"-"
 		], patch);
 		if (rec.applying !== tree(dir)) throw new Error("Integration needs inspection. Your files have been preserved.");
-	}
+	} else authorize?.();
 	rec.applied = rec.applying ?? now;
 	integrated(rec.applied);
 	return {
 		workspace: rec,
-		changes: delta
+		changes: delta,
+		phase: phaseSnapshot(rec.applied)
 	};
+}
+// app/coordinator/workspaceRunner.ts
+var ASKING = 0;
+var ALLOWED = 1;
+var REFUSED = 2;
+/** How long a worker waits for an answer before it gives up the mutation. The coordinator answers at once. */
+var AUTHORIZE_WAIT_MS = 6e4;
+var words = (e) => (e instanceof Error ? e.message : String(e)).slice(0, 300);
+function workspaceRunner(dir, start) {
+	let queue = Promise.resolve();
+	return (request, authorize) => {
+		if ((request.op === "open" || request.op === "integrate") && !authorize) return Promise.reject(/* @__PURE__ */ new Error("A workspace change needs its authorization."));
+		const next = queue.then(() => runOnce(dir, request, authorize, start));
+		queue = next.then(() => {}, () => {});
+		return next;
+	};
+}
+function runOnce(dir, request, authorize, start) {
+	return new Promise((resolve, reject) => {
+		const signal = new SharedArrayBuffer(4);
+		const flag = new Int32Array(signal);
+		let refusal;
+		let settled = false;
+		const settle = (fn) => {
+			if (settled) return;
+			settled = true;
+			fn();
+		};
+		let worker;
+		try {
+			worker = start({
+				mangoWorkspace: 1,
+				dir,
+				request,
+				authorize: !!authorize,
+				signal
+			});
+		} catch (e) {
+			reject(/* @__PURE__ */ new Error(`Could not start the workspace operation: ${words(e)}`));
+			return;
+		}
+		worker.on("message", (m) => {
+			const message = m;
+			if (message?.authorize) {
+				let answer = REFUSED;
+				try {
+					if (!authorize) throw new Error("A workspace change needs its authorization.");
+					authorize();
+					answer = ALLOWED;
+				} catch (e) {
+					refusal = e;
+				}
+				Atomics.store(flag, 0, answer);
+				Atomics.notify(flag, 0);
+			} else if (message && "result" in message) settle(() => resolve(message.result ?? {}));
+			else if (message && typeof message.error === "string") settle(() => reject(refusal ?? new Error(message.error)));
+		});
+		worker.on("error", (e) => settle(() => reject(refusal ?? /* @__PURE__ */ new Error(`The workspace operation failed: ${words(e)}`))));
+		worker.on("exit", () => settle(() => reject(refusal ?? /* @__PURE__ */ new Error("The workspace operation stopped before it answered. Inspect the worktree before continuing."))));
+	});
+}
+/** The worker thread's side: runs the operation, asking the coordinator's thread before each mutation. */
+function workspaceWorker({ data, post, operation }) {
+	const flag = new Int32Array(data.signal);
+	const authorize = () => {
+		Atomics.store(flag, 0, ASKING);
+		post({ authorize: true });
+		Atomics.wait(flag, 0, ASKING, AUTHORIZE_WAIT_MS);
+		if (Atomics.load(flag, 0) !== ALLOWED) throw new Error("The coordinator refused the workspace change.");
+	};
+	try {
+		post({ result: operation(data.dir, data.request, data.authorize ? authorize : void 0) });
+	} catch (e) {
+		post({ error: words(e) || "Workspace operation failed." });
+	}
 }
 // app/coordinator/workflow.ts
 function environmentWorkflow(git, gh) {
-	return async (expected, a) => {
+	return async (expected, a, authorize) => {
+		const beforeWrite = () => {
+			if (!authorize) throw new Error("Missing workflow authorization.");
+			authorize();
+		};
 		const repo = parseRepo(expected);
 		if (expected && !repo) throw new Error("Invalid run repository.");
-		if ("branch" in a && !workflowRef(a.branch) || "base" in a && !workflowRef(a.base) || "head" in a && !sha(a.head) || "start" in a && !sha(a.start) || "number" in a && (!Number.isSafeInteger(a.number) || a.number < 1)) throw new Error("Invalid workflow arguments.");
+		if ("branch" in a && !workflowRef(a.branch) || "base" in a && !workflowRef(a.base) || "head" in a && !sha$1(a.head) || "start" in a && !sha$1(a.start) || "number" in a && (!Number.isSafeInteger(a.number) || a.number < 1)) throw new Error("Invalid workflow arguments.");
 		if (repo) {
 			const path = repo.owner + "/" + repo.repo;
 			const urls = [
@@ -13226,6 +17046,7 @@ function environmentWorkflow(git, gh) {
 			if (a.kind === "checkout") {
 				if (a.fetch) {
 					if (!repo) throw new Error("Missing origin.");
+					beforeWrite();
 					await git([
 						"fetch",
 						"--no-tags",
@@ -13235,6 +17056,7 @@ function environmentWorkflow(git, gh) {
 					]);
 					if ((await git(["rev-parse", "FETCH_HEAD"])).trim() !== a.start) throw new Error("Base branch moved. Resume to retry.");
 				}
+				beforeWrite();
 				return git([
 					"switch",
 					"--no-track",
@@ -13271,6 +17093,7 @@ function environmentWorkflow(git, gh) {
 			])).trim();
 			if (remote === a.head + "	" + target) return;
 			if (remote) throw new Error("The remote phase branch already exists at a different commit.");
+			beforeWrite();
 			return git([
 				"-c",
 				"remote.origin.mirror=false",
@@ -13285,6 +17108,7 @@ function environmentWorkflow(git, gh) {
 		const api = async (suffix, method = "GET", body) => {
 			const host = repo.host === "github.com" ? [] : ["--hostname", repo.host];
 			const path = "repos/" + repo.owner + "/" + repo.repo + suffix;
+			if (method !== "GET") beforeWrite();
 			return JSON.parse(await gh([
 				"api",
 				...host,
@@ -13470,6 +17294,15 @@ function commandExec(bin, path, cwd) {
 	});
 }
 async function main() {
+	if (!isMainThread) {
+		const data = workerData;
+		if (data?.mangoWorkspace === 1 && parentPort) workspaceWorker({
+			data,
+			post: (m) => parentPort.postMessage(m),
+			operation: workspaceOperation
+		});
+		return;
+	}
 	if (process.argv[2] === "--workspace" && process.env.MANGO_WORKSPACE_REQUEST) {
 		try {
 			const request = JSON.parse(process.env.MANGO_WORKSPACE_REQUEST);
@@ -13517,10 +17350,10 @@ async function main() {
 			opencode: opencodeAdapter
 		},
 		spawnFor: spawnFor(a.dir, path),
-		workspace: async (request) => workspaceOperation(a.dir, request),
+		workspace: workspaceRunner(a.dir, (data) => new Worker(new URL(import.meta.url), { workerData: data })),
 		gh: commandExec("gh", path),
 		workflow: environmentWorkflow(commandExec("git", path, a.dir), commandExec("gh", path)),
-		push: (repo) => pushRun(repo, commandExec("git", path, a.dir)),
+		push: (repo, authorize) => pushRun(repo, commandExec("git", path, a.dir), authorize),
 		log: (line) => console.log(`${stamp()} ${line}`)
 	});
 	for (const sig of [

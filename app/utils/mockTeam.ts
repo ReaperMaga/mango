@@ -3,7 +3,9 @@
  * reply with the block the job asks for, so a whole run plays through in the browser preview (`utils/mockAgent.ts`)
  * and in the engine's tests. Plain TypeScript, no Vue: runnable in Node. Reviews ask for changes in their first round
  * and approve after; the completion check finds the goal met. A message from the person keeps the plan, unless it
- * says "phase": then a phase for it is added after the others.
+ * says "phase": then a phase for it is added after the others. A plan carries each phase's task graph whenever its prompt
+ * asks for one (with Plan first on or off), and a positive check carries the final summary whenever its reply format
+ * offers that field, so the preview and the tests exercise the turns both save.
  */
 
 import { MAX_GENERATED } from './orchestration.ts'
@@ -33,19 +35,20 @@ const fence = (tag: string, v: unknown) => `\`\`\`${tag}\n${JSON.stringify(v, nu
 /** The block alone, for the tag a repair prompt names. */
 function blockFor(tag: string, prompt: string): string {
   switch (tag) {
-    case 'mango-plan': if (prompt.includes('Include tasks for each phase')) return fence(tag, {
-      phases: PHASES.map(p => ({ ...p, tasks: [
-        { key: 'logic', title: 'Data model', brief: p.goal, writes: ['src/data.ts'] },
-        { key: 'view', title: 'Interface', brief: p.goal, writes: ['src/view.ts'] },
-        { key: 'test', title: 'Validation', brief: p.checks.join(' '), dependsOn: ['logic', 'view'], writes: ['tests/app.ts'] },
-      ] })),
+    case 'mango-plan': if (asksForTasks(prompt)) return fence(tag, {
+      ...(prompt.includes('"issueTitle"') ? { issueTitle: 'feat(app): build the first working release' } : {}),
+      phases: PHASES.map((p, i) => ({ ...p, tasks: [
+        { key: 'logic', title: 'Data model', brief: p.goal, writes: [`src/phase-${i}/data.ts`] },
+        { key: 'view', title: 'Interface', brief: p.goal, writes: [`src/phase-${i}/view.ts`] },
+        { key: 'test', title: 'Validation', brief: p.checks.join(' '), dependsOn: ['logic', 'view'], writes: [`tests/phase-${i}.ts`] },
+      ].slice(0, Number(/You have (\d+) worker slots/.exec(prompt)?.[1] ?? 3)) })),
     })
     return fence(tag, prompt.includes('"issueTitle"')
       ? { issueTitle: 'feat(app): build the first working release', phases: PHASES }
       : { phases: PHASES.map(({ title, goal }) => ({ title, goal })) })
     case 'mango-tasks': return fence(tag, { tasks: tasksFor(prompt) })
     case 'mango-review': return fence(tag, { verdict: 'approve', summary: 'Looks right now.', findings: [], fixed: [] })
-    case 'mango-check': return fence(tag, { complete: true, phases: [] })
+    case 'mango-check': return fence(tag, checkFor(prompt))
     case 'mango-steer': return fence(tag, steerFor(prompt))
     case 'mango-team': if (prompt.includes('Design specialist reviewers')) {
       const n = Math.min(11, Number(/Make (\d+) reviewers/.exec(prompt)?.[1] ?? 2))
@@ -55,6 +58,19 @@ function blockFor(tag: string, prompt: string): string {
     return fence(tag, { personas: teamFor(prompt) })
     default: return ''
   }
+}
+
+/** A plan prompt that wants each phase's tasks in the plan (a `tasks` array), so no separate split turn is needed. */
+export const asksForTasks = (prompt: string) => /Include tasks for each phase|\btasks array\b/.test(prompt)
+
+/** What the simulated lead writes as the run's final summary, in a check or in the wrap-up turn. */
+export const MOCK_SUMMARY = 'The team built the sample app in the preview. Run it with `pnpm dev`. Tests and reviews were simulated. Limitations include unverified real-world behavior.'
+
+/** A positive check; with the final summary when the prompt's reply format has that field. */
+function checkFor(prompt: string): { complete: true; phases: []; summary?: string } {
+  return /"(?:finalSummary|summary)"/.test(prompt)
+    ? { complete: true, phases: [], summary: MOCK_SUMMARY + ' This is a mock run. No commands were executed.' }
+    : { complete: true, phases: [] }
 }
 
 const PHASES = [
@@ -167,9 +183,9 @@ export function mockTeamReply(prompt: string): string | null {
       return `${answer.change ? 'Understood: I added a phase for it after the others; the rest of the plan stays.' : 'Understood: the plan stays as it is, and the next jobs follow your message.'} ${mock}\n\n${fence('mango-steer', answer)}`
     }
     case 'check':
-      return `Built it, ran the tests and tried the main paths: the goal is met.\n\n${fence('mango-check', { complete: true, phases: [] })}`
+      return `Built it, ran the tests and tried the main paths: the goal is met.\n\n${fence('mango-check', checkFor(prompt))}`
     case 'wrap':
-      return `The team built what the goal asked for, in four reviewed phases. Run it with \`pnpm dev\`; the tests run with \`pnpm test\`. Every review finding that mattered was fixed; a few small ones were left as polish.\n\n${mock}`
+      return `${MOCK_SUMMARY}\n\n${mock}`
     default:
       return null
   }

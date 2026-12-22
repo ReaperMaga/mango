@@ -49,7 +49,7 @@ import { addCarry, calledHistory, callLabel, carryEntry, carryLead, failureOf, f
 import { useAgentCalls } from '~/stores/agentCalls'
 import { resolveChatDefaults } from '~/utils/chatDefaults'
 import { allEndless } from '~/utils/backgroundWork'
-import { backgroundReminder, backgroundStoppedNotice, drivenRuns, watchBackground, type BackgroundWatch, type TurnResult } from '~/utils/orchestrationEngine'
+import { backgroundReminder, backgroundStoppedNotice, drivenRuns, SILENT_ERROR, watchBackground, watchSilence, type BackgroundWatch, type TurnResult } from '~/utils/orchestrationEngine'
 import { cleanAsk, cleanRuleRefs, draftProblem, ruleText, type RuleDraft, type RuleRef, type RuleScope } from '~/utils/approvalRules'
 import { isPanelEditorTab, isPluginTab, normalizePluginTabs, parsePanelEditorTab, savedPluginTabs } from '~/plugin-host/ids'
 import { emitThreadCreated, emitTurnEnd, hooks as pluginHooks, pluginBeforeSend, pluginTabs, reg as pluginReg, restorePluginTabs, runPluginSlash } from '~/plugin-host/registry'
@@ -64,7 +64,19 @@ const AGENT_SAVE_MS = 10_000
 /** While a chat runs, its `updatedAt` moves at most this often (see `_touch`). */
 const TOUCH_EVERY_MS = 5000
 /** Chats running an Orchestrator job now (`runJob`): the bounded wait on background work after a reply, and what it stopped. */
-const jobs = new Map<string, { watch: BackgroundWatch; stopped?: string[] }>()
+interface ChatJob {
+  watch: BackgroundWatch
+  stopped?: string[]
+  turn?: number
+  cancelled: () => boolean
+  onDispatch?: () => void
+  dispatch?: 'uncertain' | 'started'
+  /** An unattended run's turn: nobody answers it, and a hanging one is stopped (`silent`). */
+  unattended?: boolean
+  alive: number
+  silent?: boolean
+}
+const jobs = new Map<string, ChatJob>()
 
 export interface Pane { id: string; threadId: string | null }
 
@@ -1475,7 +1487,7 @@ export const useThreads = defineStore('threads', {
     },
 
     /** One turn for a message already in the chat, or Mango's own `/clear`, `/create-pr` and `/create-release`. */
-    async _runTurn(id: string, text: string, attachments: Attachment[], idle = false) {
+    async _runTurn(id: string, text: string, attachments: Attachment[], idle = false, job?: ChatJob) {
       const t = this.byId(id)
       if (!t || this._drivenAway(id)) return
       if (isClear(text) && !attachments.length) {
@@ -1507,6 +1519,7 @@ export const useThreads = defineStore('threads', {
       t.status = 'queued'
       const turn = ++lastTurn
       turns.set(id, turn)
+      if (job) job.turn = turn
       // The status alone can't say: stopped and sent again, the chat is queued once more.
       const current = () => turns.get(id) === turn && this.byId(id)?.status === 'queued'
       this.persist(id)
@@ -1538,6 +1551,10 @@ export const useThreads = defineStore('threads', {
       }
       if (useWorkspace().editorAutoSave && !idle) await this._saveFilesOf(id)
       if (!current()) return this._standDown(id)
+      if (job?.cancelled()) {
+        this.stop(id)
+        return this._standDown(id)
+      }
       if (ask?.ok) return this._askTurn(id, ask)
       // Mango's own `/create-pr`, `/create-release` and `/handoff`: the chat keeps the command, the agent gets the instructions.
       // GitHub's `gh` or GitLab's `glab`, by where the project's repository lives (read with the titlebar's button).
@@ -1549,10 +1566,15 @@ export const useThreads = defineStore('threads', {
       const carry = !idle && t.carry ? t.carry : null
       if (handoff) handingOff.add(id)
       const sent = [handOver ? t.history : null, carry ? carryLead(carry) : null, prompt].filter(Boolean).join('\n\n')
+      // Once handed to the driver, only a definite refusal can release a manual recheck.
+      if (job) job.dispatch = 'uncertain'
       const started = await runAgentTurn(this, id, sent, attachments, idle)
         .finally(() => { if (handoff) handingOff.delete(id) })
       // Never started: the history still has to go along next time, and no turn finished.
-      if (!started) return this._standDown(id)
+      if (!started) {
+        if (job && job.dispatch === 'uncertain') delete job.dispatch
+        return this._standDown(id)
+      }
       if (t.history && (t.sessionId || this.byId(id)?.status !== 'error')) delete t.history
       // Calls made while this turn ran are newer than what it carried: only what went along goes.
       if (carry && t.carry?.startsWith(carry)) {
@@ -2008,11 +2030,10 @@ export const useThreads = defineStore('threads', {
      * One Orchestrator job in a team chat: `prompt` goes in as a message from Mango (`fromAgent`, not the person's)
      * and runs as any turn does (approvals, steering, saving files, notifications). Resolves when that turn is over,
      * with how it ended and the reply. A chat that is busy (the person talking with the persona) is waited for first,
-     * unless `cancelled` says to give up; `onStart` is called once the job's message is in the chat and its turn
-     * starts (stopping the chat from then on stops the job). Messages the person queued meanwhile go out after it, as
-     * usual. Never rejects.
+     * unless `cancelled` says to give up. `onStart` reserves the job's message boundary and enables Stop.
+     * `onDispatch` reports entry into the adapter after preparation. Queued messages go after the job.
      */
-    async runJob(id: string, prompt: string, opts: { attachments?: Attachment[]; cancelled?: () => boolean; onStart?: () => void; fresh?: string } = {}): Promise<TurnResult> {
+    async runJob(id: string, prompt: string, opts: { attachments?: Attachment[]; cancelled?: () => boolean; onStart?: () => void; onDispatch?: () => void; fresh?: string; unattended?: boolean } = {}): Promise<TurnResult> {
       const cancelled = opts.cancelled ?? (() => false)
       for (let t = this.byId(id); t && isBusy(t); t = this.byId(id)) {
         if (cancelled()) return { status: 'stopped', text: '' }
@@ -2030,13 +2051,26 @@ export const useThreads = defineStore('threads', {
       this.persist(id)
       opts.onStart?.()
       const watch = watchBackground({ endless: () => this._jobWorkEndless(id), remind: leftMs => this._remindJob(id, leftMs), wrapUp: why => this._wrapUpJob(id, why) })
-      const jobState: { watch: BackgroundWatch; stopped?: string[] } = { watch }
+      const jobState: ChatJob = { watch, cancelled, onDispatch: opts.onDispatch, alive: 0, unattended: opts.unattended }
       jobs.set(id, jobState)
+      const silence = opts.unattended ? watchSilence({
+        state: () => {
+          const now = this.byId(id)
+          return { at: jobState.alive, paused: now?.status === 'waiting' || now?.status === 'queued',
+            busy: !!this.live[id]?.tasks.some(x => x.status === 'running') || !!now?.messages.at(-1)?.parts.some(p => p.type === 'tool' && p.status === 'running') }
+        },
+        stop: () => { jobState.silent = true; this.stop(id) },
+      }) : undefined
       try {
-        await this._runTurn(id, prompt, opts.attachments ?? [])
+        await this._runTurn(id, prompt, opts.attachments ?? [], false, jobState)
       } finally {
         watch.end()
+        silence?.end()
         if (jobs.get(id) === jobState) jobs.delete(id)
+      }
+      // A stopped reservation must never inherit an unrelated turn's reply.
+      if (!jobState.dispatch && jobState.turn !== undefined && jobState.turn !== turns.get(id)) {
+        return { status: 'stopped', text: '', notStarted: true }
       }
       const stoppedWork = jobState.stopped
       const after = this.byId(id)
@@ -2048,11 +2082,32 @@ export const useThreads = defineStore('threads', {
       void this._sendFollowUps(id)
       const outcome = end >= 0 ? after.messages[end]!.outcome : undefined
       if (outcome === 'error') return { status: 'error', text: '', error: failureOf(turn, at) ?? 'The agent stopped unexpectedly' }
-      if (outcome !== 'done') return { status: 'stopped', text: '' }
+      if (outcome !== 'done') return jobState.silent ? { status: 'error', text: '', error: SILENT_ERROR } : { status: 'stopped', text: '' }
       const text = finalReply(turn, at)
       const full = turn.slice(at + 1).filter(m => m.role === 'agent').flatMap(m => m.parts)
         .flatMap(p => (p.type === 'text' && p.text.trim() ? [p.text.trim()] : [])).join('\n\n')
       return { status: 'done', text, ...(full && full !== text ? { full } : {}), ...(stoppedWork ? { stoppedWork } : {}) }
+    },
+
+    /** The chat's agent did something; whether its job is one nobody answers for (its questions go back to it at once). */
+    _jobAlive(id: string): boolean {
+      const job = jobs.get(id)
+      if (job) job.alive++
+      return !!job?.unattended
+    },
+
+    /** Immediately before the real or simulated adapter call, after preparation.
+     * A later turn in the same chat cannot inherit a cancelled reservation. */
+    _dispatchJob(id: string) {
+      const job = jobs.get(id)
+      if (!job || job.turn === undefined || job.turn !== turns.get(id) || job.dispatch !== 'uncertain') return true
+      if (job.cancelled()) {
+        this.stop(id)
+        return false
+      }
+      job.dispatch = 'started'
+      job.onDispatch?.()
+      return true
     },
 
     /* -------- low-level mutations used by the agent driver -------- */

@@ -11,6 +11,9 @@ import { formatLocaleOf, localePrefOf, resolveLocale, russianPlural } from '../a
 import { de } from '../app/i18n/messages/de/index.ts'
 import { en } from '../app/i18n/messages/en/index.ts'
 import { ru } from '../app/i18n/messages/ru/index.ts'
+import { graphScenarios, mockRunGraph } from '../app/utils/mockRunGraph.ts'
+import { normalizeOrchestration } from '../app/utils/orchestration.ts'
+import { projectRun } from '../app/utils/runGraph.ts'
 
 type Tree = { [key: string]: string | Tree }
 const flatten = (tree: Tree, prefix = ''): Array<[string, string]> => Object.entries(tree).flatMap(([k, v]) =>
@@ -33,6 +36,42 @@ test('an unreadable pref means system', () => {
 })
 
 const source = new Map(flatten(en))
+
+test('graph previews use saved observations and localized node, edge and state labels', () => {
+  for (const scenario of graphScenarios) {
+    const run = mockRunGraph(scenario)
+    const saved = JSON.stringify(run)
+    const restored = normalizeOrchestration(JSON.parse(saved))
+    assert.ok(restored, scenario)
+    assert.deepEqual(restored.attempts, JSON.parse(saved).attempts)
+    const { graph, live } = projectRun(run, { now: run.updatedAt, observedAt: run.updatedAt, freshness: 'local' })
+    assert.equal(JSON.stringify(run), saved)
+    assert.equal(live.attemptNodes.size, run.attempts!.length, scenario)
+    const states = [...live.nodes.values()]
+    switch (scenario) {
+      case 'parallel': assert.equal(states.filter(s => s.status === 'running' && s.personaId).length, 2); break
+      case 'review-loop': assert.ok(graph.nodes.some(n => n.kind === 'recheck' && live.nodes.get(n.id)?.status === 'reviewing')); break
+      case 'decision': assert.ok(states.some(s => s.reason?.code === 'decision')); break
+      case 'conflict': assert.ok(states.some(s => s.reason?.code === 'conflict')); break
+      case 'failed': case 'incomplete': case 'interrupted':
+        assert.equal(live.nodes.get(graph.nodes.find(n => n.kind === 'outcome')!.id)?.status, scenario)
+        break
+      case 'historical': assert.equal(restored.archived, true); break
+      case 'large': assert.ok(graph.nodes.length >= 200); break
+    }
+    for (const { graphUI, runUI } of [en, de, ru]) {
+      if (run.outcome?.reason) assert.ok(runUI[`why_${run.outcome.reason}`].trim())
+      for (const node of graph.nodes) assert.ok(graphUI.kind[node.kind].trim())
+      for (const edge of graph.edges) assert.ok(graphUI.edge[edge.kind].trim())
+      assert.ok(graphUI.freshness[live.freshness].trim())
+      assert.ok(graphUI.history[live.history].trim())
+      for (const state of states) {
+        assert.ok(graphUI.status[state.status].trim())
+        if (state.reason) assert.ok(graphUI.reason[state.reason.code].trim())
+      }
+    }
+  }
+})
 
 for (const [name, messages] of Object.entries({ de, ru })) {
   test(`${name} has the keys and placeholders of English`, () => {
@@ -84,5 +123,14 @@ test('every key the code names exists', () => {
     for (const [, prefix] of code.matchAll(/\bt\(`([\w.-]+\.)\$\{/g)) {
       assert.ok([...source.keys()].some(k => k.startsWith(prefix!)), `${file}: ${prefix}`)
     }
+  }
+})
+
+test('recovery distinguishes mandatory reviews and discloses a possible second turn in every locale', () => {
+  for (const [ui, extra] of [[en.runUI, /one more turn/], [de.runUI, /weitere Runde/], [ru.runUI, /ещё один ход/]] as const) {
+    assert.match(ui.recheckHint, extra)
+    assert.notEqual(ui.reviewCap, ui.mandatoryCap)
+    assert.notEqual(ui.reviewCap, ui.reviewLimitHint)
+    assert.ok(ui.turnFailed && ui.followUpQueued)
   }
 })

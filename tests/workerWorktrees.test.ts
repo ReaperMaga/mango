@@ -5,7 +5,10 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, renameSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { workspaceOperation } from '../app/coordinator/workspace.ts'
-import type { WorkspaceRequest } from '../app/utils/workerWorktrees.ts'
+import { WorkspaceDeferred, workspaceSession, type WorkspaceRequest } from '../app/utils/workerWorktrees.ts'
+import { applyPlan, beginJob, newOrchestration, nextJob, parsePlan, startRun } from '../app/utils/orchestration.ts'
+import { answerDecision, propose } from '../app/utils/runDecisions.ts'
+import { setWorkerGroups } from '../app/utils/runWorkflow.ts'
 
 function scratch(t: { after(f: () => void): void }) {
   const parent = mkdtempSync(join(tmpdir(), 'mango-workers-'))
@@ -51,6 +54,20 @@ test('isolation integrates unstaged results once and passes them to a dependent 
   assert.equal(readFileSync(join(dir, 'renamed'), 'utf8'), 'new\n')
   assert.deepEqual(call('snapshot').changes!.files, ['a', 'renamed'])
   assert.equal(git('diff', '--cached'), '')
+})
+
+test('an environment veto at worktree creation or patch application preserves the checkout for restart', t => {
+  const { dir, call, open, git } = scratch(t)
+  const request = { run: 'run', phase: 'phase', task: 'one' }
+  const veto = () => { throw Error('Ownership changed') }
+  assert.throws(() => workspaceOperation(dir, { ...request, op: 'open' }, veto), /Ownership changed/)
+  assert.equal(git('worktree', 'list', '--porcelain').match(/^worktree /gm)?.length, 1)
+  writeFileSync(join(open('one'), 'a'), 'worker\n')
+  const expectedResult = call('collect', 'one').workspace!.result!
+  assert.throws(() => workspaceOperation(dir, { ...request, op: 'integrate', expectedResult }, veto), /Ownership changed/)
+  assert.equal(git('status', '--porcelain'), '')
+  call('integrate', 'one')
+  assert.equal(readFileSync(join(dir, 'a'), 'utf8'), 'worker\n')
 })
 
 test('isolation refuses ambiguous integration and never drops a competing edit', t => {
@@ -127,4 +144,34 @@ test('early task worktrees keep their own HEAD and require an unchanged precedin
   good()
   assert.equal(readFileSync(join(dir, 'good'), 'utf8'), 'independent\n')
   assert.equal(git('diff', '--cached'), '')
+})
+
+test('a worktree is not opened when approval is revoked or Stop arrives during the checkpoint before it (f-mxwxuda7qsq0)', async () => {
+  for (const interfere of ['revoke', 'stop'] as const) {
+    const model = { agent: 'codex' as const, model: 'default' }
+    const o = newOrchestration('/app', model)
+    o.goal = 'Goal'
+    assert.ok(setWorkerGroups(o, [{ ...model, id: 'g', count: 2 }]))
+    o.settings.planFirst = true
+    o.settings.workspace = 'isolated'
+    startRun(o)
+    const plan = '```mango-plan\n' + JSON.stringify({ phases: [{ title: 'A', goal: 'a', tasks: [{ key: 'a', title: 'a', brief: 'a', writes: ['a.ts'], dependsOn: [] }] }] }) + '\n```'
+    applyPlan(o, parsePlan(plan, o)!)
+    const d = o.decisions![0]!
+    assert.ok(answerDecision(o, d.id, d.revision, '', 'approve'))
+    const job = nextJob(o)
+    assert.equal(job.kind, 'work')
+    beginJob(o, job)
+    let stopped = false
+    const ops: string[] = []
+    const work = workspaceSession(o, async request => {
+      ops.push(request.op)
+      return { changes: { base: 'a', current: 'a', files: [], patch: '' } }
+    }, async () => {
+      if (interfere === 'stop') stopped = true
+      else { o.phases[0]!.goal = 'changed'; propose(o, Date.now(), o.phases, true) }
+    }, () => stopped)
+    await assert.rejects(work.before(o.phases[0]!, o.phases[0]!.tasks![0]!), WorkspaceDeferred)
+    assert.ok(!ops.includes('open'), interfere)
+  }
 })

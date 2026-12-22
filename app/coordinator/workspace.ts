@@ -7,6 +7,8 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSy
 import { basename, dirname, join, resolve } from 'node:path'
 import type { RunChanges, TaskWorkspace } from '../types/orchestration.ts'
 import type { WorkspaceRequest, WorkspaceResult } from '../utils/workerWorktrees.ts'
+import { observedTestCommand } from '../utils/criterionEvidence.ts'
+import { toolVersion, verificationIdentity } from './verificationContext.ts'
 
 interface Record extends TaskWorkspace {
   applying?: string
@@ -27,7 +29,7 @@ const same = (a: string, b: string) => realpathSync.native(a) === realpathSync.n
 const split = (s: string) => s.split('\0').filter(Boolean)
 const digest = (...parts: string[]) => createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 24)
 
-export function workspaceOperation(folder: string, request: WorkspaceRequest): WorkspaceResult {
+export function workspaceOperation(folder: string, request: WorkspaceRequest, authorize?: () => void): WorkspaceResult {
   if (+process.versions.node.split('.')[0]! < 20) throw new Error('Install Node 20 or newer to use worker worktrees.')
   const dir = realpathSync.native(folder)
   const { run, phase, task, op, writes, alongside } = request
@@ -45,9 +47,17 @@ export function workspaceOperation(folder: string, request: WorkspaceRequest): W
       throw new Error(why || 'Git could not check the worker workspace.')
     }
   }
-  if (!same(dir, git(dir, ['rev-parse', '--show-toplevel']).trim())) throw new Error('Open the Git repository root to use worktrees.')
-  const head = oid(git(dir, ['rev-parse', '--verify', 'HEAD']).trim())
-  const common = realpathSync.native(resolve(dir, git(dir, ['rev-parse', '--git-common-dir']).trim()))
+  // One process for the root, the shared Git folder and HEAD (`--verify`: a revision, never a file named HEAD). A path
+  // holding a line break gives more lines than three, and is refused like any other mismatch.
+  const lines = (out: string, n: number) => {
+    const v = out.replace(/\r?\n$/, '').split(/\r?\n/)
+    if (v.length !== n) throw new Error('Git could not check the worker workspace.')
+    return v
+  }
+  const [top, commonDir, headLine] = lines(git(dir, ['rev-parse', '--show-toplevel', '--git-common-dir', '--verify', 'HEAD']), 3)
+  if (!same(dir, top!)) throw new Error('Open the Git repository root to use worktrees.')
+  const head = oid(headLine!)
+  const common = realpathSync.native(resolve(dir, commonDir!))
   const data = join(common, 'mango-runs', digest(dir, run))
   const clean = () => !git(dir, ['status', '--porcelain', '-z', '--untracked-files=all'])
   if (op === 'preflight') {
@@ -84,20 +94,48 @@ export function workspaceOperation(folder: string, request: WorkspaceRequest): W
     })
   }
   const diff = (from: string, to: string) => git(dir, ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--binary', oid(from), oid(to), '--'])
-  function changes(base: string, now: string): RunChanges {
+  /** The files that differ between two trees: what most checks need, without the patch text. */
+  function names(base: string, now: string): string[] {
     const files = split(git(dir, ['diff', '--no-renames', '--name-only', '-z', oid(base), oid(now), '--']))
     if (files.some(f => !safe(f) || excluded.test(f))) throw new Error('Review sensitive or unsupported files before integrating.')
+    return files
+  }
+  function changes(base: string, now: string): RunChanges {
+    const files = names(base, now)
     const patch = git(dir, ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', base, now, '--'])
     return { base, current: now, patch: patch.length > 200000 ? '' : patch, files: files.slice(0, 500) }
   }
   const checkout = () => git(dir, ['branch', '--show-current']).trim()
+  /** `verify`: what each check would run against in `at`, whose content is `content` (read-only, no identity when unproven). */
+  function identities(at: string, content: string): Pick<WorkspaceResult, 'identities'> {
+    const asked = Array.isArray(request.verify) ? [...new Set(request.verify)] : []
+    if (!asked.length) return {}
+    if (asked.length > 10 || !asked.every(c => typeof c === 'string' && observedTestCommand(c))) throw new Error('Invalid verification request.')
+    const out: { [command: string]: string } = {}
+    for (const command of asked) {
+      const id = verificationIdentity({
+        dir: at, tree: content, command, env,
+        git: args => git(at, args),
+        version: (bin, args) => toolVersion(bin, args, at, env),
+      })
+      if (id) out[command] = id
+    }
+    return { identities: out }
+  }
+  /** The phase's record as of the lead folder's tree `now`, and its changes since the phase's base: what a snapshot leaves. */
+  function phaseSnapshot(now: string): RunChanges {
+    const at = digest(dir, run, phase, '')
+    const f = join(data, at + '.json')
+    const prior: Record | undefined = existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : undefined
+    const base = prior?.base ?? now
+    save(f, JSON.stringify({ base, head, branch: 'feat/mango-' + at, key: at, path: join(dirname(dir), basename(dir) + '-mango-' + at), snapshot: now, checkout: checkout() }))
+    return changes(base, now)
+  }
   const saved = read()
   if (op === 'snapshot') {
     if (task !== undefined) throw new Error('A phase snapshot cannot replace a worker record.')
     const now = tree(dir)
-    const base = saved?.base ?? now
-    store({ base, head, branch, key, path, snapshot: now, checkout: checkout() })
-    return { changes: changes(base, now) }
+    return { changes: phaseSnapshot(now), ...identities(dir, now) }
   }
   if (!task) throw new Error('Missing worker task.')
   const rec: Record = saved ?? { head, key, branch, path, base: tree(dir) }
@@ -125,21 +163,24 @@ export function workspaceOperation(folder: string, request: WorkspaceRequest): W
   } else if (!saved) throw new Error('Missing worktree record.')
   if (op === 'open' && !existsSync(path)) {
     if (rec.result || rec.before) throw new Error('The worker worktree is no longer available.')
+    authorize?.()
     git(dir, ['worktree', 'add', '-b', branch, '--', path, head])
   }
-  if (realpathSync.native(path) !== path || !same(common, resolve(path, git(path, ['rev-parse', '--git-common-dir']).trim())) ||
-      git(path, ['symbolic-ref', '--short', 'HEAD']).trim() !== branch || git(path, ['rev-parse', 'HEAD']).trim() !== rec.head) {
-    throw new Error('The worker branch or revision changed. Inspect it before integrating.')
-  }
+  const moved = () => new Error('The worker branch or revision changed. Inspect it before integrating.')
+  if (realpathSync.native(path) !== path) throw moved()
+  const [pathCommon, pathHead] = lines(git(path, ['rev-parse', '--git-common-dir', '--verify', 'HEAD']), 2)
+  if (!same(common, resolve(path, pathCommon!)) || git(path, ['symbolic-ref', '--short', 'HEAD']).trim() !== branch || pathHead !== rec.head) throw moved()
   if (op === 'open') {
     if (!rec.before) {
       const initial = tree(path)
+      // Read again only after the inputs were applied: an unchanged worktree was just read, with nothing written since.
       if (initial !== rec.base) {
         const input = diff(head, rec.base)
         if (!input || initial !== git(dir, ['rev-parse', 'HEAD^{tree}']).trim()) throw new Error('Worker inputs have changed.')
+        authorize?.()
         git(path, ['apply', '--whitespace=nowarn', '-'], input)
+        if (tree(path) !== rec.base) throw new Error('Could not transfer the integrated inputs.')
       }
-      if (tree(path) !== rec.base) throw new Error('Could not transfer the integrated inputs.')
       rec.before = rec.base
       store(rec)
     }
@@ -150,7 +191,7 @@ export function workspaceOperation(folder: string, request: WorkspaceRequest): W
   if (op === 'collect') {
     rec.result = result
     store(rec)
-    return { workspace: rec, changes: delta }
+    return { workspace: rec, changes: delta, ...identities(path, result) }
   }
   if (op !== 'integrate' || !rec.before || rec.result !== result || request.expectedResult !== result) {
     throw new Error('The worker change moved. Inspect it before integrating.')
@@ -172,27 +213,28 @@ export function workspaceOperation(folder: string, request: WorkspaceRequest): W
     // A person resolved overlapping changes in the lead folder. Only acknowledge the exact tree
     // they inspected, without applying the worker patch again or absorbing unrelated dirty files.
     if (now !== oid(request.acceptCurrent)) throw new Error('The resolution changed. Inspect the combined files again.')
-    const extra = changes(last(), now)
-    if (extra.files.length >= 500 || extra.files.some(f => !delta.files.includes(f))) throw new Error('Set aside unrelated changes before accepting this resolution.')
+    const extra = names(last(), now)
+    if (extra.length >= 500 || extra.some(f => !delta.files.includes(f))) throw new Error('Set aside unrelated changes before accepting this resolution.')
     rec.applying = now
   }
   if (rec.applied || rec.applying === now) {
     if (rec.applied && rec.applied !== now) throw new Error('The integrated files changed. Check them before continuing.')
     rec.applied = now
+    authorize?.()
     integrated(now)
-    return { workspace: rec, changes: delta }
+    return { workspace: rec, changes: delta, phase: phaseSnapshot(now) }
   }
   if (previous) {
-    const changed = changes(rec.base, previous.snapshot!)
+    const changed = names(rec.base, previous.snapshot!)
     const norm = (p: string) => p.normalize().toLowerCase().replaceAll('\\', '/')
-    if (changed.files.length >= 500 || !rec.inputs || changed.files.some(file => rec.inputs!.some(path => {
+    if (changed.length >= 500 || !rec.inputs || changed.some(file => rec.inputs!.some(path => {
       const a = norm(file), b = norm(path)
       return a === b || a.startsWith(b + '/') || b.startsWith(a + '/')
     }))) throw new Error('The previous phase changed an independent task input. Inspect both diffs before integrating.')
   }
   if (now !== baseline && last() !== now) throw new Error('The project changed outside this run. Inspect both changes before integrating.')
-  const other = changes(rec.base, now)
-  if (other.files.length >= 500 || delta.files.some(f => other.files.includes(f))) throw new Error('Worker changes overlap. Inspect both diffs and resolve the conflict.')
+  const other = names(rec.base, now)
+  if (other.length >= 500 || delta.files.some(f => other.includes(f))) throw new Error('Worker changes overlap. Inspect both diffs and resolve the conflict.')
   const patch = diff(rec.base, result)
   if (patch) {
     git(dir, ['apply', '--check', '--whitespace=nowarn', '-'], patch)
@@ -203,10 +245,12 @@ export function workspaceOperation(folder: string, request: WorkspaceRequest): W
     })
     store(rec)
     if (head !== git(dir, ['rev-parse', 'HEAD']).trim() || now !== tree(dir)) throw new Error('The project changed during integration.')
+    authorize?.()
     git(dir, ['apply', '--whitespace=nowarn', '-'], patch)
     if (rec.applying !== tree(dir)) throw new Error('Integration needs inspection. Your files have been preserved.')
-  }
+  } else authorize?.()
   rec.applied = rec.applying ?? now
   integrated(rec.applied)
-  return { workspace: rec, changes: delta }
+  // The lead folder's tree was read in this operation (`now`, or right after applying): the phase's changes need no second read.
+  return { workspace: rec, changes: delta, phase: phaseSnapshot(rec.applied) }
 }

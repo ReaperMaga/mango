@@ -5,8 +5,9 @@ import type { Attachment } from '~/types/chat'
 import type { Orchestration, Phase } from '~/types/orchestration'
 import type { FindingGroup } from '~/utils/reviewFindings'
 import { findingsOf } from '~/utils/orchestration'
-import { phaseState, withFindingTitles } from '~/utils/orchestratorView'
+import { phaseState, phaseUnverified, withFindingTitles } from '~/utils/orchestratorView'
 import { fullDateTime } from '~/utils/time'
+import { criteriaPassed, criterionState } from '~/utils/criterionEvidence'
 
 const props = defineProps<{ label: string; phase: Phase; run: Orchestration; deferred: FindingGroup[]; active?: boolean }>()
 const { t } = useI18n()
@@ -20,7 +21,16 @@ const orch = useOrchestrator()
 const state = computed(() => phaseState(props.phase))
 const stateIcon = { done: CircleCheck, working: Hammer, pending: CircleDashed, reviewing: ClipboardCheck, fixing: Wrench, skipped: SkipForward }
 const checkIcon = { passed: CircleCheck, failed: CircleX, pending: CircleDashed, unverified: CircleMinus }
-const passed = computed(() => props.phase.criteria?.filter(c => c.result === 'passed').length ?? 0)
+/** Open findings and incomplete reviews (criteria have their own list below): a done phase is not shown as proven. */
+const unproven = computed(() => phaseUnverified(props.run, props.phase).filter(i => i.kind !== 'criterion'))
+const proven = computed(() => state.value === 'done' && !phaseUnverified(props.run, props.phase).length)
+/** Each criterion as current evidence shows it (`criterionState`): a stored pass from an earlier revision, an outdated or
+ * interrupted run reads as unverified, the same rule the closure gate keeps. */
+const shown = computed(() => new Map((props.phase.criteria ?? []).map(c => [c.id, criterionState(props.phase, c)])))
+const passed = computed(() => criteriaPassed(props.phase).passed)
+/** Observations no criterion holds (a command run outside the plan, or a criterion since removed): shown, never a pass. */
+const others = computed(() => (props.phase.evidence ?? []).filter(e => !e.file && e.source === 'tool' &&
+  (!e.criterion || !props.phase.criteria?.some(c => c.id === e.criterion))))
 const editing = ref('')
 const reason = ref('')
 const files = ref<Attachment[]>([])
@@ -46,11 +56,11 @@ async function confirm() {
 </script>
 
 <template>
-  <section class="results" :aria-label="label">
+  <section class="results" :aria-label="label" :data-results="active ? phase.id : undefined" tabindex="-1">
     <div class="outcome">
       <div class="outcome__body">
         <header>
-          <component :is="stateIcon[state]" :size="17" :class="{ 'run-ok': state === 'done' }" aria-hidden="true" />
+          <component :is="stateIcon[state]" :size="17" :class="{ 'run-ok': proven }" aria-hidden="true" />
           <h4>{{ state === 'done' ? t('runUI.phaseDone') : t('orchestrator.overview.phaseState.' + state) }}</h4>
           <span v-if="phase.endedAt" class="tabular">{{ fullDateTime(phase.endedAt) }}</span>
         </header>
@@ -61,6 +71,11 @@ async function confirm() {
         <TriangleAlert class="run-warning" :size="15" aria-hidden="true" />
         <strong>{{ t('runUI.exception') }}</strong>
         <span class="selectable">{{ phase.closure.exception }}</span>
+      </div>
+      <div v-if="state === 'done' && unproven.length" class="notice">
+        <CircleMinus :size="15" aria-hidden="true" />
+        <strong>{{ t('runUI.phaseUnverified') }}</strong>
+        <span>{{ unproven.map(i => t(i.kind === 'finding' ? 'runUI.itemFindings' : 'runUI.itemReviews', { n: i.n ?? 0 })).join(' · ') }}</span>
       </div>
       <div v-if="deferred.length === 1" class="notice">
         <Clock3 :size="15" aria-hidden="true" />
@@ -78,27 +93,22 @@ async function confirm() {
       </OrchestratorResultRow>
     </div>
 
-    <section v-if="phase.criteria?.length || phase.checks?.length">
+    <section v-if="phase.criteria?.length || phase.checks?.length || others.length">
       <div class="result-heading">
         <h4>{{ t('runUI.checks') }}</h4>
         <span v-if="phase.criteria?.length" class="run-muted tabular">{{ passed }}/{{ phase.criteria.length }} {{ t('runUI.passed') }}</span>
       </div>
       <div class="result-list">
-        <OrchestratorResultRow v-for="c in phase.criteria" :key="c.id" :icon="checkIcon[c.result]" :title="c.description"
-          :tone="c.result === 'passed' ? 'ok' : c.result === 'failed' ? 'error' : undefined"
+        <OrchestratorResultRow v-for="c in phase.criteria" :key="c.id" :icon="checkIcon[shown.get(c.id) ?? 'unverified']" :title="c.description"
+          :tone="shown.get(c.id) === 'passed' ? 'ok' : shown.get(c.id) === 'failed' ? 'error' : undefined"
           @collapse="editing === c.id && edit('')">
           <template #meta>
-            <span :class="{ 'run-ok': c.result === 'passed', 'run-error': c.result === 'failed' }">{{ t('runUI.' + c.result) }}</span>
+            <span :class="{ 'run-ok': shown.get(c.id) === 'passed', 'run-error': shown.get(c.id) === 'failed' }">{{ t('runUI.' + (shown.get(c.id) ?? 'unverified')) }}</span>
           </template>
           <div class="proof run-stack">
             <strong>{{ t('runUI.' + (c.method === 'review' ? 'reviewMethod' : c.method)) }}{{ c.required ? ' · ' + t('runUI.required') : '' }}</strong>
             <p v-if="!phase.evidence?.some(e => e.criterion === c.id)" class="run-muted">{{ t('runUI.noEvidence') }}</p>
-            <div v-for="e in phase.evidence?.filter(e => e.criterion === c.id)" :key="e.id" class="run-stack selectable">
-              <span class="run-muted">{{ t('runUI.' + e.source) }} · {{ fullDateTime(e.at) }} · {{ t('runUI.revision', { n: e.revision }) }} {{ e.stale ? t('runUI.outdated') : '' }}</span>
-              <code v-if="e.command">{{ e.command }}<template v-if="e.exit != null"> · {{ t('runUI.exit', { n: e.exit }) }}</template></code>
-              <p class="run-note">{{ e.summary }}</p>
-              <ChatAttachmentList v-if="e.file" :attachments="[e.file]" />
-            </div>
+            <OrchestratorEvidence v-for="e in phase.evidence?.filter(e => e.criterion === c.id)" :key="e.id" :run="run" :phase="phase" :evidence="e" />
             <template v-if="active && c.method === 'manual' && phase.status !== 'done' && orch.canMessage(run.id)">
               <div v-if="editing === c.id" class="run-stack">
                 <OrchestratorComposer v-model="reason" v-model:attachments="files" v-model:busy="busy" :run="run" :disabled="sending" :maxlength="2000" :placeholder="t('runUI.proof')" @submit="confirm" />
@@ -112,12 +122,23 @@ async function confirm() {
             </template>
           </div>
         </OrchestratorResultRow>
+        <OrchestratorResultRow v-if="others.length" :icon="ClipboardCheck" :title="t('runUI.otherEvidence')">
+          <template #meta>{{ others.length }}</template>
+          <div class="proof run-stack">
+            <OrchestratorEvidence v-for="e in others" :key="e.id" :run="run" :phase="phase" :evidence="e" />
+          </div>
+        </OrchestratorResultRow>
         <template v-if="!phase.criteria?.length">
           <OrchestratorResultRow v-for="check in phase.checks" :key="check" :icon="CircleMinus" :title="check">
             <template #meta>{{ t('runUI.unavailable') }}</template>
           </OrchestratorResultRow>
         </template>
       </div>
+    </section>
+
+    <section v-if="phase.delivery?.ci">
+      <div class="result-heading"><h4>{{ t('runUI.delivery') }}</h4></div>
+      <div class="result-list delivery"><OrchestratorCiWait :delivery="phase.delivery" /></div>
     </section>
 
     <OrchestratorArtifacts v-if="active" :run="run" :phase="phase" />
@@ -137,6 +158,9 @@ async function confirm() {
 </template>
 
 <style scoped>
+.results { scroll-margin-top: var(--space-3); }
+.results:focus { outline: none; }
+.results:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: var(--space-1); border-radius: var(--radius-sm); }
 .results { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); font-size: var(--text-md); overflow-wrap: anywhere; }
 .outcome { background: var(--bg-panel); border: 1px solid var(--line); border-radius: var(--radius-md); overflow: clip; }
 .outcome__body { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--space-2); padding: var(--space-3) var(--space-4); }
@@ -150,6 +174,7 @@ header span { margin-left: auto; font-size: var(--text-xs); color: var(--fg-subt
 .notice strong { color: var(--fg); font-weight: 560; }
 .notice span { flex: 1 1 14ch; min-width: 0; }
 .proof { gap: var(--space-2); }
+.delivery { padding: var(--space-3) var(--space-4); background: var(--bg-panel); }
 ul { margin: 0; padding-left: var(--space-4); color: var(--fg-muted); }
 li + li { margin-top: var(--space-2); }
 @container phase (max-width: 375px) {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import type { Message, Part } from '../app/types/chat.ts'
 import { addMessage, applyPlan, newOrchestration, startRun } from '../app/utils/orchestration.ts'
 import { pausedComment, runIssue } from '../app/utils/orchestrationTracker.ts'
-import { applyInboxAction, runContext, observedChecks, validInboxFiles } from '../app/utils/runInbox.ts'
+import { answerOutcome, applyInboxAction, runContext, observedChecks, validInboxFiles } from '../app/utils/runInbox.ts'
 
 function planned() {
   const run = newOrchestration('/work/repo', { agent: 'codex', model: 'default' })
@@ -30,9 +30,44 @@ test('Ask Mango resolves explicit phases and bounds previous turns without leaki
   assert.equal(runContext(o, 'Phase 90', phase.id).phaseId, undefined)
 })
 
+test('Ask Mango distinguishes completion, exceptions, negative checks and stale proof in both answer paths', () => {
+  const o = planned()
+  o.status = 'done'
+  o.checks = 1
+  o.lastCheck = 'complete'
+  for (const p of o.phases) p.status = 'done'
+  const p = o.phases[0]!
+  const prompt = () => runContext(o, 'Is the work verified?', p.id).prompt
+  const state = (expected: string) => {
+    assert.equal(answerOutcome(o).state, expected)
+    assert.ok(prompt().includes('"state":"' + expected + '"'))
+  }
+  state('complete')
+  p.closure = { at: 1, revision: p.revision ?? 0, exception: 'Skip visual review. password=private-value' }
+  state('exceptions')
+  assert.match(prompt(), /Skip visual review/)
+  assert.doesNotMatch(prompt(), /private-value/)
+  delete p.closure
+  o.lastCheck = 'stuck'
+  o.outcome = { kind: 'incomplete', reason: 'noProgress', at: 10, detail: 'Missing docs. token=private-key' }
+  state('incomplete')
+  assert.match(prompt(), /noProgress.*Missing docs/)
+  assert.doesNotMatch(prompt(), /private-key/)
+  o.lastCheck = 'complete'
+  delete o.outcome
+  p.revision = 2
+  const c = p.criteria![0]!
+  c.result = 'passed'
+  c.required = true
+  p.evidence = [{ id: 'old', source: 'tool', criterion: c.id, actor: 'agent', revision: 1, at: 1, exit: 0, summary: 'Old run' }]
+  state('unverified')
+  assert.match(prompt(), /"result":"unverified"/)
+  assert.doesNotMatch(prompt(), /"result":"passed"/)
+})
+
 test('tool evidence requires a completed test command after the final file edit', () => {
   const phase = planned().phases[0]!
-  const tool = (target: string, status: 'ok' | 'error' | 'running' = 'ok'): Part => ({ type: 'tool', target, tool: 'bash', status })
+  const tool = (target: string, status: 'ok' | 'error' | 'running' = 'ok'): Part => ({ type: 'tool', target, tool: 'bash', status, exitCode: status === 'error' ? 1 : 0 })
   const turn: Message[] = [{ id: 'm', createdAt: 0, role: 'agent', parts: [
     tool('pnpm test'), { type: 'tool', tool: 'edit', target: 'checkout.ts', status: 'ok' },
     { type: 'text', text: 'pnpm test passed' }, tool('pnpm test', 'running'), tool('pnpm test && echo ok'),
@@ -42,6 +77,28 @@ test('tool evidence requires a completed test command after the final file edit'
   assert.equal(rows.length, 1)
   assert.equal(rows[0]!.exit, 1)
   assert.equal(rows[0]!.criterion, phase.criteria![0]!.id)
+  turn[0]!.parts = [
+    { type: 'tool', target: 'pnpm test', tool: 'bash', status: 'error', summary: 'exit 0', exitCode: 1 },
+    { type: 'tool', target: 'pnpm test', tool: 'bash', status: 'ok', summary: 'exit 2', exitCode: 2 },
+  ]
+  assert.deepEqual(observedChecks(phase, turn).map(r => r.exit), [1, 2])
+  const test = { type: 'tool', target: 'pnpm test', tool: 'bash', status: 'ok', exitCode: 0 } as const
+  for (const row of [
+    { ...test, exitCode: undefined }, { ...test, exitCode: undefined, summary: 'exit 0' },
+    { ...test, exitCode: undefined, summary: '24 passed', output: '24 passed' },
+    { ...test, exitCode: undefined, output: 'Started' }, { ...test, summary: 'partial output' },
+    { ...test, exitCode: 0.1 }, { ...test, summary: 'still running' },
+    { ...test, summary: 'in background' }, { ...test, summary: 'timed out' },
+    { ...test, status: 'error' }, { ...test, target: 'vitest run --passWithNoTests' },
+    { ...test, target: 'cargo test --no-run' }, { ...test, target: 'pytest --collect-only' },
+    { ...test, target: 'sed -i s/ok/broken/ src/app.ts' }, { ...test, target: 'git apply patch' },
+    { ...test, target: 'pnpm format' }, { ...test, target: 'delegate', tool: 'other' },
+  ] as const) {
+    turn[0]!.parts = [test, row]
+    assert.deepEqual(observedChecks(phase, turn), [], JSON.stringify(row))
+  }
+  turn[0]!.parts = [test, { ...test, tool: 'read', target: 'a.ts' }]
+  assert.equal(observedChecks(phase, turn)[0]?.exit, 0)
 })
 
 test('coordinator feedback validates the recipient and cannot inject a prior response or arbitrary paths', () => {
@@ -65,4 +122,25 @@ test('tracker output omits private decision text, credentials and absolute paths
   addMessage(o, 'Private context')
   assert.doesNotMatch(runIssue(o).body, /somebody|hunter2/)
   assert.doesNotMatch(pausedComment(o), /shipment|Private context/)
+})
+
+test('a check counts only in the start folder of a shell that keeps its folder', () => {
+  const row = (target: string, status = 'ok') => ({ type: 'tool', id: 'x', tool: 'bash', target, status, exitCode: status === 'ok' ? 0 : 1, final: true, summary: '' })
+  const say = (...parts: object[]) => [{ role: 'agent', parts }] as any
+  const p = { criteria: [{ id: 'c1', description: 'pnpm test', method: 'test', required: true, result: 'pending' }] } as any
+  const dir = 'C:\\work\\app'
+  const count = (rows: object[], before: object[] = []) => observedChecks(p, say(...rows), { dir, before: say(...before) }).length
+  const test = row('pnpm test')
+  assert.equal(count([test]), 1)
+  assert.equal(count([row('cd packages/tiny'), test]), 0)
+  assert.equal(count([row('cd packages/tiny && ls'), test]), 0)
+  assert.equal(count([test], [row('cd packages/tiny')]), 0, 'moved in an earlier turn')
+  // Back by the full path, in the forms a Windows shell takes.
+  for (const back of ['cd "C:/work/app"', 'cd /c/work/app/', "cd 'C:\\work\\app'", 'cd /c/work/app && git status']) {
+    assert.equal(count([row('cd packages/tiny'), row(back), test]), 1, back)
+  }
+  for (const not of ['cd ..', 'cd -', 'cd /c/work/app && cd x', 'cd /c/work/app/x', 'popd']) assert.equal(count([row('cd packages/tiny'), row(not), test]), 0, not)
+  assert.equal(count([row('cd packages/tiny'), row('cd /c/work/app', 'error'), test]), 0)
+  // Each command has a shell of its own (Codex): nothing carries over.
+  assert.equal(observedChecks(p, say(row('cd packages/tiny'), test)).length, 1)
 })

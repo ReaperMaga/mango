@@ -21,4 +21,9 @@ test('an Orchestrator run speaks through the chat switches: done, needs you (pau
   assert.equal(runNotificationFor('failed', 'X', prefs, true), null)
   assert.ok(runNotificationFor('failed', 'X', { ...prefs, backgroundOnly: false }, true))
   assert.deepEqual(runNotificationFor('done', 'X', { ...prefs, preview: false }, false), { title: 'Mango', body: 'A team finished its work.' })
+  for (const kind of ['incomplete', 'unverified'] as const) {
+    assert.equal(runNotificationFor(kind, 'X', { ...prefs, needsYou: false }, false), null)
+    assert.match(runNotificationFor(kind, 'X', { ...prefs, done: false }, false)!.body, /Incomplete|Ended unverified/)
+  }
+  assert.equal(runNotificationFor('exceptions', 'X', prefs, false)?.body, 'Done with exceptions.')
 })

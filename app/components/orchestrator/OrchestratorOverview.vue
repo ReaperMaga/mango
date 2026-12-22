@@ -1,10 +1,15 @@
 <script setup lang="ts">
-import { Activity, ArrowLeft, Columns2, Images, ListTree, MessageSquarePlus, PanelsTopLeft, ChartNoAxesColumn, Check, ChevronDown, ChevronRight, Users } from 'lucide-vue-next'
+import { Activity, ArrowLeft, CircleMinus, Columns2, Images, ListTodo, ListTree, MessageSquarePlus, PanelsTopLeft, ChartNoAxesColumn, Check, ChevronDown, ChevronRight, TriangleAlert, Users, Workflow } from 'lucide-vue-next'
 import type { Orchestration } from '~/types/orchestration'
 import type { OrchestrationStats } from '~/utils/orchestration'
+import { shouldShowPendingPlan } from '~/utils/runGraphNavigation'
+import { graphTitle } from '~/utils/runGraph'
 import { findingCounts, groupFindings } from '~/utils/reviewFindings'
-import type { RunState } from '~/utils/orchestratorView'
-import { formatCost, phaseState, selectedPhaseIndex } from '~/utils/orchestratorView'
+import type { OutcomeItem, RunState } from '~/utils/orchestratorView'
+import { formatCost, phaseState, reviewLimitPhase, recoveryAdvice, runOutcomeView, selectedPhaseIndex } from '~/utils/orchestratorView'
+import { criteriaPassed } from '~/utils/criterionEvidence'
+import { canRecheck, leadOf } from '~/utils/orchestration'
+import { useOrchestrator } from '~/stores/orchestrator'
 import { formatTokens } from '~/agents/context'
 import { formatDuration } from '~/utils/time'
 import { captureGroups, reportTasks } from '~/utils/runWorkspace'
@@ -19,10 +24,19 @@ import { useOrchestratorWords } from '~/composables/orchestratorWords'
 const props = defineProps<{ run: Orchestration; stats: OrchestrationStats | null; state: RunState; readonly?: boolean }>()
 
 const threads = useThreads()
+const orch = useOrchestrator()
+const checking = ref(false)
+const offerRecheck = computed(() => editable.value && canRecheck(props.run))
+async function recheck() {
+  if (checking.value || !offerRecheck.value) return
+  checking.value = true
+  try { await orch.resume(props.run.id, true) } finally { checking.value = false }
+}
 const { t, personaName, jobText } = useOrchestratorWords()
 
 const running = computed(() => props.run.status === 'running')
-const job = computed(() => (props.stats && props.run.status !== 'done' ? jobText(props.run, props.stats.job) : null))
+const job = computed(() => props.stats && props.run.status !== 'done' &&
+  !(props.stats.job.kind === 'hold' && (props.run.outcome?.kind === 'incomplete' || reviewLimitPhase(props.run))) ? jobText(props.run, props.stats.job) : null)
 const editable = computed(() => !props.readonly && (props.run.status === 'paused' || props.run.status === 'failed'))
 
 const usage = ref(false)
@@ -40,6 +54,70 @@ function edit(id: string) {
 }
 watch(editable, () => { editing.value = null })
 
+/* ---------- outcome ---------- */
+/** Why a resting run is not simply done, what is left, accepted and unverified, each apart (null while it runs or
+ * when the record proves it complete). A remaining completion check needs separate consent. */
+const outcome = computed(() => runOutcomeView(props.run, props.stats?.job ?? null))
+const outcomeShown = computed(() => {
+  const v = outcome.value
+  return !!v && (v.checkOnResume || v.reasons.length > 0 || v.outstanding.length + v.exceptions.length + v.unverified.length > 0 || !!recovery.value)
+})
+const outcomeTone = computed(() => {
+  const r = outcome.value?.result
+  return r === 'failed' ? 'error' : r === 'exceptions' || r === 'incomplete' || r === 'unverified' ? 'warning' : ''
+})
+/** One piece of advice from the saved record (`recoveryAdvice`), whatever the displayed state: an interrupted or stopped
+ * run whose completion gate is incomplete still asks for the follow-up, and Resume is never advised while it would hold. */
+const recovery = computed(() => {
+  if (props.readonly) return ''
+  switch (recoveryAdvice(props.run, props.stats?.job ?? null, outcome.value)) {
+    case 'followUp': return offerRecheck.value ? t('runUI.recheckHint') : t('runUI.reviseHint')
+    case 'queuedHeld': return t('runUI.queuedHeld')
+    case 'queued': return t('runUI.followUpQueued')
+    case 'mandatoryCap': return t('runUI.mandatoryCap')
+    case 'reviewCap': return t('runUI.reviewCap')
+    case 'reviewLimit': return t('runUI.reviewLimitHint')
+    case 'check': return t('runUI.checkQuota', { lead: personaName(leadOf(props.run)) })
+    case 'resume': return t('runUI.resumeHint')
+    case 'ended': return t('runUI.endedHint')
+    default: return ''
+  }
+})
+function itemText(item: OutcomeItem): string {
+  switch (item.kind) {
+    case 'phase': return t('orchestrator.overview.phaseState.' + item.state)
+    case 'tasks': return t('runUI.itemTasks', { n: item.n ?? 0 })
+    case 'integration': return item.n ? t('runUI.itemIntegration', { n: item.n }) : t('runUI.itemIntegrating')
+    case 'skipped': return t('runUI.itemSkipped')
+    case 'accepted': return item.text ?? t('runUI.exception')
+    case 'criterion': return `${t('runUI.' + item.state)}: ${item.text ?? ''}`
+    case 'finding': return t('runUI.itemFindings', { n: item.n ?? 0 })
+    case 'review': return t('runUI.itemReviews', { n: item.n ?? 0 })
+  }
+}
+const outcomeLists = computed(() => {
+  const v = outcome.value
+  if (!v) return []
+  return [
+    { id: 'outstanding', icon: ListTodo, title: t('runUI.outstandingTitle'), items: v.outstanding, more: v.more.outstanding, tone: '' },
+    { id: 'exceptions', icon: TriangleAlert, title: t('runUI.exceptionsTitle'), items: v.exceptions, more: v.more.exceptions, tone: 'run-warning' },
+    { id: 'unverified', icon: CircleMinus, title: t('runUI.unverifiedTitle'), items: v.unverified, more: v.more.unverified, tone: '' },
+  ].filter(l => l.items.length)
+})
+
+/** An outcome link opens the phase's results and brings them into view with focus: they sit below the outcome panel,
+ * which a short window would otherwise keep in view instead. */
+function openResults(phase: string) {
+  ui.go({ view: 'results', phase })
+  // After `go`'s own reset of the scroll and focus (queued first).
+  nextTick(() => {
+    const el = ui.scroll?.querySelector<HTMLElement>(`[data-results="${CSS.escape(phase)}"]`)
+    if (!el) return
+    el.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+    el.focus({ preventScroll: true })
+  })
+}
+
 function personaLine(s: OrchestrationStats['personas'][number]) {
   if (!s.chat || !threads.byId(s.chat)) return t('orchestrator.overview.noChat')
   const parts = [t('orchestrator.overview.turns', s.turns)]
@@ -56,8 +134,11 @@ const phases = computed(() => props.run.phases.map((phase, index) => ({
   rounds: phase.rounds.map(round => ({ round, groups: groupFindings(round) })),
 })))
 const counts = computed(() => findingCounts(phases.value.flatMap(p => p.rounds.flatMap(r => r.groups))))
-const phaseChoices = computed(() => phases.value.map(({ index, phase }) => ({
-  value: index, label: `${index + 1} · ${phase.title}`,
+const navigationPhases = computed(() => phases.value.map(({ phase, index, done }) => ({
+  index, phase, done, label: view.value === 'graph' ? graphTitle(phase.title) : phase.title,
+})))
+const phaseChoices = computed(() => navigationPhases.value.map(({ index, phase, label }) => ({
+  value: index, label: `${index + 1} · ${label}`,
   aside: t(`orchestrator.overview.phaseState.${phaseState(phase)}`),
 })))
 const numbers = computed(() => {
@@ -87,6 +168,7 @@ const count = computed(() => captureGroups(ui.shots).length + props.run.phases.r
   n + reportTasks(p).length + (p.evidence?.filter(e => e.file?.kind !== 'image').length ?? 0), 0))
 const actions = computed(() => [
   { id: 'overview', icon: PanelsTopLeft },
+  { id: 'graph', icon: Workflow },
   { id: 'plan', icon: ListTree },
   { id: 'artifacts', icon: Images, count: count.value },
   { id: 'activity', icon: Activity },
@@ -96,13 +178,13 @@ const currentAction = computed(() => actions.value.find(a => a.id === view.value
 const menuLabel = computed(() => t('runUI.' + (currentAction.value?.id ?? 'overview')))
 function navigate(id: typeof actions.value[number]['id']) {
   if (id === 'review') ui.dialog = 'review'
-  else ui.go({ view: id, phase: selected.value?.phase.id })
+  else if (id !== view.value) ui.go({ view: id, phase: selected.value?.phase.id })
 }
 function select(index: number) {
   ui.go({ view: 'tasks', phase: phases.value[index]?.phase.id })
 }
 watch(() => props.run.decisions?.find(d => d.kind === 'plan' && d.status === 'pending')?.id, id => {
-  if (id && view.value !== 'plan' && !ui.current.phase) ui.current = { view: 'plan' }
+  if (shouldShowPendingPlan(id, ui.current)) ui.current = { view: 'plan' }
 }, { immediate: true })
 watch(() => selected.value?.phase.id, revealSelection, { flush: 'post' })
 const asideWidth = ref(360)
@@ -139,7 +221,7 @@ function move(e: KeyboardEvent, index: number) {
 </script>
 
 <template>
-  <div class="ov" :class="{ 'ov--asking': ui.ask, 'ov--resizing': resizing }" :style="{ '--ask-size': asideWidth + 'px' }">
+  <div class="ov" :class="{ 'ov--asking': ui.ask, 'ov--resizing': resizing, 'ov--graph': view === 'graph' }" :style="{ '--ask-size': asideWidth + 'px' }">
     <nav class="ov__nav island" :aria-label="t('orchestrator.overview.phases')">
       <div class="ov__progress">
         <h3>{{ t('orchestrator.overview.phases') }}</h3>
@@ -147,20 +229,20 @@ function move(e: KeyboardEvent, index: number) {
       </div>
       <OrchestratorMeter class="ov__meter" :run="run" :stats="stats" :state="state" :max-segments="20" />
       <ol ref="nav" class="steps" role="list">
-        <li v-for="{ phase, index, done } in phases" :key="phase.id">
+        <li v-for="{ phase, index, done, label } in navigationPhases" :key="phase.id">
           <button
             type="button"
             class="step"
             :class="{ 'is-done': phaseState(phase) === 'done', 'is-current': index === stats?.phase }"
             :aria-pressed="!currentAction && selected?.phase.id === phase.id"
-            :title="phase.title"
+            :title="label"
             @click="select(index)"
             @keydown.down.prevent="move($event, index)"
             @keydown.up.prevent="move($event, index)"
           >
             <span class="step__mark tabular"><Check v-if="phaseState(phase) === 'done'" aria-hidden="true" /><template v-else>{{ index + 1 }}</template></span>
             <span class="step__info">
-              <span class="step__title">{{ phase.title }}</span>
+              <span class="step__title">{{ label }}</span>
               <span class="step__meta">
                 {{ t(`orchestrator.overview.phaseState.${phaseState(phase)}`) }}
                 <template v-if="phase.tasks?.length"> · {{ t('orchestrator.overview.tasksValue', { done, total: phase.tasks.length }) }}</template>
@@ -203,12 +285,34 @@ function move(e: KeyboardEvent, index: number) {
 
     <div :ref="el => ui.scroll = el as HTMLElement" class="ov__detail island" tabindex="-1">
       <UiButton v-if="ui.history.length && (currentAction || !selected)" class="ov__back" size="sm" variant="ghost" @click="ui.back"><ArrowLeft /> {{ t('runUI.back') }}</UiButton>
+      <section v-if="outcomeShown && outcome && (!currentAction || view === 'overview')" class="ov__outcome" :class="outcomeTone && `is-${outcomeTone}`" :aria-label="t('runUI.outcome')">
+        <h3 class="ov__outcome-title">{{ t('runUI.outcome') }} · {{ t('orchestrator.state.' + (outcome.result === 'complete' ? 'done' : outcome.result)) }}</h3>
+        <ul v-if="outcome.reasons.length" class="ov__reasons" role="list">
+          <li v-for="r in outcome.reasons" :key="r">{{ t(`runUI.why_${r}`) }}</li>
+        </ul>
+        <p v-if="outcome.detail" class="ov__outcome-detail selectable">{{ outcome.detail }}</p>
+        <div v-for="list in outcomeLists" :key="list.id" class="ov__outcome-list">
+          <h4><component :is="list.icon" :size="14" :class="list.tone" aria-hidden="true" />{{ list.title }}</h4>
+          <ul role="list">
+            <li v-for="(item, i) in list.items" :key="item.phase + item.kind + i">
+              <button type="button" class="run-link" @click="openResults(item.phase)">{{ item.title }}</button>
+              <span class="selectable">{{ itemText(item) }}</span>
+            </li>
+            <li v-if="list.more" class="run-muted">{{ t('runUI.moreItems', { n: list.more }) }}</li>
+          </ul>
+        </div>
+        <p v-if="recovery" :id="'recovery-' + run.id" class="ov__recovery" role="note">{{ recovery }}</p>
+        <div v-if="offerRecheck">
+          <UiButton size="sm" :aria-describedby="'recovery-' + run.id" :loading="checking" @click="recheck">{{ t('runUI.recheckGoal') }}</UiButton>
+        </div>
+      </section>
       <OrchestratorDisclosure v-if="!currentAction && run.summary" heading="h3" class="ov__summary" :default-open="!ui.current.phase && run.status === 'done'">
         <template #label>{{ t('orchestrator.overview.summary') }}</template>
         <ChatMarkdown class="ov__md selectable" :text="run.summary" />
       </OrchestratorDisclosure>
       <Transition name="run-swap">
-        <OrchestratorPlan v-if="view === 'plan'" :run="run" />
+        <OrchestratorGraph v-if="view === 'graph'" :run="run" />
+        <OrchestratorPlan v-else-if="view === 'plan'" :run="run" />
         <OrchestratorArtifacts v-else-if="view === 'artifacts'" :run="run" />
         <OrchestratorRunTeam v-else-if="view === 'activity'" :run="run" :stats="stats" :editable="false" log-only />
         <section v-else-if="view === 'overview'" class="run-stack">
@@ -222,13 +326,13 @@ function move(e: KeyboardEvent, index: number) {
             <button type="button" class="run-link run-grow" @click="select(index)">{{ phase.title }}</button>
             <span>{{ t('orchestrator.overview.phaseState.' + phaseState(phase)) }}</span>
             <UiButton size="sm" @click="ui.go({ view: 'results', phase: phase.id })">
-              <template v-if="phase.criteria?.length">{{ t('runUI.checks') }} {{ phase.criteria.filter(c => c.result === 'passed').length }}/{{ phase.criteria.length }}</template>
+              <template v-if="phase.criteria?.length">{{ t('runUI.checks') }} {{ criteriaPassed(phase).passed }}/{{ phase.criteria.length }}</template>
               <template v-else>{{ t('orchestrator.overview.results') }}</template>
             </UiButton>
           </div>
           <ChatMarkdown v-if="run.summary" class="selectable" :text="run.summary" />
-          <details v-for="d in run.decisions?.filter(d => d.status === 'answered')" :key="d.id">
-            <summary>{{ d.question }} · {{ new Date(d.answeredAt ?? d.at).toLocaleString() }}</summary>
+          <details v-for="d in run.decisions?.filter(d => d.status === 'answered')" :key="d.id" :data-decision="d.id">
+            <summary>{{ d.question }} · <template v-if="d.auto">{{ t('runUI.decidedByMango') }} · </template>{{ new Date(d.answeredAt ?? d.at).toLocaleString() }}</summary>
             <p class="run-note selectable">{{ d.answer || t('runUI.sign') }}</p>
             <ChatAttachmentList v-if="d.attachments?.length" :attachments="d.attachments" />
           </details>
@@ -251,7 +355,7 @@ function move(e: KeyboardEvent, index: number) {
           />
         </OrchestratorDisclosure>
       </section>
-      <p v-if="job" class="ov__job"><b>{{ running ? t('orchestrator.overview.now') : t('orchestrator.overview.next') }}</b> {{ job }}</p>
+      <p v-if="view !== 'graph' && job" class="ov__job"><b>{{ running ? t('orchestrator.overview.now') : t('orchestrator.overview.next') }}</b> {{ job }}</p>
     </div>
 
     <aside class="ov__side island">
@@ -307,6 +411,34 @@ h3, .ov__summary, .ov__usage-button { margin: 0; font-size: var(--text-lg); colo
 .ov__job { margin: var(--space-4) 0 0; overflow-wrap: anywhere; }
 .ov__job b { color: var(--fg-muted); }
 .ov__summary { margin-bottom: var(--space-4); }
+.ov__outcome {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line-soft);
+  background: var(--bg-panel);
+  font-size: var(--text-sm);
+  max-width: 90ch;
+}
+.ov__outcome.is-warning { border-color: color-mix(in oklch, var(--ripe-waiting) 45%, var(--line-soft)); }
+.ov__outcome.is-error { border-color: color-mix(in oklch, var(--ripe-error) 45%, var(--line-soft)); }
+.ov__outcome .ov__outcome-title { font-size: var(--text-md); }
+.ov__outcome.is-warning .ov__outcome-title { color: var(--ripe-waiting-fg); }
+.ov__outcome.is-error .ov__outcome-title { color: var(--ripe-error-fg); }
+.ov__outcome ul { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-1); }
+.ov__reasons li { color: var(--fg-muted); }
+.ov__outcome-detail { margin: 0; color: var(--fg-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ov__outcome-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
+.ov__outcome-list h4 { display: flex; align-items: center; gap: var(--space-1); margin: 0; font-size: var(--text-xs); font-weight: 600; color: var(--fg-subtle); }
+.ov__outcome-list li { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); min-width: 0; color: var(--fg-muted); }
+/* Long paths, commands and unbroken criteria wrap anywhere instead of widening the pane. */
+.ov__outcome-list li > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+.ov__outcome-list li > .run-link { font-weight: 520; }
+.ov__outcome, .ov__outcome-list, .ov__reasons li, .ov__recovery { min-width: 0; overflow-wrap: anywhere; }
+.ov__recovery { margin: 0; color: var(--fg-muted); }
 .ov__md { font-size: var(--text-md); font-weight: 400; max-width: 75ch; }
 .ov__compare { margin-top: var(--space-5); padding-top: var(--space-2); border-top: 1px solid var(--line); font-size: var(--text-sm); }
 .ov__compare h3 { display: flex; align-items: center; gap: var(--space-2); padding-block: var(--space-2); font-size: var(--text-md); }
@@ -329,6 +461,7 @@ h3, .ov__summary, .ov__usage-button { margin: 0; font-size: var(--text-lg); colo
   color: var(--fg-muted);
 }
 .step:hover, .ov__usage-button:hover { background: var(--bg-hover); }
+.step:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .step:active, .ov__usage-button:active { background: var(--bg-active); }
 .step[aria-pressed=true] { background: var(--bg-active); color: var(--fg); }
 .step.is-current[aria-pressed=true] { background: var(--accent-soft); color: var(--accent-ink); }
@@ -405,6 +538,13 @@ h3, .ov__summary, .ov__usage-button { margin: 0; font-size: var(--text-lg); colo
 .ov__links { padding-top: var(--space-2); border-top: 1px solid var(--line-soft); }
 .ov__links .step { padding-block: var(--space-1); min-height: 32px; }
 .ov__back { margin: 0 0 var(--space-2); }
+.ov--graph .ov__detail { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: var(--space-2); }
+.ov--graph .ov__back { display: none; }
+.ov--graph:not(.ov--asking) .ov__side { display: none; }
+.ov--graph .ov__compact { display: inline-flex; }
+@container orc (width > 700px) {
+  .ov--graph:not(.ov--asking) { grid-template-columns: clamp(200px, 18%, 270px) minmax(0, 1fr); }
+}
 .ov__more { display: none; }
 /* Interpolate matching tracks only. The divider follows the pointer directly. */
 @container orc (width > 930px) {

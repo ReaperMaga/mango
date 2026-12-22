@@ -40,6 +40,7 @@ export function diskStore(home: string, runId: string): CoordinatorStore {
   const control = join(own, `${runId}.control`)
   const inbox = join(own, `${runId}.inbox`)
   const owner = join(own, `${runId}.owner`)
+  const owns = () => Number(readText(owner)?.split('\n', 1)[0]) === process.pid
   const tipFile = join(folders.dir('runs'), `${runId}.tip`)
   return {
     // Same attachment layout as attachment_put_remote. Never copy arbitrary agent-supplied files.
@@ -84,8 +85,9 @@ export function diskStore(home: string, runId: string): CoordinatorStore {
       }
       return false
     },
+    owns,
     release() {
-      if (Number(readText(owner)?.split('\n', 1)[0]) !== process.pid) return
+      if (!owns()) return
       try { rmSync(owner, { force: true }) } catch { /* its pid is gone soon anyway */ }
     },
     readTip: () => readText(tipFile)?.trim() || null,
@@ -98,6 +100,7 @@ export function diskStore(home: string, runId: string): CoordinatorStore {
     },
     checkpoints: () => folders.checkpoints('runs', runId),
     alive(on) {
+      if (!owns()) return
       if (!on) { try { rmSync(alive, { force: true }) } catch { /* stale soon anyway */ } return }
       try {
         mkdirSync(own, { recursive: true, mode: 0o700 })

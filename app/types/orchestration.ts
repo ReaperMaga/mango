@@ -37,12 +37,19 @@ export interface Persona {
 export type OrchestrationStatus = 'draft' | 'running' | 'paused' | 'done' | 'failed'
 
 export interface OrchestrationSettings {
+  /** Maximum wait for pending CI per submitted revision. Absent or zero disables polling. */
+  ciWaitMs?: number
   planFirst?: boolean
   earlyReview?: boolean
   requireTests?: boolean
   holdBlockers?: boolean
   signOff?: boolean
   extraTurns?: number
+  /**
+   * "Decide for me": the run never waits for the person. Plans and questions are settled, failures repaired and, when
+   * that runs out, a phase goes on with an exception that says what is not proven (`utils/runUnattended.ts`).
+   */
+  unattended?: boolean
   workspace?: 'shared' | 'isolated' | 'hybrid'
   /** The team's chats run in this mode. */
   mode: PermissionMode
@@ -50,6 +57,8 @@ export interface OrchestrationSettings {
   reviewRounds: number
   /** Opt in per run. A Codex Daybreak refusal leaves that review incomplete, never approved. */
   continueBlockedReviews?: boolean
+  /** Opt in per run. Reviewers who approved recheck when a fix changed files they approved (more review turns). */
+  recheckApprovers?: boolean
   /** Tasks running at once, 1..4. */
   parallel: number
   /** The lead commits at the end of each phase. */
@@ -71,6 +80,8 @@ export interface OrchestrationSettings {
 export type FindingSeverity = 'blocker' | 'major' | 'minor'
 
 export interface Finding {
+  /** Reviewer level when raised. Older records use the owner's saved level. */
+  strictness?: Persona['strictness']
   recheck?: { at: number; note: string; round: number }
   id: string
   severity: FindingSeverity
@@ -92,7 +103,13 @@ export interface Review {
   at: number
 }
 
+/** The phase diff a review round saw: one hash per file (at most 200). Absent: unknown, so a later fix rechecks broadly. */
+export interface ReviewScope { files: { path: string; hash: string }[] }
 export interface ReviewRound {
+  /** The lead rebuilt the phase after this round. All reviewers must review the rewrite. */
+  rewritten?: true
+  /** What this round's reviewers looked at (`utils/runReviewImpact.ts`). */
+  scope?: ReviewScope
   reviews: Review[]
   /** The lead has used this round's one handoff. Even an empty handoff goes back to it for integration. */
   delegated?: true
@@ -120,6 +137,8 @@ export interface PhaseTask {
   startedAt?: number
   endedAt?: number
   dispatch?: string
+  /** The phase's `revision` at the last dispatch. An isolated result from an older revision is never integrated. */
+  revision?: number
   assigned?: OrchestrationDefaults
   isolated?: boolean
   integration?: 'pending' | 'integrating' | 'integrated' | 'conflict'
@@ -127,6 +146,8 @@ export interface PhaseTask {
   changes?: RunChanges
   issue?: IssueRef
   issueClosed?: true
+  /** An unstarted task retained its issue across a scope change. */
+  issueStale?: true
   id: string
   /** The persona doing it: a worker, or the lead. */
   persona: string
@@ -159,6 +180,20 @@ export interface ExecutionPolicy {
   origin?: string
 }
 
+/** A bounded wait for the GitHub checks of one submitted commit. Progress only: it never authorizes publication. */
+export interface CiWait {
+  head: string
+  state: 'pending' | 'passed' | 'failed' | 'missing' | 'incomplete' | 'changed' | 'timeout' | 'cancelled'
+  startedAt: number
+  /** Fixed when the wait starts, so a restart never extends it. */
+  deadline: number
+  checkedAt?: number
+  total?: number
+  pending?: number
+  /** Names of failed checks, bounded. */
+  failed?: string[]
+}
+
 export interface PhaseDelivery {
   branch: string
   base: string
@@ -169,11 +204,20 @@ export interface PhaseDelivery {
   integrating?: 'build' | 'fix'
   validation?: string
   pushed?: string
+  /** Last revision observed passing every required GitHub check. Never authorizes publication or skips a live audit. */
+  ciPassedHead?: string
+  ci?: CiWait
   pull?: IssueRef
   merged?: true
 }
 
 export interface Phase {
+  /** Inputs at assignment time. Absent for legacy splits. Never grants plan approval. */
+  assignment?: AssignmentProvenance
+  /** Proposal produced by the most recent replacement assignment. */
+  assignmentRevision?: number
+  /** A missing workspace snapshot cannot establish disjoint inputs for later tasks. */
+  incompleteDiff?: boolean
   /** Approved to start isolated tasks alongside the preceding phase. */
   independent?: boolean
   /** One optional read-only lead turn, durably claimed before spending quota. */
@@ -234,7 +278,7 @@ export interface IssueRef {
  */
 export interface OrchestrationTracker {
   /** Durable create intent. Reconcile against its marker before issuing any further writes. */
-  creating?: { token: string; phase?: string; title: string; at: number; candidate?: number }
+  creating?: { token: string; phase?: string; task?: string; title: string; at: number; candidate?: number }
   /** One stable marker per issue awaiting a closing comment or confirmation of closure. */
   closing?: { number: number; token: string }[]
   kind: 'github'
@@ -253,7 +297,7 @@ export interface OrchestrationTracker {
   problem?: string
   /** The run's issue lists phases that changed since it was written (a revised plan): it is written again. */
   stale?: true
-  /** Issues of phases a revised plan dropped before they started: each gets a comment and is closed, then leaves this list. */
+  /** Issues of phases and tasks dropped before launch. Close each as not planned. */
   dropped?: IssueRef[]
 }
 
@@ -291,7 +335,7 @@ export interface OrchestrationDefaults {
 }
 
 export type OrchestrationEventKind =
-  | 'started' | 'planned' | 'phase-started' | 'assigned' | 'task-started' | 'task-done' | 'task-failed' | 'work-stopped'
+  | 'started' | 'planned' | 'phase-started' | 'assigned' | 'task-started' | 'task-done' | 'task-failed' | 'work-stopped' | 'repaired'
   | 'built' | 'reviewed' | 'fixed' | 'deferred' | 'phase-done' | 'checked'
   | 'paused' | 'resumed' | 'stopped' | 'done' | 'failed' | 'message' | 'steered'
 
@@ -332,8 +376,46 @@ export interface OrchestrationNote {
   blockedReviewers?: string[]
 }
 
-/** How the last completion check ended: the goal is met, it added phases, or it wanted more and no room was left. */
-export type CheckOutcome = 'complete' | 'added' | 'stuck'
+/** Superseded checks consumed a turn but their replies cannot authorize completion. */
+export type CheckOutcome = 'complete' | 'added' | 'stuck' | 'superseded'
+
+/** Details supplement the transport status. A summary alone is never a completion check. */
+export interface RunOutcome {
+  kind: 'complete' | 'exceptions' | 'unverified' | 'incomplete'
+  /** Unknown when recovering an unreadable outcome. */
+  at?: number
+  reason?: 'noProgress' | 'checkLimit' | 'phaseLimit' | 'verification' | 'exception'
+  detail?: string
+}
+
+/** One observed interval, identified by (run.id, id). Retries get new ids even within a dispatch.
+ * Phase, task and persona are historical ids. Round is zero-based like Job.round.
+ * Missing measurements are unknown. Never store prompts, tool output or private messages here. */
+export interface RunAttempt {
+  id: string
+  /** Goal generation at dispatch for checks, summaries and final pushes. */
+  cycle?: number
+  /** The managed job gated by this checkout verification. */
+  before?: 'review' | 'close' | 'build' | 'fix'
+  /** Publication substep. Contains no issue text, URLs or repository coordinates. */
+  operation?: 'create' | 'comment' | 'edit' | 'close' | 'publish' | 'open' | 'merge'
+  kind: 'plan' | 'steer' | 'assign' | 'work' | 'build' | 'review' | 'fix' | 'check' | 'wrap'
+    | 'earlyReview' | 'integration' | 'verification' | 'ci' | 'publication' | 'repair' | 'decision' | 'idle'
+  phase?: string
+  task?: string
+  round?: number
+  persona?: string
+  dispatch?: string
+  revision?: number
+  model?: string
+  startedAt: number
+  endedAt?: number
+  status: 'running' | 'finished' | 'failed' | 'interrupted' | 'superseded' | 'unverified' | 'timedOut'
+  wait?: 'dependency' | 'reservation' | 'resource' | 'capacity' | 'decision' | 'integration' | 'ci'
+  tokensIn?: number
+  tokensOut?: number
+  costUsd?: number
+}
 
 export interface TaskWorkspace {
   key: string
@@ -345,6 +427,13 @@ export interface TaskWorkspace {
 }
 
 export interface Orchestration {
+  outcome?: RunOutcome
+  attempts?: RunAttempt[]
+  /** High water mark for run-wide a0, a1, ... allocation. Never reset on eviction. */
+  attemptSequence?: number
+  attemptsTruncated?: true
+  /** Some optional metadata was unreadable on restore. */
+  observationsPartial?: true
   source?: import('./orchestrationSource.ts').RunSource
   /** Absent in the original, persona-assigned format. */
   format?: 2
@@ -355,7 +444,7 @@ export interface Orchestration {
   decisions?: Decision[]
   /** Bounded coordinator delivery receipts. Clients can distinguish receipt from merely writing the inbox file. */
   receipts?: { id: string; accepted: boolean }[]
-  plan?: { revision: number; approved?: number; history: { revision: number; phases: Phase[] }[]; request?: string }
+  plan?: { revision: number; approved?: number; history: { revision: number; phases: Phase[] }[]; request?: string; refresh?: string[] }
   batches?: ReviewBatch[]
   policy?: ExecutionPolicy
   id: string
@@ -376,8 +465,20 @@ export interface Orchestration {
   planned?: true
   /** Completion checks done. */
   checks: number
+  /** Display history only. The scheduler uses checks and lastCheck exclusively.
+   * after counts the locked phases before this check. */
+  completionCycle?: number
+  checkHistory?: { cycle: number; n: number; after: number; result: CheckOutcome; summarized?: true }[]
   /** How the last completion check ended. */
   lastCheck?: CheckOutcome
+  /** Input fingerprint at the positive check. Older runs have no stamp. */
+  checkedRevision?: string
+  /** Sanitized explanation while finishing work from the last allowed check. */
+  checkDetail?: string
+  /** Explicit consent to use the remaining check without commissioning more work. */
+  recheckRequested?: true
+  /** Durable one-shot claim before dispatch. Independent of evictable observations. */
+  recheckInFlight?: true
   /** The final summary. */
   summary?: string
   /** Persona id -> chat id. */
@@ -387,6 +488,8 @@ export interface Orchestration {
    * `AFTER_PHASES` the check and wrap-up. Recorded when a job starts, so a resume in the same phase goes on talking.
    */
   talks?: Record<string, number>
+  /** What "Decide for me" already tried, so it stays bounded over restarts (`utils/runUnattended.ts`). */
+  unattended?: UnattendedState
   /** Newest last, capped (`MAX_EVENTS`). */
   events: OrchestrationEvent[]
   archived?: true
@@ -407,6 +510,11 @@ export interface Orchestration {
 }
 
 export interface WorkerGroup extends OrchestrationDefaults { id: string; count: number }
+export interface AssignmentProvenance {
+  version: 1
+  requirements: string
+  scopes: { id: string; signature: string }[]
+}
 export interface RunChanges { base: string; current: string; patch: string; files: string[] }
 export interface Workflow {
   id: string
@@ -423,6 +531,16 @@ export interface Criterion {
   result: 'pending' | 'passed' | 'failed' | 'unverified'
 }
 export interface Evidence {
+  /** Tool observation only. The optional fingerprint covers the exact command, workspace contents,
+   * dependencies, configuration, working directory and environment. Never persist raw environment values. */
+  observation?: {
+    attempt: string
+    durationMs?: number
+    state: 'exited' | 'interrupted' | 'unknown'
+    fingerprint?: string
+    /** Original evidence id if this observation was reused. */
+    reusedFrom?: string
+  }
   id: string
   criterion?: string
   task?: string
@@ -438,7 +556,18 @@ export interface Evidence {
   exit?: number
 }
 export type DecisionAction = 'approve' | 'answer' | 'changes' | 'accept' | 'draft' | 'clarify'
+export interface UnattendedState {
+  /** Tries per cause and phase, and in the whole run. */
+  tries: Record<string, number>
+  total: number
+  /** The run waits until then before it sends a job again (a usage limit). */
+  retryAt?: number
+  /** The run's own number of review rounds, raised for this one phase. */
+  rounds?: { phase: string; was: number }
+}
 export interface Decision {
+  /** Settled by "Decide for me", not by the person. */
+  auto?: true
   deliveredAt?: number
   /** An optional single advisory turn. An unanswered attempt escalates to the person. */
   adviser?: string

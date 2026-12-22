@@ -116,7 +116,7 @@ export function notificationFor(
 }
 
 /** What happened to an Orchestrator run: it finished, paused by itself (it needs the person), or failed. */
-export type RunNotifyKind = 'done' | 'paused' | 'failed'
+export type RunNotifyKind = 'done' | 'paused' | 'failed' | 'exceptions' | 'unverified' | 'incomplete'
 
 /** A run's own words: alone (`plain`), or before the run's note (`lead`). */
 export interface RunNotifyWords {
@@ -124,13 +124,16 @@ export interface RunNotifyWords {
   lead: Record<RunNotifyKind, string>
 }
 
+const outcomes = { exceptions: 'Done with exceptions', unverified: 'Ended unverified', incomplete: 'Incomplete' }
 const RUN_ENGLISH: RunNotifyWords = {
-  plain: { done: 'A team finished its work.', paused: 'A team paused and needs you.', failed: 'A team\'s run failed.' },
-  lead: { done: 'Team finished', paused: 'Team paused', failed: 'Team failed' },
+  plain: { ...outcomes, done: 'A team finished its work.', paused: 'A team paused and needs you.', failed: 'A team\'s run failed.' },
+  lead: { ...outcomes, done: 'Team finished', paused: 'Team paused', failed: 'Team failed' },
 }
 
 /** Which chat switch a run's moment answers to. */
-const RUN_PREF: Record<RunNotifyKind, NotifyKind> = { done: 'done', paused: 'needsYou', failed: 'failed' }
+const RUN_PREF: Record<RunNotifyKind, NotifyKind> = {
+  done: 'done', exceptions: 'done', paused: 'needsYou', failed: 'failed', unverified: 'needsYou', incomplete: 'needsYou',
+}
 
 /**
  * The notification for an Orchestrator run (its `title`; `note`: why it paused or failed), or null when the preferences

@@ -1,0 +1,11 @@
+{
+  "extends": "../app/coordinator/tsconfig.json",
+  "include": [
+    "benchmark-orchestrator.ts",
+    "benchmark-worktrees.ts",
+    "../tests/orchestratorBenchmark.test.ts",
+    "../tests/worktreeBenchmark.test.ts",
+    "../tests/runFacts.test.ts",
+    "../tests/runGraphContract.test.ts"
+  ]
+}

@@ -105,7 +105,7 @@ app/
                      loreMachine.ts (a single machine: the destination as the backend checks it, its environment name, a Lore server's client address; plain-Node testable),
                      machineLore.ts (a machine's Lore server as the form has it, turned into a `LoreSetup`),
                      orchestration.ts (the Orchestrator's logic: what is next (`nextJob`), applying replies, prompts, parsers, statistics), orchestrationEngine.ts (`drive`: runs the jobs,
-                     pause and stop), mockTeam.ts (the preview's simulated team), orchestratorTabs.ts, orchestratorView.ts (all plain-Node testable),
+                     pause and stop), runUnattended.ts ("Decide for me": settling and repairing instead of pausing), mockTeam.ts (the preview's simulated team), orchestratorTabs.ts, orchestratorView.ts (all plain-Node testable),
                      orchestrationTracker.ts (planning on GitHub: issue bodies and comments, reading an issue back, whose comments count; plain-Node testable),
                      sharedRuns.ts + remoteRuns.ts (a remote project's runs mirrored into its environment, and who may drive one), envShared.ts (`env://@` in shared files),
                      callAgent.ts (`/ask`: parsing, what the called agent and the caller's own get; plain-Node testable)
@@ -345,11 +345,17 @@ mobile/              the iOS app (Expo SDK 58, React Native, expo-router): its o
   Keep actual folder validation, the private index and checkpoints on both paths. What happens next comes from the record alone
   (`nextJob`), so a pause, a stop or a restart resumes by asking again; keep it that way: no engine state outside the record. Each persona works in an
   ordinary chat (`Thread.team`, made by `threads.createTeamChat`, driven by `threads.runJob`), so approvals, steering and the person writing in it work as
-  in any chat. Everything is bounded (review rounds, completion checks, added phases, one repair ask, a job's wait on background work after its reply: `watchBackground` stops servers and watchers at once, reminds once, then `AgentRun.wrapUp` at `JOB_BACKGROUND_LIMIT_MS` and marks the report unverified) and nothing retries by itself: a failed or stopped
+  in any chat. Everything is bounded (review rounds, completion checks, added phases, one repair ask, a job's wait on background work after its reply: `watchBackground` stops servers and watchers at once, reminds once, then `AgentRun.wrapUp` at `JOB_BACKGROUND_LIMIT_MS` and marks the report unverified) and nothing retries by itself, unless the run decides for itself (below): a failed or stopped
   turn pauses the run (a worker's failed task goes to the lead instead). Replies are untrusted text: parsers never throw, and the interface shows them
   through `ChatMarkdown` or as plain text. A persona's standing instructions (`systemPromptFor`) go on the CLI's command line: they stay short and on one
   line for Claude Code, and a brief or goal too long for them goes with the first job (`firstJobLead`). Only the window that holds a run's project drives
   and saves it. Prove engine changes with `tests/orchestrationEngine.test.ts` and a simulated run in `pnpm dev` (`utils/mockTeam.ts`).
+- "Decide for me" (`settings.unattended`, `utils/runUnattended.ts`; on in new runs): where `drive` would pause by itself, `unblock` settles the decision or repairs
+  the job and the run resumes in the same step, so no window ever shows it paused or needing the person. Every try is counted in the record
+  (`o.unattended`, `MAX_REPAIRS`), so neither a loop nor a restart gets more. It never answers for GitHub (`publication`), never lets a managed run
+  close a phase it did not prove, never undoes the person's Pause or Stop, and never grants a permission: in Full auto what still asks is refused,
+  the other modes keep asking. An exception it accepts names what is not proven. `watchSilence` stops a turn with no sign of life, on both drivers.
+  Prove changes with `tests/runUnattended.test.ts`.
 - A reviewer's strictness (`Persona.strictness`, `STRICTNESS_LEVELS`) changes behaviour, not only wording: which of its findings force a fix round
   (`blocksAt`). Review rounds still cap it. With `settings.freshPhases` a persona starts a new conversation with its first job of each phase
   (`o.talks`, `startsFresh`), so a long run neither fills a context window nor re-reads the whole run each turn: every job's prompt must give a

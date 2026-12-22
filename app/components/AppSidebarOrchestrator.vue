@@ -2,6 +2,7 @@
 import { ChevronRight, CircleCheck, Network, X } from 'lucide-vue-next'
 import { AGENTS, hasUnreadResult, type Thread } from '~/types/chat'
 import { isOrchestratorTab, orchestratorTabId } from '~/utils/orchestratorTabs'
+import { redactCredentials } from '~/utils/runRedaction'
 import { personaRipeness, runHeader, runState, runTone } from '~/utils/orchestratorView'
 import { useOrchestrator } from '~/stores/orchestrator'
 import { useThreads } from '~/stores/threads'
@@ -17,7 +18,8 @@ const ws = useWorkspace()
 const { t, stateText, personaName, roleText, roleShown } = useOrchestratorWords()
 
 const run = computed(() => orch.current(props.projectPath))
-const title = computed(() => run.value && runHeader(run.value).title)
+// The same sidebar can sit beside a graph in another pane.
+const title = computed(() => run.value && redactCredentials(runHeader(run.value).title))
 const stats = computed(() => (run.value ? orch.statsOf(run.value.id) : null))
 const awaiting = computed(() => run.value?.decisions?.find(d => d.status === 'pending'))
 const state = computed(() => (run.value ? runState(run.value, stats.value, !!orch.pausing[run.value.id]) : null))
@@ -30,7 +32,7 @@ const team = computed(() => {
   return props.members.map((chat) => {
     const persona = o.personas.find(p => p.id === chat.team?.persona || o.chats[p.id] === chat.id)
     const state = stats.value?.personas.find(s => s.id === persona?.id)?.state
-    return { chat, persona, name: personaName(persona), dot: props.settled ? chat.status : personaRipeness(state, o.status, threads.shown(chat).status) }
+    return { chat, persona, name: redactCredentials(personaName(persona)), dot: props.settled ? chat.status : personaRipeness(state, o.status, threads.shown(chat).status) }
   })
 })
 

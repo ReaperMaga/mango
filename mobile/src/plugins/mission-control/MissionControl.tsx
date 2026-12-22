@@ -22,10 +22,11 @@ import { useThreads } from '@/state/threads'
 import { makeStyles, space, touch, useTheme } from '@/theme'
 import { Badge, Banner, Button, EmptyState, ListRow, ListSection, SearchField, Sheet, Text, haptic, type BadgeTone } from '@/ui'
 import { readOnlyChat } from '@/state/threadModel'
-import { addCounts, countsLabel, groupChats, primary, projectLabels, runCounts, sections, teamChats, teamSection, titles, type Section } from './board'
+import { addCounts, countsLabel, groupChats, outcomeLabels, primary, projectLabels, runCounts, sections, teamChats, teamSection, titles, type Section } from './board'
 import type { Orchestration } from '~/types/orchestration'
 import { useTeamRuns } from '@/state/teamRuns'
 import { useUndo } from '@/state/undo'
+import { sharedOutcome } from '~/utils/sharedRuns'
 import { useBoard } from './settings'
 import { BoardTools } from './Tools'
 import { groupName, topics, weight, sharedFiles } from './organizer'
@@ -222,6 +223,7 @@ export function MissionControl() {
           const refs = [phase?.issue && '#' + phase.issue.number, delivery?.pull && 'PR #' + delivery.pull.number,
             delivery?.branch].filter(Boolean).join(' · ')
           const questions = run.decisions?.filter(d => d.status === 'pending') ?? []
+          const result = sharedOutcome(run).result
           const done = run.phases.filter(p => p.status === 'done' || p.skipped).length
           const size = run.personas.length || Object.keys(run.chats).length
           return <ListRow key={path + run.id} title={titleOf(run)}
@@ -231,8 +233,8 @@ export function MissionControl() {
               [size + ' ' + tr(size === 1 ? 'member' : 'members'), run.phases.length ? done + '/' + run.phases.length + ' ' + tr('Phases complete') : '', refs].filter(Boolean).join(' · '),
               run.note || phase?.title,
             ].filter(Boolean).join('\n')}
-            subtitleLines={4} subtitleTone={run.status === 'failed' ? 'error' : 'subtle'}
-            detail={questions.length ? tr('Needs you') + ' · ' + questions.length : tr(run.status)}
+            subtitleLines={4} subtitleTone={result === 'failed' ? 'error' : result === 'incomplete' ? 'waiting' : 'subtle'}
+            detail={questions.length ? tr('Needs you') + ' · ' + questions.length : tr(outcomeLabels[result])}
             accessibilityHint={tr('Long press to settle')}
             onLongPress={() => settle(run)}
             onPress={() => router.push({ pathname: '/team', params: { path, id: run.id } })} />

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Orchestration } from '../app/types/orchestration.ts'
-import { applyPlan, newOrchestration, normalizeOrchestration, parsePlan, promptFor, repairPrompt, teamProblems } from '../app/utils/orchestration.ts'
+import { applyPlan, newPersona, nextJob, newOrchestration, normalizeOrchestration, parsePlan, promptFor, repairPrompt, teamProblems } from '../app/utils/orchestration.ts'
 import {
   MARKER, applyPhaseIssue, bodyText, isMine, needsPublish, notesFrom, parseRepo, phaseDoneComment, phaseIssue, phaseToRead,
   phasesToClose, readPhaseIssue, repoName, runIssue, trustedComments, type IssueComment, type IssueThread,
@@ -18,6 +18,19 @@ function run(): Orchestration {
 
 const c = (association: string, body: string, author = 'amy'): IssueComment => ({ author, association, body, createdAt: '2026-01-01T00:00:00Z' })
 const thread = (over: Partial<IssueThread> = {}): IssueThread => ({ number: 5, url: 'https://github.com/you/p/issues/5', title: 'One', body: phaseIssue(run(), 0).body, state: 'open', comments: [], ...over })
+
+test('skipping the last phase added at the limit immediately records incomplete work', () => {
+  const o = run()
+  o.status = 'running'
+  o.phases[0]!.status = 'done'
+  o.phases[1]!.added = true
+  o.checks = 2
+  o.lastCheck = 'added'
+  o.tracker!.pushPending = true
+  applyPhaseIssue(o, 1, { skip: true, notes: null }, 6)
+  assert.deepEqual(o.outcome, { kind: 'incomplete', reason: 'checkLimit', at: 6 })
+  assert.equal(o.tracker!.pushPending, undefined)
+})
 
 test('issue bodies carry the goal, a footer naming the run and the marker', () => {
   const o = run()
@@ -191,4 +204,18 @@ test('defaults: new runs have them, older runs take the lead\'s', () => {
   assert.deepEqual(normalizeOrchestration(old)!.defaults, { agent: 'codex', model: 'gpt', effort: 'high' })
   assert.deepEqual(normalizeOrchestration({ ...o, defaults: { agent: 'nope', model: 'x' } })!.defaults, { agent: 'codex', model: 'gpt', effort: 'high' })
   assert.deepEqual(normalizeOrchestration({ ...o, defaults: { agent: 'claude', model: 'sonnet' } })!.defaults, { agent: 'claude', model: 'sonnet', effort: null })
+})
+
+test('an edited issue or new trusted note invalidates the plan split before worker dispatch', () => {
+  for (const change of [{ goal: 'Replace forms', notes: null }, { notes: 'Add validation.' }]) {
+    const o = run()
+    o.personas.push(newPersona('worker', { agent: 'claude', model: 'opus' }))
+    const phases = [{ title: 'Forms', goal: 'Add forms', tasks: [{ key: 'app', title: 'App', brief: 'Add forms', writes: ['app'] }] }]
+    applyPlan(o, parsePlan(JSON.stringify({ phases }), o)!)
+    assert.equal(nextJob(o).kind, 'work')
+    applyPhaseIssue(o, 0, change)
+    assert.equal(nextJob(o).kind, 'assign')
+    const saved = normalizeOrchestration(JSON.parse(JSON.stringify(o)))!
+    assert.equal(nextJob(saved).kind, 'assign')
+  }
 })

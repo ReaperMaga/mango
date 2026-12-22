@@ -337,7 +337,8 @@ describe('a run that loses its connection', () => {
 describe('RUN_SCRIPT', () => {
   it('is the desktop\'s, byte for byte', () => {
     const rust = new URL('../../../src-tauri/src/agent_proc.rs', import.meta.url)
-    const src = readFileSync(rust, 'utf8')
+    // Rust normalizes CRLF before parsing raw strings, including in a Windows checkout.
+    const src = readFileSync(rust, 'utf8').replace(/\r\n/g, '\n')
     const m = /const RUN_SCRIPT: &str = r#"([\s\S]*?)"#;/.exec(src)
     expect(m, 'agent_proc.rs has no RUN_SCRIPT raw string yet').not.toBeNull()
     expect(m![1]).toBe(RUN_SCRIPT)

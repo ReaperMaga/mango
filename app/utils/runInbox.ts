@@ -3,6 +3,9 @@ import type { DecisionAction, FeedbackItem, Orchestration, Phase } from '../type
 import { storedFiles, submitReview } from './orchestration.ts'
 import { answerDecision, confirmCriterion, confirmFeedback, editPlan } from './runDecisions.ts'
 import { cleanExcerpt } from './orchestrationSource.ts'
+import { criterionState, exitedRun, leftFolder, observedTestCommand } from './criterionEvidence.ts'
+import { runOutcome } from './runFacts.ts'
+import { runOutcomeView } from './orchestratorView.ts'
 
 export type InboxPayload =
   | { kind: 'message'; recipient?: string; task?: string; attachments?: Attachment[] }
@@ -63,12 +66,28 @@ export function applyInboxAction(o: Orchestration, payload: InboxPayload, messag
   }
 }
 
+/** The same bounded facts for Ask Mango's local response and model context.
+ * Never include raw decision answers, team messages or a private transcript. */
+export function answerOutcome(o: Orchestration) {
+  const view = runOutcomeView(o)
+  return {
+    state: view?.result ?? runOutcome(o),
+    reasons: view?.reasons ?? [],
+    detail: view?.detail ? cleanExcerpt(view.detail, 600) : undefined,
+    exceptions: view?.exceptions.map(item => ({
+      phase: cleanExcerpt(item.title, 120), kind: item.kind,
+      explanation: item.text ? cleanExcerpt(item.text, 240) : undefined,
+    })) ?? [],
+    moreExceptions: view?.more.exceptions ?? 0,
+  }
+}
+
 /** Copy only the report fields, with the selected phase first. No raw tools, private messages, patches or paths. */
 export function runContext(o: Orchestration, question: string, selected: string, previous: { question: string; text: string }[] = []) {
   const match = /(?:\bphase|\bphase nr\.?|фаз[аеуы]?)\s*#?\s*(\d+)/iu.exec(question)
   const p = match ? o.phases[Number(match[1]) - 1] : o.phases.find(v => v.id === selected)
   const record = {
-    title: cleanExcerpt(o.title, 160), state: o.status, revision: o.revision ?? o.updatedAt,
+    title: cleanExcerpt(o.title, 160), ...answerOutcome(o), revision: o.revision ?? o.updatedAt,
     phases: o.phases.map((v, i) => ({ number: i + 1, title: cleanExcerpt(v.title, 160), state: v.status })),
     selected: p ? {
       number: o.phases.indexOf(p) + 1, goal: cleanExcerpt(p.goal, 1800), result: cleanExcerpt(p.summary ?? '', 2400),
@@ -76,8 +95,9 @@ export function runContext(o: Orchestration, question: string, selected: string,
         dependsOn: t.dependsOn?.map(id => cleanExcerpt(p.tasks?.find(parent => parent.id === id)?.title ?? '', 140)),
         owner: cleanExcerpt(o.personas.find(a => a.id === t.persona)?.name ?? '', 80), report: cleanExcerpt(t.report ?? '', 900) })),
       changedFiles: p.changes?.files.length,
-      checks: p.criteria?.map(c => ({ description: cleanExcerpt(c.description, 300), result: c.result })),
-      evidence: p.evidence?.slice(-24).map(e => ({ summary: cleanExcerpt(e.summary, 300), stale: !!e.stale, revision: e.revision, source: e.source, capture: !!e.file })),
+      checks: p.criteria?.map(c => ({ description: cleanExcerpt(c.description, 300), result: criterionState(p, c) })),
+      evidence: p.evidence?.slice(-24).map(e => ({ summary: cleanExcerpt(e.summary, 300), stale: !!e.stale || e.revision !== (p.revision ?? 0),
+        revision: e.revision, source: e.source, observation: e.observation?.state, capture: !!e.file })),
       reviews: p.rounds.map((r, i) => ({ round: i + 1, reviews: r.reviews.map(v => ({
         summary: cleanExcerpt(v.summary, 300), verdict: v.verdict, findings: v.findings.slice(0, 6).map(f =>
           ({ title: cleanExcerpt(f.title, 120), severity: f.severity, status: f.status })),
@@ -93,16 +113,31 @@ export function runContext(o: Orchestration, question: string, selected: string,
   return { phaseId: p?.id, prompt }
 }
 
-/** Never execute commands from agent prose. Use only a finished tool row from this turn after its last edit. */
-export function observedChecks(phase: Phase | undefined, turn: Message[]) {
-  const rows = turn.filter(m => m.role === 'agent').flatMap(m => m.parts).filter(p => p.type === 'tool')
-  const lastWrite = rows.findLastIndex(r => r.tool === 'edit' || r.tool === 'write')
-  return rows.slice(lastWrite + 1).flatMap(r => {
-    const command = r.target.trim()
-    if (r.tool !== 'bash' || r.status === 'running' ||
-      !/^(?:(?:npm|pnpm|yarn|bun|cargo|go) (?:run )?test|node --test|pytest|python -m pytest|vitest run)(?: [\w./:=@-]+)*$/.test(command)) return []
+/** A tool acknowledgement alone says nothing about the process exit. Only
+ * retain the suffix after the last possible mutation (including delegation). */
+export function observedChecks(phase: Phase | undefined, turn: Message[], shell?: { dir: string; before: Message[] }) {
+  const tools = (messages: Message[]) => messages.filter(m => m.role === 'agent').flatMap(m => m.parts).filter(p => p.type === 'tool')
+  const rows = tools(turn)
+  // `shell`: the agent's shell keeps its folder from command to command, over turns too. A check counts only in `dir`.
+  let away = false
+  const follow = (r: (typeof rows)[number]) => {
+    if (shell && r.tool === 'bash' && typeof r.target === 'string') away = leftFolder(away, r.target, r.status === 'ok', shell.dir)
+  }
+  if (shell) tools(shell.before).forEach(follow)
+  const checks: { criterion: string; command: string; exit: number; summary: string; durationMs?: number; tool?: string }[] = []
+  for (const r of rows) {
+    if (r.tool === 'read' || r.tool === 'search') continue
+    const command = typeof r.target === 'string' ? r.target.trim() : ''
+    follow(r)
+    if (away || r.tool !== 'bash' || r.status !== 'ok' && r.status !== 'error' ||
+      !observedTestCommand(command) ||
+      !exitedRun({ command, exit: r.exitCode, summary: r.summary }) || r.status !== 'ok' && r.exitCode === 0) {
+      checks.length = 0
+      continue
+    }
     const criterion = phase?.criteria?.find(c => c.method === 'test' && c.description.trim() === command)
-    const exit = r.status === 'ok' ? 0 : Number(/^exit (\d+)$/.exec(r.summary ?? '')?.[1] ?? 1)
-    return [{ criterion: criterion?.id ?? '', command, exit, summary: cleanExcerpt(r.summary || command, 600) }]
-  }).slice(-20)
+    checks.push({ criterion: criterion?.id ?? '', command, exit: r.exitCode!, summary: cleanExcerpt(r.summary || command, 600),
+      ...(Number.isSafeInteger(r.durationMs) && r.durationMs! >= 0 ? { durationMs: r.durationMs } : {}), ...(r.id ? { tool: r.id } : {}) })
+  }
+  return checks.slice(-20)
 }

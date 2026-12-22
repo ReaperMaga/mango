@@ -1,4 +1,5 @@
 import { runUI } from '../runUI.ts'
+import { graphUI } from '../graphUI.ts'
 import { setupUI } from '../setupUI.ts'
 import type { Messages } from '../en/index.ts'
 import { actions } from './actions.ts'
@@ -43,6 +44,7 @@ export const de: Messages = {
   orchestrator,
   setupUI: setupUI.de,
   runUI: runUI.de,
+  graphUI: graphUI.de,
   plugins,
   project,
   releases,

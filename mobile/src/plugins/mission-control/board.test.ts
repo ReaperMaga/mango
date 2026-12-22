@@ -55,12 +55,23 @@ it('ranks a decision before the run status and hides archived runs', () => {
   applyPlan(run, { phases: [{ title: 'Search', goal: 'Find things' }] })
   run.status = 'running'
   expect(teamSection(run)).toBe('waiting')
+  // Approved: the decision is answered and the plan's revision approved.
   run.decisions = []
+  run.plan!.approved = run.plan!.revision
   expect(teamSection(run)).toBe('running')
   run.status = 'failed'
   expect(teamSection(run)).toBe('error')
   run.status = 'done'
+  // Done with a phase left unfinished is incomplete; done without a positive completion check is unverified.
+  expect(teamSection(run)).toBe('waiting')
+  run.phases[0]!.status = 'done'
+  expect(teamSection(run)).toBe('idle')
+  run.checks = 1
+  run.lastCheck = 'complete'
   expect(teamSection(run)).toBe('finished')
+  // A negative check keeps the run in front of the person.
+  run.lastCheck = 'stuck'
+  expect(teamSection(run)).toBe('waiting')
   run.archived = true
   expect(teamSection(run)).toBeNull()
 })

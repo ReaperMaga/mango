@@ -1,7 +1,8 @@
 import type { EnvRemote } from '~/types/ipc'
-import type { Orchestration } from '~/types/orchestration'
+import type { Orchestration, RunOutcome } from '~/types/orchestration'
 import { fromShared, insideEnv, toShared } from './envShared.ts'
 import { normalizeOrchestration } from './orchestration.ts'
+import { runOutcome, type RunResult } from './runFacts.ts'
 
 /**
  * The rules for a remote project's Orchestrator runs kept in its environment (`utils/remoteRuns.ts` does the I/O,
@@ -122,13 +123,48 @@ export function sharedRunView(shared: SharedRun, elsewhere: boolean): Orchestrat
   const o = normalizeOrchestration(shared.raw)
   if (!o) return null
   if (elsewhere) return asRunningElsewhere(o, shared.raw)
-  if (shared.driver === ENVIRONMENT && shared.raw.status === 'running') {
-    delete o.waiting
-    o.noteCode = { code: 'coordinatorGone' }
-    o.note = 'The coordinator in the environment is no longer running. Resume to start it again.'
-  }
+  if (shared.driver === ENVIRONMENT && shared.raw.status === 'running') coordinatorGone(o)
   return o
 }
+
+/**
+ * A copy its coordinator was driving when it went away (`normalized` is already paused by `normalizeOrchestration`).
+ * It is interrupted, not finished: no decision it slept on wakes it (`waiting` goes, so an answer only saves), and
+ * nothing resumes it but the person's Resume. A stated outcome (an incomplete run's reasons) stays as recorded.
+ */
+export function coordinatorGone(normalized: Orchestration): Orchestration {
+  delete normalized.waiting
+  normalized.noteCode = { code: 'coordinatorGone' }
+  normalized.note = 'The coordinator in the environment is no longer running. Resume to start it again.'
+  return normalized
+}
+
+/** How a mirrored run reads to the person, from its record alone: what the desktop's history, the phone's team screen
+ * and Mission Control show. Display only, never a scheduling input (`nextJob` decides that from the same record). */
+export interface SharedOutcome {
+  result: RunResult
+  /** Why it is incomplete or unverified, when the driver recorded it. */
+  reason?: RunOutcome['reason']
+  detail?: string
+  /** The copy shows a run another computer (or the coordinator) drives: its live state is as of its last save. */
+  remote: boolean
+  /** Some saved observations were unreadable or cut short: timings and attempts are partial, never invented. */
+  partial: boolean
+}
+
+export function sharedOutcome(o: Orchestration, driver: string | null = null): SharedOutcome {
+  const result = runOutcome(o)
+  const out: SharedOutcome = { result, remote: o.status === 'running' && !!driver, partial: !!(o.observationsPartial || o.attemptsTruncated) }
+  // An interruption or stop can overlay an incomplete gate. The person still needs its reason.
+  if (o.outcome && (o.outcome.kind === result || o.status === 'paused' && o.outcome.kind === 'incomplete') && result !== 'complete') {
+    if (o.outcome.reason) out.reason = o.outcome.reason
+    if (o.outcome.detail) out.detail = o.outcome.detail
+  }
+  return out
+}
+
+/** The result counts as finished work: only a verified completion, with or without accepted exceptions. */
+export const finishedResult = (r: RunResult): boolean => r === 'complete' || r === 'exceptions'
 
 /*
  * HISTORY TIPS. A revision number says which copy a computer last saw, not that the copy it holds is that one: after a
@@ -191,6 +227,7 @@ export const lostTo = (copy: SharedRun, me: string): boolean => copy.raw.status 
  */
 export function asRunningElsewhere(normalized: Orchestration, raw: Record<string, unknown>): Orchestration {
   const o: Orchestration = { ...normalized, status: 'running' }
+  if (raw.waiting === true && o.format) o.waiting = true
   if (typeof raw.note !== 'string' || !raw.note.trim()) { delete o.note; delete o.noteCode }
   if (typeof raw.runningSince === 'number' && Number.isFinite(raw.runningSince)) o.runningSince = raw.runningSince
   if (typeof raw.activeMs === 'number' && Number.isFinite(raw.activeMs) && raw.activeMs >= 0) o.activeMs = raw.activeMs

@@ -3,6 +3,8 @@ import { hasUnreadResult, type Thread } from '~/types/chat'
 import { contextPercent, formatCost, formatTokens } from '~/agents/context'
 import type { ElsewhereRun } from '@/state/threadModel'
 import type { Orchestration } from '~/types/orchestration'
+import type { RunResult } from '~/utils/runFacts'
+import { finishedResult, sharedOutcome, type SharedOutcome } from '~/utils/sharedRuns'
 
 export const primary = ['waiting', 'finished', 'running', 'error'] as const
 export const sections = [...primary, 'recent', 'idle', 'settled'] as const
@@ -81,13 +83,43 @@ export function usageLabel(chat: Pick<Thread, 'messages' | 'context'>) {
   ].filter(Boolean).join(' · ')
 }
 
-/** Count one run per row. A decision takes precedence over the live coordinator or a pause. */
+/** Count one run per row. A decision takes precedence over the live coordinator or a pause. A run that ended short
+ * of its goal asks the person what next; only verified work counts as finished. */
 export function teamSection(run: Orchestration): Section | null {
   if (run.archived || run.status === 'draft') return null
   if (run.decisions?.some(d => d.status === 'pending')) return 'waiting'
   if (run.status === 'running') return 'running'
-  if (run.status === 'failed') return 'error'
-  return run.status === 'done' ? 'finished' : 'idle'
+  const result = sharedOutcome(run).result
+  if (result === 'incomplete') return 'waiting'
+  if (result === 'failed') return 'error'
+  return finishedResult(result) ? 'finished' : 'idle'
+}
+
+/** The words for a run's result (translated by `useStrings`), the same distinctions the desktop shows. */
+export const outcomeLabels: Record<RunResult, string> = {
+  draft: 'draft', running: 'running', paused: 'paused', failed: 'failed',
+  stopped: 'Stopped', interrupted: 'Interrupted', complete: 'Complete', exceptions: 'Complete with exceptions',
+  unverified: 'Unverified', incomplete: 'Incomplete',
+}
+
+const reasons: Record<NonNullable<SharedOutcome['reason']>, string> = {
+  noProgress: 'The completion check found work left and added none.',
+  checkLimit: 'The last check added work. Delivery and any remaining phases are on hold until you revise the goal or request a new phase.',
+  phaseLimit: 'The check requested more phases but could not add them.',
+  verification: 'Some work could not be verified.',
+  exception: 'Accepted with exceptions.',
+}
+
+/** What the run's outcome banner says, as keys to translate, or null for a run that needs no explanation.
+ * The recorded detail is an agent's text: shown as is, never translated. */
+export function outcomeNotes(o: SharedOutcome): { keys: string[]; detail?: string } | null {
+  const keys: string[] = []
+  if (o.result === 'incomplete') keys.push('The goal is not met. Nothing restarts by itself.')
+  else if (o.result === 'unverified') keys.push('The team finished, but Mango could not verify every required check.')
+  else if (o.result === 'interrupted') keys.push('The run was interrupted before it finished.')
+  if (o.reason) keys.push(reasons[o.reason])
+  if (o.partial) keys.push('Some saved observations were unreadable. Timings may be missing.')
+  return keys.length || o.detail ? { keys, ...(o.detail ? { detail: o.detail } : {}) } : null
 }
 
 /** Member chats, and their sub-agents, show on their orchestrator instead of the board. */

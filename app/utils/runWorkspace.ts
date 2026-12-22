@@ -17,6 +17,13 @@ export function liveTool(chat?: Thread | null) {
   return { key: 'working' }
 }
 
+/** Resolve the same saved proposal or phase snapshot for the Changes view and its navigation tests. */
+export function changeSnapshot(phase: Phase, taskId?: string) {
+  const task = taskId ? phase.tasks?.find(t => t.id === taskId) : undefined
+  if (task?.changes) return { changes: task.changes, task }
+  if (phase.changes) return { changes: phase.changes, task: undefined }
+}
+
 /** Evidence can already carry a task's report. Count and list it only once. */
 export function reportTasks(p: Phase) {
   return (p.tasks ?? []).filter(task => task.report && !p.evidence?.some(e => e.task === task.id && e.source === 'agent' && !e.file))

@@ -2,7 +2,7 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { utf8Decode } from './bytes'
 import { BATCH, COMMIT, DIFF_CAP, UNTRACKED_DIFF, batchArgs, gitRead, parseBatch, parseNumstat, parseStatus, toChanges } from './git'
@@ -36,17 +36,22 @@ function run(shell: string, script: string, args: string[], opts: { home?: strin
 
 const haveGit = spawnSync('git', ['--version']).status === 0
 
+// Git Bash translates the Windows home into its own POSIX mount namespace.
+const shellPath = (path: string) => process.platform === 'win32'
+  ? execFileSync('cygpath', ['-u', path], { encoding: 'utf8' }).trim() : path
+
 describe('attachment script', () => {
   it('writes the bytes under the attachment id and prints the path', () => {
     const home = tmp('attach')
-    for (const name of ['shot 1.png', 'отчёт.pdf', "it's.txt"]) {
+    // Include a space so Node quotes the apostrophe for Git Bash on Windows.
+    for (const name of ['shot 1.png', 'отчёт.pdf', "it's mine.txt"]) {
       validAttachmentName(name)
       const bytes = Buffer.from(`hello ${name}\n\u0000\u00ff`)
       const r = run('sh', ATTACH, ['att-1', name], { home, stdin: bytes.toString('base64') })
       expect(r.code).toBe(0)
       const path = r.stdout.replace(/\n$/, '')
-      expect(path.endsWith(`/.local/share/mango/attachments/att-1/${name}`)).toBe(true)
-      expect(readFileSync(path).equals(bytes)).toBe(true)
+      expect(path).toBe(shellPath(home) + '/.local/share/mango/attachments/att-1/' + name)
+      expect(readFileSync(join(home, '.local/share/mango/attachments/att-1', name)).equals(bytes)).toBe(true)
     }
   })
 
@@ -152,7 +157,7 @@ describe.skipIf(!haveGit)('git in a real repository', () => {
       return parseBatch(r.stdout, cmds.map(c => c.cap))!
     }
     let [where, status, stats] = read()
-    expect(utf8Decode(where!.stdout).trim().endsWith(repo.split('/').pop()!)).toBe(true)
+    expect(utf8Decode(where!.stdout).trim().endsWith(basename(repo))).toBe(true)
     let s = parseStatus(status!.stdout)
     expect(s.oid).toBeNull()
     // No commit yet: there is no HEAD to compare with.
@@ -220,15 +225,16 @@ describe('projects script', () => {
     mkdirSync(join(home, 'work/shop/.git/worktrees/wt'), { recursive: true })
     writeFileSync(join(home, 'work/shop/.git/worktrees/wt/HEAD'), 'ref: refs/heads/wt-branch\n')
     mkdirSync(join(home, 'trees/wt'), { recursive: true })
-    writeFileSync(join(home, 'trees/wt/.git'), `gitdir: ${join(home, 'work/shop/.git/worktrees/wt')}\n`)
+    const root = shellPath(home)
+    writeFileSync(join(home, 'trees/wt/.git'), 'gitdir: ' + root + '/work/shop/.git/worktrees/wt\n')
 
     const r = run('bash', PROJECTS, [], { home })
     expect(r.code, r.stderr).toBe(0)
     const got = parseProjects(r.stdout, env, 'dev')
     expect(got.map(p => [p.path, p.name, p.branch])).toEqual([
-      [`env://h1/dev${home}/work/detached`, 'detached', null],
-      [`env://h1/dev${home}/work/my app`, 'my app', 'feat/x'],
-      [`env://h1/dev${home}/work/shop`, 'shop', 'main'],
+      [`env://h1/dev${root}/work/detached`, 'detached', null],
+      [`env://h1/dev${root}/work/my app`, 'my app', 'feat/x'],
+      [`env://h1/dev${root}/work/shop`, 'shop', 'main'],
     ])
     expect(() => parseProjects('MANGO-ERR:nobase64\n', env, 'dev')).toThrow(/base64/)
   })

@@ -49,6 +49,12 @@ export type Part =
        */
       description?: string
       status: 'running' | 'ok' | 'error'
+      /** Only when the adapter received a numeric process exit. */
+      exitCode?: number
+      /** With `exitCode`: the command ended in the foreground, so the exit is its result. Absent: unknown. */
+      final?: true
+      /** How long the command ran, when the CLI measured it. */
+      durationMs?: number
       summary?: string
       output?: string
       diff?: DiffLine[]
