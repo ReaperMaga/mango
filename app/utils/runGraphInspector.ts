@@ -229,7 +229,7 @@ export function inspectRunNode(o: Orchestration, graph: RunGraph, nodeId: string
         for (const r of p.rounds) for (const v of r.reviews) {
           const f = v.findings.find(x => x.id === id.entity)
           if (!f) continue
-          put('finding', f.title)
+          // The title is the heading already.
           put('finding', f.detail)
           put('scope', relativePath(f.where))
           if (f.recheck) put('fix', f.recheck.note)
