@@ -4,7 +4,7 @@ import type { Attachment } from '~/types/chat'
 import type { WorkerGroup, Phase, PhaseTask, Workflow, FeedbackItem, DecisionAction } from '~/types/orchestration'
 import type { RunSource } from '~/types/orchestrationSource'
 import { cleanExcerpt, normalizeSource } from '~/utils/orchestrationSource'
-import { canRecheck, nextJob, parseReviewers, requestRecheck, reviewerPrompt } from '~/utils/orchestration'
+import { canRecheck, nextJob, parseReviewers, requestRecheck, reviewerPrompt, waitingMessages } from '~/utils/orchestration'
 import { resumable } from '~/utils/orchestratorView'
 import { setWorkerGroups, convertDraft, validateWorkflow } from '~/utils/runWorkflow'
 import { editPlan, invalidate } from '~/utils/runDecisions'
@@ -1376,7 +1376,15 @@ export const useOrchestrator = defineStore('orchestrator', {
           save: () => this.persist(id),
           owns: owned,
           workflow: (repo, action, authorize) => useGit().workflow(o.projectPath, repo ?? null, action, authorize),
-          push: repo => call('gh_repo_push', { path: o.projectPath, repo }),
+          // The engine checked before its awaited save. Read again at the last moment before the one command that reads
+          // and pushes in the backend, as the coordinator does right before its push (`coordinator.ts`).
+          push: (repo) => {
+            if (control.stopping || control.pausing || !owned() || o.status !== 'running' || !o.tracker?.pushPending ||
+              o.tracker.repo !== repo || waitingMessages(o).length || o.decisions?.some(d => d.status === 'pending')) {
+              return Promise.reject(new Error('The run changed before the push.'))
+            }
+            return call('gh_repo_push', { path: o.projectPath, repo })
+          },
           async saveScreenshot(path) {
             const image = await call('chat_image', { path, base: o.projectPath })
             if (image.mime !== 'image/png' && image.mime !== 'image/jpeg') throw new Error('Unsupported screenshot')
