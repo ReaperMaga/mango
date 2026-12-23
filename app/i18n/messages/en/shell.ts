@@ -14,6 +14,8 @@ export const shell = {
     error: 'Failed',
   },
   chat: {
+    unreadTitle: 'Some chats could not be read',
+    unreadBody: 'They are still saved and nothing was deleted. Restart Mango to try again.',
     new: 'New chat',
     newInTerm: 'New chat in a {term}',
     toSide: 'Open to the side',
@@ -107,6 +109,7 @@ export const shell = {
     settings: 'Settings',
   },
   sidebar: {
+    loading: 'Loading chats…',
     projectActions: 'Project actions for {name}',
     newInProject: 'New chat in {name}',
     chatsIn: 'Chats in {name}',

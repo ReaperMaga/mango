@@ -441,9 +441,14 @@ const mock = (() => {
     switch (cmd) {
       case 'recent_projects': return [...recent]
       // The preview keeps chats in localStorage, under a key of its own (the app's is the old one it migrates from).
-      case 'chats_load': {
+      case 'chats_index': {
         const raw = JSON.parse(localStorage.getItem(MOCK_CHATS) || 'null') ?? {}
-        return { threads: Object.values(raw.threads ?? {}), ui: raw.ui ?? null }
+        const threads: Record<string, string> = raw.threads ?? {}
+        return { chats: Object.entries(threads).map(([id, json]) => ({ id, size: new Blob([json]).size })), ui: raw.ui ?? null }
+      }
+      case 'chats_read': {
+        const threads: Record<string, string> = (JSON.parse(localStorage.getItem(MOCK_CHATS) || 'null') ?? {}).threads ?? {}
+        return (args.ids as string[]).filter(id => id in threads).map(id => threads[id]!)
       }
       case 'chats_save': return
       case 'orchestrations_load': return Object.values(JSON.parse(localStorage.getItem(MOCK_RUNS) || 'null') ?? {})

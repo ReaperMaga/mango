@@ -16,6 +16,8 @@ export const shell: Messages['shell'] = {
     error: 'Сбой',
   },
   chat: {
+    unreadTitle: 'Некоторые чаты не удалось прочитать',
+    unreadBody: 'Они по-прежнему сохранены, ничего не удалено. Перезапустите Mango, чтобы попробовать снова.',
     new: 'Новый чат',
     newInTerm: 'Новый чат в {term}',
     toSide: 'Открыть сбоку',
@@ -109,6 +111,7 @@ export const shell: Messages['shell'] = {
     settings: 'Настройки',
   },
   sidebar: {
+    loading: 'Загрузка чатов…',
     projectActions: 'Действия с проектом {name}',
     newInProject: 'Новый чат в {name}',
     chatsIn: 'Чаты в {name}',

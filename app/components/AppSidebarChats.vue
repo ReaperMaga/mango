@@ -32,6 +32,7 @@ type Row = { key: string; depth: number; lines: TreeLine[] } & (
   | { kind: 'less' }
   | { kind: 'fold'; id: 'settled' | 'archived'; title: string; count: number }
   | { kind: 'empty' }
+  | { kind: 'loading' }
 )
 type Loose = Row extends infer R ? R extends Row ? Omit<R, 'lines'> : never : never
 
@@ -78,7 +79,9 @@ const list = computed<Row[]>((before) => {
     if (rest) out.push({ kind: 'more', key: 'more', depth: d, count: rest })
     else if (everything && sidebarShown(all, alive).rest) out.push({ kind: 'less', key: 'less', depth: d })
   }
-  if (!parts.needs.length && !parts.active.length) out.push({ kind: 'empty', key: 'empty', depth: d })
+  // The open chats are here first; the others follow in a moment.
+  if (threads.loading) out.push({ kind: 'loading', key: 'loading', depth: d })
+  else if (!parts.needs.length && !parts.active.length) out.push({ kind: 'empty', key: 'empty', depth: d })
 
   /** Put away: shown once the person asks for them, under a row that puts them away again. */
   const past = (id: 'settled' | 'archived', title: string, chats: Thread[], withRun = false) => {
@@ -125,6 +128,10 @@ function same(a: Row, b: Row) {
       <span class="m-cut">{{ r.title }} <span class="m-quiet">{{ r.count }}</span></span>
       <UiTreeLines :lines="r.lines" />
     </button>
+    <div v-else-if="r.kind === 'loading'" class="m-row m-row--end0" :class="{ 'is-kid': r.depth }" :style="{ '--d': r.depth }" role="status">
+      <Ellipsis aria-hidden="true" /><span class="m-quiet">{{ t('shell.sidebar.loading') }}</span>
+      <UiTreeLines v-if="r.depth" :lines="r.lines" />
+    </div>
     <button v-else type="button" class="m-row m-row--end0" :class="{ 'is-kid': r.depth }" :style="{ '--d': r.depth }" @click="emit('create')">
       <Plus aria-hidden="true" /><span>{{ t('shell.chat.new') }}</span>
       <UiTreeLines v-if="r.depth" :lines="r.lines" />

@@ -111,7 +111,7 @@ export function lostChats(held: ChatRef[], table: ClaimTable, self: string): Cha
 }
 
 /** Each chat's top-level chat, following `parentId` (at most 32 hops, so a loop cannot hang). */
-export function rootIds(threads: { id: string; parentId?: string | null }[]): Map<string, string> {
+export function rootIds(threads: readonly { id: string; parentId?: string | null }[]): Map<string, string> {
   const parent = new Map(threads.map(t => [t.id, t.parentId ?? null]))
   const out = new Map<string, string>()
   for (const t of threads) {

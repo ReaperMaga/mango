@@ -56,6 +56,11 @@ export function useWorktreeEnd() {
     if (offered.has(folder)) return
     // Never: nothing is offered. Always: removed rather than offered.
     if (ws.removeMergedWorktree === 'never') return
+    if (threads.loading) {
+      // Another chat may work there that is not read yet.
+      await threads.whenLoaded()
+      if ((openChatsByWorktree(threads.threads).get(folder)?.open ?? 0) > 0) return
+    }
     if (ws.removeMergedWorktree === 'always') {
       if (!removing.has(folder) && !failed.has(folder) && await afterWorktreeMerged(project, folder, 'noticed') === 'failed') failed.add(folder)
       return

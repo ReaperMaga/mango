@@ -13,6 +13,14 @@ import type { HiddenRule } from '~/utils/fileTree'
  * registration and afterwards: writing to the log from inside a computed would make it run again.
  */
 
+/**
+ * Settles once the plugins enabled at start-up run (app.vue): a companion must not be left behind by a rename or
+ * delete that came before the plugin naming it.
+ */
+let started: Promise<unknown> = Promise.resolve()
+export function hooksStartWith(p: Promise<unknown>) { started = p.catch(() => {}) }
+export const hooksStarted = () => started
+
 const failed = new WeakSet<object>()
 
 function guard<T>(item: Owned<{ id: string }>, where: string, fallback: T, fn: () => T): T {

@@ -5,6 +5,10 @@
 //! are incremental: the frontend sends only the chats that changed, and the ones it deleted.
 //! The layout (tabs, panes) is one small JSON value in `meta`.
 //!
+//! A history grows to hundreds of MB, and one reply is one string in the webview, which cannot hold more than
+//! about 512 MB. So no command returns all of it: `chats_index` lists the chats with their sizes, and the frontend
+//! reads them by id in batches it keeps small (`chats_read`, `utils/chatLoad.ts`).
+//!
 //! The Orchestrator's runs (`stores/orchestrator.ts`) live beside the chats, in `orchestrations`: one row
 //! per run, its JSON as the frontend wrote it (`normalizeOrchestration` reads it back), saved the same way.
 
@@ -33,11 +37,20 @@ pub struct ChatRow {
     pub data: String,
 }
 
+/// A saved chat without its content.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatEntry {
+    pub id: String,
+    /// The bytes of its JSON.
+    pub size: i64,
+}
+
 #[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ChatSnapshot {
-    /// Every saved chat, as the JSON the frontend stored.
-    pub threads: Vec<String>,
+pub struct ChatIndex {
+    /// Every saved chat, in the order they were first saved.
+    pub chats: Vec<ChatEntry>,
     /// The saved layout (JSON), or None before the first save.
     pub ui: Option<String>,
 }
@@ -78,13 +91,26 @@ fn init(conn: &Connection) -> rusqlite::Result<()> {
     )
 }
 
-fn load(conn: &Connection) -> rusqlite::Result<ChatSnapshot> {
-    let mut stmt = conn.prepare("SELECT data FROM threads ORDER BY rowid")?;
-    let threads = stmt.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+fn index(conn: &Connection) -> rusqlite::Result<ChatIndex> {
+    // `octet_length` comes from the row's header: the chats themselves are not read.
+    let mut stmt = conn.prepare("SELECT id, octet_length(data) FROM threads ORDER BY rowid")?;
+    let chats = stmt.query_map([], |r| Ok(ChatEntry { id: r.get(0)?, size: r.get(1)? }))?.collect::<rusqlite::Result<Vec<_>>>()?;
     let ui = conn
         .query_row("SELECT value FROM meta WHERE key = ?1", [UI_KEY], |r| r.get::<_, String>(0))
         .optional()?;
-    Ok(ChatSnapshot { threads, ui })
+    Ok(ChatIndex { chats, ui })
+}
+
+/// These chats' JSON, in the order asked for; ones that are gone are left out.
+fn read(conn: &Connection, ids: &[String]) -> rusqlite::Result<Vec<String>> {
+    let mut stmt = conn.prepare_cached("SELECT data FROM threads WHERE id = ?1")?;
+    let mut out = Vec::with_capacity(ids.len());
+    for id in ids {
+        if let Some(data) = stmt.query_row([id], |r| r.get::<_, String>(0)).optional()? {
+            out.push(data);
+        }
+    }
+    Ok(out)
 }
 
 fn save(conn: &mut Connection, upsert: &[ChatRow], remove: &[String], ui: Option<&str>) -> Result<(), String> {
@@ -188,10 +214,16 @@ async fn with_db<T: Send + 'static>(
     .map_err(|e| format!("The chat history task failed: {e}"))?
 }
 
-/// Every saved chat and the layout.
+/// Which chats are saved, how large each is, and the layout.
 #[tauri::command]
-pub async fn chats_load(app: AppHandle) -> Result<ChatSnapshot, String> {
-    with_db(app, |c| load(c).map_err(|e| format!("Could not read the chat history: {e}"))).await
+pub async fn chats_index(app: AppHandle) -> Result<ChatIndex, String> {
+    with_db(app, |c| index(c).map_err(|e| format!("Could not read the chat history: {e}"))).await
+}
+
+/// These chats, as the JSON the frontend stored. The caller keeps a batch small (see the top of this file).
+#[tauri::command]
+pub async fn chats_read(app: AppHandle, ids: Vec<String>) -> Result<Vec<String>, String> {
+    with_db(app, move |c| read(c, &ids).map_err(|e| format!("Could not read the chat history: {e}"))).await
 }
 
 /// Save the chats that changed, delete the ones that are gone, and the layout when given.
@@ -220,6 +252,12 @@ mod tests {
         ChatRow { id: id.into(), project_path: "/p".into(), updated_at: 1, data: data.into() }
     }
 
+    /// Every chat's JSON, as the frontend gets it: the index, then the chats it names.
+    fn all(c: &Connection) -> Vec<String> {
+        let ids: Vec<String> = index(c).unwrap().chats.into_iter().map(|e| e.id).collect();
+        read(c, &ids).unwrap()
+    }
+
     fn mem() -> Connection {
         let c = Connection::open_in_memory().unwrap();
         init(&c).unwrap();
@@ -231,9 +269,8 @@ mod tests {
         let mut c = mem();
         save(&mut c, &[row("a", r#"{"id":"a"}"#), row("b", r#"{"id":"b"}"#)], &[], Some(r#"{"tabs":[]}"#)).unwrap();
         save(&mut c, &[row("a", r#"{"id":"a","title":"x"}"#)], &["b".into()], None).unwrap();
-        let snap = load(&c).unwrap();
-        assert_eq!(snap.threads, vec![r#"{"id":"a","title":"x"}"#.to_string()]);
-        assert_eq!(snap.ui.as_deref(), Some(r#"{"tabs":[]}"#));
+        assert_eq!(all(&c), vec![r#"{"id":"a","title":"x"}"#.to_string()]);
+        assert_eq!(index(&c).unwrap().ui.as_deref(), Some(r#"{"tabs":[]}"#));
     }
 
     #[test]
@@ -241,13 +278,27 @@ mod tests {
         let mut c = mem();
         let err = save(&mut c, &[row("a", "{}"), row("b", "{not json")], &[], None).unwrap_err();
         assert!(err.contains("\"b\""), "{err}");
-        assert!(load(&c).unwrap().threads.is_empty());
+        assert!(all(&c).is_empty());
     }
 
     #[test]
     fn empty_database_has_no_layout() {
-        let snap = load(&mem()).unwrap();
-        assert!(snap.threads.is_empty() && snap.ui.is_none());
+        let snap = index(&mem()).unwrap();
+        assert!(snap.chats.is_empty() && snap.ui.is_none());
+    }
+
+    #[test]
+    fn lists_chats_with_their_size_and_reads_the_ones_asked_for() {
+        let mut c = mem();
+        // Sizes are bytes, not characters: they bound what one reply holds.
+        let b = r#"{"id":"b","title":"ä"}"#;
+        save(&mut c, &[row("a", r#"{"id":"a"}"#), row("b", b), row("c", "{}")], &[], None).unwrap();
+        // Saved again: it keeps its place.
+        save(&mut c, &[row("a", r#"{"id":"a","n":1}"#)], &[], None).unwrap();
+        let sizes: Vec<_> = index(&c).unwrap().chats.into_iter().map(|e| (e.id, e.size)).collect();
+        assert_eq!(sizes, [("a".to_string(), 16), ("b".to_string(), b.len() as i64), ("c".to_string(), 2)]);
+        assert_eq!(read(&c, &["b".into(), "gone".into(), "a".into()]).unwrap(), [b, r#"{"id":"a","n":1}"#]);
+        assert!(read(&c, &[]).unwrap().is_empty());
     }
 
     #[test]
@@ -271,7 +322,7 @@ mod tests {
         save_runs(&mut c, &[row("o1", r#"{"id":"o1","title":"x"}"#)], &["o2".into()]).unwrap();
         assert_eq!(load_runs(&c).unwrap(), vec![r#"{"id":"o1","title":"x"}"#.to_string()]);
         // The chats are their own table.
-        assert_eq!(load(&c).unwrap().threads, vec![r#"{"id":"a"}"#.to_string()]);
+        assert_eq!(all(&c), vec![r#"{"id":"a"}"#.to_string()]);
         let err = save_runs(&mut c, &[row("o3", "{}"), row("o4", "[nope")], &[]).unwrap_err();
         assert!(err.contains("\"o4\""), "{err}");
         assert_eq!(load_runs(&c).unwrap().len(), 1);
@@ -282,7 +333,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("mango-chats-{}", uuid::Uuid::new_v4()));
         let path = dir.join(FILE);
         save(&mut open(&path).unwrap(), &[row("a", "{}")], &[], None).unwrap();
-        assert_eq!(load(&open(&path).unwrap()).unwrap().threads.len(), 1);
+        assert_eq!(all(&open(&path).unwrap()).len(), 1);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

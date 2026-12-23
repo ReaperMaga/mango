@@ -1,11 +1,12 @@
 import { call } from '~/composables/useBackend'
 import type { Thread } from '~/types/chat'
 import { createSaves, saveDelay, type SaveSource } from '~/utils/chatSaves'
+import { createChatLoad, withDescendants, type Lineage, type LoadedRow } from '~/utils/chatLoad'
 import { noteSaved } from '~/utils/remoteChats'
 
 /**
- * Saving chats to the chat history database (`chats_load` / `chats_save`, a SQLite file in the
- * app data folder). Saves are debounced and incremental: only chats marked changed are
+ * Saving chats to the chat history database (`chats_index`, `chats_read`, `chats_save`: a SQLite
+ * file in the app data folder). Saves are debounced and incremental: only chats marked changed are
  * serialised, and only the ones whose JSON actually differs from the last save are sent
  * (`chatSaves.ts` keeps a fingerprint of each, not a copy). A marked chat that is gone is deleted.
  * A sweep (no id given) compares every chat and deletes the rows of chats gone: it serialises the
@@ -18,8 +19,8 @@ import { noteSaved } from '~/utils/remoteChats'
  * given a `layout` saves one (the main window).
  */
 
-/** Which saved chats this window takes (all of them, `all`, are given to find a chat's parents). */
-export type Keep = (t: Thread, all: Thread[]) => boolean
+/** Which saved chats this window takes (`all`, every chat read, is given to find a chat's parents). */
+export type Keep = (t: Thread, all: readonly Lineage[]) => boolean
 
 const saves = createSaves()
 let source: SaveSource | null = null
@@ -30,34 +31,22 @@ let urgent = false
 let queue: Promise<boolean> = Promise.resolve(true)
 let reported = false
 
-/** Every saved chat, parsed (unreadable rows dropped), with its JSON. */
-function parseRows(rows: string[]): { t: Thread; json: string }[] {
-  const out: { t: Thread; json: string }[] = []
-  for (const json of rows) {
-    try {
-      const t = JSON.parse(json) as Thread
-      if (t && typeof t.id === 'string' && Array.isArray(t.messages)) out.push({ t, json })
-    } catch { /* a damaged row is skipped, not fatal */ }
-  }
-  return out
-}
-
 /**
- * Take these rows as this window's: from now on they are compared, saved and deleted here.
- * With `normalize`, the chats come back as it makes them, and the ones it changed are saved.
+ * Take these rows as this window's (`keep`): from now on they are compared, saved and deleted here.
+ * One held already stays as it is.
  */
-function remember(rows: { t: Thread; json: string }[], keep?: Keep, normalize?: (t: Thread) => Thread): Thread[] {
-  const all = rows.map(r => r.t)
+function remember(rows: LoadedRow[], lineage: readonly Lineage[], keep: Keep): Thread[] {
   const out: Thread[] = []
-  for (const { t, json } of rows) {
-    if (keep && !keep(t, all)) continue
-    const kept = normalize ? normalize(t) : t
-    saves.remember(t, json, normalize ? kept : undefined)
-    out.push(kept)
+  for (const { t, json, changed } of rows) {
+    if (saves.has(t.id) || !keep(t, lineage)) continue
+    saves.remember(t, json, changed)
+    out.push(t)
   }
   settleSoon()
   return out
 }
+
+const readChats = (ids: string[]) => call('chats_read', { ids })
 
 let settling = false
 /** Fingerprint the rows just loaded a little at a time, so their JSON can go and loading is not held up. */
@@ -72,25 +61,46 @@ function settleSoon() {
 }
 
 /**
- * The saved chats this window takes (`keep`; all when not given) and the layout. Remembers what is on disk.
- * With `normalize`, chats come back normalized, and the ones that changed by it are saved once saving starts.
+ * Open the saved history: the layout, and its chats to be read (`utils/chatLoad.ts`), some of them `first` and then
+ * the `rest`. Chats come back normalized; the ones that changed by it are saved once saving starts. Which chats are
+ * this window's (`keep`) is decided when they have been read: another window may have opened meanwhile.
  */
-export async function loadHistory(keep?: Keep, normalize?: (t: Thread) => Thread): Promise<{ threads: Thread[]; layout: unknown }> {
-  const snap = await call('chats_load', {})
-  const threads = remember(parseRows(snap.threads), keep, normalize)
-  saves.setLayout(snap.ui)
+export async function openHistory(normalize: (t: Thread) => Thread) {
+  const index = await call('chats_index', {})
+  const load = createChatLoad(index.chats, readChats, normalize)
+  saves.setLayout(index.ui)
   let layout: unknown = null
-  try { layout = snap.ui ? JSON.parse(snap.ui) : null } catch { /* default layout */ }
-  return { threads, layout }
+  try { layout = index.ui ? JSON.parse(index.ui) : null } catch { /* default layout */ }
+  return {
+    layout,
+    empty: !index.chats.length,
+    async first(ids: readonly string[], keep: Keep): Promise<Thread[]> {
+      const rows = await load.first(ids)
+      return remember(rows, load.lineage(), keep)
+    },
+    /**
+     * Every other chat. `removed`: the ones deleted while they were read. What was under those goes too: `orphans`,
+     * whose rows are deleted by marking them changed. `failed`: how many chats could not be read (they stay on disk).
+     */
+    async rest(keep: Keep, removed: ReadonlySet<string>): Promise<{ threads: Thread[]; orphans: string[]; failed: number }> {
+      const rows = await load.rest()
+      const gone = withDescendants(load.lineage(), removed)
+      const held = remember(rows, load.lineage(), keep)
+      return { threads: held.filter(t => !gone.has(t.id)), orphans: held.filter(t => gone.has(t.id)).map(t => t.id), failed: load.failed() }
+    },
+    order: load.order,
+  }
 }
 
 /**
- * Saved chats this window does not hold yet and now takes (`keep`): another window closed or
+ * Saved chats this window does not hold yet and now takes (`keep`), normalized: another window closed or
  * gave them up. Read after that window saved them.
  */
-export async function loadMoreHistory(keep: Keep): Promise<Thread[]> {
-  const snap = await call('chats_load', {})
-  return remember(parseRows(snap.threads).filter(r => !saves.has(r.t.id)), keep)
+export async function loadMoreHistory(keep: Keep, normalize: (t: Thread) => Thread): Promise<Thread[]> {
+  const { chats } = await call('chats_index', {})
+  const load = createChatLoad(chats.filter(c => !saves.has(c.id)), readChats, normalize)
+  const rows = await load.rest()
+  return remember(rows, load.lineage(), keep)
 }
 
 /** These chats now belong to another window: stop comparing and saving them here (they are not deleted). */

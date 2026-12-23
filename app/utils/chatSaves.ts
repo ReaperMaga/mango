@@ -86,11 +86,11 @@ export function createSaves() {
   }
 
   return {
-    /** A row this window holds now. With `normalized`, the chat as it will be kept: when its JSON differs from the row's, it is saved. */
-    remember(t: Thread, json: string, normalized?: Thread) {
+    /** A row this window holds now. `changed`: the chat as it is kept differs from the row (loading normalized it), so it is saved. */
+    remember(t: Pick<Thread, 'id' | 'projectPath'>, json: string, changed = false) {
       savedProject.set(t.id, t.projectPath)
       saved.set(t.id, UNKNOWN)
-      if (normalized && JSON.stringify(normalized) !== json) dirty.add(t.id)
+      if (changed) dirty.add(t.id)
       else pending.set(t.id, json)
     },
     /** Take the fingerprints of loaded rows for about `budgetMs`. True when some are left. */

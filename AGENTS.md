@@ -102,7 +102,7 @@ app/
   utils/             mockAgent.ts, demoThreads.ts, diffTabs.ts, commitDiffTabs.ts, gitLog.ts (lane layout, search; plain-Node testable), builtIns.ts (built-in panel tabs, plugins that became part of Mango), fileTabs.ts, decompiledTabs.ts (decompiled source tabs, the server's answer checked; plain-Node testable), browserTabs.ts (tab ids, address normalising), imageFiles.ts, editorModels.ts, autoSave.ts (when open files save themselves; plain-Node testable), reloadEdits.ts, time.ts, paths.ts,
                      shortcuts.ts (keyboard shortcuts as data: defaults, matching, conflicts), notifications.ts (what a notification says),
                      githubLinks.ts (find created PRs/issues), linkState.ts, linkPicker.ts (filtering the open ones to link), safeHtml.ts (sanitise outside HTML),
-                     chatImages.ts (pictures in agent replies), chatHistory.ts (saving chats: debounced, incremental), idleCompaction.ts (when a large chat after a break is asked about or compacted; plain-Node testable), remoteChats.ts (remote projects' chats mirrored into their environment), actionsLog.ts (GitHub Actions log lines: groups, markers, ANSI),
+                     chatImages.ts (pictures in agent replies), chatHistory.ts (saving chats: debounced, incremental), chatLoad.ts (reading them in batches; plain-Node testable), idleCompaction.ts (when a large chat after a break is asked about or compacted; plain-Node testable), remoteChats.ts (remote projects' chats mirrored into their environment), actionsLog.ts (GitHub Actions log lines: groups, markers, ANSI),
                      releaseRuns.ts (which runs build which release, job summaries, files by platform), actionRuns.ts (the Actions window's grouping and stripe mark; plain-Node testable), lore.ts (Lore server addresses and repository names, as the backend checks them; plain-Node testable),
                      lorePublish.ts (publishing a Lore server: the address offered first, typed values checked as the backend does),
                      loreMachine.ts (a single machine: the destination as the backend checks it, its environment name, a Lore server's client address; plain-Node testable),
@@ -152,7 +152,7 @@ src-tauri/src/
   plugin_data.rs     plugins' saved documents (`mango.data`, `plugin_data_*`): a SQLite file, a rev per document, a seq per plugin, tombstones; kept when a plugin is removed unless asked
   browser_remote.rs  a remote project's browser: SSH tunnels to the environment's localhost, and the reverse forward for its agents
   local_site.rs      local HTML files in the built-in browser: a read-only loopback server for the project (or file's folder), token-protected, alive while its tab is
-  chats.rs           chat history: `chats_load` / `chats_save` on a SQLite file (rusqlite, bundled); Orchestrator runs beside them (`orchestrations_load` / `orchestrations_save`)
+  chats.rs           chat history: `chats_index` / `chats_read` / `chats_save` on a SQLite file (rusqlite, bundled); Orchestrator runs beside them (`orchestrations_load` / `orchestrations_save`)
   chats_remote.rs    remote projects' chats kept inside their environment (`chats_remote_*`), so other computers see them; their Orchestrator runs beside them (`runs_remote_*`)
   images.rs          `chat_image`: a picture an agent's reply shows; any path, but only real raster images (by their bytes)
   notify.rs          `notify`: one system notification (the frontend decides when, `composables/notify.ts`)
@@ -430,7 +430,9 @@ mobile/              the iOS app (Expo SDK 58, React Native, expo-router): its o
 - Chats and their layout persist to a SQLite file in the app data folder (`chats.rs`, `utils/chatHistory.ts`):
   one row per chat holding its JSON, saved debounced and incrementally. `persist(id)` marks one chat changed,
   `persist()` compares them all (and is the only way deletions reach the database), `persistLayout()` is tabs and
-  panes only; mutate a chat without one of them and the change is not saved. A remote project's chats are also mirrored
+  panes only; mutate a chat without one of them and the change is not saved. The history is hundreds of MB: it is read by id in small
+  batches (`utils/chatLoad.ts`), never in one reply, and a main window starting alone shows its open chats while the others are still
+  being read (`threads.loading`). Whatever acts on a chat *not* being in `threads.threads` awaits `threads.whenLoaded()` first. A remote project's chats are also mirrored
   into its environment (`utils/remoteChats.ts`, fed by what `chatHistory.ts` saves), stored with `env://@` in place of
   this computer's server id; a chat read from there must stay inside that environment (`parseShared`). Prefs persist to localStorage
   (`workspace.ts`). Loading must tolerate data written by older builds (`normalizeLoaded`).

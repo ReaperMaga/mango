@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { markRaw } from 'vue'
+import { markRaw, toRaw } from 'vue'
 import type { AgentId, Attachment, BackgroundTask, LinkedItem, Message, Part, QuestionAnswers, Thread } from '~/types/chat'
 import { AGENTS, PROVIDER_IDS, awaitsUser, cliOf } from '~/types/chat'
 import type { WorktreeEnvCopy } from '~/types/ipc'
@@ -34,7 +34,8 @@ import { branchFromMessage, untakenName, workdirOf, worktreeName } from '~/utils
 import { vcsTerms } from '~/utils/vcs'
 import { call } from '~/composables/useBackend'
 import { isEnvPath, movedEnvPath, parseEnvPath, placeKey } from '~/utils/envPath'
-import { attachHistory, flushHistory, forgetHistory, loadHistory, loadMoreHistory, markChanged, type Keep } from '~/utils/chatHistory'
+import { attachHistory, flushHistory, forgetHistory, loadMoreHistory, markChanged, openHistory, type Keep } from '~/utils/chatHistory'
+import type { Lineage } from '~/utils/chatLoad'
 import { adoptRemote, attachRemoteChats, forgetRemote } from '~/utils/remoteChats'
 import { useWindows } from '~/stores/windows'
 import { chatRefs, rootIds, type ChatRef } from '~/utils/windows'
@@ -77,6 +78,10 @@ interface ChatJob {
   silent?: boolean
 }
 const jobs = new Map<string, ChatJob>()
+/** Settles once every saved chat is here (`whenLoaded`). */
+let allLoaded: Promise<void> = Promise.resolve()
+/** Chats deleted while the others were still being read: what is under them goes too. */
+const removedEarly = new Set<string>()
 
 export interface Pane { id: string; threadId: string | null }
 
@@ -143,6 +148,8 @@ export interface LiveState {
 export const useThreads = defineStore('threads', {
   state: () => ({
     threads: [] as Thread[],
+    /** The window shows its open chats while the others are still being read (see `load`, `whenLoaded`). Not saved. */
+    loading: false,
     /** Open tabs, in order (thread ids). */
     tabs: [] as string[],
     /** One or two side-by-side chat panes. */
@@ -290,22 +297,37 @@ export const useThreads = defineStore('threads', {
     /**
      * Read the chat history (a SQLite file, see `utils/chatHistory.ts`) and start saving to it.
      * The first time, chats saved by older builds in localStorage move into it.
-     * Only the chats this window owns are read (`stores/windows.ts`); only the main window has a
+     * Only the chats this window owns are kept (`stores/windows.ts`); only the main window has a
      * saved layout (tabs, panes): another window starts with its project's latest chat.
+     *
+     * The main window starting alone waits only for the chats in its tabs: the others follow (`loading`). Whatever
+     * would act on a chat *not* being here (removing a worktree nobody uses, making a persona's missing chat, syncing
+     * an environment) waits for `whenLoaded`. With other windows open, all are read first: who holds a sub-agent's
+     * chat depends on its parents.
      */
     async load() {
       const main = useWindows().isMain
       let threads: Thread[] = []
       let layout: any = null
+      let history: Awaited<ReturnType<typeof openHistory>> | null = null
+      let failed = 0
       try {
         // Loading normalizes them (nothing is running after a restart…); the ones that changed by it are saved.
-        ({ threads, layout } = await loadHistory(ownedKeep(), normalizeLoaded))
-        if (!main) layout = null
+        history = await openHistory(normalizeLoaded)
+        if (main) layout = history.layout
+        if (main && !useWindows().others) {
+          const shown = [layout?.tabs, layout?.panes?.map?.((p: Pane | null) => p?.threadId)].flat().filter((id): id is string => typeof id === 'string')
+          threads = await history.first(shown, ownedKeep())
+          this.loading = !history.empty
+        } else {
+          ({ threads, failed } = await history.rest(ownedKeep(), removedEarly))
+        }
       } catch (e) {
         console.error('Mango could not read the chat history:', e)
+        failed = 1
       }
       let migrating = false
-      if (main && !threads.length && !layout) {
+      if (main && history?.empty !== false && !layout) {
         try {
           const old = JSON.parse(localStorage.getItem(LS_KEY) || 'null')
           if (Array.isArray(old?.threads)) { threads = old.threads.map(normalizeLoaded); layout = old; migrating = true }
@@ -344,6 +366,34 @@ export const useThreads = defineStore('threads', {
           activePaneId: this.activePaneId, defaultAgent: this.defaultAgent,
         }),
       })
+      // Statuses changed by loading (a run cut off by closing the app) are saved too (`openHistory` marked
+      // those); chats moved out of localStorage are all new, which only a sweep sends.
+      markChanged(migrating ? undefined : [])
+      if (this.loading) allLoaded = this._loadRest(history!)
+      else this._allHere(failed)
+      if (migrating && await flushHistory()) localStorage.removeItem(LS_KEY)
+    },
+
+    /** The chats not in a tab, read behind the window's back and added in one go. */
+    async _loadRest(history: Awaited<ReturnType<typeof openHistory>>) {
+      let failed = 0
+      try {
+        const rest = await history.rest(ownedKeep(), removedEarly)
+        failed = rest.failed
+        this.threads = history.order([...toRaw(this.threads), ...rest.threads.filter(t => !this.byId(t.id))])
+        this.persist(rest.orphans)
+      } catch (e) {
+        console.error('Mango could not read the chat history:', e)
+        failed ||= 1
+      } finally {
+        this.loading = false
+        removedEarly.clear()
+        this._allHere(failed)
+      }
+    },
+
+    /** Every chat this window holds is here (but `failed` ones, which could not be read): start what needs them all. */
+    _allHere(failed: number) {
       // Remote projects' chats are kept in their environment too (see `utils/remoteChats.ts`).
       attachRemoteChats({
         byId: id => this.byId(id),
@@ -352,10 +402,12 @@ export const useThreads = defineStore('threads', {
         adopt: incoming => this._adoptRemote(incoming),
         drop: ids => { for (const id of ids) if (this.byId(id)) this.remove(id) },
       })
-      // Statuses changed by loading (a run cut off by closing the app) are saved too (`loadHistory` marked
-      // those); chats moved out of localStorage are all new, which only a sweep sends.
-      markChanged(migrating ? undefined : [])
-      if (migrating && await flushHistory()) localStorage.removeItem(LS_KEY)
+      if (failed) useWorkspace().notice(t('shell.chat.unreadTitle'), t('shell.chat.unreadBody'))
+    },
+
+    /** Resolves once every saved chat is here (at once when they are): for whatever acts on a chat being absent. */
+    whenLoaded(): Promise<void> {
+      return allLoaded
     },
 
     /**
@@ -434,14 +486,16 @@ export const useThreads = defineStore('threads', {
      * when nothing is on screen.
      */
     async reclaim() {
+      // Still reading: what it would find missing is on its way.
+      await this.whenLoaded()
       let more: Thread[] = []
       try {
-        more = await loadMoreHistory(ownedKeep())
+        more = await loadMoreHistory(ownedKeep(), normalizeLoaded)
       } catch (e) {
         console.error('Mango could not read the chat history:', e)
         return
       }
-      const fresh = more.map(normalizeLoaded).filter(t => !this.byId(t.id))
+      const fresh = more.filter(t => !this.byId(t.id))
       if (fresh.length) {
         this.threads.push(...fresh)
         adoptRemote(fresh.map(t => t.id))
@@ -646,6 +700,7 @@ export const useThreads = defineStore('threads', {
      * Resolves to the folder the chat moved to, or null.
      */
     async _followAgentWorktrees(id: string, found: { cmd: WorktreeCommand; at: string | null }[], ranIn: string): Promise<string | null> {
+      await this.whenLoaded()
       const root = this.rootOf(id)
       if (!root || !found.length) return null
       const project = root.projectPath
@@ -755,6 +810,8 @@ export const useThreads = defineStore('threads', {
      * Rejects with the reason (uncommitted changes, unless `force`).
      */
     async removeWorktreeAt(projectPath: string, folder: string, force: boolean | 'cleanup' = false) {
+      // Who works there is known only then.
+      await this.whenLoaded()
       const users = this.threads.filter(x => x.worktree === folder)
       const { pathBranches } = vcsTerms(useWorkspace().openProjects.find(p => p.path === projectPath)?.vcs)
       if (users.some(x => this.isBusyChat(x.id))) throw new Error(t('chat.errors.worktreeBusy', { term: t(pathBranches ? 'chat.terms.workspace' : 'chat.terms.worktree') }))
@@ -771,6 +828,8 @@ export const useThreads = defineStore('threads', {
      * worked there go back to the project folder, and tabs opened from it close.
      */
     forgetWorktree(projectPath: string, folder: string) {
+      // The chats not read yet follow once they are here.
+      if (this.loading) void this.whenLoaded().then(() => this.forgetWorktree(projectPath, folder))
       const users = this.threads.filter(x => x.worktree === folder)
       for (const x of users) { x.worktree = null; delete x.worktreeEnv }
       // Diff and file tabs opened from the folder show nothing now.
@@ -1027,6 +1086,8 @@ export const useThreads = defineStore('threads', {
      * it close: their ids carry the old place.
      */
     moveEnvInstance(hostId: string, from: string, to: string) {
+      // The chats not read yet follow once they are here.
+      if (this.loading) void this.whenLoaded().then(() => this.moveEnvInstance(hostId, from, to))
       for (const id of [...this.tabs]) {
         const moved = movedEnvPath(tabProject(id), hostId, from, to)
         if (!moved) continue
@@ -1102,6 +1163,7 @@ export const useThreads = defineStore('threads', {
       for (const x of doomed) { this.closeTab(x); delete this.queue[x]; held.delete(x) }
       this.threads = this.threads.filter(t => !doomed.has(t.id))
       for (const p of this.panes) if (p.threadId && doomed.has(p.threadId)) p.threadId = null
+      if (this.loading) for (const x of doomed) removedEarly.add(x)
       // The ids of chats gone delete their rows.
       this.persist([...doomed])
     },
@@ -2291,7 +2353,7 @@ export const useThreads = defineStore('threads', {
 function ownedKeep(): Keep {
   const win = useWindows()
   let roots: Map<string, string> | null = null
-  let seen: Thread[] | null = null
+  let seen: readonly Lineage[] | null = null
   return (t, all) => {
     if (seen !== all) { roots = rootIds(all); seen = all }
     return win.owns({ projectPath: t.projectPath, rootId: roots!.get(t.id) ?? t.id })

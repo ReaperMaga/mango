@@ -215,6 +215,8 @@ function nextRev(base: number) {
 /** Send what is pending now: deletes first, then changed chats, one at a time. */
 export function flushRemoteChats(): Promise<void> {
   if (timer) { clearTimeout(timer); timer = null }
+  // The chats are still being read: one not here yet is not one another window holds. `attachRemoteChats` sends them.
+  if (!source) return Promise.resolve()
   if (flushing) return flushing
   flushing = (async () => {
     let failed = false
