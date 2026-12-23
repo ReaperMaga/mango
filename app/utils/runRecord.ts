@@ -7,7 +7,7 @@ import { validProvenance } from './runAssignments.ts'
 import { validReviewScope } from './runReviewImpact.ts'
 import { criterionState, validProcessResult } from './criterionEvidence.ts'
 import { validFeedback } from './runDecisions.ts'
-import { normalizeSource } from './orchestrationSource.ts'
+import { cleanExcerpt, normalizeSource } from './orchestrationSource.ts'
 
 const integer = (n: unknown) => Number.isSafeInteger(n) && Number(n) >= 0
 const text = (s: unknown, n = 4000) => typeof s === 'string' && s.length <= n
@@ -181,6 +181,7 @@ export function restoreRun(o: Orchestration, raw: Orchestration, files: (value: 
   }
   if (raw.waiting === true && o.status === 'paused') o.waiting = true
   if (raw.source) o.source = normalizeSource(raw.source)
+  if (o.source?.kind === 'chat' && typeof raw.chatContext === 'string') o.chatContext = cleanExcerpt(raw.chatContext, 6500)
   if (raw.workflow) {
     const w = validateWorkflow(raw.workflow)
     if (!w || w.readOnly && (o.settings.commit || o.tracker)) return false

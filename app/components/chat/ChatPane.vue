@@ -122,7 +122,7 @@ function takeReply(value: string) {
 }
 
 function send(value: string, attachments: Attachment[]) {
-  if (thread.value) void threads.send(thread.value.id, value, attachments, takeReply(value))
+  if (thread.value) void threads.send(thread.value.id, value, attachments, takeReply(value), true)
 }
 
 /**
@@ -294,7 +294,7 @@ async function start(text: string, attachments: Attachment[]) {
   threads.setMode(chat.id, draft.mode)
   threads.setEffort(chat.id, draft.effort)
   if (threads.activePane.id !== props.pane.id) threads.show(chat.id, props.pane.id)
-  await threads.send(chat.id, text, attachments)
+  await threads.send(chat.id, text, attachments, undefined, true)
 }
 
 /* ---------- scrolling: stick to bottom while new output arrives ---------- */
@@ -717,7 +717,7 @@ defineExpose({ toggleList: () => { listOpen.value = !listOpen.value } })
           :effort="thread.effort ?? null"
           :autofocus="active"
           :history="history"
-          @send="(text, attachments) => threads.send(thread!.id, text, attachments)"
+          @send="send"
           @update:model="m => threads.setModel(thread!.id, m)"
           @update:agent="(a, m) => threads.setAgent(thread!.id, a, m)"
           @update:mode="m => threads.setMode(thread!.id, m)"

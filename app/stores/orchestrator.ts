@@ -1,3 +1,4 @@
+import { canDelegate, chatRun } from '~/utils/chatOrchestrator'
 import { defineStore } from 'pinia'
 import { observeLegacyDispatch, signalRunSave } from '~/composables/runSignals'
 import type { Attachment } from '~/types/chat'
@@ -456,6 +457,25 @@ export const useOrchestrator = defineStore('orchestrator', {
       return true
     },
 
+    /** Only the project window can create a run. An agent cannot choose a project or replace another draft. */
+    fromChat(chat: Thread, goal: string, attachments: Attachment[] = [], context?: string) {
+      const ws = useWorkspace()
+      if (ws.chatOrchestrator === 'off' || !canDelegate(chat)) throw new Error(t('agents.orch.disabled'))
+      if (goal.length > 20000) throw new Error(t('agents.orch.long'))
+      if (!goal || attachments.length > 10) throw new Error(t('agents.orch.goal'))
+      const run = chatRun(chat, goal)
+      if (context) run.chatContext = context
+      if (!this.loaded || !owns(run) || !ws.openProjects.some(p => p.path === chat.projectPath))
+        throw new Error(t('agents.orch.window'))
+      const open = this.forProject(chat.projectPath)
+      if (open.some(o => o.status !== 'done' || !mayWrite(o)) || this._shelve(chat.projectPath))
+        throw new Error(t('agents.orch.conflict'))
+      run.goalAttachments = attachments.map(a => ({ ...a }))
+      this.runs.push(run)
+      this.persist(run.id)
+      return this.byId(run.id)!
+    },
+
     /** Turns the Orchestrator on for a project: its current run, or a new draft. */
     enable(projectPath: string): Orchestration {
       return this.current(projectPath) ?? this.newRun(projectPath)
@@ -498,7 +518,11 @@ export const useOrchestrator = defineStore('orchestrator', {
       const o = this.byId(id)
       if (!o || !mayWrite(o)) return false
       let changed = false
-      if (o.status === 'draft' && 'source' in patch) { o.source = normalizeSource(patch.source); changed = true }
+      if (o.status === 'draft' && 'source' in patch) {
+        o.source = normalizeSource(patch.source)
+        delete o.chatContext
+        changed = true
+      }
       if (o.status === 'draft' && 'workflow' in patch) {
         const workflow = validateWorkflow(patch.workflow)
         if (patch.workflow && !workflow) return false

@@ -4,6 +4,20 @@ Give Mango a goal. One lead plans the work in phases, assigns tasks, integrates 
 
 The Orchestrator is a tab beside the chats, named after its run. It has two faces: a page where you set the run up, and the run itself, drawn from top to bottom in the same reading column as a chat. The **Run** tool window beside it shows the team and whatever you select.
 
+## From a chat
+
+**Settings > Agents > Mango Orchestrator in chats** starts off. It applies across projects without a project configuration file. Use a top-level chat in the project window.
+
+- **Ask** creates a draft. Choose **Review and start** in chat to open the setup, check the goal, files, recent conversation and team, and press **Start**.
+- **Automatic** starts on direct requests in the composer, including `/orchestrator Add a search field`, “Use the Mango Orchestrator to test the checkout” and “Mach einen Orchestrator für die Suche”. The team uses agent quota. Plan mode and worktree chats still require review because runs operate in the project folder.
+- **Off** disables chat access. Existing runs continue.
+
+Mango recognises a small set of direct phrases in English, German and Russian. Use `/orchestrator` for guaranteed routing. With no goal, the command refers to the previous discussion. Mango passes up to six recent text messages to the lead for context, stopping at `/clear`. Remove the source from a draft to remove this context. Attach files to the request itself.
+
+The initial team uses the chat's model and permission mode with one lead, one worker and a UI or code reviewer. An existing draft or unfinished run stays in place. The original chat shows progress and the final summary, which its agent can read on the next turn.
+
+For other wording, an agent can use the built-in `orchestrator_create` tool to propose a draft for review and `orchestrator_status` to check its own current run. Tools cannot choose another project or authorise an automatic start. Subagents, called chats and team members cannot start nested runs.
+
 ## The team
 
 Under **Each phase runs like this** the setup draws the team in the order it works: workers side by side, the lead that puts their work together, the reviewers, and the lead again for the fixes. Select a card to change who it is. The dashed cards add someone.
@@ -103,6 +117,10 @@ Mango asks reviewers to check project code and use isolated local tests with syn
 For runs without workflow requirements, to keep a run moving without those reviews, turn on **Run settings… → More options → Continue after blocked reviews** for that run. You can do this before starting or while paused. If already paused, select **Resume**. Mango records each blocked review as **Incomplete (Daybreak)** without retrying it or granting approval. Other reviewers still finish their checks. Earlier unresolved findings can still hold the phase open. This option also works for runs driven in an environment. A blocked lead or worker still pauses the run.
 
 ## While it runs
+
+**Overall progress** appears above the graph, timeline and results, and in the chat that created the run. It shows the last completed work, active assignments, pending work, failed tasks and open findings. A short paragraph names the most recent completed work, up to two active assignments and a pending item. Choose **Details** for the full list of active assignments. The timestamp comes from the run record. Click the heading to collapse the details.
+
+The percentage estimates progress across phases, including work and review within each phase. It can change when the plan changes. Mango hides the percentage if a record claims completion without meeting the completion checks. The report uses local run data and makes no model calls.
 
 The box at the bottom of the run always says where it is and offers the one thing to do about it: **Pause**, **Resume**, the answers to a question, or **New run** once it is done. Select that line to jump to the step it talks about. The switch beside it changes how you look at the run:
 

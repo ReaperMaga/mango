@@ -264,6 +264,7 @@ const lastTextIndex = computed(() => {
   </article>
 
   <article v-else class="msg msg--agent" :data-message-id="message.id">
+    <ChatOrchestratorRun v-if="message.orchestratorId" :thread="thread" :run-id="message.orchestratorId" />
     <template v-for="seg in segments" :key="seg.key">
       <ChatSteps v-if="seg.kind === 'steps'" :steps="seg.steps" :live="live" />
       <template v-else>

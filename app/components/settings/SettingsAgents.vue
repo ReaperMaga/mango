@@ -41,6 +41,7 @@ const props = defineProps<{ active: boolean }>()
 
 const { t } = useI18n()
 const ws = useWorkspace()
+const access = computed(() => (['off', 'ask', 'auto'] as const).map(value => ({ value, label: t(`agents.orch.${value}`) })))
 const providers = useProviders()
 const usage = useUsage()
 const now = useNow(60_000)
@@ -229,6 +230,11 @@ const providerRows = computed(() => providers.list.map((p) => {
         <SettingsRow :label="t('agents.calls.label')" :hint="t('agents.calls.hint')" keywords="mcp ask_agent mango-agents">
           <template #default="{ labelId }">
             <UiSwitch :model-value="ws.agentCalls" :labelledby="labelId" @update:model-value="v => ws.setAgentCalls(v)" />
+          </template>
+        </SettingsRow>
+        <SettingsRow :label="t('agents.orch.label')" :hint="t('agents.orch.hint')" keywords="mcp orchestrator">
+          <template #default="{ labelId }">
+            <UiSelect :model-value="ws.chatOrchestrator" :options="access" :labelledby="labelId" @update:model-value="v => { ws.chatOrchestrator = v; ws.persist() }" />
           </template>
         </SettingsRow>
       </SettingsGroup>

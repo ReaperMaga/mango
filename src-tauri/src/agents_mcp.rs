@@ -75,7 +75,7 @@ pub struct AgentsMcp {
 pub struct CallRequest {
     pub call_id: String,
     pub thread_id: String,
-    /// "list": which agents can be called; "ask": run `prompt` in a new called chat.
+    /// list, ask, orchestrator_create or orchestrator_status.
     pub op: &'static str,
     pub agent: Option<String>,
     pub model: Option<String>,
@@ -87,6 +87,8 @@ pub struct CallRequest {
 
 #[derive(Clone)]
 pub(crate) struct Session {
+    agents: bool,
+    orchestrator: bool,
     thread: String,
     wait: Duration,
 }
@@ -161,12 +163,14 @@ impl Hub {
         Hub { sessions: Mutex::new(HashMap::new()), calls: Mutex::new(HashMap::new()), changed: Condvar::new(), emit, timing }
     }
 
-    /// The chat's token (the same one each time), for a run of `client`.
-    pub(crate) fn register(&self, thread: &str, client: &str) -> String {
+    /// Reuse a token while the chat has the same capabilities.
+    pub(crate) fn register(&self, thread: &str, client: &str, agents: bool, orchestrator: bool) -> String {
         let mut sessions = self.sessions.lock().unwrap();
+        // A kept CLI must rediscover its tools when the user changes permissions.
+        sessions.retain(|_, s| s.thread != thread || (s.agents == agents && s.orchestrator == orchestrator));
         let existing = sessions.iter().find(|(_, s)| s.thread == thread).map(|(t, _)| t.clone());
         let tok = existing.unwrap_or_else(mcp_http::token);
-        sessions.insert(tok.clone(), Session { thread: thread.to_string(), wait: wait_for(client) });
+        sessions.insert(tok.clone(), Session { agents, orchestrator, thread: thread.to_string(), wait: wait_for(client) });
         tok
     }
 
@@ -336,7 +340,11 @@ impl Hub {
     }
 
     fn list(&self, session: &Session) -> Result<Value, String> {
-        let id = self.start(&session.thread, "list", &json!({}))?;
+        self.quick(session, "list", &json!({}))
+    }
+
+    fn quick(&self, session: &Session, op: &'static str, args: &Value) -> Result<Value, String> {
+        let id = self.start(&session.thread, op, args)?;
         let seen = self.wait_until(&id, Instant::now() + self.timing.list);
         match seen {
             Seen::Ended(End::Done, list) => {
@@ -345,7 +353,7 @@ impl Hub {
             }
             Seen::Running(_) => {
                 self.forget(&id);
-                Err("Mango did not say in time which agents can be called.".into())
+                Err("Mango did not answer the request in time.".into())
             }
             other => self.outcome(&id, other).map(text),
         }
@@ -406,6 +414,8 @@ ask_agent waits for the reply; a long task answers \"still working\" with an id,
 call broke off with a connection error, the other agent goes on: call wait_agent without an id to collect it. Each \
 call starts a chat of its own in Mango, which the user can open, and spends that agent's account.";
 
+const ORCHESTRATOR: &str = "When asked for an Orchestrator, use orchestrator_create for the native Mango Orchestrator in this project. Never substitute subagents. The user reviews the draft before starting. Check progress and the final reply with orchestrator_status.";
+
 fn tools() -> Value {
     let read_only = json!({ "readOnlyHint": true });
     json!([
@@ -437,14 +447,41 @@ impl mcp_http::Service for Agents {
     fn session(&self, token: &str) -> Option<Session> {
         self.hub.session(token)
     }
-    fn info(&self) -> (&'static str, &'static str, &'static str) {
-        (SERVER_NAME, "Mango agents", INSTRUCTIONS)
+    fn info(&self, session: &Self::Session) -> (&'static str, &'static str, &'static str) {
+        static BOTH: std::sync::LazyLock<String> =
+            std::sync::LazyLock::new(|| format!("{ORCHESTRATOR}\n{INSTRUCTIONS}"));
+        let instructions = match (session.agents, session.orchestrator) {
+            (true, true) => BOTH.as_str(),
+            (false, true) => ORCHESTRATOR,
+            _ => INSTRUCTIONS,
+        };
+        (SERVER_NAME, "Mango agents", instructions)
     }
-    fn tools(&self) -> Value {
-        tools()
+    fn tools(&self, session: &Self::Session) -> Value {
+        let mut list = if session.agents { tools() } else { json!([]) };
+        if session.orchestrator {
+            list.as_array_mut().unwrap().extend([
+                json!({ "name": "orchestrator_create", "description": ORCHESTRATOR,
+                    "inputSchema": { "type": "object", "additionalProperties": false,
+                        "properties": { "prompt": { "type": "string", "description": "A self-contained goal with relevant context from this chat.", "maxLength": 12000 } },
+                        "required": ["prompt"] } }),
+                json!({ "name": "orchestrator_status", "description": "Read the state, progress and result of this chat's Mango Orchestrator run.",
+                    "annotations": { "readOnlyHint": true }, "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false } }),
+            ]);
+        }
+        list
     }
     fn call(&self, session: &Session, name: &str, args: &Value) -> Result<Value, String> {
         match name {
+            "orchestrator_create" if session.orchestrator => {
+                let goal = args.get("prompt").and_then(Value::as_str).unwrap_or("").trim();
+                if goal.is_empty() || goal.chars().count() > 12000 {
+                    return Err("Give a goal of up to 12000 characters.".into());
+                }
+                self.hub.quick(session, "orchestrator_create", &json!({ "prompt": goal }))
+            }
+            "orchestrator_status" if session.orchestrator => self.hub.quick(session, "orchestrator_status", &json!({})),
+            _ if !session.agents => Err("Tool unavailable in this chat.".into()),
             "list_agents" => self.hub.list(session),
             "ask_agent" => self.hub.ask(session, args),
             "wait_agent" => self.hub.wait(session, args),
@@ -487,13 +524,13 @@ fn started(app: &AppHandle) -> Result<(u16, Arc<Hub>), String> {
 /// The chat's `mango-agents` server, for a run of `client` (the CLI: claude, codex, opencode) in the project at
 /// `project_path`: on this computer, or (`env://…`) inside its environment through a reverse SSH forward.
 #[tauri::command]
-pub async fn agents_mcp(app: AppHandle, thread_id: String, client: String, project_path: String) -> Result<AgentsMcp, String> {
+pub async fn agents_mcp(app: AppHandle, thread_id: String, client: String, project_path: String, agents: bool, orchestrator: bool) -> Result<AgentsMcp, String> {
     if thread_id.is_empty() || thread_id.len() > 200 {
         return Err("Invalid chat id".into());
     }
     crate::git::blocking(move || {
         let (port, hub) = started(&app)?;
-        let token = hub.register(&thread_id, &client);
+        let token = hub.register(&thread_id, &client, agents, orchestrator);
         // A run in a remote environment calls through a forward into the environment, as the browser tools do.
         // Its requests arrive from that forward with the loopback `Host` of the port inside, which `mcp_http::check` admits.
         let base = match crate::browser_remote::agent_port(&app, &project_path, SERVER_NAME, port)? {
@@ -503,7 +540,8 @@ pub async fn agents_mcp(app: AppHandle, thread_id: String, client: String, proje
         Ok(AgentsMcp {
             url: format!("{base}/mcp/{token}"),
             name: SERVER_NAME.into(),
-            read_only_tools: READ_ONLY.iter().map(|s| s.to_string()).collect(),
+            read_only_tools: READ_ONLY.iter().filter(|_| agents).copied()
+                .chain(orchestrator.then_some("orchestrator_status")).map(String::from).collect(),
             timeout_sec: CLIENT_TIMEOUT_SECS,
         })
     })
@@ -560,7 +598,7 @@ mod tests {
     }
 
     fn session(wait_ms: u64) -> Session {
-        Session { thread: "t-1".into(), wait: Duration::from_millis(wait_ms) }
+        Session { agents: true, orchestrator: false, thread: "t-1".into(), wait: Duration::from_millis(wait_ms) }
     }
 
     fn content(v: &Value) -> String {
@@ -620,7 +658,7 @@ mod tests {
         assert!(hub.wait(&session(10), &json!({ "id": "call-nope" })).unwrap_err().contains("no call with id"));
         let first = content(&hub.ask(&session(50), &json!({ "agent": "codex", "prompt": "x" })).unwrap());
         let id = first.split('"').nth(1).unwrap().to_string();
-        let other = Session { thread: "t-2".into(), wait: Duration::from_millis(10) };
+        let other = Session { agents: true, orchestrator: false, thread: "t-2".into(), wait: Duration::from_millis(10) };
         assert!(hub.wait(&other, &json!({ "id": id })).is_err());
     }
 
@@ -639,7 +677,7 @@ mod tests {
         let again = content(&hub.wait(&s, &json!({})).unwrap());
         assert!(again.contains("handed out before") && again.ends_with("Looked at: cut off"), "{again}");
         // Another chat never gets it.
-        let other = Session { thread: "t-2".into(), wait: Duration::from_millis(10) };
+        let other = Session { agents: true, orchestrator: false, thread: "t-2".into(), wait: Duration::from_millis(10) };
         assert!(hub.wait(&other, &json!({})).is_err());
         assert!(hub.wait(&other, &json!({ "id": id })).is_err());
     }
@@ -698,8 +736,8 @@ mod tests {
     #[test]
     fn http_round_trip_with_checks() {
         let hub = hub_with(answers_after(Duration::from_millis(20)));
-        let token = hub.register("t-1", "claude");
-        assert_eq!(hub.register("t-1", "claude"), token, "one token per chat");
+        let token = hub.register("t-1", "claude", true, false);
+        assert_eq!(hub.register("t-1", "claude", true, false), token, "one token per chat");
         let port = start(hub.clone()).unwrap();
         let path = format!("/mcp/{token}");
 
@@ -739,7 +777,7 @@ mod tests {
     #[ignore]
     fn real_claude_waits_past_its_default_limit() {
         let hub = hub_timed(answers_after(Duration::from_secs(75)), Timing::default());
-        let token = hub.register("t-1", "claude");
+        let token = hub.register("t-1", "claude", true, false);
         let port = start(hub).unwrap();
         let config = json!({ "mcpServers": { SERVER_NAME: { "type": "http", "url": format!("http://127.0.0.1:{port}/mcp/{token}"), "timeout": CLIENT_TIMEOUT_SECS * 1000 } } });
         let dir = std::env::temp_dir().join(format!("mango-agents-mcp-{}", std::process::id()));
@@ -756,6 +794,22 @@ mod tests {
         let said = String::from_utf8_lossy(&out.stdout);
         println!("{:?}\n{said}\n{}", out.status, String::from_utf8_lossy(&out.stderr));
         assert!(said.contains("Looked at: ping"), "{said}");
+    }
+
+    #[test]
+    fn orchestrator_permissions_are_independent() {
+        use crate::mcp_http::Service;
+        let hub = hub_with(answers_after(Duration::ZERO));
+        let service = Agents { hub: hub.clone() };
+        let old = hub.register("t-1", "claude", true, false);
+        assert!(service.call(&hub.session(&old).unwrap(), "orchestrator_create", &json!({ "prompt": "go" })).is_err());
+        let next = hub.register("t-1", "claude", false, true);
+        assert!(hub.session(&old).is_none());
+        let s = hub.session(&next).unwrap();
+        assert_eq!(service.tools(&s).as_array().unwrap().len(), 2);
+        assert!(service.call(&s, "ask_agent", &json!({ "agent": "codex", "prompt": "go" })).is_err());
+        assert!(service.call(&s, "orchestrator_create", &json!({ "prompt": " " })).is_err());
+        assert!(service.call(&s, "orchestrator_create", &json!({ "prompt": "go" })).is_ok());
     }
 
     #[test]

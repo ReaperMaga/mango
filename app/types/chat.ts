@@ -113,6 +113,8 @@ export interface Attachment {
 }
 
 export interface Message {
+  /** Native Mango run linked to this message. */
+  orchestratorId?: string
   id: string
   role: 'user' | 'agent'
   parts: Part[]
