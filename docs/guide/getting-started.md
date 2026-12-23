@@ -52,7 +52,7 @@ Git never waits on a password prompt inside Mango. For private repositories, set
 Once a project is open the window has these parts:
 
 - **Title bar**: the sidebar button, the project menu, the branch and the worktrees; at the right what needs you, the run configuration and the terminal button.
-- **Sidebar** on the left: **New chat**, **Search** (the command palette), and all your open projects with their chats. At the bottom are your agent with its plan and usage, Help and Settings.
+- **Sidebar** on the left: **New chat**, **Search** (the command palette), and all your open projects with their chats. Click **Plugins** below the projects to hide or show the plugin list. At the bottom are your agent with its plan and usage, Help and Settings.
 - **Chats** in the middle: tabs, one pane or two side by side.
 - **Tool window** on the right: Files, [Changes](./changes), GitHub or GitLab, the Orchestrator run, the project's environment and plugins, as tabs of one window. While it is closed, their icons are at the end of the tab bar.
 - **Terminal** at the bottom, toggled with <kbd>Ctrl</kbd> <kbd>J</kbd>. See [Terminal](./terminal).
