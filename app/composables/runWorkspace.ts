@@ -69,8 +69,6 @@ export interface PrivateReply {
   model: string
   phase?: string
   task?: string
-  revision: number
-  updatedAt: number
   usage?: number
   text: string
   ids: string[]
@@ -117,7 +115,8 @@ function newView() {
     editing: null as FeedbackItem | null,
     goal: null as RunDraft | null,
     transcript: [] as PrivateReply[],
-    model: '', asking: false, askError: '',
+    /** The question Mango is answering right now. */
+    asking: '', askError: '',
   })
 }
 export type RunView = ReturnType<typeof newView>

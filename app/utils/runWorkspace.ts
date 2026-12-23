@@ -132,8 +132,8 @@ export function matchCaptures(shots: Capture[], question: string) {
 
 /** Invalid explicit references must not silently fall back to the currently inspected phase. */
 /**
- * Ask Mango's model choice: `''` reads the record locally, a bare id is a Claude model, and
- * `opencode:<provider/model>` (or `opencode:default`) one of OpenCode's.
+ * Ask Mango's model choice: a bare id is a Claude model, `opencode:<provider/model>` (or `opencode:default`) one of
+ * OpenCode's.
  */
 export const OPENCODE_ASK = 'opencode:'
 export function askTarget(choice: string): { agent: 'claude' | 'opencode'; model: string } {

@@ -32,17 +32,20 @@ function goal() {
 </script>
 
 <template>
-  <div class="m-head"><h3>{{ t('teamUI.side.private') }}</h3><span class="m-head__e"><UiButton v-if="ui.transcript.length" variant="ghost" size="sm" class="an__clear" :disabled="ui.asking" @click="ui.transcript = []">{{ t('runUI.clear') }}</UiButton></span></div>
+  <div class="m-head"><h3>{{ t('teamUI.side.private') }}</h3><span class="m-head__e"><UiButton v-if="ui.transcript.length" variant="ghost" size="sm" class="an__clear" :disabled="!!ui.asking" @click="ui.transcript = []">{{ t('runUI.clear') }}</UiButton></span></div>
   <div aria-live="polite">
     <article v-for="(r, i) in ui.transcript" :key="i" class="an">
       <p class="m-note m-second selectable">{{ r.question }}</p>
       <ChatAttachmentList v-if="r.files.length" class="an__files" :attachments="r.files" />
-      <p class="m-note an__a selectable">{{ redactCredentials(r.text) }}</p>
+      <div class="m-note an__a selectable"><ChatMarkdown :text="redactCredentials(r.text)" :base="run.projectPath" /></div>
       <div v-if="r.ids.length" class="an__pics"><OrchestratorThumb v-for="s in shots(r.ids)" :key="s.id" :run="run" :shot="s" @open="ui.shot = s.id" /></div>
-      <p class="m-note m-small m-quiet">{{ [answeredBy(r), r.updatedAt !== run.updatedAt ? t('runUI.outdated') : ''].filter(Boolean).join(' · ') }}</p>
+      <p class="m-note m-small m-quiet">{{ answeredBy(r) }}</p>
       <button v-if="phase(r.phase)" type="button" class="m-row m-row--flat m-row--end0" @click="r.task ? selectTask(run, data.steps, r.task) : selectPhase(run, r.phase!)"><span class="m-cut">{{ phaseName(phase(r.phase)) }}</span></button>
     </article>
-    <p v-if="ui.asking" class="m-note is-run" role="status">{{ t('teamUI.side.asking') }}</p>
+    <article v-if="ui.asking" class="an">
+      <p class="m-note m-second selectable">{{ ui.asking }}</p>
+      <p class="m-note is-run" role="status">{{ t('teamUI.side.asking') }}</p>
+    </article>
   </div>
   <div v-if="last && canTell" class="an__acts">
     <UiButton size="sm" @click="tell">{{ t('runUI.share') }}</UiButton>
@@ -55,7 +58,8 @@ function goal() {
 
 <style scoped>
 .an + .an { margin-top: 8px; }
-.an__a { color: var(--fg); white-space: pre-wrap; }
+.an__a { color: var(--fg); }
+.an__a :deep(.md) { font-size: var(--text-sm); line-height: var(--lh-sm); }
 .an__files { padding: 4px 8px; }
 .an__pics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 4px 8px; }
 .an__acts { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 8px; }

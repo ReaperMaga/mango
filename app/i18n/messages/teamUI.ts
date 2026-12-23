@@ -187,7 +187,7 @@ const groups = {
     draft: ['The team shows here once the run starts.', 'Das Team erscheint hier, sobald der Lauf beginnt.', 'Команда появится здесь после старта.'],
     open: ['Open the setup', 'Einrichtung öffnen', 'Открыть настройку'],
     private: ['Only you and Mango', 'Nur du und Mango', 'Только вы и Mango'],
-    asking: ['Reading the run…', 'Liest den Lauf…', 'Читает запуск…'],
+    asking: ['Thinking…', 'Denkt nach…', 'Думает…'],
     asGoal: ['Use as goal…', 'Als Ziel verwenden…', 'Сделать целью…'],
     open_: ['Open findings', 'Offene Befunde', 'Открытые замечания'],
     made: ['Made so far', 'Bisher gemacht', 'Сделано'],

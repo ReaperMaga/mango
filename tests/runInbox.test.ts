@@ -16,7 +16,7 @@ function planned() {
   return run
 }
 
-test('Ask Mango resolves explicit phases and bounds previous turns without leaking private messages', () => {
+test('Ask Mango knows the whole run, resolves explicit phases and bounds previous turns without leaking private messages', () => {
   const o = planned()
   const phase = o.phases[0]!
   phase.summary = 'Done\npassword=hunter2'
@@ -26,11 +26,24 @@ test('Ask Mango resolves explicit phases and bounds previous turns without leaki
   assert.equal(result.phaseId, phase.id)
   assert.match(result.prompt, /Export financial data/)
   assert.match(result.prompt, /conversation-4/)
-  assert.doesNotMatch(result.prompt, /hunter2|forward this message|secret123|conversation-0|Change email/)
+  assert.match(result.prompt, /Build a shop/)
+  assert.match(result.prompt, /Change email/)
+  assert.match(result.prompt, /"askedAboutPhase":1/)
+  assert.doesNotMatch(result.prompt, /hunter2|forward this message|secret123|conversation-0/)
   assert.equal(runContext(o, 'Phase 90', phase.id).phaseId, undefined)
 })
 
-test('Ask Mango distinguishes completion, exceptions, negative checks and stale proof in both answer paths', () => {
+test('Ask Mango keeps the reports of the phase asked about when a run is too long for all of them', () => {
+  const o = planned()
+  o.phases = Array.from({ length: 24 }, (_, i) => ({ ...structuredClone(o.phases[0]!), id: 'p' + i, title: 'Part ' + i, summary: `start-${i} ` + 'x'.repeat(2300) + ` end-${i}.` }))
+  const { prompt } = runContext(o, 'How did it go?', 'p20')
+  assert.ok(prompt.length < 50000)
+  assert.match(prompt, /end-20\./)
+  assert.match(prompt, /start-3 /)
+  assert.doesNotMatch(prompt, /end-3\./)
+})
+
+test('Ask Mango distinguishes completion, exceptions, negative checks and stale proof', () => {
   const o = planned()
   o.status = 'done'
   o.checks = 1

@@ -195,7 +195,7 @@ const placeholder = computed(() => {
 /** What happens to it, once something is written. */
 const hint = computed(() => {
   if (!ui.text.trim() && !ui.files.length) return ''
-  if (isPrivate.value) return ui.model ? t(askTarget(ui.model).agent === 'opencode' ? 'runUI.quotaOpenCode' : 'runUI.quota') + (ui.transcript.length ? ' ' + t('runUI.modelHistory') : '') : ''
+  if (isPrivate.value) return t(askTarget(asking.model.value).agent === 'opencode' ? 'runUI.quotaOpenCode' : 'runUI.quota') + (ui.transcript.length ? ' ' + t('runUI.modelHistory') : '')
   if (answers.value) return ''
   if (ui.files.length && canSteer.value && ui.now) return t('runUI.filesLater')
   if (ui.to) return t('runUI.direct')
@@ -230,9 +230,10 @@ async function send(steer = ui.now) {
   const body = ui.text
   if (isPrivate.value) {
     const scope = props.data.steps.all.get(ui.selected ?? '')?.phase ?? undefined
-    if (await asking.ask(body, ui.files, scope)) {
+    const answer = asking.ask(body, ui.files, scope)
+    useRunTool()
+    if (await answer) {
       if (ui.text === body) { ui.text = ''; ui.files = [] }
-      useRunTool()
     }
     return
   }
@@ -268,7 +269,7 @@ const line = computed(() => error.value || ui.askError || said.value || waiting.
     v-model:busy="busy"
     :run="run"
     :private-question="isPrivate"
-    :disabled="sending || ui.asking"
+    :disabled="sending || !!ui.asking"
     :placeholder="placeholder"
     :maxlength="4000"
     :shots="data.groups.map(g => g.at(-1)!).reverse()"

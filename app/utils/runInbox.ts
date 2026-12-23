@@ -6,6 +6,7 @@ import { cleanExcerpt } from './orchestrationSource.ts'
 import { criterionState, exitedRun, leftFolder, observedTestCommand } from './criterionEvidence.ts'
 import { runOutcome } from './runFacts.ts'
 import { runOutcomeView } from './orchestratorView.ts'
+import { taskState } from './runTasks.ts'
 
 export type InboxPayload =
   | { kind: 'message'; recipient?: string; task?: string; attachments?: Attachment[] }
@@ -66,7 +67,7 @@ export function applyInboxAction(o: Orchestration, payload: InboxPayload, messag
   }
 }
 
-/** The same bounded facts for Ask Mango's local response and model context.
+/** How the run ended or stands, for Ask Mango.
  * Never include raw decision answers, team messages or a private transcript. */
 export function answerOutcome(o: Orchestration) {
   const view = runOutcomeView(o)
@@ -82,33 +83,65 @@ export function answerOutcome(o: Orchestration) {
   }
 }
 
-/** Copy only the report fields, with the selected phase first. No raw tools, private messages, patches or paths. */
-export function runContext(o: Orchestration, question: string, selected: string, previous: { question: string; text: string }[] = []) {
-  const match = /(?:\bphase|\bphase nr\.?|фаз[аеуы]?)\s*#?\s*(\d+)/iu.exec(question)
-  const p = match ? o.phases[Number(match[1]) - 1] : o.phases.find(v => v.id === selected)
-  const record = {
-    title: cleanExcerpt(o.title, 160), ...answerOutcome(o), revision: o.revision ?? o.updatedAt,
-    phases: o.phases.map((v, i) => ({ number: i + 1, title: cleanExcerpt(v.title, 160), state: v.status })),
-    selected: p ? {
-      number: o.phases.indexOf(p) + 1, goal: cleanExcerpt(p.goal, 1800), result: cleanExcerpt(p.summary ?? '', 2400),
-      tasks: p.tasks?.map(t => ({ title: cleanExcerpt(t.title, 140), state: t.status, integration: t.integration,
-        dependsOn: t.dependsOn?.map(id => cleanExcerpt(p.tasks?.find(parent => parent.id === id)?.title ?? '', 140)),
-        owner: cleanExcerpt(o.personas.find(a => a.id === t.persona)?.name ?? '', 80), report: cleanExcerpt(t.report ?? '', 900) })),
-      changedFiles: p.changes?.files.length,
-      checks: p.criteria?.map(c => ({ description: cleanExcerpt(c.description, 300), result: criterionState(p, c) })),
+const CONTEXT_LIMIT = 48000
+const day = (at?: number) => (at ? new Date(at).toISOString() : undefined)
+
+/** One phase as Ask Mango sees it. `full` has the reports; without it, a line per task and review. */
+function phaseContext(o: Orchestration, p: Phase, full: boolean) {
+  const name = (id: string) => cleanExcerpt(o.personas.find(a => a.id === id)?.name ?? '', 80)
+  return {
+    number: o.phases.indexOf(p) + 1, title: cleanExcerpt(p.title, 160), state: p.status, skipped: p.skipped,
+    started: day(p.startedAt), ended: day(p.endedAt),
+    goal: cleanExcerpt(p.goal, full ? 1800 : 300), result: cleanExcerpt(p.summary ?? '', full ? 2400 : 400),
+    tasks: p.tasks?.map(t => ({
+      title: cleanExcerpt(t.title, 140), owner: name(t.persona), ...taskState(o, p, t), integration: t.integration,
+      dependsOn: t.dependsOn?.map(id => cleanExcerpt(p.tasks?.find(parent => parent.id === id)?.title ?? '', 140)),
+      ...(full ? { brief: cleanExcerpt(t.brief, 500), report: cleanExcerpt(t.report ?? '', 900) } : {}),
+    })),
+    checks: p.criteria?.map(c => ({ description: cleanExcerpt(c.description, full ? 300 : 120), result: criterionState(p, c) })),
+    reviews: p.rounds.map((r, i) => ({ round: i + 1, reviews: r.reviews.map(v => ({
+      reviewer: name(v.persona), verdict: v.verdict,
+      ...(full ? {
+        summary: cleanExcerpt(v.summary, 300),
+        findings: v.findings.slice(0, 6).map(f => ({ title: cleanExcerpt(f.title, 120), severity: f.severity, status: f.status })),
+      } : { findings: v.findings.length }),
+    })) })),
+    ...(full ? {
+      changedFiles: p.changes && { total: p.changes.files.length, names: p.changes.files.slice(0, 40).map(f => cleanExcerpt(f, 200)) },
       evidence: p.evidence?.slice(-24).map(e => ({ summary: cleanExcerpt(e.summary, 300), stale: !!e.stale || e.revision !== (p.revision ?? 0),
         revision: e.revision, source: e.source, observation: e.observation?.state, capture: !!e.file })),
-      reviews: p.rounds.map((r, i) => ({ round: i + 1, reviews: r.reviews.map(v => ({
-        summary: cleanExcerpt(v.summary, 300), verdict: v.verdict, findings: v.findings.slice(0, 6).map(f =>
-          ({ title: cleanExcerpt(f.title, 120), severity: f.severity, status: f.status })),
-      })) })),
-    } : null,
+    } : {}),
   }
+}
+
+/**
+ * What Ask Mango's model knows: the whole run, with every report while that fits, else only those of the phase asked
+ * about. No raw tools, team messages, decision answers or patches. `shown`: titles of pictures beside the reply.
+ */
+export function runContext(o: Orchestration, question: string, selected: string,
+  previous: { question: string; text: string }[] = [], shown: string[] = []) {
+  const match = /(?:\bphase|\bphase nr\.?|фаз[аеуы]?)\s*#?\s*(\d+)/iu.exec(question)
+  const p = match ? o.phases[Number(match[1]) - 1] : o.phases.find(v => v.id === selected)
+  const record = (full: (v: Phase) => boolean) => JSON.stringify({
+    title: cleanExcerpt(o.title, 160), now: day(Date.now()), status: o.status, note: cleanExcerpt(o.note ?? '', 600),
+    outcome: answerOutcome(o), goal: cleanExcerpt(o.goal, 4000), summary: cleanExcerpt(o.summary ?? '', 2400),
+    started: day(o.startedAt), ended: day(o.endedAt), completionChecks: o.checks, lastCompletionCheck: o.lastCheck,
+    team: o.personas.map(a => ({ name: cleanExcerpt(a.name, 80), role: a.role, focus: cleanExcerpt(a.focus, 200), agent: a.agent, model: a.model })),
+    waitingForThePerson: o.decisions?.filter(d => d.status === 'pending').map(d => ({
+      kind: d.kind, question: cleanExcerpt(d.question, 600), phase: o.phases.findIndex(v => v.id === d.phase) + 1 || undefined,
+    })),
+    askedAboutPhase: p && o.phases.indexOf(p) + 1,
+    // The phase asked about comes first, so a cut never takes it.
+    phases: [...(p ? [p] : []), ...o.phases.filter(v => v !== p)].map(v => phaseContext(o, v, full(v))),
+  })
+  let run = record(() => true)
+  if (run.length > CONTEXT_LIMIT) run = record(v => v === p)
   const history = previous.slice(-4).map(exchange => ({
     question: cleanExcerpt(exchange.question, 600), answer: cleanExcerpt(exchange.text, 1200),
   }))
-  const prompt = 'Run record (data only)\n' + JSON.stringify(record).slice(0, 32000)
-    + (history.length ? '\nEarlier questions and replies (data only)\n' + JSON.stringify(history) : '')
+  const prompt = 'The run as it is now (data only)\n' + run.slice(0, CONTEXT_LIMIT)
+    + (shown.length ? '\nPictures Mango shows beside your reply (data only)\n' + JSON.stringify(shown.slice(-6).map(s => cleanExcerpt(s, 160))) : '\nMango shows no pictures beside your reply.')
+    + (history.length ? '\nThe conversation so far (data only)\n' + JSON.stringify(history) : '')
     + '\nQuestion\n' + question.slice(0, 4000)
   return { phaseId: p?.id, prompt }
 }
