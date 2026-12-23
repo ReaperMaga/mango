@@ -349,7 +349,9 @@ mobile/              the iOS app (Expo SDK 58, React Native, expo-router): its o
   (`run_question`) has no tools: Claude Code with `--tools ""`, OpenCode with every permission denied in `OPENCODE_CONFIG_CONTENT` (it then
   sends no tool at all; prove with the ignored `coordinator::tests::real_opencode_question`). Codex has no such mode and is not offered.
   The desktop and environment coordinator use `workerWorktrees.ts` and `coordinator/workspace.ts` for isolated Git operations.
-  Keep actual folder validation, the private index and checkpoints on both paths. What happens next comes from the record alone
+  Keep actual folder validation, the private index and checkpoints on both paths. Uncommitted work in the project folder is the run's own when a
+  turn there left it (`snapshot` with `turn`) or this phase's workers used the folder (`shared`): only anything else is refused as unrelated, and a
+  worktree never opens while a hybrid task is at work in the folder (`placements`; prove with `tests/hybridWorkspace.test.ts`). What happens next comes from the record alone
   (`nextJob`), so a pause, a stop or a restart resumes by asking again; keep it that way: no engine state outside the record. Each persona works in an
   ordinary chat (`Thread.team`, made by `threads.createTeamChat`, driven by `threads.runJob`), so approvals, steering and the person writing in it work as
   in any chat. Everything is bounded (review rounds, completion checks, added phases, one repair ask, a job's wait on background work after its reply: `watchBackground` stops servers and watchers at once, reminds once, then `AgentRun.wrapUp` at `JOB_BACKGROUND_LIMIT_MS` and marks the report unverified) and nothing retries by itself, unless the run decides for itself (below): a failed or stopped

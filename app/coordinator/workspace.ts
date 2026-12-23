@@ -68,6 +68,7 @@ export function workspaceOperation(folder: string, request: WorkspaceRequest, au
   if (realpathSync.native(data) !== data) throw new Error('Unsafe workspace metadata directory.')
   const key = digest(dir, run, phase, task ?? '')
   const file = join(data, key + '.json')
+  /** The tree the run last left in the project folder: after a turn that worked there, or after an integration. */
   const current = join(data, 'integrated')
   const path = join(dirname(dir), basename(dir) + '-mango-' + key)
   const branch = 'feat/mango-' + key
@@ -135,6 +136,7 @@ export function workspaceOperation(folder: string, request: WorkspaceRequest, au
   if (op === 'snapshot') {
     if (task !== undefined) throw new Error('A phase snapshot cannot replace a worker record.')
     const now = tree(dir)
+    if (request.turn === true) save(current, now)
     return { changes: phaseSnapshot(now), ...identities(dir, now) }
   }
   if (!task) throw new Error('Missing worker task.')
@@ -152,7 +154,8 @@ export function workspaceOperation(folder: string, request: WorkspaceRequest, au
   }
   if (rec.key !== key || !previous && rec.head !== head || rec.path !== path || rec.branch !== branch) throw new Error('The task base changed. Inspect the worktree before continuing.')
   if (op === 'open' && !saved) {
-    if (!clean() && (!existsSync(current) || readFileSync(current, 'utf8') !== rec.base)) throw new Error('The project has unrelated changes. Integrate or set them aside before starting this task.')
+    // Uncommitted work of the run itself is an input like any other. Anything else may be the person's: they decide.
+    if (request.shared !== true && !clean() && (!existsSync(current) || readFileSync(current, 'utf8') !== rec.base)) throw new Error('The project has unrelated changes. Integrate or set them aside before starting this task.')
     if (alongside) {
       rec.alongside = alongside
       rec.checkout = checkout()
@@ -232,7 +235,8 @@ export function workspaceOperation(folder: string, request: WorkspaceRequest, au
       return a === b || a.startsWith(b + '/') || b.startsWith(a + '/')
     }))) throw new Error('The previous phase changed an independent task input. Inspect both diffs before integrating.')
   }
-  if (now !== baseline && last() !== now) throw new Error('The project changed outside this run. Inspect both changes before integrating.')
+  // Beside workers in the folder itself it moves on by their edits. Overlapping files are still refused below.
+  if (request.shared !== true && now !== baseline && last() !== now) throw new Error('The project changed outside this run. Inspect both changes before integrating.')
   const other = names(rec.base, now)
   if (other.length >= 500 || delta.files.some(f => other.includes(f))) throw new Error('Worker changes overlap. Inspect both diffs and resolve the conflict.')
   const patch = diff(rec.base, result)

@@ -120,6 +120,8 @@ function sharedBatch(queue: PhaseTask[], active: PhaseTask[], capacity: number, 
 /** No mutation during view rendering or nextJob. Reserve the entire batch atomically at beginJob. */
 export function placements(o: Orchestration, p: Phase, tasks: PhaseTask[]) {
   const all = o.phases.flatMap(phase => phase.tasks ?? [])
+  /** Hybrid: a task at work in the project folder itself, from before this batch. */
+  const busy = o.settings.workspace === 'hybrid' ? all.find(t => t.status === 'working' && !t.isolated) : undefined
   const active = all.filter(t => t.status === 'working' || pendingQuestion(o, t) ||
     t.status === 'done' && t.isolated && t.integration !== 'integrated')
   const slots = o.personas.filter(x => x.role === 'worker')
@@ -168,13 +170,16 @@ export function placements(o: Orchestration, p: Phase, tasks: PhaseTask[]) {
       continue
     }
     const overlap = readOnly ? undefined : active.find(x => !x.isolated && conflicts(t, x))
+    // A worktree keeps the folder's content as it was when it opened, so it never opens on the half-finished edits of a
+    // turn at work there. Beside such a turn, hybrid shares the folder where the scopes allow it and waits where not.
     const isolated = t.isolated ?? (o.settings.workspace === 'isolated' ||
-      o.settings.workspace === 'hybrid' && (!t.writes?.length || !!overlap ||
-        tasks.some(x => x !== t && x.status === 'pending' && conflicts(t, x))))
-    if (overlap && !isolated) {
+      o.settings.workspace === 'hybrid' && (!t.writes?.length || !busy && (!!overlap ||
+        tasks.some(x => x !== t && x.status === 'pending' && conflicts(t, x)))))
+    const holder = isolated ? busy : overlap
+    if (holder) {
       waits.set(t.id, 'waitFiles')
-      reasons.set(t.id, 'File scope reserved by ' + overlap.title)
-      holders.set(t.id, overlap.id)
+      reasons.set(t.id, 'File scope reserved by ' + holder.title)
+      holders.set(t.id, holder.id)
       continue
     }
     const eligible = t.handoff ? o.personas.filter(s => s.role === 'lead') : slots
