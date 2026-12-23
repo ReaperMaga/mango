@@ -118,6 +118,10 @@ For runs without workflow requirements, to keep a run moving without those revie
 
 ## While it runs
 
+**Overall progress** appears above the graph, timeline and results, and in the chat that created the run. It shows the last completed work, active assignments, pending work, failed tasks and open findings. The timestamp comes from the run record. Click the heading to collapse the details.
+
+The percentage estimates progress across phases, including work and review within each phase. It can change when the plan changes. Mango hides the percentage if a record claims completion without meeting the completion checks. The report uses local run data and makes no model calls.
+
 The box at the bottom of the run always says where it is and offers the one thing to do about it: **Pause**, **Resume**, the answers to a question, or **New run** once it is done. Select that line to jump to the step it talks about. The switch beside it changes how you look at the run:
 
 - **Graph**: [the run, step by step](#run-graph).

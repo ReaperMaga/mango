@@ -15,6 +15,7 @@ const orch = useOrchestrator()
 const ws = useWorkspace()
 const { t } = useI18n()
 const { data } = useRunData(props.run)
+const stats = computed(() => orch.statsOf(props.run.id))
 const ui = runView(props.run)
 const host = useDialogHost(props.run)
 const archived = computed(() => !!props.run.archived)
@@ -48,7 +49,7 @@ watchEffect(() => {
  */
 const diagnostic = computed(() => {
   const o = props.run
-  const advice = recoveryAdvice(o, orch.statsOf(o.id)?.job)
+  const advice = recoveryAdvice(o, stats.value?.job)
   const failure = recoveryFailure(o)
   if (failure !== null && (o.outcome?.kind === 'incomplete' || advice === 'queued')) {
     return [t(`runUI.${failure.message}`), failure.detail].filter(Boolean).join(' ')
@@ -119,6 +120,7 @@ const menu = computed<MenuItem[]>(() => {
     <OrchestratorFind v-if="run.phases.length" :data="data" :pane-id="paneId" :active="active" />
     <div ref="scroll" class="orun__b" tabindex="-1">
       <div class="m-col">
+        <OrchestratorBrief v-if="stats" :run="run" :stats="stats" />
         <OrchestratorTimeline v-if="ui.look === 'time'" :data="data" />
         <OrchestratorMade v-else-if="ui.look === 'made'" :data="data" />
         <OrchestratorRunGraph v-else ref="graph" :data="data" :menu="menu" />

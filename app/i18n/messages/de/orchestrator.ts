@@ -1,5 +1,15 @@
 /** The orchestrator: a team of personas that builds a project in phases (`stores/orchestrator.ts`). */
 export const orchestrator = {
+  brief: {
+    failed: '{n} fehlgeschlagen',
+    title: 'Gesamtfortschritt',
+    updated: 'Stand · {time}',
+    phases: '{n}/{total} Phasen',
+    tasks: '{n}/{total} Aufgaben',
+    findings: '{n} offener Befund | {n} offene Befunde',
+    finished: 'Erledigt · {name}',
+    pending: 'Ausstehend · {name}',
+  },
   /** What the engine itself says: why a run paused, and its notifications. */
   engine: {
     notes: {

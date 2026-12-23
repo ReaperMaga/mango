@@ -78,6 +78,8 @@ Agents can do the same by themselves, when you let them (**Settings > Agents > L
 
 ### Orchestrator (a team of agents)
 
+The collapsible [Overall progress](./orchestrator#while-it-runs) report in the run tab and the originating chat updates as the team works. It shows estimated progress, who is doing what, completed and pending work, and the last update time without spending model quota.
+
 A [required GitHub workflow](./orchestrator#required-github-workflow) in the goal overrides the defaults below. For example, “Always create pull requests” or “Immer einen PR erstellen” requires a verified issue, a dedicated branch and a PR for each phase. Mango verifies the commit and PR again before reporting success. Open findings, missing evidence and failed publication pause the run. When the goal checks CI, the run's settings offer a [wait for CI](./orchestrator#waiting-for-ci) of 5 to 30 minutes (off by default, when the checks are read once). Failed checks, or checks for another commit, end the wait at once; pending, missing and incomplete ones are read again until the deadline, which a restart never extends. The saved requirements follow the team through retries, new conversations and restarts, including in an environment.
 
 Start from a goal, chat message, linked issue, failed CI job or Planner item. The [Orchestrator](./orchestrator) opens an editable draft with one lead. The setup draws the team in the order it works: add up to eight general workers and up to 11 reviewers, choose who each one is on its card, or have reviewers suggested for the goal. Below it you decide how the run works: permissions, commits, required tests, what workers share and the review limits. You can also attach files. A recording only inserts editable text.

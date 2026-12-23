@@ -11,7 +11,8 @@ const orch = useOrchestrator()
 const { t, stateText } = useOrchestratorWords()
 const run = computed(() => linkedRun(props.thread, orch.byId(props.runId)))
 const current = computed(() => run.value && orch.current(props.thread.projectPath)?.id === run.value.id)
-const state = computed(() => run.value && stateText(runState(run.value, orch.statsOf(props.runId), !!orch.pausing[props.runId])))
+const stats = computed(() => orch.statsOf(props.runId))
+const state = computed(() => run.value && stateText(runState(run.value, stats.value, !!orch.pausing[props.runId])))
 </script>
 
 <template>
@@ -23,6 +24,7 @@ const state = computed(() => run.value && stateText(runState(run.value, orch.sta
         <div class="m-second" role="status">{{ t('orchestrator.name') }} · {{ state }}</div>
       </div>
     </div>
+    <OrchestratorBrief v-if="stats && run.status !== 'draft'" :run="run" :stats="stats" />
     <div v-if="current" class="chat-run__actions">
       <UiButton size="sm" @click="openOrchestrator(thread.projectPath)">{{ run.status === 'draft' ? t('agents.orch.review') : t('orchestrator.open') }}</UiButton>
       <UiButton v-if="run.status === 'running'" variant="ghost" size="sm" :loading="!!orch.pausing[run.id]" @click="orch.pause(run.id)">{{ t('orchestrator.overview.pause') }}</UiButton>
