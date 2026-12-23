@@ -1623,8 +1623,10 @@ export type EnvLoginTool = 'claude' | 'codex' | 'opencode' | 'opencode-go' | 'gh
 /** One chat as saved in the chat history (`chats_save`): the chat itself is JSON. */
 export interface ChatRow { id: string; projectPath: string; updatedAt: number; data: string }
 
-/** The saved chat history (`chats_load`): every chat's JSON, and the layout's (null before the first save). */
-export interface ChatSnapshot { threads: string[]; ui: string | null }
+/** A saved chat without its content: `size` is the bytes of its JSON. */
+export interface ChatEntry { id: string; size: number }
+/** What the chat history holds (`chats_index`): its chats, oldest first, and the layout's JSON (null before the first save). */
+export interface ChatIndex { chats: ChatEntry[]; ui: string | null }
 
 /** A chat saved inside an environment (`chats_remote_list`): its revision (when it was saved there, ms), null once deleted. */
 export interface RemoteChatEntry { id: string; rev: number | null }
@@ -2263,8 +2265,10 @@ export interface Commands {
   chat_image: [{ path: string; base: string | null }, ChatImage]
   /** A system notification (text is cut to what systems show). Fails when the system refuses it. */
   notify: [{ title: string; body: string; sound: boolean }, void]
-  /** Every saved chat and the layout, from the chat history database. */
-  chats_load: [Record<string, never>, ChatSnapshot]
+  /** Which chats are saved and how large each is, and the layout, from the chat history database. */
+  chats_index: [Record<string, never>, ChatIndex]
+  /** These chats' JSON (ones that are gone left out). Never the whole history at once: read in batches (`utils/chatLoad.ts`). */
+  chats_read: [{ ids: string[] }, string[]]
   /** Save the chats that changed and delete the removed ones, in one transaction; `ui` only when it changed. */
   chats_save: [{ upsert: ChatRow[]; remove: string[]; ui: string | null }, void]
   /** Every saved Orchestrator run's JSON (`stores/orchestrator.ts`), from the chat history database. */

@@ -109,7 +109,7 @@ test('loading: chats normalization changed are saved, the others are not', () =>
   const kept: Thread[] = []
   for (const t of rows) {
     const n = normalize(t)
-    saves.remember(t, JSON.stringify(t), n)
+    saves.remember(t, JSON.stringify(t), JSON.stringify(n) !== JSON.stringify(t))
     kept.push(n)
   }
   const { s, counted } = sourceOf(kept)
@@ -177,7 +177,7 @@ test('streamed output saves less often than other changes', () => {
 test('rows loaded compare the same before and after their fingerprints are taken in idle time', () => {
   const list = [chat('a'), chat('b'), chat('c')]
   const saves = createSaves()
-  for (const t of list) saves.remember(t, JSON.stringify(t), { ...t })
+  for (const t of list) saves.remember(t, JSON.stringify(t))
   const { s } = sourceOf(list)
   saves.mark('a')
   assert.equal(saves.collect(s), null, 'unchanged, fingerprint taken on the spot')

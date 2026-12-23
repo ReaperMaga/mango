@@ -198,6 +198,7 @@ function askRemove() {
     label: t('settings.projects.remove'),
     danger: true,
     run: async () => {
+      await threads.whenLoaded()
       for (const thread of threads.threads.filter(x => x.projectPath === p.path && !x.parentId)) threads.remove(thread.id)
       ws.closeProject(p.path)
       await ws.forgetProject(p.path)

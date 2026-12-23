@@ -766,6 +766,8 @@ export const useOrchestrator = defineStore('orchestrator', {
       if (!o || o.status === 'running' || drivenRuns.has(id) || this.generating[id]) return false
       // The team's chats: deleted with it, or kept as ordinary chats. One the person is busy in is kept.
       const threads = useThreads()
+      // Its team's chats are not all here yet: it goes with them, once they are.
+      if (threads.loading) { void threads.whenLoaded().then(() => this.remove(id, opts)); return true }
       const ids = new Set([...Object.values(o.chats), ...threads.threads.filter(x => x.team?.run === id).map(x => x.id)])
       for (const chatId of ids) {
         const chat = threads.byId(chatId)
@@ -993,6 +995,7 @@ export const useOrchestrator = defineStore('orchestrator', {
      */
     async generateTeam(id: string, opts: GenerateTeamOptions): Promise<boolean> {
       if (this.generating[id]) return false
+      await useThreads().whenLoaded()
       await this.load()
       const o = this.byId(id)
       if (!o) return false
@@ -1051,6 +1054,7 @@ export const useOrchestrator = defineStore('orchestrator', {
      * works in the background, and the run's status says how it goes.
      */
     async start(id: string) {
+      await useThreads().whenLoaded()
       await this.load()
       await this._syncRemote(id)
       const first = this.byId(id)
@@ -1170,6 +1174,7 @@ export const useOrchestrator = defineStore('orchestrator', {
 
     /** Goes on from the record (`resume`, then the same loop as `start`), after a pause, a stop, a failure or a restart. */
     async resume(id: string, recheck = false) {
+      await useThreads().whenLoaded()
       await this.load()
       const offered = this.byId(id)
       const at = offered?.updatedAt
@@ -1201,6 +1206,8 @@ export const useOrchestrator = defineStore('orchestrator', {
     },
 
     async _resume(id: string, recheck = false) {
+      // A persona's chat not read yet would be made anew.
+      await useThreads().whenLoaded()
       const o = this.byId(id)
       if (!o || o.archived || (o.status !== 'paused' && o.status !== 'failed') || drivenRuns.has(id) || !mayWrite(o)) return
       if (recheck ? !canRecheck(o) : !resumable(o, nextJob(o))) return

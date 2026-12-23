@@ -122,6 +122,8 @@ export const useLanguageServers = defineStore('languageServers', {
       if (this.servers && !force) return
       this.loading = true
       try {
+        // The worktrees chats work in are among the roots.
+        await useThreads().whenLoaded()
         do {
           loadAgain = false
           this.servers = await call('lsp_servers', { roots: this.openRoots() })

@@ -15,7 +15,7 @@ import { isArtwork, openerFor } from '~/utils/fileOpeners'
 import { useBrowser } from '~/stores/browser'
 import type { MarkdownView } from '~/utils/markdownPreview'
 import { isWithin, movedPath, nameOf, parentOf, pathIn } from '~/utils/fileOps'
-import { requiredSuffixes } from '~/plugin-host/fileHooks'
+import { hooksStarted, requiredSuffixes } from '~/plugin-host/fileHooks'
 import { sameEntries } from '~/utils/filesSync'
 import { SplitError, companionsOf, removeTogether, renameTogether, type Folder, type Move } from '~/utils/companions'
 
@@ -456,6 +456,7 @@ export const useFiles = defineStore('files', {
      * Open tabs follow, with their edits, undo history and scroll position. Resolves with every path moved.
      */
     async renameEntry(projectPath: string, from: string, name: string, isDir: boolean): Promise<Move[]> {
+      await hooksStarted()
       const dir = parentOf(from)
       const to = pathIn(dir, name)
       const suffixes = requiredSuffixes(projectPath, from, isDir)
@@ -494,6 +495,7 @@ export const useFiles = defineStore('files', {
 
     /** The files that go with an entry and are there, read from the disk: what a delete has to name. */
     async companionPaths(projectPath: string, path: string, isDir: boolean): Promise<string[]> {
+      await hooksStarted()
       const dir = parentOf(path)
       const { found } = await companionsOf(this._folder(projectPath, dir), nameOf(path), requiredSuffixes(projectPath, path, isDir))
       return found.map(c => pathIn(dir, c.name))
