@@ -2,6 +2,16 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.59.2
+
+### Fixes
+
+- Stop pausing a run over changes its own team left in the project folder.
+
+### Performance
+
+- Open the window at once with a large chat history.
+
 ## 0.59.1
 
 ### Fixes
