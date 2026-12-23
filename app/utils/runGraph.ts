@@ -1471,7 +1471,7 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
       const next = job?.kind === 'work' && job.phase === i && job.tasks.includes(t.id)
       return { status: halt && next ? inFlight(persona, false) : next ? 'ready' : 'queued', persona }
     }
-    const { reservations, reasons, waits } = placementsOf(p)
+    const { reservations, reasons, waits, holders } = placementsOf(p)
     const kind = waits.get(t.id)
     const parentOpen = (t.dependsOn ?? []).map(id => p.tasks?.find(x => x.id === id)).find(x => !x || !taskComplete(x))
     const nodeOf = (x: PhaseTask) => x.fix ? graphNodeId('fix', p.id, x.id, x.fix.batch ? null : attemptKey(null, x.fix.round, null).id) : graphNodeId('task', p.id, x.id, null)
@@ -1496,7 +1496,7 @@ function liveState(o: Orchestration, w: Walk, input: RunLiveInput, timings: RunT
       return { status: 'waiting', reason: { code: 'resource', label: label ? scrubText(label, 100) : null, heldByNodeId: holder(held) }, persona }
     }
     if (kind === 'waitFiles') {
-      const held = activeTasks.find(x => !(reservations.get(x.id)?.isolated ?? x.isolated) && conflicts(t, x))
+      const held = activeTasks.find(x => x.id === holders.get(t.id))
       return { status: 'waiting', reason: { code: 'file', label: sharedPath(t, held), heldByNodeId: holder(held) }, persona }
     }
     if (kind === 'waitDecision') return { status: 'waiting', reason: { code: 'decision', nodeId: null }, persona }
@@ -1695,7 +1695,7 @@ export type TaskWait = {
 }
 export function taskWait(o: Orchestration, p: Phase, t: PhaseTask): TaskWait | null {
   if (t.status !== 'pending') return null
-  const { reservations, reasons, waits } = placements(o, p, p.tasks ?? [])
+  const { reservations, reasons, waits, holders } = placements(o, p, p.tasks ?? [])
   const kind = waits.get(t.id)
   if (!kind && !reasons.has(t.id)) return null
   const named = (x: PhaseTask | undefined): TaskWait['holder'] => {
@@ -1716,7 +1716,7 @@ export function taskWait(o: Orchestration, p: Phase, t: PhaseTask): TaskWait | n
     return { key: kind, holder: named(held), label: label ? scrubText(label, 100) || null : null }
   }
   if (kind === 'waitFiles') {
-    const held = active.find(x => !(reservations.get(x.id)?.isolated ?? x.isolated) && conflicts(t, x))
+    const held = active.find(x => x.id === holders.get(t.id))
     return { key: kind, holder: named(held), label: sharedPath(t, held) }
   }
   if (kind === 'waitDecision') return { key: kind, holder: null, label: null }

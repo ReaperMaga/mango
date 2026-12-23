@@ -1,4 +1,4 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. c4d617d03acf3a09009e6a63bac5b55c
+// Built from app/ by `pnpm coordinator:build`. Do not edit. 139ab77fdafdf8571cb72f0e24a4e259
 // Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/verificationContext.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/coordinator/workspaceRunner.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/chatSaves.ts app/utils/criterionEvidence.ts app/utils/envPath.ts app/utils/envShared.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/orchestratorView.ts app/utils/runAssignments.ts app/utils/runCapabilities.ts app/utils/runCi.ts app/utils/runDecisions.ts app/utils/runEvidence.ts app/utils/runFacts.ts app/utils/runInbox.ts app/utils/runKnowledge.ts app/utils/runObservations.ts app/utils/runRecord.ts app/utils/runRedaction.ts app/utils/runReviewImpact.ts app/utils/runTasks.ts app/utils/runUnattended.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { accessSync, chmodSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, statfsSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
@@ -6885,6 +6885,8 @@ function sharedBatch(queue, active, capacity, readOnly = false) {
 /** No mutation during view rendering or nextJob. Reserve the entire batch atomically at beginJob. */
 function placements(o, p, tasks) {
 	const all = o.phases.flatMap((phase) => phase.tasks ?? []);
+	/** Hybrid: a task at work in the project folder itself, from before this batch. */
+	const busy = o.settings.workspace === "hybrid" ? all.find((t) => t.status === "working" && !t.isolated) : void 0;
 	const active = all.filter((t) => t.status === "working" || pendingQuestion(o, t) || t.status === "done" && t.isolated && t.integration !== "integrated");
 	const slots = o.personas.filter((x) => x.role === "worker");
 	if (!slots.length) slots.push(...o.personas.filter((x) => x.role === "lead"));
@@ -6926,11 +6928,12 @@ function placements(o, p, tasks) {
 			continue;
 		}
 		const overlap = readOnly ? void 0 : active.find((x) => !x.isolated && conflicts(t, x));
-		const isolated = t.isolated ?? (o.settings.workspace === "isolated" || o.settings.workspace === "hybrid" && (!t.writes?.length || !!overlap || tasks.some((x) => x !== t && x.status === "pending" && conflicts(t, x))));
-		if (overlap && !isolated) {
+		const isolated = t.isolated ?? (o.settings.workspace === "isolated" || o.settings.workspace === "hybrid" && (!t.writes?.length || !busy && (!!overlap || tasks.some((x) => x !== t && x.status === "pending" && conflicts(t, x)))));
+		const holder = isolated ? busy : overlap;
+		if (holder) {
 			waits.set(t.id, "waitFiles");
-			reasons.set(t.id, "File scope reserved by " + overlap.title);
-			holders.set(t.id, overlap.id);
+			reasons.set(t.id, "File scope reserved by " + holder.title);
+			holders.set(t.id, holder.id);
 			continue;
 		}
 		const free = (t.handoff ? o.personas.filter((s) => s.role === "lead") : slots).filter((s) => !active.some((x) => x.persona === s.id && (x.status === "working" || x.isolated && x.status === "pending")));
@@ -12490,6 +12493,8 @@ function workspaceSession(o, driver, checkpoint, cancelled = () => false) {
 			writes: task.writes ?? []
 		} : {}
 	});
+	/** Whether a worker has started in the project folder itself in this phase. From the record, so a restart knows it too. */
+	const shared = (p) => p.tasks?.some((t) => !t.isolated && t.startedAt !== void 0) ? { shared: true } : {};
 	const allowed = () => !o.workflow?.readOnly && o.settings.mode !== "plan" && (!o.settings.planFirst || !!o.plan && o.plan.approved === o.plan.revision);
 	let pending = Promise.resolve();
 	/** The last thing queued, when it is a phase snapshot that has not started: a later ask for the same phase joins it. */
@@ -12504,29 +12509,32 @@ function workspaceSession(o, driver, checkpoint, cancelled = () => false) {
 	* A shared-folder snapshot: asks waiting back to back for the same phase are one read, which starts after all of them
 	* were made (so it sees at least what each would have). Never across another operation, never more than ten checks.
 	*/
-	function queuedSnapshot(p, verify = []) {
+	function queuedSnapshot(p, verify = [], turn = false) {
 		if (waiting?.phase === p && (/* @__PURE__ */ new Set([...waiting.verify, ...verify])).size <= 10) {
 			for (const c of verify) waiting.verify.add(c);
+			waiting.turn ||= turn;
 			return waiting.read;
 		}
 		const entry = {
 			phase: p,
-			verify: new Set(verify)
+			verify: new Set(verify),
+			turn
 		};
 		entry.read = serial(() => {
 			if (waiting === entry) waiting = void 0;
-			return snapshot(p, [...entry.verify]);
+			return snapshot(p, [...entry.verify], entry.turn);
 		});
 		waiting = entry;
 		return entry.read;
 	}
-	/** `verify`: check commands whose identities to answer for the content now (`WorkspaceRequest.verify`). */
-	async function snapshot(p, verify) {
+	/** `verify`: check commands whose identities to answer for the content now (`WorkspaceRequest.verify`). `turn`: see there. */
+	async function snapshot(p, verify, turn) {
 		if (!o.format || !allowed()) return;
 		const result = await driver({
 			op: "snapshot",
 			...phaseOp(p),
-			...verify?.length ? { verify } : {}
+			...verify?.length ? { verify } : {},
+			...turn ? { turn } : {}
 		}).catch(() => null);
 		if (result?.changes) p.changes = result.changes;
 		else {
@@ -12554,6 +12562,7 @@ function workspaceSession(o, driver, checkpoint, cancelled = () => false) {
 				const { workspace } = await driver({
 					op: "open",
 					...phaseOp(phase, task),
+					...shared(phase),
 					alongside,
 					reads: task.reads
 				}, check);
@@ -12567,7 +12576,7 @@ function workspaceSession(o, driver, checkpoint, cancelled = () => false) {
 		/** After a turn: the phase's or task's changes, and the identities of `verify` (checks) for the content now. */
 		after: (phase, task, verify) => {
 			if (!phase) return serial(async () => void 0);
-			if (!task?.isolated) return queuedSnapshot(phase, verify);
+			if (!task?.isolated) return queuedSnapshot(phase, verify, true);
 			return serial(async () => {
 				const { changes, workspace, identities } = await driver({
 					op: "collect",
@@ -12604,6 +12613,7 @@ function workspaceSession(o, driver, checkpoint, cancelled = () => false) {
 					const result = await driver({
 						op: "integrate",
 						...phaseOp(phase, task),
+						...shared(phase),
 						expectedResult,
 						acceptCurrent: task.resolvedTree
 					}, check);
@@ -16615,6 +16625,7 @@ function workspaceOperation(folder, request, authorize) {
 	if (realpathSync.native(data) !== data) throw new Error("Unsafe workspace metadata directory.");
 	const key = digest(dir, run, phase, task ?? "");
 	const file = join(data, key + ".json");
+	/** The tree the run last left in the project folder: after a turn that worked there, or after an integration. */
 	const current = join(data, "integrated");
 	const path = join(dirname(dir), basename(dir) + "-mango-" + key);
 	const branch = "feat/mango-" + key;
@@ -16753,6 +16764,7 @@ function workspaceOperation(folder, request, authorize) {
 	if (op === "snapshot") {
 		if (task !== void 0) throw new Error("A phase snapshot cannot replace a worker record.");
 		const now = tree(dir);
+		if (request.turn === true) save(current, now);
 		return {
 			changes: phaseSnapshot(now),
 			...identities(dir, now)
@@ -16781,7 +16793,7 @@ function workspaceOperation(folder, request, authorize) {
 	}
 	if (rec.key !== key || !previous && rec.head !== head || rec.path !== path || rec.branch !== branch) throw new Error("The task base changed. Inspect the worktree before continuing.");
 	if (op === "open" && !saved) {
-		if (!clean() && (!existsSync(current) || readFileSync(current, "utf8") !== rec.base)) throw new Error("The project has unrelated changes. Integrate or set them aside before starting this task.");
+		if (request.shared !== true && !clean() && (!existsSync(current) || readFileSync(current, "utf8") !== rec.base)) throw new Error("The project has unrelated changes. Integrate or set them aside before starting this task.");
 		if (alongside) {
 			rec.alongside = alongside;
 			rec.checkout = checkout();
@@ -16883,7 +16895,7 @@ function workspaceOperation(folder, request, authorize) {
 			return a === b || a.startsWith(b + "/") || b.startsWith(a + "/");
 		}))) throw new Error("The previous phase changed an independent task input. Inspect both diffs before integrating.");
 	}
-	if (now !== baseline && last() !== now) throw new Error("The project changed outside this run. Inspect both changes before integrating.");
+	if (request.shared !== true && now !== baseline && last() !== now) throw new Error("The project changed outside this run. Inspect both changes before integrating.");
 	const other = names(rec.base, now);
 	if (other.length >= 500 || delta.files.some((f) => other.includes(f))) throw new Error("Worker changes overlap. Inspect both diffs and resolve the conflict.");
 	const patch = diff(rec.base, result);

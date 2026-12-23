@@ -1,8 +1,7 @@
 /**
- * Why approved independent work does not start while the current phase is in review (round 4, not built): the
- * workspace driver opens an early worktree only on a checkout that is clean or exactly the last integrated tree. During
- * review the checkout holds the lead's build, which is clean only when the lead committed it, and nothing in the record
- * says whether it did. An uncommitted build makes the open fail, and the engine pauses the run on that error.
+ * What approved independent work would meet if it started while the current phase is in review (round 4, not built): the
+ * workspace driver opens an early worktree only on a checkout that is clean or exactly as the run last left it. An
+ * uncommitted build counts as such only once the end of its turn was recorded (`turn`); before that the open fails.
  * When the build is committed, the existing checks hold: a fix that changes a declared input is refused at integration,
  * and one that does not integrates in order, once. Real Git in a scratch folder, no model.
  *
@@ -41,9 +40,14 @@ function reviewed(t: { after(f: () => void): void }, committed: boolean) {
   return { dir, op, commit, early }
 }
 
-test('an early worktree cannot open beside a review of an uncommitted build: the engine would pause the run', t => {
-  const { op, early } = reviewed(t, false)
+test('an early worktree opens on an uncommitted build only once the run recorded it as its own', t => {
+  const { dir, op, early } = reviewed(t, false)
   assert.throws(() => op({ op: 'open', ...early }), /unrelated changes/)
+  op({ op: 'snapshot', phase: 'p1', turn: true })
+  writeFileSync(join(dir, 'mine'), 'edited since\n')
+  assert.throws(() => op({ op: 'open', ...early }), /unrelated changes/)
+  rmSync(join(dir, 'mine'))
+  assert.equal(readFileSync(join(op({ op: 'open', ...early }).workspace!.path, 'a'), 'utf8'), 'built\n')
 })
 
 test('beside a committed build, a fix that changes a declared input is refused at integration; an unrelated fix integrates once', t => {

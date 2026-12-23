@@ -84,7 +84,7 @@ With a Codex lead, turn on **More options → Review reports during work** to le
 
 - **The project folder**: Mango schedules independent tasks together and serializes overlapping or unknown file scopes. Use it with existing edits, non-Git projects, Unity Version Control or Lore.
 - **Nothing, each has its own worktree**: a linked Git worktree per worker task.
-- **The folder where it is safe**: independent work shares the folder, and risky scopes are isolated where possible.
+- **The folder where it is safe**: independent work shares the folder, and tasks that overlap get a worktree each when they start together. A task that overlaps one already at work in the folder waits for it, so a worktree never starts from half-finished edits.
 
 Worktrees need Node.js 20 or newer and a clean Git repository root with a commit. Ignored files such as a local `.env` stay in the original folder. Prepare any required dependencies separately.
 
@@ -92,7 +92,7 @@ For independent phases, choose **Nothing, each has its own worktree**, **Show me
 
 Mango integrates and reviews phases in order. An early task stays on its original commit. Before applying it, Mango checks the preceding phase’s saved checkout and rejects changes to the task’s declared inputs or outputs.
 
-Mango records the base and proposed changes, then applies compatible changes one at a time without staging them. Dependent tasks receive integrated inputs even with automatic commits off. A changed base, external edits or a conflict can pause the run. Worktrees are retained for inspection. Use the existing Git worktree controls to remove a tree when you no longer need its edits.
+Mango records the base and proposed changes, then applies compatible changes one at a time without staging them. Dependent tasks receive integrated inputs even with automatic commits off, and what the team itself left uncommitted in the project folder is part of what a new worktree starts from. A changed base, edits of your own made while no one worked in the folder, or a conflict can pause the run. Worktrees are retained for inspection. Use the existing Git worktree controls to remove a tree when you no longer need its edits.
 
 For overlapping changes, select the blocked task and compare **Worker proposal** with **Integrated changes**. Resolve the conflict in the project folder and save your files. Then choose **Check saved files** and **Use these files**. Resume verifies the exact snapshot and leaves the worker patch unapplied. Set aside unrelated edits first. A changed branch or commit requires restoring the original base.
 

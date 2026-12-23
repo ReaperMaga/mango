@@ -15,6 +15,13 @@ export interface WorkspaceRequest {
   expectedResult?: string
   /** The tree the person inspected after resolving a conflict in the project folder. */
   acceptCurrent?: string
+  /** `snapshot`: right after a turn that worked in the project folder. What it holds now is how the run left it. */
+  turn?: boolean
+  /**
+   * `open` and `integrate`: workers of this phase have worked in the project folder itself (hybrid), also one that failed
+   * or was cut off before its changes were recorded. Uncommitted changes there are the run's, not someone else's.
+   */
+  shared?: boolean
   /**
    * `snapshot` and `collect`: check commands (the fixed grammar of `observedTestCommand`, never run) whose verification
    * identity (`coordinator/verificationContext.ts`) to compute for the folder's content now. Read-only.
@@ -84,11 +91,13 @@ export function integrationGuard(o: Orchestration, phase: Phase, task: PhaseTask
  */
 export function workspaceSession(o: Orchestration, driver: WorkspaceDriver, checkpoint: () => Promise<void>, cancelled: () => boolean = () => false) {
   const phaseOp = (p: Phase, task?: PhaseTask) => ({ run: o.id, phase: p.id, ...(task ? { task: task.id, writes: task.writes ?? [] } : {}) })
+  /** Whether a worker has started in the project folder itself in this phase. From the record, so a restart knows it too. */
+  const shared = (p: Phase) => (p.tasks?.some(t => !t.isolated && t.startedAt !== undefined) ? { shared: true } : {})
   const allowed = () => !o.workflow?.readOnly && o.settings.mode !== 'plan' &&
     (!o.settings.planFirst || !!o.plan && o.plan.approved === o.plan.revision)
   let pending = Promise.resolve()
   /** The last thing queued, when it is a phase snapshot that has not started: a later ask for the same phase joins it. */
-  let waiting: { phase: Phase; verify: Set<string>; read: Promise<Record<string, string> | undefined> } | undefined
+  let waiting: { phase: Phase; verify: Set<string>; turn: boolean; read: Promise<Record<string, string> | undefined> } | undefined
   const serial = <T>(fn: () => Promise<T>) => {
     waiting = undefined
     const next = pending.then(fn)
@@ -99,24 +108,25 @@ export function workspaceSession(o: Orchestration, driver: WorkspaceDriver, chec
    * A shared-folder snapshot: asks waiting back to back for the same phase are one read, which starts after all of them
    * were made (so it sees at least what each would have). Never across another operation, never more than ten checks.
    */
-  function queuedSnapshot(p: Phase, verify: string[] = []) {
+  function queuedSnapshot(p: Phase, verify: string[] = [], turn = false) {
     if (waiting?.phase === p && new Set([...waiting.verify, ...verify]).size <= 10) {
       for (const c of verify) waiting.verify.add(c)
+      waiting.turn ||= turn
       return waiting.read
     }
-    const entry = { phase: p, verify: new Set(verify) } as NonNullable<typeof waiting>
+    const entry = { phase: p, verify: new Set(verify), turn } as NonNullable<typeof waiting>
     entry.read = serial(() => {
       if (waiting === entry) waiting = undefined
-      return snapshot(p, [...entry.verify])
+      return snapshot(p, [...entry.verify], entry.turn)
     })
     waiting = entry
     return entry.read
   }
-  /** `verify`: check commands whose identities to answer for the content now (`WorkspaceRequest.verify`). */
-  async function snapshot(p: Phase, verify?: string[]) {
+  /** `verify`: check commands whose identities to answer for the content now (`WorkspaceRequest.verify`). `turn`: see there. */
+  async function snapshot(p: Phase, verify?: string[], turn?: boolean) {
     // Shared runs can also work in non-Git projects. No inferred changes if there is no trustworthy baseline.
     if (!o.format || !allowed()) return
-    const result = await driver({ op: 'snapshot', ...phaseOp(p), ...(verify?.length ? { verify } : {}) }).catch(() => null)
+    const result = await driver({ op: 'snapshot', ...phaseOp(p), ...(verify?.length ? { verify } : {}), ...(turn ? { turn } : {}) }).catch(() => null)
     if (result?.changes) p.changes = result.changes
     else {
       // A later snapshot may establish a new baseline, but cannot recover
@@ -143,7 +153,7 @@ export function workspaceSession(o: Orchestration, driver: WorkspaceDriver, chec
         check()
         await checkpoint()
         check()
-        const { workspace } = await driver({ op: 'open', ...phaseOp(phase, task), alongside, reads: task.reads }, check)
+        const { workspace } = await driver({ op: 'open', ...phaseOp(phase, task), ...shared(phase), alongside, reads: task.reads }, check)
         if (!workspace) throw new Error('The task workspace could not be opened.')
         // A launch replaced while the driver worked never receives the folder. Its key opens the same one again.
         check()
@@ -155,7 +165,7 @@ export function workspaceSession(o: Orchestration, driver: WorkspaceDriver, chec
     /** After a turn: the phase's or task's changes, and the identities of `verify` (checks) for the content now. */
     after: (phase?: Phase, task?: PhaseTask, verify?: string[]): Promise<Record<string, string> | undefined> => {
       if (!phase) return serial(async () => undefined)
-      if (!task?.isolated) return queuedSnapshot(phase, verify)
+      if (!task?.isolated) return queuedSnapshot(phase, verify, true)
       return serial(async () => {
         const { changes, workspace, identities } = await driver({ op: 'collect', ...phaseOp(phase, task), ...(verify?.length ? { verify } : {}) })
         task.changes = changes
@@ -185,7 +195,7 @@ export function workspaceSession(o: Orchestration, driver: WorkspaceDriver, chec
         let after: RunChanges | undefined
         await observe(async () => {
           check()
-          const result = await driver({ op: 'integrate', ...phaseOp(phase, task), expectedResult, acceptCurrent: task.resolvedTree }, check)
+          const result = await driver({ op: 'integrate', ...phaseOp(phase, task), ...shared(phase), expectedResult, acceptCurrent: task.resolvedTree }, check)
           if (result.workspace?.result !== expectedResult) throw new Error('The worker change has moved.')
           after = result.phase
         })
