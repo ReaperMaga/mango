@@ -6,7 +6,10 @@ import { call, isTauri, on } from '~/composables/useBackend'
 import { useWorkspace } from '~/stores/workspace'
 import { useProviders } from '~/stores/providers'
 import { useModels } from '~/stores/models'
-import { useThreads } from '~/stores/threads'
+import { canDelegate, linkedRun, chatRunReport } from '~/utils/chatOrchestrator'
+import { cleanExcerpt } from '~/utils/orchestrationSource'
+import { useOrchestrator } from '~/stores/orchestrator'
+import { isBusy, useThreads } from '~/stores/threads'
 import { isEnvPath } from '~/utils/envPath'
 import { agentList, findAgent, type CallableAgent } from '~/utils/callAgent'
 
@@ -117,6 +120,24 @@ export const useAgentCalls = defineStore('agentCalls', {
       if (!caller) return
       const ws = useWorkspace()
       const fail = (text: string) => this._answer(req.callId, 'error', { text })
+      if (req.op === 'orchestrator_create' || req.op === 'orchestrator_status') {
+        if (ws.chatOrchestrator === 'off' || !canDelegate(caller) || !isBusy(caller))
+          return fail('Mango Orchestrator access is unavailable in this chat.')
+        const orch = useOrchestrator()
+        if (req.op === 'orchestrator_status') {
+          const run = linkedRun(caller, orch.current(caller.projectPath))
+          return run ? this._answer(req.callId, 'done', { text: chatRunReport(run) }) : fail('No current run linked to this chat.')
+        }
+        // Tool arguments are never proof of user intent. Only the composer can request automatic start.
+        const reply = caller.messages.at(-1)
+        if (reply?.role !== 'agent' || reply.orchestratorId) return fail('No active reply available for a draft.')
+        try {
+          const run = orch.fromChat(caller, cleanExcerpt(req.prompt ?? ''))
+          reply.orchestratorId = run.id
+          threads.persist(caller.id)
+          return this._answer(req.callId, 'done', { text: 'Mango created a draft. The user must review and start it in the Orchestrator. Do not execute it yourself.' })
+        } catch (e) { return fail(String(e)) }
+      }
       if (!ws.agentCalls) return fail('Calling other agents is switched off in Mango (Settings > Agents).')
       if (caller.callOf || caller.parentId) return fail('This chat was itself started by a call: it cannot call other agents.')
       await this.refresh()

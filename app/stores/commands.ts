@@ -25,6 +25,7 @@ export const MANGO_COMMANDS: AgentCommand[] = [
   { name: 'create-release', mango: true },
   { name: 'handoff', mango: true },
   { name: 'ask', mango: true },
+  { name: 'orchestrator', mango: true },
 ]
 
 /** Mango's commands as the list shows them. */
@@ -34,6 +35,7 @@ const mangoCommands = (): AgentCommand[] => {
     'create-pr': { description: t('chat.commands.createPr'), argumentHint: t('chat.commands.createPrArgs') },
     'create-release': { description: t('chat.commands.createRelease'), argumentHint: t('chat.commands.createReleaseArgs') },
     'handoff': { description: t('chat.commands.handoff'), argumentHint: t('chat.commands.handoffArgs') },
+    'orchestrator': { description: t('agents.orch.command'), argumentHint: t('agents.orch.args') },
     'ask': { description: t('chat.commands.ask'), argumentHint: t('chat.commands.askArgs') },
   }
   return MANGO_COMMANDS.map(c => ({ ...c, ...shown[c.name] }))

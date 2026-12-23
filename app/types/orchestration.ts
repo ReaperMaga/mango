@@ -435,6 +435,8 @@ export interface Orchestration {
   /** Some optional metadata was unreadable on restore. */
   observationsPartial?: true
   source?: import('./orchestrationSource.ts').RunSource
+  /** Optional quoted history for the lead. Kept out of the goal and publication policy. */
+  chatContext?: string
   /** Absent in the original, persona-assigned format. */
   format?: 2
   revision?: number

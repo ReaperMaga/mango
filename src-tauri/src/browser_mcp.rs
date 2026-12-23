@@ -116,10 +116,10 @@ impl mcp_http::Service for Browser {
     fn session(&self, token: &str) -> Option<Session> {
         session_for(&self.app, token)
     }
-    fn info(&self) -> (&'static str, &'static str, &'static str) {
+    fn info(&self, _session: &Self::Session) -> (&'static str, &'static str, &'static str) {
         (SERVER_NAME, "Mango browser", INSTRUCTIONS)
     }
-    fn tools(&self) -> Value {
+    fn tools(&self, _session: &Self::Session) -> Value {
         tools()
     }
     fn call(&self, session: &Session, name: &str, args: &Value) -> Result<Value, String> {

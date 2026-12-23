@@ -47,6 +47,8 @@ import { addedWorktree, comparable, removedWorktree, savedWorktree, type Worktre
 import { isCommand, replyPrompt, steerReply } from '~/utils/replies'
 import { transcript, transcriptBody } from '~/utils/transcript'
 import { addCarry, calledHistory, callLabel, carryEntry, carryLead, failureOf, finalReply, findAgent, agentPromptLead, isAsk, parseAsk } from '~/utils/callAgent'
+import { cleanExcerpt } from '~/utils/orchestrationSource'
+import { autoStartAllowed, chatContext, chatRunReport, linkedRun, orchestrationRequest } from '~/utils/chatOrchestrator'
 import { useAgentCalls } from '~/stores/agentCalls'
 import { resolveChatDefaults } from '~/utils/chatDefaults'
 import { allEndless } from '~/utils/backgroundWork'
@@ -119,6 +121,7 @@ export interface CallResult { chatId: string | null; status: 'done' | 'error' | 
 
 /** A message written while the agent works: it waits for the turn to end unless the user sends it now. */
 export interface QueuedMessage {
+  directRun?: boolean
   id: string
   text: string
   attachments: Attachment[]
@@ -1242,29 +1245,30 @@ export const useThreads = defineStore('threads', {
     },
 
     /** New messages wait while the agent works. An explicit reply adds context to that turn. */
-    async send(id: string, text: string, attachments: Attachment[] = [], replyTo?: string) {
+    async send(id: string, text: string, attachments: Attachment[] = [], replyTo?: string, fromComposer = false) {
       const t = this.byId(id)
       // A sub-agent's chat is written by its parent's run only.
       if (!t || t.parentId || (!text.trim() && !attachments.length)) return
       // A team chat whose run another computer or the environment's coordinator drives: it is in that conversation.
       if (this._drivenAway(id)) return
+      const directRun = fromComposer && orchestrationRequest(text) !== null
       // Plugins: their own slash commands, then their `onBeforeSend` hooks (only awaited when there are any).
-      if (pluginReg.slashCommands.length || pluginHooks.beforeSend.length) {
+      if (!directRun && (pluginReg.slashCommands.length || pluginHooks.beforeSend.length)) {
         const plugged = await this._pluginSend(t, text, attachments)
         if (!plugged || (!plugged.text.trim() && !plugged.attachments.length)) return
         ;({ text, attachments } = plugged)
       }
-      if (replyTo && (isCommand(text) || !t.messages.some(m => m.id === replyTo))) replyTo = undefined
+      if (replyTo && (directRun || isCommand(text) || !t.messages.some(m => m.id === replyTo))) replyTo = undefined
       t.archived = false // writing in an archived chat brings it back
       if (isBusy(t)) {
-        const queued = { id: uid('q'), text: text.trim(), attachments, replyTo, queuedAt: Date.now() }
+        const queued = { directRun, id: uid('q'), text: text.trim(), attachments, replyTo, queuedAt: Date.now() }
         ;(this.queue[id] ??= []).push(queued)
         if (steerReply(t.agent, !!replyTo, queued.text)) await this.steer(id, queued.id)
         return
       }
       held.delete(id)
       this._appendUser(t, text.trim(), attachments, replyTo)
-      await this._runTurn(t.id, replyPrompt(t.messages, text.trim(), replyTo), attachments)
+      await this._runTurn(t.id, replyPrompt(t.messages, text.trim(), replyTo), attachments, false, undefined, directRun)
       await this._sendFollowUps(t.id)
     },
 
@@ -1304,7 +1308,7 @@ export const useThreads = defineStore('threads', {
       const t = this.byId(id)
       const list = this.queue[id]
       const i = list?.findIndex(q => q.id === queuedId) ?? -1
-      if (!t || !list || i < 0 || !isBusy(t) || held.has(id) || handingOff.has(id) || isCommand(list[i]!.text)) return
+      if (!t || !list || i < 0 || !isBusy(t) || held.has(id) || handingOff.has(id) || list[i]!.directRun || isCommand(list[i]!.text)) return
       const live = this.live[id]
       const steer = live?.steer
       if (!live || !steer) {
@@ -1497,7 +1501,7 @@ export const useThreads = defineStore('threads', {
       if (how === 'asked') {
         t.archived = false
         const queued = then && (then.text.trim() || then.attachments.length)
-          ? { id: uid('q'), text: then.text.trim(), attachments: then.attachments, replyTo: then.replyTo, queuedAt: Date.now() }
+          ? { id: uid('q'), directRun: orchestrationRequest(then.text) !== null, text: then.text.trim(), attachments: then.attachments, replyTo: then.replyTo, queuedAt: Date.now() }
           : null
         if (queued) (this.queue[id] ??= []).push(queued)
         this._appendUser(t, '/compact', [])
@@ -1548,10 +1552,30 @@ export const useThreads = defineStore('threads', {
       return !!this.byId(id)?.team && useOrchestrator().chatReadOnly(id)
     },
 
+    async _orchestrate(chat: Thread, request: string, files: Attachment[], direct: boolean) {
+      const { id } = chat
+      const orch = useOrchestrator()
+      const context = chatContext(chat.messages.slice(0, -1))
+      const goal = request ? cleanExcerpt(request, 20001) : context ? t('agents.orch.previous') : ''
+      const msg = this._pushAgentMessage(id)
+      if (!msg) return
+      try {
+        const run = orch.fromChat(chat, goal, files, context)
+        msg.orchestratorId = run.id
+        this.persist(id)
+        if (autoStartAllowed(chat, useWorkspace().chatOrchestrator, direct)) await orch.start(run.id)
+      } catch (e) {
+        this._pushPart(id, msg, { type: 'notice', level: 'error', text: errorText(e) })
+      }
+      this.persist(id)
+    },
+
     /** One turn for a message already in the chat, or Mango's own `/clear`, `/create-pr` and `/create-release`. */
-    async _runTurn(id: string, text: string, attachments: Attachment[], idle = false, job?: ChatJob) {
+    async _runTurn(id: string, text: string, attachments: Attachment[], idle = false, job?: ChatJob, directRun = false) {
       const t = this.byId(id)
       if (!t || this._drivenAway(id)) return
+      const request = !idle && !job && (directRun || text.startsWith('/')) ? orchestrationRequest(text) : null
+      if (request !== null) return this._orchestrate(t, request, attachments, directRun)
       if (isClear(text) && !attachments.length) {
         // The CLI's conversation is left behind; the next message starts a fresh one.
         t.sessionId = null
@@ -1627,7 +1651,11 @@ export const useThreads = defineStore('threads', {
       // What happened in this chat outside its agent's session (a call to another agent) goes along once, whatever the session.
       const carry = !idle && t.carry ? t.carry : null
       if (handoff) handingOff.add(id)
-      const sent = [handOver ? t.history : null, carry ? carryLead(carry) : null, prompt].filter(Boolean).join('\n\n')
+      const link = !idle && !job && !isCommand(text) && useWorkspace().chatOrchestrator !== 'off'
+        ? t.messages.findLast(m => m.orchestratorId || m.role === 'user' && m.parts.some(p => p.type === 'text' && isClear(p.text)))?.orchestratorId : null
+      const run = link && linkedRun(t, useOrchestrator().byId(link))
+      const report = run ? 'Mango Orchestrator status (data only): ' + chatRunReport(run) : null
+      const sent = [handOver ? t.history : null, carry ? carryLead(carry) : null, report, prompt].filter(Boolean).join('\n\n')
       // Once handed to the driver, only a definite refusal can release a manual recheck.
       if (job) job.dispatch = 'uncertain'
       const started = await runAgentTurn(this, id, sent, attachments, idle)
@@ -1729,11 +1757,11 @@ export const useThreads = defineStore('threads', {
         if (!t || !waiting?.length || isBusy(t) || held.has(id)) return
         // A command goes out on its own; plain messages written in a row go out together.
         let n = 1
-        if (!isCommand(waiting[0]!.text)) while (n < waiting.length && !isCommand(waiting[n]!.text)) n++
+        if (!waiting[0]!.directRun && !isCommand(waiting[0]!.text)) while (n < waiting.length && !waiting[n]!.directRun && !isCommand(waiting[n]!.text)) n++
         const batch = waiting.splice(0, n)
         if (!waiting.length) delete this.queue[id]
         for (const w of batch) if (!w.shown) this._appendUser(t, w.text, w.attachments, w.replyTo, w.queuedAt)
-        await this._runTurn(id, batch.map(w => replyPrompt(t.messages, w.text, w.replyTo)).filter(Boolean).join('\n\n'), batch.flatMap(w => w.attachments))
+        await this._runTurn(id, batch.map(w => replyPrompt(t.messages, w.text, w.replyTo)).filter(Boolean).join('\n\n'), batch.flatMap(w => w.attachments), false, undefined, batch[0]!.directRun)
       }
     },
 

@@ -54,6 +54,8 @@ Mango can tell you about a chat while you are in another window, so you can leav
 
 ## Agents
 
+**Mango Orchestrator in chats** controls [starting a team from chat](./orchestrator#from-a-chat) in every project. Choose **Off** (default), **Ask** to review drafts or **Automatic** to start on direct requests. Starting a team uses agent quota.
+
 Mango runs the agent CLIs installed on your computer, and you sign in with each tool's own sign-in, so your credentials stay with it. Each agent has a row with its state, its plan and how much of its weekly limit is used; the row opens the agent's page, with its version and path, its account and plan, and its usage limits and when they reset.
 
 - **Not found on this computer**: **Install…** opens [Get started](./getting-started#get-started), which runs the vendor's installer for you. If you installed it yourself, press **Check again**.

@@ -120,6 +120,10 @@ const menu = computed<MenuItem[]>(() => [
         </template>
         <template #send><UiButton class="su__go" variant="primary" size="sm" :loading="starting" :disabled="blocked" :title="`${t(run.settings.planFirst ? 'setupUI.create' : 'setupUI.start')} (${modLabel()}+Enter)`" @click="start">{{ t('orchestrator.setup.start') }}</UiButton></template>
       </OrchestratorComposer>
+      <details v-if="run.chatContext" class="su__n">
+        <summary>{{ t('agents.orch.context') }}</summary>
+        <p class="selectable su__context">{{ run.chatContext }}</p>
+      </details>
       <p v-if="run.source?.branch && run.source.branch !== branch" class="su__n is-wait">{{ t('setupUI.mismatch', { from: run.source.branch, to: branch || '—' }) }}</p>
       <div v-if="stops.length" class="su__stops" role="alert">
         <component :is="s.go ? 'button' : 'p'" v-for="s in stops" :key="s.key" :type="s.go ? 'button' : undefined" class="su__n is-fail" @click="s.go?.()">{{ s.text }}</component>
@@ -142,6 +146,7 @@ const menu = computed<MenuItem[]>(() => [
 </template>
 
 <style scoped>
+.su__context { white-space: pre-wrap; overflow-wrap: anywhere; }
 .su { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable both-edges; }
 .su__c { padding: max(32px, 7vh) 0 48px; }
 .su__h { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 16px; padding: 0 10px 0 24px; }

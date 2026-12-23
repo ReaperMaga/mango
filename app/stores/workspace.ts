@@ -19,6 +19,7 @@ import { editorTabOf, parseTerminalTab, placeBefore, terminalTabId } from '~/uti
 import { notifyPrefsOf, type NotifyPrefs } from '~/utils/notifications'
 import { DEFAULT_THRESHOLD, thresholdOf, type IdleCompaction } from '~/utils/idleCompaction'
 import { cleanOverrides, comboLabel, comboParts, resolveBindings } from '~/utils/shortcuts'
+import { chatAccess } from '~/utils/chatOrchestrator'
 import { sidebarFoldsOf } from '~/utils/sidebar'
 import { openProjectInOf, whereToOpen, type OpenProjectIn } from '~/utils/openWhere'
 import { filesViewOf, type FilesView } from '~/utils/fileTree'
@@ -352,7 +353,7 @@ let tabSeq = 0
  */
 const WINDOW_KEYS = ['workbench', 'openProjects', 'activeProjectPath', 'sidebarOpen', 'sidebarWidth', 'sidebarFolds', 'sidebarPluginsCollapsed', 'sidebarOnly', 'terminalOpen', 'terminalHeight', 'panelPluginTab', 'panelOrder', 'panelTabPlaces', 'toolPanel', 'toolWidth', 'lastToolPanel', 'lastForgeTool', 'focusMode'] as const
 const SHARED_KEYS = ['locale', 'theme', 'scheme', 'textSize', 'corners', 'motion', 'fontUi', 'fontMono', 'diffView', 'filesView', 'terminalProfileId', 'terminalFontSize', 'terminalCursorStyle',
-  'terminalCursorBlink', 'defaultMode', 'approvalRules', 'envEditMode', 'envExtraFiles', 'projectPrefs', 'envPrefs', 'sendKey', 'toolCalls', 'idleCompaction', 'agentCalls', 'askModel', 'idleTokens', 'confirmArchive', 'confirmDelete', 'setupSeen', 'where',
+  'terminalCursorBlink', 'defaultMode', 'approvalRules', 'envEditMode', 'envExtraFiles', 'projectPrefs', 'envPrefs', 'sendKey', 'toolCalls', 'idleCompaction', 'agentCalls', 'chatOrchestrator', 'askModel', 'idleTokens', 'confirmArchive', 'confirmDelete', 'setupSeen', 'where',
   'openProjectIn', 'gitLogWidth', 'editorAutoSave', 'editorSmoothCaret', 'editorLanguageServers', 'editorMinimap', 'editorPreviewTabs', 'fileOpeners',
   'updateBaseAfterMerge', 'deleteMergedBranch', 'removeMergedWorktree', 'worktreeBases'] as const
 /** Saved beside `panelTabPlaces` and, like it, per window: the built-in panel tabs those places know of. */
@@ -493,6 +494,7 @@ const initialState = () => {
       idleCompaction: (['ask', 'auto', 'off'].includes(prefs.idleCompaction) ? prefs.idleCompaction : 'ask') as IdleCompaction,
       /** Chats' agents may ask other agents through Mango's `mango-agents` tools (Settings > Agents). Off until chosen: it spends quota. */
       agentCalls: prefs.agentCalls === true,
+      chatOrchestrator: chatAccess(prefs.chatOrchestrator),
       /** The model Ask Mango answers with (`askTarget`), as last chosen; '' until then. */
       askModel: (typeof prefs.askModel === 'string' ? prefs.askModel : '') as string,
       /** How large a chat has to be for that, in tokens; a project can have its own. */
@@ -653,6 +655,7 @@ export const useWorkspace = defineStore('workspace', {
           toolCalls: this.toolCalls,
           idleCompaction: this.idleCompaction,
           agentCalls: this.agentCalls,
+          chatOrchestrator: this.chatOrchestrator,
           askModel: this.askModel,
           idleTokens: this.idleTokens,
           notify: this.notify,

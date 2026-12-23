@@ -20,9 +20,9 @@ pub(crate) trait Service: Send + Sync + 'static {
     /// The session behind a secret path, or None (the request gets a 404).
     fn session(&self, token: &str) -> Option<Self::Session>;
     /// The server's name, its title and its `instructions` for the agent.
-    fn info(&self) -> (&'static str, &'static str, &'static str);
+    fn info(&self, session: &Self::Session) -> (&'static str, &'static str, &'static str);
     /// The `tools/list` answer.
-    fn tools(&self) -> Value;
+    fn tools(&self, session: &Self::Session) -> Value;
     /// Run one tool: its content blocks, or an error text the agent reads (`isError`).
     fn call(&self, session: &Self::Session, name: &str, args: &Value) -> Result<Value, String>;
 }
@@ -197,7 +197,7 @@ pub(crate) fn rpc<S: Service>(service: &S, session: &S::Session, msg: &Value) ->
         "initialize" => {
             let asked = params.get("protocolVersion").and_then(Value::as_str).unwrap_or("");
             let version = if PROTOCOLS.contains(&asked) { asked } else { PROTOCOLS[1] };
-            let (name, title, instructions) = service.info();
+            let (name, title, instructions) = service.info(session);
             Ok(json!({
                 "protocolVersion": version,
                 "capabilities": { "tools": {} },
@@ -206,7 +206,7 @@ pub(crate) fn rpc<S: Service>(service: &S, session: &S::Session, msg: &Value) ->
             }))
         }
         "ping" => Ok(json!({})),
-        "tools/list" => Ok(json!({ "tools": service.tools() })),
+        "tools/list" => Ok(json!({ "tools": service.tools(session) })),
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));

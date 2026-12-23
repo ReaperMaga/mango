@@ -1087,7 +1087,7 @@ export interface AgentCallRequest {
   /** The calling chat. */
   threadId: string
   /** 'list': say which agents can be called; 'ask': run `prompt` in a new called chat. */
-  op: 'list' | 'ask'
+  op: 'list' | 'ask' | 'orchestrator_create' | 'orchestrator_status'
   agent: string | null
   model: string | null
   prompt: string | null
@@ -2336,7 +2336,7 @@ export interface Commands {
    * (`env://…`) the URL works inside its environment (a reverse SSH forward back to Mango, as `browser_mcp`'s).
    * How long a tool call is held open depends on `client`.
    */
-  agents_mcp: [{ threadId: string; client: CliAgentId; projectPath: string }, AgentsMcp]
+  agents_mcp: [{ agents: boolean; orchestrator: boolean; threadId: string; client: CliAgentId; projectPath: string }, AgentsMcp]
   /**
    * The answer to an `agents://call`: `started` once taken, `working` with what the other agent does now (at least
    * every 30 s, or the call counts as lost), then `done` with the reply, or `error` / `stopped` with the reason.

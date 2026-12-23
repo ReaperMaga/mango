@@ -17,6 +17,7 @@ import { emitAgentEvent, pluginMcpFor, pluginSystemPrompt } from '~/plugin-host/
 import { decideApproval, insideRoot, protectedPath, rulesApply, writtenPaths, type RuleDecision } from '~/utils/approvalRules'
 import { enforcesReadOnly } from '~/utils/runCapabilities'
 import { useWorkspace } from '~/stores/workspace'
+import { canDelegate } from '~/utils/chatOrchestrator'
 import { useAgentCalls } from '~/stores/agentCalls'
 import { useProviders } from '~/stores/providers'
 import { useOrchestrator } from '~/stores/orchestrator'
@@ -388,9 +389,11 @@ async function browserToolsFor(store: Store, threadId: string) {
  * or when it cannot be had: the run goes on without.
  */
 async function agentsToolsFor(thread: Thread): Promise<AgentMcpServer | undefined> {
-  if (!useWorkspace().agentCalls || thread.parentId || thread.callOf) return undefined
+  const { agentCalls: agents, chatOrchestrator } = useWorkspace()
+  const orchestrator = chatOrchestrator !== 'off' && canDelegate(thread)
+  if ((!agents && !orchestrator) || thread.parentId || thread.callOf) return undefined
   try {
-    const mcp = await call('agents_mcp', { threadId: thread.id, client: cliOf(thread.agent), projectPath: thread.projectPath })
+    const mcp = await call('agents_mcp', { agents, orchestrator, threadId: thread.id, client: cliOf(thread.agent), projectPath: thread.projectPath })
     if (!mcp?.url || !mcp.name) return undefined
     // Calls arrive as events this window answers.
     await useAgentCalls().listen()
