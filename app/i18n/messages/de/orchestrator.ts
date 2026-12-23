@@ -1,6 +1,18 @@
 /** The orchestrator: a team of personas that builds a project in phases (`stores/orchestrator.ts`). */
 export const orchestrator = {
   brief: {
+    details: 'Details',
+    completed: 'Das Team hat „{name}“ abgeschlossen.',
+    working: '{who} arbeitet an „{task}“.',
+    parallel: 'Parallel dazu kümmert sich {who} um „{task}“.',
+    more: 'Eine weitere Aufgabe läuft parallel. | {n} weitere Aufgaben laufen parallel.',
+    remaining: '„{name}“ steht noch aus.',
+    needs: 'Das Team wartet auf deine Rückmeldung.',
+    preparing: 'Das Team bereitet die Arbeit an „{phase}“ vor.',
+    reviewing: 'Die {round}. Prüfrunde für „{phase}“ läuft mit {who}.',
+    paused: 'Der Lauf pausiert.',
+    pausing: 'Das Team hält die Arbeit an.',
+    failedRun: 'Der Lauf ist fehlgeschlagen.',
     failed: '{n} fehlgeschlagen',
     title: 'Gesamtfortschritt',
     updated: 'Stand · {time}',
