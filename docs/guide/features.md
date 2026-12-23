@@ -30,7 +30,7 @@ The sidebar lists every project open in the window as a folder, with its chats b
 
 **Show only this project** (the focus button on a project's row) narrows the sidebar to one project; **All projects** at its top goes back.
 
-New chat and Search (the command palette) are at the top, plugins with a main view of their own below the projects, and your agent with its plan and usage, Help and Settings at the bottom. The first button in the title bar hides the sidebar (`Ctrl/⌘ B`). Right-click a chat's row for its menu, or the empty space to start a chat, open a folder or hide the sidebar.
+New chat and Search (the command palette) are at the top, plugins with a main view of their own below the projects, and your agent with its plan and usage, Help and Settings at the bottom. Click **Plugins** to collapse or expand the list. Mango remembers your choice. The button beside the heading still opens plugin settings. The first button in the title bar hides the sidebar (`Ctrl/⌘ B`). Right-click a chat's row for its menu, or the empty space to start a chat, open a folder or hide the sidebar.
 
 ### Order
 

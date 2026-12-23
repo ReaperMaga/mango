@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Ellipsis, SlidersHorizontal } from 'lucide-vue-next'
+import { ChevronDown, ChevronRight, Ellipsis, SlidersHorizontal } from 'lucide-vue-next'
 import { useWorkspace, type ToolView } from '~/stores/workspace'
 import { useWindows } from '~/stores/windows'
 import { allPanelTabs, panelTabOffered } from '~/composables/panelTabs'
@@ -18,6 +18,11 @@ import type { MenuItem } from '~/types/ui'
 const { t } = useI18n()
 const ws = useWorkspace()
 const win = useWindows()
+
+function togglePlugins() {
+  ws.sidebarPluginsCollapsed = !ws.sidebarPluginsCollapsed
+  ws.persist()
+}
 
 type Place = { item: Owned<PluginNavItem> | Owned<PluginToolWindow>; tool: boolean }
 /** The open project a place was last offered in, while the one in view has no use for it. */
@@ -96,33 +101,44 @@ function menu(r: Row): MenuItem[] {
 <template>
   <section v-if="rows.length && win.spec.kind !== 'chat'" class="sbp" :aria-label="t('shell.sidebar.plugins')">
     <div class="m-head">
-      <h2>{{ t('shell.sidebar.plugins') }}</h2>
+      <h2>
+        <button type="button" class="m-head" :aria-expanded="!ws.sidebarPluginsCollapsed" @click="togglePlugins">
+          {{ t('shell.sidebar.plugins') }}
+          <ChevronRight v-if="ws.sidebarPluginsCollapsed" aria-hidden="true" />
+          <ChevronDown v-else aria-hidden="true" />
+        </button>
+      </h2>
       <span class="m-head__e"><UiIconButton :label="t('shell.sidebar.managePlugins')" @click="ws.openSettings('plugins')"><SlidersHorizontal /></UiIconButton></span>
     </div>
-    <div v-for="r in split.shown" :key="r.id" class="m-row" :class="{ 'is-on': r.places.some(isOpen) }" role="button" tabindex="0" :title="pluginNames[r.id] !== r.title ? pluginNames[r.id] : undefined" @click="open(r.first)" @keydown.enter.self.prevent="open(r.first)">
-      <component :is="iconComponent(r.first.item.icon)" />
-      <span class="m-cut">{{ r.title }}</span>
-      <span class="m-row__e">
-        <span class="m-row__rest">{{ info(r.first) }}</span>
-        <span class="m-row__hover" @click.stop>
-          <UiMenu :items="menu(r)" placement="bottom-end" :width="240" :label="r.title">
-            <template #default="{ toggle, open: on }">
-              <UiIconButton :label="t('shell.sidebar.projectActions', { name: r.title })" aria-haspopup="menu" :aria-expanded="on" @click="toggle()"><Ellipsis /></UiIconButton>
-            </template>
-          </UiMenu>
+    <template v-if="!ws.sidebarPluginsCollapsed">
+      <div v-for="r in split.shown" :key="r.id" class="m-row" :class="{ 'is-on': r.places.some(isOpen) }" role="button" tabindex="0" :title="pluginNames[r.id] !== r.title ? pluginNames[r.id] : undefined" @click="open(r.first)" @keydown.enter.self.prevent="open(r.first)">
+        <component :is="iconComponent(r.first.item.icon)" />
+        <span class="m-cut">{{ r.title }}</span>
+        <span class="m-row__e">
+          <span class="m-row__rest">{{ info(r.first) }}</span>
+          <span class="m-row__hover" @click.stop>
+            <UiMenu :items="menu(r)" placement="bottom-end" :width="240" :label="r.title">
+              <template #default="{ toggle, open: on }">
+                <UiIconButton :label="t('shell.sidebar.projectActions', { name: r.title })" aria-haspopup="menu" :aria-expanded="on" @click="toggle()"><Ellipsis /></UiIconButton>
+              </template>
+            </UiMenu>
+          </span>
         </span>
-      </span>
-    </div>
-    <UiMenu v-if="split.rest.length" :items="restItems" placement="top-start" :width="264" :label="t('shell.sidebar.plugins')">
-      <template #default="{ toggle, open: on }">
-        <button type="button" class="m-row m-row--end0" aria-haspopup="menu" :aria-expanded="on" @click="toggle()"><Ellipsis /><span>{{ t('shell.sidebar.more', { n: split.rest.length }) }}</span></button>
-      </template>
-    </UiMenu>
-    <PluginStatusItems location="sidebar" />
+      </div>
+      <UiMenu v-if="split.rest.length" :items="restItems" placement="top-start" :width="264" :label="t('shell.sidebar.plugins')">
+        <template #default="{ toggle, open: on }">
+          <button type="button" class="m-row m-row--end0" aria-haspopup="menu" :aria-expanded="on" @click="toggle()"><Ellipsis /><span>{{ t('shell.sidebar.more', { n: split.rest.length }) }}</span></button>
+        </template>
+      </UiMenu>
+      <PluginStatusItems location="sidebar" />
+    </template>
   </section>
   <PluginStatusItems v-else location="sidebar" />
 </template>
 
 <style scoped>
+.sbp > .m-head { padding-left: 0; }
+.sbp h2 { flex: 1; }
+.sbp button.m-head { color: inherit; font-weight: inherit; }
 .sbp { flex: none; margin-top: 12px; }
 </style>

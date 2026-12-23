@@ -350,7 +350,7 @@ let tabSeq = 0
  * storage; another window (`stores/windows.ts`) keeps its own in memory and leaves the stored ones
  * alone. Every other pref is shared: a change in one window reaches the others (`syncShared`).
  */
-const WINDOW_KEYS = ['workbench', 'openProjects', 'activeProjectPath', 'sidebarOpen', 'sidebarWidth', 'sidebarFolds', 'sidebarOnly', 'terminalOpen', 'terminalHeight', 'panelPluginTab', 'panelOrder', 'panelTabPlaces', 'toolPanel', 'toolWidth', 'lastToolPanel', 'lastForgeTool', 'focusMode'] as const
+const WINDOW_KEYS = ['workbench', 'openProjects', 'activeProjectPath', 'sidebarOpen', 'sidebarWidth', 'sidebarFolds', 'sidebarPluginsCollapsed', 'sidebarOnly', 'terminalOpen', 'terminalHeight', 'panelPluginTab', 'panelOrder', 'panelTabPlaces', 'toolPanel', 'toolWidth', 'lastToolPanel', 'lastForgeTool', 'focusMode'] as const
 const SHARED_KEYS = ['locale', 'theme', 'scheme', 'textSize', 'corners', 'motion', 'fontUi', 'fontMono', 'diffView', 'filesView', 'terminalProfileId', 'terminalFontSize', 'terminalCursorStyle',
   'terminalCursorBlink', 'defaultMode', 'approvalRules', 'envEditMode', 'envExtraFiles', 'projectPrefs', 'envPrefs', 'sendKey', 'toolCalls', 'idleCompaction', 'agentCalls', 'idleTokens', 'confirmArchive', 'confirmDelete', 'setupSeen', 'where',
   'openProjectIn', 'gitLogWidth', 'editorAutoSave', 'editorSmoothCaret', 'editorLanguageServers', 'editorMinimap', 'editorPreviewTabs', 'fileOpeners',
@@ -395,6 +395,7 @@ const initialState = () => {
       workbench: workbenchOf(prefs.workbench),
       layoutDraft: null as Workbench | null,
       sidebarFolds: sidebarFoldsOf(prefs.sidebarFolds),
+      sidebarPluginsCollapsed: prefs.sidebarPluginsCollapsed === true,
       /** The one project the sidebar shows ("Show only this project"), by path; null lists every open project. */
       sidebarOnly: (typeof prefs.sidebarOnly === 'string' ? prefs.sidebarOnly : null) as string | null,
       sidebarOpen: prefs.sidebarOpen ?? true,
@@ -608,6 +609,7 @@ export const useWorkspace = defineStore('workspace', {
           fontMono: this.fontMono,
           workbench: this.workbench,
           sidebarFolds: this.sidebarFolds,
+          sidebarPluginsCollapsed: this.sidebarPluginsCollapsed,
           sidebarOnly: this.sidebarOnly,
           sidebarOpen: this.sidebarOpen,
           sidebarWidth: this.sidebarWidth,
