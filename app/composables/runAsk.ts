@@ -1,29 +1,25 @@
 import type { Component } from 'vue'
-import { Database } from 'lucide-vue-next'
 import AgentIcon from '~/components/ui/AgentIcon.vue'
 import type { Attachment } from '~/types/chat'
 import { AGENTS } from '~/types/chat'
 import type { MenuItem } from '~/types/ui'
 import { formatTokens } from '~/agents/context'
-import { cleanExcerpt } from '~/utils/orchestrationSource'
-import { answerOutcome } from '~/utils/runInbox'
-import { runState } from '~/utils/orchestratorView'
-import { criterionState } from '~/utils/criterionEvidence'
-import { taskState } from '~/utils/runTasks'
 import { matchCaptures, OPENCODE_ASK, questionScope } from '~/utils/runWorkspace'
 import { runView, type PrivateReply, type RunData } from '~/composables/runWorkspace'
 import { useOrchestratorWords } from '~/composables/orchestratorWords'
 import { useOrchestrator } from '~/stores/orchestrator'
 import { useModels } from '~/stores/models'
+import { useWorkspace } from '~/stores/workspace'
 
 /**
- * Ask Mango: a private question about the run. It never reaches the team. Without a model the saved record answers on
- * this computer; with one, a call of its own without tools (`orch.askMango`).
+ * Ask Mango: a private conversation about the run with a model that knows all of it. It never reaches the team: each
+ * question is a call of its own without tools (`orch.askMango`).
  */
 export function useRunAsk(source: () => RunData) {
-  const { t, personaName, phaseName, modelText, stateText } = useOrchestratorWords()
+  const { t, modelText } = useOrchestratorWords()
   const orch = useOrchestrator()
   const catalog = useModels()
+  const ws = useWorkspace()
   const ui = runView(source().run)
   /** The agents' marks as menu icons (`MenuItem.icon` takes a component without props). */
   const ClaudeMark: Component = () => h(AgentIcon, { agent: 'claude' })
@@ -32,21 +28,24 @@ export function useRunAsk(source: () => RunData) {
   watch(() => ui.to === 'mango', on => { if (on) void catalog.refreshHere('opencode') }, { immediate: true })
 
   const choices = computed(() => [
-    { value: '', label: t('runUI.local'), hint: t('runUI.localOption'), icon: Database as Component, group: undefined as string | undefined },
     ...AGENTS.claude.models.filter(m => m.id !== 'fable').map((m, i) => ({
-      value: m.id, label: modelText('claude', m.id, null), hint: undefined, icon: ClaudeMark, group: i ? undefined : t('runUI.modelOption'),
+      value: m.id, label: modelText('claude', m.id, null), icon: ClaudeMark, group: i ? undefined : t('runUI.modelOption'),
     })),
     // Only once OpenCode has answered here: without it the list would offer a CLI that is not installed.
     ...(catalog.lists.local?.opencode?.length ? catalog.list('opencode', null) : []).map((m, i) => ({
-      value: OPENCODE_ASK + m.id, label: modelText('opencode', m.id, null), hint: undefined, icon: OpenCodeMark, group: i ? undefined : t('runUI.opencodeOption'),
+      value: OPENCODE_ASK + m.id, label: modelText('opencode', m.id, null), icon: OpenCodeMark, group: i ? undefined : t('runUI.opencodeOption'),
     })),
   ])
+  /** The one chosen last, else the first CLI that is here. */
+  const model = computed(() => ws.askModel ||
+    (ws.agents.find(a => a.id === 'claude')?.installed === false && ws.agents.find(a => a.id === 'opencode')?.installed ? OPENCODE_ASK + 'default' : 'sonnet'))
+  const nameOf = (id: string) => choices.value.find(c => c.value === id)?.label ?? id.replace(OPENCODE_ASK, '')
   const modelItems = computed<MenuItem[]>(() => choices.value.map(c => ({
-    label: c.label, hint: c.hint, icon: c.icon, group: c.group, check: 'radio', checked: c.value === ui.model, onSelect: () => { ui.model = c.value },
+    label: c.label, icon: c.icon, group: c.group, check: 'radio', checked: c.value === model.value, onSelect: () => { ws.askModel = c.value; ws.persist() },
   })))
-  const modelLabel = computed(() => choices.value.find(c => c.value === ui.model)?.label ?? t('runUI.local'))
+  const modelLabel = computed(() => nameOf(model.value))
   /** Who answered, for a reply already given. */
-  const answeredBy = (r: PrivateReply) => (r.model ? choices.value.find(c => c.value === r.model)?.label ?? r.model : t('runUI.local'))
+  const answeredBy = (r: PrivateReply) => nameOf(r.model)
   const usage = computed(() => {
     const n = ui.transcript.reduce((sum, r) => sum + (r.usage ?? 0), 0)
     return n ? t('orchestrator.overview.tokens', { n: formatTokens(n) }) : ''
@@ -61,55 +60,23 @@ export function useRunAsk(source: () => RunData) {
     const p = run.phases.find(x => x.id === id)
     const task = p?.tasks?.find(x => text.toLowerCase().includes(x.title.toLowerCase()))
     const screens = /screenshot|capture|screen\b|bildschirm|скрин|сним[ок]/iu.test(text)
-    const blocked = /blocked|blockiert|заблокир/iu.test(text)
-    const { ids, missing } = matchCaptures(shots.filter(s => id !== null && (!id || s.phase === id) && (!task || s.task === task.id)), text)
-    const model = ui.model
-    const reply: PrivateReply = {
-      question: text, files: [...files], model, phase: p?.id, task: task?.id,
-      revision: run.revision ?? run.updatedAt, updatedAt: run.updatedAt, text: '', ids, screens,
-    }
+    const captures = shots.filter(s => id !== null && (!id || s.phase === id) && (!task || s.task === task.id))
+    const ids = screens ? matchCaptures(captures, text).ids : []
+    const reply: PrivateReply = { question: text, files: [...files], model: model.value, phase: p?.id, task: task?.id, text: '', ids, screens }
     ui.askError = ''
-    if (files.length && !model) { ui.askError = t('runUI.noModelFiles'); return false }
-    ui.asking = true
+    ui.asking = text
     try {
-      if (id === null) reply.text = t('runUI.noAnswer')
-      else if (model) {
-        const previous = ui.transcript.filter(r => r.model === model).slice(-4).map(r => ({ question: r.question, text: r.text }))
-        const result = await orch.askMango(run.id, text, files, id, model, previous)
-        reply.text = result.text
-        reply.usage = result.usage
-      } else if (screens) reply.text = ids.length ? t('runUI.screens') : t('runUI.none')
-      else if (blocked) {
-        reply.text = (run.decisions ?? []).filter(d => d.status === 'pending' && (!id || !d.phase || d.phase === id)).map(d => d.question).join('\n') ||
-          (run.outcome?.kind === 'incomplete' ? '' : run.note || t('runUI.emptyInbox'))
-      } else {
-        const answer = p ? [
-          phaseName(p) + ' · ' + t('orchestrator.overview.phaseState.' + p.status),
-          task ? task.brief : p.summary || p.goal,
-          ...(task ? [task] : p.tasks ?? []).map(row => {
-            const owner = run.personas.find(a => a.id === row.persona)
-            const state = taskState(run, p, row)
-            return [row.title, owner && personaName(owner), t('runUI.' + state.status), state.reason, row.report].filter(Boolean).join(' · ')
-          }),
-        ].join('\n') : run.summary
-        const checks = p?.criteria?.map(c => c.description + ' · ' + t('runUI.' + criterionState(p, c)))
-        reply.text = cleanExcerpt([answer, ...(checks ?? [])].filter(Boolean).join('\n'), 3000) || t('runUI.noAnswer')
-      }
-      if (!model && id !== null && !screens && run.status !== 'running' && run.status !== 'draft') {
-        const facts = answerOutcome(run)
-        const heading = t('runUI.outcome') + ' · ' + stateText(runState(run, null))
-        const details = facts.exceptions.map(item => [item.phase, item.explanation || t('runUI.itemSkipped')].join(' · '))
-        reply.text = cleanExcerpt([heading, ...facts.reasons.map(reason => t(`runUI.why_${reason}`)),
-          facts.detail, ...details, facts.moreExceptions ? t('runUI.moreItems', { n: facts.moreExceptions }) : '',
-          reply.text === t('runUI.noAnswer') ? '' : reply.text].filter(Boolean).join('\n'), 4000)
-      }
-      if (screens && missing.length) reply.text += '\n' + t('runUI.missingDevice', { names: missing.join(', ') })
+      const previous = ui.transcript.slice(-4).map(r => ({ question: r.question, text: r.text }))
+      const shown = shots.filter(s => ids.includes(s.id)).map(s => s.title)
+      const result = await orch.askMango(run.id, text, files, id ?? '', reply.model, previous, shown)
+      reply.text = result.text
+      reply.usage = result.usage
       ui.transcript = [...ui.transcript.slice(-29), reply]
       return true
     } catch (e) {
       ui.askError = String(e)
       return false
-    } finally { ui.asking = false }
+    } finally { ui.asking = '' }
   }
-  return { ask, modelItems, modelLabel, answeredBy, usage }
+  return { ask, model, modelItems, modelLabel, answeredBy, usage }
 }

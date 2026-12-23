@@ -383,10 +383,10 @@ export const useOrchestrator = defineStore('orchestrator', {
 
     /** A question cannot resume a run, write into a team chat, or create a worker. */
     async askMango(id: string, question: string, attachments: Attachment[], phaseId: string, model: string,
-      previous: { question: string; text: string }[] = []) {
+      previous: { question: string; text: string }[] = [], shown: string[] = []) {
       const o = this.byId(id)
       if (!o || !question.trim() || attachments.length > 10) throw new Error('Choose a run and enter a question.')
-      const context = runContext(o, question, phaseId, previous)
+      const context = runContext(o, question, phaseId, previous, shown)
       const pictures: { mime: string; data: string }[] = []
       for (const file of attachments) {
         const remoteCapture = parseEnvPath(o.projectPath) && o.phases.some(p =>
