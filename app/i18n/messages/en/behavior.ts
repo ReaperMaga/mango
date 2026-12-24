@@ -8,9 +8,12 @@ export const behavior = {
     signedOut: '{name} isn\'t signed in yet. Sign in under {agents} before starting a chat with it.',
     noKey: '{name} has no key saved yet, so new chats can\'t run with it. Add one in {agents}.',
   },
+  model: {
+    hint: 'Used when a chat starts with {agent}. Each agent keeps its own.',
+  },
   permissions: {
     label: 'Permissions',
-    note: 'You can change this in any chat. A project can have its own in {projects}.',
+    note: 'You can change these in any chat. A project can have its own in {projects}.',
   },
   composer: 'Composer',
   sendKey: {

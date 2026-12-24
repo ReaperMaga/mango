@@ -32,6 +32,8 @@ const ownAgent = computed(() => (prefs.value.agent && providers.canRunIn(prefs.v
 const now = computed(() => resolveChatDefaults({
   environment: { ...prefs.value, agent: ownAgent.value },
   defaultAgent: threads.defaultAgent,
+  own: ws.chatDefaults,
+  remote: true,
   models: agent => models.list(agent, place.value),
 }))
 const agent = computed<AgentId>(() => now.value.agent)

@@ -10,7 +10,7 @@ import { AGENTS, awaitsUser, type AgentId, type Attachment, type Message, type T
 import { yesNoQuestion } from '~/utils/yesNo'
 import { worktreeName } from '~/utils/worktrees'
 import { projectIcon } from '~/utils/projectIcon'
-import { placeKey } from '~/utils/envPath'
+import { isEnvPath, placeKey } from '~/utils/envPath'
 import { useProviders } from '~/stores/providers'
 import { resolveChatDefaults } from '~/utils/chatDefaults'
 import { vcsTerms } from '~/utils/vcs'
@@ -59,6 +59,8 @@ function draftDefaults() {
     project: projectPref.value,
     environment: envPref.value,
     defaultAgent: threads.defaultAgent,
+    own: ws.chatDefaults,
+    remote: isEnvPath(ws.activeProjectPath),
     models: (agent: AgentId) => useModels().list(agent, ws.activeProjectPath),
   }
   const defaults = resolveChatDefaults(layers)
@@ -72,6 +74,7 @@ const defaultSignature = computed(() => JSON.stringify([
   ws.activeProjectPath,
   projectPref.value?.agent, projectPref.value?.model, projectPref.value?.effort,
   envPref.value?.agent, envPref.value?.model, envPref.value?.effort,
+  ws.chatDefaults[draftDefaults().agent],
 ]))
 watch(defaultSignature, () => {
   const defaults = draftDefaults()

@@ -66,7 +66,7 @@ Mango runs the agent CLIs installed on your computer, and you sign in with each 
 
 The refresh button next to the CLI checks the agent again, for example after you installed or updated it from your own terminal.
 
-The agent new chats start with is set in **Chats**.
+The agent, model and effort new chats start with are set in **Chats**.
 
 ### Other providers
 
@@ -82,7 +82,7 @@ A provider shows up in a chat's agent menu once its key is saved. Providers need
 
 ## Chats
 
-- **New chats**: the **Agent** an empty chat starts with, and the [permission mode](./chats#permission-modes) every new chat starts with: Plan, Ask first, Accept edits or Full auto. You can still change both in any chat, and a project can set its own.
+- **New chats**: the **Agent** an empty chat starts with, the **Model** and **Effort** it uses (kept for each agent, so switching agent brings back that agent's own), and the [permission mode](./chats#permission-modes) every new chat starts with: Plan, Ask first, Accept edits or Full auto. You can still change them in any chat, and a project can set its own.
 - **[Approval rules](./chats#approval-rules)** apply to requests across all projects. Add, change or remove an allow or deny rule here. A deny takes priority, including over a project rule. The form says what a rule covers and what it can't.
 - **Send with**: Enter sends and <kbd>Shift</kbd> <kbd>Enter</kbd> breaks the line (the default), or <kbd>Ctrl/⌘</kbd> <kbd>Enter</kbd> sends and Enter breaks the line. While the agent works, the same key [queues ordinary messages](./chats#queueing-messages) and sends [quoted replies](./chats#reply-to-a-message) directly when supported.
 - **Tool calls**: **Show all**, **Hide successful** (failures stay), **Hide all**, or **Zen** (only the final answers). Approvals, questions and errors always show.
