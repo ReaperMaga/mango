@@ -2,7 +2,7 @@ import { globSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { usePrefs } from '@/state/prefs'
-import { keyOfText } from '@/state/strings'
+import { keyOfText } from '@/i18n/ofText'
 import { format, formsOf, paramsOf } from './format'
 import { formatLocale, t } from './index'
 import { phone } from './messages'
@@ -127,16 +127,8 @@ describe('t', () => {
   })
 })
 
-describe('the old useStrings', () => {
-  it('finds the messages of English texts', () => {
-    expect(keyOfText('Settings')).toBe('settings.title')
-    expect(keyOfText('Mark read')).toBe('m.mission.markRead')
-    expect(keyOfText('a chat title')).toBeUndefined()
-    expect(keyOfText('toString')).toBeUndefined()
-  })
-
-  it('names only messages there are', () => {
-    const shared = readFileSync(`${src}state/strings.ts`, 'utf8').matchAll(/^ {2}'.*': '([\w.-]+)',$/gm)
-    expect([...shared].map(m => m[1]!).filter(key => !messagesOf('en').has(key))).toEqual([])
-  })
+it('finds the message of an error by its English text', () => {
+  expect(keyOfText('Connect this project to GitHub first.')).toBe('m.setup.connectGithub')
+  expect(keyOfText('fatal: not a git repository')).toBeUndefined()
+  expect(keyOfText('toString')).toBeUndefined()
 })

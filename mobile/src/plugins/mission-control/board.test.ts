@@ -5,7 +5,7 @@ import type { SharedOutcome } from '~/utils/sharedRuns'
 import type { Key, Params } from '@/i18n'
 import { translate } from '@/i18n/translate'
 import {
-  addCounts, countsLabel, countsText, groupChats, outcomeKeys, outcomeLabels, outcomeNoteKeys, outcomeNotes, projectLabels, runCounts,
+  addCounts, countsText, groupChats, outcomeKeys, outcomeNoteKeys, projectLabels, runCounts,
   sectionKeys, sections, teamChats, teamSection, titles, usageLabel, usageText,
 } from './board'
 import { usageReport } from './organizer'
@@ -96,31 +96,25 @@ it('keeps member chats on their orchestrator and counts what they hold', () => {
   expect([...teamChats([run], threads)].sort()).toEqual(['a', 'b', 'c', 'd', 'lead', 'sub'])
   const counts = runCounts(run, threads, { d: { status: 'running', at: 1 } })
   expect(counts).toEqual({ waiting: 2, finished: 2, running: 1, error: 1 })
-  expect(countsLabel(counts, k => k)).toBe('2 waiting · 1 error · 2 finished')
-  expect(countsLabel(addCounts([counts, { waiting: 0, finished: 1, running: 0, error: 1 }]), k => k)).toBe('2 waiting · 2 errors · 3 finished')
-  expect(countsLabel(addCounts([]), k => k)).toBe('')
+  expect(addCounts([counts, { waiting: 0, finished: 1, running: 0, error: 1 }])).toEqual({ waiting: 2, finished: 3, running: 1, error: 2 })
 })
 
 describe('the words on the board', () => {
-  it('names the groups and the results as the old English texts do', () => {
+  it('names every group and every result', () => {
     for (const key of sections) expect(tr('en')(sectionKeys[key])).toBe(titles[key])
-    // `useStrings` gives a draft its state's name, "Setting up" on the desktop.
-    for (const key of Object.keys(outcomeKeys) as Array<keyof typeof outcomeKeys>) {
-      if (key !== 'draft') expect(tr('en')(outcomeKeys[key]).toLowerCase()).toBe(outcomeLabels[key].toLowerCase())
-    }
+    const results = Object.keys(outcomeKeys) as Array<keyof typeof outcomeKeys>
+    for (const locale of ['en', 'de', 'ru'] as const) expect(new Set(results.map(key => tr(locale)(outcomeKeys[key]))).size).toBe(results.length)
   })
 
   it('explains a result in the same sentences, translated', () => {
     const o: SharedOutcome = { result: 'incomplete', reason: 'checkLimit', detail: 'as written', remote: false, partial: true }
-    expect(outcomeNotes(o)).toEqual({ keys: outcomeNoteKeys(o).map(key => tr('en')(key)), detail: 'as written' })
-    expect(outcomeNotes(o)!.keys).toEqual([
+    expect(outcomeNoteKeys(o).map(key => tr('en')(key))).toEqual([
       'The goal is not met. Nothing restarts by itself.',
       'The last check added work. Delivery and any remaining phases are on hold until you revise the goal or request a new phase.',
       'Some saved observations were unreadable. Timings may be missing.',
     ])
     expect(tr('de')(outcomeNoteKeys(o)[0]!)).toBe('Das Ziel ist nicht erreicht. Nichts startet von selbst neu.')
     expect(outcomeNoteKeys({ result: 'complete', remote: false, partial: false })).toEqual([])
-    expect(outcomeNotes({ result: 'complete', remote: false, partial: false })).toBeNull()
   })
 
   it('counts with plurals and leaves out what is not there', () => {

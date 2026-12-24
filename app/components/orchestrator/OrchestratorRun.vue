@@ -3,8 +3,8 @@ import type { Orchestration } from '~/types/orchestration'
 import type { MenuItem } from '~/types/ui'
 import { openExternal } from '~/composables/useBackend'
 import { isEnvPath } from '~/utils/envPath'
-import { graphNote } from '~/utils/runGraph'
-import { followUpNeeded, recoveryAdvice, recoveryFailure } from '~/utils/orchestratorView'
+import { dockNote } from '~/utils/runDock'
+import { useOrchestratorWords } from '~/composables/orchestratorWords'
 import { useOrchestrator } from '~/stores/orchestrator'
 import { useWorkspace } from '~/stores/workspace'
 
@@ -13,14 +13,13 @@ const props = defineProps<{ run: Orchestration; paneId: string; active: boolean 
 const emit = defineEmits<{ history: []; back: [] }>()
 const orch = useOrchestrator()
 const ws = useWorkspace()
-const { t } = useI18n()
+const { t, lookup } = useOrchestratorWords()
 const { data } = useRunData(props.run)
 const stats = computed(() => orch.statsOf(props.run.id))
 const ui = runView(props.run)
 const host = useDialogHost(props.run)
 const archived = computed(() => !!props.run.archived)
 const elsewhere = computed(() => orch.drivenElsewhere(props.run.id))
-const pending = computed(() => props.run.decisions?.filter(d => d.status === 'pending') ?? [])
 const graph = ref<{ foldAll(value: boolean): void }>()
 const scroll = ref<HTMLElement>()
 watch(() => ui.look, () => { if (scroll.value) scroll.value.scrollTop = 0 })
@@ -42,37 +41,11 @@ watchEffect(() => {
   })
 })
 
-/**
- * Why it paused or failed, in the person's language (the engine's note). The incomplete completion gate's own note is
- * the engine's English hold text: the end of the graph lists its reasons translated, so it never shows here. Once a
- * follow-up is saved for it, the note says it waits for Resume instead.
- */
-const diagnostic = computed(() => {
-  const o = props.run
-  const advice = recoveryAdvice(o, stats.value?.job)
-  const failure = recoveryFailure(o)
-  if (failure !== null && (o.outcome?.kind === 'incomplete' || advice === 'queued')) {
-    return [t(`runUI.${failure.message}`), failure.detail].filter(Boolean).join(' ')
-  }
-  if (advice === 'queuedHeld') return t('runUI.queuedHeld')
-  if (advice === 'queued') return t('runUI.followUpQueued')
-  if (advice === 'reviewCap' || advice === 'mandatoryCap' || advice === 'reviewLimit') return t(`runUI.${advice === 'reviewLimit' ? 'reviewLimitHint' : advice}`)
-  if (o.outcome?.kind === 'incomplete' && !o.noteCode) return null
-  // A stop, a closed Mango or a lost coordinator on top of the incomplete gate: their notes advise Resume, which would only
-  // hold again.
-  if (followUpNeeded(o) && ['stopped', 'closed', 'coordinatorGone'].includes(o.noteCode?.code ?? '')) return null
-  return orch.noteOf(o.id)
-})
 /** A remote project's run that stopped while it ran: Resume here drives it from this computer. */
 const takeOver = computed(() => isEnvPath(props.run.projectPath) && props.run.settings.where !== 'environment'
   && props.run.status === 'paused' && props.run.noteCode?.code === 'closed')
-/* Engine notes and tracker problems can quote agent or tool output: they pass the graph's privacy boundary. */
-const note = computed(() => archived.value ? null : [
-  props.run.waiting && pending.value.length ? '' : graphNote(diagnostic.value),
-  graphNote(props.run.tracker?.problem),
-  takeOver.value ? t('orchestrator.overview.takeOver') : '',
-  props.run.format ? '' : t('runUI.legacy'),
-].filter(Boolean).join('\n') || null)
+/** Why it paused or failed, masked (`utils/runDock.ts`). */
+const note = computed(() => dockNote(props.run, stats.value?.job, lookup, takeOver.value ? t('orchestrator.overview.takeOver') : '') || null)
 
 /* ---------- the menu ---------- */
 const stopping = ref(false)

@@ -88,15 +88,33 @@ From the same menu, stop an active phone run or retry a failed text prompt. To r
 
 Open the project from Home: hold its folder or tap **…**, then **Open project**. Its tools are in groups under its chats: **Code**, **Run**, **GitHub** or **GitLab**, and **Project**.
 
-- **Orchestrator** lists the project’s teams. Choose a lead, zero to eight general workers and an optional reviewer. Select CLI models, dictate or type a goal, and attach photos or files. **Plan first** with a Codex lead lets you check the phases, tasks and dependencies before work starts. Confirming a run allows Full auto in the environment. It spends agent quota and can continue when the phone disconnects. Automatic commits start off. Under **Git**, you can enable **Automatic commits** or **Pull request per phase** independently. Explicit workflow instructions in the goal take precedence. Review the publication reminder before confirming. The environment needs Node 20 or newer, the selected CLIs and standard Linux tools including `flock`.
-- **Pull request per phase** needs a GitHub project with a clean checkout, an initial commit and `gh` signed in inside the environment. Mango checks the repository and creates an issue and branch before implementation. With automatic commits off, commit on the phase branch yourself and resume the run. Each phase shows the branch, verified commit, checks and review findings when available. Tap an issue or PR to open it on GitHub.
-- **Mission Control → Needs you** opens pending decisions. Approve a plan, request changes, answer a question or sign off a phase. The first current answer wins. Answering on a paused run leaves it paused until **Resume**. Follow tasks, checks and results, message the lead, a teammate or the whole team, and use Pause or Stop as needed. Decisions and messages support dictation and attachments. A team driven by another computer is view-only. Team chats on the phone are read-only.
+- **Orchestrator** lists the project’s runs and starts new ones: see [Orchestrator](#orchestrator).
 - **Permissions** and **Approval rules** say what agents may do in this project: the mode its new chats start with, and command prefixes that are always allowed or denied. Rules for every project on this phone are in **Settings > Chats**. Rules apply in Ask first and Accept edits. A prefix also matches additional arguments, so keep rules narrow. A deny wins. Remove a rule with its trash button. Ordinary one-time approvals do not create rules.
 - **Branches and history** offers fetch, fast-forward pull, branch creation and switching. Select a worktree to open its chats. Hold a linked worktree to request removal and confirm. Git refuses dirty worktrees. Search the last 100 commits, tap a commit and choose a file to see its diff. After a merge, **Update target branch** offers to switch to the target and pull.
 - **Actions** (**Pipelines** on GitLab) lists the project's recent runs, those still going first, for all branches or the current one. Search them by title, workflow or branch. **Show more** lists older ones, up to 100. Open a run to see its jobs and their logs, and to run it again or cancel it after one question.
 - **Files** opens each folder and file on its own screen, so swiping back goes up a level. Filter a folder by name. Edit UTF-8 files up to 512 KiB, including project `.env` files. If you leave with unsaved edits, Mango asks whether to save or discard them. If the file changed on disk, copy your draft before reloading. The editor skips symbolic links and `.git`. Markdown has a preview. Supported audio and video files up to 8 MiB use the phone’s player and a temporary cache file.
 - **Terminal** starts a shell in the project through SSH. Send lines and use Ctrl+C to interrupt the foreground command. Save individual commands on the phone and tap one to edit it before sending. Keep secrets out of saved commands. This is a text console with a remote pseudo-terminal. Full-screen terminal applications may not display correctly.
 - **Browser** previews an HTTP development server on the environment’s loopback interface. Enter a port from 1024 to 65535 or pick a port detected in terminal output. Mango forwards the port over SSH while the preview is open. Other apps on the phone can reach this local port, so only open trusted development servers. Closing the preview or backgrounding the app ends the tunnel. Files, terminal and preview require Python 3 in the environment.
+
+## Orchestrator
+
+A run on the phone is the desktop's [run](./orchestrator), with the same words, steps and numbers. The environment drives it, so the team goes on while the phone is away.
+
+**Start one** from a project's page. Write or dictate the goal, attach photos or files, then put the team together: a lead, up to eight workers and up to 11 reviewers. Tap a member to choose its agent, model and effort. A reviewer also has a strictness and what to look for. Under **How it runs**:
+
+- **Keep going without me** is on, as on the desktop: Mango approves plans, answers the team's questions and has failed work repaired. Turn it off to answer yourself.
+- **Show me the plan first** needs a Codex lead. Nothing is changed before you approve the plan.
+- **Commit after each phase** is on. **Push to GitHub**, **Pull request per phase** and **Plan on GitHub** are off, and need a project on GitHub with `gh` signed in inside the environment. What the goal asks for wins over these choices.
+
+**Before it can start** names what is still missing. Before the team starts, Mango says once more what will be committed, pushed or opened. A run works in Full auto and uses agent quota. The environment needs Node 20 or newer, the chosen CLIs and standard Linux tools including `flock`.
+
+**Read it** from the goal at the top, over the steps of each phase, to the result. Tap a phase to unfold it and a step to open its report, findings, evidence and numbers. **Timeline** shows when everyone worked, **Results** what the run made: pictures, checks, changed files and pull requests. The magnifier searches the whole run.
+
+**Steer it** in the box at the bottom. It says what the team is doing, with **Pause** beside it, and asks the team's questions there: approve a plan, ask for changes, choose an answer or sign off a phase. Write to the lead, one member or the whole team, with dictation and attachments. The first answer from any device wins. Answering a paused run leaves it paused until **Resume**.
+
+**…** has the goal, the team, the run's settings, its name, earlier runs and **Stop**. The goal can be edited at any time. Members and settings change while the run is paused.
+
+A run another computer drives can only be read here, and so can the team's chats. To ask Mango about a run, edit a plan by hand, save a workflow or have an agent suggest a team, use the desktop.
 
 ## Changes, pull requests and releases
 
@@ -133,7 +151,7 @@ The desktop's groups and names. Each page has tabs to jump to the next.
 - **Archive** restores or deletes archived chats.
 - **About:** the version and what is new in it.
 
-Changes, a commit's diff, branches and the Orchestrator are not fully translated yet, and some errors are in English.
+Changes, a commit's diff and branches are not fully translated yet, and some errors are in English.
 
 ## Android
 

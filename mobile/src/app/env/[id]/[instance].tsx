@@ -50,7 +50,7 @@ export default function InstanceScreen() {
   }, [id, instance, reload]))
 
   const power = usePower(env, reload)
-  const { step, retrying, again } = useNextStep(env, instance, reload)
+  const { step, retrying, again, refresh: lookAgain } = useNextStep(env, instance, reload)
 
   if (!env) {
     return (
@@ -63,7 +63,7 @@ export default function InstanceScreen() {
 
   const refresh = async () => {
     setRefreshing(true)
-    try { await reload() } finally { setRefreshing(false) }
+    try { await lookAgain() } finally { setRefreshing(false) }
   }
   const away = outOfReach(step)
   const running = inst?.state === 'running'

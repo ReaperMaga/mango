@@ -2,6 +2,7 @@
 import type { RunData } from '~/composables/runWorkspace'
 import { stepDot, useStepWords } from '~/composables/runStepWords'
 import type { Step } from '~/utils/runSteps'
+import { runTimeline } from '~/utils/runTimeline'
 import { formatDuration } from '~/utils/time'
 import { formatLocale } from '~/i18n'
 
@@ -12,37 +13,15 @@ import { formatLocale } from '~/i18n'
 const props = defineProps<{ data: RunData }>()
 const ui = runView(props.data.run)
 const { t, personaName, phaseName, fullTitle, who, doer } = useStepWords(() => props.data)
-const timings = computed(() => props.data.projection.timings)
-const live = computed(() => props.data.projection.live)
-
-interface Bar { key: string; step: Step | null; from: number; ms: number; who: string }
-/** Work, not waiting: each interval belongs to the step it was part of. */
-const bars = computed<Bar[]>(() => {
-  const out: Bar[] = []
-  for (const [i, r] of timings.value.intervals.entries()) {
-    if (r.wait || r.kind === 'idle' || r.durationMs <= 0) continue
-    const step = props.data.steps.all.get(props.data.steps.of.get(r.nodeId) ?? '') ?? null
-    const id = live.value.nodes.get(r.nodeId)?.personaId ?? (step && doer(step))
-    if (id) out.push({ key: `${r.nodeId}:${i}`, step, from: r.startedAt, ms: r.durationMs, who: id })
-  }
-  return out
-})
-const range = computed(() => {
-  const from = Math.min(...bars.value.map(b => b.from))
-  const to = Math.max(...bars.value.map(b => b.from + b.ms))
-  return { from, total: Math.max(1, to - from) }
-})
+/** What is drawn, worked out in `~/utils/runTimeline`, which the phone shares. */
+const line = computed(() => runTimeline(props.data, doer))
+const bars = computed(() => line.value.bars)
+const range = computed(() => line.value.range)
+const critical = computed(() => line.value.critical)
+const longest = computed(() => line.value.longest)
 const at = (ms: number) => Math.max(0, Math.min(100, ms / range.value.total * 100)) + '%'
-const people = computed(() => props.data.run.personas.filter(p => bars.value.some(b => b.who === p.id)))
-const critical = computed(() => new Set((live.value.criticalPath?.nodeIds ?? []).map(id => props.data.steps.of.get(id)).filter(Boolean)))
-const phases = computed(() => props.data.run.phases.flatMap((p, i, all) => {
-  if (!p.startedAt || !bars.value.length) return []
-  const next = p.endedAt ?? all[i + 1]?.startedAt ?? range.value.from + range.value.total
-  // Only where steps were recorded: an older phase would lie on the edge, under the first one.
-  const start = Math.max(0, p.startedAt - range.value.from)
-  const ms = next - range.value.from - start
-  return ms > 0 && start < range.value.total ? [{ id: p.id, title: phaseName(p), from: start, ms }] : []
-}))
+const people = computed(() => props.data.run.personas.filter(p => line.value.people.includes(p.id)))
+const phases = computed(() => line.value.phases.map(p => ({ ...p, title: phaseName(props.data.run.phases.find(x => x.id === p.id)) })))
 /** A phase too short for its name keeps it for the tooltip. */
 const axis = ref<HTMLElement | null>(null)
 const width = ref(0)
@@ -56,45 +35,17 @@ watch(axis, (el) => {
 onBeforeUnmount(() => sized?.disconnect())
 const fits = (p: { title: string; ms: number }) => !width.value || p.ms / range.value.total * width.value >= p.title.length * 6.5
 const phaseOf = (s: Step | null) => phaseName(props.data.steps.phases.find(p => p.id === s?.phase))
-const longest = computed(() => {
-  const counted = new Map<string, { step: Step; ms: number }>()
-  for (const b of bars.value) {
-    if (!b.step || critical.value.size && !critical.value.has(b.step.id)) continue
-    const row = counted.get(b.step.id) ?? { step: b.step, ms: 0 }
-    row.ms += b.ms
-    counted.set(b.step.id, row)
-  }
-  return [...counted.values()].sort((a, b) => b.ms - a.ms).slice(0, 5)
-})
-function ranked<K extends string>(source: Partial<Record<K, number>>, name: (k: K) => string) {
-  return (Object.entries(source) as [K, number][]).filter(([, ms]) => Number.isFinite(ms) && ms > 0)
-    .sort((a, b) => b[1] - a[1]).map(([key, ms]) => ({ key, label: name(key), ms }))
-}
-const waits = computed(() => ranked(timings.value.waits, k => t('graphUI.wait.' + k)))
-const stages = computed(() => ranked(timings.value.byKind, k => t('graphUI.stage.' + k)).filter(r => r.key !== 'idle').slice(0, 8))
-const facts = computed(() => {
-  const m = timings.value
-  const time = (ms: number | null) => (ms !== null && ms >= 1000 ? formatDuration(ms) : '')
-  const first = m.firstImplementationNodeId && props.data.steps.of.get(m.firstImplementationNodeId)
-  return [
-    { label: t('graphUI.metric.wallMs'), value: time(m.wallMs) },
-    { label: t('graphUI.metric.activeMs'), value: time(m.activeMs) },
-    { label: t('graphUI.metric.agentWallMs'), value: time(m.agentWallMs) },
-    { label: t('graphUI.metric.parallelMs'), value: time(m.parallelMs) },
-    { label: t('graphUI.metric.peakAgents'), value: (m.peakAgents ?? 0) > 1 ? String(m.peakAgents) : '' },
-    { label: t('graphUI.metric.firstImplementationMs'), value: time(m.firstImplementationMs), step: first || undefined },
-    { label: t('graphUI.metric.conflicts'), value: m.conflicts ? String(m.conflicts) : '' },
-    { label: t('graphUI.metric.duplicateChecksAvoided'), value: m.duplicateChecksAvoided ? String(m.duplicateChecksAvoided) : '' },
-  ].filter(f => f.value)
-})
+const waits = computed(() => line.value.waits.map(r => ({ ...r, label: t('graphUI.wait.' + r.key) })))
+const stages = computed(() => line.value.kinds.map(r => ({ ...r, label: t('graphUI.stage.' + r.key) })))
+const facts = computed(() => line.value.facts.map(f => ({ label: t('graphUI.metric.' + f.key), value: f.time ? formatDuration(f.value) : String(f.value), step: f.step })))
 const notes = computed(() => {
-  const at = live.value.observedAt
+  const { stale, partial } = line.value
   return [
-    live.value.freshness === 'remote-stale' ? at ? t('graphUI.times.stale', { at: new Date(at).toLocaleString(formatLocale(), { dateStyle: 'short', timeStyle: 'short' }) }) : t('graphUI.times.staleUnknown') : '',
-    timings.value.history === 'partial' ? t('graphUI.times.partial') : '',
+    !stale ? '' : stale.at ? t('graphUI.times.stale', { at: new Date(stale.at).toLocaleString(formatLocale(), { dateStyle: 'short', timeStyle: 'short' }) }) : t('graphUI.times.staleUnknown'),
+    partial ? t('graphUI.times.partial') : '',
   ].filter(Boolean)
 })
-const basis = computed(() => live.value.criticalPath?.nodeIds.length ? t(live.value.criticalPath.basis === 'durations' ? 'graphUI.times.basisDurations' : 'graphUI.times.basisDependencies') : '')
+const basis = computed(() => (line.value.basis ? t(line.value.basis === 'durations' ? 'graphUI.times.basisDurations' : 'graphUI.times.basisDependencies') : ''))
 </script>
 
 <template>

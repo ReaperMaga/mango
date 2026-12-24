@@ -10,7 +10,7 @@ import { useAgentModels } from '@/agents/models'
 import { useT, type Key } from '@/i18n'
 import { settingsHref } from '@/screens/settings/sections'
 import { easeInOut, makeStyles, space, useReducedMotion, useTheme } from '@/theme'
-import { Badge, Button, haptic, height, icon, IconButton, line, Spinner, Text } from '@/ui'
+import { Badge, Button, haptic, height, icon, IconButton, line, SHEET_GONE, Spinner, Text } from '@/ui'
 import { clock, useDictation } from '@/voice'
 import { AskPicker } from './AskPicker'
 import { ChatCommandMenu } from './ChatCommandMenu'
@@ -24,6 +24,12 @@ export { PERMISSION_MODES }
 export interface ChatComposerProps {
   /** Orchestrator fields have their own explicit action below the composer. */
   draftOnly?: boolean
+  /** What stands in the bar instead of the model and the permissions (who reads it, and when). Commands are the chat's: `/` lists none here, and a message needs words. */
+  controls?: ReactNode
+  /** Nothing can be sent now, but one can go on writing. */
+  blocked?: boolean
+  /** Counted up to put the caret in the field. */
+  focus?: number
   onRecording?: (busy: boolean) => void
   /** The draft. The composer never clears it itself: the parent does after `onSend`. */
   value: string
@@ -77,9 +83,6 @@ export interface ComposerAttachment {
   error?: string
 }
 
-/** iOS shows no second modal while the first is still closing. */
-const SHEET_GONE = 350
-
 /**
  * The one box at the bottom of a chat (the desktop's `ChatComposer.vue`): what the chat waits for, the files, the text,
  * and a row of controls. The model and the permissions are words that open sheets; send is the only filled button. While
@@ -100,11 +103,18 @@ export function ChatComposer(props: ChatComposerProps) {
   const selection = useRef<{ start: number; end: number } | null>(null)
   const dictation = useDictation({ value, onChangeText, onSend: props.draftOnly ? () => {} : onSend, selection: () => selection.current })
   useEffect(() => { props.onRecording?.(dictation.busy) }, [dictation.busy, props.onRecording])
+  const own = props.controls !== undefined
   const listening = dictation.phase === 'listening' || dictation.phase === 'starting'
   const input = useRef<TextInputInstance>(null)
+  const focusAt = useRef(props.focus)
+  useEffect(() => {
+    if (props.focus === focusAt.current) return
+    focusAt.current = props.focus
+    input.current?.focus()
+  }, [props.focus])
 
   // Slash commands: `/` at the start of the draft lists the agent's commands until a space ends the name.
-  const query = props.draftOnly || disabled || dictation.busy ? null : slashQuery(value)
+  const query = props.draftOnly || own || disabled || dictation.busy ? null : slashQuery(value)
   const live = useAgentCommands(agent, props.workdir, query !== null)
   const matches = useMemo(() => (query === null ? [] : matchCommands(commandsFor(agent, live), query)), [agent, live, query, tr])
   const pickCommand = (m: CommandMatch) => {
@@ -125,7 +135,7 @@ export function ChatComposer(props: ChatComposerProps) {
   const shownModel = modelName(catalog.label, tr)
   const files = props.attachments ?? []
   const uploading = files.some(f => f.state === 'uploading')
-  const canSend = !disabled && !uploading && (!!value.trim() || files.some(f => f.state === 'ready'))
+  const canSend = !disabled && !props.blocked && !uploading && (!!value.trim() || !own && files.some(f => f.state === 'ready'))
   // A command always waits for the turn to end and runs on its own.
   const steer = running && steers && !isCommand(value)
   const placeholder = dictation.busy
@@ -207,6 +217,8 @@ export function ChatComposer(props: ChatComposerProps) {
               )
             : props.draftOnly
               ? null
+              : own
+                ? <View style={s.words}>{props.controls}</View>
               : (
                   <View style={s.words}>
                     <TextButton
@@ -265,7 +277,7 @@ export function ChatComposer(props: ChatComposerProps) {
         </View>
       </ComposerBox>
 
-      {props.draftOnly
+      {props.draftOnly || own
         ? null
         : (
             <>
@@ -369,7 +381,7 @@ function Recording({ phase, seconds, level, simulated }: { phase: string; second
 }
 
 /** The model or the permissions: a word that opens its sheet, always whole. */
-function TextButton({ label, a11y, onPress, disabled }: { label: string; a11y: string; onPress: () => void; disabled?: boolean }) {
+export function TextButton({ label, a11y, onPress, disabled }: { label: string; a11y: string; onPress: () => void; disabled?: boolean }) {
   const t = useTheme()
   const s = useStyles()
   return (

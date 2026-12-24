@@ -6,6 +6,7 @@ import { graphNote, graphTitle, projectRun } from '../app/utils/runGraph.ts'
 import { redactCredentials } from '../app/utils/runRedaction.ts'
 import { graphDetailLimits } from '../app/types/runGraph.ts'
 import { runHeader } from '../app/utils/orchestratorView.ts'
+import { dockNote } from '../app/utils/runDock.ts'
 import { runSteps } from '../app/utils/runSteps.ts'
 import { capturesOf } from '../app/utils/runWorkspace.ts'
 import type { Attachment } from '../app/types/chat.ts'
@@ -56,7 +57,7 @@ test('what the steps are called and who does them comes masked, before any view 
   assert.match(shown, /Encode rows/)
   assert.doesNotMatch(shown, /CANARY/)
   assert.equal(JSON.stringify(run), before)
-  const words = code('composables/runStepWords.ts')
+  const words = code('utils/runWords.ts')
   assert.match(words, /scrubText\(personaName\(p\), 120\)/)
   assert.match(words, /graphTitle\(d\.question\)/)
 })
@@ -93,9 +94,18 @@ test('no view of a run draws a title, a report or a question from the record unm
 
 test('a failure diagnostic shown with the run passes the privacy boundary, the saved note unchanged (f-mxxsrn314i7k)', () => {
   const view = component('Run')
-  assert.match(view, /graphNote\(diagnostic\.value\)/)
-  assert.match(view, /graphNote\(props\.run\.tracker\?\.problem\)/)
-  assert.doesNotMatch(template(view), /diagnostic|tracker/)
+  assert.match(view, /dockNote\(props\.run/)
+  assert.doesNotMatch(view, /noteOf|\.problem|diagnostic/)
+  const run = mockRunGraph('historical')
+  Object.assign(run, { status: 'failed', note: 'Run failed. password=NOTECANARY', tracker: { kind: 'github', problem: 'gh failed. password=TRACKERCANARY' } })
+  delete run.archived
+  delete run.noteCode
+  delete run.outcome
+  const saved = JSON.stringify(run)
+  const shown = dockNote(run, null, key => key)
+  assert.match(shown, /Run failed\.[\s\S]*gh failed\./)
+  assert.doesNotMatch(shown, /CANARY/)
+  assert.equal(JSON.stringify(run), saved)
   assert.equal(graphNote('Run failed. password=FAKEERROR at step 2')!.includes('FAKEERROR'), false)
   assert.match(graphNote('Run failed. password=FAKEERROR at step 2')!, /^Run failed\./)
   assert.equal(graphNote(null), null)

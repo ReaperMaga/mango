@@ -49,7 +49,7 @@ export default function EnvScreen() {
   useFocusEffect(useCallback(() => { if (loaded) void load() }, [load, loaded]))
 
   const power = usePower(env, load)
-  const { step, retrying, again } = useNextStep(env, env?.joined?.instance ?? null, load)
+  const { step, retrying, again, refresh: lookAgain } = useNextStep(env, env?.joined?.instance ?? null, load)
 
   if (!env) {
     return (
@@ -62,7 +62,7 @@ export default function EnvScreen() {
 
   const refresh = async () => {
     setRefreshing(true)
-    try { await load() } finally { setRefreshing(false) }
+    try { await lookAgain() } finally { setRefreshing(false) }
   }
   const away = outOfReach(step)
   const shared = env.joined

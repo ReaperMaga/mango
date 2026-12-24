@@ -2,8 +2,9 @@ import { isProvider } from '~/types/chat'
 import { coordinatorGone, wrapRun } from '~/utils/sharedRuns'
 import { componentScripts, coordinatorCode } from './coordinatorCode'
 import { componentCommand } from './components'
-import { ACTIVE_TEAMS, LAUNCH, CONTROL_TEAM, pausedAnswer, pausedRecheck, readTeam, teamId, type TeamRun } from './teams'
+import { ACTIVE_TEAMS, LAUNCH, CONTROL_TEAM, REFUSED, drivenThere, heldChange, heldSteer, inboxFile, pausedRecheck, readTeam, teamId, type TeamRun } from './teams'
 import type { AgentId } from '~/types/chat'
+import type { Orchestration } from '~/types/orchestration'
 import type { AgentTransport, SpawnFn } from '~/agents/types'
 import { sessionArgs, tunnelArgs } from './sessions'
 import { fileArgs, gitToolArgs } from './workspace'
@@ -472,6 +473,46 @@ if [ -f "$1.gone" ]; then cat >/dev/null; echo gone; exit 0; fi
 if [ -f "$1.at" ]; then
   have=$(head -n 1 -- "$1.at")
   case "$have" in ''|*[!0-9]*) ;; *) if [ "$have" -gt "$2" ]; then cat >/dev/null; echo stale; exit 0; fi ;; esac
+fi
+cat > ".$1.tmp" && mv -f ".$1.tmp" "$1.json" && printf '%s\\n' "$3" > ".$1.at.tmp" && mv -f ".$1.at.tmp" "$1.at" || exit 1
+echo ok
+`
+
+/**
+ * A run's `PUT`, the desktop's `RUN_PUT` byte for byte: under the run's lock, refused (`busy`) while its coordinator is
+ * alive, and keeping the copy it replaces in `<id>.history/`.
+ */
+export const RUN_PUT = `
+d="$HOME/.local/share/mango/runs"
+c="$HOME/.local/share/mango/coordinator"
+mkdir -p "$d" && chmod 700 "$d" && cd "$d" || exit 1
+l=".$1.lock"
+i=0
+until mkdir "$l" 2>/dev/null; do
+  if [ $i -ge 50 ]; then
+    if [ -n "$(find "$l" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then rmdir "$l" 2>/dev/null; i=0; continue; fi
+    cat >/dev/null; echo busy; exit 0
+  fi
+  sleep 0.1; i=$((i + 1))
+done
+trap 'rmdir "$l" 2>/dev/null' EXIT
+if [ -f "$1.gone" ]; then cat >/dev/null; echo gone; exit 0; fi
+for p in "$c/$1.owner" "$HOME/.cache/mango/runs/coord-$1/pid"; do
+  if [ -f "$p" ] && kill -0 "$(head -n 1 -- "$p")" 2>/dev/null; then cat >/dev/null; echo busy; exit 0; fi
+done
+if [ -f "$c/$1.alive" ] && [ $(( $(date +%s) - $(stat -c %Y "$c/$1.alive") )) -lt 90 ]; then cat >/dev/null; echo busy; exit 0; fi
+have=
+[ -f "$1.at" ] && have=$(head -n 1 -- "$1.at")
+case "$have" in ''|*[!0-9]*) have= ;; esac
+if [ -n "$have" ] && [ "$have" -gt "$2" ]; then cat >/dev/null; echo stale; exit 0; fi
+if [ -n "$have" ] && [ -f "$1.json" ]; then
+  h="$1.history"
+  mkdir -p "$h" || exit 1
+  last=$(ls "$h" | sed -n 's/^\\([0-9][0-9]*\\)\\.json$/\\1/p' | sort -n | tail -n 1)
+  if [ -z "$last" ] || [ $((have - last)) -ge 600000 ] || head -c 200 "$1.json" | grep -q '"driver":"environment"'; then
+    cp -f "$1.json" "$h/.$have.tmp" && mv -f "$h/.$have.tmp" "$h/$have.json" || exit 1
+    ls "$h" | sed -n 's/^\\([0-9][0-9]*\\)\\.json$/\\1/p' | sort -rn | awk 'NR > 40' | while read -r r; do rm -f "$h/$r.json"; done
+  fi
 fi
 cat > ".$1.tmp" && mv -f ".$1.tmp" "$1.json" && printf '%s\\n' "$3" > ".$1.at.tmp" && mv -f ".$1.at.tmp" "$1.at" || exit 1
 echo ok
@@ -952,6 +993,15 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
     }
   }
 
+  /** Saves a run over revision `base` with no driver; the new revision. Refused when it changed or its team is at work. */
+  async function putRun(at: EnvRemote, run: Orchestration, base: number): Promise<number> {
+    const rev = Math.max(now(), base + 1)
+    const answer = (await chatScript(at, RUN_PUT, [teamId(run.id), String(base), String(rev)], wrapRun(JSON.stringify(run), null, at))).trim()
+    if (answer === 'busy') throw new Error(REFUSED.driven)
+    if (answer !== 'ok') throw new Error(REFUSED.changed)
+    return rev
+  }
+
   const statusCmd = (untracked: boolean): BatchCmd => ({
     argv: gitRead(['status', '--porcelain=v2', '--branch', '-z', untracked ? '--untracked-files=all' : '--untracked-files=no']),
     cap: 64 * 1024 * 1024,
@@ -1045,52 +1095,46 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
       const p = placeOf(path)
       const run = action.kind === 'start' ? action.run : action.team.run
       const id = teamId(run.id)
-      if (run.projectPath !== path || run.settings.where !== 'environment') throw new Error('This run belongs to another workspace.')
+      if (run.projectPath !== path) throw new Error(REFUSED.workspace)
+      if (run.settings.where !== 'environment') throw new Error(REFUSED.elsewhere)
       if (action.kind === 'start' || action.kind === 'resume') {
         if (!coordinatorCode || run.settings.mode !== 'auto' || run.personas.some(person => isProvider(person.agent))) throw new Error('Use a CLI team in full auto mode.')
         if (action.kind === 'resume' && !['draft', 'paused', 'failed'].includes(run.status)) throw new Error('Refresh the run before resuming.')
         const installed = await this.agentsInstalled(p.env, p.instance)
         if (run.personas.some(person => !installed.includes(person.agent))) throw new Error('Install the selected agents in Settings first.')
-        let rev = String(action.kind === 'start' ? now() : action.team.rev)
+        let rev = action.kind === 'start' ? 0 : action.team.rev
         if (action.kind === 'start') {
-          const answer = await chatScript(at, PUT.replace('/mango/chats', '/mango/runs'), [id, '0', rev], wrapRun(JSON.stringify(run), null, at))
-          if (answer.trim() !== 'ok') throw new Error('Run already exists.')
+          rev = await putRun(at, run, 0)
         } else if (action.recheck) {
           const latest = (await this.teamRuns(path)).find(t => t.run.id === id)
           const updated = latest && pausedRecheck(latest, action)
           if (!latest || !updated) throw new Error('Refresh the run before resuming.')
-          rev = String(Math.max(now(), latest.rev + 1))
-          const result = await chatScript(at, PUT.replace('/mango/chats', '/mango/runs'),
-            [id, String(latest.rev), rev], wrapRun(JSON.stringify(updated), null, at))
-          if (result.trim() !== 'ok') throw new Error('Refresh the run before resuming.')
+          rev = await putRun(at, updated, latest.rev)
         }
-        const result = await execRaw(p, true, [[RUN_TAG, 'coord-' + id]], ['sh', '-c', LAUNCH, 'mango', id, rev, RUN_SCRIPT, p.dir], { stdin: coordinatorCode })
+        const result = await execRaw(p, true, [[RUN_TAG, 'coord-' + id]], ['sh', '-c', LAUNCH, 'mango', id, String(rev), RUN_SCRIPT, p.dir], { stdin: coordinatorCode })
         if (result.code !== 0) throw new Error(result.stderr || 'Coordinator failed to start.')
       } else {
         const latest = (await this.teamRuns(path)).find(t => t.run.id === id)
-        if (latest?.run.status === 'paused' && action.kind === 'steer' && (action.payload?.kind === 'answer' || action.payload?.kind === 'message')) {
-          const updated = pausedAnswer(latest, action, teamId(newId()))
-          if (!updated) throw new Error('This question has changed. Refresh the run.')
-          const rev = Math.max(now(), latest.rev + 1)
-          const result = await chatScript(at, PUT.replace('/mango/chats', '/mango/runs'),
-            [id, String(latest.rev), String(rev)], wrapRun(JSON.stringify(updated), null, at))
-          if (result.trim() !== 'ok') throw new Error('The run changed before your answer was saved. Refresh the run.')
+        if (!latest) throw new Error(REFUSED.changed)
+        const messageId = teamId('msg-' + now().toString(36) + newId().replace(/[^A-Za-z0-9]/g, '').slice(-8))
+        if (action.kind === 'change' || action.kind === 'steer' && latest.run.status !== 'running') {
+          await putRun(at, action.kind === 'change' ? heldChange(latest, action, now()) : heldSteer(latest, action, messageId, now()), latest.rev)
           return
         }
-        if (latest?.driver !== 'environment' || latest.run.status !== 'running' || latest.run.runningSince !== run.runningSince) throw new Error('Refresh this team before controlling it.')
-        if (run.status !== 'running' || action.team.driver !== 'environment') throw new Error('This run is controlled elsewhere.')
-        const payload = action.payload
-        if (payload?.kind === 'answer' && !latest.run.decisions?.some(d => d.id === payload.id &&
-          d.status === 'pending' && d.revision === payload.revision)) throw new Error('This question has changed. Refresh the run.')
-        const message = { v: 1, id: teamId(newId()), text: action.text?.trim().slice(0, 4000) || payload?.kind,
-          goal: false, steer: !payload || payload.kind === 'message' && !payload.recipient && !payload.attachments?.length, payload }
-        const result = await execRaw(p, false, [], ['sh', '-c', CONTROL_TEAM, 'mango', id, action.kind, message.id], { stdin: JSON.stringify(message) })
+        if (latest.run.status !== 'running') throw new Error('Refresh this team before controlling it.')
+        if (!drivenThere(latest)) throw new Error(REFUSED.elsewhere)
+        if (action.kind !== 'steer' && (latest.run.runningSince !== run.runningSince || run.status !== 'running' || !drivenThere(action.team))) {
+          throw new Error('Refresh this team before controlling it.')
+        }
+        const message = action.kind === 'steer' ? inboxFile(latest, action, messageId) : null
+        const result = await execRaw(p, false, [], ['sh', '-c', CONTROL_TEAM, 'mango', id, action.kind, messageId], { stdin: message ? JSON.stringify(message) : '' })
         if (result.code !== 0) throw new Error(result.stderr || 'The coordinator did not respond.')
-        if (payload?.kind === 'answer') {
+        // Only what is not a message gets a receipt.
+        if (message && message.payload.kind !== 'message') {
           for (let attempt = 0; attempt < 6; attempt++) {
             await new Promise(resolve => setTimeout(resolve, attempt ? 850 : 500))
             const updated = (await this.teamRuns(path)).find(t => t.run.id === id)
-            const receipt = updated?.run.receipts?.find(r => r.id === message.id)
+            const receipt = updated?.run.receipts?.find(r => r.id === messageId)
             if (receipt?.accepted) return
             if (receipt) throw new Error('This answer was not accepted. Check the latest decision.')
           }

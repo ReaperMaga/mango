@@ -1,5 +1,5 @@
-import type { ComponentType } from 'react'
-import { Pressable, type StyleProp, type ViewStyle } from 'react-native'
+import type { ComponentRef, ComponentType, Ref } from 'react'
+import { Pressable, type StyleProp, type View, type ViewStyle } from 'react-native'
 import type { LucideProps } from 'lucide-react-native'
 import { makeStyles, useTheme } from '@/theme'
 import { haptic, type HapticKind } from './haptics'
@@ -21,18 +21,20 @@ export interface IconButtonProps {
   edge?: 'start' | 'end'
   haptic?: HapticKind
   style?: StyleProp<ViewStyle>
+  ref?: Ref<ComponentRef<typeof View>>
 }
 
 const SMALL = 32
 
 /** An icon to press (the desktop's `UiIconButton`): no fill at rest. */
-export function IconButton({ icon: Icon, label, onPress, size = 'md', active = false, disabled = false, color, edge, haptic: kind, style }: IconButtonProps) {
+export function IconButton({ icon: Icon, label, onPress, size = 'md', active = false, disabled = false, color, edge, haptic: kind, style, ref }: IconButtonProps) {
   const t = useTheme()
   const s = useStyles()
   const box = size === 'md' ? height.row : SMALL
   const hang = -(box - icon.size) / 2
   return (
     <Pressable
+      ref={ref}
       onPress={() => {
         if (kind) haptic(kind)
         onPress?.()

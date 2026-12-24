@@ -6,7 +6,6 @@ import type { Orchestration } from '~/types/orchestration'
 import type { RunResult } from '~/utils/runFacts'
 import { finishedResult, sharedOutcome, type SharedOutcome } from '~/utils/sharedRuns'
 import type { Key, Translate } from '@/i18n'
-import { translate } from '@/i18n/translate'
 
 export const primary = ['waiting', 'finished', 'running', 'error'] as const
 export const sections = [...primary, 'recent', 'idle', 'settled'] as const
@@ -110,14 +109,7 @@ export function teamSection(run: Orchestration): Section | null {
   return finishedResult(result) ? 'finished' : 'idle'
 }
 
-/** The words for a run's result (translated by `useStrings`), the same distinctions the desktop shows. */
-export const outcomeLabels: Record<RunResult, string> = {
-  draft: 'draft', running: 'running', paused: 'paused', failed: 'failed',
-  stopped: 'Stopped', interrupted: 'Interrupted', complete: 'Complete', exceptions: 'Complete with exceptions',
-  unverified: 'Unverified', incomplete: 'Incomplete',
-}
-
-/** The same for `useT`. */
+/** The words for a run's result, the same distinctions the desktop shows. */
 export const outcomeKeys: Record<RunResult, Key> = {
   draft: 'orchestrator.state.draft', running: 'graphUI.status.running', paused: 'orchestrator.state.paused', failed: 'orchestrator.state.failed',
   stopped: 'graphUI.status.stopped', interrupted: 'graphUI.status.interrupted', complete: 'm.run.complete', exceptions: 'm.run.completeExceptions',
@@ -141,12 +133,6 @@ export function outcomeNoteKeys(o: SharedOutcome): Key[] {
   if (o.reason) keys.push(reasons[o.reason])
   if (o.partial) keys.push('m.run.partial')
   return keys
-}
-
-/** The same as English texts for `useStrings`, or null. The recorded detail is an agent's text: shown as is, never translated. */
-export function outcomeNotes(o: SharedOutcome): { keys: string[]; detail?: string } | null {
-  const keys = outcomeNoteKeys(o).map(key => translate('en', key))
-  return keys.length || o.detail ? { keys, ...(o.detail ? { detail: o.detail } : {}) } : null
 }
 
 /** Member chats, and their sub-agents, show on their orchestrator instead of the board. */
@@ -177,15 +163,7 @@ export function addCounts(list: readonly RunCounts[]): RunCounts {
   return sum
 }
 
-export function countsLabel(counts: RunCounts, tr: (key: string) => string) {
-  return [
-    counts.waiting && counts.waiting + ' ' + tr('waiting'),
-    counts.error && counts.error + ' ' + tr(counts.error === 1 ? 'error' : 'errors'),
-    counts.finished && counts.finished + ' ' + tr('finished'),
-  ].filter(Boolean).join(' · ')
-}
-
-/** The same for `useT`. */
+/** What a run holds, in words. */
 export function countsText(counts: RunCounts, tr: Translate) {
   return [
     counts.waiting && tr('m.mission.waiting', {}, counts.waiting),

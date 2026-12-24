@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { ArrowLeft, ArrowRight, ChevronDown, Plus, Sparkles, Trash2, UserRound } from 'lucide-vue-next'
-import type { Orchestration, OrchestrationDefaults, Persona, WorkerGroup } from '~/types/orchestration'
+import type { Orchestration, OrchestrationDefaults, Persona } from '~/types/orchestration'
 import type { MenuItem } from '~/types/ui'
 import { MAX_REVIEW_ROUNDS, PERSONA_TEMPLATES, domainExpert, type TeamProblem } from '~/utils/orchestration'
+import { withoutWorker, withWorker, withWorkerOn, workerSlots } from '~/utils/runDraft'
 import { MAX_WORKERS, suggestedGroups } from '~/utils/runWorkflow'
 import { useOrchestrator } from '~/stores/orchestrator'
 import { templateIcon, useOrchestratorWords } from '~/composables/orchestratorWords'
@@ -24,23 +25,12 @@ const problemOf = (id: string | undefined) => {
 }
 
 /* ---------- workers: slots of groups that run on the same model ---------- */
-interface Slot { agent: WorkerGroup['agent']; model: string; effort?: string | null; group: string }
-const groups = computed(() => props.run.workerGroups ?? [])
-const workers = computed<Slot[]>(() => groups.value.flatMap(g => Array.from({ length: g.count }, () => ({ agent: g.agent, model: g.model, effort: g.effort, group: g.id }))))
+const workers = computed(() => workerSlots(props.run.workerGroups))
 const workerIds = computed(() => props.run.personas.filter(p => p.role === 'worker').map(p => p.id))
-const defaults = computed<OrchestrationDefaults>(() => props.run.defaults ?? workers.value.at(-1) ?? lead.value ?? { agent: 'claude', model: 'default', effort: null })
-/** Neighbours on the same model are one group again; a group keeps its id, so its workers keep their chats. */
-function saveWorkers(slots: Slot[]) {
-  const next: WorkerGroup[] = []
-  for (const s of slots) {
-    const last = next.at(-1)
-    if (last && last.agent === s.agent && last.model === s.model && (last.effort ?? null) === (s.effort ?? null)) last.count++
-    else next.push({ id: next.some(g => g.id === s.group) ? crypto.randomUUID() : s.group, agent: s.agent, model: s.model, effort: s.effort ?? null, count: 1 })
-  }
-  orch.setGroups(props.run.id, next)
-}
-const addWorker = () => saveWorkers([...workers.value, { agent: defaults.value.agent, model: defaults.value.model, effort: defaults.value.effort, group: crypto.randomUUID() }])
-const setWorker = (i: number, v: OrchestrationDefaults) => saveWorkers(workers.value.map((s, n) => (n === i ? { ...s, ...v } : s)))
+const newId = () => crypto.randomUUID()
+const addWorker = () => orch.setGroups(props.run.id, withWorker(props.run, newId))
+const setWorker = (i: number, v: OrchestrationDefaults) => orch.setGroups(props.run.id, withWorkerOn(props.run, i, v, newId))
+const removeWorker = (i: number) => orch.setGroups(props.run.id, withoutWorker(props.run, i, newId))
 
 /* ---------- reviewers ---------- */
 const root = ref<HTMLElement | null>(null)
@@ -124,7 +114,7 @@ const layer = (n: number, max: number) => ({
             <OrchestratorRunPicker :project-path="run.projectPath" :agent="w.agent" :model="w.model" :effort="w.effort" @change="v => setWorker(i, v)" />
           </div>
           <div class="pop-sep" />
-          <button type="button" class="pop-row" @click="close(false); saveWorkers(workers.filter((_, n) => n !== i))"><span class="pop-ic"><Trash2 /></span><span class="pop-label">{{ t('teamUI.set.remove') }}</span></button>
+          <button type="button" class="pop-row" @click="close(false); removeWorker(i)"><span class="pop-ic"><Trash2 /></span><span class="pop-label">{{ t('teamUI.set.remove') }}</span></button>
         </template>
       </OrchestratorPopup>
       <button v-if="workers.length < MAX_WORKERS" type="button" class="card card--add" :title="t('teamUI.set.addWorker')" @click="addWorker"><Plus /><span class="card__t">{{ t('teamUI.set.addWorker') }}</span><span class="card__s m-cut">{{ t('teamUI.set.addWorkerHint') }}</span></button>

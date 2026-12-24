@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { applyPlan, newOrchestration } from '~/utils/orchestration'
 import { wrapRun } from '~/utils/sharedRuns'
-import { pausedAnswer, readTeam, teamId, LAUNCH, CONTROL_TEAM, type TeamAction } from './teams'
+import { REFUSED, heldSteer, readTeam, teamId, LAUNCH, CONTROL_TEAM, type TeamAction } from './teams'
 import { fileArgs, gitToolArgs, type FileTool } from './workspace'
 import { RUN_SCRIPT } from './sshBackend'
 
@@ -22,12 +22,12 @@ describe('project tools', () => {
     const d = run.decisions![0]!
     const team = { run, driver: null, rev: 9 }
     const action: TeamAction = { kind: 'steer', team, payload: { kind: 'answer', id: d.id, revision: d.revision, answer: '', action: 'approve' } }
-    const answer = pausedAnswer(team, action, 'answer-1')!
+    const answer = heldSteer(team, action, 'answer-1')
     expect(answer.status).toBe('paused')
     expect(answer.plan?.approved).toBe(d.revision)
     expect(d.status).toBe('pending')
-    expect(pausedAnswer({ ...team, rev: 10 }, action, 'late')).toBeNull()
-    expect(pausedAnswer({ ...team, run: answer }, action, 'second')).toBeNull()
+    expect(() => heldSteer({ ...team, rev: 10 }, action, 'late')).toThrow(REFUSED.changed)
+    expect(() => heldSteer({ ...team, run: answer }, action, 'second')).toThrow(REFUSED.answer)
   })
 
   it('refuses traversal, option injection and non-commit arguments', () => {

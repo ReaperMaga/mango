@@ -167,9 +167,14 @@ export const UNRELEASED: readonly WhatsNewItem[] = [
     'Вопрос другому агенту через /ask показан строкой, которая открывает его чат.',
   ] },
   { kind: 'new', text: [
-    'Choose automatic commits and a pull request per phase on your phone, then open the team’s GitHub issues and pull requests.',
-    'Wähle auf dem Handy automatische Commits und einen Pull Request pro Phase und öffne die GitHub-Issues und Pull Requests des Teams.',
-    'Выберите на телефоне автоматические коммиты и отдельный pull request на каждый этап и открывайте issues и pull requests команды на GitHub.',
+    'An Orchestrator run reads as on the desktop: goal, steps and result, with a timeline, search, and one box for questions, messages and Pause.',
+    'Ein Orchestrator-Lauf liest sich wie am Desktop: Ziel, Schritte und Ergebnis, dazu Zeitachse, Suche und ein Feld für Fragen, Nachrichten und Pause.',
+    'Запуск Оркестратора читается как на компьютере: цель, шаги и результат, а ещё шкала времени, поиск и одно поле для вопросов, сообщений и паузы.',
+  ] },
+  { kind: 'new', text: [
+    'Set up a team with up to eight workers and 11 reviewers, each with its own model, and let it keep going without you.',
+    'Stelle ein Team mit bis zu acht Mitarbeitern und 11 Prüfern zusammen, jeder mit eigenem Modell, und lass es ohne dich weiterarbeiten.',
+    'Соберите команду: до восьми исполнителей и 11 проверяющих, каждый со своей моделью, и пусть она работает без вас.',
   ] },
   { kind: 'fix', text: [
     'Mission Control includes team decisions in Needs you and finds runs by branch or issue number.',

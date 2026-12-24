@@ -50,6 +50,7 @@ src/remote/          the environment: auth.ts (agent sign-in status: the desktop
                      releases and pipelines; ports of gitlab.rs, gitlab_items.rs, gitlab_releases.rs), forge.ts (links on either forge),
                      mockGitlab.ts (the preview's `scratch` project is on gitlab.com); `state/forges.ts`: each project's forge, for words and `/create-pr`
                      mockBackend.ts (its releases are the desktop preview's story, `~/composables/mockReleases`), mockStates.ts (the preview's `?mock=slow|empty|fail`),
+                     mockRuns.ts (simulated Orchestrator runs, `?runs=<state>[,…]` or `all`: plan, approval, work, review, question, signoff, paused, failed, notmet, done, elsewhere, legacy),
                      chatSync*.ts (app/utils/remoteChats.ts), index.ts (`backend`)
                      gitBatch/: several git commands in one round trip (`backend.gitBatch`): check.ts and refs.ts check every command and name first, as git.rs does
 src/attachments/     picking (Photos, camera, Files), previews, pictures fitted for the model, upload into the
@@ -80,6 +81,10 @@ src/chat/            chat components (presentational), each naming the desktop c
                      ComposerRow.tsx: the composer's box and the rows above its input (ChatWorking, ChatQueue, ChatReplyTo, ChatAnswer);
                      RunSheet.tsx: model, effort, context and mode; texts.ts + time.ts: texts a chat file keeps in English, in the phone's language;
                      rowText.ts: a chat row's second line
+src/run/             an Orchestrator run (`app/team.tsx`): RunPage.tsx (Graph, Timeline, Results, find), RunDock.tsx + dock/ (the one box: state, questions, messages, Pause),
+                     StepPage.tsx + step/, TeamPage.tsx, RunList.tsx, RunMenu.tsx + menu/ (goal, settings), data.ts (a read run as the parts get it: `useRunData`), view.ts (what is
+                     open). What a run says and how it changes is the desktop's: `~/utils/run{Words,Dock,Draft,Notes,StepDetail,Timeline,Results,Steps,Find}`; never copy it
+src/runSetup/        setting a run up (`app/team-setup.tsx`, `team-member.tsx`): draft.ts (the desktop's draft record, kept on the phone until Start), start.ts (pure: what stops a start, what it will do)
 src/dev/             the gallery: every control in every state, at /dev/gallery (`?part=lists|controls|messages|chat`, `?scheme=dark|light`, `?sheet=sheet|select|form|confirm`)
 src/app/             routes (expo-router); settings/ is one screen per category (SettingsPage: tab strip + page)
 src/screens/         shared screen code and the app lifecycle; ProjectTree.tsx + projectRows.ts (pure): Home's folders with their run and chats;
@@ -133,8 +138,8 @@ agent adapters and chat types are shared, not copied. Only import types and plai
     then does it is `danger-solid`; `danger` is the one that asks.
 - **Words:** new text goes into `src/i18n/messages/` in all three languages and is read with `useT()`; use the desktop's key where
   it has one. Never for chat, agent, git or terminal output. Mango's own notices stay English
-  in a chat's file, as the desktop writes them, and are translated where they show (`src/chat/texts.ts`). `useStrings` (`src/state/strings.ts`) is the old way, only for
-  screens not moved yet.
+  in a chat's file, as the desktop writes them, and are translated where they show (`src/chat/texts.ts`). What the code
+  already knows by its English (an error, a question Mango wrote into a run) is found again with `keyOfText` (`src/i18n/ofText.ts`).
 - Never create or edit `ios/` or `android/` by hand (Continuous Native Generation): configure through `app.json`,
   config plugins and the module's podspec.
 - Expo changes every SDK: read the versioned docs (https://docs.expo.dev/versions/v58.0.0/,

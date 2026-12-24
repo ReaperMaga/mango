@@ -6,16 +6,18 @@
  * CLIs) reads them.
  */
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { RunOptions, SshApi } from '@/ssh/types'
-import { createSshBackend } from './sshBackend'
-import { readTeam, type TeamRun } from './teams'
+import { RUN_PUT, createSshBackend } from './sshBackend'
+import { REFUSED, applySteer, putAway, readTeam, type SteerAction, type TeamRun } from './teams'
 import type { Env } from './types'
 import type { Orchestration } from '~/types/orchestration'
 import { newOrchestration, newPersona, startRun } from '~/utils/orchestration'
+import { patchRun } from '~/utils/runDraft'
 import { runEnvelope, wrapRun } from '~/utils/sharedRuns'
+import { setWorkerGroups } from '~/utils/runWorkflow'
 import { DIR, control, handOver, home, readRun, runCoordinator, saved, world } from '../../../tests/runDrivers'
 
 const HOST_KEY = 'AAAAC3NzaC1lZDI1NTE5AAAAIAUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUF'
@@ -160,5 +162,150 @@ describe('what the phone writes, the coordinator takes', () => {
     const end = await runCoordinator(h, o.id, w)
     expect(end.end).toBe('done')
     expect(readRun(h, o.id).decisions?.filter(d => d.kind === 'plan')).toHaveLength(1)
+  })
+
+  it('a goal, a message to one persona, one about a task and an answer give the record the reducers give', { timeout: 30_000 }, async () => {
+    const h = home(t)
+    const o = record()
+    o.status = 'draft'
+    expect(setWorkerGroups(o, [{ id: 'builders', count: 2, ...D }])).toBe(true)
+    o.status = 'running'
+    handOver(h, o)
+    const running = runCoordinator(h, o.id, world())
+    // Asleep on the plan's approval: nothing but what the phone sends changes the record.
+    await saved(h, o.id, x => !!pendingPlan(x))
+    const b = phone(h)
+    const team = async () => (await b.teamRuns(PHONE)).find(x => x.run.id === o.id)!
+    /** What the message itself says and changes; without what the team did about it since. */
+    const taken = (x: Orchestration) => ({ goal: x.goal, policy: x.policy,
+      messages: x.messages?.map(({ id, text, goal, recipient, task }) => ({ id, text, goal, recipient, task })) })
+    const all = (x: Orchestration) => ({ ...taken(x), plan: x.plan, decisions: x.decisions, phases: x.phases, checks: x.checks, outcome: x.outcome })
+    /** Sends it, and gives the record the coordinator saved with it and the one the reducers make of the record before. */
+    const send = async (over: Omit<SteerAction, 'kind' | 'team'>) => {
+      const action: SteerAction = { kind: 'steer', team: await team(), ...over }
+      const reduced = readRun(h, o.id)
+      const had = new Set(reduced.messages?.map(m => m.id))
+      await b.teamAction(PHONE, action)
+      const isNew = (m: { id: string }) => !had.has(m.id)
+      await saved(h, o.id, x => !!x.messages?.some(isNew))
+      const record = readRun(h, o.id)
+      const { id } = record.messages!.find(isNew)!
+      expect(id).toMatch(/^msg-[a-z0-9]+$/)
+      applySteer(reduced, action, id, 0)
+      return { record, reduced }
+    }
+    // Neither of these wakes a run that waits for the plan's approval: the whole record can be compared.
+    const one = await send({ text: 'Look at the receipts first', payload: { kind: 'message', recipient: 'r0' } })
+    expect(all(one.record)).toEqual(all(one.reduced))
+    expect(one.record.messages?.at(-1)).toMatchObject({ recipient: 'r0' })
+    const task = one.record.phases[0]!.tasks![0]!.id
+    const about = await send({ text: 'Keep this one small', payload: { kind: 'message', task } })
+    expect(all(about.record)).toEqual(all(about.reduced))
+    expect(about.record.messages?.at(-1)?.task).toBe(task)
+    // A new goal makes the lead look at the plan again at once.
+    const goal = 'A small shop\n\n' + 'With receipts. '.repeat(400).trim()
+    const edited = await send({ text: goal, goal: true })
+    expect(taken(edited.record)).toEqual(taken(edited.reduced))
+    expect(edited.record.goal).toBe(goal)
+    const asked = await saved(h, o.id, x => !!pendingPlan(x) && x.messages!.every(m => m.recipient || !!m.answered)).then(() => readRun(h, o.id))
+    const plan = pendingPlan(asked)!
+    const answer: SteerAction = { kind: 'steer', team: await team(), payload: { kind: 'answer', id: plan.id, revision: plan.revision, answer: 'Go on', action: 'approve' } }
+    await b.teamAction(PHONE, answer)
+    applySteer(asked, answer, 'x', 0)
+    const done = readRun(h, o.id)
+    const settled = (x: Orchestration) => ({ approved: x.plan?.approved, decision: { ...x.decisions?.find(d => d.id === plan.id), answeredAt: 0, deliveredAt: 0 } })
+    expect(settled(done)).toEqual(settled(asked))
+    expect(done.decisions?.find(d => d.id === plan.id)).toMatchObject({ status: 'answered', answer: 'Go on', action: 'approve' })
+    expect(done.receipts?.at(-1)?.accepted).toBe(true)
+    control(h, o.id, 'stop')
+    await running
+  })
+
+  it('writes the inbox file the desktop writes, field by field', async () => {
+    const h = home(t)
+    const o = record()
+    o.phases = [{ id: 'p1', title: 'Shop', goal: 'Shop', status: 'working', rounds: [], tasks: [{ id: 'k1', persona: 'lead', title: 'Page', brief: 'Page', status: 'working' }] }]
+    o.planned = true
+    o.settings.planFirst = false
+    handOver(h, o)
+    const own = join(h, '.local/share/mango/coordinator')
+    mkdirSync(own, { recursive: true })
+    const fresh = () => writeFileSync(join(own, o.id + '.alive'), '')
+    fresh()
+    const b = phone(h)
+    const live = (await b.teamRuns(PHONE)).find(x => x.run.id === o.id)!
+    expect(live.driver).toBe('environment')
+    const file = { id: 'a1', path: '/home/agent/.local/share/mango/attachments/a1/shot.png', name: 'shot.png', kind: 'image' as const, mime: 'image/png', size: 3 }
+    const sent = async (over: Omit<SteerAction, 'kind' | 'team'>) => {
+      const box = join(own, o.id + '.inbox')
+      rmSync(box, { recursive: true, force: true })
+      await b.teamAction(PHONE, { kind: 'steer', team: live, ...over })
+      const files = readdirSync(box)
+      expect(files).toHaveLength(1)
+      const m = JSON.parse(readFileSync(join(box, files[0]!), 'utf8'))
+      expect(files[0]).toBe(m.id + '.json')
+      expect(m.id).toMatch(/^[A-Za-z0-9-]{1,64}$/)
+      expect(Object.keys(m).sort()).toEqual(['goal', 'id', 'payload', 'steer', 'text', 'v'])
+      const { id, ...rest } = m
+      return rest
+    }
+    const quoted = 'It\'s "done"; $(rm -rf /)\nnext line'
+    expect(await sent({ text: `  ${quoted} ` })).toEqual({ v: 1, text: quoted, goal: false, steer: false, payload: { kind: 'message' } })
+    expect(await sent({ text: 'Now', now: true })).toEqual({ v: 1, text: 'Now', goal: false, steer: true, payload: { kind: 'message' } })
+    expect(await sent({ text: 'New goal', goal: true, now: true })).toEqual({ v: 1, text: 'New goal', goal: true, steer: true, payload: { kind: 'message' } })
+    expect(await sent({ text: 'You', now: true, payload: { kind: 'message', recipient: 'r0', task: 'k1' } }))
+      .toEqual({ v: 1, text: 'You', goal: false, steer: false, payload: { kind: 'message', recipient: 'r0', task: 'k1' } })
+    expect(await sent({ text: 'See', now: true, payload: { kind: 'message', attachments: [file] } }))
+      .toEqual({ v: 1, text: 'See', goal: false, steer: false, payload: { kind: 'message', attachments: [file] } })
+    // Refused before anything is sent.
+    rmSync(join(own, o.id + '.inbox'), { recursive: true, force: true })
+    const say = (over: Omit<SteerAction, 'kind' | 'team'>) => b.teamAction(PHONE, { kind: 'steer', team: live, ...over })
+    await expect(say({ text: 'x'.repeat(4001) })).rejects.toThrow(REFUSED.messageLong)
+    await expect(say({ text: 'x'.repeat(20_001), goal: true })).rejects.toThrow(REFUSED.goalLong)
+    await expect(say({ text: 'x', payload: { kind: 'message', recipient: 'gone' } })).rejects.toThrow(REFUSED.message)
+    await expect(say({ payload: { kind: 'answer', id: 'gone', revision: 0, answer: '', action: 'approve' } })).rejects.toThrow(REFUSED.answer)
+    await expect(b.teamAction(PHONE, { kind: 'change', team: live, change: o => patchRun(o, { title: 'New' }) })).rejects.toThrow(REFUSED.driven)
+    expect(() => readdirSync(join(own, o.id + '.inbox'))).toThrow()
+  })
+
+  it('changes a paused, failed or finished run on its revision, and never one driven elsewhere or alive again', async () => {
+    const h = home(t)
+    const b = phone(h)
+    const read = async (id: string) => (await b.teamRuns(PHONE)).find(x => x.run.id === id)!
+    for (const status of ['paused', 'failed', 'done'] as const) {
+      const o = { ...record(), id: 'o-' + status, status }
+      handOver(h, o)
+      const seen = await read(o.id)
+      await b.teamAction(PHONE, { kind: 'steer', team: seen, text: 'Add receipts', goal: true })
+      const after = await read(o.id)
+      expect(after.run).toMatchObject({ goal: 'Add receipts', status: status === 'done' ? 'paused' : status })
+      expect(after.rev).toBeGreaterThan(seen.rev)
+      // The copy seen before is stale now.
+      await expect(b.teamAction(PHONE, { kind: 'steer', team: seen, text: 'Again' })).rejects.toThrow(REFUSED.changed)
+      await expect(b.teamAction(PHONE, { kind: 'change', team: seen, change: o => patchRun(o, { title: 'Old' }) })).rejects.toThrow(REFUSED.changed)
+      await b.teamAction(PHONE, { kind: 'change', team: after, change: o => patchRun(o, { title: 'Receipts' }) && putAway()(o) })
+      const put = await read(o.id)
+      expect(put.run).toMatchObject({ title: 'Receipts', archived: true })
+      mkdirSync(join(h, '.local/share/mango/coordinator'), { recursive: true })
+      // A coordinator that started meanwhile keeps the record: the script refuses, whatever the phone read.
+      writeFileSync(join(h, '.local/share/mango/coordinator', o.id + '.alive'), '')
+      await expect(b.teamAction(PHONE, { kind: 'change', team: put, change: putAway(false) })).rejects.toThrow(REFUSED.driven)
+      expect(readRun(h, o.id).archived).toBe(true)
+    }
+    const away = { ...record(), id: 'o-away' }
+    writeFileSync(join(h, '.local/share/mango/runs/o-away.json'), runEnvelope(JSON.stringify(away), 'studio', 2))
+    writeFileSync(join(h, '.local/share/mango/runs/o-away.at'), Date.now() + '\n')
+    const elsewhere = await read('o-away')
+    const was = readFileSync(join(h, '.local/share/mango/runs/o-away.json'), 'utf8')
+    for (const action of [{ kind: 'steer', team: elsewhere, text: 'Hi' }, { kind: 'pause', team: elsewhere }, { kind: 'stop', team: elsewhere },
+      { kind: 'change', team: elsewhere, change: (o: Orchestration) => patchRun(o, { title: 'Mine' }) }] as const) {
+      await expect(b.teamAction(PHONE, action)).rejects.toThrow(REFUSED.elsewhere)
+    }
+    expect(readFileSync(join(h, '.local/share/mango/runs/o-away.json'), 'utf8')).toBe(was)
+  })
+
+  it('saves a run with the desktop\'s own script', () => {
+    const rust = readFileSync(join(__dirname, '../../../src-tauri/src/chats_remote.rs'), 'utf8').replace(/\r\n/g, '\n')
+    expect(/const RUN_PUT: &str = r#"([\s\S]*?)"#;/.exec(rust)?.[1]).toBe(RUN_PUT)
   })
 })

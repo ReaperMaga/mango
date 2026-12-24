@@ -112,6 +112,8 @@ app/
                      runStageNames.ts (a phase named only after its workflow stage, in the stage's own words; views name phases with `phaseName`; plain-Node testable),
                      orchestrationTracker.ts (planning on GitHub: issue bodies and comments, reading an issue back, whose comments count; plain-Node testable),
                      runSteps.ts (a run as steps, layer by layer: what the graph, the timeline and the Run tool window draw), runFind.ts (finding a step in it),
+                     runWords.ts, runDock.ts, runNotes.ts, runStepDetail.ts, runTimeline.ts, runResults.ts, runBriefText.ts (what a run says and shows, words made from any `t`) and runDraft.ts
+                     (every edit of a draft or a resting run): shared by the desktop's components and the phone's `mobile/src/run/`, plain-Node testable,
                      treeLines.ts (the lines of a tree of flat rows), fileFind.ts (finding a file by part of its name), forgeState.ts (icon and tone of a workflow run's state),
                      envProgress.ts + envSignIn.ts (how far an install in an environment is, what a CLI signing in there asks for; plain-Node testable),
                      sharedRuns.ts + remoteRuns.ts (a remote project's runs mirrored into its environment, and who may drive one), envShared.ts (`env://@` in shared files),

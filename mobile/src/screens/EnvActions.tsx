@@ -23,7 +23,7 @@ import { connectionWord, dayText, messageOf, OFFLINE, reconnectingText } from '.
 
 /**
  * What is next for an environment, or for one instance of a server, while its page is open. Its agents' sign-ins are read
- * once per visit, beside everything else: until they are here, or when they can't be read, the page says nothing about them.
+ * once per visit and again when it is pulled down: until they are here, or when they can't be read, the page says nothing about them.
  */
 export function useNextStep(env: Env | null, instance: string | null, retry: () => Promise<void>) {
   const id = env?.id ?? ''
@@ -53,7 +53,12 @@ export function useNextStep(env: Env | null, instance: string | null, retry: () 
     setRetrying(true)
     try { await retry() } finally { setRetrying(false) }
   }
-  return { step: retrying ? last.current : fresh, retrying, again }
+  /** Pulled down: everything of the page again, its sign-ins too. */
+  const refresh = async () => {
+    setVisit(v => v + 1)
+    await retry()
+  }
+  return { step: retrying ? last.current : fresh, retrying, again, refresh }
 }
 
 const DOT: Record<EnvStep['kind'], DotStatus> = {

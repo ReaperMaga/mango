@@ -2,7 +2,7 @@ import { canDelegate, chatRun } from '~/utils/chatOrchestrator'
 import { defineStore } from 'pinia'
 import { observeLegacyDispatch, signalRunSave } from '~/composables/runSignals'
 import type { Attachment } from '~/types/chat'
-import type { WorkerGroup, Phase, PhaseTask, Workflow, FeedbackItem, DecisionAction } from '~/types/orchestration'
+import type { WorkerGroup, Phase, PhaseTask, FeedbackItem, DecisionAction } from '~/types/orchestration'
 import type { RunSource } from '~/types/orchestrationSource'
 import { cleanExcerpt, normalizeSource } from '~/utils/orchestrationSource'
 import { canRecheck, nextJob, parseReviewers, requestRecheck, reviewerPrompt, waitingMessages } from '~/utils/orchestration'
@@ -10,7 +10,8 @@ import { resumable } from '~/utils/orchestratorView'
 import { setWorkerGroups, convertDraft, validateWorkflow } from '~/utils/runWorkflow'
 import { enforcesReadOnly } from '~/utils/runCapabilities'
 import { editPlan, invalidate } from '~/utils/runDecisions'
-import { MAX_CI_WAIT_MS } from '~/utils/runRecord'
+import { addRunPersona, applyRunDefaults, changeRunPersona, moveRunPersona, patchRun, removeRunPersona, setRunDefaults, setRunPush, setRunTracker, type OrchestrationPatch, type PersonaPatch } from '~/utils/runDraft'
+import { runNote } from '~/utils/runDock'
 import { interrupted, LONG_WAITS, reopens } from '~/utils/runUnattended'
 import { applyInboxAction, runContext, observedChecks, type InboxPayload } from '~/utils/runInbox'
 import { matchingEvidence, observedResults, reusableEvidence, reusedResults, reuseNote, verifyCommands } from '~/utils/runEvidence'
@@ -19,7 +20,7 @@ import { useFiles } from '~/stores/files'
 import { useGit } from '~/stores/git'
 import type { AgentId, Message, ProviderId, Thread } from '~/types/chat'
 import { cliOf, isProvider } from '~/types/chat'
-import type { IssueRef, Orchestration, OrchestrationDefaults, OrchestrationNote, OrchestrationSettings, Persona, PersonaRole } from '~/types/orchestration'
+import type { IssueRef, Orchestration, OrchestrationDefaults, OrchestrationNote, Persona, PersonaRole } from '~/types/orchestration'
 import type { ChatRow } from '~/types/ipc'
 import type { LinkedItem } from '~/types/chat'
 import type { TrackerDeps } from '~/utils/orchestrationTracker'
@@ -31,9 +32,9 @@ import { mockJobOf } from '~/utils/mockTeam'
 import { useForge } from '~/stores/forge'
 import { useProviders } from '~/stores/providers'
 import {
-  type EnvironmentCheck, AFTER_PHASES, CASTING, MAX_TEAM, addMessage, canMessage, clampParallel, leadOf, liveMessagePrompt, clampRounds, clampStrictness, demoOrchestration, newOrchestration, newPersona, normalizeOrchestration, repoText,
-  type TrackerState, daybreakPause,
-  pause as pauseRun, personaOf, repairPrompt, resume as resumeRun, settle, startRun, statsOf as statsOfRun,
+  type EnvironmentCheck, AFTER_PHASES, CASTING, MAX_TEAM, addMessage, canMessage, leadOf, liveMessagePrompt, demoOrchestration, newOrchestration, normalizeOrchestration, repoText,
+  type TrackerState,
+  pause as pauseRun, personaOf, repairPrompt, resume as resumeRun, startRun, statsOf as statsOfRun,
   jobInput, withGoalAttachments, systemPromptFor, teamProblems, titleOf, type OrchestrationStats, type PersonaTemplate, type TeamProblem,
 } from '~/utils/orchestration'
 import { interruptAttempts, observeAnswer, type TurnObserver } from '~/utils/runObservations'
@@ -71,13 +72,7 @@ import { askTarget } from '~/utils/runWorkspace'
 /** A message sent to a run's coordinator, shown until the run's saved copy has it. */
 export interface OutboxMessage { id: string; text: string; at: number; goal?: true }
 
-/** What `update` takes. */
-export type OrchestrationPatch = Partial<Pick<Orchestration, 'title' | 'goal' | 'goalAttachments'>> & {
-  settings?: Partial<OrchestrationSettings>; source?: RunSource | null; workflow?: Workflow | null
-}
-
-/** What a persona edit takes. `role` only while a draft; `strictness` counts for reviewers only. */
-export type PersonaPatch = Partial<Pick<Persona, 'name' | 'role' | 'focus' | 'brief' | 'agent' | 'model' | 'effort' | 'strictness'>>
+export type { OrchestrationPatch, PersonaPatch }
 
 /**
  * Whether a project can plan on GitHub (`trackerState`). `repo`: its GitHub repository (`owner/repo`, or `host/owner/repo`
@@ -105,8 +100,6 @@ export interface CoordinatorInfo {
 
 /** What `createRepository` answers. `problem` with `ok: true`: made, but the first push from a remote project's environment failed (what to do). */
 export type CreateRepositoryResult = { ok: true; repo: string; url: string; problem?: string } | { ok: false; problem: string }
-
-const editable = (o: Orchestration) => o.status === 'draft' || o.status === 'paused' || o.status === 'failed'
 
 /** What `generateTeam` takes. `merge`: `replace` the team (the default), or `add` the generated personas to it (its lead stays the one). */
 export interface GenerateTeamOptions {
@@ -299,30 +292,7 @@ export const useOrchestrator = defineStore('orchestrator', {
     noteOf(): (id: string) => string | null {
       return (id) => {
         const o = this.byId(id)
-        if (!o?.note) return null
-        const c = o.noteCode
-        if (!c) return o.note
-        const persona = personaOf(o, c.persona)?.name || t('orchestrator.engine.someone')
-        if (daybreakPause(o)) {
-          const review = personaOf(o, c.persona)?.role === 'reviewer'
-          return t('orchestrator.engine.notes.daybreak', { persona }) + (review
-            ? ' ' + t(o.settings.continueBlockedReviews ? 'orchestrator.engine.notes.daybreakContinue' : 'orchestrator.engine.notes.daybreakOption')
-            : '')
-        }
-        switch (c.code) {
-          case 'daybreak': return t('orchestrator.engine.notes.daybreak', { persona })
-          case 'turnError': return c.detail
-            ? t('orchestrator.engine.notes.turnError', { persona, detail: c.detail.replace(/\.$/, '') })
-            : t('orchestrator.engine.notes.turnErrorPlain', { persona })
-          case 'turnStopped': return t('orchestrator.engine.notes.turnStopped', { persona })
-          case 'workflow': return o.note
-          case 'pushFailed': return t('orchestrator.engine.notes.pushFailed', { detail: c.detail ?? '' })
-          case 'unreadable': return t('orchestrator.engine.notes.unreadable', { persona, tag: c.tag ?? '' })
-          case 'trackerFailed': return c.detail
-            ? t('orchestrator.engine.notes.trackerFailed', { detail: c.detail.replace(/\.$/, '') })
-            : t('orchestrator.engine.notes.trackerFailedPlain')
-          default: return t(`orchestrator.engine.notes.${c.code}`)
-        }
+        return o ? runNote(o, (key, values = {}, count) => (count === undefined ? t(key, values) : t(key, values, count))) : null
       }
     },
     /** A team chat's standing instructions for its agent (`systemPromptFor`), '' for any other chat. */
@@ -518,59 +488,7 @@ export const useOrchestrator = defineStore('orchestrator', {
      */
     update(id: string, patch: OrchestrationPatch): boolean {
       const o = this.byId(id)
-      if (!o || !mayWrite(o)) return false
-      let changed = false
-      if (o.status === 'draft' && 'source' in patch) {
-        o.source = normalizeSource(patch.source)
-        delete o.chatContext
-        changed = true
-      }
-      if (o.status === 'draft' && 'workflow' in patch) {
-        const workflow = validateWorkflow(patch.workflow)
-        if (patch.workflow && !workflow) return false
-        o.workflow = workflow ?? undefined
-        if (o.workflow?.readOnly) {
-          o.settings.commit = false
-          o.settings.workspace = 'shared'
-          delete o.tracker
-        }
-        changed = true
-      }
-      if (patch.title !== undefined) { o.title = patch.title.slice(0, 200); changed = true }
-      if (patch.goal !== undefined && o.status === 'draft') { delete o.policy; o.goal = patch.goal; changed = true }
-      if (patch.goalAttachments && o.status === 'draft') { o.goalAttachments = patch.goalAttachments; changed = true }
-      if (patch.settings && editable(o)) {
-        const s = patch.settings
-        if (s.mode !== undefined) o.settings.mode = s.mode
-        if (s.reviewRounds !== undefined) o.settings.reviewRounds = clampRounds(s.reviewRounds)
-        if (s.continueBlockedReviews !== undefined) o.settings.continueBlockedReviews = s.continueBlockedReviews
-        if (o.format === 2) {
-          if (o.status === 'draft') {
-            if (s.workspace && !o.workflow?.readOnly) o.settings.workspace = s.workspace
-            if (s.planFirst !== undefined) o.settings.planFirst = s.planFirst
-          }
-          if (s.signOff !== undefined) o.settings.signOff = s.signOff
-          if (s.unattended !== undefined) o.settings.unattended = s.unattended || undefined
-          if (s.recheckApprovers !== undefined) o.settings.recheckApprovers = s.recheckApprovers
-          if (Number.isSafeInteger(s.ciWaitMs) && s.ciWaitMs! >= 0 && s.ciWaitMs! <= MAX_CI_WAIT_MS) o.settings.ciWaitMs = s.ciWaitMs || undefined
-          if (s.requireTests !== undefined) o.settings.requireTests = s.requireTests
-          if (s.holdBlockers !== undefined) o.settings.holdBlockers = s.holdBlockers
-          if (s.earlyReview !== undefined) o.settings.earlyReview = s.earlyReview
-          if (s.extraTurns !== undefined) o.settings.extraTurns = s.extraTurns
-        } else if (s.parallel !== undefined) o.settings.parallel = clampParallel(s.parallel)
-        if (s.commit !== undefined) o.settings.commit = !o.workflow?.readOnly && s.commit
-        if (!o.settings.commit && o.tracker) {
-          delete o.tracker.push
-          delete o.tracker.pushPending
-        }
-        if (s.freshPhases !== undefined) o.settings.freshPhases = s.freshPhases
-        // Driven here or in the environment: a remote project's choice, while a draft or paused.
-        if (s.where !== undefined) o.settings.where = s.where === 'environment' && o.projectPath.startsWith('env://') ? 'environment' : 'here'
-        if (o.status !== 'draft') settle(o)
-        changed = true
-      }
-      if (!changed) return false
-      o.updatedAt = Date.now()
+      if (!o || !mayWrite(o) || !patchRun(o, patch)) return false
       this.persist(id)
       return true
     },
@@ -578,34 +496,15 @@ export const useOrchestrator = defineStore('orchestrator', {
     /** Adds a persona (drafts only), optionally from a template. The second lead is refused: a team has one. */
     addPersona(id: string, role: PersonaRole, template?: string | PersonaTemplate): Persona | null {
       const o = this.byId(id)
-      if (!o || o.status !== 'draft') return null
-      if (!mayWrite(o) || o.format && role !== 'reviewer' || o.personas.filter(p => p.role !== 'worker').length >= MAX_TEAM) return null
-      if (role === 'lead' && o.personas.some(p => p.role === 'lead')) return null
-      // The run's defaults (older runs: the lead's, else the project's).
-      const defaults = o.defaults ?? o.personas.find(p => p.role === 'lead') ?? useThreads().defaultsFor(o.projectPath)
-      const p = newPersona(role, { agent: defaults.agent, model: defaults.model, effort: defaults.effort }, template)
-      o.personas.push(p)
-      o.updatedAt = Date.now()
-      this.persist(id)
-      return o.personas[o.personas.length - 1] ?? p
+      const p = o && mayWrite(o) ? addRunPersona(o, role, template, () => useThreads().defaultsFor(o.projectPath)) : null
+      if (p) this.persist(id)
+      return p
     },
 
     /** Edits a persona. The role changes only in a draft; nothing changes while running or done. */
     updatePersona(id: string, personaId: string, patch: PersonaPatch): boolean {
       const o = this.byId(id)
-      const p = o?.personas.find(x => x.id === personaId)
-      if (!o || !p || !editable(o) || !mayWrite(o) || o.format && (p.role === 'worker' || patch.role && patch.role !== p.role)) return false
-      const { role, strictness, ...rest } = patch
-      if (role !== undefined && o.status === 'draft') p.role = role
-      Object.assign(p, rest)
-      if (strictness !== undefined) {
-        const level = clampStrictness(strictness)
-        if (level) p.strictness = level
-        else delete p.strictness
-      }
-      // Edited by hand: the interface stops translating the template's name and focus.
-      if (patch.name !== undefined || patch.focus !== undefined) delete p.template
-      o.updatedAt = Date.now()
+      if (!o || !mayWrite(o) || !changeRunPersona(o, personaId, patch)) return false
       this.persist(id)
       return true
     },
@@ -613,12 +512,7 @@ export const useOrchestrator = defineStore('orchestrator', {
     /** Removes a persona (drafts only). */
     removePersona(id: string, personaId: string): boolean {
       const o = this.byId(id)
-      if (!o || o.status !== 'draft') return false
-      const at = o.personas.findIndex(p => p.id === personaId)
-      if (at < 0 || !mayWrite(o) || o.format && o.personas[at]?.role !== 'reviewer') return false
-      o.personas.splice(at, 1)
-      delete o.chats[personaId]
-      o.updatedAt = Date.now()
+      if (!o || !mayWrite(o) || !removeRunPersona(o, personaId)) return false
       this.persist(id)
       return true
     },
@@ -626,13 +520,7 @@ export const useOrchestrator = defineStore('orchestrator', {
     /** Moves a persona to `index` in the team's order (any status: the order is only how it is shown and listed). */
     movePersona(id: string, personaId: string, index: number) {
       const o = this.byId(id)
-      if (!o) return
-      const from = o.personas.findIndex(p => p.id === personaId)
-      if (from < 0) return
-      const [p] = o.personas.splice(from, 1)
-      o.personas.splice(Math.max(0, Math.min(o.personas.length, index)), 0, p!)
-      o.updatedAt = Date.now()
-      this.persist(id)
+      if (o && moveRunPersona(o, personaId, index)) this.persist(id)
     },
 
     /** Replaces the whole team (drafts only): a generated one, or a template team. */
@@ -649,25 +537,14 @@ export const useOrchestrator = defineStore('orchestrator', {
 
     setPush(id: string, on: boolean) {
       const o = this.byId(id)
-      if (!o?.tracker || !editable(o) || !o.settings.commit) return
-      if (on) o.tracker.push = true
-      else {
-        delete o.tracker.push
-        delete o.tracker.pushPending
-      }
-      o.updatedAt = Date.now()
-      this.persist(id)
+      if (o && setRunPush(o, on)) this.persist(id)
     },
 
     /** Plan on GitHub (or not): only while the run is a draft. Turning it on checks the project (`checkTracker`). */
     setTracker(id: string, on: boolean): boolean {
       const o = this.byId(id)
-      if (!o || o.status !== 'draft' || on && o.workflow?.readOnly || !mayWrite(o)) return false
-      if (on) {
-        o.tracker ??= { kind: 'github' }
-        void this.checkTracker(o.projectPath)
-      } else delete o.tracker
-      o.updatedAt = Date.now()
+      if (!o || !mayWrite(o) || !setRunTracker(o, on)) return false
+      if (on) void this.checkTracker(o.projectPath)
       this.persist(id)
       return true
     },
@@ -738,9 +615,7 @@ export const useOrchestrator = defineStore('orchestrator', {
     /** What new personas start on (drafts only). */
     setDefaults(id: string, defaults: OrchestrationDefaults): boolean {
       const o = this.byId(id)
-      if (!o || o.status !== 'draft' || !defaults.model.trim()) return false
-      o.defaults = { agent: defaults.agent, model: defaults.model, effort: defaults.effort ?? null }
-      o.updatedAt = Date.now()
+      if (!o || !setRunDefaults(o, defaults)) return false
       this.persist(id)
       return true
     },
@@ -748,10 +623,7 @@ export const useOrchestrator = defineStore('orchestrator', {
     /** Puts every persona on the run's defaults (where personas may be edited: draft, paused, failed). */
     applyDefaults(id: string): boolean {
       const o = this.byId(id)
-      if (!o || !o.defaults || !editable(o)) return false
-      for (const p of o.personas) Object.assign(p, { agent: o.defaults.agent, model: o.defaults.model, effort: o.defaults.effort ?? null })
-      if (o.workerGroups) for (const group of o.workerGroups) Object.assign(group, o.defaults)
-      o.updatedAt = Date.now()
+      if (!o || !applyRunDefaults(o)) return false
       this.persist(id)
       return true
     },

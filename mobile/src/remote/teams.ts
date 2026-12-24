@@ -1,18 +1,46 @@
-import { addMessage, normalizeOrchestration, requestRecheck } from '~/utils/orchestration'
-import { unwrapRun, asRunningElsewhere } from '~/utils/sharedRuns'
+import { GOAL_MAX, MESSAGE_MAX, addMessage, normalizeOrchestration, requestRecheck } from '~/utils/orchestration'
+import { ENVIRONMENT, unwrapRun, asRunningElsewhere } from '~/utils/sharedRuns'
 import type { Orchestration } from '~/types/orchestration'
 import type { EnvRemote } from './types'
 import { parseEnvPath } from '~/utils/envPath'
-import { applyInboxAction, validInboxFiles } from '~/utils/runInbox'
+import { observeAnswer } from '~/utils/runObservations'
+import { applyInboxAction, validInboxFiles, type InboxPayload } from '~/utils/runInbox'
 
 export interface TeamRun { run: Orchestration; driver: string | null; rev: number }
-export type TeamAction = { kind: 'start'; run: Orchestration } | {
-  kind: 'pause' | 'resume' | 'stop' | 'steer'
-  team: TeamRun
-  recheck?: true
-  text?: string
-  payload?: import('~/utils/runInbox').InboxPayload
-}
+
+/**
+ * What the phone does to a run. `team` is the copy the person looked at.
+ * - `steer`: the person's message (`payload` of kind `message`, or none), their new goal (`goal`), or an answer, a review, a
+ *   confirmed criterion or an edited plan (every other payload; `text` is not read then). A run its environment drives gets it
+ *   through its inbox; one nobody drives is saved with it, and waits for Resume. `now`: also into the lead's turn going on.
+ * - `change`: settings, the name, archiving, on a run nobody drives. `change` edits the copy it is given and returns
+ *   whether it did.
+ */
+export type TeamAction =
+  | { kind: 'start'; run: Orchestration }
+  | { kind: 'pause' | 'stop'; team: TeamRun }
+  | { kind: 'resume'; team: TeamRun; recheck?: true }
+  | SteerAction
+  | ChangeAction
+export interface SteerAction { kind: 'steer'; team: TeamRun; text?: string; goal?: true; now?: true; payload?: InboxPayload }
+export interface ChangeAction { kind: 'change'; team: TeamRun; change: (copy: Orchestration) => boolean }
+
+/** Why an action was refused, in the person's words (English: the screens translate them). Nothing was written then. */
+export const REFUSED = {
+  workspace: 'This run belongs to another workspace.',
+  elsewhere: 'This run is controlled elsewhere.',
+  changed: 'The run changed. Refresh it and try again.',
+  driven: 'The team is working. Pause the run first.',
+  empty: 'Write something first.',
+  goalLong: `The goal is too long. Shorten it to ${GOAL_MAX} characters.`,
+  messageLong: `The message is too long. Shorten it to ${MESSAGE_MAX} characters.`,
+  goalRecipient: 'A new goal goes to the whole run, not to one person.',
+  sameGoal: 'That is the goal already.',
+  message: 'This run cannot take that message.',
+  answer: 'This question has changed. Refresh the run.',
+  large: 'That message is too large. Send fewer or smaller files.',
+  change: 'That cannot be changed now.',
+} as const
 
 export function teamId(id: string) {
   if (!/^[a-zA-Z0-9-]{1,48}$/.test(id)) throw new Error('Invalid run id')
@@ -30,20 +58,99 @@ export function pausedRecheck(team: TeamRun, action: TeamAction) {
   return copy
 }
 
-/** Saving a decision or a follow-up cannot launch an agent. The caller must write against team.rev. */
-export function pausedAnswer(team: TeamRun, action: TeamAction, message: string) {
-  const { run } = team
-  if (action.kind !== 'steer' || !action.payload || run.archived || run.settings.where !== 'environment' ||
-    run.status !== 'paused' || run.id !== action.team.run.id || action.team.run.status !== 'paused' || team.rev !== action.team.rev) return null
-  const copy: Orchestration = JSON.parse(JSON.stringify(run))
-  if (action.payload.kind === 'message') {
-    const attachments = validInboxFiles(action.payload.attachments, true)
-    if (!attachments || run.outcome?.kind !== 'incomplete' || action.payload.recipient || action.payload.task ||
-      !addMessage(copy, action.text ?? '', { id: message, attachments })) return null
-  } else if (action.payload.kind !== 'answer' || !applyInboxAction(copy, action.payload, message)) return null
-  delete copy.waiting
+const copyOf = (o: Orchestration): Orchestration => JSON.parse(JSON.stringify(o))
+
+/** The environment's coordinator drives the run now. */
+export const drivenThere = (team: TeamRun) => team.run.status === 'running' && team.driver === ENVIRONMENT
+
+/** What a steer says, checked as `sendMessage` and `_submit` in the desktop's store do. Too long is refused, never cut. */
+function said(action: SteerAction) {
+  const { payload } = action
+  if (payload && payload.kind !== 'message') {
+    if (payload.kind === 'answer' && payload.answer.length > MESSAGE_MAX) throw new Error(REFUSED.messageLong)
+    return { text: payload.kind as string, goal: false, steer: false, payload }
+  }
+  const text = action.text?.trim() ?? ''
+  if (!text) throw new Error(REFUSED.empty)
+  const goal = !!action.goal
+  if (text.length > (goal ? GOAL_MAX : MESSAGE_MAX)) throw new Error(goal ? REFUSED.goalLong : REFUSED.messageLong)
+  const { recipient, task, attachments } = payload ?? {}
+  if (goal && recipient) throw new Error(REFUSED.goalRecipient)
+  return {
+    text, goal, steer: !!action.now && !recipient && !attachments?.length,
+    payload: { kind: 'message' as const, recipient, task, attachments },
+  }
+}
+
+/** Applies a steer to `copy` with the desktop's reducers, or says why not. */
+export function applySteer(copy: Orchestration, action: SteerAction, id: string, now: number) {
+  const { text, goal, payload } = said(action)
+  if (payload.kind !== 'message') {
+    if (!applyInboxAction(copy, payload, id)) throw new Error(REFUSED.answer)
+    if (payload.kind === 'answer') observeAnswer(copy, payload.id)
+    return
+  }
+  const { recipient, task } = payload
+  const attachments = payload.attachments && validInboxFiles(payload.attachments, true)
+  if (attachments === null) throw new Error(REFUSED.message)
+  if (!addMessage(copy, text, { id, goal, recipient, task, ...(attachments ? { attachments } : {}) }, now)) {
+    throw new Error(goal ? REFUSED.sameGoal : REFUSED.message)
+  }
+}
+
+/** The inbox file for the coordinator driving `latest`: what `message_json` in the desktop's `coordinator.rs` writes. */
+export function inboxFile(latest: TeamRun, action: SteerAction, id: string) {
+  if (!drivenThere(latest) || latest.run.settings.where !== 'environment') throw new Error(REFUSED.elsewhere)
+  // The coordinator drops what its reducers refuse without a word, so they are asked here first.
+  applySteer(copyOf(latest.run), action, id, Date.now())
+  const { text, goal, steer, payload } = said(action)
+  if (JSON.stringify(payload).length > 2_000_000) throw new Error(REFUSED.large)
+  return { v: 1, id, text, goal, steer, payload }
+}
+
+/** A copy to write over `latest`, which nobody drives and is still the one the person looked at. */
+function held(latest: TeamRun, seen: TeamRun) {
+  const { run } = latest
+  if (run.id !== seen.run.id || run.projectPath !== seen.run.projectPath) throw new Error(REFUSED.workspace)
+  if (run.settings.where !== 'environment') throw new Error(REFUSED.elsewhere)
+  if (run.status === 'running') throw new Error(latest.driver === ENVIRONMENT ? REFUSED.driven : REFUSED.elsewhere)
+  if (latest.rev !== seen.rev) throw new Error(REFUSED.changed)
+  return copyOf(run)
+}
+
+function saved(copy: Orchestration, now: number) {
+  copy.updatedAt = Math.max(copy.updatedAt, now)
   if (copy.format) copy.revision = (copy.revision ?? 0) + 1
   return copy
+}
+
+/**
+ * The record of a paused, failed or finished run with the person's message, goal, answer or review in it. Saving it never
+ * launches an agent: the run waits for Resume (a finished one becomes paused, as the reducer has it).
+ */
+export function heldSteer(latest: TeamRun, action: SteerAction, id: string, now = Date.now()): Orchestration {
+  const copy = held(latest, action.team)
+  if (copy.archived || copy.status === 'draft') throw new Error(REFUSED.message)
+  applySteer(copy, action, id, now)
+  delete copy.waiting
+  return saved(copy, now)
+}
+
+/** The record with `action.change` made. What says whose run it is and whether it runs is not the person's to change. */
+export function heldChange(latest: TeamRun, action: ChangeAction, now = Date.now()): Orchestration {
+  const copy = held(latest, action.team)
+  const { id, projectPath, status } = copy
+  if (!action.change(copy) || copy.id !== id || copy.projectPath !== projectPath || copy.status !== status ||
+    copy.settings.where !== 'environment' || !normalizeOrchestration(copyOf(copy))) throw new Error(REFUSED.change)
+  return saved(copy, now)
+}
+
+/** `change` for a run that rests: it goes to the project's earlier runs (`false`: back). Every other change is `~/utils/runDraft`'s. */
+export const putAway = (away = true) => (o: Orchestration): boolean => {
+  if (o.status === 'running') return false
+  if (away) o.archived = true
+  else delete o.archived
+  return true
 }
 
 export function readTeam(path: string | EnvRemote, json: string, revisions: Map<string, number | null>): TeamRun | null {

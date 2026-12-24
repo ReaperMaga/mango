@@ -4,49 +4,41 @@ import type { MenuItem } from '~/types/ui'
 import type { Evidence, Phase } from '~/types/orchestration'
 import type { RunData } from '~/composables/runWorkspace'
 import { useStepWords } from '~/composables/runStepWords'
-import { criterionState } from '~/utils/criterionEvidence'
-import { findingsOf } from '~/utils/orchestration'
 import { graphTitle } from '~/utils/runGraph'
 import { redactCredentials } from '~/utils/runRedaction'
+import { evidenceTitle as titleOf, runResults } from '~/utils/runResults'
 import { closeId } from '~/utils/runSteps'
-import { reportTasks, type Capture } from '~/utils/runWorkspace'
-import { plainLine, withFindingTitles } from '~/utils/orchestratorView'
+import type { Capture } from '~/utils/runWorkspace'
 
 /** What a run made: its pictures, what its checks prove, what the team reported, its files. One phase or all of them, newest first. */
 const props = defineProps<{ data: RunData }>()
 const ui = runView(props.data.run)
 const { t, personaName, phaseName } = useStepWords(() => props.data)
 const run = computed(() => props.data.run)
-const begun = computed(() => run.value.phases.filter(p => p.status !== 'pending' || p.evidence?.length))
-const only = computed(() => begun.value.find(p => p.id === ui.only))
-const phases = computed(() => only.value ? [only.value] : [...begun.value].reverse())
+/** What is listed, worked out in `~/utils/runResults`, which the phone shares. */
+const made = computed(() => runResults(run.value, props.data.groups, ui.only))
+const begun = computed(() => made.value.begun)
+const only = computed(() => made.value.only)
 const items = computed<MenuItem[]>(() => [
   { label: t('teamUI.made.all'), check: 'radio', checked: !only.value, onSelect: () => { ui.only = '' } },
   ...begun.value.map((p, i): MenuItem => ({ label: phaseName(p), check: 'radio', checked: only.value === p, divider: !i, onSelect: () => { ui.only = p.id } })),
 ])
 const phaseTitle = (id: string) => phaseName(run.value.phases.find(p => p.id === id))
 
-const pictures = computed(() => phases.value.flatMap(p => props.data.groups.filter(g => g[0]!.phase === p.id)))
-const count = computed(() => pictures.value.reduce((n, g) => n + g.length, 0))
+const pictures = computed(() => made.value.pictures)
+const count = computed(() => made.value.count)
 const under = (g: Capture[]) => [phaseTitle(g[0]!.phase) + (g.length > 1 ? `, ${t('teamUI.made.both')}` : ''), g.at(-1)!.stale ? t('runUI.outdated') : ''].filter(Boolean).join(' · ')
 
-/** Each check with how far it is proven, and beside them what the tools saw outside the plan. */
-const checks = computed(() => phases.value.flatMap(p => p.criteria?.length
-  ? p.criteria.map(c => ({ key: p.id + c.id, phase: p, text: redactCredentials(c.description), state: criterionState(p, c) as string }))
-  : (p.checks ?? []).map(text => ({ key: p.id + text, phase: p, text: redactCredentials(text), state: 'unverified' }))))
-const proven = computed(() => checks.value.filter(c => c.state === 'passed').length)
+const checks = computed(() => made.value.checks)
+const proven = computed(() => made.value.proven)
 const mark = (s: string) => ({ passed: 'done', failed: 'error', pending: 'idle' } as const)[s] ?? 'waiting'
 const tone = (s: string) => ({ passed: 'm-quiet', failed: 'is-fail', pending: 'm-quiet' } as const)[s] ?? 'is-wait'
-const tests = computed(() => phases.value.flatMap(p => (p.evidence ?? []).filter(e => e.source === 'tool' && e.file?.kind !== 'image').map(e => ({ p, e }))))
-const reports = computed(() => phases.value.flatMap(p => reportTasks(p).map(task => ({ p, task }))))
-const documents = computed(() => phases.value.flatMap(p => (p.evidence ?? []).filter(e => e.source !== 'tool' && e.file?.kind !== 'image').map(e => ({ p, e }))))
+const tests = computed(() => made.value.tests)
+const reports = computed(() => made.value.reports)
+const documents = computed(() => made.value.documents)
 const person = (id: string) => personaName(run.value.personas.find(x => x.id === id))
-const evidenceTitle = (p: Phase, e: Evidence) => e.file?.name || p.tasks?.find(x => x.id === e.task)?.title
-  || p.criteria?.find(c => c.id === e.criterion)?.description || plainLine(withFindingTitles(e.summary.split('\n')[0] ?? '', findingsOf(p))) || t('runUI.' + e.source)
+const evidenceTitle = (p: Phase, e: Evidence) => titleOf(p, e) || t('runUI.' + e.source)
 
-const files = computed(() => new Set(phases.value.flatMap(p => p.changes?.files ?? [])).size)
-const commits = computed(() => phases.value.filter(p => p.delivery?.head && p.delivery.head !== p.delivery.start || p.status === 'done' && !p.skipped && run.value.settings.commit).length)
-const over = computed(() => run.value.status === 'done' && run.value.summary && !only.value)
 const opened = reactive(new Set<string>())
 const toggle = (id: string) => { if (!opened.delete(id)) opened.add(id) }
 </script>
@@ -59,7 +51,7 @@ const toggle = (id: string) => { if (!opened.delete(id)) opened.add(id) }
         <template #default="{ toggle: show, open }"><UiButton variant="ghost" size="sm" aria-haspopup="menu" :aria-expanded="open" @click="show"><span class="m-cut">{{ only ? phaseName(only) : t('teamUI.made.all') }}</span><ChevronDown class="btn__chev" aria-hidden="true" /></UiButton></template>
       </UiMenu>
     </div>
-    <ChatMarkdown v-if="over" class="made__sum selectable" :text="redactCredentials(run.summary!)" :base="run.projectPath" />
+    <ChatMarkdown v-if="made.summary" class="made__sum selectable" :text="redactCredentials(made.summary)" :base="run.projectPath" />
 
     <h2 class="m-h2">{{ t('teamUI.made.pictures') }}<span v-if="count" class="made__n">{{ count }}</span></h2>
     <div v-if="pictures.length" class="made__pics">
@@ -104,8 +96,8 @@ const toggle = (id: string) => { if (!opened.delete(id)) opened.add(id) }
     <p v-if="!reports.length && !documents.length" class="made__none">{{ t('teamUI.made.none') }}</p>
 
     <h2 class="m-h2">{{ t('teamUI.made.files') }}</h2>
-    <button type="button" class="m-set is-go" @click="openChanges(run, { phase: only?.id })"><span>{{ t('teamUI.made.changed') }}</span><span class="m-quiet tabular">{{ files }}</span></button>
-    <div class="m-set"><span>{{ t('teamUI.made.commits') }}</span><span class="m-quiet tabular">{{ commits }}</span></div>
+    <button type="button" class="m-set is-go" @click="openChanges(run, { phase: only?.id })"><span>{{ t('teamUI.made.changed') }}</span><span class="m-quiet tabular">{{ made.files.length }}</span></button>
+    <div class="m-set"><span>{{ t('teamUI.made.commits') }}</span><span class="m-quiet tabular">{{ made.commits.length }}</span></div>
   </div>
 </template>
 

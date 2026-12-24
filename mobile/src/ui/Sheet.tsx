@@ -10,6 +10,9 @@ import { ListGround } from './List'
 import { edge, Gutter, InList, line } from './metrics'
 import { useSheetKeyboard } from './useSheetKeyboard'
 
+/** How long a sheet takes to go. iOS shows no second one, and no picker, before that. */
+export const SHEET_GONE = 350
+
 export interface SheetProps {
   visible: boolean
   /** Called on the close button, a tap on the scrim, a swipe down, or the system back gesture. */

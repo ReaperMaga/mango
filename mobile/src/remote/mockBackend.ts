@@ -1,7 +1,4 @@
 import type { AgentId, Thread } from '~/types/chat'
-import { addMessage, applyPlan } from '~/utils/orchestration'
-import { pausedRecheck } from './teams'
-import { applyInboxAction } from '~/utils/runInbox'
 import type { SpawnFn } from '~/agents/types'
 import type { AgentAuth } from './auth'
 import { LONG_NAMED_PROJECT, mockChats } from './mockChats'
@@ -26,6 +23,7 @@ import { MOCK_SHOT_PATH, MOCK_SHOT_PNG } from './mockPictures'
 import { components } from './components'
 import { checkBatch } from './gitBatch/check'
 import { runPreview, type PreviewRepo } from './gitBatch/preview'
+import { createMockRuns, pageMockRuns, type MockRun } from './mockRuns'
 import { pageMockState, withMockState, type MockState } from './mockStates'
 import { parseProjectPath } from './sshBackend'
 import { validInstance, validInstanceDir } from './shell'
@@ -205,13 +203,12 @@ _Simulated: the preview cannot ask GitHub. In the app this is read with the GitH
 
 /* ---------- the backend ---------- */
 
-/** `state`: what its reads answer with (`?mock=` in the preview's address). */
-export function createMockBackend(state: MockState | null = pageMockState): RemoteBackend {
+/** `state`: what its reads answer with, `runs`: the Orchestrator runs it starts with (`?mock=` and `?runs=` in the preview's address). */
+export function createMockBackend(state: MockState | null = pageMockState, runs: readonly MockRun[] = pageMockRuns): RemoteBackend {
   let lookup: (hostId: string) => Env | null = id => MOCK_ENVS.find(e => e.id === id) ?? null
   const repos = new Map<string, PreviewRepo>()
   /** Files saved here, by the project's path and theirs. */
   const files = new Map<string, string>()
-  const teams = new Map<string, import('./teams').TeamRun>()
   /** Instances started or stopped here, by `<envId>/<instance>`. */
   const powered = new Map<string, InstanceState>()
   /** Linked worktrees added here, per repository key (`<envId>/<instance><dir>`): folder and branch. */
@@ -330,6 +327,17 @@ export function createMockBackend(state: MockState | null = pageMockState): Remo
     return m
   }
 
+  const teams = createMockRuns(runs, {
+    chat(t, rev) {
+      const at = parseProjectPath(t.projectPath)
+      const m = store(at)
+      const have = m.get(t.id)
+      if (have?.rev === null) return
+      m.set(t.id, { rev: Math.max(rev, (have?.rev ?? 0) + 1), json: toShared(JSON.stringify(t), at) })
+    },
+    pull: (branch, base) => github.prCreate(mockRepoOf('shop-api'), branch, base, 'dev').number,
+  })
+
   const backend: RemoteBackend = {
     real: false,
 
@@ -357,27 +365,10 @@ export function createMockBackend(state: MockState | null = pageMockState): Remo
       await wait(800, 1400)
       powered.set(`${env.id}/${instance}`, action === 'start' ? 'running' : 'stopped')
     },
-    async teamRuns(path) { return [...teams.values()].filter(t => typeof path === 'string' ? t.run.projectPath === path : t.run.projectPath.startsWith('env://' + path.hostId + '/' + path.instance + '/')) },
+    async teamRuns(path) { return teams.list(path) },
     async teamAction(path, action) {
-      let run = action.kind === 'start' ? action.run : action.team.run
-      if (action.kind === 'resume' && action.recheck) {
-        const latest = teams.get(run.id)
-        const updated = latest && pausedRecheck(latest, action)
-        if (!updated) throw new Error('Refresh the run before resuming.')
-        run = updated
-      }
-      const status = action.kind === 'pause' || action.kind === 'stop' || action.kind === 'steer' && run.status === 'paused' ? 'paused' : 'running'
-      if (action.kind === 'start') {
-        applyPlan(run, { phases: [{ title: 'Implementation', goal: run.goal, checks: ['Verify the requested change'] }] })
-        if (run.settings.planFirst) run.waiting = true
-      }
-      if (action.kind === 'steer') {
-        const payload = action.payload
-        if (!payload || payload.kind === 'message') addMessage(run, action.text ?? '', payload)
-        else if (!applyInboxAction(run, payload, 'mobile-' + Date.now())) throw new Error('Refresh the question and try again.')
-        else if (payload.kind === 'answer') delete run.waiting
-      }
-      teams.set(run.id, { driver: status === 'running' ? 'environment' : null, rev: Date.now(), run: { ...run, status, note: 'Simulated team' } })
+      await wait()
+      await teams.act(path, action, () => Math.random().toString(36).slice(2, 10))
     },
 
     async instances(env) {
@@ -415,6 +406,8 @@ export function createMockBackend(state: MockState | null = pageMockState): Remo
 
     async chatsList(at): Promise<RemoteChatEntry[]> {
       await wait(80, 200)
+      // The runs bring their team's chats.
+      await teams.ready()
       return [...store(at)].map(([id, c]) => ({ id, rev: c.rev }))
     },
 

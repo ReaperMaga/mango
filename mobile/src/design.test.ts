@@ -152,7 +152,6 @@ const ALLOWED: Partial<Record<Rule, Record<string, string>>> = {
 const NOT_MOVED: string[] = [
   'app/changes.tsx',
   'app/diff.tsx',
-  'app/team.tsx',
   'chat/ChangeRow.tsx',
 ]
 
