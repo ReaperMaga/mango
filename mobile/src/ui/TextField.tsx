@@ -1,73 +1,68 @@
-import { useState, type ComponentRef, type Ref } from 'react'
+import { useState, type ComponentRef, type ComponentType, type ReactNode, type Ref } from 'react'
 import { Platform, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native'
-import { makeStyles, space, touch, useTheme } from '@/theme'
-import { Text } from './Text'
+import type { LucideProps } from 'lucide-react-native'
+import { makeStyles, useTheme } from '@/theme'
+import { Field } from './Field'
+import { useBox } from './box'
+import { height, icon, MAX_TEXT } from './metrics'
 
 export interface TextFieldProps extends Omit<TextInputProps, 'style'> {
-  /** Above the control, in muted ink. Also its accessibility label. */
+  /** Above the control. Also its accessibility label. */
   label?: string
+  /** A quiet word after the label: "Optional". */
+  note?: string
   /** One line under the control. Replaced by `error` when there is one. */
   hint?: string
   error?: string | null
   /** Hosts, paths, keys and branches are machine text: mono. */
   mono?: boolean
+  /** Before the text, in the box. */
+  icon?: ComponentType<LucideProps>
+  /** After the text, in the box: a small icon button, or a unit. */
+  trailing?: ReactNode
   style?: StyleProp<ViewStyle>
   ref?: Ref<ComponentRef<typeof TextInput>>
 }
 
-/**
- * The desktop's field (`UiField` + input): label over control over one line of hint, 6pt apart.
- * The control is the Inset Well with a `line` border; focus turns the border to Mango Line with
- * the 3pt Mango Wash halo, and the caret is Ripe Mango. An error takes a 60% error border and
- * replaces the hint with the message.
- */
-export function TextField({ label, hint, error, mono, style, multiline, onFocus, onBlur, ref, ...input }: TextFieldProps) {
+/** The one text field (the desktop's `UiInput` and `UiTextarea` in a `UiField`). */
+export function TextField({ label, note, hint, error, mono, icon: Icon, trailing, style, multiline, editable, onFocus, onBlur, ref, ...input }: TextFieldProps) {
   const t = useTheme()
   const s = useStyles()
   const [focused, setFocused] = useState(false)
+  const box = useBox({ focused, invalid: !!error, disabled: editable === false })
   return (
-    <View style={[s.field, style]}>
-      {label ? <Text variant="captionStrong" tone="muted">{label}</Text> : null}
-      <TextInput
-        ref={ref}
-        accessibilityLabel={label}
-        placeholderTextColor={t.colors.fgFaint}
-        selectionColor={t.colors.accent}
-        cursorColor={t.colors.accent}
-        keyboardAppearance={t.dark ? 'dark' : 'light'}
-        maxFontSizeMultiplier={1.6}
-        multiline={multiline}
-        {...input}
-        onFocus={(e) => { setFocused(true); onFocus?.(e) }}
-        onBlur={(e) => { setFocused(false); onBlur?.(e) }}
-        style={[s.input, Platform.OS === 'web' && s.web, mono && s.mono, multiline && s.multi, focused && s.focused, !!error && s.invalid]}
-      />
-      {error
-        ? <Text variant="caption" tone="error" accessibilityRole="alert" accessibilityLiveRegion="polite">{error}</Text>
-        : hint ? <Text variant="caption" tone="subtle">{hint}</Text> : null}
-    </View>
+    <Field label={label} note={note} hint={hint} error={error} style={style}>
+      <View style={[box, multiline && s.area]}>
+        {Icon ? <Icon size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} /> : null}
+        <TextInput
+          ref={ref}
+          accessibilityLabel={label}
+          accessibilityHint={error ?? hint}
+          aria-invalid={error ? true : undefined}
+          placeholderTextColor={t.colors.fgSubtle}
+          selectionColor={t.colors.accent}
+          cursorColor={t.colors.accent}
+          keyboardAppearance={t.dark ? 'dark' : 'light'}
+          maxFontSizeMultiplier={MAX_TEXT}
+          multiline={multiline}
+          editable={editable}
+          {...input}
+          onFocus={(e) => { setFocused(true); onFocus?.(e) }}
+          onBlur={(e) => { setFocused(false); onBlur?.(e) }}
+          style={[s.input, mono && s.mono, multiline && s.multi, Platform.OS === 'web' && s.web]}
+        />
+        {trailing}
+      </View>
+    </Field>
   )
 }
 
 const useStyles = makeStyles(t => ({
-  field: { gap: 6 },
-  input: {
-    minHeight: touch.min,
-    paddingHorizontal: space[3],
-    paddingVertical: 10,
-    borderRadius: t.radius.sm,
-    borderCurve: 'continuous',
-    borderWidth: 1,
-    borderColor: t.colors.line,
-    backgroundColor: t.colors.bgInset,
-    color: t.colors.fg,
-    ...t.fonts.regular,
-    fontSize: t.fontSize.body,
-  },
-  /** The browser's own focus outline: the border and halo above already show focus. */
-  web: { outlineStyle: 'solid', outlineWidth: 0 },
-  mono: { ...t.fonts.mono, fontSize: t.fontSize.code },
-  multi: { minHeight: 96, textAlignVertical: 'top', paddingTop: space[3] },
-  focused: { borderColor: t.colors.accentLine, boxShadow: `0px 0px 0px 3px ${t.colors.accentSoft}` },
-  invalid: { borderColor: t.colors.errorLineStrong },
+  // The whole box is the field: the text's own padding makes its target 44pt high. No line height: iOS drops the text in its line.
+  input: { flex: 1, minWidth: 0, minHeight: height.row - 2, paddingVertical: 9, paddingHorizontal: 0, color: t.colors.fg, ...t.fonts.regular, fontSize: t.type.bodySm.fontSize },
+  mono: { ...t.fonts.mono, fontSize: t.type.code.fontSize },
+  area: { alignItems: 'flex-start' },
+  multi: { minHeight: 96, textAlignVertical: 'top' },
+  /** The browser's own focus outline: the box shows focus. */
+  web: { outlineStyle: 'none' } as object,
 }))

@@ -461,7 +461,7 @@ function Queued({ q, threadId, running }: { q: QueuedMessage; threadId: string; 
 }
 
 const useStyles = makeStyles(t => ({
-  screen: { flex: 1, backgroundColor: t.colors.bgCanvas, backgroundImage: t.paint.app },
+  screen: { flex: 1, backgroundColor: t.colors.bgCanvas, backgroundImage: t.paint.sheet },
   content: { paddingHorizontal: space[4], paddingTop: space[2], paddingBottom: space[4], gap: space[5] },
   emptyContent: { flexGrow: 1, justifyContent: 'center' },
   head: { gap: space[3] },

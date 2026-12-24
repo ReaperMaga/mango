@@ -3,36 +3,37 @@ import { View, type StyleProp, type ViewStyle } from 'react-native'
 import type { LucideProps } from 'lucide-react-native'
 import { makeStyles, space, useTheme } from '@/theme'
 import { Text } from './Text'
+import { icon } from './metrics'
 
 export interface EmptyStateProps {
-  /** A line icon in faint ink, or any small mark (the MangoMark, a ripeness dot). */
+  /** A gray line icon, or any small mark (the MangoMark, a ripeness dot). Most need neither. */
   icon?: ComponentType<LucideProps>
   mark?: ReactNode
   title: string
-  /** What to do next, in a sentence: an empty state teaches the screen, it never just says "nothing here". */
+  /** What to do next, in a sentence. */
   body?: string
   /** The one way forward: usually a Button. */
   action?: ReactNode
   style?: StyleProp<ViewStyle>
 }
 
-/** A centred column a little above the optical middle, as the desktop's empty pane and welcome hub. */
+/** Nothing here yet: one sentence and, if it helps, one button, in the middle of the space the content would take. */
 export function EmptyState({ icon: Icon, mark, title, body, action, style }: EmptyStateProps) {
   const t = useTheme()
   const s = useStyles()
   return (
     <View style={[s.wrap, style]}>
-      {mark ?? (Icon ? <Icon size={28} strokeWidth={1.5} color={t.colors.fgFaint} /> : null)}
-      <Text variant="title" style={s.title} accessibilityRole="header">{title}</Text>
-      {body ? <Text variant="bodySm" tone="subtle" style={s.body}>{body}</Text> : null}
+      {mark ?? (Icon ? <Icon size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} /> : null)}
+      <Text variant="label" style={s.center} accessibilityRole="header">{title}</Text>
+      {body ? <Text variant="bodySm" tone="muted" style={s.body}>{body}</Text> : null}
       {action ? <View style={s.action}>{action}</View> : null}
     </View>
   )
 }
 
 const useStyles = makeStyles(() => ({
-  wrap: { alignItems: 'center', paddingHorizontal: space[8], paddingTop: space[8], paddingBottom: space[12], gap: space[2] },
-  title: { textAlign: 'center', marginTop: space[2] },
+  wrap: { alignItems: 'center', paddingHorizontal: space[6], paddingVertical: space[10], gap: space[1] },
+  center: { textAlign: 'center' },
   body: { textAlign: 'center', maxWidth: 320 },
   action: { marginTop: space[3] },
 }))

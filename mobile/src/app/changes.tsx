@@ -253,7 +253,7 @@ export default function ChangesScreen() {
 }
 
 const useStyles = makeStyles(t => ({
-  screen: { flex: 1, backgroundColor: t.colors.bgCanvas, backgroundImage: t.paint.app },
+  screen: { flex: 1, backgroundColor: t.colors.bgCanvas, backgroundImage: t.paint.sheet },
   loading: { paddingVertical: space[8], alignItems: 'center' },
   branch: { flexDirection: 'row', alignItems: 'center', gap: space[3], paddingHorizontal: space[1] },
   branchName: { flexShrink: 1, color: t.colors.fg },

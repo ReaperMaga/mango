@@ -71,9 +71,10 @@ jobs:
               - '!.github/**'
             backend:
               - '{src-tauri/**,.github/workflows/ci.yml}'
-            # mobile/ imports the desktop's agent adapters and chat types directly.
+            # mobile/ imports the desktop's shared code directly, makes its color schemes from tokens.css, and
+            # its tests compare a script with the backend's.
             mobile:
-              - '{mobile/**,app/agents/**,app/types/**,.github/workflows/ci.yml}'
+              - '{mobile/**,app/agents/**,app/types/**,app/utils/**,app/composables/**,app/i18n/**,app/assets/css/tokens.css,src-tauri/resources/coordinator.mjs,src-tauri/src/images.rs,.github/workflows/ci.yml}'
             server:
               - '{plugins/planner/server/**,.github/workflows/ci.yml}'
             ci:
@@ -182,6 +183,10 @@ jobs:
 
       - name: Typecheck
         run: pnpm typecheck
+
+      # The colour schemes are generated from the desktop's tokens.css.
+      - name: Color schemes match the desktop's
+        run: pnpm schemes:check
 
       - name: Test
         run: pnpm test

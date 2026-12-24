@@ -1,0 +1,399 @@
+import { useState, type ReactNode } from 'react'
+import { View } from 'react-native'
+import {
+  Bell, Bot, Check, Clock, Copy, Eye, FileText, GitBranch, GitPullRequest, KeyRound, Moon, Plus, RefreshCw, Search,
+  Settings, SlidersHorizontal, Smartphone, Sun, Trash2,
+} from 'lucide-react-native'
+import { treeLines } from '~/utils/treeLines'
+import { makeStyles, space, useAppearance, useTheme, type Appearance } from '@/theme'
+import { ConfirmBox } from '@/screens/ConfirmBox'
+import { OptionSheet } from '@/screens/OptionSheet'
+import {
+  AgentIcon, Badge, Banner, Bar, Button, ButtonRow, Checkbox, EmptyState, Field, FolderIcon, IconButton, icon, Level, ListRow,
+  ListSection, MangoMark, Radio, RipenessDot, SearchField, Segmented, Select, Sheet, Spinner, Status, Strip, SwipeRow, Switch,
+  Tabs, Text, TextField, ToggleRow, UndoBar, type DotStatus, type SwipeAction,
+} from '@/ui'
+
+/** The kit itself, every control in every state, with sample data: what the desktop's parts look like on a phone. */
+
+const LONG = 'A very long name that does not fit in one line of a phone, whatever its text size'
+const STATUSES: DotStatus[] = ['idle', 'working', 'queued', 'running', 'waiting', 'done', 'error', 'archived']
+
+/** A heading for a group of samples: the gallery's own, 16 from the side like every heading. */
+export function Samples({ title, children }: { title: string; children: ReactNode }) {
+  const s = useStyles()
+  return (
+    <View style={s.samples}>
+      <Text variant="label" accessibilityRole="header">{title}</Text>
+      {children}
+    </View>
+  )
+}
+
+/** Rows, trees, headings, folds, swipes. */
+export function KitLists() {
+  const t = useTheme()
+  const [open, setOpen] = useState(true)
+  const [folded, setFolded] = useState(true)
+  const [push, setPush] = useState(true)
+  const [sound, setSound] = useState(false)
+  const gray = { size: icon.size, strokeWidth: icon.stroke, color: t.colors.fgSubtle }
+
+  const tree: { title: string; depth: number; folder?: boolean; status?: DotStatus; subtitle?: string; age?: string; strong?: boolean; selected?: boolean }[] = [
+    { title: 'mango', depth: 0, folder: true },
+    { title: 'Fix the flaky terminal test', depth: 1, status: 'running', subtitle: 'Editing pty.rs', age: '2m' },
+    { title: 'Port the resize handler', depth: 2, status: 'done', age: '9m' },
+    { title: 'Check Windows', depth: 2, status: 'error', subtitle: 'Failed', age: '12m' },
+    { title: 'Add a settings page', depth: 1, status: 'waiting', subtitle: 'Needs your approval', age: '4m', strong: true },
+    { title: 'Release notes for 0.60', depth: 1, status: 'done', age: '1h', strong: true },
+    { title: LONG, depth: 1, status: 'working', age: '3d', selected: true },
+  ]
+  const shown = open ? tree : tree.slice(0, 1)
+  const lines = treeLines(shown.map(r => r.depth))
+
+  const settle: SwipeAction[] = [
+    { key: 'settle', label: 'Settle', icon: Check, tone: 'done', onPress: () => {} },
+    { key: 'later', label: 'Later', icon: Clock, onPress: () => {} },
+  ]
+  return (
+    <>
+      <ListSection title="Projects" aside={<IconButton icon={Plus} label="New project" size="sm" edge="end" />}>
+        {shown.map((r, i) => (
+          <ListRow
+            key={r.title}
+            title={r.title}
+            level={r.depth}
+            lines={lines[i]}
+            strong={r.strong}
+            titleTone={r.folder || r.strong ? 'fg' : 'muted'}
+            selected={r.selected}
+            subtitle={r.subtitle}
+            subtitleTone={r.status === 'waiting' ? 'waiting' : r.status === 'error' ? 'error' : r.status === 'running' ? 'running' : 'subtle'}
+            detail={r.folder ? String(tree.length - 1) : r.age}
+            accessory="none"
+            leading={r.folder ? <FolderIcon /> : <RipenessDot status={r.status!} />}
+            expanded={r.folder ? open : undefined}
+            opens={(shown[i + 1]?.depth ?? 0) > r.depth}
+            onPress={r.folder ? () => setOpen(!open) : () => {}}
+          />
+        ))}
+        <ListRow title={LONG} leading={<FolderIcon />} detail="12" accessory="none" onPress={() => {}} />
+      </ListSection>
+
+      <ListSection title="Waiting for you" tint lead={<RipenessDot status="waiting" />} aside={<Badge label="1" tone="waiting" />}>
+        <SwipeRow actions={settle}>
+          <ListRow title="Swipe this row to the left" subtitle="Needs your answer" subtitleTone="waiting" leading={<RipenessDot status="waiting" />} detail="4m" accessory="none" onPress={() => {}} />
+        </SwipeRow>
+      </ListSection>
+
+      <ListSection title="Settled" folded={folded} onToggleFold={() => setFolded(!folded)} foldHint="Shows or hides the chats" aside={<Badge label="2" />}>
+        <ListRow title="Update the changelog" titleTone="muted" leading={<RipenessDot status="done" />} detail="2d" accessory="none" onPress={() => {}} />
+        <ListRow title="Bump the version" titleTone="muted" leading={<RipenessDot status="archived" />} detail="5d" accessory="none" onPress={() => {}} />
+      </ListSection>
+
+      <ListSection title="One line, two lines" footer="A quiet line under a group: what its rows do, or why one is missing.">
+        <ListRow title="Notifications" leading={<Bell {...gray} />} detail="On" onPress={() => {}} />
+        <ListRow title="Claude Code" subtitle="2.1.4 · signed in as you" leading={<AgentIcon agent="claude" size={icon.size} />} onPress={() => {}} />
+        <ListRow title="Codex" leading={<AgentIcon agent="codex" size={icon.size} />} trailing={<Status label="Not signed in" tone="warn" />} />
+        <ListRow title="feat/terminal-panel-that-has-a-rather-long-branch-name" mono subtitle="origin/main · 2 to push" leading={<GitBranch {...gray} />} accessory="check" onPress={() => {}} />
+        <ListRow title="pty.rs" subtitle="src-tauri/src" subtitleMono leading={<FileText {...gray} />} trailing={<IconButton icon={Plus} label="Stage pty.rs" edge="end" />} onPress={() => {}} accessory="none" />
+        <ListRow title="Pull request #241" leading={<GitPullRequest {...gray} />} trailing={<Button label="Merge" size="sm" />} />
+        <ListRow title="Without an icon" detail="Default" onPress={() => {}} />
+        <ListRow title="Not available here" leading={<Bot {...gray} />} disabled onPress={() => {}} />
+        <ListRow title="Remove this server" destructive leading={<Trash2 {...gray} color={t.colors.ripeErrorFg} />} accessory="none" onPress={() => {}} />
+      </ListSection>
+
+      <ListSection title="On and off">
+        <ToggleRow title="Push notifications" value={push} onChange={setPush} />
+        <ToggleRow title="Play a sound" subtitle="When a chat needs you or an agent has finished, unless the phone is silent." leading={<Bell {...gray} />} value={sound} onChange={setSound} />
+        <ToggleRow title="Not on this phone" value disabled onChange={() => {}} />
+      </ListSection>
+    </>
+  )
+}
+
+/** Fields, choices, buttons, tabs, bars, sheets. */
+export function KitControls({ sheetOpen }: { sheetOpen?: 'sheet' | 'select' | 'form' }) {
+  const t = useTheme()
+  const s = useStyles()
+  const { appearance, setAppearance } = useAppearance()
+  const [tab, setTab] = useState('changes')
+  const [query, setQuery] = useState('')
+  const [found, setFound] = useState('terminal')
+  const [host, setHost] = useState('forge.example.com')
+  const [note, setNote] = useState('Buffer split UTF-8 sequences\n\nBox-drawing characters arrived in halves.')
+  const [model, setModel] = useState('opus')
+  const [branch, setBranch] = useState<string | null>(null)
+  const [amend, setAmend] = useState(true)
+  const [push, setPush] = useState(false)
+  const [plan, setPlan] = useState('safe')
+  const [on, setOn] = useState(true)
+  const [loading, setLoading] = useState(false)
+  const [sheet, setSheet] = useState(sheetOpen)
+  return (
+    <>
+      <Samples title="Tabs and bars">
+        <View style={s.wide}>
+          <Bar end={<IconButton icon={SlidersHorizontal} label="Options" />}>
+            <Tabs
+              label="Tools"
+              value={tab}
+              onChange={setTab}
+              tabs={[{ value: 'files', label: 'Files' }, { value: 'changes', label: 'Changes', count: 9 }, { value: 'github', label: 'GitHub' }, { value: 'run', label: 'Run' }, { value: 'terminal', label: 'Terminal' }]}
+            />
+          </Bar>
+          <Bar foot end={<IconButton icon={RefreshCw} label="Refresh" />}>
+            <Text variant="caption" tone="subtle" style={s.barText}>A bar at the foot</Text>
+          </Bar>
+        </View>
+      </Samples>
+
+      <Samples title="Buttons">
+        <ButtonRow>
+          <Button label="Allow" variant="primary" />
+          <Button label="Connect" icon={Plus} />
+          <Button label="Cancel" variant="ghost" />
+          <Button label="Discard" variant="danger" />
+        </ButtonRow>
+        <ButtonRow>
+          <Button label="Allow" variant="primary" size="sm" />
+          <Button label="Refresh" size="sm" icon={RefreshCw} loading={loading} onPress={() => { setLoading(true); setTimeout(() => setLoading(false), 1500) }} />
+          <Button label="Skip" variant="ghost" size="sm" />
+          <Button label="Stop" variant="danger" size="sm" />
+        </ButtonRow>
+        <ButtonRow>
+          <Button label="Allow" variant="primary" disabled />
+          <Button label="Connect" disabled />
+          <Button label="Saving" loading />
+          <Button label="Discard" variant="danger" disabled />
+        </ButtonRow>
+        <Button label="Commit 6 files" variant="primary" block />
+        <ButtonRow>
+          <IconButton icon={RefreshCw} label="Refresh" />
+          <IconButton icon={Eye} label="Preview" active />
+          <IconButton icon={Settings} label="Settings" disabled />
+          <IconButton icon={Copy} label="Copy" size="sm" />
+          <Spinner label="Loading" />
+        </ButtonRow>
+      </Samples>
+
+      <Samples title="Choosing">
+        <Segmented<Appearance>
+          label="Theme"
+          value={appearance}
+          onChange={setAppearance}
+          options={[{ value: 'system', label: 'System', icon: Smartphone }, { value: 'dark', label: 'Dark', icon: Moon }, { value: 'light', label: 'Light', icon: Sun }]}
+        />
+        <Segmented label="Layout" value="unified" onChange={() => {}} options={[{ value: 'unified', label: 'Unified' }, { value: 'split', label: 'Side by side', disabled: true }]} />
+        <Select
+          label="Model"
+          value={model}
+          onChange={setModel}
+          hint="For new chats. A chat keeps the one it has."
+          options={[
+            { value: 'opus', label: 'Opus', hint: 'The most capable, for hard problems.', group: 'Claude Code' },
+            { value: 'sonnet', label: 'Sonnet', hint: 'Fast and capable, for everyday work.', group: 'Claude Code' },
+            { value: 'haiku', label: 'Haiku', group: 'Claude Code', disabled: true },
+            { value: 'gpt', label: 'GPT-5 Codex', group: 'Codex' },
+          ]}
+        />
+        <Select
+          label="Base branch"
+          note="Optional"
+          value={branch}
+          onChange={setBranch}
+          placeholder="Choose a branch"
+          search="Search branches"
+          mono
+          error="Pick the branch to merge into."
+          options={['main', 'develop', 'feat/terminal', 'fix/flaky-test', LONG.toLowerCase().replace(/[ ,]+/g, '-')].map(b => ({ value: b, label: b }))}
+        />
+        <Select label="Machine" value="forge" onChange={() => {}} disabled options={[{ value: 'forge', label: 'forge' }]} />
+        <View>
+          <Checkbox label="Amend the last commit" hint="It has not been pushed yet." value={amend} onChange={setAmend} />
+          <Checkbox label="Push after the commit" value={push} onChange={setPush} />
+          <Checkbox label="All files" indeterminate value={false} onChange={() => {}} />
+          <Checkbox label="Sign the commit" value disabled onChange={() => {}} />
+        </View>
+        <Field label="Strictness">
+          <View accessibilityRole="radiogroup" accessibilityLabel="Strictness">
+            <Radio option="light" label="Light" hint="Only what is broken sends the work back." value={plan} onChange={setPlan} />
+            <Radio option="safe" label="Normal" hint="What a careful reviewer would ask to change." value={plan} onChange={setPlan} />
+            <Radio option="hard" label="Strict" value={plan} onChange={setPlan} disabled />
+          </View>
+        </Field>
+        <ButtonRow>
+          <Switch label="On" value={on} onChange={setOn} />
+          <Switch label="Off" value={!on} onChange={v => setOn(!v)} />
+          <Switch label="Disabled" value disabled onChange={() => {}} />
+        </ButtonRow>
+      </Samples>
+
+      <Samples title="Fields">
+        <SearchField label="Search chats" value={query} onChangeText={setQuery} />
+        <SearchField label="Search files" value={found} onChangeText={setFound} />
+        <TextField label="Host" value={host} onChangeText={setHost} mono autoCapitalize="none" hint="A name from ~/.ssh/config, or user@host:port." />
+        <TextField label="Name" note="Optional" placeholder="forge" error="That name is taken by another server." />
+        <TextField label="Link" icon={KeyRound} defaultValue="mango://join/8Qf2" trailing={<IconButton icon={Copy} label="Copy the link" size="sm" edge="end" />} />
+        <TextField label="Message" value={note} onChangeText={setNote} multiline />
+        <TextField label="Port" value="22" editable={false} />
+      </Samples>
+
+      <Samples title="Sheets">
+        <ButtonRow>
+          <Button label="Options" onPress={() => setSheet('select')} />
+          <Button label="List" onPress={() => setSheet('sheet')} />
+          <Button label="Form" onPress={() => setSheet('form')} />
+        </ButtonRow>
+      </Samples>
+      <OptionSheet
+        visible={sheet === 'select'}
+        title="Permissions"
+        value="ask"
+        onChange={() => {}}
+        onClose={() => setSheet(undefined)}
+        footer="Applies from the next message."
+        options={[
+          { value: 'plan', label: 'Plan', hint: 'Reads and plans, changes nothing.' },
+          { value: 'ask', label: 'Ask first', hint: 'Asks before it edits a file or runs a command.' },
+          { value: 'edits', label: 'Accept edits', hint: 'Edits files by itself and asks before it runs a command.' },
+          { value: 'auto', label: 'Full auto', hint: 'Runs everything without asking.' },
+        ]}
+      />
+      <Sheet visible={sheet === 'sheet'} onClose={() => setSheet(undefined)} title="Fix the flaky terminal test">
+        <ListSection>
+          <ListRow title="Rename" leading={<FileText size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />} onPress={() => {}} accessory="none" />
+          <ListRow title="Copy as Markdown" leading={<Copy size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />} onPress={() => {}} accessory="none" />
+        </ListSection>
+        <ListSection title="Status" footer="Settled chats go to the end of the list.">
+          <ListRow title="Open" leading={<RipenessDot status="working" />} accessory="check" onPress={() => {}} />
+          <ListRow title="Settled" leading={<RipenessDot status="done" />} accessory="none" onPress={() => {}} />
+        </ListSection>
+        <ConfirmBox title="Delete this chat?" message="It is deleted on every computer that opens this environment." actionLabel="Delete chat" onKeep={() => setSheet(undefined)} onConfirm={() => setSheet(undefined)} />
+      </Sheet>
+      <Sheet visible={sheet === 'form'} onClose={() => setSheet(undefined)} title="New branch" action={<Button label="Create" variant="primary" size="sm" onPress={() => setSheet(undefined)} />}>
+        <View style={s.form}>
+          <TextField label="Name" mono placeholder="feat/…" autoCapitalize="none" />
+          <Checkbox label="Switch to it" value={amend} onChange={setAmend} />
+        </View>
+      </Sheet>
+    </>
+  )
+}
+
+/** Status, limits, what waits, messages, empty. */
+export function KitMessages() {
+  const s = useStyles()
+  const [undo, setUndo] = useState(0)
+  return (
+    <>
+      <Samples title="Ripeness">
+        <View style={s.dots}>
+          {STATUSES.map(st => (
+            <View key={st} style={s.dotCell}>
+              <RipenessDot status={st} />
+              <Text variant="caption" tone="subtle">{st}</Text>
+            </View>
+          ))}
+        </View>
+        <View style={s.dots}>
+          {STATUSES.slice(3, 7).map(st => <RipenessDot key={st} status={st} size={32} />)}
+          <MangoMark size={32} />
+          <FolderIcon size={32} />
+          <FolderIcon />
+          <FolderIcon line />
+          <FolderIcon plus />
+        </View>
+      </Samples>
+
+      <Samples title="Status in words">
+        <View style={s.words}>
+          <Status label="Signed in" tone="good" />
+          <Status label="Update available" tone="warn" />
+          <Status label="Not reachable" tone="bad" />
+          <Status label="Installing" tone="busy" />
+          <Status label="Stopped" />
+        </View>
+        <View style={s.words}>
+          <Badge label="Simulated" dashed />
+          <Badge label="Working" tone="running" />
+          <Badge label="Needs you" tone="waiting" />
+          <Badge label="Settled" tone="done" />
+          <Badge label="Failed" tone="error" />
+          <Badge label="Queued" tone="queued" />
+          <Badge label="12" tone="accent" />
+        </View>
+      </Samples>
+
+      <Samples title="Limits">
+        {([['Session', 34, 'ok'], ['Week', 86, 'short'], ['Opus, week', 100, 'out'], ['Untouched', 0, 'ok']] as const).map(([name, percent, tone]) => (
+          <View key={name} style={s.limit}>
+            <View style={s.limitHead}>
+              <Text variant="bodySm" tone="muted">{name}</Text>
+              <Text variant="bodySm" tone={tone === 'out' ? 'error' : tone === 'short' ? 'running' : 'fg'} tabular>{percent}%</Text>
+            </View>
+            <Level label={name} percent={percent} tone={tone} />
+          </View>
+        ))}
+      </Samples>
+
+      <Samples title="What a chat waits for">
+        <Strip title="Run this command?" detail="cargo test --manifest-path src-tauri/Cargo.toml pty::tests" detailMono leading={<RipenessDot status="waiting" />}>
+          <Button label="Deny" variant="ghost" size="sm" />
+          <Button label="Allow" variant="primary" size="sm" />
+        </Strip>
+        <Strip title="Paused">
+          <Button label="Resume" variant="primary" size="sm" />
+        </Strip>
+        <Strip title="Two questions before it starts" detail="Where to keep the history, and which systems to support." leading={<RipenessDot status="waiting" />}>
+          <Button label="Answer" variant="primary" size="sm" />
+        </Strip>
+      </Samples>
+
+      <Samples title="Messages">
+        <Banner tone="error" title="Could not connect" message="ssh: connect to host forge.example.com port 22: Operation timed out. Check the host and that the server is up, then try again." action={<Button label="Try again" size="sm" />} onDismiss={() => {}} />
+        <Banner tone="error" message="Not refreshed: the environment did not answer." />
+        <Banner tone="waiting" message="2 chats need you: an approval and a question." />
+        <Banner message="Replies here are simulated: there is no server behind the web preview." />
+        <UndoBar key={undo} message="Settled “Release notes for 0.60”" onUndo={() => setUndo(undo + 1)} />
+      </Samples>
+
+      <Samples title="Empty">
+        <EmptyState title="No chats in this project yet" body="Start one here, or on the desktop: chats in an environment show up on every computer that opens it." action={<Button label="New chat" variant="primary" icon={Plus} />} />
+        <EmptyState icon={Search} title="No chats match" />
+      </Samples>
+    </>
+  )
+}
+
+/** The type scale in its inks. */
+export function KitType() {
+  const s = useStyles()
+  return (
+    <Samples title="Type">
+      <View style={s.type}>
+        <Text variant="headline">Title: one per screen</Text>
+        <Text variant="chat">Reading: agent prose, your messages and the composer, with lines far enough apart for a paragraph.</Text>
+        <Text variant="bodySm">Body: rows, fields, buttons</Text>
+        <Text variant="label">Name: what leads a row</Text>
+        <Text variant="caption" tone="muted">Second: meta, counts, ages</Text>
+        <Text variant="captionStrong" tone="muted">Heading in a list</Text>
+        <Text variant="code">git push origin feat/terminal</Text>
+        <Text variant="bodySm" tone="muted">Muted <Text variant="bodySm" tone="subtle">subtle</Text> <Text variant="bodySm" tone="accent">a link</Text></Text>
+      </View>
+    </Samples>
+  )
+}
+
+const useStyles = makeStyles(() => ({
+  samples: { gap: space[3], paddingTop: space[2] },
+  wide: { marginHorizontal: -space[4], gap: space[6] },
+  barText: { paddingHorizontal: space[4] },
+  form: { gap: space[2] },
+  dots: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space[4] },
+  dotCell: { alignItems: 'center', gap: space[1], minWidth: 56 },
+  words: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space[4], rowGap: space[2] },
+  limit: { gap: space[1] },
+  limitHead: { flexDirection: 'row', justifyContent: 'space-between' },
+  type: { gap: space[2] },
+}))

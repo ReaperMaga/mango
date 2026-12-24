@@ -5,7 +5,7 @@ import * as Font from 'expo-font'
 import type { Theme as NavigationTheme } from 'expo-router'
 import { FONT_FILES } from './fontAssets'
 import { buildFonts, familiesFor, type Fonts } from './fonts'
-import { DEFAULT_LOOK, normalizeLook, sameFonts, type Look } from './look'
+import { DEFAULT_LOOK, loadLook, normalizeLook, sameFonts, savedLook, type Look } from './look'
 import {
   fontSizeFor, motion, paletteFor, radiusFor, typeFor,
   type Colors, type Paint, type FontSizes, type Radii, type SchemeName, type Shadows, type TextStyleName, type TextStyleSpec,
@@ -44,7 +44,7 @@ function buildTheme(mode: SchemeName, look: Look): Theme {
   if (!t) {
     const fonts = buildFonts(look.fontUi, look.fontMono)
     const fontSize = fontSizeFor(look.textSize)
-    t = { scheme: mode, dark: mode === 'dark', look, key, ...paletteFor(look.scheme, mode), fonts, fontSize, type: typeFor(fonts, fontSize), radius: radiusFor(look.corners) }
+    t = { scheme: mode, dark: mode === 'dark', look, key, ...paletteFor(look.scheme, mode), fonts, fontSize, type: typeFor(fonts, look.textSize), radius: radiusFor(look.corners) }
     built.set(key, t)
   }
   return t
@@ -98,9 +98,9 @@ export function ThemeProvider({ children, scheme }: { children: ReactNode; schem
     if (outer) return
     let alive = true
     Promise.all([AsyncStorage.getItem(STORAGE_KEY).catch(() => null), AsyncStorage.getItem(LOOK_KEY).catch(() => null)])
-      .then(async ([mode, savedLook]) => {
+      .then(async ([mode, stored]) => {
         let saved = DEFAULT_LOOK
-        try { saved = normalizeLook(savedLook ? JSON.parse(savedLook) : null) } catch { /* unreadable: the default look */ }
+        try { saved = loadLook(stored ? JSON.parse(stored) : null) } catch { /* unreadable: the default look */ }
         await loadFonts(saved)
         if (!alive) return
         if (mode === 'dark' || mode === 'light' || mode === 'system') setChoice(mode)
@@ -130,7 +130,7 @@ export function ThemeProvider({ children, scheme }: { children: ReactNode; schem
     if (!sameFonts(look, next)) await loadFonts(next)
     if (run !== latest.current) return
     setLookState(next)
-    AsyncStorage.setItem(LOOK_KEY, JSON.stringify(next)).catch(() => { /* kept for this session only */ })
+    AsyncStorage.setItem(LOOK_KEY, JSON.stringify(savedLook(next))).catch(() => { /* kept for this session only */ })
   }, [look])
 
   const value = useMemo<Ctx>(() => {
@@ -199,9 +199,9 @@ export function navigationTheme(t: Theme): NavigationTheme {
     },
     fonts: {
       regular: { fontFamily: t.fonts.regular.fontFamily ?? 'System', fontWeight: '400' },
-      medium: { fontFamily: t.fonts.medium.fontFamily ?? 'System', fontWeight: '500' },
-      bold: { fontFamily: t.fonts.semibold.fontFamily ?? 'System', fontWeight: '600' },
-      heavy: { fontFamily: t.fonts.bold.fontFamily ?? 'System', fontWeight: '700' },
+      medium: { fontFamily: t.fonts.strong.fontFamily ?? 'System', fontWeight: '500' },
+      bold: { fontFamily: t.fonts.strong.fontFamily ?? 'System', fontWeight: '500' },
+      heavy: { fontFamily: t.fonts.strong.fontFamily ?? 'System', fontWeight: '500' },
     },
   }
 }

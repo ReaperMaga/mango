@@ -159,7 +159,7 @@ export default function ReleasesScreen() {
 }
 
 const useStyles = makeStyles(t => ({
-  screen: { flex: 1, backgroundColor: t.colors.bgCanvas, backgroundImage: t.paint.app },
+  screen: { flex: 1, backgroundColor: t.colors.bgCanvas, backgroundImage: t.paint.sheet },
   title: { alignItems: 'center', maxWidth: 240 },
   trailing: { flexDirection: 'row', alignItems: 'center', gap: space[2], flexShrink: 0 },
   more: { alignItems: 'center' },

@@ -1,13 +1,9 @@
-import { ListRow, ListSection, Sheet, haptic } from '@/ui'
+import { View } from 'react-native'
+import { OptionRows, Sheet, type SelectOption } from '@/ui'
 
-export interface Option<T extends string> {
-  value: T
-  label: string
-  /** What choosing it means, in a sentence. */
-  hint?: string
-}
+export type Option<T extends string> = SelectOption<T>
 
-/** Pick one of a few options in a bottom sheet: a check marks the current one, a tap picks and closes. */
+/** Pick one of a few options in a sheet: a check at the end marks the current one, a tap picks and closes. */
 export function OptionSheet<T extends string>({ visible, title, options, value, onChange, onClose, footer }: {
   visible: boolean
   title: string
@@ -19,18 +15,9 @@ export function OptionSheet<T extends string>({ visible, title, options, value, 
 }) {
   return (
     <Sheet visible={visible} onClose={onClose} title={title}>
-      <ListSection footer={footer}>
-        {options.map(o => (
-          <ListRow
-            key={o.value}
-            title={o.label}
-            subtitle={o.hint}
-            subtitleLines={3}
-            accessory={o.value === value ? 'check' : 'none'}
-            onPress={() => { haptic('select'); onChange(o.value); onClose() }}
-          />
-        ))}
-      </ListSection>
+      <View accessibilityRole="radiogroup" accessibilityLabel={title}>
+        <OptionRows options={options} value={value} footer={footer} onChange={(v) => { onChange(v); onClose() }} />
+      </View>
     </Sheet>
   )
 }

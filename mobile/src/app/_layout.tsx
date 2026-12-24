@@ -51,6 +51,10 @@ function Root() {
     headerStyle: { backgroundColor: t.colors.bgRaised },
   }
 
+  // Home stands on the ground, as the desktop's sidebar; the screens opened from it are the sheet.
+  const ground = { backgroundColor: t.colors.bgApp }
+  const home = { contentStyle: ground, headerStyle: ground, headerLargeStyle: ground }
+
   return (
     <NavigationThemeProvider value={navigationTheme(t)}>
       <StatusBar style={t.dark ? 'light' : 'dark'} />
@@ -59,9 +63,9 @@ function Root() {
           contentStyle: { backgroundColor: t.colors.bgCanvas },
           headerStyle: { backgroundColor: t.colors.bgCanvas },
           headerShadowVisible: false,
-          headerTintColor: t.colors.accentInk,
-          headerTitleStyle: { ...t.fonts.semibold, color: t.colors.fg },
-          headerLargeTitleStyle: { ...t.fonts.semibold, color: t.colors.fg },
+          headerTintColor: t.colors.fgSubtle,
+          headerTitleStyle: { ...t.fonts.strong, color: t.colors.fg },
+          headerLargeTitleStyle: { ...t.fonts.strong, color: t.colors.fg },
           headerLargeStyle: { backgroundColor: t.colors.bgCanvas },
           headerLargeTitleShadowVisible: false,
           headerBackButtonDisplayMode: 'minimal',
@@ -69,7 +73,7 @@ function Root() {
           headerTitleAlign: 'center',
         }}
       >
-        <Stack.Screen name="index" options={{ title: 'Mango', headerLargeTitle: true }} />
+        <Stack.Screen name="index" options={{ ...home, title: 'Mango', headerLargeTitle: true }} />
         <Stack.Screen name="join/index" options={{ ...modal, title: 'Join an environment' }} />
         <Stack.Screen name="join/[payload]" options={{ ...modal, title: 'Join an environment' }} />
         <Stack.Screen name="add-server" options={{ ...modal, title: 'Add a server' }} />

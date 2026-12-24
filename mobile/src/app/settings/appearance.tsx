@@ -1,11 +1,11 @@
-import { useState, type ReactNode } from 'react'
-import { Platform, View } from 'react-native'
+import { useState } from 'react'
+import { Platform } from 'react-native'
 import { Monitor, Moon, Sun } from 'lucide-react-native'
 import {
-  CORNERS, labelOf, makeStyles, MONO_FONTS, MOTIONS, SCHEMES, space, TEXT_SIZES, UI_FONTS, useAppearance,
+  CORNERS, labelOf, MONO_FONTS, MOTIONS, SCHEMES, TEXT_SIZES, UI_FONTS, useAppearance,
   type Appearance, type Corners, type MonoFont, type MotionPref, type TextSize, type UiFont,
 } from '@/theme'
-import { ListRow, ListSection, Segmented, Text } from '@/ui'
+import { Field, ListRow, ListSection, Segmented } from '@/ui'
 import { OptionSheet } from '@/screens/OptionSheet'
 import { SettingsPage } from '@/screens/settings/SettingsPage'
 import { SchemePicker } from '@/screens/settings/SchemePicker'
@@ -19,7 +19,6 @@ const WORDS = deviceWords(Platform.OS)
  * scheme, interface and code fonts, text size, corners, animations). Every change applies at once.
  */
 export default function AppearanceSettings() {
-  const s = useStyles()
   const { appearance, setAppearance, look, setLook } = useAppearance()
   const [picking, setPicking] = useState<'ui' | 'mono' | null>(null)
   const close = () => setPicking(null)
@@ -27,7 +26,7 @@ export default function AppearanceSettings() {
     <SettingsPage id="appearance">
       <LookPreview />
 
-      <Field title="Theme" footer={`System follows your ${WORDS.device}'s light or dark setting.`}>
+      <Field label="Theme" hint={`System follows your ${WORDS.device}'s light or dark setting.`}>
         <Segmented<Appearance>
           label="Theme"
           value={appearance}
@@ -40,7 +39,7 @@ export default function AppearanceSettings() {
         />
       </Field>
 
-      <Field title={`Color scheme · ${labelOf(SCHEMES, look.scheme)}`} footer="Choose a background and accent color. Status colors stay the same.">
+      <Field label={`Color scheme · ${labelOf(SCHEMES, look.scheme)}`} hint="Choose a background and accent color. Status colors stay the same.">
         <SchemePicker value={look.scheme} onChange={scheme => void setLook({ scheme })} />
       </Field>
 
@@ -49,15 +48,15 @@ export default function AppearanceSettings() {
         <ListRow title="Code font" detail={labelOf(MONO_FONTS, look.fontMono)} onPress={() => setPicking('mono')} />
       </ListSection>
 
-      <Field title="Text size" footer={`Scales the text in Mango. ${WORDS.system}'s own text size setting still applies on top.`}>
+      <Field label="Text size" hint={`Scales the text in Mango. ${WORDS.system}'s own text size setting still applies on top.`}>
         <Segmented<TextSize> label="Text size" value={look.textSize} onChange={textSize => void setLook({ textSize })} options={TEXT_SIZES.map(o => (o.value === 'xlarge' ? { ...o, label: 'XL' } : o))} />
       </Field>
 
-      <Field title="Corners" footer="How rounded buttons, cards and sheets are.">
+      <Field label="Corners" hint="How rounded buttons, cards and sheets are.">
         <Segmented<Corners> label="Corners" value={look.corners} onChange={corners => void setLook({ corners })} options={[...CORNERS]} />
       </Field>
 
-      <Field title="Animations" footer={Platform.OS === 'android'
+      <Field label="Animations" hint={Platform.OS === 'android'
         ? 'Reduced turns the movement off. System follows your phone\'s Remove animations setting.'
         : 'Reduced turns the movement off. System follows your iPhone\'s Reduce Motion setting.'}>
         <Segmented<MotionPref> label="Animations" value={look.motion} onChange={motion => void setLook({ motion })} options={[...MOTIONS]} />
@@ -68,20 +67,3 @@ export default function AppearanceSettings() {
     </SettingsPage>
   )
 }
-
-/** One setting: its name, the control, and a quiet line about it. */
-function Field({ title, footer, children }: { title: string; footer?: string; children: ReactNode }) {
-  const s = useStyles()
-  return (
-    <View style={s.field}>
-      <Text variant="captionStrong" tone="subtle" accessibilityRole="header" style={s.fieldTitle}>{title}</Text>
-      {children}
-      {footer ? <Text variant="caption" tone="faint" style={s.fieldTitle}>{footer}</Text> : null}
-    </View>
-  )
-}
-
-const useStyles = makeStyles(() => ({
-  field: { gap: 6 },
-  fieldTitle: { paddingHorizontal: space[4] },
-}))

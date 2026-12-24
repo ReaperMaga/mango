@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Platform, Switch } from 'react-native'
+import { Platform } from 'react-native'
 import { Languages, SendHorizontal, ShieldCheck } from 'lucide-react-native'
 import { useTheme } from '@/theme'
-import { ListRow, ListSection, Sheet, Text, haptic } from '@/ui'
+import { ListRow, ListSection, Sheet, Text, ToggleRow, haptic } from '@/ui'
 import { languageLabel, useVoicePrefs, voiceEngine, VOICE_LANGUAGES } from '@/voice'
 import { SettingsPage } from '@/screens/settings/SettingsPage'
 import { deviceWords } from '@/device'
@@ -53,19 +53,12 @@ export default function VoiceSettings() {
           detail={languageLabel(language)}
           onPress={() => setPicking(true)}
         />
-        <ListRow
+        <ToggleRow
           title="Send after dictation"
           subtitle="Send as soon as you stop speaking"
           leading={<SendHorizontal size={20} strokeWidth={1.75} color={t.colors.fgSubtle} />}
-          trailing={(
-            <Switch
-              value={sendAfter}
-              onValueChange={(on) => { haptic('select'); useVoicePrefs.getState().setSendAfter(on) }}
-              trackColor={{ false: t.colors.lineStrong, true: t.colors.accent }}
-              ios_backgroundColor={t.colors.lineStrong}
-              accessibilityLabel="Send after dictation"
-            />
-          )}
+          value={sendAfter}
+          onChange={on => useVoicePrefs.getState().setSendAfter(on)}
         />
         <ListRow
           title="Recognition"

@@ -484,7 +484,7 @@ const useStyles = makeStyles(t => ({
     paddingLeft: space[3],
     paddingRight: space[2],
     backgroundColor: t.colors.bgPanel,
-    backgroundImage: t.paint.island,
+    backgroundImage: t.paint.sheet,
     borderWidth: 1,
     borderColor: t.colors.line,
     borderRadius: t.radius.lg,

@@ -2,10 +2,12 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Animated, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { X } from 'lucide-react-native'
+import { useT } from '@/i18n'
 import { easeOut, makeStyles, motion, space, useReducedMotion, useTheme } from '@/theme'
 import { Text } from './Text'
 import { IconButton } from './IconButton'
 import { ListGround } from './List'
+import { edge, Gutter, InList, line } from './metrics'
 import { useSheetKeyboard } from './useSheetKeyboard'
 
 export interface SheetProps {
@@ -23,38 +25,45 @@ export interface SheetProps {
   size?: 'auto' | 'large'
   /** Content scrolls inside the sheet when it runs tall; pass false for content with its own list. */
   scroll?: boolean
+  /** Read out for the close button and the scrim instead of "Close". */
+  closeLabel?: string
   children: ReactNode
 }
 
+/** The space around a sheet's content: lists run past it to the sheet's edges. */
+const GUTTER = { side: edge.start, top: 0 }
+const NONE = { side: 0, top: 0 }
+
 /**
  * Mango's floating layer on the phone, where the desktop uses menus and dialogs: Raised ground,
- * 12pt top corners, the Pop shadow over the scrim. It rises over 220ms on the decelerating ease
+ * 10pt top corners, the Pop shadow over the scrim. It rises on the decelerating ease
  * and follows a downward drag. No new native dependency: React Native's Modal and Animated.
  */
 export function Sheet(props: SheetProps) {
-  if (props.size === 'large' && Platform.OS === 'ios') return <PageSheet {...props} />
-  return <BottomSheet {...props} />
+  const Kind = props.size === 'large' && Platform.OS === 'ios' ? PageSheet : BottomSheet
+  return <InList.Provider value={false}><Kind {...props} /></InList.Provider>
 }
 
-function PageSheet({ visible, onClose, title, action, scroll = true, children }: SheetProps) {
+function PageSheet({ visible, onClose, title, action, scroll = true, closeLabel, children }: SheetProps) {
   const s = useStyles()
   const insets = useSafeAreaInsets()
   return (
     <ListGround.Provider value="raised">
       <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose} allowSwipeDismissal>
         <View style={s.page}>
-          <Head title={title} action={action} onClose={onClose} />
+          <Head title={title} action={action} onClose={onClose} closeLabel={closeLabel} />
           {scroll
-            ? <ScrollView contentContainerStyle={[s.body, { paddingBottom: insets.bottom + space[4] }]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>{children}</ScrollView>
-            : <View style={[s.fill, { paddingBottom: insets.bottom }]}>{children}</View>}
+            ? <ScrollView contentContainerStyle={[s.body, { paddingBottom: insets.bottom + space[4] }]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets><Gutter.Provider value={GUTTER}>{children}</Gutter.Provider></ScrollView>
+            : <View style={[s.fill, { paddingBottom: insets.bottom }]}><Gutter.Provider value={NONE}>{children}</Gutter.Provider></View>}
         </View>
       </Modal>
     </ListGround.Provider>
   )
 }
 
-function BottomSheet({ visible, onClose, title, action, size = 'auto', scroll = true, children }: SheetProps) {
+function BottomSheet({ visible, onClose, title, action, size = 'auto', scroll = true, closeLabel, children }: SheetProps) {
   const t = useTheme()
+  const tr = useT()
   const s = useStyles()
   const insets = useSafeAreaInsets()
   const { height } = useWindowDimensions()
@@ -102,7 +111,7 @@ function BottomSheet({ visible, onClose, title, action, size = 'auto', scroll = 
     <ListGround.Provider value="raised">
       <Modal visible transparent animationType="none" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
         <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: t.colors.scrim, opacity: fade }]}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />
+          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel={closeLabel ?? tr('common.actions.close')} />
         </Animated.View>
         <View style={[s.dock, keyboard > 0 && { paddingBottom: keyboard }]} pointerEvents="box-none">
           <Animated.View
@@ -111,7 +120,7 @@ function BottomSheet({ visible, onClose, title, action, size = 'auto', scroll = 
           >
             <View {...drag.panHandlers}>
               <View style={s.grab}><View style={s.handle} /></View>
-              <Head title={title} action={action} onClose={onClose} />
+              <Head title={title} action={action} onClose={onClose} closeLabel={closeLabel} />
             </View>
             {scroll
               ? (
@@ -122,10 +131,10 @@ function BottomSheet({ visible, onClose, title, action, size = 'auto', scroll = 
                     keyboardShouldPersistTaps="handled"
                     bounces={false}
                   >
-                    {children}
+                    <Gutter.Provider value={GUTTER}>{children}</Gutter.Provider>
                   </ScrollView>
                 )
-              : <View style={[s.fill, { paddingBottom: insets.bottom }]}>{children}</View>}
+              : <View style={[s.fill, { paddingBottom: insets.bottom }]}><Gutter.Provider value={NONE}>{children}</Gutter.Provider></View>}
           </Animated.View>
         </View>
       </Modal>
@@ -133,13 +142,14 @@ function BottomSheet({ visible, onClose, title, action, size = 'auto', scroll = 
   )
 }
 
-function Head({ title, action, onClose }: { title?: string; action?: ReactNode; onClose: () => void }) {
+function Head({ title, action, onClose, closeLabel }: { title?: string; action?: ReactNode; onClose: () => void; closeLabel?: string }) {
   const s = useStyles()
+  const tr = useT()
   return (
     <View style={s.head}>
-      <Text variant="title" numberOfLines={1} style={s.title} accessibilityRole="header">{title ?? ''}</Text>
-      {action}
-      <IconButton icon={X} label="Close" size="sm" onPress={onClose} />
+      <Text variant="chat" numberOfLines={1} style={s.title} accessibilityRole="header">{title ?? ''}</Text>
+      {action ? <View>{action}</View> : null}
+      <IconButton icon={X} label={closeLabel ?? tr('common.actions.close')} edge="end" onPress={onClose} />
     </View>
   )
 }
@@ -151,7 +161,7 @@ const useStyles = makeStyles(t => ({
     borderTopLeftRadius: t.radius.lg,
     borderTopRightRadius: t.radius.lg,
     borderCurve: 'continuous',
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: line.hair,
     borderBottomWidth: 0,
     borderColor: t.colors.line,
     boxShadow: t.shadow.pop,
@@ -159,10 +169,11 @@ const useStyles = makeStyles(t => ({
   },
   page: { flex: 1, backgroundColor: t.colors.bgRaised },
   grab: { alignItems: 'center', paddingTop: space[2], paddingBottom: 2 },
-  handle: { width: 36, height: 5, borderRadius: t.radius.pill, backgroundColor: t.colors.lineStrong },
-  head: { flexDirection: 'row', alignItems: 'center', gap: space[2], minHeight: 48, paddingLeft: space[5], paddingRight: space[3] },
-  title: { flex: 1 },
+  handle: { width: 36, height: 4, borderRadius: 2, backgroundColor: t.colors.lineStrong },
+  head: { flexDirection: 'row', alignItems: 'center', gap: space[2], minHeight: 48, paddingHorizontal: edge.start },
+  title: { flex: 1, ...t.fonts.medium },
   scroll: { flexGrow: 0 },
-  body: { paddingHorizontal: space[4], paddingTop: space[1] },
+  // Loose parts of a sheet keep the gutter; lists run to its edges and part with their own hairline.
+  body: { paddingHorizontal: edge.start },
   fill: { flex: 1 },
 }))

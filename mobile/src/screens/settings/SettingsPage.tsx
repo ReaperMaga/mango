@@ -82,7 +82,7 @@ function SettingsTabs({ current }: { current: SettingsId }) {
 }
 
 const useStyles = makeStyles(t => ({
-  bar: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.colors.line, backgroundColor: t.colors.bgCanvas, backgroundImage: t.paint.ground },
+  bar: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.colors.line, backgroundColor: t.colors.bgCanvas },
   strip: { paddingHorizontal: space[4], paddingVertical: space[2], gap: space[2] },
   tab: { minHeight: 34, justifyContent: 'center', paddingHorizontal: space[3], borderRadius: t.radius.pill },
   tabOn: { backgroundColor: t.colors.accentSoft },

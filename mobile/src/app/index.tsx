@@ -106,7 +106,7 @@ export default function Home() {
 
   if (!envs.length) {
     return (
-      <ScreenScroll>
+      <ScreenScroll ground="app">
         {header}
         <EmptyState
           mark={<MangoMark size={44} />}
@@ -126,7 +126,7 @@ export default function Home() {
   }
 
   return (
-    <ScreenScroll refreshing={refreshing} onRefresh={refresh}>
+    <ScreenScroll ground="app" refreshing={refreshing} onRefresh={refresh}>
       {header}
       {offline ? <Banner title={OFFLINE.title} message={OFFLINE.message} /> : null}
       {reconnecting.length ? <Banner message={reconnectingText(reconnecting.map(e => e.name))} /> : null}
@@ -227,7 +227,7 @@ export default function Home() {
 }
 
 const useStyles = makeStyles(t => ({
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: t.colors.bgCanvas },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: t.colors.bgApp },
   empty: { paddingTop: space[12] },
   actions: { alignSelf: 'stretch', width: 280, gap: space[2] },
   headerButtons: { flexDirection: 'row', alignItems: 'center' },

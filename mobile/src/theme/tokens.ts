@@ -4,29 +4,31 @@
  * in camelCase (`--accent-ink` is `accentInk`, `--ripe-waiting-fg` is `ripeWaitingFg`), so a rule
  * in DESIGN.md reads the same here.
  *
- * Colours are every colour scheme of tokens.css (Mango, Blue, … Grove), dark and light, resolved
- * from OKLCH to sRGB by `scripts/schemes.ts` into `schemes.generated.ts` (CSS Color 4 gamut mapping),
- * because React Native takes hex/rgba only. Translucent tokens keep their alpha as rgba(). The few
- * `color-mix()` values the desktop computes in components (the waiting card's wash, a selected
- * option's wash, tinted borders) are resolved there too, under their own names, so components still
- * read tokens only. Change tokens.css, then run `node scripts/schemes.ts` (CI runs it with `--check`).
+ * Colours are every colour scheme of tokens.css (Mango, Slate, … Grove), dark and light, resolved to
+ * sRGB by `scripts/schemes.ts` into `schemes.generated.ts`, because React Native takes hex/rgba only.
+ * Translucent tokens keep their alpha as rgba(). A few washes and tinted borders (the waiting card's, a
+ * selected option's) are resolved there too, under their own names, so components still read tokens
+ * only. Change tokens.css, then run `pnpm schemes` (CI runs `pnpm schemes:check`).
  */
 
 import type { FontFace, Fonts } from './fonts'
 import { RADIUS_SCALE, TEXT_SCALE, type ColorScheme, type Corners, type TextSize } from './look'
 import { generated } from './schemes.generated'
 
-/** Light or dark. (The tinted palettes, Mango to Graphite, are `ColorScheme` in `look.ts`.) */
+/** Light or dark. (The palettes, Mango to Grove, are `ColorScheme` in `look.ts`.) */
 export type SchemeName = 'dark' | 'light'
 
 export interface Colors {
-  /** Ground ladder: app < canvas < panel < raised; inset is the well below them all. */
+  /** Grounds: app (the window) < canvas (the sheet; panel is the same) < raised (what floats). Inset is cut into any of them. */
   bgApp: string
   bgCanvas: string
   bgPanel: string
   bgRaised: string
   bgInset: string
-  /** Translucent washes: hover/shown, then pressed/current/selected. On a phone "hover" is the pressed tint of quiet rows. */
+  /** On the sheet: your own messages, and code inside a sentence. */
+  bgQuote: string
+  bgCode: string
+  /** Translucent, for any ground: under the finger, and selected. */
   bgHover: string
   bgActive: string
 
@@ -34,7 +36,7 @@ export interface Colors {
   lineSoft: string
   lineStrong: string
 
-  /** Ink, four steps; the faintest still clears 4.5:1 on every ground. */
+  /** Ink in three grades (faint is subtle under its older name); all clear 4.5:1 on every ground. */
   fg: string
   fgMuted: string
   fgSubtle: string
@@ -47,6 +49,9 @@ export interface Colors {
   accentInk: string
   accentSoft: string
   accentLine: string
+
+  /** The green of a leaf: the ripeness dot's and the app mark's. No status. */
+  leaf: string
 
   /** The Two-Grade Rule: `ripe*` for marks, borders and washes; `ripe*Fg` for words. */
   ripeIdle: string
@@ -70,7 +75,7 @@ export interface Colors {
   selection: string
   focusRing: string
 
-  /* Resolved color-mix() values (see the header). */
+  /* Washes and tinted lines (see the header). */
   /** `color-mix(in oklch, ripe-waiting 7%, bg-panel)`: a pending approval or question card. */
   waitingWash: string
   /** `ripe-waiting` at 55%: that card's border. */
@@ -101,13 +106,17 @@ export interface Colors {
   filePurple: string
   fileRed: string
 
-  /** The terminal's ANSI palette (`--term-*`): colours in a GitHub Actions log, as the desktop shows them. */
+  /** The terminal's palette (`--term-*`): the terminal, and colours in a GitHub Actions log. */
+  termBg: string
+  termFg: string
+  termBlack: string
   termRed: string
   termGreen: string
   termYellow: string
   termBlue: string
   termMagenta: string
   termCyan: string
+  termWhite: string
   termBrightBlack: string
   /** `color-mix(in oklch, term-yellow 9%, transparent)`: a warning line in a log. */
   termYellowWash: string
@@ -124,8 +133,12 @@ export interface Shadows {
   soft: string
 }
 
-/** Optional background images. Solid schemes keep the ordinary background colors. */
-export type Paint = Partial<Record<'app' | 'ground' | 'island' | 'accent' | 'accentHover', string>>
+/**
+ * What a gradient scheme paints its surfaces with (`--paint-*`), as background images over the flat colours.
+ * Solid schemes have none. `ground` is behind everything, `sheet` the work on it; the swatches are the
+ * same wash drawn stronger, for a small preview (`--swatch-app`, `--swatch-sheet`).
+ */
+export type Paint = Partial<Record<'app' | 'ground' | 'sheet' | 'accent' | 'accentHover' | 'swatchApp' | 'swatchSheet', string>>
 
 export function paletteFor(scheme: ColorScheme, mode: SchemeName): { colors: Colors; shadow: Shadows; paint: Paint } {
   return generated[scheme][mode]
@@ -148,52 +161,39 @@ export function darken(hex: string, amount: number): string {
 }
 
 /* ---------- Type ----------
- * Inter for the interface, JetBrains Mono only for code, paths, branches and diffs (The Machine
- * Text Rule). The desktop runs Inter Variable at fractional weights; the phone has the static
- * cuts, so weights snap: 400 → Regular, 520–560 → Medium, 580–650 → SemiBold.
+ * The desktop's hierarchy (DESIGN.md) at a phone's reading distance. Two weights: regular, and strong
+ * (`fonts.ts`). Emphasis is a grade of ink before it is weight, and never size. No letter spacing.
  *
- * Sizes are the desktop scale nudged up for a phone held at reading distance (iOS body is 17pt,
- * nothing under 11pt), each step landing on an iOS text style so Dynamic Type scales evenly:
- *
- *   desktop token        px     phone pt   iOS style it sits on    used for
- *   --text-2xs (micro)   10.5 →  11        caption 2                timestamps, keycaps, counters
- *   --text-xs (caption)  11.5 →  13        footnote                 meta lines, hints, status words, field labels
- *   --text-sm (body-sm)  12.5 →  15        subheadline              rows, tool lines, buttons, inputs' chrome
- *   --text-md (body)     13.5 →  16        callout                  chat prose, composer, inputs
- *   --text-lg (title)    15   →  17        headline / body          sheet titles, headings in prose
- *   --text-xl (headline) 19   →  22        title 2                  empty-state questions
- *   --text-2xl (display) 26   →  32        (large title is 34)      one per screen at most
- *   mono                 11.5 →  13                                 paths, branches, diff lines
- *   code                 12.5 →  14                                 code blocks in agent prose
- *
- * Line heights keep the desktop's ratios (tight 1.25, normal 1.5, chat 1.62) as points.
+ *   DESIGN.md   desktop   phone    variants
+ *   Title       20/28     22/28    headline (and display): a page's title, strong
+ *   Reading     14/22     16/24    chat, body; title (strong): a sheet's title, a heading in prose
+ *   Body        13/20     15/22    bodySm: rows, fields, buttons
+ *   Name        13/20     15/22    label: what leads a row or a group, strong
+ *   Second      12/16     13/18    caption, captionStrong: second lines, help, ages, headings in a panel
+ *   Code        12.5/20   14/21    code; mono 13/20 (and monoSm): code, paths, branches
+ *   (2xs)       11/16     11/16    micro: only a count on an icon
  */
 
-/** The unscaled sizes; `fontSizeFor` applies Settings > Appearance > Text size. */
-const BASE_FONT_SIZE = {
-  micro: 11,
-  caption: 13,
-  bodySm: 15,
-  body: 16,
-  title: 17,
-  headline: 22,
-  display: 32,
-  mono: 13,
-  monoSm: 11,
-  code: 14,
+const BASE_TYPE = {
+  display: [22, 28],
+  headline: [22, 28],
+  title: [16, 24],
+  body: [16, 24],
+  bodySm: [15, 22],
+  caption: [13, 18],
+  micro: [11, 16],
+  mono: [13, 20],
+  monoSm: [13, 20],
+  code: [14, 21],
 } as const
 
-export type FontSizes = { [K in keyof typeof BASE_FONT_SIZE]: number }
+export type FontSizes = { [K in keyof typeof BASE_TYPE]: number }
 
-/** The sizes at a text size (the desktop's `--text-scale`), whole points, never under 10. */
-export function fontSizeFor(textSize: TextSize): FontSizes {
-  const k = TEXT_SCALE[textSize]
-  return Object.fromEntries(Object.entries(BASE_FONT_SIZE).map(([name, v]) => [name, Math.max(10, Math.round(v * k))])) as FontSizes
-}
+const scaled = (i: 0 | 1, textSize: TextSize): FontSizes =>
+  Object.fromEntries(Object.entries(BASE_TYPE).map(([name, v]) => [name, Math.max(10, Math.round(v[i] * TEXT_SCALE[textSize]))])) as FontSizes
 
-export const leading = { tight: 1.25, normal: 1.5, chat: 1.62 } as const
-
-const lh = (size: number, ratio: number) => Math.round(size * ratio)
+/** The sizes at Settings > Appearance > Text size (the desktop's `--text-scale`), whole points, never under 10. */
+export const fontSizeFor = (textSize: TextSize): FontSizes => scaled(0, textSize)
 
 export type TextStyleName =
   | 'display' | 'headline' | 'title' | 'body' | 'chat' | 'bodySm' | 'label' | 'caption' | 'captionStrong' | 'micro' | 'mono' | 'monoSm' | 'code'
@@ -201,61 +201,63 @@ export type TextStyleName =
 export interface TextStyleSpec extends FontFace {
   fontSize: number
   lineHeight: number
-  letterSpacing?: number
 }
 
-/** Ready-made text styles for a font choice and size (no colour: pair with a `Colors` ink). */
-export function typeFor(fonts: Fonts, size: FontSizes): Record<TextStyleName, TextStyleSpec> {
+/** Ready-made text styles for a font choice and text size (no colour: pair with a `Colors` ink). */
+export function typeFor(fonts: Fonts, textSize: TextSize): Record<TextStyleName, TextStyleSpec> {
+  const size = fontSizeFor(textSize)
+  const line = scaled(1, textSize)
+  const style = (face: FontFace, name: keyof FontSizes): TextStyleSpec => ({ ...face, fontSize: size[name], lineHeight: line[name] })
   return {
-    display: { ...fonts.semibold, fontSize: size.display, lineHeight: lh(size.display, leading.tight), letterSpacing: -0.8 },
-    headline: { ...fonts.semibold, fontSize: size.headline, lineHeight: lh(size.headline, 1.3), letterSpacing: -0.33 },
-    title: { ...fonts.semibold, fontSize: size.title, lineHeight: lh(size.title, 1.35), letterSpacing: -0.17 },
-    body: { ...fonts.regular, fontSize: size.body, lineHeight: lh(size.body, leading.normal) },
-    chat: { ...fonts.regular, fontSize: size.body, lineHeight: lh(size.body, leading.chat) },
-    bodySm: { ...fonts.regular, fontSize: size.bodySm, lineHeight: lh(size.bodySm, leading.normal) },
-    label: { ...fonts.medium, fontSize: size.bodySm, lineHeight: lh(size.bodySm, leading.tight) },
-    caption: { ...fonts.regular, fontSize: size.caption, lineHeight: lh(size.caption, leading.normal) },
-    captionStrong: { ...fonts.medium, fontSize: size.caption, lineHeight: lh(size.caption, leading.normal) },
-    micro: { ...fonts.regular, fontSize: size.micro, lineHeight: lh(size.micro, leading.normal) },
-    mono: { ...fonts.mono, fontSize: size.mono, lineHeight: lh(size.mono, leading.normal) },
-    monoSm: { ...fonts.mono, fontSize: size.monoSm, lineHeight: lh(size.monoSm, leading.normal) },
-    code: { ...fonts.mono, fontSize: size.code, lineHeight: lh(size.code, 1.55) },
+    display: style(fonts.strong, 'display'),
+    headline: style(fonts.strong, 'headline'),
+    title: style(fonts.strong, 'title'),
+    body: style(fonts.regular, 'body'),
+    chat: style(fonts.regular, 'body'),
+    bodySm: style(fonts.regular, 'bodySm'),
+    label: style(fonts.strong, 'bodySm'),
+    caption: style(fonts.regular, 'caption'),
+    captionStrong: style(fonts.strong, 'caption'),
+    micro: style(fonts.regular, 'micro'),
+    mono: style(fonts.mono, 'mono'),
+    monoSm: style(fonts.mono, 'monoSm'),
+    code: style(fonts.mono, 'code'),
   }
 }
 
 /* ---------- Space (4pt grid) ---------- */
 export const space = { 1: 4, 2: 8, 3: 12, 4: 16, 5: 20, 6: 24, 8: 32, 10: 40, 12: 48 } as const
 
-/* ---------- Shape: radius follows the size of the thing (4, 6, 8, 12) ---------- */
-const BASE_RADIUS = { xs: 4, sm: 6, md: 8, lg: 12 } as const
+/* ---------- Shape: 4 inside another control, 6 for controls and rows, 10 for boxes and sheets ---------- */
+const BASE_RADIUS = { xs: 4, sm: 6, md: 6, lg: 10 } as const
 export type Radii = { xs: number; sm: number; md: number; lg: number; pill: number }
 
-/** The radii at a corner choice (the desktop's `--radius-scale`); a pill stays a pill. */
+/** The radii at a corner choice (the desktop's `--radius-scale`); `md` is `sm`. `pill` is only for circles. */
 export function radiusFor(corners: Corners): Radii {
   const k = RADIUS_SCALE[corners]
   const r = (v: number) => Math.round(v * k * 2) / 2
   return { xs: r(BASE_RADIUS.xs), sm: r(BASE_RADIUS.sm), md: r(BASE_RADIUS.md), lg: r(BASE_RADIUS.lg), pill: 999 }
 }
 
-/* ---------- Touch: the HIG's 44pt floor, and the desktop row heights it replaces ---------- */
+/* ---------- Touch: the HIG's 44pt floor for rows and controls ---------- */
 export const touch = {
   /** Every tappable thing is at least this, by size or hitSlop. */
   min: 44,
   /** A one-line list row. */
-  row: 48,
+  row: 44,
   /** A two-line row (thread, project). */
-  row2: 64,
+  row2: 60,
 } as const
 
 /* ---------- Motion ---------- */
 export const motion = {
   /** --ease-out, --ease-in-out as cubic-bezier control points (for `Easing.bezier`). */
-  easeOut: [0.16, 1, 0.3, 1] as const,
+  easeOut: [0.2, 0.8, 0.2, 1] as const,
   easeInOut: [0.65, 0, 0.35, 1] as const,
   /** State changes. */
   fast: 120,
   /** Panels, sheets, colour of a status change. */
-  med: 220,
+  med: 160,
   /** Fill level of a ripening dot. */
-  slow: 420,
+  slow: 320,
 } as const

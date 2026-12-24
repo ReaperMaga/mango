@@ -18,6 +18,7 @@ pnpm web          # the UI in a browser at :8081 with the in-memory mock backend
 pnpm ios          # expo run:ios: prebuild + development build on the simulator or a device (Xcode 16.3+)
 pnpm typecheck    # tsc --noEmit (must be clean)
 pnpm test         # vitest (must pass)
+pnpm schemes      # after a change of the desktop's tokens.css: the color schemes again (`pnpm schemes:check` must pass, CI runs it)
 CI=1 npx expo export --platform ios --output-dir /tmp/mango-ios   # proves the Hermes bundle builds without Xcode
 npx eas-cli@latest build --profile development --platform ios     # a development build in the cloud (eas.json)
 pnpm android      # expo run:android: prebuild + debug build on an emulator or a device (JDK 17, Android SDK)
@@ -64,10 +65,15 @@ src/state/           envs.ts, threads.ts, network.ts, prefs.ts (zustand), prefsM
 src/theme/           tokens.ts + schemes.generated.ts (every colour scheme of app/assets/css/tokens.css, dark and light: generated
                      by scripts/schemes.ts, do not edit), look.ts (Settings > Appearance as data), fonts.ts + fontAssets.ts,
                      ThemeProvider (the `Theme` a component reads: colours, fonts, sizes, radii, all per look)
+src/i18n/            Mango's words in English, German and Russian: index.ts (`useT()` in components, `t()` elsewhere, `formatLocale()` for dates and
+                     numbers), translate.ts (keys; plain Node), messages/desktop.ts (the parts of `~/i18n/messages` the phone shares),
+                     messages/<area>.ts (the phone's own, `key: [en, de, ru]`, read as `m.<area>.key`), system*.ts (the phone's languages)
 plugins/             withReleaseSigning.js: config plugin, Android release signing and versionCode (see Commands)
 scripts/             schemes.ts + oklch.ts: tokens.css -> schemes.generated.ts (`pnpm schemes`, `pnpm schemes:check`)
 src/whatsNew.ts     the phone's own release notes (`RELEASES`, hand-written, one entry per `expo.version`; `UNRELEASED` waits for the next one): Settings > About and Home's card after an update (`screens/WhatsNew.tsx`)
-src/ui/, src/chat/   the component kit and chat components (presentational)
+src/ui/              the one set of controls, after the desktop's `components/ui/` and `parts.css`; metrics.ts has its edges and heights
+src/chat/            chat components (presentational)
+src/dev/             the gallery: every control in every state, at /dev/gallery (`?part=lists|controls|messages|chat`, `?scheme=dark|light`, `?sheet=sheet|select|form`)
 src/app/             routes (expo-router); settings/ is one screen per category (SettingsPage: tab strip + page)
 src/screens/         shared screen code and the app lifecycle; settings/ holds the category list and the tab strip
 ```
@@ -96,8 +102,21 @@ agent adapters and chat types are shared, not copied. Only import types and plai
 - **Design:** tokens only (`src/theme/tokens.ts`, kept in step with `tokens.css`), the impeccable process from the
   root `AGENTS.md`, iOS idioms (44pt targets, safe areas, sheets, back swipe). Check both themes.
   Colours, fonts, sizes and radii come from the theme (`t.colors`, `t.fonts`, `t.fontSize`, `t.type`, `t.radius`), never
-  from constants, because Settings > Appearance changes them: spread a font face (`...t.fonts.semibold`), do not name a
+  from constants, because Settings > Appearance changes them: spread a font face (`...t.fonts.strong`), do not name a
   family. Change `tokens.css`, then run `pnpm schemes` (`pnpm schemes:check` must pass: a test also pins the Mango palette).
+- **The kit** (`src/ui`) is `DESIGN.md` at a finger's size, and `src/design.test.ts` keeps it: raw controls, colors, sizes,
+  weights, corners and icon strokes of a screen's own fail. `NOT_MOVED` there lists the files that still have the old look:
+  move a screen, take its line out, never add one.
+  - Home stands on the ground (`ScreenScroll ground="app"`), every other screen on the sheet, sheets and modals are raised.
+  - Groups are flat rows under a heading, parted by a hairline (`ListSection`, `ListRow`, `ToggleRow`): no box around them.
+  - Edges (`edge`): pressed fills start at 8, icons, headings and boxes at 16, text after an icon at 44, each tree level 16
+    further. What ends a row ends 16 from the other side. Rows and controls are 44pt high, a row with a second line 60.
+  - Type: `headline` 22/28 (a title), `chat` 16/24 (reading), `bodySm` 15/22 (rows, fields, buttons), `label` the same in strong,
+    `caption` 13/18 (second lines, ages), `code` and `mono`. Two weights; strong is the Medium face. Corners 4, 6, 10.
+  - Icons are Lucide at `icon.size` and `icon.stroke`, gray. Color is the accent on the next step, or a status.
+- **Words:** new text goes into `src/i18n/messages/` in all three languages and is read with `useT()`; use the desktop's key where
+  it has one. Never for chat, agent, git or terminal output. `useStrings` (`src/state/strings.ts`) is the old way, only for
+  screens not moved yet.
 - Never create or edit `ios/` or `android/` by hand (Continuous Native Generation): configure through `app.json`,
   config plugins and the module's podspec.
 - Expo changes every SDK: read the versioned docs (https://docs.expo.dev/versions/v58.0.0/,

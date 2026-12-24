@@ -289,7 +289,7 @@ function Spans({ spans }: { spans: LogSpan[] }) {
 }
 
 const useStyles = makeStyles(t => ({
-  screen: { flex: 1, backgroundColor: t.colors.bgCanvas, backgroundImage: t.paint.app },
+  screen: { flex: 1, backgroundColor: t.colors.bgCanvas, backgroundImage: t.paint.sheet },
   title: { alignItems: 'center', maxWidth: 240 },
   content: { paddingHorizontal: space[4], paddingTop: space[3] },
   top: { gap: space[2], paddingBottom: space[4] },

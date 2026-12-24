@@ -1,29 +1,36 @@
 import type { ComponentType } from 'react'
 import { Pressable, type StyleProp, type ViewStyle } from 'react-native'
 import type { LucideProps } from 'lucide-react-native'
-import { makeStyles, touch, useTheme } from '@/theme'
+import { makeStyles, useTheme } from '@/theme'
 import { haptic, type HapticKind } from './haptics'
+import { height, icon } from './metrics'
 
 export interface IconButtonProps {
   icon: ComponentType<LucideProps>
   /** Read out and required: an icon alone never names its action. */
   label: string
   onPress?: () => void
-  /** md: a 44pt square with a 22pt icon. sm: a 32pt square (hit area still 44) with an 18pt icon. */
+  /** md: a 44pt square. sm: a 32pt square in a row or a field; its hit area still reaches 44. */
   size?: 'sm' | 'md'
-  /** Toggled on: Active Wash and primary ink, as the desktop's `IconButton`. */
+  /** Toggled on: filled, in primary ink. */
   active?: boolean
   disabled?: boolean
   /** Icon colour at rest; subtle ink by default. */
   color?: string
+  /** It ends (or starts) its line: the icon, not its target, meets the edge the text keeps. */
+  edge?: 'start' | 'end'
   haptic?: HapticKind
   style?: StyleProp<ViewStyle>
 }
 
-export function IconButton({ icon: Icon, label, onPress, size = 'md', active = false, disabled = false, color, haptic: kind, style }: IconButtonProps) {
+const SMALL = 32
+
+/** An icon to press (the desktop's `UiIconButton`): no fill at rest. */
+export function IconButton({ icon: Icon, label, onPress, size = 'md', active = false, disabled = false, color, edge, haptic: kind, style }: IconButtonProps) {
   const t = useTheme()
   const s = useStyles()
-  const box = size === 'md' ? touch.min : 32
+  const box = size === 'md' ? height.row : SMALL
+  const hang = -(box - icon.size) / 2
   return (
     <Pressable
       onPress={() => {
@@ -31,27 +38,29 @@ export function IconButton({ icon: Icon, label, onPress, size = 'md', active = f
         onPress?.()
       }}
       disabled={disabled}
-      hitSlop={box < touch.min ? (touch.min - box) / 2 : undefined}
+      hitSlop={(height.row - box) / 2}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled, selected: active || undefined }}
       style={({ pressed }) => [
         s.base,
-        { width: box, height: box, borderRadius: size === 'md' ? t.radius.md : t.radius.sm },
+        { width: box, height: box },
+        edge === 'end' && { marginRight: hang },
+        edge === 'start' && { marginLeft: hang },
         (pressed || active) && s.active,
         disabled && s.disabled,
         style,
       ]}
     >
       {({ pressed }) => (
-        <Icon size={size === 'md' ? 22 : 18} strokeWidth={1.75} color={pressed || active ? t.colors.fg : (color ?? t.colors.fgSubtle)} />
+        <Icon size={icon.size} strokeWidth={icon.stroke} color={pressed || active ? t.colors.fg : (color ?? t.colors.fgSubtle)} />
       )}
     </Pressable>
   )
 }
 
 const useStyles = makeStyles(t => ({
-  base: { alignItems: 'center', justifyContent: 'center', borderCurve: 'continuous' },
+  base: { alignItems: 'center', justifyContent: 'center', borderRadius: t.radius.sm, borderCurve: 'continuous' },
   active: { backgroundColor: t.colors.bgActive },
-  disabled: { opacity: 0.4 },
+  disabled: { opacity: 0.45 },
 }))

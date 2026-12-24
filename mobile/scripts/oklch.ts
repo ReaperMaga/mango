@@ -1,16 +1,17 @@
 /**
- * OKLCH to sRGB, as CSS Color 4 does it, for `scripts/schemes.ts`: Oklab from polar, linear sRGB
- * through the published matrices, then the transfer curve. A colour outside sRGB is mapped in with
- * the spec's algorithm: chroma is reduced (lightness and hue kept) until clipping it changes the
- * colour by less than a just-noticeable difference (0.02 in Oklab).
+ * OKLCH to sRGB for `scripts/schemes.ts`: Oklab from polar, linear sRGB through the published matrices,
+ * then the transfer curve. A colour outside sRGB is clipped channel by channel, because that is what the
+ * browser engines the desktop runs in do (not the chroma reduction of CSS Color 4), so both show the same.
  */
 
 export interface Oklch { l: number; c: number; h: number }
 export type Rgb = [number, number, number]
 
-const polar = ({ l, c, h }: Oklch): [number, number, number] => [l, c * Math.cos((h * Math.PI) / 180), c * Math.sin((h * Math.PI) / 180)]
+export type Lab = [number, number, number]
 
-function oklabToLinear([l, a, b]: [number, number, number]): Rgb {
+const polar = ({ l, c, h }: Oklch): Lab => [l, c * Math.cos((h * Math.PI) / 180), c * Math.sin((h * Math.PI) / 180)]
+
+function oklabToLinear([l, a, b]: Lab): Rgb {
   const l_ = (l + 0.3963377774 * a + 0.2158037573 * b) ** 3
   const m_ = (l - 0.1055613458 * a - 0.0638541728 * b) ** 3
   const s_ = (l - 0.0894841775 * a - 1.291485548 * b) ** 3
@@ -21,7 +22,7 @@ function oklabToLinear([l, a, b]: [number, number, number]): Rgb {
   ]
 }
 
-function linearToOklab([r, g, b]: Rgb): [number, number, number] {
+function linearToOklab([r, g, b]: Rgb): Lab {
   const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
   const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
   const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
@@ -34,46 +35,30 @@ function linearToOklab([r, g, b]: Rgb): [number, number, number] {
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v))
 const encode = (v: number) => (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055)
-const EPS = 1e-6
-const inGamut = (rgb: Rgb) => rgb.every(v => v >= -EPS && v <= 1 + EPS)
-const clip = (rgb: Rgb): Rgb => [clamp01(rgb[0]), clamp01(rgb[1]), clamp01(rgb[2])]
-const deltaE = (a: [number, number, number], b: [number, number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
 
-const JND = 0.02
-const MAP_EPSILON = 0.0001
-
-/** Linear sRGB of the colour, gamut-mapped (CSS Color 4 §13.2). */
-function mapped(color: Oklch): Rgb {
-  if (color.l >= 1) return [1, 1, 1]
-  if (color.l <= 0) return [0, 0, 0]
-  const direct = oklabToLinear(polar(color))
-  if (inGamut(direct)) return clip(direct)
-  let clipped = clip(direct)
-  if (deltaE(linearToOklab(clipped), polar(color)) < JND) return clipped
-  let min = 0
-  let max = color.c
-  let minInGamut = true
-  while (max - min > MAP_EPSILON) {
-    const chroma = (min + max) / 2
-    const current = { ...color, c: chroma }
-    const lin = oklabToLinear(polar(current))
-    if (minInGamut && inGamut(lin)) { min = chroma; continue }
-    clipped = clip(lin)
-    const e = deltaE(linearToOklab(clipped), polar(current))
-    if (e < JND) {
-      if (JND - e < MAP_EPSILON) return clipped
-      minInGamut = false
-      min = chroma
-    } else {
-      max = chroma
-    }
-  }
-  return clipped
+/** The colour as 0 to 255 sRGB channels, each clipped to what sRGB can show. */
+export function oklchToRgb(color: Oklch): Rgb {
+  return oklabToLinear(polar(color)).map(v => Math.round(encode(clamp01(v)) * 255)) as Rgb
 }
 
-/** The colour as 0 to 255 sRGB channels. */
-export function oklchToRgb(color: Oklch): Rgb {
-  return mapped(color).map(v => Math.round(encode(v) * 255)) as Rgb
+/** 0 to 255 sRGB channels as OKLCH, so hex and rgb() colours can be mixed like the others. */
+export function rgbToOklch(rgb: Rgb): Oklch {
+  const lin = rgb.map((v) => {
+    const c = v / 255
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  }) as Rgb
+  return fromLab(linearToOklab(lin))
+}
+
+/** Oklab as OKLCH and back. */
+export const fromLab = ([l, a, b]: Lab): Oklch => ({ l, c: Math.hypot(a, b), h: ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360 })
+export const toLab = (c: Oklch): Lab => polar(c)
+
+/** `color-mix(in oklab, a w, b)`, and a point of a gradient painted in oklab: `a` by weight `w`, the rest `b`. */
+export function mixOklab(a: Oklch, b: Oklch, w: number): Oklch {
+  const x = toLab(a)
+  const y = toLab(b)
+  return fromLab([0, 1, 2].map(i => x[i]! * w + y[i]! * (1 - w)) as Lab)
 }
 
 export const hex = (rgb: Rgb) => `#${rgb.map(v => v.toString(16).padStart(2, '0')).join('')}`

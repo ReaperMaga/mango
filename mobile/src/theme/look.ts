@@ -7,8 +7,8 @@ import { generated, SCHEME_NAMES, type SchemeId } from './schemes.generated'
  */
 
 export type ColorScheme = SchemeId
-export type UiFont = 'inter' | 'geist' | 'dm-sans' | 'manrope' | 'system'
-export type MonoFont = 'jetbrains-mono' | 'fira-code' | 'source-code-pro' | 'geist-mono' | 'system'
+export type UiFont = 'geist' | 'inter' | 'dm-sans' | 'manrope' | 'system'
+export type MonoFont = 'geist-mono' | 'jetbrains-mono' | 'fira-code' | 'source-code-pro' | 'system'
 export type TextSize = 'small' | 'default' | 'large' | 'xlarge'
 export type Corners = 'sharp' | 'default' | 'round'
 /** Animations: follow the phone's Reduce Motion, or force them on or off. */
@@ -25,8 +25,8 @@ export interface Look {
 
 export const DEFAULT_LOOK: Look = {
   scheme: 'mango',
-  fontUi: 'inter',
-  fontMono: 'jetbrains-mono',
+  fontUi: 'geist',
+  fontMono: 'geist-mono',
   textSize: 'default',
   corners: 'default',
   motion: 'system',
@@ -41,18 +41,18 @@ export const SCHEMES = SCHEME_NAMES.map(value => ({
 }))
 
 export const UI_FONTS: Choice<UiFont> = [
-  { value: 'inter', label: 'Inter' },
   { value: 'geist', label: 'Geist' },
+  { value: 'inter', label: 'Inter' },
   { value: 'dm-sans', label: 'DM Sans' },
   { value: 'manrope', label: 'Manrope' },
   { value: 'system', label: 'System font' },
 ]
 
 export const MONO_FONTS: Choice<MonoFont> = [
+  { value: 'geist-mono', label: 'Geist Mono' },
   { value: 'jetbrains-mono', label: 'JetBrains Mono' },
   { value: 'fira-code', label: 'Fira Code' },
   { value: 'source-code-pro', label: 'Source Code Pro' },
-  { value: 'geist-mono', label: 'Geist Mono' },
   { value: 'system', label: 'System monospace' },
 ]
 
@@ -96,6 +96,29 @@ export function normalizeLook(raw: unknown): Look {
     motion: pick(o.motion, MOTIONS, DEFAULT_LOOK.motion),
   }
 }
+
+/** The look saved choices were made under, as on the desktop. Older ones move over once (`newLook`), then they hold. */
+const LOOK = 2
+
+/**
+ * Choices saved before the redesign (the desktop's `newLook`, `stores/workspace.ts`): fonts that were only the old
+ * default follow to the new one, and the colour scheme that became Mango's own neutral grays goes by its new name.
+ */
+function newLook(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object') return raw
+  const o = { ...raw } as Record<string, unknown>
+  if (typeof o.look === 'number' && o.look >= LOOK) return o
+  if (o.fontUi === 'inter') delete o.fontUi
+  if (o.fontMono === 'jetbrains-mono') delete o.fontMono
+  if (o.scheme === 'graphite') o.scheme = 'mango'
+  return o
+}
+
+/** The look as it was saved on this phone, by this build or an older one. */
+export const loadLook = (saved: unknown): Look => normalizeLook(newLook(saved))
+
+/** What is saved for a look: its choices, and which look they were made under. */
+export const savedLook = (look: Look) => ({ ...look, look: LOOK })
 
 /** A short name for the look, for the Appearance row in Settings: "Mango", "Blue · Large text". */
 export function lookSummary(look: Look): string {
