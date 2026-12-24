@@ -2,6 +2,17 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.60.0
+
+### New
+
+- Start an Orchestrator run from a chat with `/orchestrator` and your goal, and follow its progress and summary there. This is off until you choose Ask or Automatic in Settings > Agents.
+- See a run's overall progress in its tab and in the chat that started it, with a short note on who is doing what.
+- Ask Mango anything about a run: a model that knows the whole run now answers every question. This replaces the answers from saved reports, so each question uses quota.
+- Set the default model and effort for new chats, for each agent, in Settings > Chats.
+- See a progress bar for every usage limit. It turns amber from 80% and red once the limit is used up.
+- Collapse the plugin list in the sidebar. Mango remembers your choice.
+
 ## 0.59.2
 
 ### Fixes
