@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useRouter } from 'expo-router'
 import { Link2, Plus, QrCode, Server } from 'lucide-react-native'
 import { useTheme } from '@/theme'
-import { ListRow, ListSection } from '@/ui'
+import { icon, ListRow, ListSection } from '@/ui'
 import { useEnvs } from '@/state/envs'
 import { EnvActions } from '@/screens/EnvActions'
 import { connectionText } from '@/screens/names'
@@ -32,7 +32,7 @@ export default function EnvironmentsSettings() {
               title={e.name}
               subtitle={c.text}
               subtitleTone={c.tone}
-              leading={<Icon size={20} strokeWidth={1.75} color={t.colors.fgSubtle} />}
+              leading={<Icon size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />}
               detail={e.joined ? 'Joined' : undefined}
               onPress={() => router.push({ pathname: '/env/[id]', params: { id: e.id } })}
               onLongPress={() => setEditing(e.id)}
@@ -41,13 +41,13 @@ export default function EnvironmentsSettings() {
         })}
         <ListRow
           title="Join with a share code"
-          leading={<QrCode size={20} strokeWidth={1.75} color={t.colors.accentInk} />}
+          leading={<QrCode size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />}
           accessory="none"
           onPress={() => router.push('/join')}
         />
         <ListRow
           title="Add a server"
-          leading={<Plus size={20} strokeWidth={1.75} color={t.colors.accentInk} />}
+          leading={<Plus size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />}
           accessory="none"
           onPress={() => router.push('/add-server')}
         />

@@ -13,7 +13,7 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { hex, mixOklab, mixOklch, oklchToRgb, rgbToOklch, type Oklch, type Rgb } from './oklch.ts'
+import { hex, mixOklab, mixOklch, oklchToRgb, rgbToOklch, translucent, type Oklch, type Rgb } from './oklch.ts'
 
 const CSS = fileURLToPath(new URL('../../app/assets/css/tokens.css', import.meta.url))
 const OUT = fileURLToPath(new URL('../src/theme/schemes.generated.ts', import.meta.url))
@@ -152,8 +152,12 @@ function parseMix(args: string): Color {
 const alphaText = (a: number) => String(Math.round(a * 1000) / 1000)
 const rgba = (rgb: number[], a: number) => `rgba(${rgb.join(', ')}, ${alphaText(a)})`
 
-/** A colour as the string React Native takes: `#rrggbb`, or `rgba()` when translucent. */
-const text = ({ color, alpha }: Color) => (alpha >= 1 ? hex(oklchToRgb(color)) : rgba(oklchToRgb(color), alpha))
+/** A colour as the string React Native takes: `#rrggbb`, or `rgba()` when translucent (as it comes out on `ground`). */
+function text({ color, alpha }: Color, ground: Rgb): string {
+  if (alpha >= 1) return hex(oklchToRgb(color))
+  const seen = translucent(color, alpha, ground)
+  return rgba(seen.rgb, seen.alpha)
+}
 
 /**
  * `linear-gradient(<angle> in oklab, <colour> <n>%, …)` for React Native's `backgroundImage`, which blends in sRGB:
@@ -183,13 +187,13 @@ function gradient(value: string): string {
 }
 
 /** A box-shadow, each layer as `x y blur spread colour` (React Native's `boxShadow`). */
-function shadow(value: string): string {
+function shadow(value: string, ground: Rgb): string {
   return split(value, ',').map((layer) => {
     const words = split(layer, ' ')
     const lengths = words.slice(0, -1).map(v => (v === '0' ? '0px' : v))
     if (lengths.length < 3 || lengths.length > 4 || lengths.some(v => !/^-?[\d.]+px$/.test(v))) throw new Error(`not a shadow: "${layer}"`)
     if (lengths.length === 3) lengths.push('0px')
-    return `${lengths.join(' ')} ${text(parseColor(words.at(-1)!))}`
+    return `${lengths.join(' ')} ${text(parseColor(words.at(-1)!), ground)}`
   }).join(', ')
 }
 
@@ -237,19 +241,23 @@ export function palette(rules: Rule[], theme: Theme, scheme: Scheme) {
     }
   }
   const col = (name: string) => read(name, parseColor)
+  /** The sheet: where the washes, the selection and the focus ring are seen. */
+  const sheet = oklchToRgb(col('bg-canvas').color)
 
   const colors: Palette = {}
-  for (const name of COLOR_TOKENS) colors[camel(name)] = text(col(name))
+  for (const name of COLOR_TOKENS) colors[camel(name)] = text(col(name), sheet)
 
   // Washes and tinted lines the phone's components need as colours of their own.
-  const mix = (a: string, share: number, b: string) => text({ color: mixOklch(col(a).color, col(b).color, share), alpha: 1 })
-  const withAlpha = (name: string, alpha: number) => text({ color: col(name).color, alpha })
+  const mix = (a: string, share: number, b: string) => text({ color: mixOklch(col(a).color, col(b).color, share), alpha: 1 }, sheet)
+  const withAlpha = (name: string, alpha: number) => text({ color: col(name).color, alpha }, sheet)
   colors.waitingWash = mix('ripe-waiting', 0.07, 'bg-panel')
   colors.waitingLine = withAlpha('ripe-waiting', 0.55)
   colors.accentWash = mix('accent', 0.09, 'bg-panel')
   // The app mark's lighter half: the accent lighter and turned towards gold.
   const accent = col('accent').color
-  colors.markLight = text({ color: { l: Math.min(1, accent.l + 0.07), c: accent.c * 0.85, h: (accent.h + 20) % 360 }, alpha: 1 })
+  colors.markLight = text({ color: { l: Math.min(1, accent.l + 0.07), c: accent.c * 0.85, h: (accent.h + 20) % 360 }, alpha: 1 }, sheet)
+  // A filled danger button while it is pressed (`UiButton.vue`).
+  colors.ripeErrorStrong = text({ color: mixOklab(col('ripe-error').color, col('fg').color, 0.88), alpha: 1 }, sheet)
   colors.errorWash = withAlpha('ripe-error', 0.12)
   colors.errorLine = withAlpha('ripe-error', 0.4)
   colors.errorLineStrong = withAlpha('ripe-error', 0.6)
@@ -268,7 +276,7 @@ export function palette(rules: Rule[], theme: Theme, scheme: Scheme) {
   } else {
     for (const name of ['paint-app', 'paint-ground', 'paint-sheet', 'paint-accent', 'paint-accent-hover']) col(name)
   }
-  return { colors, paint, shadow: { pop: read('shadow-pop', shadow), soft: read('shadow-soft', shadow) } }
+  return { colors, paint, shadow: { pop: read('shadow-pop', v => shadow(v, sheet)), soft: read('shadow-soft', v => shadow(v, sheet)) } }
 }
 
 export function build(css: string) {

@@ -7,11 +7,12 @@ import { isProvider } from '~/types/chat'
 import { refreshAgentModels } from '@/agents/models'
 import type { Setup } from '@/remote/sessions'
 import { useRouter } from 'expo-router'
-import { CircleAlert, CircleCheck, CircleDashed, QrCode, Server } from 'lucide-react-native'
+import { CircleDashed, QrCode, Server } from 'lucide-react-native'
 import { AGENTS, type AgentId } from '~/types/chat'
 import type { AgentUsage } from '~/agents/types'
+import { useT } from '@/i18n'
 import { useTheme } from '@/theme'
-import { AgentIcon, Banner, Button, EmptyState, ListRow, ListSection, Sheet, Spinner, haptic } from '@/ui'
+import { AgentIcon, Banner, Button, EmptyState, icon, ListRow, ListSection, Sheet, Spinner, Status, haptic } from '@/ui'
 import { hasUsage, readUsage } from '@/agents/usage'
 import { backend } from '@/remote'
 import type { AgentAuth } from '@/remote/auth'
@@ -129,7 +130,7 @@ export default function AgentsScreen() {
       {places.length > 1
         ? (
             <ListSection title={tr('Environment')} footer="Each environment keeps its own agent sign-ins.">
-              <ListRow title={place.label} leading={<Server size={20} strokeWidth={1.75} color={t.colors.fgSubtle} />} onPress={() => setPicking(true)} />
+              <ListRow title={place.label} leading={<Server size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />} onPress={() => setPicking(true)} />
             </ListSection>
           )
         : null}
@@ -195,55 +196,51 @@ export default function AgentsScreen() {
   )
 }
 
-/** One agent: its sign-in, then its plan's usage windows. */
+/** One agent: how its sign-in is, then its plan's usage windows. */
 function AgentSection({ auth, usage, onRetry }: { auth: AgentAuth; usage: UsageState; onRetry: () => void }) {
   const t = useTheme()
-  const tr = useStrings()
-  const name = AGENTS[auth.agent].name
-  const mark = <AgentIcon agent={auth.agent} size={20} color={t.colors.fgMuted} />
+  const tr = useT()
+  const row = { title: AGENTS[auth.agent].name, leading: <AgentIcon agent={auth.agent} size={icon.size} color={t.colors.fgMuted} /> }
 
   if (!auth.installed) {
-    return (
-      <ListSection title={name}>
-        <ListRow title={tr('Not installed')} subtitleTone="faint" leading={mark} />
-      </ListSection>
-    )
+    return <ListSection><ListRow {...row} titleTone="muted" trailing={<Status label={tr('agents.cli.notInstalled')} />} /></ListSection>
   }
   if (!auth.loggedIn) {
     return (
-      <ListSection title={name}>
+      <ListSection>
         <ListRow
-          title={tr('Not signed in')}
+          {...row}
           subtitle={auth.detail && !/not logged in/i.test(auth.detail) ? auth.detail : undefined}
-          leading={<CircleAlert size={20} strokeWidth={1.75} color={t.colors.ripeWaitingFg} />}
+          trailing={<Status label={tr('agents.cli.notSignedIn')} tone="warn" />}
+        />
+      </ListSection>
+    )
+  }
+  // OpenCode is usable signed out (free models) and has no plan: it says what it is connected to.
+  if (auth.agent === 'opencode') {
+    return (
+      <ListSection>
+        <ListRow
+          {...row}
+          subtitle={[auth.opencodeGo ? tr('agents.cli.goConnected') : null, auth.account].filter(Boolean).join(' · ') || undefined}
+          subtitleLines={2}
+          trailing={<Status label={tr('m.settings.ready')} tone="good" />}
         />
       </ListSection>
     )
   }
   const windows = usage.usage?.windows ?? []
-  // OpenCode is usable signed out (free models) and has no plan: it says what it is connected to.
-  if (auth.agent === 'opencode') {
-    return (
-      <ListSection title={name}>
-        <ListRow
-          title={auth.opencodeGo ? 'OpenCode Go connected' : 'Ready to use'}
-          subtitle={auth.account ?? undefined}
-          leading={<CircleCheck size={20} strokeWidth={1.75} color={t.colors.ripeDoneFg} />}
-        />
-      </ListSection>
-    )
-  }
   return (
-    <ListSection title={name} footer={usage.usage?.note}>
+    <ListSection footer={usage.usage?.note}>
       <ListRow
-        title={tr('Signed in')}
+        {...row}
         subtitle={accountLine({ ...auth, plan: auth.plan ?? usage.usage?.plan ?? null }) || undefined}
-        leading={<CircleCheck size={20} strokeWidth={1.75} color={t.colors.ripeDoneFg} />}
+        trailing={<Status label={tr('agents.cli.signedIn')} tone="good" />}
       />
       {usage.loading
-        ? [<ListRow key="loading" leading={<View />} title="Reading usage" subtitleTone="faint" trailing={<Spinner size={16} label="Reading usage" />} />]
+        ? [<ListRow key="loading" leading={<View />} title="Reading usage" titleTone="muted" trailing={<Spinner size={16} label="Reading usage" />} />]
         : usage.error
-          ? [<ListRow key="error" leading={<View />} title="Could not read usage" subtitle={usage.error} subtitleLines={3} subtitleTone="error" trailing={<Button label={tr('Try again')} size="sm" variant="ghost" onPress={onRetry} />} />]
+          ? [<ListRow key="error" leading={<View />} title="Could not read usage" subtitle={usage.error} subtitleLines={3} subtitleTone="error" trailing={<Button label={tr('common.actions.retry')} size="sm" variant="ghost" onPress={onRetry} />} />]
           : windows.map(w => (
               <ListRow
                 key={w.id}

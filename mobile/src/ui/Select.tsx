@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Pressable, View } from 'react-native'
 import { ChevronDown } from 'lucide-react-native'
+import { useT } from '@/i18n'
 import { makeStyles, useTheme } from '@/theme'
 import { Field, type FieldProps } from './Field'
 import { ListRow, ListSection } from './List'
@@ -9,7 +10,7 @@ import { Sheet } from './Sheet'
 import { Text } from './Text'
 import { useBox } from './box'
 import { haptic } from './haptics'
-import { icon, line } from './metrics'
+import { height, icon, line } from './metrics'
 
 export interface SelectOption<V extends string> {
   value: V
@@ -85,6 +86,7 @@ export interface SelectProps<V extends string> extends Omit<FieldProps, 'childre
 /** The one choice from a list (the desktop's `UiSelect`): a field that opens its options in a sheet. */
 export function Select<V extends string>({ label, labelHidden, options, value, onChange, placeholder, mono, search, footer, disabled, ...field }: SelectProps<V>) {
   const t = useTheme()
+  const tr = useT()
   const s = useStyles()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -111,9 +113,13 @@ export function Select<V extends string>({ label, labelHidden, options, value, o
       </Pressable>
       <Sheet visible={open} onClose={close} title={label}>
         {search ? <SearchField value={query} onChangeText={setQuery} label={search} mono={mono} style={s.search} /> : null}
-        <View accessibilityRole="radiogroup" accessibilityLabel={label}>
-          <OptionRows options={shown} value={value} mono={mono} footer={footer} onChange={(v) => { onChange(v); close() }} />
-        </View>
+        {shown.length
+          ? (
+              <View accessibilityRole="radiogroup" accessibilityLabel={label}>
+                <OptionRows options={shown} value={value} mono={mono} footer={footer} onChange={(v) => { onChange(v); close() }} />
+              </View>
+            )
+          : <Text variant="bodySm" tone="subtle" style={s.none} accessibilityLiveRegion="polite">{tr('shell.menu.noMatches')}</Text>}
       </Sheet>
     </Field>
   )
@@ -122,4 +128,5 @@ export function Select<V extends string>({ label, labelHidden, options, value, o
 const useStyles = makeStyles(() => ({
   value: { flex: 1, minWidth: 0, paddingVertical: 11 - line.box },
   search: { marginBottom: 8 },
+  none: { minHeight: height.row, paddingVertical: 11 },
 }))

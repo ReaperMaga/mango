@@ -73,7 +73,7 @@ scripts/             schemes.ts + oklch.ts: tokens.css -> schemes.generated.ts (
 src/whatsNew.ts     the phone's own release notes (`RELEASES`, hand-written, one entry per `expo.version`; `UNRELEASED` waits for the next one): Settings > About and Home's card after an update (`screens/WhatsNew.tsx`)
 src/ui/              the one set of controls, after the desktop's `components/ui/` and `parts.css`; metrics.ts has its edges and heights
 src/chat/            chat components (presentational)
-src/dev/             the gallery: every control in every state, at /dev/gallery (`?part=lists|controls|messages|chat`, `?scheme=dark|light`, `?sheet=sheet|select|form`)
+src/dev/             the gallery: every control in every state, at /dev/gallery (`?part=lists|controls|messages|chat`, `?scheme=dark|light`, `?sheet=sheet|select|form|confirm`)
 src/app/             routes (expo-router); settings/ is one screen per category (SettingsPage: tab strip + page)
 src/screens/         shared screen code and the app lifecycle; settings/ holds the category list and the tab strip
 ```
@@ -104,8 +104,10 @@ agent adapters and chat types are shared, not copied. Only import types and plai
   Colours, fonts, sizes and radii come from the theme (`t.colors`, `t.fonts`, `t.fontSize`, `t.type`, `t.radius`), never
   from constants, because Settings > Appearance changes them: spread a font face (`...t.fonts.strong`), do not name a
   family. Change `tokens.css`, then run `pnpm schemes` (`pnpm schemes:check` must pass: a test also pins the Mango palette).
+  A translucent color outside sRGB is resolved as it looks on its scheme's sheet (`translucent` in `scripts/oklch.ts`): on
+  other grounds of the theme it is a step or two off what a browser paints.
 - **The kit** (`src/ui`) is `DESIGN.md` at a finger's size, and `src/design.test.ts` keeps it: raw controls, colors, sizes,
-  weights, corners and icon strokes of a screen's own fail. `NOT_MOVED` there lists the files that still have the old look:
+  weights, corners and colored or off-size icons of a screen's own fail. `NOT_MOVED` there lists the files that still have the old look:
   move a screen, take its line out, never add one.
   - Home stands on the ground (`ScreenScroll ground="app"`), every other screen on the sheet, sheets and modals are raised.
   - Groups are flat rows under a heading, parted by a hairline (`ListSection`, `ListRow`, `ToggleRow`): no box around them.
@@ -113,7 +115,10 @@ agent adapters and chat types are shared, not copied. Only import types and plai
     further. What ends a row ends 16 from the other side. Rows and controls are 44pt high, a row with a second line 60.
   - Type: `headline` 22/28 (a title), `chat` 16/24 (reading), `bodySm` 15/22 (rows, fields, buttons), `label` the same in strong,
     `caption` 13/18 (second lines, ages), `code` and `mono`. Two weights; strong is the Medium face. Corners 4, 6, 10.
-  - Icons are Lucide at `icon.size` and `icon.stroke`, gray. Color is the accent on the next step, or a status.
+  - Icons are Lucide at `icon.size` and `icon.stroke`, gray, a destructive row's too. Color is the accent on the next step, or a
+    status: a dot and a word (`Status`), never a colored icon.
+  - A question ("Delete this chat?") takes the place of a sheet's rows (`ConfirmBox`), never a box among them. The button that
+    then does it is `danger-solid`; `danger` is the one that asks.
 - **Words:** new text goes into `src/i18n/messages/` in all three languages and is read with `useT()`; use the desktop's key where
   it has one. Never for chat, agent, git or terminal output. `useStrings` (`src/state/strings.ts`) is the old way, only for
   screens not moved yet.

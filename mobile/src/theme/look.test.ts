@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest'
+import { translate } from '@/i18n/translate'
+import type { Translate } from '@/i18n'
 import { buildFonts, familiesFor } from './fonts'
-import { DEFAULT_LOOK, loadLook, lookSummary, normalizeLook, RADIUS_SCALE, savedLook, SCHEMES, TEXT_SCALE } from './look'
+import {
+  CORNERS, DEFAULT_LOOK, labelOf, loadLook, lookSummary, MONO_FONTS, MOTIONS, normalizeLook, optionsOf, RADIUS_SCALE, savedLook, SCHEMES, TEXT_SCALE,
+  TEXT_SIZES, UI_FONTS,
+} from './look'
 import { generated } from './schemes.generated'
 import { darken, fontSizeFor, radiusFor, typeFor } from './tokens'
+
+const inLanguage = (locale: 'en' | 'de' | 'ru'): Translate => (key, params, count) => translate(locale, key, params, count)
+const [en, de, ru] = [inLanguage('en'), inLanguage('de'), inLanguage('ru')]
 
 describe('normalizeLook', () => {
   it('is the default for nothing or junk', () => {
@@ -118,8 +126,29 @@ describe('fonts', () => {
 
 describe('lookSummary', () => {
   it('names the scheme, and the text size when it is not the default', () => {
-    expect(lookSummary(DEFAULT_LOOK)).toBe('Mango')
-    expect(lookSummary({ ...DEFAULT_LOOK, scheme: 'blue', textSize: 'large' })).toBe('Blue · Large text')
+    expect(lookSummary(DEFAULT_LOOK, en)).toBe('Mango')
+    expect(lookSummary({ ...DEFAULT_LOOK, scheme: 'blue', textSize: 'large' }, en)).toBe('Blue · Large text')
+  })
+
+  it('uses the desktop\'s names in German and Russian', () => {
+    const look = { ...DEFAULT_LOOK, scheme: 'dusk', textSize: 'xlarge' } as const
+    expect(lookSummary(look, de)).toBe('Dämmerung · Text: Sehr groß')
+    expect(lookSummary(look, ru)).toBe('Закат · Текст: Очень крупный')
+  })
+})
+
+describe('the choices', () => {
+  it('have a name in every language, an unshortened one', () => {
+    for (const tr of [en, de, ru]) {
+      for (const choices of [SCHEMES, UI_FONTS, MONO_FONTS, TEXT_SIZES, CORNERS, MOTIONS]) {
+        for (const { value, label } of optionsOf<string>(choices, tr)) expect(label, value).not.toMatch(/^$|^appearance\./)
+      }
+    }
+    expect(labelOf(TEXT_SIZES, 'xlarge', en)).toBe('Extra large')
+    expect(labelOf(SCHEMES, 'midnight', de)).toBe('Mitternacht')
+    expect(labelOf(SCHEMES, 'ripen', ru)).toBe('Созревание')
+    expect(labelOf(UI_FONTS, 'geist', ru)).toBe('Geist')
+    expect(labelOf(UI_FONTS, 'system', de)).toBe('Systemschrift')
   })
 })
 

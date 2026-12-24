@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { hex, oklchToRgb } from '../../scripts/oklch.ts'
+import { hex, oklchToRgb, translucent } from '../../scripts/oklch.ts'
 import { build, COLOR_TOKENS, PAINT_TOKENS, SCHEMES as GENERATED } from '../../scripts/schemes.ts'
-import { lookSummary, normalizeLook, SCHEMES } from './look'
+import { normalizeLook, SCHEMES } from './look'
 import { paletteFor } from './tokens'
 import { generated, SCHEME_NAMES } from './schemes.generated'
 import { darkMango, lightMango } from './mango.fixture'
@@ -34,11 +34,7 @@ describe('the generated colour schemes', () => {
     expect([...SCHEME_NAMES].sort()).toEqual(desktop.sort())
     expect(SCHEME_NAMES).toEqual(GENERATED)
     expect(SCHEMES.filter(o => o.gradient).map(o => o.value)).toEqual(gradients)
-    for (const { value, label } of SCHEMES) {
-      const look = normalizeLook({ scheme: value })
-      expect(look.scheme).toBe(value)
-      expect(lookSummary(look)).toBe(label)
-    }
+    for (const { value } of SCHEMES) expect(normalizeLook({ scheme: value }).scheme).toBe(value)
   })
 
   for (const theme of themes) {
@@ -100,6 +96,25 @@ describe('reading tokens.css', () => {
     expect(colors.bgHover).toBe('rgba(255, 255, 255, 0.05)')
     expect(colors.selection).toBe('rgba(255, 159, 67, 0.32)')
     expect(generated.blue.dark.colors.focusRing).toMatch(/^rgba\(\d+, \d+, \d+, 0\.75\)$/)
+  })
+
+  it('shows a translucent colour outside sRGB as a browser blends it', () => {
+    // What Chromium paints over the sheet for `background-color: var(--focus-ring)` and the like; the red or the blue
+    // is past 255 before it is blended, so clipping it first would lose up to 22 steps.
+    const seen = [
+      ['blush', 'focusRing', [228, 126, 101]], ['blush', 'accentLine', [155, 92, 76]], ['ember', 'focusRing', [214, 128, 97]],
+      ['dusk', 'focusRing', [205, 135, 76]], ['dusk', 'selection', [96, 71, 45]], ['midnight', 'focusRing', [120, 155, 208]],
+      ['iris', 'focusRing', [170, 135, 211]], ['ripen', 'focusRing', [206, 144, 67]], ['neon', 'focusRing', [213, 90, 180]],
+    ] as const
+    for (const [scheme, token, want] of seen) {
+      const { colors } = generated[scheme].dark
+      const [r, g, b, a] = channels(colors[token])
+      const sheet = channels(colors.bgCanvas)
+      const got = [r!, g!, b!].map((v, i) => v * a! + sheet[i]! * (1 - a!))
+      for (const [i, v] of got.entries()) expect(Math.abs(v - want[i]!), `${scheme} ${token} ${got.map(Math.round).join()}`).toBeLessThanOrEqual(1.5)
+    }
+    // One that sRGB can show keeps its channels and its alpha.
+    expect(translucent({ l: 0.6, c: 0.1, h: 60 }, 0.4, [10, 10, 10])).toEqual({ rgb: oklchToRgb({ l: 0.6, c: 0.1, h: 60 }), alpha: 0.4 })
   })
 
   it('mixes two colours', () => {

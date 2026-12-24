@@ -2,8 +2,9 @@ import { useStrings } from '@/state/strings'
 import { useEffect } from 'react'
 import { useRouter } from 'expo-router'
 import Constants from 'expo-constants'
-import { labelOf, lookSummary, useAppearance } from '@/theme'
-import { ListRow, ListSection, Segmented } from '@/ui'
+import { useT } from '@/i18n'
+import { lookSummary, useAppearance, useTheme } from '@/theme'
+import { icon, ListRow, ListSection, Segmented } from '@/ui'
 import { useEnvs } from '@/state/envs'
 import { usePrefs } from '@/state/prefs'
 import { modeLabel } from '@/state/prefsModel'
@@ -11,9 +12,6 @@ import { useThreads } from '@/state/threads'
 import { languageLabel, useVoicePrefs } from '@/voice'
 import { ScreenScroll } from '@/screens/Screen'
 import { SETTINGS_GROUPS, settingsHref, type SettingsId } from '@/screens/settings/sections'
-import { useTheme } from '@/theme'
-
-const MODE_NAMES = { system: 'System', dark: 'Dark', light: 'Light' } as const
 
 /**
  * Settings: the categories, grouped as on the desktop. Each row opens its own screen and says in a
@@ -24,6 +22,7 @@ export default function SettingsScreen() {
   const router = useRouter()
   const { appearance, look } = useAppearance()
   const tr = useStrings()
+  const words = useT()
   const prefs = usePrefs()
   const envCount = useEnvs(st => st.envs.length)
   const archived = useThreads(st => Object.values(st.threads).filter(c => c.archived && !c.parentId).length)
@@ -34,7 +33,7 @@ export default function SettingsScreen() {
   const detail: Partial<Record<SettingsId, string | undefined>> = {
     chats: modeLabel(prefs.defaultMode),
     confirmations: asks || 'None',
-    appearance: `${MODE_NAMES[appearance]} · ${lookSummary(look)}`,
+    appearance: `${words(`appearance.theme.${appearance}`)} · ${lookSummary(look, words)}`,
     notifications: prefs.notify.enabled ? 'On' : 'Off',
     voice: languageLabel(language),
     environments: envCount ? String(envCount) : undefined,
@@ -55,7 +54,7 @@ export default function SettingsScreen() {
             <ListRow
               key={id}
               title={tr(label)}
-              leading={<Icon size={20} strokeWidth={1.75} color={t.colors.fgSubtle} />}
+              leading={<Icon size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />}
               detail={detail[id]}
               onPress={() => router.push(settingsHref(id))}
             />

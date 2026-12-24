@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Platform } from 'react-native'
 import { Languages, SendHorizontal, ShieldCheck } from 'lucide-react-native'
 import { useTheme } from '@/theme'
-import { ListRow, ListSection, Sheet, Text, ToggleRow, haptic } from '@/ui'
+import { icon, ListRow, ListSection, Sheet, Text, ToggleRow, haptic } from '@/ui'
 import { languageLabel, useVoicePrefs, voiceEngine, VOICE_LANGUAGES } from '@/voice'
 import { SettingsPage } from '@/screens/settings/SettingsPage'
 import { deviceWords } from '@/device'
@@ -49,20 +49,20 @@ export default function VoiceSettings() {
       <ListSection footer={place.footer}>
         <ListRow
           title="Language"
-          leading={<Languages size={20} strokeWidth={1.75} color={t.colors.fgSubtle} />}
+          leading={<Languages size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />}
           detail={languageLabel(language)}
           onPress={() => setPicking(true)}
         />
         <ToggleRow
           title="Send after dictation"
           subtitle="Send as soon as you stop speaking"
-          leading={<SendHorizontal size={20} strokeWidth={1.75} color={t.colors.fgSubtle} />}
+          leading={<SendHorizontal size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />}
           value={sendAfter}
           onChange={on => useVoicePrefs.getState().setSendAfter(on)}
         />
         <ListRow
           title="Recognition"
-          leading={<ShieldCheck size={20} strokeWidth={1.75} color={t.colors.fgSubtle} />}
+          leading={<ShieldCheck size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />}
           trailing={<Text variant="bodySm" tone="muted">{place.label}</Text>}
         />
       </ListSection>

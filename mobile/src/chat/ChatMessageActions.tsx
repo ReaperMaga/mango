@@ -3,7 +3,7 @@ import { View } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
 import { Copy, GitBranch, Pencil, Pin, PinOff, RefreshCw } from 'lucide-react-native'
 import { makeStyles, space, useTheme } from '@/theme'
-import { Button, ButtonRow, ListRow, ListSection, Sheet, Text, TextField, haptic } from '@/ui'
+import { Button, ButtonRow, icon, ListRow, ListSection, Sheet, Text, TextField, haptic } from '@/ui'
 import { ConfirmBox } from '@/screens/ConfirmBox'
 import { isBusy, useThreads } from '@/state/threads'
 import { readOnlyChat } from '@/state/threadModel'
@@ -39,7 +39,7 @@ export function ChatMessageActions({ threadId, messageId, onClose, onBranched }:
   const cuts = store.cutCount(threadId, message.id)
   const text = plainText(message)
   const user = message.role === 'user'
-  const icon = (Icon: typeof Copy) => <Icon size={20} strokeWidth={1.75} color={t.colors.fgSubtle} />
+  const gray = (Icon: typeof Copy) => <Icon size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />
 
   const saveEdit = () => {
     if (!draft.trim() && !message.attachments?.length) return
@@ -68,7 +68,16 @@ export function ChatMessageActions({ threadId, messageId, onClose, onBranched }:
               </ButtonRow>
             </View>
           )
-        : (
+        : mode === 'again' ? (
+            <ConfirmBox
+              title="Ask again?"
+              message={`The answer and the ${cuts - 1} message${cuts - 1 === 1 ? '' : 's'} after it are removed, and the question before it runs once more.`}
+              keepLabel="Not now"
+              actionLabel="Ask again"
+              onKeep={() => setMode('menu')}
+              onConfirm={again}
+            />
+          ) : (
             <View style={s.body}>
               <ListSection>
                 {writable ? <ListRow title="Reply" accessory="none" onPress={() => {
@@ -79,7 +88,7 @@ export function ChatMessageActions({ threadId, messageId, onClose, onBranched }:
                   ? (
                       <ListRow
                         title="Copy"
-                        leading={icon(Copy)}
+                        leading={gray(Copy)}
                         accessory="none"
                         onPress={() => { void Clipboard.setStringAsync(text).then(() => haptic('success')); onClose() }}
                       />
@@ -90,21 +99,21 @@ export function ChatMessageActions({ threadId, messageId, onClose, onBranched }:
                       <ListRow
                         title={message.pinned ? 'Unpin' : 'Pin'}
                         subtitle="Pinned messages are listed first when you search the chat"
-                        leading={icon(message.pinned ? PinOff : Pin)}
+                        leading={gray(message.pinned ? PinOff : Pin)}
                         accessory="none"
                         onPress={() => { haptic('select'); store.togglePin(threadId, message.id); onClose() }}
                       />
                     )
                   : null}
                 {writable && user
-                  ? <ListRow title="Edit and send again" leading={icon(Pencil)} accessory="none" disabled={busy} onPress={() => setMode('edit')} />
+                  ? <ListRow title="Edit and send again" leading={gray(Pencil)} accessory="none" disabled={busy} onPress={() => setMode('edit')} />
                   : null}
                 {writable && !user
                   ? (
                       <ListRow
                         title="Ask again"
                         subtitle={cuts > 1 ? `Removes ${cuts - 1} later message${cuts - 1 === 1 ? '' : 's'}` : undefined}
-                        leading={icon(RefreshCw)}
+                        leading={gray(RefreshCw)}
                         accessory="none"
                         disabled={busy}
                         onPress={() => { if (cuts > 2) { haptic('warning'); setMode('again') } else again() }}
@@ -115,7 +124,7 @@ export function ChatMessageActions({ threadId, messageId, onClose, onBranched }:
                   ? (
                       <ListRow
                         title="Branch into a new chat from here"
-                        leading={icon(GitBranch)}
+                        leading={gray(GitBranch)}
                         accessory="none"
                         onPress={() => {
                           const made = store.branchFrom(threadId, message.id)
@@ -129,18 +138,6 @@ export function ChatMessageActions({ threadId, messageId, onClose, onBranched }:
                   : null}
               </ListSection>
               {busy && writable ? <Text variant="caption" tone="subtle">Editing and asking again wait until the agent has stopped.</Text> : null}
-              {mode === 'again'
-                ? (
-                    <ConfirmBox
-                      title="Ask again?"
-                      message={`The answer and the ${cuts - 1} message${cuts - 1 === 1 ? '' : 's'} after it are removed, and the question before it runs once more.`}
-                      keepLabel="Not now"
-                      actionLabel="Ask again"
-                      onKeep={() => setMode('menu')}
-                      onConfirm={again}
-                    />
-                  )
-                : null}
             </View>
           )}
     </Sheet>

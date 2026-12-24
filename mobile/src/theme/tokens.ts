@@ -84,6 +84,8 @@ export interface Colors {
   accentWash: string
   /** The app mark's lighter half: the accent lighter and turned towards gold (`ui/MangoMark.vue`). */
   markLight: string
+  /** `color-mix(in oklab, ripe-error 88%, fg)`: a filled danger button while it is pressed. */
+  ripeErrorStrong: string
   /** `ripe-error` at 12%, 40% and 60%: error banner wash, danger button border, field error border. */
   errorWash: string
   errorLine: string

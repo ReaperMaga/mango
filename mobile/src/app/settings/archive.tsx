@@ -1,10 +1,9 @@
 import { useMemo, useState } from 'react'
-import { View } from 'react-native'
 import { useRouter } from 'expo-router'
 import { Archive, ArchiveRestore, MessageSquare, Trash2 } from 'lucide-react-native'
 import type { Thread } from '~/types/chat'
-import { space, useTheme } from '@/theme'
-import { EmptyState, ListRow, ListSection, Sheet, haptic } from '@/ui'
+import { useTheme } from '@/theme'
+import { EmptyState, icon, ListRow, ListSection, Sheet, haptic } from '@/ui'
 import { useEnvs } from '@/state/envs'
 import { usePrefs } from '@/state/prefs'
 import { useThreads } from '@/state/threads'
@@ -54,7 +53,7 @@ export default function ArchiveScreen() {
                   title={c.title}
                   subtitle={`${projectName(c.projectPath)} · ${placeOf(c.projectPath, envFor(c))}`}
                   detail={shortAgo(c.updatedAt)}
-                  leading={<MessageSquare size={20} strokeWidth={1.75} color={t.colors.fgSubtle} />}
+                  leading={<MessageSquare size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />}
                   onPress={() => setPicked(c.id)}
                 />
               ))}
@@ -69,27 +68,36 @@ export default function ArchiveScreen() {
           )}
 
       <Sheet visible={!!chat} onClose={close} title="Archived chat">
-        {chat
+        {chat && armed
           ? (
-              <View style={{ gap: space[4] }}>
+              <ConfirmBox
+                title={`Delete “${chat.title}”?`}
+                message="It is deleted on this phone and in the environment, so every computer loses it. This can't be undone."
+                actionLabel="Delete"
+                onKeep={() => setArmed(false)}
+                onConfirm={() => remove(chat)}
+              />
+            )
+          : chat
+            ? (
                 <ListSection footer={chat.title}>
                   <ListRow
                     title="Restore"
                     subtitle="Back in the list"
-                    leading={<ArchiveRestore size={20} strokeWidth={1.75} color={t.colors.accentInk} />}
+                    leading={<ArchiveRestore size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />}
                     accessory="none"
                     onPress={() => restore(chat)}
                   />
                   <ListRow
                     title="Open"
                     subtitle="Read it without restoring"
-                    leading={<MessageSquare size={20} strokeWidth={1.75} color={t.colors.fgSubtle} />}
+                    leading={<MessageSquare size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />}
                     onPress={() => { const id = chat.id; close(); router.push({ pathname: '/chat/[id]', params: { id } }) }}
                   />
                   <ListRow
                     title="Delete"
                     destructive
-                    leading={<Trash2 size={20} strokeWidth={1.75} color={t.colors.ripeErrorFg} />}
+                    leading={<Trash2 size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />}
                     accessory="none"
                     onPress={() => {
                       if (!usePrefs.getState().confirmDelete) return remove(chat)
@@ -98,20 +106,8 @@ export default function ArchiveScreen() {
                     }}
                   />
                 </ListSection>
-                {armed
-                  ? (
-                      <ConfirmBox
-                        title={`Delete “${chat.title}”?`}
-                        message="It is deleted on this phone and in the environment, so every computer loses it. This can't be undone."
-                        actionLabel="Delete"
-                        onKeep={() => setArmed(false)}
-                        onConfirm={() => remove(chat)}
-                      />
-                    )
-                  : null}
-              </View>
-            )
-          : null}
+              )
+            : null}
       </Sheet>
     </SettingsPage>
   )

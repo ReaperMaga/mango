@@ -4,7 +4,7 @@ import { GitPullRequest, Search, Trash2 } from 'lucide-react-native'
 import { displayStatus, type Thread } from '~/types/chat'
 import { isBusy } from '@/state/threadModel'
 import { makeStyles, space, useTheme } from '@/theme'
-import { Button, ListRow, ListSection, RipenessDot, Sheet, TextField, haptic } from '@/ui'
+import { Button, icon, ListRow, ListSection, RipenessDot, Sheet, TextField, haptic } from '@/ui'
 import { useThreads } from '@/state/threads'
 import { usePrefs } from '@/state/prefs'
 import { knownProvider } from '@/state/forges'
@@ -90,6 +90,36 @@ export function ThreadActions({ threadId, visible, onClose, onDeleted, onLinks, 
     useThreads.getState().remove(threadId)
   }
 
+  // The question takes the place of the rows, as a dialog takes the place of the desktop's menu.
+  if (armed) {
+    const keep = () => setArmed(null)
+    return (
+      <Sheet visible={visible} onClose={onClose} title="Chat">
+        {armed === 'delete'
+          ? (
+              <ConfirmBox
+                title={`Delete “${thread.title}”?`}
+                message="It is deleted on this phone and in the environment, so every computer loses it. This can't be undone."
+                actionLabel="Delete"
+                onKeep={keep}
+                onConfirm={remove}
+              />
+            )
+          : (
+              <ConfirmBox
+                title={`Archive “${thread.title}”?`}
+                message="It leaves the list. Nothing is deleted: restore it from Settings > Archived chats."
+                keepLabel="Not now"
+                actionLabel="Archive"
+                danger={false}
+                onKeep={keep}
+                onConfirm={archive}
+              />
+            )}
+      </Sheet>
+    )
+  }
+
   return (
     <Sheet visible={visible} onClose={onClose} title="Chat">
       <View style={s.body}>
@@ -121,14 +151,14 @@ export function ThreadActions({ threadId, visible, onClose, onDeleted, onLinks, 
           ? (
               <ListSection>
                 {onFind
-                  ? <ListRow title="Find in chat" detail={thread.messages.some(m => m.pinned) ? 'Pinned' : undefined} leading={<Search size={20} strokeWidth={1.75} color={t.colors.fgSubtle} />} onPress={onFind} />
+                  ? <ListRow title="Find in chat" detail={thread.messages.some(m => m.pinned) ? 'Pinned' : undefined} leading={<Search size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />} onPress={onFind} />
                   : null}
                 {onLinks
                   ? (
                       <ListRow
                         title={`${knownProvider(thread.projectPath) === 'gitlab' ? 'Merge requests' : 'Pull requests'} and issues`}
                         detail={thread.links?.length ? String(thread.links.length) : undefined}
-                        leading={<GitPullRequest size={20} strokeWidth={1.75} color={t.colors.fgSubtle} />}
+                        leading={<GitPullRequest size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />}
                         onPress={onLinks}
                       />
                     )
@@ -140,7 +170,7 @@ export function ThreadActions({ threadId, visible, onClose, onDeleted, onLinks, 
           <ListRow
             title="Delete"
             destructive
-            leading={<Trash2 size={20} strokeWidth={1.75} color={t.colors.ripeErrorFg} />}
+            leading={<Trash2 size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />}
             accessory="none"
             disabled={busy}
             onPress={() => {
@@ -150,29 +180,6 @@ export function ThreadActions({ threadId, visible, onClose, onDeleted, onLinks, 
             }}
           />
         </ListSection>
-        {armed === 'delete'
-          ? (
-              <ConfirmBox
-                title={`Delete “${thread.title}”?`}
-                message="It is deleted on this phone and in the environment, so every computer loses it. This can't be undone."
-                actionLabel="Delete"
-                onKeep={() => setArmed(null)}
-                onConfirm={remove}
-              />
-            )
-          : armed === 'archive'
-            ? (
-                <ConfirmBox
-                  title={`Archive “${thread.title}”?`}
-                  message="It leaves the list. Nothing is deleted: restore it from Settings > Archived chats."
-                  keepLabel="Not now"
-                  actionLabel="Archive"
-                  danger={false}
-                  onKeep={() => setArmed(null)}
-                  onConfirm={archive}
-                />
-              )
-            : null}
       </View>
     </Sheet>
   )

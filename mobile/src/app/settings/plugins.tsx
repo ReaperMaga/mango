@@ -4,7 +4,7 @@ import { plugins } from '@/plugins/catalog'
 import { SettingsPage } from '@/screens/settings/SettingsPage'
 import { usePrefs } from '@/state/prefs'
 import { useTheme } from '@/theme'
-import { ListRow, ListSection, ToggleRow } from '@/ui'
+import { icon, ListRow, ListSection, ToggleRow } from '@/ui'
 
 export default function PluginSettings() {
   const t = useTheme()
@@ -19,7 +19,7 @@ export default function PluginSettings() {
             <ToggleRow
               title={plugin.name}
               subtitle={plugin.description}
-              leading={<Radar size={20} color={t.colors.fgSubtle} />}
+              leading={<Radar size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />}
               value={on}
               onChange={value => usePrefs.getState().set('plugins', value ? [...enabled, plugin.id] : enabled.filter(id => id !== plugin.id))}
             />

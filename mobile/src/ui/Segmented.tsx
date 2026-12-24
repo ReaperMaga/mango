@@ -25,7 +25,10 @@ export interface SegmentedProps<V extends string> {
 
 const PAD = 2
 
-/** Two to four short words to choose from (the desktop's `UiSegmented`): a field's box with the chosen one filled. */
+/**
+ * Two to four short words to choose from (the desktop's `UiSegmented`): a field's box with the chosen one filled. Each
+ * is as wide as its word and a share of what is left; words that do not fit beside the others go on a line below.
+ */
 export function Segmented<V extends string>({ options, value, onChange, label, style }: SegmentedProps<V>) {
   const t = useTheme()
   const s = useStyles()
@@ -63,6 +66,7 @@ export function Segmented<V extends string>({ options, value, onChange, label, s
 const useStyles = makeStyles(t => ({
   track: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     minHeight: height.row,
     padding: PAD,
     gap: PAD,
@@ -75,8 +79,9 @@ const useStyles = makeStyles(t => ({
   seg: {
     flexGrow: 1,
     flexShrink: 1,
-    flexBasis: 0,
-    minWidth: 0,
+    flexBasis: 'auto',
+    maxWidth: '100%',
+    minHeight: height.row - 2 * (PAD + line.box),
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

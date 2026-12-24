@@ -86,7 +86,7 @@ export function KitLists() {
         </SwipeRow>
       </ListSection>
 
-      <ListSection title="Settled" folded={folded} onToggleFold={() => setFolded(!folded)} foldHint="Shows or hides the chats" aside={<Badge label="2" />}>
+      <ListSection title="Settled" folded={folded} onToggleFold={() => setFolded(!folded)} aside={<Badge label="2" />}>
         <ListRow title="Update the changelog" titleTone="muted" leading={<RipenessDot status="done" />} detail="2d" accessory="none" onPress={() => {}} />
         <ListRow title="Bump the version" titleTone="muted" leading={<RipenessDot status="archived" />} detail="5d" accessory="none" onPress={() => {}} />
       </ListSection>
@@ -100,7 +100,7 @@ export function KitLists() {
         <ListRow title="Pull request #241" leading={<GitPullRequest {...gray} />} trailing={<Button label="Merge" size="sm" />} />
         <ListRow title="Without an icon" detail="Default" onPress={() => {}} />
         <ListRow title="Not available here" leading={<Bot {...gray} />} disabled onPress={() => {}} />
-        <ListRow title="Remove this server" destructive leading={<Trash2 {...gray} color={t.colors.ripeErrorFg} />} accessory="none" onPress={() => {}} />
+        <ListRow title="Remove this server" destructive leading={<Trash2 {...gray} />} accessory="none" onPress={() => {}} />
       </ListSection>
 
       <ListSection title="On and off">
@@ -113,7 +113,7 @@ export function KitLists() {
 }
 
 /** Fields, choices, buttons, tabs, bars, sheets. */
-export function KitControls({ sheetOpen }: { sheetOpen?: 'sheet' | 'select' | 'form' }) {
+export function KitControls({ sheetOpen }: { sheetOpen?: 'sheet' | 'select' | 'form' | 'confirm' }) {
   const t = useTheme()
   const s = useStyles()
   const { appearance, setAppearance } = useAppearance()
@@ -154,6 +154,7 @@ export function KitControls({ sheetOpen }: { sheetOpen?: 'sheet' | 'select' | 'f
           <Button label="Connect" icon={Plus} />
           <Button label="Cancel" variant="ghost" />
           <Button label="Discard" variant="danger" />
+          <Button label="Delete chat" variant="danger-solid" />
         </ButtonRow>
         <ButtonRow>
           <Button label="Allow" variant="primary" size="sm" />
@@ -166,6 +167,7 @@ export function KitControls({ sheetOpen }: { sheetOpen?: 'sheet' | 'select' | 'f
           <Button label="Connect" disabled />
           <Button label="Saving" loading />
           <Button label="Discard" variant="danger" disabled />
+          <Button label="Delete chat" variant="danger-solid" disabled />
         </ButtonRow>
         <Button label="Commit 6 files" variant="primary" block />
         <ButtonRow>
@@ -244,6 +246,7 @@ export function KitControls({ sheetOpen }: { sheetOpen?: 'sheet' | 'select' | 'f
           <Button label="Options" onPress={() => setSheet('select')} />
           <Button label="List" onPress={() => setSheet('sheet')} />
           <Button label="Form" onPress={() => setSheet('form')} />
+          <Button label="Question" onPress={() => setSheet('confirm')} />
         </ButtonRow>
       </Samples>
       <OptionSheet
@@ -269,7 +272,9 @@ export function KitControls({ sheetOpen }: { sheetOpen?: 'sheet' | 'select' | 'f
           <ListRow title="Open" leading={<RipenessDot status="working" />} accessory="check" onPress={() => {}} />
           <ListRow title="Settled" leading={<RipenessDot status="done" />} accessory="none" onPress={() => {}} />
         </ListSection>
-        <ConfirmBox title="Delete this chat?" message="It is deleted on every computer that opens this environment." actionLabel="Delete chat" onKeep={() => setSheet(undefined)} onConfirm={() => setSheet(undefined)} />
+      </Sheet>
+      <Sheet visible={sheet === 'confirm'} onClose={() => setSheet(undefined)} title="Chat">
+        <ConfirmBox title="Delete “Fix the flaky terminal test”?" message="It is deleted on every computer that opens this environment." actionLabel="Delete chat" onKeep={() => setSheet(undefined)} onConfirm={() => setSheet(undefined)} />
       </Sheet>
       <Sheet visible={sheet === 'form'} onClose={() => setSheet(undefined)} title="New branch" action={<Button label="Create" variant="primary" size="sm" onPress={() => setSheet(undefined)} />}>
         <View style={s.form}>

@@ -1,11 +1,16 @@
-import { Pressable, View } from 'react-native'
+import { Pressable, useWindowDimensions, View } from 'react-native'
+import { useT } from '@/i18n'
 import { makeStyles, paletteFor, SCHEMES, space, useTheme, type ColorScheme } from '@/theme'
-import { Text, haptic } from '@/ui'
+import { edge, haptic, Text } from '@/ui'
 
 const GROUPS = [
-  { id: 'solid', label: 'Solid', options: SCHEMES.filter(o => !o.gradient) },
-  { id: 'gradient', label: 'Gradient', options: SCHEMES.filter(o => o.gradient) },
-]
+  { id: 'solid', key: 'appearance.scheme.groups.solid', options: SCHEMES.filter(o => !o.gradient) },
+  { id: 'gradient', key: 'appearance.scheme.groups.gradient', options: SCHEMES.filter(o => o.gradient) },
+] as const
+
+/** A cell holds the longest name in one line ("Фиолетовая", "Mitternacht"), at the caption's own size. */
+const CELL = 88
+const MAX_GROWTH = 1.2
 
 /**
  * The colour schemes as small windows with their names, solid ones and gradients under their own heading (the
@@ -16,23 +21,28 @@ const GROUPS = [
 export function SchemePicker({ value, onChange }: { value: ColorScheme; onChange: (scheme: ColorScheme) => void }) {
   const s = useStyles()
   const t = useTheme()
+  const tr = useT()
+  const { width, fontScale } = useWindowDimensions()
+  const cell = CELL * (t.type.caption.fontSize / 13) * Math.min(MAX_GROWTH, Math.max(1, fontScale || 1))
+  const columns = Math.max(2, Math.min(5, Math.floor((width - 2 * (edge.start - space[1])) / cell)))
   return (
-    <View style={s.picker} accessibilityRole="radiogroup" accessibilityLabel="Color scheme">
+    <View style={s.picker} accessibilityRole="radiogroup" accessibilityLabel={tr('appearance.scheme.label')}>
       {GROUPS.map(g => (
         <View key={g.id} style={s.group}>
-          <Text variant="bodySm" tone="muted" accessibilityRole="header">{g.label}</Text>
+          <Text variant="bodySm" tone="muted" accessibilityRole="header">{tr(g.key)}</Text>
           <View style={s.grid}>
             {g.options.map((o) => {
               const { colors: c, paint } = paletteFor(o.value, t.scheme)
               const on = o.value === value
+              const name = tr(o.key)
               return (
                 <Pressable
                   key={o.value}
                   onPress={() => { if (!on) { haptic('select'); onChange(o.value) } }}
                   accessibilityRole="radio"
-                  accessibilityLabel={o.label}
+                  accessibilityLabel={name}
                   aria-checked={on}
-                  style={s.cell}
+                  style={[s.cell, { width: `${100 / columns}%` }]}
                 >
                   <View style={[s.frame, on && s.frameOn]}>
                     <View style={[s.window, { backgroundColor: c.bgApp, backgroundImage: paint.swatchApp }]}>
@@ -42,7 +52,7 @@ export function SchemePicker({ value, onChange }: { value: ColorScheme; onChange
                       </View>
                     </View>
                   </View>
-                  <Text variant={on ? 'captionStrong' : 'caption'} tone={on ? 'fg' : 'muted'} numberOfLines={1} maxFontSizeMultiplier={1.2} style={s.name}>{o.label}</Text>
+                  <Text variant={on ? 'captionStrong' : 'caption'} tone={on ? 'fg' : 'muted'} numberOfLines={2} maxFontSizeMultiplier={MAX_GROWTH} style={s.name}>{name}</Text>
                 </Pressable>
               )
             })}
@@ -56,9 +66,9 @@ export function SchemePicker({ value, onChange }: { value: ColorScheme; onChange
 const useStyles = makeStyles(t => ({
   picker: { gap: space[4] },
   group: { gap: space[2] },
-  // Five to a line; the cells' own padding is the gap, so a short last line keeps its columns.
+  // The cells' own padding is the gap, so a short last line keeps its columns.
   grid: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -space[1], rowGap: space[3] },
-  cell: { width: '20%', paddingHorizontal: space[1], gap: 6 },
+  cell: { paddingHorizontal: space[1], gap: 6 },
   // The frame and the ring are in the page's colours; only the window inside is painted in the swatch's scheme.
   frame: { borderWidth: 1, borderColor: t.colors.line, borderRadius: t.radius.sm },
   frameOn: { outlineWidth: 2, outlineOffset: 2, outlineStyle: 'solid', outlineColor: t.colors.accent },

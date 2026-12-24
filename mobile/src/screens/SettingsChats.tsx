@@ -3,7 +3,7 @@ import { Archive, Bot, CornerDownRight, Folders, Shield, Trash2, Wrench } from '
 import { AGENTS, type AgentId } from '~/types/chat'
 import type { PermissionMode } from '~/agents/types'
 import { useTheme } from '@/theme'
-import { AgentIcon, ListRow, ListSection, ToggleRow } from '@/ui'
+import { AgentIcon, icon, ListRow, ListSection, ToggleRow } from '@/ui'
 import { usePrefs } from '@/state/prefs'
 import { HOME_VIEWS, modeLabel, MODES, TOOL_CALLS, type FollowUp, type HomeView, type ToolCalls } from '@/state/prefsModel'
 import { OptionSheet } from './OptionSheet'
@@ -27,13 +27,13 @@ export function ChatsSection() {
   const { homeView, defaultMode, defaultAgent, toolCalls, followUp } = usePrefs()
   const [picking, setPicking] = useState<Picking>(null)
   const close = () => setPicking(null)
-  const icon = { size: 20, strokeWidth: 1.75, color: t.colors.fgSubtle }
+  const gray = { size: icon.size, strokeWidth: icon.stroke, color: t.colors.fgSubtle }
   return (
     <>
       <ListSection footer="How the Home screen lists your chats.">
         <ListRow
           title="Home list"
-          leading={<Folders {...icon} />}
+          leading={<Folders {...gray} />}
           detail={HOME_VIEWS.find(o => o.value === homeView)?.label}
           onPress={() => setPicking('home')}
         />
@@ -42,25 +42,25 @@ export function ChatsSection() {
       <ListSection footer="Defaults for new chats. You can change the agent, model and permissions in any chat.">
         <ListRow
           title="Permissions"
-          leading={<Shield {...icon} />}
+          leading={<Shield {...gray} />}
           detail={modeLabel(defaultMode)}
           onPress={() => setPicking('mode')}
         />
         <ListRow
           title="Agent"
-          leading={defaultAgent ? <AgentIcon agent={defaultAgent} size={20} color={t.colors.fgSubtle} /> : <Bot {...icon} />}
+          leading={defaultAgent ? <AgentIcon agent={defaultAgent} size={icon.size} color={t.colors.fgSubtle} /> : <Bot {...gray} />}
           detail={defaultAgent ? AGENTS[defaultAgent].name : 'Ask each time'}
           onPress={() => setPicking('agent')}
         />
         <ListRow
           title="Tool calls"
-          leading={<Wrench {...icon} />}
+          leading={<Wrench {...gray} />}
           detail={TOOL_CALLS.find(o => o.value === toolCalls)?.label}
           onPress={() => setPicking('tools')}
         />
         <ListRow
           title="Messages while it works"
-          leading={<CornerDownRight {...icon} />}
+          leading={<CornerDownRight {...gray} />}
           detail={FOLLOW_UPS.find(o => o.value === followUp)?.label}
           onPress={() => setPicking('follow')}
         />
@@ -122,13 +122,13 @@ export function ConfirmSection() {
     <ListSection footer="Mango asks before it changes your chats. A deleted chat is gone on every computer.">
       <ToggleRow
         title="Archiving a chat"
-        leading={<Archive size={20} strokeWidth={1.75} color={t.colors.fgSubtle} />}
+        leading={<Archive size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />}
         value={confirmArchive}
         onChange={on => usePrefs.getState().set('confirmArchive', on)}
       />
       <ToggleRow
         title="Deleting a chat"
-        leading={<Trash2 size={20} strokeWidth={1.75} color={t.colors.fgSubtle} />}
+        leading={<Trash2 size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />}
         value={confirmDelete}
         onChange={on => usePrefs.getState().set('confirmDelete', on)}
       />

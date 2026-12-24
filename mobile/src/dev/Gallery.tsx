@@ -94,7 +94,7 @@ index 3f2a1c4..9b0e7d2 100644
 `
 
 type Part = 'lists' | 'controls' | 'messages' | 'chat'
-export type GallerySheet = 'sheet' | 'select' | 'form'
+export type GallerySheet = 'sheet' | 'select' | 'form' | 'confirm'
 const PARTS: { value: Part; label: string }[] = [
   { value: 'lists', label: 'Lists' },
   { value: 'controls', label: 'Controls' },

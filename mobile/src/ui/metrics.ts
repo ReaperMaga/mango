@@ -33,6 +33,9 @@ export const icon = { size: 18, small: 16, stroke: 1.75 } as const
 /** A hairline between parts, a border around a box. */
 export const line = { hair: StyleSheet.hairlineWidth, box: 1 } as const
 
+/** Only drawn: neither touched nor read out, because something around it already is. */
+export const DRAWN = { pointerEvents: 'none', 'aria-hidden': true, accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' } as const
+
 /** Text grows with the phone's own size setting up to this. */
 export const MAX_TEXT = 1.6
 /** Short words inside a control of a set width (a segment, a button in a row) stop sooner. */

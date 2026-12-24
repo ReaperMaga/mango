@@ -3,7 +3,7 @@ import { useRouter } from 'expo-router'
 import Constants from 'expo-constants'
 import { LayoutGrid } from 'lucide-react-native'
 import { useTheme } from '@/theme'
-import { Banner, ListRow, ListSection, Text } from '@/ui'
+import { Banner, icon, ListRow, ListSection, Text } from '@/ui'
 import { backend } from '@/remote'
 import { usePrefs } from '@/state/prefs'
 import { notesFor } from '@/whatsNew'
@@ -24,7 +24,7 @@ export default function AboutSettings() {
         <ListRow title="Version" trailing={<Text variant="bodySm" tone="muted" tabular selectable>{version}</Text>} />
         <ListRow title="Connections" trailing={<Text variant="bodySm" tone="muted">{backend.real ? 'SSH' : 'Simulated'}</Text>} />
         {__DEV__
-          ? <ListRow title="Component gallery" leading={<LayoutGrid size={20} strokeWidth={1.75} color={t.colors.fgSubtle} />} onPress={() => router.push('/dev/gallery')} />
+          ? <ListRow title="Component gallery" leading={<LayoutGrid size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />} onPress={() => router.push('/dev/gallery')} />
           : null}
       </ListSection>
 

@@ -2,11 +2,12 @@ import { createContext, useState, type ReactNode } from 'react'
 import { Pressable, View, type StyleProp, type ViewStyle } from 'react-native'
 import { Check, ChevronDown, ChevronRight } from 'lucide-react-native'
 import type { TreeLine } from '~/utils/treeLines'
+import { useT } from '@/i18n'
 import { makeStyles, space, useTheme } from '@/theme'
 import { Text, type TextTone } from './Text'
 import { lineX, TreeLines } from './TreeLines'
 import { haptic } from './haptics'
-import { edge, height, icon, InList, line, useGutter, useTextGrowth } from './metrics'
+import { DRAWN, edge, height, icon, InList, line, useGutter, useTextGrowth } from './metrics'
 
 /**
  * Lists as the desktop draws them (`m-head`, `m-row`): a heading and flat rows edge to edge, no box around them, a
@@ -28,8 +29,6 @@ export interface ListSectionProps {
   /** Makes the heading a button that folds the rows away (needs a title). `folded` says which it is now. */
   folded?: boolean
   onToggleFold?: () => void
-  /** Read out for that button: what a press does. */
-  foldHint?: string
   /** A mark before the title (a status dot). The title then starts where the rows' text does. */
   lead?: ReactNode
   /** The one group that asks something of the person: its heading is in the waiting ink. */
@@ -38,8 +37,9 @@ export interface ListSectionProps {
   line?: boolean
 }
 
-export function ListSection({ title, footer, aside, children, style, folded = false, onToggleFold, foldHint, lead, tint = false, line: ruled }: ListSectionProps) {
+export function ListSection({ title, footer, aside, children, style, folded = false, onToggleFold, lead, tint = false, line: ruled }: ListSectionProps) {
   const t = useTheme()
+  const tr = useT()
   const s = useStyles()
   const gutter = useGutter()
   const [top, setTop] = useState(0)
@@ -71,7 +71,7 @@ export function ListSection({ title, footer, aside, children, style, folded = fa
                 onPress={() => { haptic('select'); onToggleFold!() }}
                 accessibilityRole="button"
                 accessibilityLabel={title}
-                accessibilityHint={foldHint}
+                accessibilityHint={tr(folded ? 'm.kit.showsRows' : 'm.kit.hidesRows')}
                 accessibilityState={{ expanded: !folded }}
                 hitSlop={{ top: (height.row - height.head) / 2, bottom: (height.row - height.head) / 2 }}
                 style={s.head}
@@ -132,9 +132,6 @@ export interface ListRowProps {
   accessibilityHint?: string
 }
 
-/** Drawn over the row's own press, which already says it: neither touched nor read out by itself. */
-const HIDDEN = { pointerEvents: 'none', 'aria-hidden': true, importantForAccessibility: 'no-hide-descendants' } as const
-
 export function ListRow({
   title, titleTone = 'fg', strong, titleLines = 1, subtitle, subtitleTone = 'subtle', subtitleMono, subtitleLines = 1, mono,
   leading, detail, detailTone = 'subtle', trailing, accessory, selected, level = 0, lines, destructive, disabled,
@@ -178,7 +175,7 @@ export function ListRow({
   const end = detail || acc !== 'none'
     ? (
         // Beside something of its own at the end it stands in the row's middle too; else on the first line.
-        <View style={[s.end, { height: first }, !!trailing && s.middle]} {...(beside ? HIDDEN : null)}>
+        <View style={[s.end, { height: first }, !!trailing && s.middle]} {...(beside ? DRAWN : null)}>
           {detail ? <Text variant="caption" tone={selected && detailTone === 'subtle' ? 'muted' : detailTone} numberOfLines={1} tabular style={s.detail}>{detail}</Text> : null}
           {acc === 'chevron' ? <ChevronRight size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} /> : null}
           {acc === 'check' ? <Check size={icon.size} strokeWidth={icon.stroke} color={t.colors.accentInk} /> : null}
@@ -206,7 +203,7 @@ export function ListRow({
       <View style={[box, disabled && s.disabled]}>
         <Pressable {...press} style={s.under}>{({ pressed }) => fill(pressed)}</Pressable>
         {tree}
-        <View style={s.over} {...HIDDEN}>{content}</View>
+        <View style={s.over} {...DRAWN}>{content}</View>
         {extra}
         {end}
       </View>

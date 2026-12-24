@@ -1,7 +1,8 @@
 /**
  * OKLCH to sRGB for `scripts/schemes.ts`: Oklab from polar, linear sRGB through the published matrices,
- * then the transfer curve. A colour outside sRGB is clipped channel by channel, because that is what the
- * browser engines the desktop runs in do (not the chroma reduction of CSS Color 4), so both show the same.
+ * then the transfer curve. An opaque colour outside sRGB is clipped channel by channel, because that is what the
+ * browser engines the desktop runs in do (not the chroma reduction of CSS Color 4), so both show the same. A
+ * translucent one they blend first and clip after: `translucent`.
  */
 
 export interface Oklch { l: number; c: number; h: number }
@@ -35,10 +36,26 @@ function linearToOklab([r, g, b]: Rgb): Lab {
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v))
 const encode = (v: number) => (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055)
+const bytes = (srgb: number[]) => srgb.map(v => Math.round(clamp01(v) * 255)) as Rgb
+/** sRGB channels from 0 to 1, and past them where the colour is one sRGB cannot show. */
+const srgbOf = (color: Oklch) => oklabToLinear(polar(color)).map(encode) as Rgb
 
 /** The colour as 0 to 255 sRGB channels, each clipped to what sRGB can show. */
-export function oklchToRgb(color: Oklch): Rgb {
-  return oklabToLinear(polar(color)).map(v => Math.round(encode(clamp01(v)) * 255)) as Rgb
+export const oklchToRgb = (color: Oklch): Rgb => bytes(srgbOf(color))
+
+/**
+ * A translucent colour as channels and alpha. A browser blends it with what is under it before it clips, so a red of
+ * 1.13 at 78% adds more red than a full red does. `rgba()` cannot hold that 1.13: it gets the alpha at which the full
+ * channel comes out the same on `ground`, and the other channels are lowered to match. That is exact on `ground`, and
+ * within a step or two on the other grounds of its theme, which are close to it.
+ */
+export function translucent(color: Oklch, alpha: number, ground: Rgb): { rgb: Rgb; alpha: number } {
+  const src = srgbOf(color)
+  if (src.every(v => v < 1 + 0.5 / 255)) return { rgb: bytes(src), alpha }
+  const under = ground.map(v => v / 255)
+  const over = src.map((v, i) => clamp01(v * alpha + under[i]! * (1 - alpha)))
+  const more = Math.max(alpha, ...src.map((v, i) => (v > 1 && under[i]! < 1 ? (over[i]! - under[i]!) / (1 - under[i]!) : 0)))
+  return { rgb: bytes(over.map((v, i) => (v - under[i]! * (1 - more)) / more)), alpha: more }
 }
 
 /** 0 to 255 sRGB channels as OKLCH, so hex and rgb() colours can be mixed like the others. */

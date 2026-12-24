@@ -1,11 +1,11 @@
 import { View } from 'react-native'
 import { useT } from '@/i18n'
 import { makeStyles, space } from '@/theme'
-import { Button, edge, line, Text } from '@/ui'
+import { Button, edge, line, Text, useGutter } from '@/ui'
 
 /**
- * An in-sheet question before something is changed ("Delete this chat?"): a sentence of what happens, a way back and
- * the action, last. Not a dialog: the sheet it sits in stays where it is.
+ * The question before something is changed ("Delete this chat?"), as the desktop's `ConfirmDialog`: what happens, then a
+ * footer with a way back and the action, last. It takes the place of a sheet's rows while it is asked: no box of its own.
  */
 export function ConfirmBox({ title, message, keepLabel, actionLabel, danger = true, busy = false, onKeep, onConfirm }: {
   title: string
@@ -22,30 +22,31 @@ export function ConfirmBox({ title, message, keepLabel, actionLabel, danger = tr
 }) {
   const s = useStyles()
   const tr = useT()
+  const gutter = useGutter()
   return (
-    <View style={s.box} accessibilityLiveRegion="polite">
-      <Text variant="label">{title}</Text>
-      <Text variant="bodySm" tone="muted">{message}</Text>
-      <View style={s.buttons}>
+    <View style={{ marginHorizontal: -gutter.side }} accessibilityLiveRegion="polite">
+      <View style={s.body}>
+        <Text variant="label" accessibilityRole="header">{title}</Text>
+        <Text variant="bodySm" tone="muted">{message}</Text>
+      </View>
+      <View style={s.foot}>
         <Button label={keepLabel ?? tr('m.kit.keep')} variant="ghost" disabled={busy} onPress={onKeep} />
-        <Button label={actionLabel} variant={danger ? 'danger' : 'primary'} loading={busy} onPress={onConfirm} />
+        <Button label={actionLabel} variant={danger ? 'danger-solid' : 'primary'} loading={busy} onPress={onConfirm} />
       </View>
     </View>
   )
 }
 
 const useStyles = makeStyles(t => ({
-  box: {
-    gap: space[1],
+  body: { gap: space[1], paddingHorizontal: edge.start, paddingTop: space[1], paddingBottom: space[5] },
+  foot: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
+    gap: space[2],
     paddingTop: space[3],
-    paddingBottom: 11,
-    paddingLeft: edge.start - line.box,
-    paddingRight: 11,
-    borderRadius: t.radius.lg,
-    borderCurve: 'continuous',
-    borderWidth: line.box,
-    borderColor: t.colors.line,
-    backgroundColor: t.colors.bgInset,
+    paddingHorizontal: edge.start,
+    borderTopWidth: line.hair,
+    borderTopColor: t.colors.lineSoft,
   },
-  buttons: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: space[2], marginTop: space[2] },
 }))
