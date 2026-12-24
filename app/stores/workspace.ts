@@ -9,6 +9,7 @@ import { AGENTS, type AgentId } from '~/types/chat'
 import { call } from '~/composables/useBackend'
 import { baseName, withTrailingSep } from '~/utils/paths'
 import { shortVersion } from '~/utils/agentCli'
+import type { AgentDefaults } from '~/utils/chatDefaults'
 import { envPath, isEnvPath, movedEnvPath, parseEnvPath, type EnvLocation } from '~/utils/envPath'
 import { useEnvironments } from '~/stores/environments'
 import { useThreads } from '~/stores/threads'
@@ -204,6 +205,21 @@ function envPrefsOf(v: unknown): Record<string, EnvPrefs> {
   return out
 }
 
+/** Settings > Chats: each agent's model and effort for new chats, only in a shape this build reads. */
+function chatDefaultsOf(v: unknown): Partial<Record<AgentId, AgentDefaults>> {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return {}
+  const out: Partial<Record<AgentId, AgentDefaults>> = {}
+  for (const [id, raw] of Object.entries(v as Record<string, unknown>)) {
+    if (!(id in AGENTS) || !raw || typeof raw !== 'object') continue
+    const p = raw as Record<string, unknown>
+    const own: AgentDefaults = {}
+    if (typeof p.model === 'string' && p.model.trim()) own.model = p.model.trim()
+    if (typeof p.effort === 'string' && p.effort.trim()) own.effort = p.effort.trim()
+    if (Object.keys(own).length) out[id as AgentId] = own
+  }
+  return out
+}
+
 /** A yes/no question before something is archived or deleted. */
 export interface ConfirmAsk { title: string; body: string; label: string; danger?: boolean; run: () => void
   /** Only something to read: one button, no Cancel. */
@@ -353,7 +369,7 @@ let tabSeq = 0
  */
 const WINDOW_KEYS = ['workbench', 'openProjects', 'activeProjectPath', 'sidebarOpen', 'sidebarWidth', 'sidebarFolds', 'sidebarPluginsCollapsed', 'sidebarOnly', 'terminalOpen', 'terminalHeight', 'panelPluginTab', 'panelOrder', 'panelTabPlaces', 'toolPanel', 'toolWidth', 'lastToolPanel', 'lastForgeTool', 'focusMode'] as const
 const SHARED_KEYS = ['locale', 'theme', 'scheme', 'textSize', 'corners', 'motion', 'fontUi', 'fontMono', 'diffView', 'filesView', 'terminalProfileId', 'terminalFontSize', 'terminalCursorStyle',
-  'terminalCursorBlink', 'defaultMode', 'approvalRules', 'envEditMode', 'envExtraFiles', 'projectPrefs', 'envPrefs', 'sendKey', 'toolCalls', 'idleCompaction', 'agentCalls', 'chatOrchestrator', 'askModel', 'idleTokens', 'confirmArchive', 'confirmDelete', 'setupSeen', 'where',
+  'terminalCursorBlink', 'defaultMode', 'chatDefaults', 'approvalRules', 'envEditMode', 'envExtraFiles', 'projectPrefs', 'envPrefs', 'sendKey', 'toolCalls', 'idleCompaction', 'agentCalls', 'chatOrchestrator', 'askModel', 'idleTokens', 'confirmArchive', 'confirmDelete', 'setupSeen', 'where',
   'openProjectIn', 'gitLogWidth', 'editorAutoSave', 'editorSmoothCaret', 'editorLanguageServers', 'editorMinimap', 'editorPreviewTabs', 'fileOpeners',
   'updateBaseAfterMerge', 'deleteMergedBranch', 'removeMergedWorktree', 'worktreeBases'] as const
 /** Saved beside `panelTabPlaces` and, like it, per window: the built-in panel tabs those places know of. */
@@ -485,6 +501,8 @@ const initialState = () => {
 
       /** Permission mode new chats start in. */
       defaultMode: (prefs.defaultMode ?? 'ask') as PermissionMode,
+      /** The model and effort new chats start with, per agent (Settings > Chats). */
+      chatDefaults: chatDefaultsOf(prefs.chatDefaults),
       /** Approval rules for every project's chats (Settings > Chats); a project's own come first. */
       approvalRules: cleanRules(prefs.approvalRules),
       /** A rule to show lit in Settings, when a chat's line linked to it. Not persisted. */
@@ -646,6 +664,7 @@ export const useWorkspace = defineStore('workspace', {
           editorLanguageServers: this.editorLanguageServers,
           fileOpeners: this.fileOpeners,
           defaultMode: this.defaultMode,
+          chatDefaults: this.chatDefaults,
           approvalRules: this.approvalRules,
           envEditMode: this.envEditMode,
           envExtraFiles: this.envExtraFiles,
@@ -1288,6 +1307,13 @@ export const useWorkspace = defineStore('workspace', {
       }
       if (Object.keys(next).length) this.envPrefs[place] = next as EnvPrefs
       else delete this.envPrefs[place]
+      this.persist()
+    },
+
+    /** What `agent`'s new chats start with; empty values leave it to the agent. */
+    setChatDefaults(agent: AgentId, model: string, effort: string) {
+      const { [agent]: _, ...rest } = this.chatDefaults
+      this.chatDefaults = model || effort ? { ...rest, [agent]: { ...(model ? { model } : {}), ...(effort ? { effort } : {}) } } : rest
       this.persist()
     },
 

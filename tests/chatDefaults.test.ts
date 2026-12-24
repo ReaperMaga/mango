@@ -78,3 +78,23 @@ test('a picked agent keeps that place’s model for it, and `only` overrides a p
     { agent: 'claude', model: 'default', effort: null },
   )
 })
+
+test("Mango's own model and effort apply per agent, below the project's and the environment's", () => {
+  const own = { claude: { model: 'opus', effort: 'high' }, codex: { effort: 'low' } }
+  const base = { own, defaultAgent: 'claude' as const, models: list }
+  assert.deepEqual(resolveChatDefaults(base), { agent: 'claude', model: 'opus', effort: 'high' })
+  assert.deepEqual(resolveChatDefaults({ ...base, pick: 'codex' }), { agent: 'codex', model: 'default', effort: 'low' })
+  assert.deepEqual(resolveChatDefaults({ ...base, project: { agent: 'claude' } }), { agent: 'claude', model: 'opus', effort: 'high' })
+  assert.deepEqual(resolveChatDefaults({ ...base, project: { effort: 'low' } }), { agent: 'claude', model: 'opus', effort: 'low' })
+  // Another model does not take the effort chosen for this one.
+  assert.deepEqual(resolveChatDefaults({ ...base, project: { model: 'sonnet' } }), { agent: 'claude', model: 'sonnet', effort: null })
+  // An environment that names the agent alone means the agent's own default there.
+  assert.deepEqual(resolveChatDefaults({ ...base, remote: true, environment: { agent: 'claude' } }), { agent: 'claude', model: 'default', effort: null })
+})
+
+test("Mango's own model is used in an environment only when the CLI there offers it", () => {
+  const own = { claude: { model: 'new-model', effort: 'high' } }
+  const base = { own, defaultAgent: 'claude' as const, models: list }
+  assert.deepEqual(resolveChatDefaults(base), { agent: 'claude', model: 'new-model', effort: 'high' })
+  assert.deepEqual(resolveChatDefaults({ ...base, remote: true }), { agent: 'claude', model: 'default', effort: null })
+})

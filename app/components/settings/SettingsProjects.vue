@@ -7,7 +7,8 @@ import { useModels } from '~/stores/models'
 import { useMcp } from '~/stores/mcp'
 import { useProviders } from '~/stores/providers'
 import { baseName } from '~/utils/paths'
-import { isEnvPath, parseEnvPath } from '~/utils/envPath'
+import { resolveChatDefaults } from '~/utils/chatDefaults'
+import { isEnvPath, parseEnvPath, placeKey } from '~/utils/envPath'
 import { remotePlace } from '~/composables/envProjects'
 import { THRESHOLDS, thresholdOf } from '~/utils/idleCompaction'
 import { formatTokens } from '~/agents/context'
@@ -150,16 +151,25 @@ const modes = computed<Array<{ value: Choice<PermissionMode>; label: string }>>(
   ...(['plan', 'ask', 'edits', 'auto'] as const).map(m => ({ value: m, label: modeLabel(m) })),
 ])
 /** The agent new chats here start with: the project's own, else the global default. */
-const agent = computed<AgentId>(() => prefs.value.agent ?? threads.defaultAgent)
+const agent = computed<AgentId>(() => below.value.agent)
+/** What they start with when the project names no model or effort: its environment's choice, else Settings > Chats. */
+const below = computed(() => resolveChatDefaults({
+  project: { agent: prefs.value.agent },
+  environment: path.value ? ws.envPrefs[placeKey(path.value)] : null,
+  defaultAgent: threads.defaultAgent,
+  own: ws.chatDefaults,
+  remote: isEnvPath(path.value),
+  models: a => models.list(a, path.value),
+}))
 const modelOptions = computed(() => [
-  { value: '', label: t('settings.projects.default') },
+  { value: '', label: below.value.model === 'default' ? t('settings.projects.default') : t('settings.projects.defaultIs', { value: models.label(agent.value, below.value.model, path.value) }) },
   ...models.list(agent.value, path.value).filter(m => m.id !== 'default').map(m => ({ value: m.id, label: m.label })),
 ])
-/** The model the effort levels come from: the project's, else the agent's first. */
-const model = computed(() => prefs.value.model || models.list(agent.value, path.value)[0]?.id || AGENTS[agent.value].models[0]!.id)
+/** The model the effort levels come from: the project's, else the one it falls back to. */
+const model = computed(() => prefs.value.model || below.value.model)
 const effortLabel = (level: string) => (EFFORT_LABELS[level] ? t(`chat.effort.levels.${level}`) : level)
 const effortOptions = computed(() => [
-  { value: '', label: t('settings.projects.default') },
+  { value: '', label: !prefs.value.model && below.value.effort ? t('settings.projects.defaultIs', { value: effortLabel(below.value.effort) }) : t('settings.projects.default') },
   ...models.efforts(agent.value, model.value, path.value).map(level => ({ value: level, label: effortLabel(level) })),
 ])
 function setAgent(v: string) {

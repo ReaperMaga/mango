@@ -548,7 +548,7 @@ export const useThreads = defineStore('threads', {
 
     /**
      * What a new chat in `projectPath` starts with: the project's own choice, else its
-     * environment's (Settings > Environments), else Mango's local default. `pick` is an agent the
+     * environment's (Settings > Environments), else Mango's own (Settings > Chats). `pick` is an agent the
      * caller already chose; a provider never runs in an environment, so the chat falls back to
      * Claude Code there.
      */
@@ -558,6 +558,8 @@ export const useThreads = defineStore('threads', {
         project: ws.projectPrefs[projectPath],
         environment: ws.envPrefs[placeKey(projectPath)],
         defaultAgent: this.defaultAgent,
+        own: ws.chatDefaults,
+        remote: isEnvPath(projectPath),
         models: (agent: AgentId) => useModels().list(agent, projectPath),
       }
       const defaults = resolveChatDefaults({ ...layers, pick })
@@ -1171,14 +1173,16 @@ export const useThreads = defineStore('threads', {
       this.persist([...doomed])
     },
 
-    /** `model`: the new agent's model to run (its first one when left out). */
+    /** `model`: the new agent's model to run (what its new chats start with when left out). */
     setAgent(id: string, agent: AgentId, model?: string) {
       const t = this.byId(id)
       if (!t) return
       if (t.agent !== agent) {
+        const defaults = model ? null : this.defaultsFor(t.projectPath, agent)
+        const own = defaults?.agent === agent ? defaults : null
         t.agent = agent
-        t.model = model ?? AGENTS[agent].models[0]!.id
-        t.effort = null
+        t.model = model ?? own?.model ?? AGENTS[agent].models[0]!.id
+        t.effort = own?.effort ?? null
         // Each CLI keeps its own conversation; the other agent starts fresh.
         t.sessionId = null
         t.context = undefined

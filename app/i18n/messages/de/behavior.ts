@@ -10,9 +10,12 @@ export const behavior: Messages['behavior'] = {
     signedOut: '{name} ist noch nicht angemeldet. Melde dich unter {agents} an, bevor du einen Chat damit startest.',
     noKey: 'Für {name} ist noch kein Schlüssel gespeichert, neue Chats können damit nicht laufen. Füge unter {agents} einen hinzu.',
   },
+  model: {
+    hint: 'Gilt, wenn ein Chat mit {agent} startet. Jeder Agent behält seine eigene Wahl.',
+  },
   permissions: {
     label: 'Berechtigungen',
-    note: 'Du kannst das in jedem Chat ändern. Ein Projekt kann unter {projects} eigene haben.',
+    note: 'Du kannst das in jedem Chat ändern. Ein Projekt kann unter {projects} eigene Werte haben.',
   },
   composer: 'Eingabefeld',
   sendKey: {
