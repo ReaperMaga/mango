@@ -88,6 +88,22 @@ describe('mirroring', () => {
   beforeEach(() => { vi.useFakeTimers() })
   afterEach(() => { vi.useRealTimers() })
 
+  it('says whether the chats could be read, all of them', async () => {
+    const { files, backend } = environment()
+    files.set('a', { rev: 1, json: JSON.stringify(chat('a', 'env://@/home/agent/shop')) })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const read = async (over: Partial<ChatBackend>) => {
+      const phone = device('phone-1', { ...backend, ...over })
+      await phone.sync.attachRemoteChats(phone.source)
+      return phone.sync.syncEnv(phone.at)
+    }
+    const away = async () => { throw new Error('no route') }
+    expect(await read({})).toBe(true)
+    expect(await read({ chatsList: away })).toBe(false)
+    expect(await read({ chatsFetch: away })).toBe(false)
+    warn.mockRestore()
+  })
+
   it('carries chats, edits and deletes between a phone and a desktop', async () => {
     const { files, backend } = environment()
     const phone = device('phone-1', backend)

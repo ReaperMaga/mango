@@ -34,11 +34,13 @@ export type ChatSections = Record<SectionKey, Thread[]>
  * another computer has going in a chat, which the phone only watches: one waiting on its person needs them as much as
  * one waiting here. The order is the list's (chats moved by hand on the desktop, then the newest made): activity never
  * moves a chat. With `mixed` projects, whose places say nothing to each other, only the newest made comes first.
+ * A settled chat with something going on under it (`under`: a fork that needs the person) is still open.
  */
 export function chatSections(
   chats: readonly Thread[],
   elsewhere: (id: string) => Pick<ElsewhereRun, 'status'> | null | undefined = () => null,
   mixed = false,
+  under: (chat: Thread) => boolean = () => false,
 ): ChatSections {
   const out: ChatSections = { needs: [], open: [], settled: [] }
   for (const c of [...chats].sort(mixed ? (a, b) => b.createdAt - a.createdAt : byListOrder)) {
@@ -46,7 +48,7 @@ export function chatSections(
       case 'waiting': out.needs.push(c); break
       case 'working': (elsewhere(c.id)?.status === 'waiting' ? out.needs : out.open).push(c); break
       case 'error': out.open.push(c); break
-      case 'done': out.settled.push(c); break
+      case 'done': (under(c) ? out.open : out.settled).push(c); break
       case 'archived': break
     }
   }

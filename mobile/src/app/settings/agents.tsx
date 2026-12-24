@@ -11,7 +11,7 @@ import { CircleDashed, QrCode, Server } from 'lucide-react-native'
 import { AGENTS, type AgentId } from '~/types/chat'
 import type { AgentUsage } from '~/agents/types'
 import { useT } from '@/i18n'
-import { useTheme } from '@/theme'
+import { space, useTheme } from '@/theme'
 import { AgentIcon, Banner, Button, EmptyState, icon, ListRow, ListSection, Sheet, Spinner, Status, haptic } from '@/ui'
 import { hasUsage, readUsage } from '@/agents/usage'
 import { backend } from '@/remote'
@@ -139,7 +139,7 @@ export default function AgentsScreen() {
 
       {!auth && !authError
         ? (
-            <View style={{ alignItems: 'center', padding: 24 }}>
+            <View style={{ alignItems: 'center', padding: space[6] }}>
               <Spinner size={20} label={tr('Checking the agents')} />
             </View>
           )

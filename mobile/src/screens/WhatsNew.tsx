@@ -1,22 +1,23 @@
 import { View } from 'react-native'
 import { Sparkles, Wrench } from 'lucide-react-native'
-import { useT } from '@/i18n'
+import { useLocale, useT } from '@/i18n'
 import { makeStyles, space, useTheme } from '@/theme'
 import { Button, ButtonRow, edge, icon, line, Text } from '@/ui'
-import { groupItems, type PhoneRelease, type WhatsNewItem } from '@/whatsNew'
+import { groupItems, noteText, type PhoneRelease, type WhatsNewItem } from '@/whatsNew'
 
 /** How many items the card on Home lists before "See all". */
 export const CARD_ITEMS = 3
 
-/** A change: a gray mark for new or fixed, then its sentence, in English as it was written. */
+/** A change: a gray mark for new or fixed, then its sentence. */
 function Item({ item }: { item: WhatsNewItem }) {
   const t = useTheme()
   const s = useStyles()
+  const locale = useLocale()
   const Icon = item.kind === 'new' ? Sparkles : Wrench
   return (
     <View style={s.item}>
       <View style={s.icon}><Icon size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} /></View>
-      <Text variant="bodySm" style={s.text}>{item.text}</Text>
+      <Text variant="bodySm" style={s.text}>{noteText(item, locale)}</Text>
     </View>
   )
 }
@@ -25,7 +26,7 @@ function Item({ item }: { item: WhatsNewItem }) {
 export function WhatsNewList({ release }: { release: PhoneRelease }) {
   const s = useStyles()
   const g = groupItems(release.items)
-  return <View style={s.list}>{[...g.new, ...g.fix].map(item => <Item key={item.text} item={item} />)}</View>
+  return <View style={s.list}>{[...g.new, ...g.fix].map(item => <Item key={noteText(item, 'en')} item={item} />)}</View>
 }
 
 /**
@@ -41,7 +42,7 @@ export function WhatsNewCard({ release, onMore, onDismiss }: { release: PhoneRel
   return (
     <View style={s.card} accessibilityRole="summary" accessibilityLabel={title}>
       <Text variant="label" accessibilityRole="header">{title}</Text>
-      {items.slice(0, CARD_ITEMS).map(item => <Item key={item.text} item={item} />)}
+      {items.slice(0, CARD_ITEMS).map(item => <Item key={noteText(item, 'en')} item={item} />)}
       <ButtonRow style={s.actions}>
         <Button label={items.length > CARD_ITEMS ? tr('m.tools.seeAll', { n: items.length }) : tr('m.tools.seeDetails')} size="sm" onPress={onMore} />
         <Button label={tr('m.kit.dismiss')} size="sm" variant="ghost" onPress={onDismiss} />

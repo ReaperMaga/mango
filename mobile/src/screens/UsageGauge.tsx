@@ -1,6 +1,6 @@
 import { View } from 'react-native'
 import { useT } from '@/i18n'
-import { makeStyles } from '@/theme'
+import { makeStyles, space } from '@/theme'
 import { Level, Text } from '@/ui'
 import { percentText, usageLevel, type UsageLevel } from './usageText'
 
@@ -25,7 +25,7 @@ export function UsageGauge({ percent }: { percent: number }) {
 }
 
 const useStyles = makeStyles(() => ({
-  wrap: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  wrap: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
   bar: { alignSelf: 'center', width: 64 },
   number: { minWidth: 40, textAlign: 'right' },
 }))

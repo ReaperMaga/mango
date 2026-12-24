@@ -64,7 +64,7 @@ function Limit({ agentName, window: w, now }: { agentName: string; window: Usage
 const useStyles = makeStyles(() => ({
   about: { flexShrink: 1 },
   line: { paddingHorizontal: edge.start, paddingVertical: space[2] },
-  limit: { minHeight: height.row, justifyContent: 'center', gap: 6, paddingHorizontal: edge.start, paddingVertical: 6 },
+  limit: { minHeight: height.row, justifyContent: 'center', gap: space[1], paddingHorizontal: edge.start, paddingVertical: space[1] },
   // The reset goes under the name when large text leaves no room beside it.
   words: { flexDirection: 'row', alignItems: 'baseline', gap: space[2] },
   what: { flex: 1, minWidth: 0, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: space[2] },

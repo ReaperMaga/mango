@@ -68,7 +68,7 @@ const useStyles = makeStyles(t => ({
   group: { gap: space[2] },
   // The cells' own padding is the gap, so a short last line keeps its columns.
   grid: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -space[1], rowGap: space[3] },
-  cell: { paddingHorizontal: space[1], gap: 6 },
+  cell: { paddingHorizontal: space[1], gap: space[1] },
   // The frame and the ring are in the page's colours; only the window inside is painted in the swatch's scheme.
   frame: { borderWidth: 1, borderColor: t.colors.line, borderRadius: t.radius.sm },
   frameOn: { outlineWidth: 2, outlineOffset: 2, outlineStyle: 'solid', outlineColor: t.colors.accent },

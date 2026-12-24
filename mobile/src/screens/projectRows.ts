@@ -68,6 +68,54 @@ function familyOf(chat: Thread, kids: Kids, depth: number, above: ReadonlySet<st
     .flatMap(t => [{ chat: t, depth }, ...familyOf(t, kids, depth + 1, new Set([...above, t.id]))])
 }
 
+type SubsChoice = ReadonlyMap<string, boolean>
+/** A chat and what hangs under it. Deeper rows follow the row they belong to. */
+export type FamilyRow = { key: string; depth: number } & (
+  | { kind: 'chat'; chat: Thread }
+  | { kind: 'sub'; chat: Thread }
+  | { kind: 'subs'; chat: Thread; count: number; working: number; open: boolean }
+)
+
+/** Something the person would look for: it is never behind "N more". */
+export function lively(chat: Thread, elsewhere: Elsewhere): boolean {
+  const { status } = shownChat(chat, elsewhere)
+  return status === 'running' || status === 'queued' || status === 'waiting' || hasUnreadResult(chat) || (!chat.seen && chat.status === 'error')
+}
+
+/** The same of a fork or a called chat under it. What a sub-agent does is its chat's own run, which says it. */
+export const livelyUnder = (chat: Thread, kids: Kids, elsewhere: Elsewhere): boolean =>
+  familyOf(chat, kids, 0).some(x => !x.chat.parentId && lively(x.chat, elsewhere))
+
+/** A chat and what is under it. Several finished ones fold into one row; the person's own choice (`subs`) holds. */
+export function familyRows(chat: Thread, depth: number, kids: Kids, elsewhere: Elsewhere, subs: SubsChoice): FamilyRow[] {
+  const under = familyOf(chat, kids, depth + 1)
+  const working = under.filter(x => ['running', 'queued'].includes(shownChat(x.chat, elsewhere).status)).length
+  const out: FamilyRow[] = [{ kind: 'chat', key: chat.id, depth, chat }]
+  const many = under.length > 1
+  const open = !many || (subs.get(chat.id) ?? (!!working || livelyUnder(chat, kids, elsewhere)))
+  if (many) out.push({ kind: 'subs', key: `${chat.id}:subs`, depth: depth + 1, chat, count: under.length, working, open })
+  if (open) out.push(...under.map(x => ({ kind: 'sub' as const, key: x.chat.id, depth: x.depth, chat: x.chat })))
+  return out
+}
+
+/** The chats that are not in the team of one of these runs: those are on their run's own page. A run that is gone leaves ordinary chats. */
+export function outsideRuns(threads: readonly Thread[], runs: readonly Orchestration[]): Thread[] {
+  const known = new Set(runs.map(r => r.id))
+  const team = new Set(runs.flatMap(r => Object.values(r.chats)))
+  return threads.filter(t => !team.has(t.id) && !(t.team && known.has(t.team.run)))
+}
+
+/** A project's newest run that is neither put away nor still being set up. */
+export const currentRun = (runs: readonly Orchestration[], path: string): Orchestration | null =>
+  runs.filter(r => r.projectPath === path && !r.archived && r.status !== 'draft').sort((a, b) => b.createdAt - a.createdAt)[0] ?? null
+
+/** The chats a project's page lists, without those under another one or in a run's team. `threads`: the project's own. */
+export function projectChats(threads: readonly Thread[], runs: readonly Orchestration[]): { live: Thread[]; archived: Thread[] } {
+  // A chat's worktree opened as a project keeps its chats, which name the project they started in.
+  const lists = [...chatsByProject(outsideRuns(threads, runs)).values()]
+  return { live: lists.flatMap(l => l.live), archived: lists.flatMap(l => l.archived) }
+}
+
 /** The team's chats of a run that are here. */
 const teamOf = (run: Orchestration, threads: readonly Thread[]) => {
   const ids = new Set(Object.values(run.chats))
@@ -99,25 +147,28 @@ export function knownRuns(read: Record<string, readonly TeamRun[] | undefined>, 
   return out
 }
 
+/** The runs that wait for the person, the newest first: a decision, or an approval or a question in the team's chats. */
+export const askingRuns = (runs: readonly Orchestration[], threads: readonly Thread[], elsewhere: Elsewhere, tr: Translate): Orchestration[] =>
+  runs.filter(r => !r.archived && r.status !== 'draft' && runText(r, threads, elsewhere, tr).needsYou).sort((a, b) => b.createdAt - a.createdAt)
+
 /**
- * The projects with chats or a run, the one with the newest chat first. That is when the chat was made, not when it
- * last changed: nothing moves while agents answer.
+ * The projects with chats or a run and those `found` in the environments, the one with the newest chat first. That is
+ * when the chat was made, not when it last changed: nothing moves while agents answer. Those without any follow by name.
  */
-export function homeProjects(threads: readonly Thread[], kids: Kids, runs: readonly Orchestration[], elsewhere: Elsewhere): HomeProject[] {
-  const index = chatsByProject([...threads], new Set(runs.map(r => r.id)))
+export function homeProjects(threads: readonly Thread[], kids: Kids, runs: readonly Orchestration[], elsewhere: Elsewhere, found: readonly string[] = []): HomeProject[] {
+  const index = chatsByProject(outsideRuns(threads, runs))
   const current = new Map<string, Orchestration>()
-  for (const run of runs) {
-    if (run.archived || run.status === 'draft') continue
-    const known = current.get(run.projectPath)
-    if (!known || run.createdAt > known.createdAt) current.set(run.projectPath, run)
+  for (const { projectPath } of runs) {
+    const run = current.has(projectPath) ? null : currentRun(runs, projectPath)
+    if (run) current.set(projectPath, run)
   }
-  const paths = [...new Set([...[...index].filter(([, l]) => l.live.length).map(([path]) => path), ...current.keys()])]
+  const paths = [...new Set([...index.keys(), ...current.keys(), ...found])]
   const names = new Map(paths.map(path => [path, projectName(path)]))
   const made = new Map<string, number>()
   const projects = paths.map((path): HomeProject => {
     const { live = [], archived = [] } = index.get(path) ?? {}
     const run = current.get(path) ?? null
-    made.set(path, Math.max(0, ...live.map(c => c.createdAt), ...archived.map(c => c.createdAt)) || run?.createdAt || 0)
+    made.set(path, live.reduce((newest, c) => Math.max(newest, c.createdAt), 0) || run?.createdAt || 0)
     const team = run ? teamOf(run, threads) : []
     // Forks and called chats are counted too: folded away, the project's row is all that speaks for them.
     const activity = sidebarActivity(live.flatMap(c => [c, ...familyOf(c, kids, 0).map(x => x.chat).filter(x => !x.parentId)]).map(c => shownChat(c, elsewhere)))
@@ -162,47 +213,38 @@ export interface TreeChoices {
   /** The lists of this project that show all of their chats. */
   more: ReadonlySet<ChatList>
   /** The person's own choice per chat: what is under it shown or folded. */
-  subs: ReadonlyMap<string, boolean>
+  subs: SubsChoice
 }
 
-/** Open on Home unless the person folded it. */
-export const isOpen = (folds: SidebarFolds | undefined) => folds?.open !== false
+/** Open on Home unless the person folded it. One with nothing going on in it is folded until they open it. */
+export const isOpen = (p: Pick<HomeProject, 'live' | 'run'>, folds: SidebarFolds | undefined) => folds?.open ?? !!(p.live.length || p.run)
+
+/** The chats a project shows as open, those that need the person first, and the settled ones. One with something going on under it is not put away. */
+function openAndSettled(p: Pick<HomeProject, 'live'>, kids: Kids, elsewhere: Elsewhere) {
+  const parts = sidebarSections(p.live.map(c => shownChat(c, elsewhere)), [], () => true)
+  const needs = new Set(parts.needs.map(c => c.id))
+  const settled = new Set(parts.settled.filter(c => !livelyUnder(c, kids, elsewhere)).map(c => c.id))
+  return {
+    // The rows carry the chats themselves; what another computer does with one is said beside it.
+    open: [...p.live.filter(c => needs.has(c.id)), ...p.live.filter(c => !needs.has(c.id) && !settled.has(c.id))],
+    settled: p.live.filter(c => settled.has(c.id)),
+  }
+}
 
 /** A project's row and, while it is open, what hangs under it. */
 export function projectRows(p: HomeProject, kids: Kids, elsewhere: Elsewhere, { folds, more, subs }: TreeChoices): ProjectRow[] {
   const rows: Array<{ key: string; depth: number } & RowKind> = [{ kind: 'project', key: p.path, depth: 0 }]
-  const status = (c: Thread) => shownChat(c, elsewhere).status
-  const busy = (c: Thread) => status(c) === 'running' || status(c) === 'queued'
-  /** Something the person would look for: it is never behind "N more". */
-  const lively = (c: Thread) => busy(c) || status(c) === 'waiting' || hasUnreadResult(c) || (!c.seen && c.status === 'error')
-
-  /** A chat and what is under it. Several finished ones fold into one row; the person's own choice holds. */
-  const withFamily = (chat: Thread, depth: number): typeof rows => {
-    const under = familyOf(chat, kids, depth + 1)
-    const working = under.filter(x => busy(x.chat)).length
-    const out: typeof rows = [{ kind: 'chat', key: chat.id, depth, chat }]
-    const many = under.length > 1
-    const calm = !under.some(x => lively(x.chat) && !x.chat.parentId) && !working
-    const open = !many || (subs.get(chat.id) ?? !calm)
-    if (many) out.push({ kind: 'subs', key: `${chat.id}:subs`, depth: depth + 1, chat, count: under.length, working, open })
-    if (open) out.push(...under.map(x => ({ kind: 'sub' as const, key: x.chat.id, depth: x.depth, chat: x.chat })))
-    return out
-  }
   const list = (id: ChatList, chats: Thread[], depth: number, limit?: number) => {
-    const alive = (c: Thread) => lively(c) || familyOf(c, kids, 0).some(x => !x.chat.parentId && lively(x.chat))
+    const alive = (c: Thread) => lively(c, elsewhere) || livelyUnder(c, kids, elsewhere)
     const few = sidebarShown(chats, id === 'open' ? alive : () => false, limit)
     const everything = more.has(id)
-    rows.push(...(everything ? chats : few.shown).flatMap(c => withFamily(c, depth)))
+    rows.push(...(everything ? chats : few.shown).flatMap(c => familyRows(c, depth, kids, elsewhere, subs)))
     if (few.rest) rows.push(everything ? { kind: 'less', key: `${p.path}:less:${id}`, depth, list: id } : { kind: 'more', key: `${p.path}:more:${id}`, depth, list: id, count: few.rest })
   }
 
-  if (isOpen(folds)) {
-    const shown = new Map(p.live.map(c => [c.id, c]))
-    const parts = sidebarSections(p.live.map(c => shownChat(c, elsewhere)), p.archived, () => true)
-    // The rows carry the chats themselves; what another computer does with one is said beside it.
-    const own = (chats: Thread[]) => chats.map(c => shown.get(c.id) ?? c)
+  if (isOpen(p, folds)) {
+    const { open, settled } = openAndSettled(p, kids, elsewhere)
     if (p.run && !p.runSettled) rows.push({ kind: 'run', key: p.run.id, depth: 1, run: p.run })
-    const open = own([...parts.needs, ...parts.active])
     list('open', open, 1)
     if (!open.length) rows.push({ kind: 'empty', key: `${p.path}:empty`, depth: 1 })
     const past = (id: 'settled' | 'archived', chats: Thread[], run: Orchestration | null) => {
@@ -212,16 +254,16 @@ export function projectRows(p: HomeProject, kids: Kids, elsewhere: Elsewhere, { 
       if (run) rows.push({ kind: 'run', key: run.id, depth: 2, run })
       list(id, chats, 2, PAST_CHATS)
     }
-    past('settled', own(parts.settled), p.runSettled ? p.run : null)
-    past('archived', parts.archived, null)
+    past('settled', settled, p.runSettled ? p.run : null)
+    past('archived', p.archived, null)
   }
   const lines = treeLines(rows.map(r => r.depth))
   return rows.map((r, i) => ({ ...r, lines: lines[i]!, opens: (rows[i + 1]?.depth ?? 0) > r.depth }))
 }
 
 /** How many chats the project's menu can bring back. */
-export const pastCounts = (p: HomeProject) => ({
-  settled: p.live.filter(c => c.status === 'done').length + (p.runSettled ? 1 : 0),
+export const pastCounts = (p: HomeProject, kids: Kids, elsewhere: Elsewhere) => ({
+  settled: openAndSettled(p, kids, elsewhere).settled.length + (p.runSettled ? 1 : 0),
   archived: p.archived.length,
 })
 

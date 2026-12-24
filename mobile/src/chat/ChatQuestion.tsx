@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { View } from 'react-native'
+import { useRef, useState } from 'react'
+import { View, type TextInputInstance } from 'react-native'
 import type { AgentQuestion, Part, QuestionAnswers } from '~/types/chat'
 import { useT } from '@/i18n'
 import { makeStyles, space } from '@/theme'
@@ -23,8 +23,8 @@ const isOption = (q: AgentQuestion, v: string) => q.options.some(o => o.label ==
 /**
  * Questions for the person (the desktop's `ChatQuestion.vue`): Claude Code's AskUserQuestion,
  * Codex's request_user_input, an MCP server's form. While pending: each question with its options
- * (one, or several when it allows), an answer in one's own words where it may be typed (its field opens
- * under the last option; without options there is only the field); then Dismiss or Answer. Secret
+ * (one, or several when it allows), an answer in one's own words where it may be typed (its field is the
+ * last option, and typing picks it; without options there is only the field); then Dismiss or Answer. Secret
  * answers are hidden as typed and never kept. Settled: what was answered, in a few quiet lines.
  */
 export function ChatQuestion({ part, agentName, onAnswer }: ChatQuestionProps) {
@@ -35,8 +35,8 @@ export function ChatQuestion({ part, agentName, onAnswer }: ChatQuestionProps) {
     const text = preset.find(v => !isOption(q, v)) ?? ''
     return { labels: preset.filter(v => isOption(q, v)), other: !!text && q.options.length > 0, text }
   }))
-  /** The question whose own answer was just picked: its field takes the keyboard. */
-  const [opened, setOpened] = useState<number | null>(null)
+  /** The fields for one's own answer: picking it takes the keyboard there. */
+  const fields = useRef<Array<TextInputInstance | null>>([])
 
   const update = (qi: number, f: (p: Picked) => Picked) => setPicked(all => all.map((p, i) => (i === qi ? f(p) : p)))
   const toggle = (qi: number, label: string) => {
@@ -47,10 +47,15 @@ export function ChatQuestion({ part, agentName, onAnswer }: ChatQuestionProps) {
   }
   const pickOther = (qi: number, on: boolean) => {
     const q = part.questions[qi]!
-    setOpened(qi)
+    if (on) fields.current[qi]?.focus()
     update(qi, p => ({ ...p, other: on, labels: on && !q.multiSelect ? [] : p.labels }))
   }
-  const type = (qi: number, text: string) => update(qi, p => ({ ...p, text }))
+  /** Something written picks the option it belongs to, as on the desktop. */
+  const type = (qi: number, text: string) => {
+    const q = part.questions[qi]!
+    const own = !!text.trim() && q.options.length > 0
+    update(qi, p => ({ ...p, text, other: p.other || own, labels: own && !q.multiSelect ? [] : p.labels }))
+  }
 
   const answerOf = (qi: number): string[] => {
     const q = part.questions[qi]!
@@ -108,13 +113,14 @@ export function ChatQuestion({ part, agentName, onAnswer }: ChatQuestionProps) {
         const other = q.placeholder ?? tr('chat.question.other')
         const field = (
           <TextField
+            ref={(el) => { fields.current[qi] = el }}
+            style={s.answer}
             value={p.text}
             onChangeText={v => type(qi, v)}
-            placeholder={(!q.options.length && q.placeholder) || tr(q.format ? 'chat.question.aNumber' : 'chat.question.yourAnswer')}
+            placeholder={q.placeholder ?? tr(q.options.length ? 'chat.question.other' : q.format ? 'chat.question.aNumber' : 'chat.question.yourAnswer')}
             accessibilityLabel={q.options.length ? tr('chat.question.ownAnswer', { question: q.question }) : q.question}
             keyboardType={q.format ? (q.format === 'integer' ? 'number-pad' : 'decimal-pad') : 'default'}
             secureTextEntry={q.secret}
-            autoFocus={opened === qi}
             autoCapitalize="none"
             autoCorrect={!q.secret}
             returnKeyType="done"
@@ -137,11 +143,15 @@ export function ChatQuestion({ part, agentName, onAnswer }: ChatQuestionProps) {
                       ? <Checkbox key={oi} label={o.label} hint={o.description} value={p.labels.includes(o.label)} onChange={() => toggle(qi, o.label)} />
                       : <Radio key={oi} label={o.label} hint={o.description} option={o.label} value={p.labels[0] ?? null} onChange={() => toggle(qi, o.label)} />)}
                     {typed(q)
-                      ? q.multiSelect
-                        ? <Checkbox label={other} value={p.other} onChange={on => pickOther(qi, on)} />
-                        : <Radio label={other} option="other" value={p.other ? 'other' : null} onChange={() => pickOther(qi, true)} />
+                      ? (
+                          <View style={s.own}>
+                            {q.multiSelect
+                              ? <Checkbox bare label={other} value={p.other} onChange={on => pickOther(qi, on)} />
+                              : <Radio bare label={other} option="other" value={p.other ? 'other' : null} onChange={() => pickOther(qi, true)} />}
+                            {field}
+                          </View>
+                        )
                       : null}
-                    {typed(q) && p.other ? field : null}
                   </View>
                 )
               : field}
@@ -172,7 +182,8 @@ const useStyles = makeStyles(t => ({
   },
   question: { gap: space[1], marginTop: space[1] },
   acts: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: space[2], marginTop: space[1] },
-  done: { gap: 2, paddingVertical: space[1] },
+  own: { flexDirection: 'row' },
+  done: { gap: space[1], paddingVertical: space[1] },
   answered: { flexDirection: 'row', gap: space[3] },
   asked: { flexShrink: 0, maxWidth: '45%' },
   answer: { flex: 1 },

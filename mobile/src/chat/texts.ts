@@ -9,7 +9,7 @@ const rules = chatTextRules(lookup)
 
 export const { chatTitle, toolLabel, toolSummary, askTitle, approvalReason, contextPart } = rules
 
-/** Why the phone's `/ask` did not go out or came back without an answer (`state/threads.ts`). */
+/** Why the phone's `/ask` did not go out or came back without an answer, as releases up to 0.7 wrote it. */
 const OWN = new Map<string, Key>([
   ['Only a top-level chat can ask another agent.', 'm.chat.askNested'],
   ['Use /ask codex <question> with a plain text question and no attachments.', 'm.chat.askUsage'],

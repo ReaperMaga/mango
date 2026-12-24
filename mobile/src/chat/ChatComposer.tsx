@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Animated, Image, Linking, Platform, Pressable, ScrollView, TextInput, useWindowDimensions, View, type TextInputInstance } from 'react-native'
+import { Animated, Image, Linking, Platform, Pressable, ScrollView, TextInput, View, type TextInputInstance } from 'react-native'
 import { useRouter } from 'expo-router'
 import { ArrowUp, ChevronDown, FileText, Mic, Paperclip, Square, X } from 'lucide-react-native'
 import { AGENTS, EFFORT_LABELS, type AgentId, type ContextUsage, type PermissionMode } from '~/types/chat'
@@ -134,9 +134,8 @@ export function ChatComposer(props: ChatComposerProps) {
       ? tr(steer ? 'chat.composer.steerPlaceholder' : 'chat.composer.queuePlaceholder')
       : props.started ? tr('chat.composer.replyPlaceholder') : tr('chat.composer.placeholder', { agent: name }))
   const effortText = effort ? (effort in EFFORT_LABELS ? tr(`chat.effort.levels.${effort}` as Key) : effort) : null
-  /** The context window, once it runs short: only then does it take room in the bar, and not on the narrowest phones. */
-  const roomy = useWindowDimensions().width >= 360
-  const short = roomy && props.context && props.onContext && contextLevel(props.context) !== 'ok' ? props.context : null
+  /** The context window, once it runs short: only then does it take room in the bar. */
+  const short = props.context && props.onContext && contextLevel(props.context) !== 'ok' ? props.context : null
   const sendInk = canSend ? t.colors.accentFg : t.colors.fgSubtle
 
   const send = () => {
@@ -209,10 +208,9 @@ export function ChatComposer(props: ChatComposerProps) {
             : props.draftOnly
               ? null
               : (
-                  <>
+                  <View style={s.words}>
                     <TextButton
                       label={shownModel}
-                      keeps
                       a11y={`${name}: ${shownModel}${effortText ? `, ${tr('chat.effort.is', { level: effortText })}` : ''}`}
                       onPress={() => setSheet('model')}
                       disabled={!onModelChange && !onEffortChange}
@@ -223,46 +221,47 @@ export function ChatComposer(props: ChatComposerProps) {
                       onPress={() => setSheet('mode')}
                       disabled={!onModeChange}
                     />
-                  </>
+                  </View>
                 )}
-          <View style={s.spacer} />
-          {short && !dictation.busy ? <ContextButton usage={short} agentName={name} onPress={props.onContext!} /> : null}
-          {!dictation.busy && props.onAttach
-            ? <IconButton icon={Paperclip} label={tr('m.composer.attachFiles')} disabled={disabled} onPress={props.onAttach} />
-            : null}
-          {disabled
-            ? null
-            : dictation.phase === 'stopping'
-              ? <View style={s.target}><Spinner label={micLabel} /></View>
-              : (
-                  <IconButton
-                    icon={listening ? Square : Mic}
-                    label={micLabel}
-                    active={listening}
-                    edge={props.draftOnly ? 'end' : undefined}
-                    disabled={dictation.phase === 'starting'}
-                    onPress={dictation.toggle}
-                  />
-                )}
-          {running && onStop ? <Button label={tr('chat.stop')} size="sm" haptic="medium" onPress={onStop} /> : null}
-          {props.draftOnly
-            ? null
-            : (
-                <Pressable
-                  onPress={send}
-                  disabled={!canSend}
-                  accessibilityRole="button"
-                  accessibilityLabel={tr(steer ? 'chat.queue.steer' : running ? 'chat.composer.queue' : 'chat.composer.send')}
-                  accessibilityState={{ disabled: !canSend }}
-                  style={s.target}
-                >
-                  {({ pressed }) => (
-                    <View style={[s.send, canSend && s.sendOn, canSend && pressed && s.sendPressed]}>
-                      <ArrowUp size={icon.size} strokeWidth={icon.stroke} color={sendInk} />
-                    </View>
+          <View style={s.tools}>
+            {short && !dictation.busy ? <ContextButton usage={short} agentName={name} onPress={props.onContext!} /> : null}
+            {!dictation.busy && props.onAttach
+              ? <IconButton icon={Paperclip} label={tr('m.composer.attachFiles')} disabled={disabled} onPress={props.onAttach} />
+              : null}
+            {disabled
+              ? null
+              : dictation.phase === 'stopping'
+                ? <View style={s.target}><Spinner label={micLabel} /></View>
+                : (
+                    <IconButton
+                      icon={listening ? Square : Mic}
+                      label={micLabel}
+                      active={listening}
+                      edge={props.draftOnly ? 'end' : undefined}
+                      disabled={dictation.phase === 'starting'}
+                      onPress={dictation.toggle}
+                    />
                   )}
-                </Pressable>
-              )}
+            {running && onStop ? <Button label={tr('chat.stop')} size="sm" haptic="medium" onPress={onStop} /> : null}
+            {props.draftOnly
+              ? null
+              : (
+                  <Pressable
+                    onPress={send}
+                    disabled={!canSend}
+                    accessibilityRole="button"
+                    accessibilityLabel={tr(steer ? 'chat.queue.steer' : running ? 'chat.composer.queue' : 'chat.composer.send')}
+                    accessibilityState={{ disabled: !canSend }}
+                    style={s.target}
+                  >
+                    {({ pressed }) => (
+                      <View style={[s.send, canSend && s.sendOn, canSend && pressed && s.sendPressed]}>
+                        <ArrowUp size={icon.size} strokeWidth={icon.stroke} color={sendInk} />
+                      </View>
+                    )}
+                  </Pressable>
+                )}
+          </View>
         </View>
       </ComposerBox>
 
@@ -369,44 +368,48 @@ function Recording({ phase, seconds, level, simulated }: { phase: string; second
   )
 }
 
-/** The model or the permissions: a word that opens its sheet. When both do not fit, the model `keeps` its name up to a third of the row. */
-function TextButton({ label, a11y, onPress, disabled, keeps }: { label: string; a11y: string; onPress: () => void; disabled?: boolean; keeps?: boolean }) {
+/** The model or the permissions: a word that opens its sheet, always whole. */
+function TextButton({ label, a11y, onPress, disabled }: { label: string; a11y: string; onPress: () => void; disabled?: boolean }) {
   const t = useTheme()
   const s = useStyles()
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled}
-      hitSlop={{ top: (height.row - height.small) / 2, bottom: (height.row - height.small) / 2 }}
+      hitSlop={{ top: SLOP, bottom: SLOP }}
       accessibilityRole="button"
       accessibilityLabel={a11y}
       accessibilityState={{ disabled: !!disabled }}
-      style={({ pressed }) => [s.word, keeps && s.wordKeeps, pressed && s.wordPressed]}
+      style={({ pressed }) => [s.word, pressed && s.wordPressed]}
     >
-      <Text variant="bodySm" tone="muted" numberOfLines={1} maxFontSizeMultiplier={1.3} style={s.shrink}>{label}</Text>
+      <Text variant="bodySm" tone="muted" numberOfLines={2} maxFontSizeMultiplier={1.3} style={s.shrink}>{label}</Text>
       {disabled ? null : <View style={s.chevron}><ChevronDown size={icon.small} strokeWidth={icon.stroke} color={t.colors.fgSubtle} /></View>}
     </Pressable>
   )
 }
 
 /** Around a word, so its pressed fill has room; the word itself keeps the edge. */
-const WORD_PAD = 5
+const WORD_PAD = space[1]
+/** Above and below a word: its target is 44pt high. */
+const SLOP = (height.row - height.small) / 2
 
 const useStyles = makeStyles(t => ({
   input: {
     minHeight: 2 * t.type.chat.lineHeight + space[3],
     maxHeight: 6 * t.type.chat.lineHeight + space[3],
     paddingHorizontal: COMPOSER_PAD,
-    paddingTop: 10,
-    paddingBottom: 2,
+    paddingTop: space[2],
+    paddingBottom: space[1],
     ...t.type.chat,
     color: t.colors.fg,
     textAlignVertical: 'top',
   },
   /** The browser's own focus outline: the box's line already shows focus. There the field has to be told to grow with its text. */
   web: { outlineStyle: 'solid', outlineWidth: 0, ...({ fieldSizing: 'content' } as object) },
-  bar: { flexDirection: 'row', alignItems: 'center', minHeight: height.row, paddingHorizontal: COMPOSER_PAD },
-  spacer: { flexGrow: 1 },
+  // The words lead and stay whole. Where they and the buttons do not fit on one line, the buttons go under them.
+  bar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', minHeight: height.row, paddingHorizontal: COMPOSER_PAD },
+  words: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: space[2], rowGap: SLOP * 2, paddingVertical: SLOP, maxWidth: '100%', marginHorizontal: -WORD_PAD },
+  tools: { flexDirection: 'row', alignItems: 'center', marginLeft: 'auto' },
   shrink: { flexShrink: 1 },
   chevron: { flexShrink: 0 },
   word: {
@@ -416,13 +419,10 @@ const useStyles = makeStyles(t => ({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 2,
-    marginHorizontal: -WORD_PAD,
-    marginRight: space[1],
     paddingHorizontal: WORD_PAD,
     borderRadius: t.radius.sm,
     borderCurve: 'continuous',
   },
-  wordKeeps: { flexShrink: 0, maxWidth: '37%' },
   wordPressed: { backgroundColor: t.colors.bgHover },
   target: { width: height.row, height: height.row, alignItems: 'center', justifyContent: 'center', marginRight: -(height.row - height.small) / 2 },
   send: {

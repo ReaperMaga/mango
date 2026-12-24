@@ -3,7 +3,7 @@ import type { AgentId, Attachment, BackgroundTask, LinkedItem, Message, Part, Pe
 import { AGENTS, awaitsUser } from '~/types/chat'
 import { createdBy, linkFromRef } from '~/utils/githubLinks'
 import { replyPrompt } from '~/utils/replies'
-import { parseAsk, calledHistory, callLabel, finalReply, failureOf, addCarry, carryEntry, carryLead } from '~/utils/callAgent'
+import { isAsk, parseAsk, calledHistory, callLabel, finalReply, failureOf, addCarry, carryEntry, carryLead } from '~/utils/callAgent'
 import { transcript, transcriptBody } from '~/utils/transcript'
 import { createPrPrompt } from '~/utils/createPr'
 import { createReleasePrompt } from '~/utils/createRelease'
@@ -13,11 +13,12 @@ import { t as tr } from '@/i18n'
 import { backend } from '@/remote'
 import { forgeOfProject, knownProvider } from '@/state/forges'
 import { attachRemoteChats, noteSaved } from '@/remote/chatSync'
+import { cachedCatalog } from '@/agents/models'
 import { answerQuestion as answerRun, interruptRun, isRunning, readAgentContext, respondApproval, runAgentTurn, steerRun, stopTask } from '@/agents/run'
 import { type ChatFiles, ChatHistory } from '@/state/chatHistory'
 import { chatFiles } from '@/state/chatFiles'
 import type { FollowUp } from '@/state/prefsModel'
-import { readOnlyChat, byListOrder, errorText, isBusy, isClear, isCommand, isSafeId, normalizeLoaded, runElsewhere, stillMarked, titleFrom, uid, type ElsewhereRun, type StatusMark } from '@/state/threadModel'
+import { readOnlyChat, errorText, isBusy, isClear, isCommand, isSafeId, normalizeLoaded, runElsewhere, stillMarked, titleFrom, uid, type ElsewhereRun, type StatusMark } from '@/state/threadModel'
 
 /**
  * The phone's chats: a zustand port of the desktop's `app/stores/threads.ts`, without what only a
@@ -27,8 +28,8 @@ import { readOnlyChat, byListOrder, errorText, isBusy, isClear, isCommand, isSaf
  *
  * Chats are immutable snapshots: change one only through `edit` (or the actions), which replaces
  * it with a changed copy, so a component that selects a chat or a message re-renders when it
- * changes. Selectors that build a list (`byProject`) return a new array each time: use them with
- * `useShallow` (`zustand/react/shallow`).
+ * changes. A selector that builds a list returns a new array each time: use it with `useShallow`
+ * (`zustand/react/shallow`).
  *
  * Saving: every change marks the chat for the debounced save (`persist`), which writes the phone's
  * own copy (`chatHistory.ts`) and hands remote projects' chats to `chatSync` for their environment.
@@ -107,9 +108,6 @@ export interface ThreadsState {
 
   /* ---- reading ---- */
   byId(id: string | null | undefined): Thread | null
-  /** A project's chats in list order, without archived ones and sub-agents (those sit under their parent). */
-  byProject(path: string): Thread[]
-  archivedFor(path: string): Thread[]
   /** The sub-agent chats a chat (or a sub-agent) started, oldest first. */
   childrenOf(id: string): Thread[]
   /** The top-level chat a sub-agent chat belongs to (a top-level chat is its own). */
@@ -261,6 +259,41 @@ const handingOff = new Set<string>()
 /** Chats whose context window was already read from the CLI while the app runs (`readContext`). */
 const contextTried = new Set<string>()
 
+/** The agents a chat here can ask. Providers run on the desktop only. */
+const CALLABLE = (['claude', 'codex', 'opencode'] as const).map(id => ({ id, name: AGENTS[id].name }))
+
+type Ask = { ok: true; agent: AgentId; model: string | null; question: string } | { ok: false; problem: string }
+
+/** An `/ask` message as the chat can act on it, or the problem to say (the desktop's `_parseAsk`, in the user's language). */
+function askOf(t: Thread, text: string): Ask {
+  if (t.callOf) return { ok: false, problem: tr('chat.ask.noChains') }
+  const list = CALLABLE.map(a => a.id).join(', ')
+  const parsed = parseAsk(text, CALLABLE)!
+  if (!parsed.ok) {
+    const word = parsed.word ?? ''
+    switch (parsed.problem) {
+      case 'noAgent': return { ok: false, problem: tr('chat.ask.noAgent', { list }) }
+      case 'noQuestion': return { ok: false, problem: tr('chat.ask.noQuestion', { word }) }
+      case 'ambiguous': return { ok: false, problem: tr('chat.ask.ambiguous', { word, list: (parsed.matches ?? []).join(', ') }) }
+      case 'unknown': return { ok: false, problem: tr('chat.ask.unknown', { word, list }) }
+    }
+  }
+  if (!parsed.model) return parsed
+  const want = parsed.model.toLowerCase()
+  const { models, fetchedAt } = cachedCatalog(parsed.agent, t.projectPath)
+  const known = models.find(m => m.id.toLowerCase() === want) ?? models.find(m => m.label.toLowerCase() === want)
+  // Until the environment's own list was read, a model that only looks like one is the CLI's to judge.
+  if (known || (!fetchedAt && MODEL_ID.test(parsed.model))) return { ...parsed, model: known?.id ?? parsed.model }
+  return { ok: false, problem: tr('chat.ask.noModel', { model: parsed.model, agent: AGENTS[parsed.agent].name, list: models.map(m => m.id).join(', ') }) }
+}
+const MODEL_ID = /^[a-zA-Z0-9][a-zA-Z0-9_./:+-]{0,127}$/
+
+/** What an `/ask` that went nowhere asked, for a message that takes it along to the chat's own agent. */
+function withoutAsk(text: string): string {
+  const ask = isAsk(text) ? parseAsk(text, CALLABLE) : null
+  return ask ? (ask.ok ? ask.question : '') : text
+}
+
 export const useThreads = create<ThreadsState>()((set, get) => ({
   threads: {},
   loaded: false,
@@ -275,8 +308,6 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
   followUp: 'queue',
 
   byId: id => (id ? get().threads[id] ?? null : null),
-  byProject: path => Object.values(get().threads).filter(t => (t.projectPath === path || t.worktree === path) && !t.archived && !t.parentId).sort(byListOrder),
-  archivedFor: path => Object.values(get().threads).filter(t => (t.projectPath === path || t.worktree === path) && t.archived && !t.parentId).sort((a, b) => b.updatedAt - a.updatedAt),
   childrenOf: id => Object.values(get().threads).filter(t => t.parentId === id).sort((a, b) => a.createdAt - b.createdAt),
   rootOf(id) {
     let t = get().byId(id)
@@ -720,7 +751,9 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
     if (attachments.length) msg.attachments = attachments.map(a => ({ ...a }))
     get().edit(id, (d) => {
       d.messages.push(msg)
-      if (d.title === 'New chat' && !isClear(text) && !isHandoff(text)) d.title = createPrPrompt(text) ? (knownProvider(d.projectPath) === 'gitlab' ? 'Create a merge request' : 'Create a pull request') : createReleasePrompt(text) ? 'Create a release' : titleFrom(text.trim() || attachments[0]!.name)
+      const asked = isAsk(text) ? parseAsk(text, CALLABLE) : null
+      if (asked?.ok && d.title === 'New chat') d.title = titleFrom(asked.question)
+      else if (d.title === 'New chat' && !isClear(text) && !isHandoff(text) && !isAsk(text)) d.title = createPrPrompt(text) ? (knownProvider(d.projectPath) === 'gitlab' ? 'Create a merge request' : 'Create a pull request') : createReleasePrompt(text) ? 'Create a release' : titleFrom(text.trim() || attachments[0]!.name)
       d.updatedAt = Date.now()
     })
     get().persist(id)
@@ -738,6 +771,14 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
       get().persist(id)
       return
     }
+    // Mango's own `/ask`: a problem with it is said at once, and nothing runs.
+    const ask = isAsk(text) && !attachments.length ? askOf(t, text) : null
+    if (ask && !ask.ok) {
+      const m = get()._pushAgentMessage(id)
+      if (m) get()._pushPart(id, m.id, { type: 'notice', level: 'info', text: ask.problem })
+      get().persist(id)
+      return
+    }
     const handoff = isHandoff(text)
     // Nothing said in this chat yet (the `/handoff` itself aside): nothing to hand on.
     if (handoff && !t.sessionId && !t.history && t.messages.filter(m => m.role === 'user').length < 2) {
@@ -752,7 +793,7 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
       // Nothing has run in this chat yet: a message kept from a failed try goes along with this one.
       const asked = t.messages.filter(m => m.role === 'user')
       if (asked.length > 1) {
-        text = asked.map(m => m.parts.map(p => (p.type === 'text' ? p.text : '')).join('')).filter(Boolean).join('\n\n')
+        text = asked.map(m => withoutAsk(m.parts.map(p => (p.type === 'text' ? p.text : '')).join(''))).filter(Boolean).join('\n\n')
         attachments = asked.flatMap(m => m.attachments ?? [])
       }
       try {
@@ -772,18 +813,9 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
       // Stopped while the worktree was being made: the chat is ready there, the turn does not start.
       if (get().byId(id)?.status !== 'queued') return
     }
-    const ask = parseAsk(text, (['claude', 'codex', 'opencode'] as const).map(id => ({ id, name: AGENTS[id].name })))
-    if (ask) {
+    if (ask?.ok) {
       const row = get()._pushAgentMessage(id)
       if (!row) return
-      const fail = (why: string) => {
-        get()._pushPart(id, row.id, { type: 'notice', level: 'error', text: why })
-        get()._setStatus(id, 'error', 'error')
-      }
-      if (t.callOf || t.parentId) return fail('Only a top-level chat can ask another agent.')
-      if (!ask.ok || attachments.length || /^\//.test(ask.question) || (ask.model && !/^[a-zA-Z0-9][a-zA-Z0-9_./:+-]{0,127}$/.test(ask.model))) {
-        return fail('Use /ask codex <question> with a plain text question and no attachments.')
-      }
       const child = get().create({ fresh: true, projectPath: t.projectPath, mode: t.mode, agent: ask.agent, model: ask.model ?? undefined, branch: t.branch })
       get().edit(child.id, d => {
         d.worktree = get().byId(id)?.worktree
@@ -818,8 +850,9 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
         await get().send(child.id, ask.question)
         const answer = get().byId(child.id)
         const outcome = answer?.messages.findLast(m => m.role === 'agent' && m.outcome)?.outcome
-        if (!answer || answer.status === 'error') end('error', failureOf(answer?.messages ?? [], 0) ?? 'The call failed.')
-        else if (held.has(id) || outcome === 'stopped') end('stopped', '')
+        if (!answer) end('error', tr('chat.ask.deleted'))
+        else if (answer.status === 'error' || outcome === 'error') end('error', failureOf(answer.messages, 0) ?? tr('chat.ask.failed', { agent: who }))
+        else if (held.has(id) || outcome !== 'done') end('stopped', '')
         else end('done', finalReply(answer.messages, 0))
       } catch (error) { end('error', errorText(error)) }
       finally { calls.delete(id) }

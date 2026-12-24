@@ -37,6 +37,11 @@ describe('chatSections', () => {
     expect(ids(s.settled)).toEqual(['done'])
   })
 
+  it('keeps a settled chat open while something goes on under it', () => {
+    const s = chatSections([made('done', 2, { status: 'done' }), made('busy', 1, { status: 'done' })], () => null, false, c => c.id === 'busy')
+    expect([ids(s.open), ids(s.settled)]).toEqual([['busy'], ['done']])
+  })
+
   it('treats a run waiting on another computer as needing you, and one working there as open', () => {
     const far = (status: 'running' | 'waiting') => (id: string) => (id === 'far' ? { status } : null)
     const quiet = [made('far', 2), made('idle', 1)]

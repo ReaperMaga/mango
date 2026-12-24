@@ -4,12 +4,14 @@ import { Check, Minus } from 'lucide-react-native'
 import { makeStyles, useTheme } from '@/theme'
 import { Text } from './Text'
 import { haptic } from './haptics'
-import { height, icon, line, useTextGrowth } from './metrics'
+import { edge, height, icon, line, useTextGrowth } from './metrics'
 
 interface ChoiceProps {
   label: string
   /** A quiet sentence under it. */
   hint?: string
+  /** Only the mark shows: the field beside it says what it is. The label is read out. */
+  bare?: boolean
   disabled?: boolean
   style?: StyleProp<ViewStyle>
 }
@@ -53,7 +55,7 @@ export function Radio<V extends string>({ option, value, onChange, ...rest }: Ra
 }
 
 /** The mark, its text, and the whole of it to press. */
-function Choice({ label, hint, disabled, style, role, checked, onPress, children }: ChoiceProps & {
+function Choice({ label, hint, bare, disabled, style, role, checked, onPress, children }: ChoiceProps & {
   role: 'checkbox' | 'radio'
   checked: boolean | 'mixed'
   onPress: () => void
@@ -66,23 +68,31 @@ function Choice({ label, hint, disabled, style, role, checked, onPress, children
     <Pressable
       onPress={() => { haptic('select'); onPress() }}
       disabled={disabled}
+      hitSlop={bare ? { left: edge.start } : undefined}
       accessibilityRole={role}
       accessibilityLabel={hint ? `${label}, ${hint}` : label}
       accessibilityState={{ checked, disabled: !!disabled }}
       aria-checked={checked}
-      style={({ pressed }) => [s.choice, { paddingVertical: Math.max(4, (height.row - t.type.bodySm.lineHeight) / 2) }, pressed && s.pressed, disabled && s.off, style]}
+      style={({ pressed }) => [s.choice, bare && s.bare, { paddingVertical: Math.max(4, (height.row - t.type.bodySm.lineHeight) / 2) }, pressed && s.pressed, disabled && s.off, style]}
     >
       <View style={[s.lead, { height: first }]}>{children}</View>
-      <View style={s.text}>
-        <Text variant="bodySm">{label}</Text>
-        {hint ? <Text variant="caption" tone="subtle">{hint}</Text> : null}
-      </View>
+      {bare
+        ? null
+        : (
+            <View style={s.text}>
+              <Text variant="bodySm">{label}</Text>
+              {hint ? <Text variant="caption" tone="subtle">{hint}</Text> : null}
+            </View>
+          )}
     </Pressable>
   )
 }
 
+/** From the mark to its text, which stands on the text edge. */
+const GAP = edge.text - edge.start - icon.size
 const useStyles = makeStyles(t => ({
-  choice: { flexDirection: 'row', gap: 10, minHeight: height.row },
+  choice: { flexDirection: 'row', gap: GAP, minHeight: height.row },
+  bare: { width: icon.size + GAP },
   lead: { width: icon.size, justifyContent: 'center' },
   text: { flex: 1, minWidth: 0 },
   mark: { width: icon.size, height: icon.size, borderWidth: line.box, borderColor: t.colors.lineStrong },

@@ -16,7 +16,8 @@ export type Key = DesktopKey<Desktop> | PhoneKey
 export type Translate = (key: Key, params?: Params, count?: number) => string
 
 type Tree = { readonly [key: string]: string | Tree }
-const COLUMN = { en: 0, de: 1, ru: 2 } as const
+/** Where each language stands in a `Row`. */
+export const COLUMN = { en: 0, de: 1, ru: 2 } as const
 
 function collect(tree: Tree, prefix: string, into: Map<string, string>) {
   for (const [name, value] of Object.entries(tree)) {

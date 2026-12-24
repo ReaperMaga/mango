@@ -71,7 +71,7 @@ src/i18n/            Mango's words in English, German and Russian: index.ts (`us
                      `lookup`: the same words for the desktop's shared factories (`chatTextRules`, `timeTexts`, `usageWords`)
 plugins/             withReleaseSigning.js: config plugin, Android release signing and versionCode (see Commands)
 scripts/             schemes.ts + oklch.ts: tokens.css -> schemes.generated.ts (`pnpm schemes`, `pnpm schemes:check`)
-src/whatsNew.ts     the phone's own release notes (`RELEASES`, hand-written, one entry per `expo.version`; `UNRELEASED` waits for the next one): Settings > About and Home's card after an update (`screens/WhatsNew.tsx`)
+src/whatsNew.ts     the phone's own release notes in every language (`RELEASES`, hand-written, one entry per `expo.version`; `UNRELEASED` waits for the next one): Settings > About and Home's card after an update (`screens/WhatsNew.tsx`)
 src/ui/              the one set of controls, after the desktop's `components/ui/` and `parts.css`; metrics.ts has its edges and heights
 src/chat/            chat components (presentational), each naming the desktop component it follows. segments.ts: what a reply folds to one line;
                      ComposerRow.tsx: the composer's box and the rows above its input (ChatWorking, ChatQueue, ChatReplyTo, ChatAnswer);
@@ -80,7 +80,8 @@ src/chat/            chat components (presentational), each naming the desktop c
 src/dev/             the gallery: every control in every state, at /dev/gallery (`?part=lists|controls|messages|chat`, `?scheme=dark|light`, `?sheet=sheet|select|form|confirm`)
 src/app/             routes (expo-router); settings/ is one screen per category (SettingsPage: tab strip + page)
 src/screens/         shared screen code and the app lifecycle; ProjectTree.tsx + projectRows.ts (pure): Home's folders with their run and chats;
-                     ThreadSections.tsx: chats by status (a project's page, Home by status, search); settings/ holds the category list and the tab strip
+                     NeedsYou.tsx: how much waits for the person, over them; ThreadSections.tsx: chats by status (a project's page, Home by status, search);
+                     ChatListRows.tsx: the rows both are made of; settings/ holds the category list and the tab strip
 ```
 
 `~/…` imports resolve to the desktop's `../app/…` (tsconfig `paths`, `metro.config.js`, `vitest.config.mts`): the
@@ -112,7 +113,7 @@ agent adapters and chat types are shared, not copied. Only import types and plai
   A translucent color outside sRGB is resolved as it looks on its scheme's sheet (`translucent` in `scripts/oklch.ts`): on
   other grounds of the theme it is a step or two off what a browser paints.
 - **The kit** (`src/ui`) is `DESIGN.md` at a finger's size, and `src/design.test.ts` keeps it: raw controls, colors, sizes,
-  weights, corners and colored or off-size icons of a screen's own fail. `NOT_MOVED` there lists the files that still have the old look:
+  weights, corners, spacing and colored or off-size icons of a screen's own fail. `NOT_MOVED` there lists the files that still have the old look:
   move a screen, take its line out, never add one.
   - Home stands on the ground (`ScreenScroll ground="app"`), every other screen on the sheet, sheets and modals are raised.
   - Groups are flat rows under a heading, parted by a hairline (`ListSection`, `ListRow`, `ToggleRow`): no box around them.

@@ -38,6 +38,8 @@ export function ChatTool({ part, onOpenChild }: ChatToolProps) {
   const router = useRouter()
   const { folders, chatId } = useContext(ChatRows)
   const links = useThreads(st => (chatId && st.threads[chatId] ? st.rootOf(chatId)?.links : undefined))
+  /** The sub-agent's or called chat, unless it was deleted since. */
+  const child = useThreads(st => (part.childId && st.threads[part.childId] ? part.childId : null))
   const expandable = !!(part.output || part.diff?.length)
   const failed = part.status === 'error'
   const [open, setOpen] = useState(failed)
@@ -81,8 +83,8 @@ export function ChatTool({ part, onOpenChild }: ChatToolProps) {
             onPress={() => router.push({ pathname: '/pull', params: { chat: useThreads.getState().rootOf(chatId!)?.id ?? chatId!, key: it.key } })}
           />
         ))}
-        {part.childId && onOpenChild
-          ? <Button variant="ghost" size="sm" edge="end" style={s.middle} label={tr('common.actions.open')} accessibilityHint={tr('chat.tasks.openSub')} onPress={() => onOpenChild(part.childId!)} />
+        {child && onOpenChild
+          ? <Button variant="ghost" size="sm" edge="end" style={s.middle} label={tr('common.actions.open')} accessibilityHint={tr('chat.tasks.openSub')} onPress={() => onOpenChild(child)} />
           : null}
       </View>
 

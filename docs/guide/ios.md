@@ -13,8 +13,11 @@ Under **Settings** on the phone, either:
 
 ## Chats
 
-**Home** works like the desktop's sidebar. What needs you comes first. Below it are your projects as folders, with their chats under them:
+**Home** works like the desktop's sidebar: your projects are folders, with their chats under them. While something needs you, a line above them says how much. Tap it to open the chat or the run, or a list when there are several.
 
+In the list:
+
+- Every chat is listed once, in its project, with forks and called chats under their original. Projects without chats come last, folded.
 - Tap a folder to fold it, **+** to start a chat there, and **…** (or hold the folder) to open the project or show its settled and archived chats.
 - A chat takes one line. A second line appears while its agent works, when it needs you, or when its run failed.
 - Slide a chat left to settle or archive it. Hold it to rename it, change its status or delete it.

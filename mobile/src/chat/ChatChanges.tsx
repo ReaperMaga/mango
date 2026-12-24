@@ -94,16 +94,16 @@ export function ChatChanges({ message, thread, onNavigate }: ChatChangesProps) {
           accessibilityState={{ expanded: open }}
           style={({ pressed }) => [s.sum, pressed && s.pressed]}
         >
-          <Text variant="bodySm" tone="muted" numberOfLines={1} style={s.label}>{label}</Text>
+          <Text variant="bodySm" tone="muted" numberOfLines={2} style={s.label}>{label}</Text>
           <Text variant="bodySm" tone="subtle" tabular numberOfLines={1} style={s.counts}>+{total.add} −{total.del}</Text>
           <ChevronRight size={icon.small} strokeWidth={icon.stroke} color={t.colors.fgSubtle} style={[s.chevron, open && s.turned]} />
         </Pressable>
-        <View style={s.grow} />
         {open && folders.length
           ? (
               <IconButton
                 icon={allOpen ? ChevronsDownUp : ChevronsUpDown}
                 label={tr(allOpen ? 'chat.changes.collapse' : 'chat.changes.expand')}
+                style={s.last}
                 onPress={() => setClosed(allOpen ? new Set(folders) : new Set())}
               />
             )
@@ -113,7 +113,7 @@ export function ChatChanges({ message, thread, onNavigate }: ChatChangesProps) {
           variant="ghost"
           size="sm"
           edge="end"
-          style={s.middle}
+          style={[s.middle, !(open && folders.length) && s.last]}
           onPress={() => router.push({ pathname: '/changes', params: { path: workdir, chat: thread.id } })}
         />
       </View>
@@ -165,9 +165,13 @@ function RecordedEdits({ recorded, parts, childMessages }: { recorded: Recorded;
 }
 
 const useStyles = makeStyles(t => ({
-  head: { flexDirection: 'row', alignItems: 'center', gap: space[1] },
+  // Where both do not fit on one line, Review goes under what changed.
+  head: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: space[1] },
+  /** The first of the buttons at the end. */
+  last: { marginLeft: 'auto' },
   sum: {
     flexShrink: 1,
+    maxWidth: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: space[1],
@@ -182,7 +186,6 @@ const useStyles = makeStyles(t => ({
   chevron: { flexShrink: 0 },
   turned: { transform: [{ rotate: '90deg' }] },
   label: { flexShrink: 1 },
-  grow: { flex: 1 },
   middle: { alignSelf: 'center' },
   // The kit's rows keep the edges themselves.
   list: { marginHorizontal: -edge.start },

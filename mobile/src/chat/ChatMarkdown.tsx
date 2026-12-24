@@ -411,7 +411,7 @@ const useStyles = makeStyles(t => ({
   // It scrolls out to the edge of the boxes.
   tableOut: { marginHorizontal: -edge.fill },
   tableText: { paddingHorizontal: edge.fill },
-  tr: { flexDirection: 'row', gap: space[6], paddingVertical: 6, borderBottomWidth: line.hair, borderBottomColor: t.colors.line },
+  tr: { flexDirection: 'row', gap: space[6], paddingVertical: space[2], borderBottomWidth: line.hair, borderBottomColor: t.colors.line },
   hr: { height: line.hair, backgroundColor: t.colors.line },
   caretText: { backgroundColor: t.colors.accent },
   caretBlock: { width: 7, height: 16, backgroundColor: t.colors.accent },

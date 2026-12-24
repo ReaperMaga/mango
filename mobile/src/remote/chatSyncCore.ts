@@ -119,7 +119,8 @@ export interface ChatSync {
   attachRemoteChats(s: RemoteSource): Promise<void>
   noteSaved(changed: Thread[], removed: { id: string; projectPath: string }[]): void
   flushRemoteChats(): Promise<void>
-  syncEnv(env: EnvRemote): Promise<void>
+  /** False when the environment's chats could not be read, or not all of them. */
+  syncEnv(env: EnvRemote): Promise<boolean>
 }
 
 /** The mirror over `chats` (the backend) with its state in `storage`. One per app; tests make their own. */
@@ -131,7 +132,7 @@ export function createChatSync(chats: ChatBackend, storage: KeyValue): ChatSync 
   let timer: ReturnType<typeof setTimeout> | null = null
   let firstChangeAt = 0
   let flushing: Promise<void> | null = null
-  const syncing = new Map<string, Promise<void>>()
+  const syncing = new Map<string, Promise<boolean>>()
   const reported = new Set<string>()
   /** A revision newer than the last one seen, and than any this phone made before. */
   let lastRev = 0
@@ -262,21 +263,22 @@ export function createChatSync(chats: ChatBackend, storage: KeyValue): ChatSync 
    * Bring this phone's chats of an environment up to date with the copy kept there, and send
    * there what it lacks. Calls for the same environment share one run.
    */
-  function syncEnv(env: EnvRemote): Promise<void> {
+  function syncEnv(env: EnvRemote): Promise<boolean> {
     const key = envKey(env)
     const running = syncing.get(key)
     if (running) return running
     const run = (async () => {
       await ready
       const s = source
-      if (!s) return
+      if (!s) return false
       let list
       try {
         list = await chats.chatsList(env)
       } catch (e) {
         report(env, 'read', e)
-        return
+        return false
       }
+      let whole = true
       const there = new Map(list.map(x => [x.id, x.rev]))
       const drop: string[] = []
       const fetch: string[] = []
@@ -305,6 +307,7 @@ export function createChatSync(chats: ChatBackend, storage: KeyValue): ChatSync 
           jsons = await chats.chatsFetch(env, fetch.slice(i, i + FETCH_CHUNK))
         } catch (e) {
           report(env, 'read', e)
+          whole = false
           break
         }
         const incoming: Thread[] = []
@@ -332,6 +335,7 @@ export function createChatSync(chats: ChatBackend, storage: KeyValue): ChatSync 
       }
       write()
       if (state.put.length || Object.keys(state.remove).length) schedule()
+      return whole
     })().finally(() => { syncing.delete(key) })
     syncing.set(key, run)
     return run

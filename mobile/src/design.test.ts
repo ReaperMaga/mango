@@ -33,7 +33,7 @@ const files = walk(src)
   .map(path => ({ name: relative(src, path).replace(/\\/g, '/'), text: strip(readFileSync(path, 'utf8').replace(/\r\n/g, '\n')) }))
   .filter(f => !SKIP.test(f.name))
 
-type Rule = 'controls' | 'colours' | 'sizes' | 'weights' | 'corners' | 'icons' | 'labels'
+type Rule = 'controls' | 'colours' | 'sizes' | 'weights' | 'corners' | 'icons' | 'spacing' | 'labels'
 
 const all = (text: string, re: RegExp) => [...text.matchAll(re)].map(m => m[0].replace(/\s+/g, ' '))
 
@@ -120,6 +120,11 @@ const RULES: Record<Rule, { find: (text: string) => string[]; say: string }> = {
     find: text => [...badIcons(text), ...all(text, /\bstrokeWidth=\{(?!icon)[^}]*\d[^}]*\}/g)],
     say: 'Icons are gray, at icon.size or icon.small and with icon.stroke; a state is a dot and a word (Status)',
   },
+  spacing: {
+    // Up to 3 is a mark's own drawing (the bars of a level, a dot in its column), not space between things.
+    find: text => all(text, /\b(?:gap|rowGap|columnGap|(?:padding|margin)(?:Top|Bottom|Left|Right|Start|End|Horizontal|Vertical)?):\s*(?:[4-9]|\d{2,})\b/g),
+    say: 'Space comes from the scale: space[n], edge or height',
+  },
   labels: {
     find: text => all(text, /\btextTransform:\s*['"](?:uppercase|capitalize)['"]|\.toUpperCase\(\)\s*\}?\s*<\/Text>/g),
     say: 'Labels are written the way they are read',
@@ -169,7 +174,8 @@ const NOT_MOVED: string[] = [
   'screens/settings/SettingsPage.tsx',
 ]
 
-const excused = (rule: Rule, name: string) => !!ALLOWED[rule]?.[name] || NOT_MOVED.includes(name)
+/** The kit works out what brings a control to 44pt (its line, its text's height); what is built from it takes the scale. */
+const excused = (rule: Rule, name: string) => !!ALLOWED[rule]?.[name] || NOT_MOVED.includes(name) || (rule === 'spacing' && name.startsWith('ui/'))
 
 for (const [rule, { find, say }] of Object.entries(RULES) as [Rule, (typeof RULES)[Rule]][]) {
   test(`${rule}: ${say}`, () => {
@@ -200,6 +206,9 @@ test('the rules find what they are for', () => {
   expect(finds('corners', 'borderRadius: t.radius.pill')).toBe(true)
   expect(finds('corners', 'borderRadius: 999')).toBe(true)
   expect(finds('corners', 'borderRadius: 2')).toBe(false)
+  expect(finds('spacing', 'gap: 10')).toBe(true)
+  expect(finds('spacing', 'paddingVertical: 6,')).toBe(true)
+  expect(finds('spacing', 'gap: space[2]')).toBe(false)
   expect(finds('icons', '<Check size={18} strokeWidth={2.25} />')).toBe(true)
   expect(finds('icons', '<Check size={icon.size} strokeWidth={icon.stroke} />')).toBe(false)
   const lucide = (tag: string) => finds('icons', `import { Bell, Check, Trash2 as Bin, type LucideProps } from 'lucide-react-native'\n${tag}`)

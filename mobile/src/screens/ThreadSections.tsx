@@ -1,91 +1,17 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Animated } from 'react-native'
-import { Archive, Check, ChevronDown, ChevronRight, Ellipsis, Undo2 } from 'lucide-react-native'
-import { hasUnreadResult, type Thread } from '~/types/chat'
+import { ChevronDown, ChevronRight } from 'lucide-react-native'
+import type { Thread } from '~/types/chat'
 import { sidebarShown } from '~/utils/sidebar'
-import type { TreeLine } from '~/utils/treeLines'
 import { useT } from '@/i18n'
 import type { ElsewhereRun } from '@/state/threadModel'
 import { usePrefs } from '@/state/prefs'
-import { useThreads } from '@/state/threads'
-import { markOf, stillMarked } from '@/state/threadModel'
-import { useUndo } from '@/state/undo'
 import { easeOut, motion, useReducedMotion, useTheme } from '@/theme'
-import { Badge, ListRow, ListSection, SwipeRow, haptic, icon, type SwipeAction } from '@/ui'
-import { ThreadRow } from '@/chat'
-import { chatTitle } from '@/chat/texts'
+import { Badge, ListRow, ListSection, icon } from '@/ui'
+import { FamilyRowView, MoreRow, inTree } from './ChatListRows'
 import { chatSections, movedChats, sectionOfEach, type SectionKey } from './homeGroups'
 import { projectName } from './names'
-import { PAST_CHATS } from './projectRows'
-import { SWIPE_LABELS, swipeActions, undoMessage, type SwipeActionId } from './swipeActions'
-
-const ICONS: Record<SwipeActionId, SwipeAction['icon']> = { settle: Check, unsettle: Undo2, archive: Archive }
-
-export interface SwipeThreadProps {
-  thread: Thread
-  elsewhere?: ElsewhereRun | null
-  now: number
-  projectName?: string
-  /** Its place in a tree (`ThreadRow`). */
-  level?: number
-  lines?: readonly TreeLine[]
-  opens?: boolean
-  onOpen: (id: string) => void
-  /** A long press: the chat's own sheet. Also where an archive swipe goes when Settings asks before archiving. */
-  onLongPress?: (id: string) => void
-}
-
-/** A chat's row that slides to settle, reopen or archive it, with a way to take that back. */
-export function SwipeThread({ thread, elsewhere, onOpen, onLongPress, ...row }: SwipeThreadProps) {
-  const tr = useT()
-  const run = (id: SwipeActionId) => {
-    const store = useThreads.getState()
-    // Settings > Confirmations asks first: the chat's sheet does the asking.
-    if (id === 'archive' && usePrefs.getState().confirmArchive && onLongPress) { haptic('warning'); onLongPress(thread.id); return }
-    const was = store.byId(thread.id)
-    if (!was) return
-    const before = markOf(was)
-    if (id === 'archive') store.archive(thread.id)
-    else store.setStatus(thread.id, id === 'settle' ? 'done' : 'working')
-    const now = useThreads.getState().byId(thread.id)
-    // A chat that would not move (a run started meanwhile) has nothing to take back.
-    if (!now || stillMarked(now, before)) return
-    haptic('success')
-    const after = markOf(now)
-    useUndo.getState().offer(undoMessage(id, chatTitle(thread.title), tr), () => useThreads.getState().restoreMark(thread.id, before, after))
-  }
-  const ids = swipeActions(thread, !!elsewhere)
-  return (
-    <SwipeRow actions={ids.map(id => ({ key: id, label: tr(SWIPE_LABELS[id]), icon: ICONS[id], tone: id === 'settle' ? 'done' : 'neutral', onPress: () => run(id) }))}>
-      <ThreadRow
-        {...row}
-        thread={thread}
-        elsewhere={elsewhere}
-        onPress={() => onOpen(thread.id)}
-        onLongPress={onLongPress ? () => onLongPress(thread.id) : undefined}
-        a11yActions={ids.map(id => ({ id, label: tr(SWIPE_LABELS[id]) }))}
-        onA11yAction={id => run(id as SwipeActionId)}
-      />
-    </SwipeRow>
-  )
-}
-
-/** "12 more" and "Show fewer", at the end of a list or of a level of a tree. */
-export function MoreRow({ rest, onPress, level, lines }: { /** How many are left out; none: they all show. */ rest?: number; onPress: () => void; level?: number; lines?: readonly TreeLine[] }) {
-  const t = useTheme()
-  const tr = useT()
-  return (
-    <ListRow
-      title={rest ? tr('shell.sidebar.more', { n: rest }) : tr('shell.sidebar.fewer')}
-      titleTone="muted"
-      leading={<Ellipsis size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />}
-      accessory="none"
-      level={level}
-      lines={lines}
-      onPress={onPress}
-    />
-  )
-}
+import { PAST_CHATS, familyRows, lively, livelyUnder, type Kids } from './projectRows'
 
 /** A row that has just changed group comes in with a short slide and fade, so the move can be followed. */
 function Arrives({ on, children }: { on: boolean; children: ReactNode }) {
@@ -121,6 +47,8 @@ export interface ThreadSectionsProps {
   chats: readonly Thread[]
   /** The archived ones, where they are listed too (a project's page): folded away under Settled. */
   archived?: readonly Thread[]
+  /** What is under each chat (`kidsOf`), where forks, called chats and sub-agents hang under theirs. Without it every chat is on its own. */
+  kids?: Kids
   /** Runs other computers have going, by chat id. */
   elsewhere: Record<string, ElsewhereRun | null | undefined>
   now: number
@@ -135,17 +63,21 @@ export interface ThreadSectionsProps {
   needsToo?: readonly ReactNode[]
 }
 
+const ALONE: Kids = new Map()
+
 /**
  * Chats by status, under the desktop's headings: Needs you, Open (the first five, and every one with something going
  * on), and Settled and Archived behind one row each. A group with nothing in it is not drawn. A row slides to settle or archive its chat,
  * and a chat that changes group arrives in its new one with a short motion.
  */
-export function ThreadSections({ chats, archived = [], elsewhere, now, withProject, onOpen, onLongPress, searching = false, needsToo = [] }: ThreadSectionsProps) {
+export function ThreadSections({ chats, archived = [], kids = ALONE, elsewhere, now, withProject, onOpen, onLongPress, searching = false, needsToo = [] }: ThreadSectionsProps) {
   const tr = useT()
   const [archivedOpen, setArchivedOpen] = useState(false)
   const settledFolded = usePrefs(st => st.foldedSections.settled) && !searching
   const [all, setAll] = useState<Partial<Record<SectionKey, boolean>>>({})
-  const sections = chatSections(chats, id => elsewhere[id], withProject)
+  const [subs, setSubs] = useState<ReadonlyMap<string, boolean>>(new Map())
+  const under = (c: Thread) => livelyUnder(c, kids, elsewhere)
+  const sections = chatSections(chats, id => elsewhere[id], withProject, under)
 
   // Which chats moved to another group since the last render: they arrive, the rest stay put.
   const placed = sectionOfEach(sections)
@@ -155,14 +87,19 @@ export function ThreadSections({ chats, archived = [], elsewhere, now, withProje
 
   const rows = (list: readonly Thread[]) => list.map(th => (
     <Arrives key={th.id} on={moved.has(th.id)}>
-      <SwipeThread
-        thread={th}
-        elsewhere={elsewhere[th.id]}
-        projectName={withProject ? projectName(th.projectPath) : undefined}
-        now={now}
-        onOpen={onOpen}
-        onLongPress={onLongPress}
-      />
+      {inTree(familyRows(th, 0, kids, elsewhere, subs)).map(({ row, place }) => (
+        <FamilyRowView
+          key={row.key}
+          row={row}
+          elsewhere={elsewhere}
+          projectName={withProject ? projectName(th.projectPath) : undefined}
+          now={now}
+          {...place}
+          onOpen={onOpen}
+          onLongPress={onLongPress}
+          onSubs={(id, open) => setSubs(new Map(subs).set(id, open))}
+        />
+      ))}
     </Arrives>
   ))
   /** The first of a long list, then how many more. */
@@ -175,7 +112,6 @@ export function ThreadSections({ chats, archived = [], elsewhere, now, withProje
       </>
     )
   }
-  const lively = (c: Thread) => c.status === 'running' || c.status === 'queued' || !!elsewhere[c.id] || hasUnreadResult(c) || (!c.seen && c.status === 'error')
   const needs = needsToo.length + sections.needs.length
 
   return (
@@ -189,7 +125,7 @@ export function ThreadSections({ chats, archived = [], elsewhere, now, withProje
           )
         : null}
       {sections.open.length
-        ? <ListSection title={tr('shell.status.working')} aside={<Badge label={String(sections.open.length)} />}>{some('open', lively)}</ListSection>
+        ? <ListSection title={tr('shell.status.working')} aside={<Badge label={String(sections.open.length)} />}>{some('open', c => lively(c, elsewhere) || under(c))}</ListSection>
         : null}
       {sections.settled.length || archived.length
         ? (

@@ -2,7 +2,6 @@ import type { PermissionMode } from '~/agents/types'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { AppState, Linking, View } from 'react-native'
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
-import { useShallow } from 'zustand/react/shallow'
 import { CirclePlay, ExternalLink, FileDiff, Files, GitBranch, Globe, Network, Plus, ShieldCheck, SquarePen, SquareTerminal, Tag, Terminal } from 'lucide-react-native'
 import { useT, type Translate } from '@/i18n'
 import { makeStyles, space, useTheme } from '@/theme'
@@ -10,6 +9,7 @@ import { Banner, Button, DRAWN, EmptyState, icon, IconButton, ListRow, ListSecti
 import { useNow } from '@/chat'
 import { RunRow } from '@/screens/ProjectTree'
 import { ThreadSections } from '@/screens/ThreadSections'
+import { currentRun, envTrouble, kidsOf, projectChats } from '@/screens/projectRows'
 import { backend } from '@/remote'
 import { envOf, syncEnv, useFirstRead } from '@/remote/chatSync'
 import { LIVE_LIST_MS, startPolling } from '@/screens/livePoll'
@@ -36,13 +36,9 @@ import type { Orchestration } from '~/types/orchestration'
 import type { Releases } from '@/remote/releases'
 import { forgeName, siteName } from '~/utils/forge'
 
-/** The run a project shows, as on the desktop: its newest that is neither archived nor still being set up. */
-const currentRun = (runs: readonly Orchestration[], path: string): Orchestration | null =>
-  runs.filter(o => o.projectPath === path && !o.archived && o.status !== 'draft').sort((a, b) => b.createdAt - a.createdAt)[0] ?? null
-
 /**
- * A project: its Orchestrator run, its chats in the desktop's list order (archived ones folded away),
- * and its tools in groups: the code, what runs, the forge it lives on, and the project's own choices.
+ * A project: its Orchestrator run, its chats in the desktop's list order (forks and called chats under theirs, settled
+ * and archived ones folded away), and its tools in groups: the code, what runs, the forge it lives on, and the project's own choices.
  */
 export default function ProjectScreen() {
   const tr = useT()
@@ -55,10 +51,11 @@ export default function ProjectScreen() {
   const at = envOf(path)
   const env = useEnvs(st => (at ? st.envs.find(e => e.id === at.hostId) ?? null : null))
   const envsLoaded = useEnvs(st => st.loaded)
-  const status = useEnvs(st => (at ? st.status[at.hostId] : undefined))
+  const statuses = useEnvs(st => st.status)
+  const instances = useEnvs(st => st.instances)
+  const status = at ? statuses[at.hostId] : undefined
   const offline = useNetwork(st => st.online === false)
-  const all = useThreads(useShallow(st => st.byProject(path)))
-  const archived = useThreads(useShallow(st => st.archivedFor(path)))
+  const threads = useThreads(st => st.threads)
   const [git, setGit] = useState<GitState | null>(null)
   const [gitError, setGitError] = useState<string | null>(null)
   const [repo, setRepo] = useState<GhRepoLink | null>(null)
@@ -69,15 +66,15 @@ export default function ProjectScreen() {
   const defaultMode = usePrefs(st => st.defaultMode)
   const [actionsFor, setActionsFor] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
-  /** The chats kept in the environment were looked at once: only then does an empty list mean there are none. */
-  const read = useFirstRead(st => !!at && st[`${at.hostId}/${at.instance}`] === false)
+  /** Whether the chats kept in the environment have been read: only then does an empty list mean that there are none. */
+  const read = useFirstRead(st => (at ? st[`${at.hostId}/${at.instance}`] : undefined)) ?? 'reading'
   const releases = useReleases(st => st.lists[path])
   // The last saved copy first, so the run shows while offline or before the environment answers.
   const [runs, setRuns] = useState<Orchestration[]>(() => Object.values(useTeamRuns.getState().runs).map(x => x.run))
   const run = currentRun(runs, path)
-  // The team's chats are on the run's own page, as on the desktop.
-  const team = new Set(run ? Object.values(run.chats) : [])
-  const chats = all.filter(c => !team.has(c.id))
+  const here = useMemo(() => Object.values(threads).filter(c => c.projectPath === path || c.worktree === path), [threads, path])
+  const kids = useMemo(() => kidsOf(here), [here])
+  const { live, archived } = useMemo(() => projectChats(here, runs), [here, runs])
 
   const readGit = useCallback(async () => {
     try {
@@ -151,6 +148,35 @@ export default function ProjectScreen() {
     />
   )
 
+  /** In place of the open chats. That there are no chats at all is only said once they were read. */
+  const none = () => {
+    if (unreachable) return null
+    if (read === 'reading') return <View style={s.loading}><Spinner size={18} label={tr('shell.sidebar.loading')} /></View>
+    if (read === 'failed') {
+      return (
+        <EmptyState
+          title={tr('m.home.unread')}
+          body={envTrouble(path, statuses, instances, tr)?.text ?? tr('m.tools.noAnswer')}
+          action={<Button label={tr('common.actions.retry')} loading={refreshing} onPress={retry} />}
+        />
+      )
+    }
+    if (here.length || run) {
+      return (
+        <ListSection title={tr('shell.status.working')}>
+          <ListRow title={tr('shell.chat.new')} titleTone="muted" leading={<Plus {...gray} />} accessory="none" onPress={() => setNewChat(true)} />
+        </ListSection>
+      )
+    }
+    return (
+      <EmptyState
+        title={tr('m.home.empty')}
+        body={tr('m.tools.noChatsHint')}
+        action={<Button label={tr('shell.chat.new')} variant="primary" icon={Plus} onPress={() => setNewChat(true)} />}
+      />
+    )
+  }
+
   if (envsLoaded && !env) {
     return <ScreenScroll>{header}<EmptyState title={tr('m.tools.envGone')} body={tr('m.tools.envGoneHint')} /></ScreenScroll>
   }
@@ -182,18 +208,8 @@ export default function ProjectScreen() {
           )
         : null}
 
-      {chats.length
-        ? null
-        : !read && !unreachable
-            ? <View style={s.loading}><Spinner size={18} label={tr('shell.sidebar.loading')} /></View>
-            : (
-                <EmptyState
-                  title={tr('m.home.empty')}
-                  body={tr('m.tools.noChatsHint')}
-                  action={<Button label={tr('shell.chat.new')} variant="primary" icon={Plus} onPress={() => setNewChat(true)} />}
-                />
-              )}
-      <ThreadSections chats={chats} archived={archived} elsewhere={elsewhere} now={now} onOpen={open} onLongPress={setActionsFor} />
+      {live.length ? null : none()}
+      <ThreadSections chats={live} archived={archived} kids={kids} elsewhere={elsewhere} now={now} onOpen={open} onLongPress={setActionsFor} />
 
       <ListSection title={tr('m.tools.code')}>
         <ListRow

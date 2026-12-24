@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { RELEASES, UNRELEASED, compareVersions, groupItems, notesFor, shouldAnnounce, type PhoneRelease } from './whatsNew'
+import { RELEASES, UNRELEASED, compareVersions, groupItems, notesFor, noteText, shouldAnnounce, type PhoneRelease } from './whatsNew'
 
 const r = (version: string): PhoneRelease => ({ version, items: [{ kind: 'new', text: `${version}.` }] })
 
@@ -71,8 +71,18 @@ describe('the shipped notes', () => {
       expect(rel.items.length).toBeGreaterThan(0)
     }
     for (const item of [...RELEASES.flatMap(x => x.items), ...UNRELEASED]) {
-      expect(item.text.endsWith('.')).toBe(true)
-      expect(item.text.length).toBeLessThan(140)
+      for (const locale of ['en', 'de', 'ru'] as const) {
+        expect(noteText(item, locale).endsWith('.')).toBe(true)
+        expect(noteText(item, locale).length).toBeLessThan(150)
+      }
+    }
+  })
+
+  it('are in every language, for the release shown and the next one', () => {
+    for (const item of [...notesFor(version)!.items, ...UNRELEASED]) {
+      expect(Array.isArray(item.text)).toBe(true)
+      expect(new Set(item.text).size).toBe(3)
+      expect(noteText(item, 'ru')).toMatch(/[а-яё]/i)
     }
   })
 

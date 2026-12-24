@@ -71,7 +71,7 @@ export function ComposerNotice({ text, error, action, onDismiss }: { text: strin
   )
 }
 
-const PAD = 4
+const PAD = space[1]
 const useStyles = makeStyles(t => ({
   box: {
     backgroundColor: t.colors.bgInset,
@@ -99,7 +99,7 @@ const useStyles = makeStyles(t => ({
     minHeight: height.small,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: space[2],
     borderRadius: t.radius.sm,
   },
   pressed: { backgroundColor: t.colors.bgHover },

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentId, Thread } from '~/types/chat'
 import type { SpawnFn } from '~/agents/types'
+import { projectChats } from '@/screens/projectRows'
 
 const remote = vi.hoisted(() => ({
   spawnFor: vi.fn((_agent: AgentId, _path: string): SpawnFn => { throw new Error('no spawning here') }),
@@ -16,6 +17,8 @@ const chatSync = await import('@/remote/chatSync')
 
 const PROJECT = 'env://h1/dev/home/agent/shop'
 const store = () => useThreads.getState()
+/** The chats a project's page lists. */
+const listed = () => projectChats(Object.values(store().threads).filter(t => t.projectPath === PROJECT), [])
 
 beforeEach(() => {
   vi.mocked(chatSync.noteSaved).mockClear()
@@ -63,7 +66,7 @@ describe('the chat store', () => {
     const before = { ...store().threads }
     await store().load(files)
     expect(store().threads).toEqual(before)
-    expect(store().byProject(PROJECT).map(t => t.title)).toEqual(['Faster'])
+    expect(listed().live.map(t => t.title)).toEqual(['Faster'])
     expect(store().byId(a.id)).toMatchObject({ agent: 'codex', model: 'gpt-5.5', mode: 'edits', status: 'working' })
   })
 
@@ -204,8 +207,8 @@ describe('the chat store', () => {
     expect(store().byId(a.id)!.archived).toBeUndefined()
     store().edit(a.id, (d) => { d.status = 'working' })
     store().archive(a.id)
-    expect(store().byProject(PROJECT)).toEqual([])
-    expect(store().archivedFor(PROJECT).map(t => t.id)).toEqual([a.id])
+    expect(listed().live).toEqual([])
+    expect(listed().archived.map(t => t.id)).toEqual([a.id])
   })
 
   it('sets a chat working or settled as the desktop does, and leaves a run its status', async () => {
@@ -226,7 +229,7 @@ describe('the chat store', () => {
     store().archive(a.id)
     store().setStatus(a.id, 'working')
     expect(store().byId(a.id)).toMatchObject({ status: 'working', archived: false })
-    expect(store().byProject(PROJECT).map(t => t.id)).toEqual([a.id])
+    expect(listed().live.map(t => t.id)).toEqual([a.id])
 
     // While a run is active (or waits for the user) it owns the status.
     for (const busy of ['queued', 'running', 'waiting'] as const) {
@@ -691,13 +694,42 @@ describe('/ask', () => {
     expect(store().byId(id)!.carry).toContain('The call failed: ')
   })
 
-  it('calls nobody from a called chat, or without a question', async () => {
-    const nested = chat({ callOf: 'other' })
-    await store().send(nested, '/ask claude why?')
-    expect(answer(nested).parts).toMatchObject([{ type: 'notice', level: 'error', text: 'Only a top-level chat can ask another agent.' }])
+  it('says at once what is wrong with a call, as news and not as a failure', async () => {
+    const wrong: Array<[string, string, Partial<Thread>?]> = [
+      ['/ask', 'Say whom to ask, then the question, for example /ask codex is this migration safe? You can ask: claude, codex, opencode.'],
+      ['/ask claude', 'Write the question after the agent: /ask claude, then the question.'],
+      ['/ask gemini why?', 'No agent you can ask goes by “gemini”. You can ask: claude, codex, opencode.'],
+      ['/ask c why?', '“c” could be claude, codex: type more of the name.'],
+      ['/ask claude:--help why?', 'Claude Code has no model “--help”. Its models: '],
+      ['/ask claude why?', 'A chat started by a call cannot call another agent itself.', { callOf: 'other' }],
+    ]
+    for (const [text, says, over] of wrong) {
+      const id = chat(over)
+      const seen: string[] = []
+      const stop = useThreads.subscribe(st => { seen.push(st.threads[id]!.status) })
+      await store().send(id, text)
+      stop()
+      expect(answer(id).parts).toMatchObject([{ type: 'notice', level: 'info' }])
+      expect((answer(id).parts[0] as { text: string }).text.startsWith(says)).toBe(true)
+      expect(new Set(seen)).toEqual(new Set(['working']))
+      expect(calledBy(id)).toBeUndefined()
+    }
+  })
+
+  it('names a new chat after the question, and not after a call that went nowhere', async () => {
+    const fresh = () => store().create({ projectPath: PROJECT, agent: 'claude', mode: 'plan', fresh: true }).id
+    const id = fresh()
+    await store().send(id, '/ask claude is the cache the reason?')
+    expect(store().byId(id)!.title).toBe('is the cache the reason?')
+    const wrong = fresh()
+    await store().send(wrong, '/ask claude')
+    expect(store().byId(wrong)!.title).toBe('New chat')
+  })
+
+  it('gives an /ask with a file to the chat\'s own agent, as the desktop does', async () => {
     const id = chat()
-    await store().send(id, '/ask claude')
-    expect(answer(id).parts).toMatchObject([{ type: 'notice', level: 'error' }])
+    await store().send(id, '/ask claude why?', [{ id: 'a1', name: 'log.txt', path: '/tmp/log.txt', size: 3 } as never])
     expect(calledBy(id)).toBeUndefined()
+    expect(answer(id).parts.some(p => p.type === 'text')).toBe(true)
   })
 })

@@ -191,7 +191,7 @@ function TaskOutput({ taskId, running, readOutput }: { taskId: string; running: 
 const gap = edge.text - edge.start - icon.size
 const useStyles = makeStyles(t => ({
   row: { flexDirection: 'row', alignItems: 'center', paddingRight: edge.start },
-  press: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'flex-start', gap, minHeight: height.row2, paddingVertical: 10, paddingLeft: edge.start },
+  press: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'flex-start', gap, minHeight: height.row2, paddingVertical: Math.max(space[1], (height.row2 - t.type.bodySm.lineHeight - t.type.caption.lineHeight) / 2), paddingLeft: edge.start },
   fill: { position: 'absolute', top: 0, bottom: 0, left: edge.fill, right: -edge.fill, borderRadius: t.radius.sm, borderCurve: 'continuous', backgroundColor: t.colors.bgHover },
   mark: { width: icon.size, alignItems: 'center', justifyContent: 'center' },
   text: { flex: 1, minWidth: 0 },

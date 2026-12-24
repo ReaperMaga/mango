@@ -4,6 +4,7 @@ import type { Area } from './area'
 export const home = {
   empty: ['No chats yet', 'Noch keine Chats', 'Чатов пока нет'],
   emptyHint: ['Start one in any project of your environments. Chats from your computer show up here too.', 'Starte einen in einem Projekt deiner Umgebungen. Chats von deinem Computer erscheinen auch hier.', 'Начните чат в любом проекте ваших окружений. Чаты с компьютера тоже появятся здесь.'],
+  unread: ['Chats could not be loaded', 'Chats konnten nicht geladen werden', 'Не удалось загрузить чаты'],
   search: ['Search chats', 'Chats suchen', 'Поиск чатов'],
   noMatch: ['No chats match', 'Keine passenden Chats', 'Подходящих чатов нет'],
   noMatchHint: ['Nothing in your chats has “{query}”. Search reads titles, projects and what was said.', 'In deinen Chats kommt „{query}“ nicht vor. Die Suche liest Titel, Projekte und Nachrichten.', 'В ваших чатах нет «{query}». Поиск смотрит названия, проекты и сообщения.'],

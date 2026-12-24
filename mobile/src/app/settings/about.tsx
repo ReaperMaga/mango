@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useRouter } from 'expo-router'
 import Constants from 'expo-constants'
 import { LayoutGrid } from 'lucide-react-native'
+import { useT } from '@/i18n'
 import { useTheme } from '@/theme'
 import { Banner, icon, ListRow, ListSection, Text } from '@/ui'
 import { backend } from '@/remote'
@@ -13,6 +14,7 @@ import { SettingsPage } from '@/screens/settings/SettingsPage'
 /** Settings > About: what this build is. */
 export default function AboutSettings() {
   const t = useTheme()
+  const tr = useT()
   const router = useRouter()
   const version = Constants.expoConfig?.version ?? '–'
   const notes = notesFor(version)
@@ -30,7 +32,7 @@ export default function AboutSettings() {
 
       {notes
         ? (
-            <ListSection title={`New in ${notes.version}`}>
+            <ListSection title={tr('shell.foot.newIn', { version: notes.version })}>
               <WhatsNewList release={notes} />
             </ListSection>
           )

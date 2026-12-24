@@ -4,7 +4,7 @@ import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-rou
 import { useHeaderHeight } from 'expo-router/react-navigation'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ArrowDown, ArrowLeft, Camera, ChevronLeft, Ellipsis, FolderOpen, GitCompareArrows, Image as ImageIcon } from 'lucide-react-native'
-import { AGENTS, awaitsUser, isProvider, type BackgroundTask, type LinkedItem, type Message, type Thread } from '~/types/chat'
+import { AGENTS, awaitsUser, type BackgroundTask, type LinkedItem, type Message, type Thread } from '~/types/chat'
 import { parseEnvPath } from '~/utils/envPath'
 import { isHandoff } from '~/utils/handoff'
 import { useT } from '@/i18n'
@@ -266,7 +266,6 @@ export default function ChatScreen() {
           <Pressable
             onLongPress={() => { haptic('select'); setMenu(true) }}
             accessibilityRole="header"
-            accessibilityHint={tr('m.composer.titleHint')}
             style={[s.title, { maxWidth: titleWidth }]}
           >
             <Text variant="label" numberOfLines={1} maxFontSizeMultiplier={1.2}>{chatTitle(thread.title)}</Text>

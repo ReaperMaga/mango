@@ -19,7 +19,6 @@ export const composer = {
   goBack: ['Go back', 'Zurück', 'Вернуться'],
   backToBoard: ['Back to Mission Control', 'Zurück zu Mission Control', 'Назад в Mission Control'],
   chatActions: ['Chat actions', 'Chat-Aktionen', 'Действия с чатом'],
-  titleHint: ['Hold to rename, change the status or delete', 'Gedrückt halten, um umzubenennen, den Status zu ändern oder zu löschen', 'Удерживайте, чтобы переименовать, сменить статус или удалить'],
   offlineBusy: ['{agent} keeps working in {name}. Mango reconnects when this phone is back online.', '{agent} arbeitet in {name} weiter. Mango verbindet sich wieder, sobald dieses Gerät online ist.', '{agent} продолжает работать в {name}. Mango подключится снова, когда телефон будет в сети.'],
   offlineIdle: ['Messages can go out once this phone is back online.', 'Nachrichten gehen wieder raus, sobald dieses Gerät online ist.', 'Сообщения можно будет отправить, когда телефон снова будет в сети.'],
   cantSend: ['{name} can\'t be reached right now, so messages can\'t go out. {why}', '{name} ist gerade nicht erreichbar, deshalb gehen keine Nachrichten raus. {why}', 'Нет связи с {name}, поэтому сообщения не отправляются. {why}'],

@@ -5,10 +5,10 @@ import { AGENTS, type Attachment, type Message, type QuestionAnswers, type Threa
 import { formatCost, formatTokens } from '~/agents/context'
 import { parseEnvPath } from '~/utils/envPath'
 import { replyPreview } from '~/utils/replies'
-import { formatLocale, useT } from '@/i18n'
+import { useT } from '@/i18n'
 import { useThreads } from '@/state/threads'
 import type { ToolCalls } from '@/state/prefsModel'
-import { makeStyles, space, useTheme } from '@/theme'
+import { makeStyles, space, useTheme, type Theme } from '@/theme'
 import { IconButton, Text, edge, height, icon, line } from '@/ui'
 import { ChatApproval } from './ChatApproval'
 import { ChatChanges } from './ChatChanges'
@@ -19,6 +19,7 @@ import { ChatSteps } from './ChatSteps'
 import { ChatRows, ChatTool } from './ChatTool'
 import { segmentsOf, tookOf } from './segments'
 import { noticeText } from './texts'
+import { clockOf } from './time'
 
 /** Which tool rows show, as the desktop's Settings > Behaviour. Approvals, questions and errors always show. */
 export type ToolCallsMode = ToolCalls
@@ -55,6 +56,7 @@ function Mine({ message, thread, onActions, source, onJump }: ChatMessageProps) 
   const tr = useT()
   const s = useStyles()
   const text = message.parts.flatMap(p => (p.type === 'text' ? [p.text] : [])).join('\n\n')
+  const sent = clockOf(message.createdAt)
   return (
     <View>
       {message.fromAgent
@@ -82,6 +84,7 @@ function Mine({ message, thread, onActions, source, onJump }: ChatMessageProps) 
             {message.attachments?.length
               ? <View style={s.files} accessibilityLabel={tr('chat.attachments')}>{message.attachments.map(a => <Attached key={a.id} file={a} />)}</View>
               : null}
+            <Text variant="caption" tone="subtle" tabular accessibilityLabel={message.writtenAt ? tr('chat.message.written', { written: clockOf(message.writtenAt), sent }) : sent}>{sent}</Text>
           </View>
           {message.pinned ? <PinMark /> : null}
           {onActions ? <IconButton icon={Ellipsis} label={tr('m.chat.actions')} edge="end" onPress={() => onActions(message)} style={s.actions} /> : null}
@@ -153,7 +156,7 @@ function Answer({ message, thread, last = false, toolCalls = 'all', onResolveApp
 function Foot({ message, label, onActions }: { message: Message; label: string; onActions?: (message: Message) => void }) {
   const tr = useT()
   const s = useStyles()
-  const clock = new Date(message.createdAt).toLocaleTimeString(formatLocale(), { hour: '2-digit', minute: '2-digit' })
+  const clock = clockOf(message.createdAt)
   const took = tookOf(message, tr)
   const u = message.usage
   const used = u ? [tr('chat.message.usage', { input: formatTokens(u.input), output: formatTokens(u.output) }), ...(u.costUsd !== undefined ? [formatCost(u.costUsd)] : [])] : []
@@ -207,24 +210,24 @@ function Attached({ file }: { file: Attachment }) {
 }
 
 /** Above and below a line of yours, so that one line and its button are 44 high. */
-const PAD = 10
+const padOf = (t: Theme) => Math.max(space[1], (height.row - t.type.chat.lineHeight) / 2)
 const useStyles = makeStyles(t => ({
   from: { marginBottom: space[1] },
   // From 8 to 8, its text on the text edge.
   me: {
     marginHorizontal: -edge.fill,
-    paddingVertical: PAD,
+    paddingVertical: padOf(t),
     paddingHorizontal: edge.fill,
     borderRadius: t.radius.lg,
     borderCurve: 'continuous',
     backgroundColor: t.colors.bgQuote,
   },
-  source: { flexDirection: 'row', alignItems: 'center', gap: space[2], minHeight: height.row, marginTop: -PAD },
+  source: { flexDirection: 'row', alignItems: 'center', gap: space[2], minHeight: height.row, marginTop: -padOf(t) },
   preview: { flex: 1, minWidth: 0 },
   mine: { flexDirection: 'row', alignItems: 'flex-start', gap: space[2] },
-  said: { flex: 1, minWidth: 0, gap: space[2] },
-  actions: { marginVertical: -PAD },
-  files: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
+  said: { flex: 1, minWidth: 0, gap: space[1] },
+  actions: { marginVertical: -padOf(t) },
+  files: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2], marginVertical: space[1] },
   file: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -237,7 +240,7 @@ const useStyles = makeStyles(t => ({
     borderRadius: t.radius.sm,
     borderCurve: 'continuous',
   },
-  picture: { paddingLeft: 3 },
+  picture: { paddingLeft: space[1] },
   fileName: { flexShrink: 1 },
   thumb: { width: 52, height: 36, borderRadius: t.radius.xs },
   dim: { opacity: 0.7 },

@@ -156,7 +156,7 @@ const useStyles = makeStyles(t => ({
   waiting: { flexDirection: 'row', gap: edge.text - edge.start - icon.size, paddingVertical: space[2], paddingBottom: space[4] },
   spinner: { width: icon.size, height: t.type.bodySm.lineHeight, alignItems: 'center', justifyContent: 'center' },
   grow: { flex: 1 },
-  full: { gap: 6, paddingVertical: space[2] },
+  full: { gap: space[2], paddingVertical: space[2] },
   line: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: space[2] },
   lead: { flexGrow: 1 },
   compact: { gap: space[2], paddingTop: space[2], paddingBottom: space[4] },

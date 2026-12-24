@@ -6,7 +6,7 @@ import { applyPlan, newOrchestration, startRun } from '~/utils/orchestration'
 import type { Translate } from '@/i18n'
 import { translate } from '@/i18n/translate'
 import type { TeamRun } from '@/remote/teams'
-import { PAST_CHATS, activityWord, envTrouble, homeProjects, kidsOf, knownRuns, pastCounts, projectRows, runText, whereOf, type ChatList, type ProjectRow } from './projectRows'
+import { PAST_CHATS, activityWord, askingRuns, currentRun, envTrouble, familyRows, homeProjects, kidsOf, knownRuns, pastCounts, projectChats, projectRows, runText, whereOf, type ChatList, type ProjectRow } from './projectRows'
 
 const en: Translate = (key, params, count) => translate('en', key, params, count)
 const MANGO = 'env://h1/dev/home/agent/work/mango'
@@ -55,8 +55,18 @@ describe('homeProjects', () => {
     expect(list([chat('a'), chat('b', { projectPath: other })]).map(p => p.name)).toEqual(['mango · work', 'mango · old'])
   })
 
-  it('leaves out a project with only archived chats, and keeps one with only a run', () => {
-    expect(list([chat('a', { archived: true })])).toEqual([])
+  it('lists the projects found without chats last, folded, each once', () => {
+    const NEW = 'env://h1/dev/home/agent/work/api'
+    const threads = [chat('a'), chat('b', { projectPath: SHOP, archived: true, createdAt: 9999 })]
+    const projects = homeProjects(threads, kidsOf(threads), [], {}, [MANGO, NEW])
+    expect(projects.map(p => p.name)).toEqual(['mango', 'api', 'shop'])
+    const rows = (p: (typeof projects)[number], folds: SidebarFolds) => brief(projectRows(p, new Map(), {}, { folds, more: new Set(), subs: new Map() }))
+    expect(rows(projects[1]!, {})).toEqual(['project'])
+    expect(rows(projects[1]!, { open: true })).toEqual(['project', '  empty'])
+    expect(rows(projects[2]!, { open: true, archived: true })).toEqual(['project', '  empty', '  fold 1', '    b'])
+  })
+
+  it('keeps a project with only a run, and none for a draft or an archived run', () => {
     const run = running()
     expect(list([], [run]).map(p => p.run?.id)).toEqual([run.id])
     expect(list([], [draft(), { ...run, archived: true }])).toEqual([])
@@ -67,6 +77,9 @@ describe('homeProjects', () => {
     const member = chat('lead', { team: { run: run.id, persona: 'p' } as Thread['team'] })
     expect(list([member, chat('a')], [run])[0]!.live.map(c => c.id)).toEqual(['a'])
     expect(list([member])[0]!.live.map(c => c.id)).toEqual(['lead'])
+    // The run names it, though the chat itself does not say so.
+    const named = { ...run, chats: { p: 'old' } } as Orchestration
+    expect(list([chat('old'), chat('a')], [named])[0]!.live.map(c => c.id)).toEqual(['a'])
   })
 
   it('shows a project\'s newest run', () => {
@@ -129,7 +142,7 @@ describe('projectRows', () => {
     const threads = [chat('a'), ...chats(2, { status: 'done' }, 's'), chat('x', { archived: true })]
     expect(brief(tree(threads, { folds: { settled: true, archived: true } }))).toEqual(['project', '  a', '  fold 2', '    s1', '    s2', '  fold 1', '    x'])
     const [p] = homeProjects(threads, kidsOf(threads), [], {})
-    expect(pastCounts(p!)).toEqual({ settled: 2, archived: 1 })
+    expect(pastCounts(p!, kidsOf(threads), {})).toEqual({ settled: 2, archived: 1 })
     const many = brief(tree([chat('a'), ...chats(PAST_CHATS + 9, { status: 'done' }, 's')], { folds: { settled: true } }))
     expect(many.at(-1)).toBe('    more 9')
     expect(many).toHaveLength(3 + PAST_CHATS + 1)
@@ -144,6 +157,19 @@ describe('projectRows', () => {
     const threads = [chat('a'), chat('f1', { forkOf: 'a', createdAt: 1 }), chat('f2', { callOf: 'a', createdAt: 2 })]
     expect(brief(tree(threads))).toEqual(['project', '  a', '    subs 2'])
     expect(brief(tree(threads, { subs: { a: true } }))).toEqual(['project', '  a', '    subs 2', '    f1', '    f2'])
+  })
+
+  it('keeps a settled chat among the open ones while its fork needs the person', () => {
+    const threads = [chat('a'), chat('done', { status: 'done' }), chat('fork', { forkOf: 'done', status: 'waiting' })]
+    expect(brief(tree(threads))).toEqual(['project', '  a', '  done', '    fork'])
+    const [p] = homeProjects(threads, kidsOf(threads), [], {})
+    expect(pastCounts(p!, kidsOf(threads), {}).settled).toBe(0)
+  })
+
+  it('has each chat once', () => {
+    const threads = [chat('a', { status: 'waiting' }), chat('b', { status: 'waiting' }), chat('fork', { forkOf: 'a' }), chat('c')]
+    const ids = tree(threads).flatMap(r => (r.kind === 'chat' || r.kind === 'sub' ? [r.chat.id] : []))
+    expect(ids.sort()).toEqual(['a', 'b', 'c', 'fork'])
   })
 
   it('gives an archived fork its own row, not one under its open chat', () => {
@@ -184,6 +210,40 @@ describe('runText', () => {
 
   it('reads a failed run as failed', () => {
     expect(runText({ ...running(), status: 'failed' }, [], {}, en)).toMatchObject({ text: 'Failed', tone: 'error' })
+  })
+})
+
+describe('askingRuns', () => {
+  it('has every run that waits for the person, the newest first', () => {
+    const asks = (now: number, path?: string) => ({ ...running(path, now), decisions: [{ id: 'd', status: 'pending', kind: 'plan' } as never] })
+    const [older, newer, calm] = [asks(1), asks(2, SHOP), running(MANGO, 3)]
+    expect(askingRuns([older, calm, newer, { ...asks(4), archived: true }, draft()], [], {}, en).map(r => r.id)).toEqual([newer.id, older.id])
+  })
+})
+
+describe('projectChats', () => {
+  const member = (id: string, run: Orchestration, over: Partial<Thread> = {}) => chat(id, { team: { run: run.id, persona: 'p' } as Thread['team'], ...over })
+
+  it('leaves out the team of every run, of earlier ones and among the archived chats too', () => {
+    const [first, second] = [running(MANGO, 1), running(MANGO, 2)]
+    const threads = [chat('a'), member('t1', first), member('t2', second), member('t3', first, { archived: true }), chat('x', { archived: true })]
+    const { live, archived } = projectChats(threads, [first, second])
+    expect(live.map(c => c.id)).toEqual(['a'])
+    expect(archived.map(c => c.id)).toEqual(['x'])
+    expect(currentRun([first, second], MANGO)!.id).toBe(second.id)
+  })
+
+  it('hangs forks and called chats under their original', () => {
+    const threads = [chat('a'), chat('fork', { forkOf: 'a' }), chat('asked', { callOf: 'a', status: 'running' }), chat('b'), chat('helper', { parentId: 'b' })]
+    const { live } = projectChats(threads, [])
+    expect(live.map(c => c.id)).toEqual(['a', 'b'])
+    const under = familyRows(live[0]!, 0, kidsOf(threads), {}, new Map())
+    expect(under.map(r => `${r.depth} ${r.key}`)).toEqual(['0 a', '1 a:subs', '1 asked', '1 fork'])
+  })
+
+  it('finds the chats of a worktree opened as a project', () => {
+    const tree = 'env://h1/dev/home/agent/work/mango.worktrees/fix'
+    expect(projectChats([chat('a', { worktree: tree })], []).live.map(c => c.id)).toEqual(['a'])
   })
 })
 
