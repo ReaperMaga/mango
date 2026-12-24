@@ -5,6 +5,11 @@ export const mission = {
   focus: ['Focus', 'Fokus', 'Фокус'],
   focusHint: ['Hides last used, idle and settled chats.', 'Blendet zuletzt aktive, ruhende und erledigte Chats aus.', 'Скрывает недавние, неактивные и завершённые чаты.'],
   emptyHint: ['Start a chat from Home or pull down to refresh your environments.', 'Starte einen Chat auf der Startseite oder ziehe nach unten, um deine Umgebungen zu aktualisieren.', 'Начните чат на главном экране или потяните вниз, чтобы обновить окружения.'],
+  /** A tab of the board with nothing under it. */
+  noneWaiting: ['Nothing needs you', 'Nichts braucht dich', 'Вы нигде не нужны'],
+  noneFinished: ['No finished chats', 'Keine fertigen Chats', 'Нет готовых чатов'],
+  noneRunning: ['No chat is running', 'Kein Chat läuft', 'Сейчас ни один чат не работает'],
+  noneFailed: ['No failed chats', 'Keine fehlgeschlagenen Chats', 'Нет чатов с ошибкой'],
   /** An environment that does not answer. */
   savedOnly: ['Showing saved chats for {names}. Pull down to retry.', 'Für {names} werden gespeicherte Chats angezeigt. Ziehe nach unten, um es erneut zu versuchen.', 'Для {names} показаны сохранённые чаты. Потяните вниз, чтобы повторить.'],
   board: ['Board settings', 'Ansicht', 'Вид панели'],
@@ -61,7 +66,7 @@ export const mission = {
   editedElsewhere: ['Also edited by another run', 'Auch von einem anderen Lauf bearbeitet', 'Также изменено другим запуском'],
 
   review: ['Review', 'Ansehen', 'Просмотреть'],
-  markRead: ['Mark read', 'Als gelesen markieren', 'Прочитано'],
+  markRead: ['Mark read', 'Als gelesen markieren', 'Отметить прочитанным'],
   skip: ['Skip', 'Überspringen', 'Пропустить'],
   changedMeanwhile: ['This chat changed during review. Open it to see the latest messages.', 'Dieser Chat hat sich inzwischen geändert. Öffne ihn, um die neuesten Nachrichten zu sehen.', 'Чат за это время изменился. Откройте его, чтобы увидеть последние сообщения.'],
   deleted: ['This chat was deleted.', 'Dieser Chat wurde gelöscht.', 'Этот чат удалён.'],

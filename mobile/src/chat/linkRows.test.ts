@@ -83,8 +83,8 @@ describe('the rows on GitHub', () => {
   })
 
   it('shows the state read just now, and opens only what can be read', () => {
-    const live = { 'github.com/acme/shop#12': { kind: 'pr' as const, title: 'Renamed', state: 'merged' as const, stateReason: null } }
-    const [row] = onGithub({ links: [linked()], live }).linked
+    const item = { kind: 'pr', title: 'Renamed', state: 'merged', stateReason: null } as unknown as GhDetail
+    const [row] = onGithub({ links: [linked()], details: { 'github.com/acme/shop#12': { item } } }).linked
     expect(row).toMatchObject({ title: [{ text: 'Renamed' }], look: { word: 'Merged' } })
     expect(opens(row!)).toBe(true)
     expect(opens(onGithub({ links: [linked({ key: 'x', host: 'evil.example' })] }).linked[0]!)).toBe(false)

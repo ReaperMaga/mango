@@ -43,8 +43,7 @@ export function LinkPicker({ visible, onClose, threadId, projectPath, links, hom
   const going = useRef(false)
   const scroll = useRef<ScrollViewInstance>(null)
   const state = useLinks(st => st.open[projectPath])
-  const details = useLinks(st => st.details)
-  const read = useLinkDetails(threadId, projectPath, links, visible)
+  const { details, ...read } = useLinkDetails(threadId, projectPath, links, visible)
 
   useEffect(() => {
     if (!visible) return
@@ -60,7 +59,7 @@ export function LinkPicker({ visible, onClose, threadId, projectPath, links, hom
   const provider: ForgeProvider = where?.provider ?? (links.length && links.every(l => providerOf(l) === 'gitlab') ? 'gitlab' : 'github')
   // The rows hold words: `tr` changes with the language.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const rows = useMemo(() => linkRows({ links, list, repo, provider, query, live: read.live, details }), [links, list, repo, provider, query, read.live, details, tr])
+  const rows = useMemo(() => linkRows({ links, list, repo, provider, query, details }), [links, list, repo, provider, query, details, tr])
   const none = !rows.reference && !rows.linked.length && !rows.open.length
   const loading = !!state?.loading || read.loading
   const listError = state?.error ?? null

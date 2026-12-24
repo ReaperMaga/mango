@@ -1,8 +1,6 @@
 import type { LinkedItem, Message, Part, Thread } from '~/types/chat'
-import type { GhState } from './github'
 import { demoThreads } from '~/utils/demoThreads'
 import { MOCK_SHOT_PATH } from './mockPictures'
-import { MOCK_GITHUB_ITEMS } from './mockGithub'
 import { itemKey } from '~/utils/githubLinks'
 
 /**
@@ -82,13 +80,6 @@ function mockGitlabLink(kind: LinkedItem['kind'], number: number, source: Linked
     linkedAt: Date.UTC(2026, 10, 20),
   }
 }
-
-/**
- * What the preview's "GitHub" answers for the linked items above (`backend.ghItem`); the full
- * items, their checks and jobs are in `mockGithub.ts`. An item missing here reads as gh not
- * being signed in, so that state shows too (the shop-admin draft).
- */
-export const MOCK_GITHUB: Record<string, GhState> = MOCK_GITHUB_ITEMS
 
 /** A project whose name is far wider than a phone. */
 export const LONG_NAMED_PROJECT = 'customer-notifications-and-webhook-delivery-service'

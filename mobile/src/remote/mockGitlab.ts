@@ -1,6 +1,6 @@
 import type { GhJob, GhOpenItems, GhRun, GhRunAction, GhRunDetail, GhRunJob } from '~/types/ipc'
 import { itemKey } from '~/utils/githubLinks'
-import { newestFirst, type GhDetail, type GhState } from './github'
+import { newestFirst, type GhDetail } from './github'
 import type { Forge } from './gitlab'
 import { glJobFromJson, glMergeArgv, parseGlJobUrl, splitTrace, type GlTarget } from './gitlabItems'
 import { stableId, workflowId } from './gitlabReleases'
@@ -107,7 +107,6 @@ ${SIMULATED}`,
 }
 
 /** What the list shows of an item. */
-const stateOf = (d: GhDetail): GhState => ({ kind: d.kind, title: d.title, state: d.state, stateReason: d.stateReason })
 
 const keyOf = (kind: 'pr' | 'issue', number: number) => itemKey(MOCK_GITLAB.host, MOCK_GITLAB.owner, MOCK_GITLAB.repo, number, kind, 'gitlab')
 
@@ -208,7 +207,6 @@ function releases(): Releases['releases'] {
 export interface MockGitlab {
   /** The project's open merge requests and issues. */
   open(): GhOpenItems
-  state(t: GlTarget, instance: string): GhState
   detail(t: GlTarget, instance: string): GhDetail
   merge(t: GlTarget, method: string, headSha: string, instance: string): void
   job(url: string): GhJob
@@ -234,7 +232,6 @@ export function createMockGitlab(): MockGitlab {
   }
 
   return {
-    state: (t, instance) => stateOf(detail(t, instance)),
     detail,
 
     open() {

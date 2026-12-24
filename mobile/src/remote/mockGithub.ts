@@ -1,7 +1,7 @@
 import type { GhJob, GhOpenItems } from '~/types/ipc'
 import {
   GITHUB_HOST, checkedTarget, jobFromJson, mergeFailure, newestFirst, parseJobUrl, splitLog,
-  type GhDetail, type GhState, type GhTarget,
+  type GhDetail, type GhTarget,
 } from './github'
 
 /**
@@ -190,8 +190,20 @@ function openItems(owner: string, repo: string): GhDetail[] {
   }))
 }
 
-/** What the list shows of an item. */
-export const stateOf = (d: GhDetail): GhState => ({ kind: d.kind, title: d.title, state: d.state, stateReason: d.stateReason })
+/** The one the desktop's demo chats link (`~/utils/demoThreads`), in the repository they name. */
+const demoPull = (owner: string, repo: string): GhDetail => ({
+  ...BASE,
+  kind: 'pr', owner, repo, number: 178, url: `https://github.com/${owner}/${repo}/pull/178`,
+  title: 'ci: install linux build packages when the apt cache comes back empty',
+  state: 'open', author: { login: 'you', avatarUrl: null }, createdAt: ago(1), updatedAt: ago(0.5),
+  body: `The cached package set can restore empty, and the Linux build then fails at link time. CI now installs the packages the cache missed.\n\n${SIMULATED}`,
+  labels: [{ name: 'ci', color: 'c5def5' }],
+  headRef: 'ci/apt-cache-fallback', baseRef: 'main', additions: 9, deletions: 1, changedFiles: 1,
+  reviewDecision: 'review_required', checks: 'success',
+  checkRuns: [{ name: 'Build (Linux)', workflow: 'CI', state: 'success', url: null, description: null, required: true }],
+  headSha: '1780'.padStart(40, '0'), mergeable: 'mergeable', mergeState: 'clean',
+  mergeMethods: ['merge', 'squash', 'rebase'], defaultMergeMethod: 'squash', canMerge: true,
+})
 
 const keyOf = (t: Pick<GhTarget, 'owner' | 'repo' | 'number'>) => `github.com/${t.owner}/${t.repo}#${t.number}`.toLowerCase()
 
@@ -200,9 +212,6 @@ const keyOf = (t: Pick<GhTarget, 'owner' | 'repo' | 'number'>) => `github.com/${
  * state (the shop-admin draft).
  */
 export const MOCK_SIGNED_OUT = new Set(['github.com/acme/shop-admin#42'])
-
-/** The linked items by key, as the list reads them (`ghItem`). */
-export const MOCK_GITHUB_ITEMS: Record<string, GhState> = Object.fromEntries(items().map(d => [keyOf(d), stateOf(d)]))
 
 /* ---------- GitHub Actions jobs ---------- */
 
@@ -373,8 +382,8 @@ export function createMockGithub(): MockGithub {
 
   /** Every repository of the preview's account has some; what changed one here stays. */
   function seed(repo: { owner: string; repo: string }) {
-    if (repo.owner !== 'acme') return
-    for (const d of openItems(repo.owner, repo.repo)) if (!known.has(keyOf(d))) known.set(keyOf(d), d)
+    const has = repo.owner === 'acme' ? openItems(repo.owner, repo.repo) : repo.owner === 'you' ? [demoPull(repo.owner, repo.repo)] : []
+    for (const d of has) if (!known.has(keyOf(d))) known.set(keyOf(d), d)
   }
 
   function detail(t: GhTarget, instance: string): GhDetail {

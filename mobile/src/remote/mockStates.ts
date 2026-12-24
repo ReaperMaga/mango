@@ -19,16 +19,28 @@ export function parseMockState(search: string | undefined): MockState | null {
 /** The page's own; null in the app and in tests, which have no address. */
 export const pageMockState: MockState | null = parseMockState((globalThis as { location?: { search?: string } }).location?.search)
 
+/** One answer of the preview's own as `state` has it: late, or not at all. */
+export async function answered<T>(state: MockState | null, answer: () => T | Promise<T>): Promise<T> {
+  if (state === 'slow') await new Promise(resolve => setTimeout(resolve, SLOW_MS))
+  if (state === 'fail') {
+    await new Promise(resolve => setTimeout(resolve, 300))
+    throw new Error(FAILURE)
+  }
+  return answer()
+}
+
 /** Whether a call only reads: these methods always do, the others say so by what they are asked. */
 const always = () => true
 const READS: { [K in keyof RemoteBackend]?: (...args: Parameters<Extract<RemoteBackend[K], (...a: never[]) => unknown>>) => boolean } = {
   check: always, instances: always, projects: always, agentsInstalled: always, agentAuth: always, teamRuns: always,
   chatsList: always, chatsFetch: always, chatImage: always,
   projectFile: (_path, tool) => tool.kind !== 'save',
+  // Connecting a shell; an install or a sign-in is something a person starts.
+  terminal: (_path, _handlers, setup) => !setup,
   gitState: always, gitDiff: always, gitWorktrees: always,
   gitTool: (_path, tool) => tool.kind === 'history' || tool.kind === 'show' || tool.kind === 'commitFiles',
   gitBatch: (_path, _commands, options) => !options?.write,
-  ghItem: always, ghDetail: always, ghResolve: always, ghOpenItems: always, ghRepo: always, ghRuns: always, ghReleases: always,
+  ghDetail: always, ghResolve: always, ghOpenItems: always, ghRepo: always, ghRuns: always, ghReleases: always,
   ghTagRun: always, ghRun: always, ghJob: always,
 }
 
@@ -38,7 +50,7 @@ const EMPTY: { [K in keyof RemoteBackend]?: (answer: Awaited<ReturnType<Extract<
   instances: (list, env) => (env.joined ? list : []),
   projects: () => [],
   agentsInstalled: () => [],
-  agentAuth: list => list.map(a => ({ ...a, installed: false, loggedIn: false, account: null, plan: null, method: null, detail: null })),
+  agentAuth: list => list.map(a => ({ ...a, installed: false, version: null, loggedIn: false, account: null, plan: null, method: null, detail: null })),
   teamRuns: () => [],
   chatsList: () => [],
   projectFile: (result, _path, tool) => (tool.kind === 'list' ? { entries: [] } : result),
@@ -56,12 +68,7 @@ export function withMockState(backend: RemoteBackend, state: MockState | null): 
   for (const [name, isRead] of Object.entries(READS) as [string, (...args: unknown[]) => boolean][]) {
     out[name] = async (...args: unknown[]) => {
       if (!isRead(...args)) return all[name]!(...args)
-      if (state === 'slow') await new Promise(resolve => setTimeout(resolve, SLOW_MS))
-      if (state === 'fail') {
-        await new Promise(resolve => setTimeout(resolve, 300))
-        throw new Error(FAILURE)
-      }
-      const answer = await all[name]!(...args)
+      const answer = await answered(state, () => all[name]!(...args))
       const empty = state === 'empty' ? (EMPTY as Record<string, ((answer: unknown, ...args: unknown[]) => unknown) | undefined>)[name] : undefined
       return empty ? empty(answer, ...args) : answer
     }

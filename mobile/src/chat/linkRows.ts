@@ -5,7 +5,7 @@ import { itemKey } from '~/utils/githubLinks'
 import { highlight, numberMatch, pickerRows, type Segment } from '~/utils/linkPicker'
 import { t } from '@/i18n'
 import { validRef } from '@/remote/forge'
-import type { GhDetail, GhState } from '@/remote/github'
+import type { GhDetail } from '@/remote/github'
 import type { TextTone } from '@/ui'
 import { linkState, type LinkLook } from './linkState'
 import { checkSummary, reviewWord, tidyReference } from './pulls'
@@ -48,33 +48,30 @@ export interface LinkRowsInput {
   repo: string | null
   provider: ForgeProvider
   query: string
-  /** What GitHub or GitLab said just now, by link key. */
-  live?: Readonly<Record<string, GhState>>
-  /** What was read whole (branch, checks, review), by link key. */
+  /** What was read whole (state, branch, checks, review), by link key. */
   details?: Readonly<Record<string, { item: GhDetail | null } | undefined>>
 }
 
 const CHECK_TONE = { failure: 'error', pending: 'running' } as const
 
-export function linkRows({ links, list, repo, provider, query, live = {}, details = {} }: LinkRowsInput): LinkRows {
+export function linkRows({ links, list, repo, provider, query, details = {} }: LinkRowsInput): LinkRows {
   // A link without `https://`, or with more after the number, is still that link.
   const tidy = tidyReference(query)
   const q = tidy?.startsWith('http') ? tidy : query.trim()
 
   const linked = links.map((link) => {
     const read = details[link.key]?.item ?? null
-    const now = live[link.key]
-    const title = now?.title || read?.title || link.title || `${link.owner}/${link.repo}`
+    const title = read?.title || link.title || `${link.owner}/${link.repo}`
     const item: GhListItem = { kind: link.kind, url: link.url, number: link.number, title, state: 'open', headRef: read?.headRef ?? null, author: null, updatedAt: '' }
-    return { link, item, read, now }
+    return { link, item, read }
   })
   const taken = new Set(links.map(l => l.key))
   const open = list?.items.filter(i => !taken.has(itemKey(list.host, list.owner, list.repo, i.number, i.kind, list.provider))) ?? []
   const found = pickerRows([...linked.map(l => l.item), ...open], q, provider)
   const hits = new Set(found.items)
 
-  const linkedRow = ({ link, item, read, now }: (typeof linked)[number]): LinkRow => {
-    const look = linkState(now?.kind ?? link.kind, now?.state ?? link.state, now?.stateReason ?? read?.stateReason, providerOf(link))
+  const linkedRow = ({ link, item, read }: (typeof linked)[number]): LinkRow => {
+    const look = linkState(read?.kind ?? link.kind, read?.state ?? link.state, read?.stateReason, providerOf(link))
     const live = read?.kind === 'pr' && (read.state === 'open' || read.state === 'draft') ? read : null
     const checks = live && checkSummary(live)
     const review = live?.reviewDecision && live.reviewDecision !== 'review_required' ? reviewWord(live.reviewDecision) : null

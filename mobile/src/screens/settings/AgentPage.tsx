@@ -183,6 +183,7 @@ export function AgentPage({ agent, wanted }: { agent: CliAgentId; wanted: Wanted
             <ListSection title={tr('agents.page.cli')} footer={owner ? undefined : tr('m.envs.ownerInstalls')}>
               <ListRow
                 title={tr(auth.installed ? 'agents.cli.installed' : 'agents.cli.notInstalled')}
+                subtitle={auth.version ? tr('agents.page.version', { version: auth.version }) : undefined}
                 trailing={!owner
                   ? undefined
                   : auth.installed

@@ -18,8 +18,9 @@ export type EnvStep =
   | { kind: 'stopped'; instance: string; broken: boolean }
   /** On its way up or down: nothing to press. */
   | { kind: 'moving'; to: 'starting' | 'stopping' }
-  | { kind: 'install' }
-  | { kind: 'sign'; agents: AgentId[] }
+  /** Of `instance`: a server with a single one stands for it. */
+  | { kind: 'install'; instance: string }
+  | { kind: 'sign'; instance: string; agents: AgentId[] }
 
 export interface EnvFacts {
   env: Pick<Env, 'joined'>
@@ -34,6 +35,10 @@ export interface EnvFacts {
   agents: readonly AgentAuth[] | null
   now: number
 }
+
+/** The instance a page speaks for: its own, or a server's only one (that server is as good as it). With several, each says it in its row. */
+export const instanceOf = (instance: string | null, instances: readonly Instance[] | undefined): string | null =>
+  instance ?? (instances?.length === 1 ? instances[0]!.name : null)
 
 /** Access that has ended (an own server's never does). */
 export const accessEnded = (env: Pick<Env, 'joined'>, now: number): boolean => env.joined?.expiresAt != null && env.joined.expiresAt <= now
@@ -53,19 +58,17 @@ export function envNext(f: EnvFacts): EnvStep | null {
   if (f.status?.state === 'error' && !ended) return { kind: 'unreachable', why: f.status.message }
   if (ended) return { kind: 'ended', at: f.env.joined!.expiresAt! }
 
-  // A server with a single instance is as good as that instance; with several, each says it in its row.
-  const inst = f.instance === null
-    ? f.instances?.length === 1 ? f.instances[0] : undefined
-    : f.instances?.find(i => i.name === f.instance)
+  const at = instanceOf(f.instance, f.instances)
+  const inst = f.instances?.find(i => i.name === at)
   if (f.instance !== null && f.instances && !inst && !f.env.joined) return { kind: 'gone' }
   if (inst && startable(inst.state)) return { kind: 'stopped', instance: inst.name, broken: inst.state === 'error' }
   if (inst && (inst.state === 'starting' || inst.state === 'stopping')) return { kind: 'moving', to: inst.state }
 
   // One agent that can work is enough: the others are not in the way.
-  if (f.instance === null || !f.agents) return null
+  if (at === null || !f.agents) return null
   const installed = f.agents.filter(a => a.installed)
-  if (!installed.length) return { kind: 'install' }
-  return installed.some(a => a.loggedIn) ? null : { kind: 'sign', agents: installed.map(a => a.agent) }
+  if (!installed.length) return { kind: 'install', instance: at }
+  return installed.some(a => a.loggedIn) ? null : { kind: 'sign', instance: at, agents: installed.map(a => a.agent) }
 }
 
 /** Nothing can be read from it now, so what is missing on its page is no news of its own. */

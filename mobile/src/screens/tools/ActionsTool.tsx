@@ -8,7 +8,7 @@ import { forgeName } from '~/utils/forge'
 import { useT } from '@/i18n'
 import { makeStyles, space } from '@/theme'
 import { backend } from '@/remote'
-import { runListKey, useNoForge, useReleases } from '@/state/releases'
+import { hasMoreRuns, runListKey, useNoForge, useReleases } from '@/state/releases'
 import { matches, runLine, runName } from '@/chat/releases'
 import { runState } from '@/chat/runState'
 import { useNow } from '@/chat/time'
@@ -112,6 +112,9 @@ export function ActionsTool({ path }: { path: string }) {
             : null}
         {active.length ? <ListSection title={tr('actions.running')}>{active.map(row)}</ListSection> : null}
         {done.length ? <ListSection title={active.length ? tr('actions.recent') : undefined}>{done.map(row)}</ListSection> : null}
+        {hasMoreRuns(list) && !query.trim()
+          ? <Button label={tr('actions.showMore')} variant="ghost" edge="start" loading={!!list?.loading && !list.quiet} onPress={() => void useReleases.getState().moreRuns(path, name)} />
+          : null}
       </>
     )
   }

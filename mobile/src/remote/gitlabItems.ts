@@ -1,6 +1,6 @@
 import type { GhCheck, GhJob, GhJobStep, GhListItem, GhOpenItems, GhRunState } from '~/types/ipc'
 import { safeRef } from './git'
-import { OPEN_LIMIT, STEP_LINES, epochSeconds, isSha, newestFirst, type GhDetail, type GhRef, type GhState } from './github'
+import { OPEN_LIMIT, STEP_LINES, epochSeconds, isSha, newestFirst, type GhDetail, type GhRef } from './github'
 import {
   GITLAB_COM, absoluteUrl, apiProject, fullPath, glabApi, glabError, glabGraphql, isGlabSetupError, isGitlabHostIn, isHost,
   isNamespace, isSegment, type Forge,
@@ -156,29 +156,6 @@ export const targetUrl = (t: GlTarget, kind: 'mr' | 'issue' = t.kind === 'issue'
   `https://${t.forge.host}/${fullPath(t.forge)}/-/${kind === 'mr' ? 'merge_requests' : 'issues'}/${t.iid}`
 
 /* ---------- one item's state, for the list ---------- */
-
-const STATE_QUERY = {
-  mr: 'query($fullPath: ID!, $iid: String!) { project(fullPath: $fullPath) { mergeRequest(iid: $iid) { title state draft } } }',
-  issue: 'query($fullPath: ID!, $iid: String!) { project(fullPath: $fullPath) { issue(iid: $iid) { title state } } }',
-} as const
-
-/** `glab api graphql` for a linked item's title and state only. */
-export function glStateArgv(t: GlTarget): string[] {
-  const kind = t.kind === 'issue' ? 'issue' : 'mr'
-  return glabGraphql(t.forge.host, STATE_QUERY[kind], [['fullPath', fullPath(t.forge)], ['iid', String(t.iid)]])
-}
-
-/** What `glStateArgv` printed, or null when it is not the expected answer. */
-export function parseGlState(stdout: string, t: GlTarget): GhState | null {
-  let v: any
-  try { v = JSON.parse(stdout.trim()) } catch { return null }
-  const pr = t.kind !== 'issue'
-  const node = obj(obj(obj(v).data).project)[pr ? 'mergeRequest' : 'issue']
-  if (!node || typeof node !== 'object' || typeof node.title !== 'string') return null
-  const s = upper(node.state)
-  const state: GhState['state'] = s === 'MERGED' ? 'merged' : s === 'CLOSED' || s === 'LOCKED' ? 'closed' : pr && node.draft === true ? 'draft' : 'open'
-  return { kind: pr ? 'pr' : 'issue', title: node.title, state, stateReason: !pr && state === 'closed' ? 'completed' : null }
-}
 
 /* ---------- one item in full (GraphQL; the desktop's query, item_from_json) ---------- */
 

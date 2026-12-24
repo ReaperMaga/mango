@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest'
 import type { GhJobStep } from '~/types/ipc'
 import {
   GH_QUERY, JOB_LOG, NOT_A_JOB, PR_CREATE, STEP_LINES,
-  checkedTarget, chooseRemote, createdTarget, detailFailure, detailFromJson, epochSeconds, ghDetailArgv, ghError, ghFailure, ghItemArgv,
+  checkedTarget, chooseRemote, createdTarget, detailFailure, detailFromJson, epochSeconds, ghDetailArgv, ghError,
   ghJobArgv, ghJobLogArgv, ghMergeArgv, ghPrCreateArgv, ghWebUrl, isSha, jobFailure, jobFromJson, jobLogFailure, mergeFailure, parseGhDetail,
-  parseGhItem, parseJobUrl, parseReference, parseRemotes, prCreateFailure, projectRepo, repoFromUrl, runState, splitLog, splitStamp, targetOf,
+  parseJobUrl, parseReference, parseRemotes, prCreateFailure, projectRepo, repoFromUrl, runState, splitLog, splitStamp, targetOf,
   targetOfRef, validGhOwner, validGhRepo, type GhRef, type GhTarget,
   ghOpenArgv, parseOpenItems,
 } from './github'
@@ -35,45 +35,6 @@ describe('github references', () => {
     expect(ghWebUrl(ref({ number: 1.5 }))).toBeNull()
   })
 
-  it('reads one item with gh api, every value quoted', () => {
-    const argv = ghItemArgv(ref())
-    expect(argv.slice(0, 5)).toEqual(['gh', 'api', '--hostname', 'github.com', 'repos/acme/shop-api/issues/128'])
-    expect(line(argv)).toContain("'{title, state, state_reason, draft, merged_at: .pull_request.merged_at, pr: (.pull_request != null)}'")
-    expect(() => ghItemArgv(ref({ repo: 'x;reboot' }))).toThrow(/github.com/)
-    expect(() => ghItemArgv(ref({ host: 'gitlab.com' }))).toThrow()
-  })
-})
-
-describe('parseGhItem', () => {
-  const out = (v: object) => `${JSON.stringify(v)}\n`
-  it('tells pull request states apart', () => {
-    expect(parseGhItem(out({ title: 'A', state: 'open', draft: false, merged_at: null, pr: true }))).toEqual({ kind: 'pr', title: 'A', state: 'open', stateReason: null })
-    expect(parseGhItem(out({ title: 'A', state: 'open', draft: true, merged_at: null, pr: true }))?.state).toBe('draft')
-    expect(parseGhItem(out({ title: 'A', state: 'closed', draft: false, merged_at: '2026-11-01T10:00:00Z', pr: true }))?.state).toBe('merged')
-    expect(parseGhItem(out({ title: 'A', state: 'closed', draft: false, merged_at: null, pr: true }))?.state).toBe('closed')
-  })
-  it('reads issues with their reason', () => {
-    expect(parseGhItem(out({ title: 'B', state: 'closed', state_reason: 'NOT_PLANNED', draft: null, merged_at: null, pr: false })))
-      .toEqual({ kind: 'issue', title: 'B', state: 'closed', stateReason: 'not_planned' })
-  })
-  it('refuses anything else', () => {
-    expect(parseGhItem('')).toBeNull()
-    expect(parseGhItem('not json')).toBeNull()
-    expect(parseGhItem(out({ state: 'open' }))).toBeNull()
-    expect(parseGhItem(out({ title: 'C', state: 'weird' }))).toBeNull()
-  })
-})
-
-describe('ghFailure', () => {
-  it('says what to do when gh is missing or signed out', () => {
-    expect(ghFailure('dev', ref(), 127, 'bash: line 1: gh: command not found')).toMatch(/not installed in dev/)
-    expect(ghFailure('dev', ref(), 2, 'sh: 1: gh: not found\n')).toMatch(/not installed in dev/)
-    expect(ghFailure('dev', ref(), 4, 'To get started with GitHub CLI, please run:  gh auth login')).toMatch(/not signed in/)
-    expect(ghFailure('dev', ref(), 1, 'gh: Bad credentials (HTTP 401)')).toMatch(/not signed in/)
-    expect(ghFailure('dev', ref(), 1, 'gh: Not Found (HTTP 404)')).toMatch(/acme\/shop-api#128/)
-    expect(ghFailure('dev', ref(), 1, 'error connecting to api.github.com\n')).toBe('Could not read from GitHub: error connecting to api.github.com')
-    expect(ghFailure('dev', ref(), null, '')).toMatch(/interrupted/)
-  })
 })
 
 /* ---------- ported from the tests of src-tauri/src/github.rs ---------- */

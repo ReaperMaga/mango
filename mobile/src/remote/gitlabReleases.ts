@@ -1,7 +1,7 @@
 import type { GhAsset, GhRun, GhRunAction, GhRunDetail, GhRunJob, GhRunState } from '~/types/ipc'
 import { safeRef } from './git'
 import { absoluteUrl, apiProject, encodePath, fullPath, glabApi, glabError, isGlabSetupError, isHost, isNamespace, isSegment, type Forge } from './gitlab'
-import type { Release } from './releases'
+import { RECENT_RUNS, runCount, type Release } from './releases'
 
 /**
  * The Releases screen for a project on a GitLab server: the port of the desktop's
@@ -18,8 +18,6 @@ import type { Release } from './releases'
 
 /** How many releases the screen lists at most. */
 export const MAX_RELEASES = 100
-/** Recent pipelines read, and as many recent tag pipelines. */
-export const RECENT_RUNS = 50
 
 /** The project, checked: on a server name, a namespace and a project path that are well formed. */
 export function checkedForge(f: Forge): Forge {
@@ -77,9 +75,10 @@ export function releasesArgvs(f: Forge, count: number): [string[], string[], str
   ]
 }
 
-export function pipelinesArgv(f: Forge, branch?: string) {
+/** The recent pipelines, a branch's when named. */
+export function pipelinesArgv(f: Forge, count: number, branch?: string | null) {
   const filter = branch ? '&ref=' + encodeURIComponent(pipelineRef(branch)) : ''
-  return api(f, `pipelines?per_page=${RECENT_RUNS}${filter}`)
+  return api(f, `pipelines?per_page=${runCount(count)}${filter}`)
 }
 
 /** Where `RUN_READ` puts the jobs after the pipeline. */

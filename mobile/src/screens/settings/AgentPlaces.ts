@@ -11,6 +11,7 @@ import type { Env } from '@/remote/types'
 import { messageOf } from '@/screens/names'
 import { placesOf, type Place } from '@/screens/places'
 import { fullestLimit, planName } from '@/screens/usageText'
+import { useServersRead } from '@/screens/useServersRead'
 import { useEnvs, type EnvStatus } from '@/state/envs'
 
 /**
@@ -72,10 +73,7 @@ export function useAgentPlace(first: Wanted) {
   useEffect(() => {
     if (place && !wanted.env) want({ env: place.env.id, instance: place.instance })
   }, [place, wanted.env])
-  useEffect(() => {
-    const now = useEnvs.getState()
-    for (const e of envs) if (!e.joined && !now.instances[e.id] && now.status[e.id]?.state !== 'checking') void now.refresh(e.id).catch(() => {})
-  }, [envs])
+  useServersRead(envs)
   useEffect(() => {
     if (place) void checkAgents(place)
   }, [id]) // eslint-disable-line react-hooks/exhaustive-deps

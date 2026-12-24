@@ -2,7 +2,7 @@ import type { AgentId } from '~/types/chat'
 import type { SpawnFn } from '~/agents/types'
 import type { SshEndpoint } from '@/ssh/types'
 import type { GhJob, GhMergeMethod, GhOpenItems, GhRepoLink, GhRunAction, GhRunDetail } from '~/types/ipc'
-import type { GhDetail, GhRef, GhState } from './github'
+import type { GhDetail, GhRef } from './github'
 import type { GitBatchOptions, GitCommand, GitResult } from './gitBatch/types'
 import type { ChatPicture } from './images'
 import type { Releases } from './releases'
@@ -186,14 +186,6 @@ export interface RemoteBackend {
    */
   gitWorktreeAdd(projectPath: string, branch: string): Promise<GitWorktree>
 
-  /**
-   * A linked pull request's, merge request's or issue's title and state, read with the GitHub CLI
-   * (`github.ts`) or the GitLab CLI (`gitlabItems.ts`) inside the project's environment. Rejects with
-   * a message a person can act on when the CLI is missing or signed out there, or the item is not on
-   * github.com or a GitLab server glab knows there.
-   */
-  ghItem(projectPath: string, ref: GhRef): Promise<GhState>
-
   /*
    * The pull request screen: the desktop's `gh_item`, `gh_merge`, `gh_job` and `gh_pr_create`, with gh
    * (github.com) or glab (a GitLab server; merge requests are `kind: 'pr'`) run inside the project's
@@ -245,8 +237,9 @@ export interface RemoteBackend {
    * null when the folder is no git repository or no remote is on either.
    */
   ghRepo(projectPath: string): Promise<GhRepoLink | null>
+  /** The project's recent workflow runs (GitLab: pipelines), newest first, up to `count`; a branch's when named. */
+  ghRuns(projectPath: string, branch: string | null, count: number): Promise<Releases['runs']>
   /** The project's GitHub releases, newest first, up to `count`, with the repository's recent workflow runs. */
-  ghRuns(projectPath: string, branch?: string): Promise<Releases['runs']>
   ghReleases(projectPath: string, count: number): Promise<Releases>
   /** The newest workflow run for a release's tag, with its jobs; null when no workflow ran for it. */
   ghTagRun(projectPath: string, tag: string): Promise<GhRunDetail | null>

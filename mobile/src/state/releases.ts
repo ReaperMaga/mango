@@ -40,6 +40,8 @@ export interface RunList {
   /** The read in progress is not one the person asked for. */
   quiet: boolean
   error: string | null
+  /** How many runs are asked for ("Show more" adds a page). */
+  count: number
 }
 
 export const PAGE = 30
@@ -76,6 +78,8 @@ export interface ReleasesState {
   more(path: string): Promise<void>
   /** Read the project's recent runs (a branch's when named). What was read before stays when it fails. */
   loadRuns(path: string, branch: string | null, opts?: { quiet?: boolean }): Promise<void>
+  /** List a page of older runs too. */
+  moreRuns(path: string, branch: string | null): Promise<void>
   /** Read an entry's run and its jobs: a release's newest run by its tag, or a run by id. */
   loadRun(path: string, key: string): Promise<void>
   /** Re-run or cancel a run, then read it and the list again. Rejects with a message to show. */
@@ -124,13 +128,22 @@ export const useReleases = create<ReleasesState>()((set, get) => {
       const put = (l: RunList) => set(s => ({ runLists: { ...s.runLists, [key]: l } }))
       const current = begin(`runs\n${key}`)
       const had = get().runLists[key]
-      put({ runs: had?.runs ?? null, loading: true, quiet: !!opts.quiet, error: had?.error ?? null })
+      const count = had?.count ?? PAGE
+      put({ runs: had?.runs ?? null, loading: true, quiet: !!opts.quiet, error: had?.error ?? null, count })
       try {
-        const runs = await backend.ghRuns(path, branch ?? undefined)
-        if (current()) put({ runs, loading: false, quiet: false, error: null })
+        const runs = await backend.ghRuns(path, branch, count)
+        if (current()) put({ runs, loading: false, quiet: false, error: null, count })
       } catch (e) {
-        if (current()) put({ runs: get().runLists[key]?.runs ?? null, loading: false, quiet: false, error: message(e) })
+        if (current()) put({ runs: get().runLists[key]?.runs ?? null, loading: false, quiet: false, error: message(e), count })
       }
+    },
+
+    async moreRuns(path, branch) {
+      const key = runListKey(path, branch)
+      const had = get().runLists[key]
+      if (!had) return
+      set(s => ({ runLists: { ...s.runLists, [key]: { ...had, count: Math.min(MAX, had.count + PAGE) } } }))
+      await get().loadRuns(path, branch)
     },
 
     async loadRun(path, key) {
@@ -181,6 +194,13 @@ export const useReleases = create<ReleasesState>()((set, get) => {
     },
   }
 })
+
+/** Whether a list of runs may go on: it came back full. It stays so while the next page is read. */
+export function hasMoreRuns(l: RunList | undefined): boolean {
+  const n = l?.runs?.length
+  if (!l || !n) return false
+  return n >= l.count ? l.count < MAX : l.loading && !l.quiet && n % PAGE === 0
+}
 
 /** Whether the project is known to be on neither GitHub nor GitLab, so it has no runs or releases. A failed look says no. */
 export function useNoForge(path: string): boolean {

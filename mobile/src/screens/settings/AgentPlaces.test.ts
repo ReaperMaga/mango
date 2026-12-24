@@ -21,7 +21,7 @@ const forge = server('forge')
 const lab = server('lab')
 
 const auth = (over: Partial<AgentAuth>): AgentAuth =>
-  ({ agent: 'claude', installed: true, loggedIn: true, account: null, plan: null, organization: null, method: null, detail: null, ...over })
+  ({ agent: 'claude', installed: true, version: null, loggedIn: true, account: null, plan: null, organization: null, method: null, detail: null, ...over })
 const read = (u: Partial<AgentUsage>): LimitsAt => ({ usage: { plan: null, windows: [], ...u }, loading: false, error: null, at: 1 })
 
 beforeEach(() => {

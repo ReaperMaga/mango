@@ -11,7 +11,7 @@ const {
   agoWords, byline, downloadsText, entryLine, entryTitle, eventWord, githubLink, jobTook, jobsLine, matches, platformText, releaseMarks,
   runActions, runEta, runLine, runName, runQuestion, runTitle, runTook, sizeText,
 } = await import('./releases')
-const { runListKey, useReleases } = await import('@/state/releases')
+const { hasMoreRuns, runListKey, useReleases } = await import('@/state/releases')
 
 const NOW = Date.parse('2026-11-21T12:00:00Z')
 
@@ -202,6 +202,34 @@ describe('the lists of runs', () => {
     await useReleases.getState().loadRuns(PATH, null)
     await useReleases.getState().loadRuns(PATH, null)
     expect(listOf(null)).toMatchObject({ error: 'unreachable', runs: [{ id: 1 }] })
+  })
+
+  it('asks for a page more, up to a hundred, and goes on only after a full page', async () => {
+    const page = (n: number) => Array.from({ length: n }, (_, i) => run({ id: i + 1 }))
+    const { loadRuns, moreRuns } = useReleases.getState()
+    const more = () => hasMoreRuns(listOf('main'))
+    expect(more()).toBe(false)
+    remote.ghRuns.mockResolvedValueOnce(page(12))
+    await loadRuns(PATH, 'main')
+    expect(remote.ghRuns).toHaveBeenLastCalledWith(PATH, 'main', 30)
+    expect(more()).toBe(false)
+    remote.ghRuns.mockResolvedValueOnce(page(30))
+    await loadRuns(PATH, 'main')
+    expect(more()).toBe(true)
+    const answers = byHand()
+    const next = moreRuns(PATH, 'main')
+    expect(remote.ghRuns).toHaveBeenLastCalledWith(PATH, 'main', 60)
+    // The button that asked stays while it is read.
+    expect(more()).toBe(true)
+    answers[0]!.resolve(page(45))
+    await next
+    expect(more()).toBe(false)
+    for (const n of [90, 100]) {
+      remote.ghRuns.mockResolvedValueOnce(page(n))
+      await moreRuns(PATH, 'main')
+    }
+    expect(remote.ghRuns).toHaveBeenLastCalledWith(PATH, 'main', 100)
+    expect(more()).toBe(false)
   })
 
   it('does an action once until its outcome is read', async () => {

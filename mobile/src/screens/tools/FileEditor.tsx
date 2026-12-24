@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Image, KeyboardAvoidingView, Platform, Pressable, View } from 'react-native'
+import { Image, Platform, Pressable, View } from 'react-native'
 import { Stack, usePreventRemove } from 'expo-router'
-import { useHeaderHeight } from 'expo-router/react-navigation'
 import { ChatMarkdown } from '@/chat/ChatMarkdown'
 import { PictureViewer } from '@/chat/ChatPicture'
 import { useT } from '@/i18n'
@@ -113,7 +112,6 @@ type Leaving = { go: () => void } | null
 function TextFile({ path, file }: { path: string; file: string }) {
   const tr = useT()
   const s = useStyles()
-  const header = useHeaderHeight()
   const [edit, setEdit] = useState<Edit | null>(null)
   const [preview, setPreview] = useState(false)
   /** The last read or save that failed. */
@@ -174,7 +172,7 @@ function TextFile({ path, file }: { path: string; file: string }) {
   const canSave = dirty && !busy
   const saveFailed = failed?.what === 'save' && problem
   return (
-    <KeyboardAvoidingView style={s.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={header}>
+    <>
       <Stack.Screen
         options={{
           headerRight: edit
@@ -272,12 +270,11 @@ function TextFile({ path, file }: { path: string; file: string }) {
           </View>
         </View>
       </Sheet>
-    </KeyboardAvoidingView>
+    </>
   )
 }
 
 const useStyles = makeStyles(t => ({
-  screen: { flex: 1 },
   where: { flexDirection: 'row', alignItems: 'baseline', gap: space[3] },
   path: { flex: 1, minWidth: 0 },
   frame: { alignSelf: 'stretch', overflow: 'hidden', borderWidth: line.box, borderColor: t.colors.line, borderRadius: t.radius.sm, borderCurve: 'continuous' },

@@ -6,7 +6,7 @@ import { titleOf } from '~/utils/orchestration'
 import type { Thread } from '~/types/chat'
 import type { Orchestration } from '~/types/orchestration'
 import { useNow } from '@/chat/time'
-import { useT } from '@/i18n'
+import { useT, type Key } from '@/i18n'
 import { backend } from '@/remote'
 import { envOf, syncEnv } from '@/remote/chatSync'
 import type { TeamRun } from '@/remote/teams'
@@ -35,6 +35,8 @@ import { RunRow } from './RunRow'
 import { useBoard } from './settings'
 import { BoardTools } from './Tools'
 
+/** What an empty tab says. */
+const NONE: Record<Filter, Key> = { waiting: 'm.mission.noneWaiting', finished: 'm.mission.noneFinished', running: 'm.mission.noneRunning', error: 'm.mission.noneFailed' }
 const DOTS: Record<Filter, DotStatus> = { waiting: 'waiting', finished: 'working', running: 'running', error: 'error' }
 
 // Poll running instances even before their first chat appears. Each pass reads revisions first.
@@ -186,7 +188,6 @@ export function MissionControl() {
   const teamsFolded = foldable && !!folds.orchestrators
   const settledFolded = !!folds.settledRuns
   const stale = envs.filter(e => ['error', 'reconnecting'].includes(status[e.id]?.state ?? ''))
-  const narrowed = !!(project || tag || focus || filter || searching)
   const clear = () => { setProject(null); setFilter(null); setQuery(''); setTag(''); setFocus(false) }
   const refresh = async () => {
     setRefreshing(true)
@@ -214,13 +215,14 @@ export function MissionControl() {
 
   /** Nothing to list: why, and the way on. */
   const none = () => {
-    if (narrowed) return <EmptyState title={tr('m.home.noMatch')} action={<Button label={tr('git.log.clearFilters')} onPress={clear} />} />
+    if (project || tag || focus || searching) return <EmptyState title={tr('m.home.noMatch')} action={<Button label={tr('git.log.clearFilters')} onPress={clear} />} />
     // The banner over the board says why nothing can be known.
-    if (offline || settledTeams.length) return null
+    if (offline || (!filter && settledTeams.length)) return null
     if (!read) return <View style={s.wait}><Spinner size={18} label={tr('shell.sidebar.loading')} /></View>
     if (stale.length || board.incomplete) {
       return <EmptyState title={tr('m.home.unread')} body={tr('m.tools.noAnswer')} action={<Button label={tr('common.actions.retry')} loading={refreshing} onPress={() => void refresh()} />} />
     }
+    if (filter) return <EmptyState title={tr(NONE[filter])} />
     if (!placesOf(envs, instances).length) return <EmptyState title={tr('m.tools.nowhere')} body={tr('m.tools.nothingRuns')} />
     return <EmptyState title={tr('m.home.empty')} body={tr('m.mission.emptyHint')} />
   }

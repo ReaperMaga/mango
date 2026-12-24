@@ -41,6 +41,8 @@ export function ScreenScroll({ children, refreshing, onRefresh, ground, raised, 
       contentInsetAdjustmentBehavior="automatic"
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="interactive"
+      // The field being typed in stays above the iOS keyboard; on Android the margin does it.
+      automaticallyAdjustKeyboardInsets
       refreshControl={onRefresh
         ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={t.colors.fgSubtle} colors={[t.colors.accent]} />
         : undefined}

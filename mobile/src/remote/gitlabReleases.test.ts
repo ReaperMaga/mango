@@ -163,6 +163,6 @@ describe('commands', () => {
 })
 
 it('filters pipelines by a single encoded ref on the forge', () => {
-  expect(pipelinesArgv(f, 'feat/a&b').join(' ')).toContain('&ref=feat%2Fa%26b')
-  expect(() => pipelinesArgv(f, '-all')).toThrow()
+  expect(pipelinesArgv(f, 30, 'feat/a&b').join(' ')).toContain('&ref=feat%2Fa%26b')
+  expect(() => pipelinesArgv(f, 30, '-all')).toThrow()
 })

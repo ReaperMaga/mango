@@ -27,19 +27,19 @@ import { AUTH_SCRIPT, parseAuthOutput } from './auth'
 import { IMAGE_READ, MAX_IMAGE_BYTES, checkedPicturePath, parsePicture } from './images'
 import {
   GH_ENV, GITHUB_HOST, JOB_RUNNING, LOG_CAP,
-  createdTarget, detailFailure, ghDetailArgv, ghFailure, ghItemArgv, ghJobArgv, ghJobLogArgv, ghMergeArgv, ghPrCreateArgv,
-  ghOpenArgv, jobFailure, jobFromJson, jobLogFailure, mergeFailure, parseGhDetail, parseGhItem, parseJobUrl, parseOpenItems, parseReference, prCreateFailure,
+  createdTarget, detailFailure, ghDetailArgv, ghJobArgv, ghJobLogArgv, ghMergeArgv, ghPrCreateArgv,
+  ghOpenArgv, jobFailure, jobFromJson, jobLogFailure, mergeFailure, parseGhDetail, parseJobUrl, parseOpenItems, parseReference, prCreateFailure,
   ghError, splitLog, targetOf, targetOfRef, unknownFlag,
   type GhDetail, type GhTarget,
 } from './github'
 import {
-  MAX_RELEASES, NO_GITHUB, actionFailure, parseReleases, parseRunRead, parseRuns, readFailure, releasesArgv, runActionArgv, runReadArgv, runsArgv,
+  MAX_RELEASES, NO_GITHUB, RECENT_RUNS, actionFailure, parseReleases, parseRunRead, parseRuns, readFailure, releasesArgv, runActionArgv, runReadArgv, runsArgv,
   type GhRepo,
 } from './releases'
 import { GITLAB_COM, GLAB_ENV, GLAB_HOSTS, NO_FORGE, fullPath, glabError, isGitlabHostIn, parseGlabHosts, pickForge, type Forge } from './gitlab'
 import {
   createdMr, glDetailArgv, glDetailFromJson, glGraphqlAnswer, glJobArgvs, glJobFailure, glJobFromJson, glMergeArgv, glMergeFailure,
-  glMrDetailsArgv, glMrPostArgv, glOpenArgvs, glStateArgv, glTargetOfRef, isGlJobUrl, mrDetailsFailure, mrPostFailure, parseGlJobUrl, parseGlOpenItems, parseGlState,
+  glMrDetailsArgv, glMrPostArgv, glOpenArgvs, glTargetOfRef, isGlJobUrl, mrDetailsFailure, mrPostFailure, parseGlJobUrl, parseGlOpenItems,
   parseMrDetails, postedIid, route, schemaLacksField, splitTrace, targetUrl, unknownServer, type GlTarget,
 
 } from './gitlabItems'
@@ -1132,7 +1132,7 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
     async agentAuth(env, instance) {
       used.set(env.id, env)
       validInstance(instance)
-      const r = await exec({ env, instance, dir: AGENT_HOME }, true, [], ['sh', '-c', AUTH_SCRIPT], { timeoutMs: 40_000 })
+      const r = await exec({ env, instance, dir: AGENT_HOME }, true, [], ['sh', '-c', AUTH_SCRIPT], { timeoutMs: 50_000 })
       if (r.code !== 0) throw new Error(explain(env, r.code, r.stderr, r.stdout, now()))
       return parseAuthOutput(r.stdout)
     },
@@ -1456,26 +1456,6 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
       return parsePicture(file, o!)
     },
 
-    async ghItem(projectPath, ref) {
-      const { hostId, instance } = parseProjectPath(projectPath)
-      if (providerOf(ref) === 'gitlab') {
-        const t = glTargetOfRef(ref)
-        await checkedGitlab(projectPath, t.forge.host)
-        const r = await runPlain(homeOf({ hostId, instance }), GLAB_ENV, glStateArgv(t), { timeoutMs: 30_000 })
-        const item = parseGlState(r.stdout, t)
-        if (item) return item
-        if (r.code !== 0) throw new Error(glabError(instance, t.forge.host, r.code, r.stderr, r.stdout))
-        throw new Error(`GitLab doesn't show ${fullPath(t.forge)}${t.kind === 'issue' ? '#' : '!'}${t.iid} to the account glab uses in ${instance}.`)
-      }
-      const argv = ghItemArgv(ref)
-      // From the agent's home: the project folder may be gone, and gh needs no repository here.
-      const r = await runPlain(homeOf({ hostId, instance }), GH_ENV, argv, { timeoutMs: 30_000 })
-      if (r.code !== 0) throw new Error(ghFailure(instance, ref, r.code, r.stderr))
-      const item = parseGhItem(r.stdout)
-      if (!item) throw new Error(`Could not read GitHub's answer from ${instance}.`)
-      return item
-    },
-
     async ghDetail(projectPath, ref) {
       if (providerOf(ref) === 'gitlab') return readGitlab(projectPath, glTargetOfRef(ref))
       return readDetail(projectPath, targetOfRef(ref))
@@ -1536,16 +1516,16 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
       }
     },
 
-    async ghRuns(projectPath, branch) {
+    async ghRuns(projectPath, branch, count) {
       const f = await releaseForge(projectPath)
       const home = homeOf(parseProjectPath(projectPath))
       if (f.provider === 'gitlab') {
         await checkedGitlab(projectPath, f.host)
-        const r = await runPlain(home, GLAB_ENV, glr.pipelinesArgv(f, branch), { timeoutMs: GH_TIMEOUT })
+        const r = await runPlain(home, GLAB_ENV, glr.pipelinesArgv(f, count, branch), { timeoutMs: GH_TIMEOUT })
         if (r.code !== 0) throw new Error(glr.readFailure(home.instance, f.host, 'pipelines', r.code, r.stderr, r.stdout))
         return glr.runsFromJson(f, JSON.parse(r.stdout), false)
       }
-      const r = await runPlain(home, GH_ENV, runsArgv(f, branch), { timeoutMs: GH_TIMEOUT })
+      const r = await runPlain(home, GH_ENV, runsArgv(f, count, branch), { timeoutMs: GH_TIMEOUT })
       if (r.code !== 0) throw new Error(readFailure(home.instance, 'workflow runs', r.code, r.stderr, r.stdout))
       return parseRuns(r.stdout)
     },
@@ -1569,7 +1549,7 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
       // The releases and the recent runs: one round trip.
       const [list, runs] = await runAll(home, [
         { argv: ghBatch(releasesArgv(repo, Math.min(count, MAX_RELEASES))), cap: 16 * 1024 * 1024 },
-        { argv: ghBatch(runsArgv(repo)), cap: 8 * 1024 * 1024 },
+        { argv: ghBatch(runsArgv(repo, RECENT_RUNS)), cap: 8 * 1024 * 1024 },
       ], GH_TIMEOUT * 2)
       if (!ok(list!)) throw new Error(readFailure(instance, `repository ${repo.owner}/${repo.repo}`, list!.code, utf8Decode(list!.stderr), text(list!)))
       return {

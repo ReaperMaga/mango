@@ -2,6 +2,7 @@ import type { AgentUsage } from '~/agents/types'
 import type { AgentId } from '~/types/chat'
 import { envPath } from '~/utils/envPath'
 import { backend } from '@/remote'
+import { answered, pageMockState } from '@/remote/mockStates'
 import { AGENT_HOME } from '@/remote/shell'
 import { adapters } from './adapters'
 
@@ -45,7 +46,7 @@ function sampleUsage(agent: AgentId): AgentUsage {
  * person can act on.
  */
 export function readUsage(agent: AgentId, hostId: string, instance: string): Promise<AgentUsage> {
-  if (!backend.real) return new Promise(r => setTimeout(() => r(sampleUsage(agent)), 450))
+  if (!backend.real) return answered(pageMockState, () => new Promise(r => setTimeout(() => r(sampleUsage(agent)), 450)))
   const read = adapters[agent]?.readUsage
   if (!read) return Promise.reject(new Error(`${agent} cannot report its usage.`))
   return read(backend.spawnFor(agent, envPath({ hostId, instance, dir: AGENT_HOME })))

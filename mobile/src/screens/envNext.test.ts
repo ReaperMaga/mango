@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest'
 import type { AgentId } from '~/types/chat'
 import type { AgentAuth } from '@/remote/auth'
 import type { InstanceState } from '@/remote/types'
-import { envNext, outOfReach, type EnvFacts } from './envNext'
+import { envNext, instanceOf, outOfReach, type EnvFacts } from './envNext'
 
 const NOW = 1_000_000
 const agent = (id: AgentId, installed: boolean, loggedIn = false): AgentAuth =>
-  ({ agent: id, installed, loggedIn, account: null, plan: null, organization: null, method: null, detail: null })
+  ({ agent: id, installed, version: null, loggedIn, account: null, plan: null, organization: null, method: null, detail: null })
 const shared = (expiresAt: number | null) => ({ joined: { instance: 'shop', sharedFrom: 'ana/shop', shareId: 's', expiresAt } })
 const inst = (name: string, state: InstanceState) => ({ name, state, kind: 'container' })
 const OK = { state: 'ok', message: null } as const
@@ -31,7 +31,7 @@ describe('what is next for an environment', () => {
     expect(next({ ...all, online: true, status: ERROR, env: {} })).toEqual({ kind: 'unreachable', why: 'Timed out.' })
     expect(next({ ...all, online: true, status: OK })).toEqual({ kind: 'ended', at: NOW - 1 })
     expect(next({ ...all, online: true, status: OK, env: {} })).toEqual({ kind: 'stopped', instance: 'dev', broken: false })
-    expect(next({ ...all, online: true, status: OK, env: {}, instances: [inst('dev', 'running')] })).toEqual({ kind: 'install' })
+    expect(next({ ...all, online: true, status: OK, env: {}, instances: [inst('dev', 'running')] })).toEqual({ kind: 'install', instance: 'dev' })
   })
 
   it('names ended access as the reason it cannot be reached', () => {
@@ -59,16 +59,26 @@ describe('what is next for an environment', () => {
     expect(next({ ...server, instances: [] })).toBeNull()
   })
 
+  it('asks the only instance of a server about its agents, and none of several', () => {
+    const server = { instance: null, agents: [agent('claude', true)] }
+    expect(next({ ...server, instances: [inst('dev', 'running')] })).toEqual({ kind: 'sign', instance: 'dev', agents: ['claude'] })
+    expect(next({ ...server, instances: [inst('dev', 'running')], agents: [agent('claude', false)] })).toEqual({ kind: 'install', instance: 'dev' })
+    expect(next({ ...server, instances: [inst('dev', 'running'), inst('vm', 'running')] })).toBeNull()
+    expect(instanceOf(null, [inst('dev', 'running')])).toBe('dev')
+    expect(instanceOf(null, [inst('dev', 'running'), inst('vm', 'running')])).toBeNull()
+    expect(instanceOf('vm', undefined)).toBe('vm')
+  })
+
   it('wants one agent that can work', () => {
-    expect(next({ agents: [agent('claude', false), agent('codex', false)] })).toEqual({ kind: 'install' })
-    expect(next({ agents: [agent('claude', true), agent('codex', true), agent('opencode', false)] })).toEqual({ kind: 'sign', agents: ['claude', 'codex'] })
+    expect(next({ agents: [agent('claude', false), agent('codex', false)] })).toEqual({ kind: 'install', instance: 'dev' })
+    expect(next({ agents: [agent('claude', true), agent('codex', true), agent('opencode', false)] })).toEqual({ kind: 'sign', instance: 'dev', agents: ['claude', 'codex'] })
     expect(next({ agents: [agent('claude', true), agent('codex', true, true)] })).toBeNull()
     expect(next({ agents: null })).toBeNull()
   })
 
   it('knows when nothing can be read from it', () => {
     expect(outOfReach(null)).toBe(false)
-    expect(outOfReach({ kind: 'install' })).toBe(false)
+    expect(outOfReach({ kind: 'install', instance: 'dev' })).toBe(false)
     expect(outOfReach({ kind: 'stopped', instance: 'dev', broken: false })).toBe(true)
   })
 })

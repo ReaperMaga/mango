@@ -3,7 +3,7 @@ import { AGENTS, type AgentId } from '~/types/chat'
 import { useNetwork } from '@/state/network'
 import { simulatedSpawn } from './simulated'
 import { adapters } from './adapters'
-import { cachedCatalog, modelLabel, refreshAgentModels } from './models'
+import { cachedCatalog, catalogAcross, modelLabel, refreshAgentModels } from './models'
 
 const cachedModels = (agent: AgentId, path: string) => cachedCatalog(agent, path).models
 const spawnFor = vi.fn((agent: AgentId, path: string) => simulatedSpawn(agent, path, { pace: 0 }))
@@ -79,6 +79,23 @@ describe('models in an environment', () => {
     await refreshAgentModels('claude', path)
     expect(list).toHaveBeenCalledTimes(4)
     expect(opus()).toBe('Opus B')
+  })
+
+  it('puts what several environments answered together for the model of new chats', async () => {
+    const [a, b] = ['env://across/one/home/agent', 'env://across/two/home/agent']
+    expect(catalogAcross('opencode', [a, b])).toEqual({ models: AGENTS.opencode.models, loading: false, failed: false })
+    const list = vi.spyOn(adapters.opencode!, 'listModels').mockRejectedValueOnce(new Error('Not installed'))
+    const first = refreshAgentModels('opencode', a)
+    expect(catalogAcross('opencode', [a, b]).loading).toBe(true)
+    await first
+    expect(catalogAcross('opencode', [a, b])).toMatchObject({ loading: false, failed: true })
+    // One that answers is enough: its models and their levels can be picked.
+    list.mockResolvedValueOnce([{ id: 'zen/grok', label: 'Grok', efforts: ['low', 'high'] }])
+    await refreshAgentModels('opencode', b)
+    const both = catalogAcross('opencode', [a, b])
+    expect(both).toMatchObject({ loading: false, failed: false })
+    expect(both.models.find(m => m.id === 'zen/grok')?.efforts).toEqual(['low', 'high'])
+    expect(catalogAcross('opencode', [])).toMatchObject({ models: AGENTS.opencode.models, failed: false })
   })
 
   it('never spawns for desktop providers, local paths or while offline', async () => {

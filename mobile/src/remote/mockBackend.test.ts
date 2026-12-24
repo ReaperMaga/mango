@@ -130,7 +130,9 @@ describe('mock backend', () => {
     await expect(settle(b.ghMerge(shop, ref, 'squash', '0'.repeat(40)))).rejects.toThrow(/new commits/)
     await settle(b.ghMerge(shop, ref, 'squash', pr.headSha!))
     expect((await settle(b.ghDetail(shop, ref))).state).toBe('merged')
-    expect((await settle(b.ghItem(shop, ref))).state).toBe('merged')
+
+    // The desktop's demo chats link one in a repository of their own.
+    expect(await settle(b.ghDetail(shop, { ...ref, owner: 'you', repo: 'mango', number: 178 }))).toMatchObject({ state: 'open', headRef: 'ci/apt-cache-fallback' })
 
     expect((await settle(b.ghResolve(shop, '#97'))).kind).toBe('issue')
     expect((await settle(b.ghResolve(shop, 'https://github.com/acme/shop-api/pull/128'))).state).toBe('merged')
@@ -165,7 +167,6 @@ describe('mock backend on GitLab', () => {
     const ref = { provider: 'gitlab' as const, kind: 'pr' as const, host: 'gitlab.com', owner: 'acme/labs', repo: 'scratch', number: 12 }
     const mr = await settle(b.ghDetail(scratch, ref))
     expect(mr).toMatchObject({ provider: 'gitlab', state: 'open', mergeMethods: ['merge', 'squash'] })
-    expect((await settle(b.ghItem(scratch, ref))).title).toBe(mr.title)
     const failing = await settle(b.ghJob(scratch, mr.checkRuns.find(c => c.state === 'failure')!.url!))
     expect(failing).toMatchObject({ provider: 'gitlab', state: 'failure', logReady: true })
     expect(failing.steps.map(s => s.name)).toContain('Executing "step_script" stage of the job script')
@@ -260,11 +261,13 @@ describe('mock backend: picking, files, power and states', () => {
     vi.useFakeTimers({ now: Date.now() })
     const failing = createMockBackend('fail')
     for (const read of [
-      () => failing.ghRuns(mango), () => failing.projectFile(mango, { kind: 'list', file: '' }),
+      () => failing.ghRuns(mango, null, 30), () => failing.projectFile(mango, { kind: 'list', file: '' }),
       () => failing.gitBatch(mango, [{ args: ['status'] }]), () => failing.projects(forge, 'dev'),
     ]) {
       await expect(settle<unknown>(read())).rejects.toThrow(FAILURE)
     }
+    await expect(settle(failing.terminal(mango, { onLine() {} }))).rejects.toThrow(FAILURE)
+    await settle(failing.terminal(mango, { onLine() {} }, { agent: 'claude', action: 'login' }))
     await settle(failing.power(forge, 'build-vm', 'start'))
     expect((await settle(failing.gitBatch(mango, [{ args: ['add', '-A'] }], { write: true })))[0]!.code).toBe(0)
 
@@ -274,7 +277,7 @@ describe('mock backend: picking, files, power and states', () => {
     expect(await settle(empty.projects(forge, 'dev'))).toEqual([])
     expect(await settle(empty.chatsList({ hostId: forge.id, instance: 'dev' }))).toEqual([])
     expect((await settle(empty.gitState(mango))).changes).toEqual([])
-    expect(await settle(empty.ghRuns(mango))).toEqual([])
+    expect(await settle(empty.ghRuns(mango, null, 30))).toEqual([])
     expect((await settle(empty.ghReleases(mango, 5))).releases).toEqual([])
     expect((await settle(empty.ghOpenItems(scratch))).items).toEqual([])
     expect((await settle(empty.projectFile(mango, { kind: 'list', file: '' }))).entries).toEqual([])

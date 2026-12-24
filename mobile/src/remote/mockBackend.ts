@@ -6,9 +6,9 @@ import type { SpawnFn } from '~/agents/types'
 import type { AgentAuth } from './auth'
 import { LONG_NAMED_PROJECT, mockChats } from './mockChats'
 import {
-  ghDetailArgv, ghFailure, ghItemArgv, ghMergeArgv, ghPrCreateArgv, parseJobUrl, parseReference, targetOf, targetOfRef,
+  ghDetailArgv, ghMergeArgv, ghPrCreateArgv, parseJobUrl, parseReference, targetOf, targetOfRef,
 } from './github'
-import { createMockGithub, mockRepoOf, stateOf } from './mockGithub'
+import { createMockGithub, mockRepoOf } from './mockGithub'
 import { MOCK_GITLAB, createMockGitlab } from './mockGitlab'
 import { NO_FORGE } from './gitlab'
 import { glMergeArgv, glTargetOfRef, isGlJobUrl, parseGlJobUrl, route } from './gitlabItems'
@@ -405,11 +405,11 @@ export function createMockBackend(state: MockState | null = pageMockState): Remo
     async agentAuth(env, instance): Promise<AgentAuth[]> {
       await wait(200, 500)
       running(env, instance)
-      const blank = { installed: true, loggedIn: false, account: null, plan: null, organization: null, method: null, detail: null }
+      const blank = { installed: true, version: null, loggedIn: false, account: null, plan: null, organization: null, method: null, detail: null }
       return [
-        { ...blank, agent: 'claude', loggedIn: true, account: 'you@example.com', plan: 'max', method: 'claude.ai' },
-        { ...blank, agent: 'codex', detail: 'Not logged in' },
-        { ...blank, agent: 'opencode', loggedIn: true, account: 'OpenCode Go', method: 'opencode', opencodeGo: true, detail: 'OpenCode Go' },
+        { ...blank, agent: 'claude', version: '2.1.3', loggedIn: true, account: 'you@example.com', plan: 'max', method: 'claude.ai' },
+        { ...blank, agent: 'codex', version: '0.104.0', detail: 'Not logged in' },
+        { ...blank, agent: 'opencode', version: '2.0.4', loggedIn: true, account: 'OpenCode Go', method: 'opencode', opencodeGo: true, detail: 'OpenCode Go' },
       ]
     },
 
@@ -584,23 +584,6 @@ export function createMockBackend(state: MockState | null = pageMockState): Remo
       return { data: MOCK_SHOT_PNG, mime: 'image/png', size: Math.floor(MOCK_SHOT_PNG.length * 3 / 4) }
     },
 
-    async ghItem(projectPath, ref) {
-      const { instance } = parseProjectPath(projectPath)
-      if (providerOf(ref) === 'gitlab') {
-        const t = glTargetOfRef(ref)
-        await wait(300, 700)
-        return gitlab.state(t, instance)
-      }
-      ghItemArgv(ref) // the same validation as the real one
-      await wait(300, 700)
-      // What the pull request screen changed (a merge, a new one) shows in the list too.
-      try {
-        return stateOf(github.detail(targetOfRef(ref), instance))
-      } catch {
-        throw new Error(ghFailure(instance, ref, 4, 'To get started with GitHub CLI, please run:  gh auth login'))
-      }
-    },
-
     async ghDetail(projectPath, ref) {
       const { instance } = parseProjectPath(projectPath)
       if (providerOf(ref) === 'gitlab') {
@@ -679,8 +662,8 @@ export function createMockBackend(state: MockState | null = pageMockState): Remo
     },
 
     // The desktop preview's releases story (`~/composables/mockReleases`), the same for every GitHub repository.
-    async ghRuns(path, branch) {
-      return (await this.ghReleases(path, 10)).runs.filter(run => !branch || run.headBranch === branch)
+    async ghRuns(path, branch, count) {
+      return (await this.ghReleases(path, 10)).runs.filter(run => !branch || run.headBranch === branch).slice(0, count)
     },
 
     async ghReleases(projectPath, count) {

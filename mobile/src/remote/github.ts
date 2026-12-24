@@ -48,68 +48,10 @@ export function ghWebUrl(ref: GhRef): string | null {
  */
 export type GhDetail = Omit<GhItem, 'bodyHtml'> & { body: string }
 
-/** What the phone shows of an item in the list, read from GitHub. */
-export interface GhState {
-  kind: 'pr' | 'issue'
-  title: string
-  state: NonNullable<LinkedItem['state']>
-  /** An issue closed as "completed", "not_planned" or "duplicate". */
-  stateReason: string | null
-}
-
-/**
- * The issues endpoint answers for pull requests too (with `pull_request` set), so one call reads
- * either. Only the fields the list needs leave gh: a description can be large.
- */
-const JQ = '{title, state, state_reason, draft, merged_at: .pull_request.merged_at, pr: (.pull_request != null)}'
-
 /** Environment for gh: never wait on a prompt nobody sees, no colour, spinner or update notice in what it prints. */
 export const GH_ENV: [string, string][] = [
   ['GH_PROMPT_DISABLED', '1'], ['GH_NO_UPDATE_NOTIFIER', '1'], ['GH_SPINNER_DISABLED', '1'], ['NO_COLOR', '1'], ['CLICOLOR', '0'],
 ]
-
-/** The command that reads one item. Throws for a reference that is not a valid github.com item. */
-export function ghItemArgv(ref: GhRef): string[] {
-  if (!validGhRef(ref)) throw new Error('Only pull requests and issues on github.com can be read here.')
-  return ['gh', 'api', '--hostname', GITHUB_HOST, `repos/${ref.owner}/${ref.repo}/issues/${ref.number}`, '--jq', JQ]
-}
-
-/** What `ghItemArgv` printed, or null when it is not the expected answer. */
-export function parseGhItem(stdout: string): GhState | null {
-  let v: any
-  try { v = JSON.parse(stdout.trim()) } catch { return null }
-  if (!v || typeof v !== 'object' || typeof v.title !== 'string') return null
-  const pr = v.pr === true
-  const open = v.state === 'open'
-  if (!open && v.state !== 'closed') return null
-  const state: GhState['state'] = pr
-    ? (open ? (v.draft === true ? 'draft' : 'open') : (typeof v.merged_at === 'string' && v.merged_at ? 'merged' : 'closed'))
-    : (open ? 'open' : 'closed')
-  return {
-    kind: pr ? 'pr' : 'issue',
-    title: v.title,
-    state,
-    stateReason: !pr && typeof v.state_reason === 'string' && v.state_reason ? v.state_reason.toLowerCase() : null,
-  }
-}
-
-/** Why reading failed, in words a person can act on (the desktop's `MISSING` / `SIGNED_OUT`). */
-export function ghFailure(instance: string, ref: GhRef, code: number | null, stderr: string): string {
-  const lower = stderr.toLowerCase()
-  // `sh: 1: gh: not found` and `bash: gh: command not found`; gh's own `gh: Not Found (HTTP 404)` goes on.
-  if (code === 127 || /\bgh: (?:command )?not found\s*$/m.test(lower)) {
-    return `The GitHub CLI (gh) is not installed in ${instance}, so the latest state can't be read. Install it there, then sign in with gh auth login.`
-  }
-  if (code === 4 || lower.includes('gh auth login') || lower.includes('not logged in') || lower.includes('http 401') || lower.includes('bad credentials')) {
-    return `The GitHub CLI in ${instance} is not signed in. Run gh auth login in its terminal, then try again.`
-  }
-  if (lower.includes('http 404') || lower.includes('not found')) {
-    return `GitHub doesn't show ${ref.owner}/${ref.repo}#${ref.number} to the account gh uses in ${instance}.`
-  }
-  if (code === null) return 'Reading from GitHub was interrupted.'
-  const detail = tidyOutput(stderr).split('\n')[0]
-  return detail ? `Could not read from GitHub: ${detail}` : `Could not read from GitHub (exit code ${code}).`
-}
 
 /* ======================================================================================
  * The pull request screen: ports of `src-tauri/src/github.rs` (`gh_item`, `gh_merge`, `gh_job`,

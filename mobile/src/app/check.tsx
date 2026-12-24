@@ -14,7 +14,7 @@ import { formatLocale, useT } from '@/i18n'
 import { useLinks } from '@/state/links'
 import { useThreads } from '@/state/threads'
 import { makeStyles, space, useTheme, type Colors } from '@/theme'
-import { Banner, DRAWN, edge, EmptyState, icon, IconButton, line as rule, ListRow, Status, Text } from '@/ui'
+import { Banner, DRAWN, edge, height, EmptyState, icon, IconButton, line as rule, ListRow, Status, Text } from '@/ui'
 import { useTextGrowth } from '@/ui/metrics'
 
 /**
@@ -93,13 +93,8 @@ export default function CheckScreen() {
   const header = (
     <Stack.Screen
       options={{
-        title,
-        headerTitle: () => (
-          <View style={s.title} accessibilityRole="header">
-            <Text variant="label" numberOfLines={1}>{title}</Text>
-            {job?.workflow || workflow ? <Text variant="caption" tone="subtle" numberOfLines={1}>{job?.workflow || workflow}</Text> : null}
-          </View>
-        ),
+        // The job's own name is the headline below, in full.
+        title: job?.workflow || workflow || tr('links.item.checkList'),
         headerRight: valid
           ? () => <IconButton icon={ExternalLink} label={tr('links.openOn', { site })} onPress={() => { Linking.openURL(url).catch(() => {}) }} />
           : undefined,
@@ -228,7 +223,7 @@ const Row = memo(function Row({ row, now, forge, onToggleStep, onToggleGroup }: 
           onPress={() => onToggleGroup(row.group, row.open)}
           accessibilityRole="button"
           accessibilityState={{ expanded: row.open }}
-          style={({ pressed }) => [s.well, s.line, pressed && s.pressed]}
+          style={({ pressed }) => [s.well, s.line, s.group, pressed && s.pressed]}
         >
           <LineNumber n={row.head.n} gutter={row.gutter} />
           <View style={s.fold}><Chev size={icon.small} {...gray} /></View>
@@ -287,7 +282,6 @@ function Spans({ spans }: { spans: LogSpan[] }) {
 
 const useStyles = makeStyles(t => ({
   screen: { flex: 1, backgroundColor: t.colors.bgCanvas, backgroundImage: t.paint.sheet },
-  title: { alignItems: 'center', maxWidth: 240 },
   top: { gap: space[3], paddingTop: space[2], paddingBottom: space[2] },
   head: { gap: space[1], paddingHorizontal: edge.start },
   banner: { marginHorizontal: edge.start },
@@ -300,6 +294,8 @@ const useStyles = makeStyles(t => ({
   wellEnd: { height: space[2], borderBottomWidth: rule.box, borderBottomLeftRadius: t.radius.sm, borderBottomRightRadius: t.radius.sm, marginBottom: space[2] },
   omitted: { paddingHorizontal: space[2], paddingBottom: space[1] },
   line: { flexDirection: 'row', alignItems: 'flex-start', paddingRight: space[2] },
+  // As high as a finger needs, its first line level with its number.
+  group: { paddingVertical: (height.row - t.type.mono.lineHeight) / 2 },
   pressed: { backgroundColor: t.colors.bgHover },
   error: { backgroundColor: t.colors.diffDelBg },
   n: { textAlign: 'right', marginRight: space[2] },

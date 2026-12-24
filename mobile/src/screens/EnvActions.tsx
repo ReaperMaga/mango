@@ -3,7 +3,7 @@ import { useWindowDimensions, View } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
 import * as Clipboard from 'expo-clipboard'
 import { Copy, KeyRound, LogOut, Pencil, RefreshCw, Trash2 } from 'lucide-react-native'
-import { AGENTS } from '~/types/chat'
+import { AGENTS, type AgentId } from '~/types/chat'
 import { useT } from '@/i18n'
 import { ssh } from '@/ssh'
 import { makeStyles, space, useTheme } from '@/theme'
@@ -16,7 +16,7 @@ import type { Env } from '@/remote/types'
 import { useEnvs } from '@/state/envs'
 import { useNetwork } from '@/state/network'
 import { ConfirmBox } from './ConfirmBox'
-import { envNext, type EnvStep } from './envNext'
+import { envNext, instanceOf, type EnvStep } from './envNext'
 import { connectionWord, dayText, messageOf, OFFLINE, reconnectingText } from './names'
 
 /** What the pages of an environment share: the line that says what is next, a fact, a box with a key in it, and the sheet that changes one. */
@@ -35,14 +35,15 @@ export function useNextStep(env: Env | null, instance: string | null, retry: () 
   const [visit, setVisit] = useState(0)
   const read = useRef(0)
   useFocusEffect(useCallback(() => { setVisit(v => v + 1) }, []))
+  const at = instanceOf(instance, instances)
 
   const up = online !== false && (status?.state === 'ok' || status?.state === 'checking')
-    && !!instance && instances?.find(i => i.name === instance)?.state === 'running'
+    && !!at && instances?.find(i => i.name === at)?.state === 'running'
   useEffect(() => {
-    if (!up || !env || !instance || read.current === visit) return
+    if (!up || !env || !at || read.current === visit) return
     read.current = visit
-    backend.agentAuth(env, instance).then(setAgents, () => {})
-  }, [up, env, instance, visit])
+    backend.agentAuth(env, at).then(setAgents, () => {})
+  }, [up, env, at, visit])
 
   const fresh = env ? envNext({ env, online, status, instances, instance, agents, now: Date.now() }) : null
   // While it is tried again the line stays, with its button at work, instead of going and coming back.
@@ -95,15 +96,18 @@ export function NextStrip({ env, instance, step, retrying, starting, onRetry, on
     }
   })()
 
-  const agents = () => router.push({ pathname: '/settings/agents', params: { env: env.id, instance: instance ?? '' } })
+  /** To the one agent there is something to do for; several to choose from are a list. */
+  const agents = (at: string, only?: AgentId) => router.push(only
+    ? { pathname: '/settings/agent', params: { agent: only, env: env.id, instance: at } }
+    : { pathname: '/settings/agents', params: { env: env.id, instance: at } })
   const button = (() => {
     switch (step.kind) {
       case 'unreachable':
       case 'gone': return <Button label={tr('envs.common.checkAgain')} size="sm" loading={retrying} onPress={onRetry} />
       case 'ended': return <Button label={tr('envs.instance.joinNew')} size="sm" variant="primary" onPress={() => router.push('/join')} />
       case 'stopped': return owner ? <Button label={tr('envs.instance.start')} size="sm" variant="primary" loading={starting} onPress={() => onStart(step.instance)} /> : null
-      case 'install': return owner ? <Button label={tr('common.actions.install')} size="sm" variant="primary" onPress={agents} /> : null
-      case 'sign': return <Button label={tr('common.actions.signIn')} size="sm" variant="primary" onPress={agents} />
+      case 'install': return owner ? <Button label={tr('common.actions.install')} size="sm" variant="primary" onPress={() => agents(step.instance)} /> : null
+      case 'sign': return <Button label={tr('common.actions.signIn')} size="sm" variant="primary" onPress={() => agents(step.instance, step.agents.length === 1 ? step.agents[0] : undefined)} />
       default: return null
     }
   })()

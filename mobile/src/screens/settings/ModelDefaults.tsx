@@ -2,15 +2,17 @@ import { useMemo, useState } from 'react'
 import { ChevronDown, ChevronUp, RefreshCw } from 'lucide-react-native'
 import { AGENTS, EFFORT_LABELS, type AgentId } from '~/types/chat'
 import { envPath } from '~/utils/envPath'
-import { cachedCatalog, modelLabel, refreshAgentModels } from '@/agents/models'
+import { modelLabel, useModelsAcross } from '@/agents/models'
 import { modelName } from '@/chat/RunSheet'
 import { useT, type Key, type Translate } from '@/i18n'
+import { AGENT_HOME } from '@/remote/shell'
 import { useTheme } from '@/theme'
 import { AgentIcon, haptic, icon, IconButton, ListRow, ListSection, Sheet, Spinner, Text } from '@/ui'
 import { placesOf } from '@/screens/places'
+import { useServersRead } from '@/screens/useServersRead'
 import { useEnvs } from '@/state/envs'
 import { usePrefs } from '@/state/prefs'
-import { modelsAcross, PHONE_AGENTS } from '@/state/prefsModel'
+import { PHONE_AGENTS } from '@/state/prefsModel'
 
 const effortName = (level: string, tr: Translate) => (level in EFFORT_LABELS ? tr(`chat.effort.levels.${level}` as Key) : level)
 
@@ -26,26 +28,15 @@ export function ModelDefaults() {
   const envs = useEnvs(st => st.envs)
   const instances = useEnvs(st => st.instances)
   /** An agent's CLI belongs to an instance: one path stands for each. */
-  const places = useMemo(() => placesOf(envs, instances).map(p => envPath({ hostId: p.env.id, instance: p.instance, dir: '/' })), [envs, instances])
+  const places = useMemo(() => placesOf(envs, instances).map(p => envPath({ hostId: p.env.id, instance: p.instance, dir: AGENT_HOME })), [envs, instances])
   const [open, setOpen] = useState(false)
   /** Kept while the sheet slides away. */
   const [agent, setAgent] = useState<AgentId>('claude')
   const [levels, setLevels] = useState(false)
-  const [reading, setReading] = useState(false)
-  const [failed, setFailed] = useState(false)
-
-  const modelsOf = (a: AgentId) => modelsAcross(places.map(p => cachedCatalog(a, p)).filter(c => c.fetchedAt).map(c => c.models), AGENTS[a].models)
-  const labelOf = (a: AgentId, id: string) => modelsOf(a).find(m => m.id === id)?.label ?? modelLabel(id)
-
-  const refresh = async () => {
-    setReading(true)
-    setFailed(false)
-    await Promise.all(places.map(p => refreshAgentModels(agent, p, true)))
-    setFailed(places.some(p => cachedCatalog(agent, p).failed))
-    setReading(false)
-  }
-
-  const models = modelsOf(agent)
+  useServersRead(envs, open)
+  const catalogs = useModelsAcross(agent, places, open)
+  const labelOf = (a: AgentId, id: string) => catalogs.of(a).models.find(m => m.id === id)?.label ?? modelLabel(id)
+  const { models, loading, failed } = catalogs.of(agent)
   const { model = '', effort = '' } = own[agent] ?? {}
   const listed = models.filter(m => m.id !== 'default')
   const entry = models.find(m => m.id === (model || 'default'))
@@ -66,7 +57,7 @@ export function ModelDefaults() {
             title={AGENTS[a].name}
             leading={<AgentIcon agent={a} size={icon.size} color={t.colors.fgSubtle} />}
             detail={runLine(own[a]?.model ? labelOf(a, own[a].model) : standard, own[a]?.effort, tr)}
-            onPress={() => { setAgent(a); setLevels(false); setFailed(false); setOpen(true) }}
+            onPress={() => { setAgent(a); setLevels(false); setOpen(true) }}
           />
         ))}
       </ListSection>
@@ -74,9 +65,9 @@ export function ModelDefaults() {
         visible={open}
         onClose={() => setOpen(false)}
         title={AGENTS[agent].name}
-        action={reading
+        action={loading
           ? <Spinner label={tr('m.composer.readingModels')} />
-          : places.length ? <IconButton icon={RefreshCw} label={tr('m.composer.refreshModels')} onPress={() => { void refresh() }} /> : undefined}
+          : catalogs.refresh && <IconButton icon={RefreshCw} label={tr('m.composer.refreshModels')} onPress={catalogs.refresh} />}
       >
         {efforts.length
           ? (
@@ -112,7 +103,7 @@ export function ModelDefaults() {
               </ListSection>
             )
           : null}
-        <ListSection title={tr('settings.projects.model')} footer={failed ? tr('m.composer.modelsFailed') : tr('behavior.model.hint', { agent: AGENTS[agent].name })}>
+        <ListSection title={tr('settings.projects.model')} footer={failed ? tr('m.composer.modelsFailed') : loading && !listed.length ? tr('m.composer.readingModels') : tr('behavior.model.hint', { agent: AGENTS[agent].name })}>
           {[
             { id: '', label: standard, hint: tr('chat.models.configured', { agent: AGENTS[agent].name }) },
             ...listed.map(m => ({ id: m.id, label: m.label, hint: undefined })),

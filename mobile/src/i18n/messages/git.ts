@@ -11,4 +11,6 @@ export const git = {
   detached: ['Detached', 'Losgelöst', 'Без ветки'],
   worktreesHint: ['Long press a linked worktree to remove it. Git keeps the branch.', 'Halte einen verknüpften Worktree gedrückt, um ihn zu entfernen. Der Branch bleibt erhalten.', 'Удерживайте связанный worktree, чтобы удалить его. Ветка сохранится.'],
   confirmRemoveWorktree: ['Remove this worktree and its files?', 'Diesen Worktree mit seinen Dateien entfernen?', 'Удалить этот worktree вместе с файлами?'],
+  removeWorktreeNote: ['{path} is deleted. Git keeps the branch.', '{path} wird gelöscht. Der Branch bleibt erhalten.', 'Папка {path} будет удалена. Ветка сохранится.'],
+  folderBusy: ['A chat is still working in this folder. Try again when it is done.', 'In diesem Ordner arbeitet noch ein Chat. Versuche es erneut, wenn er fertig ist.', 'В этой папке ещё работает чат. Повторите, когда он закончит.'],
 } satisfies Area

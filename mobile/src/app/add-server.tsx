@@ -126,7 +126,7 @@ export default function AddServer() {
                   onChangeText={setName}
                   onSubmitEditing={next}
                   returnKeyType="go"
-                  placeholder={dest.split('@').pop() || 'forge'}
+                  placeholder={goodDest(dest.trim()) ? dest.trim().split('@').pop() : 'forge'}
                   hint={tr('m.envs.nameHint')}
                 />
                 <TextField

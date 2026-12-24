@@ -121,6 +121,7 @@ agent adapters and chat types are shared, not copied. Only import types and plai
   weights, corners, spacing and colored or off-size icons of a screen's own fail. `NOT_MOVED` there lists the files that still have the old look:
   move a screen, take its line out, never add one.
   - Home stands on the ground (`ScreenScroll ground="app"`), every other screen on the sheet, sheets and modals are raised.
+  - `ScreenScroll` keeps the field being typed in above the keyboard by itself: never put it inside a `KeyboardAvoidingView`, which would make the room twice.
   - Groups are flat rows under a heading, parted by a hairline (`ListSection`, `ListRow`, `ToggleRow`): no box around them.
   - Edges (`edge`): pressed fills start at 8, icons, headings and boxes at 16, text after an icon at 44, each tree level 16
     further. What ends a row ends 16 from the other side. Rows and controls are 44pt high, a row with a second line 60.

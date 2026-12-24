@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { Forge } from './gitlab'
 import {
   BAD_REFERENCE, MR_DETAILS, NO_PROJECT, createdMr, glDetailArgv, glDetailFromJson, glJobArgvs, glJobFromJson, glMergeArgv, glMergeFailure,
-  glMrDetailsArgv, glMrPostArgv, glQuery, glRunState, glStateArgv, glTargetOfRef, isoFromEpoch, mergeStatus, mrPostFailure, parseGlJobUrl,
-  parseGlState, parseMrDetails, postedIid, prText, route, schemaLacksField, splitTrace, type GlKind, type GlTarget,
+  glMrDetailsArgv, glMrPostArgv, glQuery, glRunState, glTargetOfRef, isoFromEpoch, mergeStatus, mrPostFailure, parseGlJobUrl,
+  parseMrDetails, postedIid, prText, route, schemaLacksField, splitTrace, type GlKind, type GlTarget,
   glOpenArgvs, parseGlOpenItems,
 } from './gitlabItems'
 import { STEP_LINES, epochSeconds } from './github'
@@ -209,18 +209,6 @@ describe('reading one item', () => {
     expect(() => glDetailFromJson(none, target('mr'))).toThrow('!12')
     expect(() => glDetailFromJson({ data: { project: null } }, target('issue'))).toThrow('no project team/sub/app')
     expect(() => glDetailFromJson({ data: null, errors: [{ message: 'boom' }] }, target('issue'))).toThrow('GitLab: boom')
-  })
-
-  it('reads the list\'s title and state with a small query', () => {
-    const argv = glStateArgv(target('mr'))
-    expect(line(argv)).toContain('mergeRequest(iid: $iid) { title state draft }')
-    expect(parseGlState(JSON.stringify({ data: { project: { mergeRequest: { title: 'A', state: 'opened', draft: true } } } }), target('mr')))
-      .toEqual({ kind: 'pr', title: 'A', state: 'draft', stateReason: null })
-    expect(parseGlState(JSON.stringify({ data: { project: { mergeRequest: { title: 'A', state: 'merged' } } } }), target('mr'))?.state).toBe('merged')
-    expect(parseGlState(JSON.stringify({ data: { project: { issue: { title: 'B', state: 'closed' } } } }), target('issue')))
-      .toEqual({ kind: 'issue', title: 'B', state: 'closed', stateReason: 'completed' })
-    expect(parseGlState('nope', target('mr'))).toBeNull()
-    expect(parseGlState(JSON.stringify({ data: { project: null } }), target('mr'))).toBeNull()
   })
 })
 

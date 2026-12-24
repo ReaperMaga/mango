@@ -22,6 +22,8 @@ export type Releases = Omit<GhReleases, 'releases'> & { releases: Release[] }
 export const MAX_RELEASES = 100
 /** Recent workflow runs read to find the ones building releases. */
 export const RECENT_RUNS = 50
+/** How many runs one read lists: GitHub and GitLab give at most 100 at once. */
+export const runCount = (count: number): number => Math.min(100, Math.max(1, Math.floor(count) || 1))
 
 export const NO_GITHUB = 'This project has no GitHub remote, so it has no releases to show.'
 
@@ -68,10 +70,10 @@ export function releasesArgv(r: GhRepo, count: number): string[] {
   return ['gh', 'api', '--hostname', GITHUB_HOST, `${repoPath(r)}/releases?per_page=${n}`, '--jq', RELEASES_JQ]
 }
 
-/** `gh api` for the repository's recent workflow runs. */
-export function runsArgv(r: GhRepo, branch?: string): string[] {
+/** `gh api` for the repository's recent workflow runs, a branch's when named. */
+export function runsArgv(r: GhRepo, count: number, branch?: string | null): string[] {
   const filter = branch ? '&branch=' + encodeURIComponent(safeRef(branch)) : ''
-  return ['gh', 'api', '--hostname', GITHUB_HOST, `${repoPath(r)}/actions/runs?per_page=${RECENT_RUNS}${filter}`, '--jq', RUNS_JQ]
+  return ['gh', 'api', '--hostname', GITHUB_HOST, `${repoPath(r)}/actions/runs?per_page=${runCount(count)}${filter}`, '--jq', RUNS_JQ]
 }
 
 /**
