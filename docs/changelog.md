@@ -2,6 +2,12 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.60.1
+
+### Fixes
+
+- Never pause a run that keeps going without you.
+
 ## 0.60.0
 
 ### New
