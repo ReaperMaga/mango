@@ -13,7 +13,7 @@ import { limitLabel } from '~/utils/usageSummary'
 
 /**
  * Each agent's plan limits (the 5-hour and weekly windows, any per-model limit) and when each
- * starts over, as the CLI reports them: a line each, the number in its colour once it runs short.
+ * starts over, as the CLI reports them: a line each over a bar of what is used, both in their colour once it runs short.
  * Whoever shows it asks the store to read (`useUsage().refreshReadable()`).
  */
 const emit = defineEmits<{ 'sign-in': [agent?: AgentId] }>()
@@ -43,6 +43,9 @@ function manage(id: AgentId): { url: string; site: string; topUp: boolean; label
 const level = (percent: number) => (percent >= 100 ? 'is-fail' : percent >= 80 ? 'is-run' : '')
 
 const clock = (at: number) => new Date(at).toLocaleTimeString(formatLocale(), { hour: '2-digit', minute: '2-digit' })
+
+/** How far the bar goes: a limit barely touched still shows (the fill's least width), an untouched one is empty. */
+const filled = (percent: number) => `${Math.max(0, Math.min(100, percent))}%`
 
 /** "Resets in 2 h 36 min", "Resets Wed 21:00", "Resets 16 Dec". */
 function resetText(at: number | null, nowMs: number): string {
@@ -99,6 +102,7 @@ function signIn(agent?: AgentId) {
           :aria-valuenow="Math.round(w.percent)"
           :aria-label="t('shell.usage.meter', { agent: AGENTS[id].name, window: limitLabel(w) })"
         >{{ Math.round(w.percent) }}%</span>
+        <span class="use__bar" :class="level(w.percent)" aria-hidden="true"><i v-if="w.percent > 0" :style="{ width: filled(w.percent) }" /></span>
       </div>
       <p v-if="usage.entries[id].usage!.balance" class="use__more tabular" :class="{ 'is-fail': usage.entries[id].usage!.balance!.low }">{{ usage.entries[id].usage!.balance!.text }}</p>
       <p v-if="usage.entries[id].usage!.note" class="use__more m-small m-quiet">{{ usage.entries[id].usage!.note }}</p>
@@ -125,10 +129,15 @@ function signIn(agent?: AgentId) {
 .use__line { display: flex; align-items: center; gap: 8px; }
 .use__head { min-height: var(--h-row); }
 .use__head h3 { margin: 0; font-size: inherit; }
-.use__row { display: grid; grid-template-columns: minmax(0, 1fr) auto 40px; column-gap: 16px; align-items: center; min-height: 24px; padding-left: 24px; color: var(--fg-muted); }
+.use__row { display: grid; grid-template-columns: minmax(0, 1fr) auto 40px; column-gap: 16px; row-gap: 4px; align-items: center; padding: 4px 0 8px 24px; color: var(--fg-muted); }
 .use__pct { color: var(--fg); text-align: right; }
 .use__pct.is-run { color: var(--ripe-running-fg); }
 .is-fail { color: var(--ripe-error-fg); }
+.use__bar { grid-column: 1 / -1; height: 4px; overflow: hidden; border-radius: var(--radius-xs); background: var(--bg-active); }
+.use__bar i { display: block; min-width: 4px; height: 100%; border-radius: inherit; background: var(--fg-muted); transition: width var(--dur-med) var(--ease-out); }
+.use__bar.is-run i { background: var(--ripe-running); }
+.use__bar.is-fail i { background: var(--ripe-error); }
+@media (prefers-reduced-motion: reduce) { .use__bar i { transition: none; } }
 .use__more { margin: 4px 0 0; padding-left: 24px; }
 .use__more p { margin: 0; }
 .use__acts { display: flex; flex-wrap: wrap; gap: 8px; }
