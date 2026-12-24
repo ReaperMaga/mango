@@ -154,16 +154,20 @@ The **⋯** menu also has the goal, the run's name, your review, the **Activity 
 
 ### Keep going without me
 
-New runs have **Keep going without me** on. The run then does not wait for you. Turn it off under **How it runs** to be asked, or turn it on for a paused run in **Run settings…** and choose **Resume**.
+New runs have **Keep going without me** on. The run then does not wait for you and never pauses by itself: only **Pause**, **Stop now** or stopping a turn in its chat does that. Turn it off under **How it runs** to be asked, or turn it on for a paused run in **Run settings…** and choose **Resume**.
 
 - **Plans and sign-offs** are approved. A worker's question goes back to the worker, who picks an option and says why. The run marks these decisions: **Mango approved the plan** in the graph and **Decided by Mango** on the step.
-- **A failed turn** is sent again up to three times, from the second time on in a new conversation. A worker's failed task goes to the lead instead. After a usage limit Mango waits, first 5 minutes and later an hour at a time for about ten hours in all. The line above the message box says when it tries again.
+- **A failed turn** is sent again up to three times, from the second time on in a new conversation. A worker's failed task goes to the lead instead. If it still fails, or an agent is not signed in or at its usage limit, Mango waits and tries again, first after 5 minutes and later once an hour, for as long as it takes. The line above the message box says when it tries again and why it waits. Sign in, and the run goes on by itself.
 - **A turn that hangs** is stopped and treated as failed after 20 minutes without any sign of life, or an hour while a command runs.
-- **A change that cannot be integrated** is tried once more, then handed to the lead.
-- **Unmet checks and open findings** go back to the team, with up to five review rounds in a phase. If a check still has no proof, an ordinary run closes the phase with an exception that names it and ends as **Done with exceptions**. A run with a required GitHub workflow never does that: it pauses.
-- **Closing Mango** no longer ends the work for good. If you reopen the project within a day, the run goes on by itself. The same goes for a coordinator that stopped in an environment.
+- **A change that cannot be integrated** is tried once more, then handed to the lead, who finishes it in the project folder. The same goes for a worker whose worktree cannot be opened or read.
+- **Unmet checks and open findings** go back to the team, with up to five review rounds in a phase. If a check still has no proof, or a reviewer cannot answer, the phase closes with an exception that names it and the run ends as **Done with exceptions**.
+- **Pull requests** of a phase that could not be proven stay open, say so in their text, and are never merged by Mango. Later phases build on them.
+- **GitHub trouble** is tried again for about two hours, and a failing check goes to the lead first. If delivery still does not work, the team finishes the work in your project folder, nothing more is pushed, and the run says why. Tell the team again to create pull requests to give it another try.
+- **An issue GitHub may have created** is looked up by Mango's marker in its text, so it is never created twice.
+- **A goal check that cannot confirm the goal** ends the run as **Ended unverified** and names what is missing.
+- **Closing Mango** no longer ends the work for good. If you reopen the project within a week, the run goes on by itself. The same goes for a coordinator that stopped in an environment.
 
-Repairs use extra turns, at most 60 in a run. **Pause** and **Stop now** always work. A run still pauses when nothing is left to try, when an agent is not signed in, or when Mango cannot tell whether GitHub created an issue. In **Ask first** and the other asking modes, agents still ask you for permission. Choose **Full auto** to avoid that.
+Repairs use extra turns. After 60 of them in a run, each few more need a longer wait first. In **Ask first** and the other asking modes, agents still ask you for permission. Choose **Full auto** to avoid that.
 
 ### Run graph
 
@@ -203,6 +207,8 @@ Durations come from recorded attempts. Where they are missing, the estimate uses
 ### Completion and recovery
 
 After the phases finish, the lead checks the goal. A positive check can supply the final summary in the same turn if it covers the result, how to try it, checks and limitations. With **Commit after each phase** enabled, an ordinary run keeps the wrap-up turn to commit any remaining work before the final push. Managed workflows have a separate delivery audit. Mango also requests a separate summary if the report is insufficient, findings remain open or verified pull request links are missing. Pending messages still take priority. A report alone never proves a test passed.
+
+The holds in this section are for runs with **Keep going without me** off. With it on, the run ends unverified instead (see [Keep going without me](#keep-going-without-me)).
 
 If the lead reports missing work without adding a phase, Mango pauses and the graph ends with **Goal not met**. Select it for the reason and the lead’s explanation when available. Mango withholds the final summary, final push and run issue closure.
 
@@ -291,19 +297,19 @@ For German goals, use explicit commands on separate lines. For example, `GitHub 
 
 - `Repository: owner/name` checks the project against the named repository. `Base branch: develop` selects the starting branch. Otherwise the first PR targets the repository's default branch.
 - `Use dedicated branches` requests a new branch for each phase. Requiring PRs also requires phase issues and dedicated branches. Asking only to push does not turn on issue creation.
-- `Do not commit` leaves commits to you. `Do not push` leaves pushes to you. When a PR still requires that step, the run pauses until you perform it on the indicated branch and choose **Resume**.
+- `Do not commit` leaves commits to you. `Do not push` leaves pushes to you. On their own they do not make this a GitHub workflow: the run stays an ordinary one. When a PR still requires that step, the run pauses until you perform it on the indicated branch and choose **Resume**. With **Keep going without me** on it goes on without the PR.
 - `Require code review` requires a reviewer on the team and review rounds above zero. `Tests must pass` requires a successful report with evidence from the lead. `CI must pass` additionally checks GitHub check runs on the submitted commit. Missing, pending or failed check runs pause the phase.
 - `Enable automatic merging` lets Mango merge the verified PR at its reviewed commit. Merging is off by default. `Never auto-merge` switches it off.
 
-Start with a clean checkout and a GitHub repository with an initial commit. Mango verifies the open issue and the project's fetch and push URLs, creates `feat/mango-<issue>` at the base commit and checks the active branch before work starts. A later phase builds on the previous unmerged phase's branch. Review fixes stay on the phase branch. Work added after completion gets new phases, issues and PRs.
+Start with a clean checkout and a GitHub repository with an initial commit. Mango verifies the open issue and the project's fetch and push URLs, creates `feat/mango-<issue>` at the base commit and checks the active branch before work starts. A later phase builds on the previous unmerged phase's branch. Review fixes stay on the phase branch. New commits there are accepted while a phase is under way and covered by its next review. A commit made after the review stops the run before anything is published. You can also ask for pull requests while a run is under way: what was built until then goes out with the phase under way, or with the last phase when all are done. Work added after completion gets new phases, issues and PRs.
 
-For these workflows, all findings need explicit resolution by the reviewers. If the review limit is reached, Mango pauses with the issue open. Increase **Review rounds** if another round is needed. A blocked review cannot count as approval. A lead's report alone cannot establish that a commit, push or PR exists.
+For these workflows, all findings need explicit resolution by the reviewers. If the review limit is reached, Mango pauses with the issue open (with **Keep going without me** on, it goes on and leaves the PR unmerged). Increase **Review rounds** if another round is needed. A blocked review cannot count as approval. A lead's report alone cannot establish that a commit, push or PR exists.
 
 Mango verifies each integration commit, checks the destination and publishes the exact commit to the dedicated branch. It creates or recovers the PR and checks its repository, source branch, base and commit before closing the issues. **Resume** repeats the outstanding checks. Final success requires a positive completion check and another verification of every phase. An older run that already started work without this evidence needs a new run.
 
 ### Waiting for CI
 
-When the goal asks for CI or GitHub checks, **More options** in the setup and in **Run settings…** offers **Wait for CI**: off (the default), 5, 10, 20 or 30 minutes. With the wait off, Mango reads the commit's checks once, and anything but a full pass pauses the phase.
+When the goal asks for CI or GitHub checks, **More options** in the setup and in **Run settings…** offers **Wait for CI**: off (the default), 5, 10, 20 or 30 minutes. With the wait off, Mango reads the commit's checks once, and anything but a full pass pauses the phase. With **Keep going without me** on, off means 30 minutes.
 
 With a wait set, Mango reads the checks of the pushed commit until they pass or the time is up:
 
@@ -335,7 +341,7 @@ A project with no repository on GitHub yet (no remote, or not a git repository a
 
 Turn on **Commit after each phase** and **Plan on GitHub** to see **Push to GitHub**. Pushing is off by default. Without a required workflow in the goal, enabling this setting publishes all commits on the current branch after each phase and again after the final summary. That includes any commits you made before the run. In this mode, the Orchestrator initializes new Git repositories on `main` and asks the lead to use `main` for the first commit. A project with history keeps its current branch.
 
-Git needs write access in the project's environment. Mango checks that `origin` has a single push URL for the same repository as the plan. It never force-pushes. If a push fails, the run pauses before closing the corresponding issue. Fix the problem and choose **Resume** to retry the push without repeating the team's work. You can also turn off **Push to GitHub** in the paused run's settings to continue locally.
+Git needs write access in the project's environment. Mango checks that `origin` has a single push URL for the same repository as the plan. It never force-pushes. If a push fails, the run pauses (or tries again by itself, with **Keep going without me** on) before closing the corresponding issue. Fix the problem and choose **Resume** to retry the push without repeating the team's work. You can also turn off **Push to GitHub** in the paused run's settings to continue locally.
 
 ## The team's chats
 

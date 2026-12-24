@@ -2257,6 +2257,18 @@ pub(crate) fn check_run_origin(at: &At, repo: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether `head` is on the remote branch already (`remote`: its line of `git ls-remote`). An error when anything but the
+/// commit this run left there (`previous`) is.
+fn publish_over(remote: &str, head: &str, target: &str, previous: Option<&str>) -> Result<bool, String> {
+    if remote == format!("{head}\t{target}") {
+        return Ok(true);
+    }
+    match previous.map(crate::github::workflow::hash).transpose()? {
+        Some(p) if remote == format!("{p}\t{target}") => Ok(false),
+        _ => Err("The remote phase branch already exists at a different commit.".into()),
+    }
+}
+
 pub(crate) fn run_workflow(at: &At, repo: Option<&str>, action: crate::github::workflow::Action) -> Result<serde_json::Value, String> {
     use crate::github::workflow::{branch_name, dedicated, hash, Action::*};
     at.check()?;
@@ -2264,7 +2276,7 @@ pub(crate) fn run_workflow(at: &At, repo: Option<&str>, action: crate::github::w
     if matches!(action, Inspect) {
         return Ok(serde_json::json!({"branch": status.branch, "head": status.oid, "dirty": !status.files.is_empty()}));
     }
-    if !status.files.is_empty() {
+    if !status.files.is_empty() && !matches!(action, Verify { dirty: true, .. }) {
         return Err("Commit or set aside outstanding changes first.".into());
     }
     match action {
@@ -2281,26 +2293,30 @@ pub(crate) fn run_workflow(at: &At, repo: Option<&str>, action: crate::github::w
             }
             git(at).args(["switch", "--no-track", "-c", branch, start]).run_ok("git switch")?;
         }
-        Verify { ref branch, ref head, .. } | Publish { ref branch, ref head }
+        Verify { ref branch, ref head, .. } | Publish { ref branch, ref head, .. }
             if status.branch.as_ref() != Some(branch) || status.oid.as_ref() != Some(head) => {
             return Err("The phase checkout changed.".into());
         }
-        Verify { start, head, .. } => {
-            git(at).args(["merge-base", "--is-ancestor", hash(&start)?, hash(&head)?]).run_ok("git merge-base")?;
+        Verify { branch, start, head, dirty } => {
+            if !git(at).args(["merge-base", "--is-ancestor", hash(&start)?, hash(&head)?]).run()?.ok() {
+                return Err(format!("The history of {branch} was rewritten: the last verified commit is no longer part of it."));
+            }
+            if dirty {
+                return Ok(serde_json::Value::Null);
+            }
             if git(at).args(["diff", "--no-ext-diff", "--name-only", &start, &head, "--"]).run_ok("git diff")?.stdout.is_empty() {
                 return Err("The phase commit contains no changes.".into());
             }
         }
-        Publish { branch, head } => {
+        Publish { branch, head, previous } => {
             let dest = format!("{}:refs/heads/{}", hash(&head)?, dedicated(&branch)?);
             check_run_origin(at, repo.ok_or("Missing push destination.")?)?;
-            // Phase branches are published once. A lost response can be retried, but
-            // never update a pre-existing remote branch or rely on its upstream.
+            // A lost response can be retried. A branch already there is only moved on from the commit this run left it
+            // at (`previous`), never by force and never relying on its upstream.
             let target = format!("refs/heads/{branch}");
             let remote = git(at).slow().args(["ls-remote", "--refs", "origin", &target]).run_ok("git ls-remote")?.line();
-            if !remote.is_empty() {
-                if remote == format!("{head}\t{target}") { return Ok(serde_json::Value::Null); }
-                return Err("The remote phase branch already exists at a different commit.".into());
+            if !remote.is_empty() && publish_over(&remote, &head, &target, previous.as_deref())? {
+                return Ok(serde_json::Value::Null);
             }
             git(at).slow().args(["-c", "remote.origin.mirror=false", "push", "--no-follow-tags", "--recurse-submodules=no", "origin", &dest])
                 .run_ok("git push").map_err(explain_sync_failure)?;
@@ -4480,12 +4496,33 @@ worktree /r/app.worktrees/d y\0HEAD abcdef1abcdef1abcdef1abcdef1abcdef1abcde\0de
         s.git(&["add", "feature"]);
         s.git(&["commit", "-m", "feat: implement"]);
         let head = s.git(&["rev-parse", "HEAD"]).line();
-        let verify = || Verify { branch: branch.clone(), start: start.clone(), head: head.clone() };
+        let check = |start: &str, head: &str, dirty| run(Verify { branch: branch.clone(), start: start.into(), head: head.into(), dirty });
+        let verify = || Verify { branch: branch.clone(), start: start.clone(), head: head.clone(), dirty: false };
         run(verify()).unwrap();
-        assert!(run(Verify { branch: branch.clone(), start: head.clone(), head: head.clone() }).is_err());
+        assert!(check(&head, &head, false).is_err());
+        // While work is under way only the ancestry counts; rewritten history never passes.
+        s.write("feature", "more");
+        assert!(check(&start, &head, false).is_err());
+        check(&start, &head, true).unwrap();
+        s.git(&["checkout", "--", "feature"]);
+        s.git(&["commit", "--amend", "-m", "feat: rewritten"]);
+        let rewritten = s.git(&["rev-parse", "HEAD"]).line();
+        assert!(check(&head, &rewritten, true).unwrap_err().contains("rewritten"));
+        s.git(&["reset", "--hard", &head]);
         s.git(&["switch", &base]);
         assert!(run(verify()).is_err());
-        assert!(run(Publish { branch: base, head: start }).is_err());
+        assert!(run(Publish { branch: base, head: start, previous: None }).is_err());
+    }
+
+    #[test]
+    fn orchestrator_moves_its_own_remote_branch_on_and_no_other() {
+        let (first, second, target) = ("a".repeat(40), "b".repeat(40), "refs/heads/feat/mango-8");
+        let there = |sha: &str| format!("{sha}\t{target}");
+        assert_eq!(publish_over(&there(&second), &second, target, None), Ok(true));
+        assert_eq!(publish_over(&there(&first), &second, target, Some(&first)), Ok(false));
+        for other in [None, Some(second.as_str()), Some("HEAD")] {
+            assert!(publish_over(&there(&first), &second, target, other).is_err());
+        }
     }
 
     #[test]

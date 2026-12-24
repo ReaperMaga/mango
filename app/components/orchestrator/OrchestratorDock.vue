@@ -100,13 +100,15 @@ const strip = computed<Strip>(() => {
 })
 const retryAt = computed(() => run.value.status === 'running' && run.value.unattended?.retryAt
   ? t('runUI.retryAt', { time: new Date(run.value.unattended.retryAt).toLocaleTimeString(formatLocale(), { hour: '2-digit', minute: '2-digit' }) }) : '')
+/** Why it waits: the agent's, git's or GitHub's own words. */
+const waitingFor = computed(() => retryAt.value ? redactCredentials(run.value.unattended?.waiting ?? '').split('\n')[0]!.slice(0, 200) : '')
 /** A run driven elsewhere shows its last saved copy: say so once that copy may lag behind. */
 const stale = computed(() => {
   const live = props.data.projection.live
   if (props.archived || live.freshness !== 'remote-stale') return ''
   return live.observedAt ? t('graphUI.inspect.stale', { at: new Date(live.observedAt).toLocaleString(formatLocale(), { dateStyle: 'short', timeStyle: 'short' }) }) : t('graphUI.inspect.staleUnknown')
 })
-const under = computed(() => [props.note, retryAt.value, elsewhere.value ? t(inEnvironment.value ? 'orchestrator.overview.inEnvironment' : 'orchestrator.overview.elsewhere') : '', stale.value].filter(Boolean).join(' · '))
+const under = computed(() => [props.note, retryAt.value, waitingFor.value, elsewhere.value ? t(inEnvironment.value ? 'orchestrator.overview.inEnvironment' : 'orchestrator.overview.elsewhere') : '', stale.value].filter(Boolean).join(' · '))
 
 /** Show what the strip talks about: the step under way, the question, or the end. */
 function showNow() {

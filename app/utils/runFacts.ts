@@ -1,6 +1,6 @@
 import type { Orchestration, OrchestrationStatus, Phase, RunAttempt, RunOutcome } from '../types/orchestration.ts'
 import { automaticPush, managed, runRepository } from './executionPolicy.ts'
-import { findingBlocks, MAX_CHECKS, parseRepo, reviewersOf, waitingMessages } from './orchestration.ts'
+import { findingBlocks, MAX_CHECKS, parseRepo, reviewersOf, unconfirmed, waitingMessages } from './orchestration.ts'
 import { managedReviewComplete, phaseBranch } from './orchestrationWorkflow.ts'
 import { awaitingPlan, closureHolds } from './runDecisions.ts'
 import { trimAttempts, validAttempt } from './runRecord.ts'
@@ -12,7 +12,8 @@ import { envOf, toShared } from './envShared.ts'
 export function completionRevision(o: Orchestration) {
   const inputs = JSON.stringify([o.goal, o.plan?.revision, o.plan?.approved,
     o.phases.map(p => [p.id, p.revision ?? 0, p.title, p.goal, p.checks ?? [], p.summary, !!p.skipped,
-      p.delivery?.head, p.delivery?.branch, p.criteria?.map(c => [c.id, c.description, c.method, c.required]) ?? [],
+      // Work that joins a branch after the check is still the work the check saw.
+      p.undelivered ? undefined : p.delivery?.head, p.undelivered ? undefined : p.delivery?.branch, p.criteria?.map(c => [c.id, c.description, c.method, c.required]) ?? [],
       p.tasks?.map(t => [t.id, t.status, t.dispatch, t.integration, t.workspace?.result]) ?? []])])
   const env = envOf(o.projectPath)
   return fingerprint(env ? toShared(inputs, env) : inputs)
@@ -66,7 +67,7 @@ export function runOutcome(o: Orchestration): RunResult {
     return o.outcome?.kind === 'incomplete' ? 'incomplete' : 'paused'
   }
   if (o.status !== 'done') return o.status
-  if (o.outcome?.kind === 'incomplete' || checkSuperseded(o) || o.lastCheck === 'stuck' || o.lastCheck === 'added' ||
+  if (o.outcome?.kind === 'incomplete' || checkSuperseded(o) || !unconfirmed(o) && (o.lastCheck === 'stuck' || o.lastCheck === 'added') ||
     o.phases.some(p => p.status !== 'done' || p.delivery?.integrating ||
       !p.skipped && (p.revisionRequested || p.tasks?.some(t => t.status === 'pending' || t.status === 'working' ||
         t.isolated && t.status === 'done' && t.integration !== 'integrated'))) ||
@@ -76,22 +77,28 @@ export function runOutcome(o: Orchestration): RunResult {
     o.outcome?.kind === 'unverified' || o.phases.every(p => p.skipped)) return 'unverified'
   const policy = managed(o) ? o.policy : undefined
   const reviewers = reviewersOf(o)
-  let exception = false
-  for (const p of o.phases) {
+  let exception = !!o.policy?.dropped
+  for (const [i, p] of o.phases.entries()) {
     // Historical records cannot re-query the checkout or GitHub. Missing delivery
     // records are not proof that the required workflow finished.
     if (policy) {
       const d = p.delivery
-      if (p.skipped || !d || policy.issues && !p.issue || policy.validation && !d.validation ||
+      // Its commits are part of the branch a later phase delivered, which is checked there.
+      if (p.undelivered && !d && !p.skipped && o.phases.slice(i + 1).some(x => x.delivery)) continue
+      if (p.skipped || !d || policy.issues && !p.issue || policy.validation && !d.validation && p.waived === undefined ||
         !managedReviewComplete(o, p) ||
-        (o.settings.commit || policy.ci || policy.pullRequests || automaticPush(o)) && (!d.head || d.head === d.start) ||
+        (o.settings.commit || policy.ci || policy.pullRequests || automaticPush(o)) && (!d.head || d.head === d.start && !p.undelivered) ||
         (policy.ci || policy.pullRequests || automaticPush(o)) && d.pushed !== d.head ||
-        policy.ci && d.ciPassedHead !== d.head ||
-        policy.pullRequests && (!d.pull || d.branch === d.base || policy.merge && !d.merged) ||
-        policy.taskIssues && p.tasks?.some(t => !t.issue || !t.issueClosed)) return 'unverified'
+        policy.ci && d.ciPassedHead !== d.head && p.waived === undefined ||
+        policy.pullRequests && (!d.pull || d.branch === d.base || policy.merge && !d.merged && p.waived === undefined) ||
+        policy.taskIssues && !p.undelivered && p.tasks?.some(t => !t.issue || !t.issueClosed)) return 'unverified'
       if (policy.pullRequests && !ownPull(o, p)) return 'unverified'
     }
     if (p.skipped) {
+      exception = true
+      continue
+    }
+    if (p.waived !== undefined) {
       exception = true
       continue
     }

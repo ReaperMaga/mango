@@ -294,6 +294,7 @@ export function runOutcomeView(o: Orchestration, next?: Job | null, limit = 6): 
       continue
     }
     if (p.closure?.exception && p.closure.revision === (p.revision ?? 0)) exceptions.push({ ...at, kind: 'accepted', text: p.closure.exception })
+    if (p.waived !== undefined) exceptions.push({ ...at, kind: 'accepted', text: p.waived })
     if (p.status !== 'done') outstanding.push({ ...at, kind: 'phase', state: p.status })
     else {
       const open = p.tasks?.filter(t => t.status === 'pending' || t.status === 'working').length ?? 0
@@ -317,7 +318,7 @@ export function runOutcomeView(o: Orchestration, next?: Job | null, limit = 6): 
   return {
     result,
     reasons: [...reasons],
-    detail: o.outcome?.detail?.trim() || undefined,
+    detail: [o.outcome?.detail?.trim(), o.policy?.dropped && `Not delivered through GitHub: ${o.policy.dropped}`].filter(Boolean).join('\n') || undefined,
     outstanding: cut(outstanding), exceptions: cut(exceptions), unverified: cut(unverified),
     more: { outstanding: Math.max(0, outstanding.length - limit), exceptions: Math.max(0, exceptions.length - limit), unverified: Math.max(0, unverified.length - limit) },
     checkOnResume: o.status !== 'done' && next?.kind === 'check',
@@ -384,7 +385,10 @@ export function reviewLimitPhase(o: Orchestration): Phase | null {
 /** Whether Resume would do something: not while the record's next job is a hold on a decision or a follow-up. */
 export function resumable(o: Orchestration, next: Job | null | undefined): boolean {
   if (o.status !== 'paused' && o.status !== 'failed') return false
-  if (o.archived || followUpNeeded(o)) return false
+  if (o.archived) return false
+  // It settles whatever holds it by itself (`runUnattended.ts`).
+  if (o.settings.unattended) return true
+  if (followUpNeeded(o)) return false
   return !(next?.kind === 'hold' && (reviewLimitPhase(o) || o.decisions?.some(d => d.status === 'pending')))
 }
 
@@ -399,8 +403,10 @@ export type RecoveryAdvice = '' | 'followUp' | 'queued' | 'queuedHeld' | 'review
 export function recoveryAdvice(o: Orchestration, next: Job | null | undefined, view: RunOutcomeView | null = runOutcomeView(o, next)): RecoveryAdvice {
   if (o.status === 'done') return view && view.result !== 'exceptions' ? 'ended' : ''
   if (o.status !== 'paused' && o.status !== 'failed') return ''
-  if (followUpNeeded(o)) return 'followUp'
-  const phase = next?.kind === 'hold' && reviewLimitPhase(o)
+  // One that settles its own holds only needs Resume.
+  const own = !!o.settings.unattended && !o.archived
+  if (!own && followUpNeeded(o)) return 'followUp'
+  const phase = !own && next?.kind === 'hold' && reviewLimitPhase(o)
   if (phase) return reviewCap(o, phase) ?? 'reviewLimit'
   if (!resumable(o, next)) return !o.archived && followUpQueued(o) ? 'queuedHeld' : ''
   if (followUpQueued(o)) return 'queued'

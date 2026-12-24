@@ -9,7 +9,7 @@ import { createControl, drive, watchSilence, type EngineDeps, type TurnResult } 
 import { mockJobOf, mockTeamReply } from '../app/utils/mockTeam.ts'
 import { managed, preparePolicy } from '../app/utils/executionPolicy.ts'
 import { setWorkerGroups } from '../app/utils/runWorkflow.ts'
-import { isLimitError, LIMIT_WAITS, MAX_REPAIRS, reopens, unblock } from '../app/utils/runUnattended.ts'
+import { isLimitError, LIMIT_WAITS, LONG_WAITS, MAX_REPAIRS, reopens, unblock } from '../app/utils/runUnattended.ts'
 
 const model = { agent: 'codex' as const, model: 'default' }
 const block = (tag: string, value: unknown) => '```mango-' + tag + '\n' + JSON.stringify(value) + '\n```'
@@ -34,14 +34,16 @@ function onePhase(o: Orchestration, tasks?: ReturnType<typeof task>[], checks?: 
 
 type Turn = NonNullable<Parameters<EngineDeps['runTurn']>[2]>
 /** Drives with a scripted team; also proves nobody ever sees the run paused or a decision pending before the end. */
-async function go(o: Orchestration, script: (id: string, prompt: string, opts?: Turn) => TurnResult | null = () => null, more: Partial<EngineDeps> = {}) {
+async function go(o: Orchestration, script: (id: string, prompt: string, opts?: Turn) => TurnResult | null = () => null, more: Partial<EngineDeps> = {}, maxWaits = 40) {
+  const control = createControl()
   const waits: number[] = []
   const jobs: string[] = []
   const seen: string[] = []
   const end = await drive(o, {
-    control: createControl(),
+    control,
     save() { seen.push(o.decisions?.some(d => d.status === 'pending') ? 'pending' : o.status) },
-    async sleep(ms) { waits.push(ms) },
+    // A run that cannot go on waits without end: the person stops this one.
+    async sleep(ms) { waits.push(ms); if (waits.length >= maxWaits) control.stop() },
     async runTurn(id, prompt, opts) {
       jobs.push(mockJobOf(prompt) ?? (opts?.task ? 'work' : '?'))
       return script(id, prompt, opts) ?? { status: 'done', text: mockTeamReply(prompt) ?? 'ok' }
@@ -91,8 +93,11 @@ test('a worker\'s question goes back to the worker while the others work on; one
 
   const stubborn = onePhase(run(1), [task('a')])
   const s = await go(stubborn, (_, __, opts) => opts?.task ? { status: 'done', text: block('question', { question: 'Which colour?' }) } : null)
-  assert.equal(s.end.kind, 'paused')
+  assert.equal(s.end.kind, 'done', stubborn.note)
+  quiet(s)
+  // Asked five times to decide itself, then the lead has the task.
   assert.equal(s.jobs.filter(j => j === 'work').length, 6)
+  assert.match(stubborn.phases[0]!.tasks![0]!.report!, /without an answer/)
 })
 
 test('a failed prerequisite goes to the lead', async () => {
@@ -102,7 +107,7 @@ test('a failed prerequisite goes to the lead', async () => {
   quiet(r)
 })
 
-test('a failing turn is sent again, then in a new conversation, then the run pauses; a reload gives no more tries', async () => {
+test('a failing turn is sent again, then in a new conversation, then at most an hour apart without end; the run never pauses', async () => {
   let o = onePhase(run())
   let fails = 2
   const talks: (number | undefined)[] = []
@@ -118,12 +123,16 @@ test('a failing turn is sent again, then in a new conversation, then the run pau
 
   o = onePhase(run())
   const never = (_: string, prompt: string) => mockJobOf(prompt) === 'build' ? failed('exit code 1') : null
-  const r = await go(o, never)
-  assert.deepEqual([r.end.kind, o.noteCode?.code, r.jobs.length], ['paused', 'turnError', 4])
-  assert.deepEqual(r.waits, [30_000, 120_000])
+  const r = await go(o, never, {}, 8)
+  assert.deepEqual([r.end.kind, r.jobs.length], ['stopped', 9])
+  assert.deepEqual(r.waits, [30_000, 120_000, ...LONG_WAITS, LONG_WAITS.at(-1)!, LONG_WAITS.at(-1)!])
+  // Running all along: only the person's Stop shows it paused.
+  assert.deepEqual([...new Set(r.seen.slice(0, -1))], ['running'])
+  // A reload gives no quick tries again.
   const again = reload(o)
   resume(again)
-  assert.equal((await go(again, never)).jobs.length, 1)
+  const more = await go(again, never, {}, 1)
+  assert.deepEqual([more.jobs.length, more.waits], [1, [LONG_WAITS.at(-1)]])
 })
 
 test('a usage limit is waited out, also a worker\'s; the task stays the worker\'s', async () => {
@@ -139,8 +148,9 @@ test('a usage limit is waited out, also a worker\'s; the task stays the worker\'
   quiet(r)
 
   const forever = onePhase(run())
-  const f = await go(forever, (_, prompt) => mockJobOf(prompt) === 'build' ? failed('429 Too Many Requests') : null)
-  assert.deepEqual([f.end.kind, f.waits.length], ['paused', LIMIT_WAITS.length])
+  const f = await go(forever, (_, prompt) => mockJobOf(prompt) === 'build' ? failed('429 Too Many Requests') : null, {}, LIMIT_WAITS.length + 6)
+  assert.deepEqual([f.end.kind, f.waits.length], ['stopped', LIMIT_WAITS.length + 6])
+  assert.ok(f.waits.every(w => w <= 60 * 60_000))
 })
 
 test('limits are told from other failures by what the CLIs really say', () => {
@@ -149,10 +159,15 @@ test('limits are told from other failures by what the CLIs really say', () => {
   for (const said of ['exit code 1', 'Prompt is too long', 'The branch hit your hook. The limit of files is 5', undefined]) assert.ok(!isLimitError(said), said)
 })
 
-test('someone not signed in gets one more try, not a series', async () => {
+test('someone not signed in gets one quick try, then long waits that say why; signing in is enough to go on', async () => {
   const o = onePhase(run())
-  const r = await go(o, () => failed('Not logged in. Please run /login'))
-  assert.deepEqual([r.end.kind, r.jobs.length], ['paused', 2])
+  let out = 5
+  const why: (string | undefined)[] = []
+  const r = await go(o, () => out-- > 0 ? failed('Not logged in. Please run /login') : null, { save() { if (o.unattended?.retryAt) why.push(reload(o).unattended!.waiting) } })
+  assert.equal(r.end.kind, 'done', o.note)
+  assert.deepEqual(r.waits, [30_000, ...LONG_WAITS])
+  assert.ok(why.length && why.every(w => w === 'Not logged in. Please run /login'), why.join())
+  assert.deepEqual([o.unattended!.retryAt, o.unattended!.waiting], [undefined, undefined])
 })
 
 test('Pause and Stop end a wait at once, and nothing is repaired after them', async () => {
@@ -235,7 +250,7 @@ test('a completion check that says "not done" without adding work sends the lead
   quiet(r)
 })
 
-test('a managed run never closes a phase it could not prove', () => {
+test('a managed run goes on without a phase it could not prove, says so, and never calls it verified', () => {
   const o = onePhase(run(0, 0, { requireTests: true }), undefined, ['pnpm test'])
   o.goal = 'Always create PRs.\nCommit and push all changes.\nCI must pass. Automatically merge the PRs'
   delete o.policy
@@ -246,34 +261,40 @@ test('a managed run never closes a phase it could not prove', () => {
   o.status = 'paused'
   o.unattended = { total: 4, tries: { ['rework:' + o.phases[0]!.id]: 2 } }
   o.decisions = [{ id: 'd1', kind: 'closure', phase: o.phases[0]!.id, revision: o.phases[0]!.revision ?? 0, question: 'Close?', status: 'pending', at: 1 }]
-  assert.equal(unblock(o, 2), null)
-  assert.equal(o.decisions[0]!.status, 'pending')
+  assert.equal(unblock(o, 2), 0)
+  assert.equal(o.decisions[0]!.status, 'cancelled')
+  assert.match(o.phases[0]!.waived!, /Not proven: .*pnpm test/)
+  assert.equal(reload(o).phases[0]!.waived, o.phases[0]!.waived)
 })
 
-test('nothing goes past the run\'s budget, the person\'s stop, or an issue GitHub may have made', () => {
+test('a spent budget means a long wait, never a pause; only the person\'s stop is one', () => {
   const base = () => { const o = onePhase(run()); o.status = 'paused'; o.noteCode = { code: 'turnError', detail: 'x' }; return o }
   assert.equal(unblock(base(), 2), 0)
   const spent = base(); spent.unattended = { tries: {}, total: MAX_REPAIRS }
-  assert.equal(unblock(spent, 2), null)
-  const stopped = base(); stopped.noteCode = { code: 'stopped' }
-  assert.equal(unblock(stopped, 2), null)
-  const issue = base(); issue.decisions = [{ id: 'd1', kind: 'publication', revision: 1, question: 'Which issue?', status: 'pending', at: 1 }]
-  assert.equal(unblock(issue, 2), null)
+  assert.equal(unblock(spent, 2), LONG_WAITS[0])
+  assert.ok(spent.unattended.total < MAX_REPAIRS, 'the wait gives a few repairs back')
+  for (const code of ['stopped', 'turnStopped'] as const) {
+    const stopped = base(); stopped.noteCode = { code }
+    assert.equal(unblock(stopped, 2), null)
+  }
   const off = base(); delete off.settings.unattended
   assert.equal(unblock(off, 2), null)
 })
 
-test('a run Mango\'s closing interrupted goes on by itself three times in a phase, while it is recent', () => {
+test('a run Mango\'s closing interrupted goes on by itself, also days later, but not in a tight loop of crashes', () => {
   const o = onePhase(run())
   let at = reload(o)
-  for (const again of [true, true, true, false]) {
+  for (const again of [...Array(20).fill(true), false]) {
     assert.equal(at.noteCode?.code, 'closed')
     assert.equal(reopens(at, at.updatedAt + 1000), again)
     resume(at)
     at = reload(at)
   }
+  // One that rested a while did not take Mango down.
+  assert.equal(reopens(at, at.updatedAt + 3_600_000), true)
   const old = reload(o)
-  assert.equal(reopens(old, old.updatedAt + 25 * 3_600_000), false)
+  assert.equal(reopens(old, old.updatedAt + 25 * 3_600_000), true)
+  assert.equal(reopens(old, old.updatedAt + 8 * 24 * 3_600_000), false)
   const off = reload(o); delete off.settings.unattended
   assert.equal(reopens(off, off.updatedAt), false)
   const stopped = reload(o); stopped.noteCode = { code: 'stopped' }

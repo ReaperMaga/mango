@@ -249,6 +249,7 @@ pub fn run() {
             github::gh_issue_close,
             github::gh_issue_edit,
             github::gh_issue_read,
+            github::gh_issue_find,
             github::gh_owners,
             github::gh_repo_create,
             github::gh_run_workflow,

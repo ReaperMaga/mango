@@ -16,6 +16,7 @@ export function environmentWorkflow(git: GhExec, gh: GhExec): Workflow {
     if (expected && !repo) throw new Error('Invalid run repository.')
     if ('branch' in a && !workflowRef(a.branch) || 'base' in a && !workflowRef(a.base) ||
         'head' in a && !sha(a.head) || 'start' in a && !sha(a.start) ||
+        'previous' in a && a.previous !== undefined && !sha(a.previous) ||
         'number' in a && (!Number.isSafeInteger(a.number) || a.number < 1)) throw new Error('Invalid workflow arguments.')
     if (repo) {
       const path = repo.owner + '/' + repo.repo
@@ -36,7 +37,7 @@ export function environmentWorkflow(git: GhExec, gh: GhExec): Workflow {
     if (a.kind === 'inspect') return inspect()
     if (a.kind === 'checkout' || a.kind === 'publish' || a.kind === 'verify') {
       const current = await inspect()
-      if (current.dirty) throw new Error('Commit or set aside outstanding changes first.')
+      if (current.dirty && !(a.kind === 'verify' && a.dirty)) throw new Error('Commit or set aside outstanding changes first.')
       if (a.kind !== 'verify' && !/^feat\/mango-[\w-]+$/.test(a.branch)) throw new Error('Expected a dedicated Mango branch.')
       if (a.kind === 'checkout') {
         if (a.fetch) {
@@ -50,7 +51,10 @@ export function environmentWorkflow(git: GhExec, gh: GhExec): Workflow {
       }
       if (current.head !== a.head || current.branch !== a.branch) throw new Error('The phase checkout changed.')
       if (a.kind === 'verify') {
-        await git(['merge-base', '--is-ancestor', a.start, a.head])
+        await git(['merge-base', '--is-ancestor', a.start, a.head]).catch(() => {
+          throw new Error('The history of ' + a.branch + ' was rewritten: the last verified commit is no longer part of it.')
+        })
+        if (a.dirty) return
         if (!(await git(['diff', '--no-ext-diff', '--name-only', a.start, a.head, '--'])).trim()) throw new Error('The phase commit contains no changes.')
         return
       }
@@ -58,7 +62,8 @@ export function environmentWorkflow(git: GhExec, gh: GhExec): Workflow {
       const target = 'refs/heads/' + a.branch
       const remote = (await git(['ls-remote', '--refs', 'origin', target])).trim()
       if (remote === a.head + '\t' + target) return
-      if (remote) throw new Error('The remote phase branch already exists at a different commit.')
+      // Only a branch still where this run left it may go on, and never by force: git refuses anything but a fast-forward.
+      if (remote && !(a.previous && remote === a.previous + '\t' + target)) throw new Error('The remote phase branch already exists at a different commit.')
       beforeWrite()
       return git(['-c', 'remote.origin.mirror=false', 'push', '--no-follow-tags', '--recurse-submodules=no', 'origin', a.head + ':refs/heads/' + a.branch])
     }

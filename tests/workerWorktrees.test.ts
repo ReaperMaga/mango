@@ -94,7 +94,12 @@ test('isolation refuses ambiguous integration and never drops a competing edit',
   resolve(combined)
   call('integrate', 'two')
   assert.equal(readFileSync(join(dir, 'a'), 'utf8'), 'combined\n')
-  git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qam', 'test: change the base')
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qam', 'test: commit the integrated files')
+  // Asked again after the lead committed exactly what was integrated: acknowledged, nothing is applied twice.
+  call('integrate', 'two')
+  assert.equal(readFileSync(join(dir, 'a'), 'utf8'), 'combined\n')
+  git('checkout', '-q', '--orphan', 'elsewhere')
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'test: another history')
   assert.throws(() => call('integrate', 'two'), /base changed/)
   assert.throws(() => open('../bad'), /identity/)
 })

@@ -685,7 +685,7 @@ const mock = (() => {
       case 'gh_open_items': await new Promise(r => setTimeout(r, 600)); return mockGhOpenItems(args.path)
       // As the backend: no repository behind a folder that is not a git repository.
       case 'gh_repo_link': await new Promise(r => setTimeout(r, 150)); return mockMadeRepoLink(args.path) ?? ((await mockGit('git_status', { path: args.path })).isRepo ? mockGhRepoLink(args.path) : null)
-      case 'gh_issue_create': case 'gh_issue_comment': case 'gh_issue_close': case 'gh_issue_edit': case 'gh_issue_read':
+      case 'gh_issue_create': case 'gh_issue_comment': case 'gh_issue_close': case 'gh_issue_edit': case 'gh_issue_read': case 'gh_issue_find':
         // The console plays the project's people on these issues (see `mockGithubConsole`).
         ;(window as unknown as { mangoGithub?: unknown }).mangoGithub ??= mockGithubConsole
         await new Promise(r => setTimeout(r, 250))

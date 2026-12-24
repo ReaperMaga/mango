@@ -152,7 +152,14 @@ export function workspaceOperation(folder: string, request: WorkspaceRequest, au
     if (head !== rec.head) git(dir, ['merge-base', '--is-ancestor', oid(rec.head), head])
     previous = prior
   }
-  if (rec.key !== key || !previous && rec.head !== head || rec.path !== path || rec.branch !== branch) throw new Error('The task base changed. Inspect the worktree before continuing.')
+  if (rec.key !== key || rec.path !== path || rec.branch !== branch) throw new Error('The task base changed. Inspect the worktree before continuing.')
+  /** Whether `at` has only gone on from `from`: commits on top, never another history. */
+  const wentOn = (at: string, from: string, now: string) => {
+    if (from === now) return true
+    try { git(at, ['merge-base', '--is-ancestor', oid(from), oid(now)]); return true } catch { return false }
+  }
+  // Commits made in the project since the task opened change nothing about its worktree. Integrating compares the files.
+  if (op === 'integrate' && !previous && !wentOn(dir, rec.head, head)) throw new Error('The task base changed. Inspect the worktree before continuing.')
   if (op === 'open' && !saved) {
     // Uncommitted work of the run itself is an input like any other. Anything else may be the person's: they decide.
     if (request.shared !== true && !clean() && (!existsSync(current) || readFileSync(current, 'utf8') !== rec.base)) throw new Error('The project has unrelated changes. Integrate or set them aside before starting this task.')
@@ -167,19 +174,21 @@ export function workspaceOperation(folder: string, request: WorkspaceRequest, au
   if (op === 'open' && !existsSync(path)) {
     if (rec.result || rec.before) throw new Error('The worker worktree is no longer available.')
     authorize?.()
-    git(dir, ['worktree', 'add', '-b', branch, '--', path, head])
+    git(dir, ['worktree', 'add', '-b', branch, '--', path, rec.head])
   }
   const moved = () => new Error('The worker branch or revision changed. Inspect it before integrating.')
   if (realpathSync.native(path) !== path) throw moved()
   const [pathCommon, pathHead] = lines(git(path, ['rev-parse', '--git-common-dir', '--verify', 'HEAD']), 2)
-  if (!same(common, resolve(path, pathCommon!)) || git(path, ['symbolic-ref', '--short', 'HEAD']).trim() !== branch || pathHead !== rec.head) throw moved()
+  if (!same(common, resolve(path, pathCommon!)) || git(path, ['symbolic-ref', '--short', 'HEAD']).trim() !== branch) throw moved()
+  // A worker that committed its own work on its own branch is still at its task: the result is the tree, committed or not.
+  if (!wentOn(path, rec.head, pathHead!)) throw moved()
   if (op === 'open') {
     if (!rec.before) {
       const initial = tree(path)
       // Read again only after the inputs were applied: an unchanged worktree was just read, with nothing written since.
       if (initial !== rec.base) {
-        const input = diff(head, rec.base)
-        if (!input || initial !== git(dir, ['rev-parse', 'HEAD^{tree}']).trim()) throw new Error('Worker inputs have changed.')
+        const input = diff(rec.head, rec.base)
+        if (!input || initial !== git(dir, ['rev-parse', rec.head + '^{tree}']).trim()) throw new Error('Worker inputs have changed.')
         authorize?.()
         git(path, ['apply', '--whitespace=nowarn', '-'], input)
         if (tree(path) !== rec.base) throw new Error('Could not transfer the integrated inputs.')

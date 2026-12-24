@@ -19,7 +19,9 @@ import { mockJobOf, mockTeamReply } from '../app/utils/mockTeam.ts'
 import { ENVIRONMENT, startCoordinator, type CoordinatorOptions } from '../app/coordinator/coordinator.ts'
 import { SharedFolders, diskStore, diskTemp } from '../app/coordinator/shared.ts'
 import { CLEARED, parseHandoff, providerSpawn } from '../app/coordinator/providers.ts'
-import { ghTracker, issueThreadFrom, pushRun } from '../app/coordinator/tracker.ts'
+import { ghTracker, issueThreadFrom, originRepo, pushRun } from '../app/coordinator/tracker.ts'
+import { creationMarker } from '../app/utils/orchestrationTracker.ts'
+import { reopens } from '../app/utils/runUnattended.ts'
 import { startTurn } from '../app/coordinator/turn.ts'
 
 const DIR = '/home/agent/work/shop'
@@ -423,6 +425,19 @@ test('SIGTERM stops the team and saves the run paused; an unreadable run is left
   handle.terminate()
   assert.deepEqual(await handle.done, { code: 0, end: 'stopped' })
   assert.equal(normalizeOrchestration(readRun(h, o.id).run)!.status, 'paused')
+  assert.equal(readRun(h, o.id).run.noteCode.code, 'stopped')
+
+  // An unattended one was not stopped by the person: a desktop that sees it starts it again.
+  const down = home()
+  const alone = team(0, 0)
+  alone.settings.unattended = true
+  handOver(down, alone)
+  const going = startCoordinator(options(down, alone, fake({ hold: () => true })))
+  while (!readdirSync(join(down, '.local/share/mango/chats')).length) await tick()
+  going.terminate()
+  await going.done
+  const left = normalizeOrchestration(readRun(down, alone.id).run)!
+  assert.deepEqual([left.status, left.noteCode?.code, reopens(left, Date.now())], ['paused', 'coordinatorGone', true])
 
   const bad = home()
   mkdirSync(join(bad, '.local/share/mango/runs'), { recursive: true })
@@ -649,6 +664,17 @@ test('GitHub from the environment: gh gets arrays and stdin, and its answers are
   assert.deepEqual(JSON.parse(calls[2]!.input!), { state: 'closed', state_reason: 'completed' })
   assert.ok(calls[4]!.args.includes('number=41'))
   assert.throws(() => ghTracker('not a repo', gh))
+  // The issue of a lost answer is looked for by Mango's marker alone, filtered by gh itself.
+  const marker = creationMarker('issue-abc123')
+  const asked: string[][] = []
+  const finds = (out: unknown) => ghTracker('you/shop', async args => { asked.push(args); return JSON.stringify(out) })
+  assert.deepEqual(await finds([{ number: 7, html_url: 'https://github.com/you/shop/issues/7' }]).find!(marker), { number: 7, url: 'https://github.com/you/shop/issues/7' })
+  assert.equal(await finds([]).find!(marker), null)
+  assert.ok(asked[0]!.at(-1)!.includes(marker) && asked[0]!.includes('GET'))
+  await assert.rejects(finds([]).find!('") | env'), /marker/)
+  for (const [url, repo] of [['git@github.com:you/shop.git', 'you/shop'], ['https://github.com/you/shop', 'you/shop'], ['https://gitlab.com/you/shop', null], ['', null]] as const) {
+    assert.equal(await originRepo(async () => url), repo)
+  }
   await assert.rejects(t.comment(-1, 'x'))
   assert.deepEqual(ghTracker('ghe.example.com/a/b', gh) && (await ghTracker('ghe.example.com/a/b', async (a) => { calls.push({ args: a }); return '' }).close(3), calls.at(-1)!.args.slice(0, 3)), ['api', '--hostname', 'ghe.example.com'])
   assert.throws(() => issueThreadFrom({ errors: [{ message: 'nope' }] }), /GitHub: nope/)
@@ -837,9 +863,31 @@ test('the environment publishes only a clean verified phase SHA, with an explici
   await push()
   existing = 'b'.repeat(40) + '\trefs/heads/' + branch
   await assert.rejects(push(), /different commit/)
+  // A fix goes on from the commit this run left there, and only from that one; never by force.
+  const next = (previous: string) => workflow('you/shop', { kind: 'publish', branch, head, previous }, () => {})
+  await assert.rejects(next('c'.repeat(40)), /different commit/)
+  await assert.rejects(next('HEAD'), /Invalid workflow arguments/)
+  await next('b'.repeat(40))
+  assert.ok(!calls.at(-1)!.some(a => /force|^\+/.test(a)))
   origin = 'git@github.com:you/other.git'
   await assert.rejects(push(), /origin/)
-  assert.equal(calls.filter(a => a.includes('push')).length, 1)
+  assert.equal(calls.filter(a => a.includes('push')).length, 2)
+})
+
+test('the environment checks commits under way by ancestry alone, publication by clean, changed work', async () => {
+  const { environmentWorkflow } = await import('../app/coordinator/workflow.ts')
+  const branch = 'main', start = 'a'.repeat(40), head = 'b'.repeat(40)
+  let related = true
+  const workflow = environmentWorkflow(async argv => {
+    if (argv[0] === 'status') return '# branch.oid ' + head + '\n# branch.head ' + branch + '\n1 .M N... a\n'
+    if (argv[0] === 'merge-base' && !related) throw new Error('exit 1')
+    return ''
+  }, async () => { throw new Error('No live GitHub access') })
+  await workflow(undefined, { kind: 'verify', branch, start, head, dirty: true })
+  await assert.rejects(workflow(undefined, { kind: 'verify', branch, start, head }), /outstanding changes/)
+  await assert.rejects(workflow(undefined, { kind: 'verify', branch: 'other', start, head, dirty: true }), /checkout changed/)
+  related = false
+  await assert.rejects(workflow(undefined, { kind: 'verify', branch, start, head, dirty: true }), /rewritten/)
 })
 
 test('coordinator handoff and recovery retain required PRs and never use the legacy push', async t => {

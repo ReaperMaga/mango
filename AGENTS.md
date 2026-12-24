@@ -360,11 +360,18 @@ mobile/              the iOS app (Expo SDK 58, React Native, expo-router): its o
   line for Claude Code, and a brief or goal too long for them goes with the first job (`firstJobLead`). Only the window that holds a run's project drives
   and saves it. Prove engine changes with `tests/orchestrationEngine.test.ts` and a simulated run in `pnpm dev` (`utils/mockTeam.ts`).
 - "Decide for me" (shown as "Keep going without me"; `settings.unattended`, `utils/runUnattended.ts`; on in new runs): where `drive` would pause by itself, `unblock` settles the decision or repairs
-  the job and the run resumes in the same step, so no window ever shows it paused or needing the person. Every try is counted in the record
-  (`o.unattended`, `MAX_REPAIRS`), so neither a loop nor a restart gets more. It never answers for GitHub (`publication`), never lets a managed run
-  close a phase it did not prove, never undoes the person's Pause or Stop, and never grants a permission: in Full auto what still asks is refused,
+  the job and the run resumes in the same step, so no window ever shows it paused or needing the person. Such a run never pauses by itself: a new
+  place that holds a run needs its way on in `goOn`, because waiting alone does not solve it. What only time or the person can change (a sign-in,
+  a limit, the network) is tried again without end, at most an hour apart (`waitLonger`, `unattended.waiting` says why). Every try is counted in the
+  record (`o.unattended`, `MAX_REPAIRS`), so neither a loop nor a restart gets more in a row. What cannot be proven is named, never called verified:
+  `Phase.waived` clears a phase's holds, and its PR stays open and is never merged; `policy.dropped` ends delivery through GitHub for the run, and
+  nothing is pushed after it; `unattended.unconfirmed` ends a run without a confirmed goal as unverified. A lost issue creation is looked up by its marker
+  (`TrackerDeps.find`), never sent twice. It never undoes the person's Pause or Stop, and never grants a permission: in Full auto what still asks is refused,
   the other modes keep asking. An exception it accepts names what is not proven. `watchSilence` stops a turn with no sign of life, on both drivers.
-  Prove changes with `tests/runUnattended.test.ts`.
+  A refusal that would come out the same every time is not repaired by retrying: work a worktree refuses goes to the lead in the project folder (`leadTakes`).
+  Only a goal that asks Mango to deliver (issues, branches, PRs, a push, required checks) makes a run `managed`; "do not push" or "do not commit" does not.
+  Asked for on the way, it marks what was already worked on `Phase.undelivered`: that joins the branch made at the next review (`adopt`).
+  Prove changes with `tests/runUnattended.test.ts` and `tests/runNeverPauses.test.ts` (`SEEDS=4000` for a long random run).
 - A reviewer's strictness (`Persona.strictness`, `STRICTNESS_LEVELS`) changes behaviour, not only wording: which of its findings force a fix round
   (`blocksAt`). Review rounds still cap it. With `settings.freshPhases` a persona starts a new conversation with its first job of each phase
   (`o.talks`, `startsFresh`), so a long run neither fills a context window nor re-reads the whole run each turn: every job's prompt must give a
@@ -374,7 +381,7 @@ mobile/              the iOS app (Expo SDK 58, React Native, expo-router): its o
   happens next, and every write is idempotent from it (`phase.issue`, `tracker.issue`). A phase's issue is read back before the phase starts:
   that is text from GitHub entering an agent that may run in Full auto, so only comments by people with write access (`OWNER`, `MEMBER`,
   `COLLABORATOR`) without Mango's marker are taken, capped, and given to the lead as people's notes, never as Mango's instructions. Failing to
-  write the plan pauses the run; a failed comment or close is kept in `tracker.problem` and tried again. Text reaches `gh` on stdin. A
+  write the plan pauses the run (an unattended one tries again); a failed comment or close is kept in `tracker.problem` and tried again. Text reaches `gh` on stdin. A
   repository is created only by the person's click (`gh_repo_create`: owner and name checked in the backend, private unless asked, an existing
   `origin` refused before anything is made); never by Start or Resume, and never in a test.
 - The person's messages to a run's team (`Orchestration.messages`, `addMessage`, `stores/orchestrator.ts` `sendMessage`): kept in the record,

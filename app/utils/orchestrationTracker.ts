@@ -30,6 +30,8 @@ export interface TrackerDeps {
   /** Replaces the issue's body, and its title when one is given. */
   edit(number: number, body: string, title?: string): Promise<void>
   read(number: number): Promise<IssueThread>
+  /** The newest issue whose body carries `marker` (`creationMarker`), or null when none does; rejects when it cannot tell. */
+  find?(marker: string): Promise<IssueRef | null>
 }
 
 /** An issue with its comments, as `gh_issue_read` returns it. */

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Orchestration } from '../app/types/orchestration.ts'
 import { mockRepository } from '../app/utils/mockWorkflow.ts'
-import { instructions } from '../app/utils/executionPolicy.ts'
+import { instructions, managed } from '../app/utils/executionPolicy.ts'
 import type { Workflow, WorkflowAction } from '../app/utils/orchestrationWorkflow.ts'
 
 import { addMessage, submitReview, systemPromptFor, applyPlan, applyReview, applyTasks, newOrchestration, newPersona, nextJob, normalizeOrchestration, parseTasks, phaseScreenshot, resume, startRun } from '../app/utils/orchestration.ts'
@@ -1534,4 +1534,73 @@ test('a new review keeps changes when fixed names the reviewer’s own deferred 
   assert.equal(review.verdict, 'changes')
   assert.equal(review.findings[0]!.title, 'Missing rows')
   assert.equal(review.findings[0]!.status, 'fixed')
+})
+
+test('saying who commits or pushes is a setting of an ordinary run, not a delivery Mango has to prove', () => {
+  const goal = (text: string) => { const o = team(1, 1); o.goal = text; startRun(o); return o }
+  const lines = ['Use conventional commit messages and do not push let me push at the end myself.', 'Do not push.', 'Do not commit or push.', 'Commit all changes.', 'Nicht pushen']
+  for (const text of lines) {
+    const o = goal('Build it.\n' + text)
+    assert.equal(managed(o), false, text)
+    assert.equal(o.settings.commit, !/not commit/.test(text), text)
+    if (o.policy!.push === false) for (const p of o.personas) assert.match(systemPromptFor(o, p), /Never push: the person pushes/, text)
+  }
+  for (const text of ['Commit and push all changes.', 'Always create PRs. Do not push.', 'Tests must pass. Do not push.', 'Use dedicated branches. Do not push.']) assert.ok(managed(goal(text)), text)
+})
+
+/** A PR run whose person writes while the lead fixes the review; the answer changes the phase under way. */
+async function reopened(goal: string) {
+  const w = workflowTeam(goal)
+  // The rebuilt phase owes a review of its own.
+  w.o.settings.reviewRounds = 4
+  let asked = false
+  const end = await drive(w.o, { ...w.engine, runTurn: async (id, prompt, ...rest) => {
+    const job = mockJobOf(prompt)
+    const r = await w.engine.runTurn(id, prompt, ...rest)
+    if (!asked && job === 'fix' && !r.text.includes('mango-fixes')) {
+      asked = true
+      assert.ok(addMessage(w.o, 'Everything below High flickers'))
+    }
+    if (job !== 'steer') return r
+    const phases = w.o.phases.filter(p => p.status !== 'done').map((p, i) => ({ title: p.title, goal: i ? p.goal : p.goal + ' Also on Low.' }))
+    return { status: 'done', text: 'Added.\n```mango-steer\n' + JSON.stringify({ change: true, phases }) + '\n```' }
+  } })
+  assert.ok(asked)
+  return { ...w, end }
+}
+
+test('a message between the lead\'s fix and its review reopens the phase with the commits it already has', async () => {
+  const { o, end, calls } = await reopened(discordGoal)
+  assert.ok(o.events.some(e => e.kind === 'steered' && /changed/.test(e.text ?? '')))
+  assert.equal(end.kind, 'done', o.note)
+  assert.ok(!o.events.some(e => e.kind === 'paused' || e.kind === 'repaired'), JSON.stringify(o.events))
+  assert.ok(calls.some(a => a.kind === 'verify' && a.dirty))
+  assert.ok(o.phases.every(p => p.delivery?.head && p.delivery.pushed === p.delivery.head))
+})
+
+test('commits under way are checked for their ancestry; rewritten history still stops the run', async () => {
+  const w = workflowTeam()
+  const end = await drive(w.o, { ...w.engine, workflow: async (repo, a) => {
+    if (a.kind === 'verify' && a.dirty) throw new Error('The history was rewritten.')
+    return w.workflow(repo, a)
+  }, runTurn: async (id, prompt, ...rest) => {
+    const r = await w.engine.runTurn(id, prompt, ...rest)
+    if (mockJobOf(prompt) === 'assign') w.git.commit()
+    return r
+  } })
+  assert.equal(end.kind, 'paused')
+  assert.match(w.o.note!, /rewritten/)
+})
+
+test('where the person commits, their commits between jobs and at the end do not hold the run', async () => {
+  const w = workflowTeam('Build the bot. Create GitHub issues.\nDo not commit. Never push.')
+  assert.ok(managed(w.o))
+  assert.equal(w.o.settings.commit, false)
+  const end = await drive(w.o, { ...w.engine, runTurn: async (id, prompt, ...rest) => {
+    const r = await w.engine.runTurn(id, prompt, ...rest)
+    w.git.commit()
+    return r
+  } })
+  assert.equal(end.kind, 'done', w.o.note)
+  assert.ok(!w.calls.some(a => a.kind === 'publish'))
 })

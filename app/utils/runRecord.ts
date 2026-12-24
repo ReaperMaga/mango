@@ -198,6 +198,8 @@ export function restoreRun(o: Orchestration, raw: Orchestration, files: (value: 
     o.unattended = { total: u.total, tries: Object.fromEntries(tries) }
     // Shown while a run driven elsewhere waits; whoever drives it next drops it.
     if (integer(u.retryAt)) o.unattended.retryAt = u.retryAt
+    if (typeof u.waiting === 'string') o.unattended.waiting = u.waiting.slice(0, 500)
+    if (typeof u.unconfirmed === 'string') o.unattended.unconfirmed = u.unconfirmed.slice(0, 1000)
     const r = u.rounds
     if (r && integer(r.was) && r.was <= 5 && o.phases.some(p => p.id === r.phase)) o.unattended.rounds = { phase: r.phase, was: r.was }
   }

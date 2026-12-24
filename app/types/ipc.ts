@@ -2135,6 +2135,8 @@ export interface Commands {
   gh_issue_edit: [{ path: string; repo: string | null; number: number; body: string; title?: string }, void]
   /** The issue with its newest 100 comments and each author's association. Untrusted text. */
   gh_issue_read: [{ path: string; repo: string | null; number: number }, GhIssueThread]
+  /** The newest issue whose body carries `marker` (`creationMarker`), or null when none of the newest 100 does. */
+  gh_issue_find: [{ path: string; repo: string | null; marker: string }, GhIssueRef | null]
   /** Where gh's account can make a GitHub repository: its own login first, then its organisations. */
   gh_owners: [Record<string, never>, string[]]
   /**

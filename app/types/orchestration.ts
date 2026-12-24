@@ -178,6 +178,11 @@ export interface ExecutionPolicy {
   /** Requested repository and independently observed project remote. */
   repo?: string
   origin?: string
+  /**
+   * Why an unattended run stopped delivering through Git and GitHub (`giveUpDelivery`): it goes on as an ordinary run that
+   * publishes nothing more and never ends as complete. A new request to deliver from the person clears it.
+   */
+  dropped?: string
 }
 
 /** A bounded wait for the GitHub checks of one submitted commit. Progress only: it never authorizes publication. */
@@ -212,6 +217,13 @@ export interface PhaseDelivery {
 }
 
 export interface Phase {
+  /**
+   * Why an unattended run goes on without the rest of this phase's reviews and proof (`waive` in `runUnattended.ts`). It
+   * clears every hold of the phase, never counts as verified, and its pull request is never merged by Mango.
+   */
+  waived?: string
+  /** Work on it began before the person asked for delivery: it joins the branch made at its next review (`adopt`). */
+  undelivered?: true
   /** Inputs at assignment time. Absent for legacy splits. Never grants plan approval. */
   assignment?: AssignmentProvenance
   /** Proposal produced by the most recent replacement assignment. */
@@ -564,6 +576,10 @@ export interface UnattendedState {
   total: number
   /** The run waits until then before it sends a job again (a usage limit). */
   retryAt?: number
+  /** Why it waits, in the engine's or the agent's words. */
+  waiting?: string
+  /** The goal check could not confirm the goal and nothing more can be tried: the run ends unverified, saying this. */
+  unconfirmed?: string
   /** The run's own number of review rounds, raised for this one phase. */
   rounds?: { phase: string; was: number }
 }

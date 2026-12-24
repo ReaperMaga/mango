@@ -61,10 +61,10 @@ const taskOf = (o: Orchestration, key: string) => o.phases.flatMap(p => p.tasks 
  * Drives `o` in `dir`, wired as both drivers wire it. `work` stands in for a turn: it writes into the folder it is given.
  * `ahead` runs before each turn's workspace is asked for.
  */
-function driveIn(dir: string, o: Orchestration, work: (folder: string, task: PhaseTask | undefined, job: string | undefined) => void | Promise<void>, ahead?: () => void) {
+function driveIn(dir: string, o: Orchestration, work: (folder: string, task: PhaseTask | undefined, job: string | undefined) => void | Promise<void>, ahead?: () => void, sleep?: EngineDeps['sleep']) {
   const session = workspaceSession(o, async (r, authorize) => workspaceOperation(dir, r, authorize), async () => {})
   const deps: EngineDeps = {
-    control: createControl(), save() {}, checkpoint: async () => {},
+    control: createControl(), save() {}, checkpoint: async () => {}, ...(sleep ? { sleep } : {}),
     integrate: (phase, task, observe) => session.integrate(phase, task, observe),
     async runTurn(_persona, prompt, opts) {
       ahead?.()
@@ -227,4 +227,44 @@ test('the uncommitted work a phase ended with is the base of the next phase\'s w
   })
   assert.equal(end.kind, 'done', o.note)
   assert.equal(s.read('docs'), 'docs on start lead\n')
+})
+
+test('kept going, a worktree the project refuses becomes the lead\'s work in the project; the person\'s edits stay', { timeout: 60_000 }, async t => {
+  const s = scratch(t)
+  const o = planned(s.dir, [{ key: 'docs', writes: ['docs'] }, { key: 'guide', writes: ['guide'], dependsOn: ['docs'] }], { workspace: 'isolated', phases: 2 })
+  o.settings.unattended = true
+  o.phases[0]!.tasks = []
+  let mine = false
+  const where: Record<string, string> = {}
+  const end = await driveIn(s.dir, o, (folder, task, job) => {
+    if (task) { where[task.key!] = folder; append(folder, task.writes![0]!, task.key!) }
+    else if (job === 'build') append(s.dir, 'render', 'lead')
+  }, () => {
+    if (!mine && o.phases[1]!.status === 'working') { mine = true; append(s.dir, 'notes', 'mine') }
+  }, async () => {})
+  assert.equal(end.kind, 'done', o.note)
+  assert.equal(where.docs, s.dir)
+  assert.match(taskOf(o, 'docs').handoff!.report, /unrelated changes[^]*out of your commits/)
+  assert.deepEqual([s.read('docs'), s.read('guide'), s.read('notes')], ['docs\n', 'guide\n', 'mine\n'])
+  // The record of a task that lost its worktree still reads back.
+  assert.equal(normalizeOrchestration(JSON.parse(JSON.stringify(o)))!.phases[1]!.tasks!.length, 2)
+})
+
+test('kept going, a change that overlaps the project is finished by the lead in the project, not in the refused worktree', { timeout: 60_000 }, async t => {
+  const s = scratch(t)
+  const o = planned(s.dir, [{ key: 'draw', writes: ['render'] }, { key: 'docs', writes: ['docs'], dependsOn: ['draw'] }], { workspace: 'isolated' })
+  o.settings.unattended = true
+  const folders: string[] = []
+  const end = await driveIn(s.dir, o, (folder, task) => {
+    if (task?.key === 'draw') {
+      folders.push(folder)
+      append(folder, 'render', 'draw')
+      if (folders.length === 1) append(s.dir, 'render', 'mine')
+    } else if (task) append(folder, 'docs', 'docs')
+  }, undefined, async () => {})
+  assert.equal(end.kind, 'done', o.note)
+  assert.equal(folders.length, 2)
+  assert.notEqual(folders[0], s.dir)
+  assert.equal(folders[1], s.dir)
+  assert.equal(s.read('render'), 'start\nmine\ndraw\n')
 })
