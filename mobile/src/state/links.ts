@@ -6,7 +6,8 @@ import { backend } from '@/remote'
 import type { GhDetail } from '@/remote/github'
 import { READABLE, validRef } from '@/remote/forge'
 import { useThreads } from '@/state/threads'
-import { isJobUrl, tidyReference, REFERENCE_HINT } from '@/chat/pulls'
+import { t } from '@/i18n'
+import { isJobUrl, tidyReference } from '@/chat/pulls'
 
 /**
  * Pull requests, merge requests and issues as GitHub or GitLab reports them, for the pull request
@@ -127,9 +128,9 @@ export const useLinks = create<LinksState>()((set, get) => {
 
     async linkByReference(threadId, reference) {
       const chat = useThreads.getState().rootOf(threadId)
-      if (!chat) throw new Error('That chat is gone.')
+      if (!chat) throw new Error(t('links.chatGone'))
       const tidy = tidyReference(reference)
-      if (!tidy) throw new Error(REFERENCE_HINT)
+      if (!tidy) throw new Error(t('m.github.refTry'))
       let item: GhDetail
       try {
         item = await backend.ghResolve(chat.projectPath, tidy)

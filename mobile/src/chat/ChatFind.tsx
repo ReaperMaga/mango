@@ -1,11 +1,10 @@
-import { useStrings } from '@/state/strings'
 import { useEffect, useMemo, useState } from 'react'
 import { View } from 'react-native'
 import { replyPreview } from '~/utils/replies'
-import { Pin, Search } from 'lucide-react-native'
 import type { Message } from '~/types/chat'
-import { makeStyles, space, useTheme } from '@/theme'
-import { ListRow, ListSection, Sheet, Text, TextField } from '@/ui'
+import { useT } from '@/i18n'
+import { makeStyles, space } from '@/theme'
+import { ListRow, ListSection, SearchField, Sheet, Text } from '@/ui'
 import { findMessages, pinnedMessages, type Found } from './find'
 
 /** At most this many hits are listed; a longer list is a reason to type more. */
@@ -22,8 +21,7 @@ export function ChatFind({ visible, onClose, messages, onPick }: {
   /** The message's position in the chat. */
   onPick: (index: number) => void
 }) {
-  const tr = useStrings()
-  const t = useTheme()
+  const tr = useT()
   const s = useStyles()
   const [query, setQuery] = useState('')
   useEffect(() => { if (visible) setQuery('') }, [visible])
@@ -32,43 +30,44 @@ export function ChatFind({ visible, onClose, messages, onPick }: {
   const searching = !!query.trim()
   const list: Found[] = searching ? hits.slice(0, MAX) : pinned
 
+  const asked = useMemo(() => messages.flatMap((message, index) => (message.role === 'user' && !message.fromAgent ? [{ message, index }] : [])), [messages])
+
   return (
-    <Sheet visible={visible} onClose={onClose} title={tr('Find in chat')}>
+    <Sheet visible={visible} onClose={onClose} title={tr('chat.pane.find')}>
       <View style={s.body}>
-        <TextField label={tr('Search')} value={query} onChangeText={setQuery} autoFocus autoCorrect={false} returnKeyType="search" placeholder="Words in a message" />
+        <SearchField label={tr('chat.pane.find')} value={query} onChangeText={setQuery} autoFocus />
         {list.length
           ? (
               <ListSection
-                title={searching ? `${hits.length} message${hits.length === 1 ? '' : 's'}` : 'Pinned'}
-                footer={searching && hits.length > MAX ? `Showing the first ${MAX}. Type more to narrow it down.` : undefined}
+                title={searching ? tr('m.chat.matches', undefined, hits.length) : tr('chat.pane.pinned')}
+                footer={searching && hits.length > MAX ? tr('m.chat.matchesFirst', { n: MAX }) : undefined}
+                line={false}
               >
                 {list.map(h => (
                   <ListRow
                     key={h.message.id}
-                    title={h.message.role === 'user' ? 'You' : 'Agent'}
-                    subtitle={h.snippet}
+                    title={tr(h.message.role === 'user' ? 'chat.message.you' : 'chat.message.agent')}
+                    subtitle={searching ? h.snippet : replyPreview(h.message)}
                     subtitleLines={2}
-                    leading={h.message.pinned ? <Pin size={18} strokeWidth={1.85} color={t.colors.accentInk} /> : <Search size={18} strokeWidth={1.75} color={t.colors.fgSubtle} />}
                     accessory="none"
                     onPress={() => onPick(h.index)}
                   />
                 ))}
               </ListSection>
             )
-          : (
-              <Text variant="bodySm" tone="subtle">
-                {searching ? 'No message says that.' : 'Nothing is pinned yet. Pin a message from its ••• menu to find it here.'}
-              </Text>
-            )}
-        {!searching ? <ListSection title={tr('Your prompts')}>
-          {messages.map((m, i) => m.role === 'user' && !m.fromAgent
-            ? <ListRow key={m.id} title={replyPreview(m)} onPress={() => onPick(i)} /> : null)}
-        </ListSection> : null}
+          : <Text variant="bodySm" tone="subtle" accessibilityLiveRegion="polite">{tr(searching ? 'chat.pane.noMatches' : 'm.chat.nothingPinned')}</Text>}
+        {!searching && asked.length
+          ? (
+              <ListSection title={tr('m.chat.prompts')}>
+                {asked.map(a => <ListRow key={a.message.id} title={replyPreview(a.message)} accessory="none" onPress={() => onPick(a.index)} />)}
+              </ListSection>
+            )
+          : null}
       </View>
     </Sheet>
   )
 }
 
 const useStyles = makeStyles(() => ({
-  body: { gap: space[4] },
+  body: { gap: space[3] },
 }))

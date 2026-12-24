@@ -1,17 +1,20 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Switch, View } from 'react-native'
-import { ArrowLeft, Folder, FolderGit2, FolderPlus } from 'lucide-react-native'
-import { AGENTS, type AgentId } from '~/types/chat'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { View } from 'react-native'
+import { ArrowLeft, FolderGit2, GitBranch, ShieldCheck } from 'lucide-react-native'
+import type { PermissionMode } from '~/agents/types'
+import { AGENTS, isProvider, type AgentId } from '~/types/chat'
 import { envPath, parseEnvPath } from '~/utils/envPath'
-import { space, useTheme } from '@/theme'
-import { AgentIcon, Banner, Button, ListRow, ListSection, Sheet, Spinner, TextField, haptic } from '@/ui'
+import { useT } from '@/i18n'
+import { makeStyles, space, useTheme } from '@/theme'
+import { AgentIcon, Banner, Button, FolderIcon, icon, IconButton, ListRow, ListSection, Sheet, Spinner, Text, TextField, ToggleRow, haptic } from '@/ui'
 import { backend } from '@/remote'
 import { AGENT_HOME, validInstanceDir } from '@/remote/shell'
 import { projectsKey, useEnvs } from '@/state/envs'
 import { usePrefs } from '@/state/prefs'
-import { MODE_SHORT, modeForProject } from '@/state/prefsModel'
+import { MODES, modeForProject } from '@/state/prefsModel'
 import { useThreads } from '@/state/threads'
 import { messageOf, placeOf, projectName } from './names'
+import { OptionSheet } from './OptionSheet'
 import { knownProjects, placesOf, type Place } from './places'
 
 type Step = 'project' | 'folder' | 'agent'
@@ -31,11 +34,12 @@ export interface NewChatSheetProps {
 /**
  * Starting a chat from anywhere: pick the project (every project of every environment on this
  * phone, recently used first, or any folder in an instance), then the agent among those installed
- * there, and for a git repository whether the chat gets a worktree of its own. Opened from a
- * project, it skips straight to the agent.
+ * there, for a git repository whether the chat gets a worktree of its own, and its permissions.
+ * Opened from a project, it skips straight to the agent.
  */
 export function NewChatSheet({ visible, onClose, onCreated, path: fixed, envId, instance }: NewChatSheetProps) {
-  const t = useTheme()
+  const tr = useT()
+  const s = useStyles()
   const allEnvs = useEnvs(st => st.envs)
   const instances = useEnvs(st => st.instances)
   const scanned = useEnvs(st => st.projects)
@@ -43,6 +47,8 @@ export function NewChatSheet({ visible, onClose, onCreated, path: fixed, envId, 
   const [step, setStep] = useState<Step>('project')
   const [path, setPath] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  /** Asked again by "Try again". */
+  const [attempt, setAttempt] = useState(0)
 
   const envs = useMemo(() => (envId ? allEnvs.filter(e => e.id === envId) : allEnvs), [allEnvs, envId])
   const places = useMemo(() => placesOf(envs, instances).filter(p => !instance || p.instance === instance), [envs, instances, instance])
@@ -53,14 +59,17 @@ export function NewChatSheet({ visible, onClose, onCreated, path: fixed, envId, 
     if (!visible) return
     setPath(fixed ?? null)
     setStep(fixed ? 'agent' : 'project')
-    if (fixed) return
+  }, [visible, fixed])
+
+  useEffect(() => {
+    if (!visible || fixed) return
     // Fill in what this phone hasn't read yet: a server's instances, an instance's projects.
     const st = useEnvs.getState()
     const work: Promise<unknown>[] = []
     for (const e of envs) {
       if (e.joined) {
         if (!st.projects[`${e.id}/${e.joined.instance}`]) work.push(st.refreshProjects(e.id, e.joined.instance).catch(() => {}))
-      } else if (!st.instances[e.id]) {
+      } else if (attempt || !st.instances[e.id]) {
         work.push(st.refresh(e.id))
       }
     }
@@ -69,65 +78,67 @@ export function NewChatSheet({ visible, onClose, onCreated, path: fixed, envId, 
     setLoading(true)
     void Promise.all(work).finally(() => { if (alive) setLoading(false) })
     return () => { alive = false }
-  }, [visible, fixed, envs])
+  }, [visible, fixed, envs, attempt])
 
   const pick = (p: string) => { setPath(p); setStep('agent') }
   const back = !fixed && step !== 'project'
-    ? <Button label="Back" variant="ghost" size="sm" icon={ArrowLeft} onPress={() => setStep('project')} />
+    ? <IconButton icon={ArrowLeft} label={tr('common.actions.back')} onPress={() => setStep('project')} />
     : undefined
 
   return (
-    <Sheet visible={visible} onClose={onClose} title={step === 'folder' ? 'Another folder' : 'New chat'} action={back}>
+    <Sheet visible={visible} onClose={onClose} title={tr(step === 'folder' ? 'm.tools.otherFolder' : 'shell.chat.new')} action={back}>
       {step === 'project'
         ? (
             !places.length
               ? loading
-                ? <Loading label="Reading the environments" />
-                : <Banner tone="info" title="Nowhere to run a chat" message={envs.length ? 'None of the instances is running. Start one from Mango on your computer, then pull to refresh.' : 'Join an environment first.'} />
+                ? <Loading label={tr('m.tools.readingEnvs')} />
+                : (
+                    <Banner
+                      title={tr('m.tools.nowhere')}
+                      message={tr(envs.length ? 'm.tools.nothingRuns' : 'm.tools.joinFirst')}
+                      action={envs.length ? <Button label={tr('common.actions.retry')} size="sm" onPress={() => setAttempt(n => n + 1)} /> : undefined}
+                    />
+                  )
               : (
-                  <View style={{ gap: space[4] }}>
+                  <>
                     {projects.length
                       ? (
-                          <ListSection title="Project">
+                          <ListSection title={tr('m.tools.project')}>
                             {projects.map(p => (
                               <ListRow
                                 key={p.path}
                                 title={p.name}
-                                subtitle={several ? placeOf(p.path, allEnvs.find(e => e.id === p.envId) ?? null) : (p.branch ?? undefined)}
-                                subtitleMono={!several && !!p.branch}
-                                leading={<Folder size={20} strokeWidth={1.75} color={t.colors.fgSubtle} />}
+                                subtitle={several ? placeOf(p.path, allEnvs.find(e => e.id === p.envId) ?? null) : undefined}
+                                leading={<FolderIcon />}
                                 onPress={() => pick(p.path)}
                               />
                             ))}
                           </ListSection>
                         )
-                      : loading ? <Loading label="Looking for projects" /> : null}
-                    <ListSection footer={projects.length ? undefined : 'No git repositories were found under the agent\'s home. Pick the folder yourself.'}>
-                      <ListRow
-                        title="Another folder…"
-                        leading={<FolderPlus size={20} strokeWidth={1.75} color={t.colors.accentInk} />}
-                        onPress={() => setStep('folder')}
-                      />
+                      : loading ? <Loading label={tr('m.tools.readingProjects')} /> : null}
+                    <ListSection footer={projects.length || loading ? undefined : tr('m.tools.noRepos')}>
+                      <ListRow title={tr('m.tools.pickFolder')} leading={<FolderIcon line />} onPress={() => setStep('folder')} />
                     </ListSection>
-                  </View>
+                  </>
                 )
           )
         : step === 'folder'
-          ? <FolderStep places={places} several={several} onPick={pick} />
+          ? <View style={s.form}><FolderStep places={places} several={several} onPick={pick} /></View>
           : path
-            ? <AgentStep path={path} onCreated={onCreated} />
+            ? <AgentStep key={path} path={path} onCreated={onCreated} />
             : null}
     </Sheet>
   )
 }
 
 function Loading({ label }: { label: string }) {
-  return <View style={{ paddingVertical: space[6], alignItems: 'center' }}><Spinner size={18} label={label} /></View>
+  const s = useStyles()
+  return <View style={s.loading}><Spinner size={18} label={label} /></View>
 }
 
 /** Any folder in an instance, typed: the desktop opens folders that aren't repositories too. */
 function FolderStep({ places, several, onPick }: { places: Place[]; several: boolean; onPick: (path: string) => void }) {
-  const t = useTheme()
+  const tr = useT()
   const [at, setAt] = useState(0)
   const [dir, setDir] = useState(`${AGENT_HOME}/`)
   const [error, setError] = useState<string | null>(null)
@@ -139,31 +150,32 @@ function FolderStep({ places, several, onPick }: { places: Place[]; several: boo
     try {
       validInstanceDir(folder)
     } catch (e) {
-      setError(messageOf(e))
+      setError(!folder.startsWith('/') ? tr('project.absolutePath') : folder.split('/').includes('..') ? tr('project.dotDot') : messageOf(e))
       return
     }
     onPick(envPath({ hostId: place.env.id, instance: place.instance, dir: folder }))
   }
 
   return (
-    <View style={{ gap: space[4] }}>
+    <>
       {several
         ? (
-            <ListSection title="Where">
+            <ListSection title={tr('project.where')}>
               {places.map((p, i) => (
                 <ListRow
                   key={`${p.env.id}/${p.instance}`}
-                  title={p.env.joined ? p.env.name : p.instance}
-                  subtitle={p.env.joined ? undefined : p.env.name}
+                  title={p.env.joined ? p.env.name : tr('envs.place.where', { instance: p.instance, host: p.env.name })}
+                  role="radio"
+                  checked={i === at}
                   accessory={i === at ? 'check' : 'none'}
-                  onPress={() => setAt(i)}
+                  onPress={() => { haptic('select'); setAt(i) }}
                 />
               ))}
             </ListSection>
           )
         : null}
       <TextField
-        label="Folder"
+        label={tr('project.folder')}
         value={dir}
         onChangeText={(v) => { setDir(v); setError(null) }}
         mono
@@ -173,111 +185,156 @@ function FolderStep({ places, several, onPick }: { places: Place[]; several: boo
         returnKeyType="next"
         onSubmitEditing={go}
         error={error}
-        hint="An absolute path inside the environment. The agent starts there."
-        placeholderTextColor={t.colors.fgFaint}
+        hint={tr('m.tools.folderHint')}
       />
-      <Button label="Continue" variant="primary" block onPress={go} disabled={!place} />
-    </View>
+      <Button label={tr('m.tools.continue')} variant="primary" block onPress={go} disabled={!place} />
+    </>
   )
 }
 
+const AGENT_IDS = (Object.keys(AGENTS) as AgentId[]).filter(a => !isProvider(a))
+
 /**
- * Pick the agent: the ones installed in the project's environment, each with its default model.
- * In a git repository the chat can also start in a new worktree (the desktop's "New chat in a
- * worktree"): its own folder and branch, made inside the environment when the first message goes.
+ * What the chat starts with, then one button: the agent (those installed in the project's environment,
+ * the one from Settings chosen), its branch or a new worktree (the desktop's "New chat in a
+ * worktree": its own folder and branch, made when the first message goes), and its permissions.
  */
 function AgentStep({ path, onCreated }: { path: string; onCreated: (id: string) => void }) {
   const t = useTheme()
+  const tr = useT()
+  const s = useStyles()
+  const gray = { size: icon.size, strokeWidth: icon.stroke, color: t.colors.fgSubtle }
   const [installed, setInstalled] = useState<AgentId[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [inWorktree, setInWorktree] = useState(false)
   const loc = parseEnvPath(path)
   const envId = loc?.hostId
   const env = useEnvs(st => st.envs.find(e => e.id === envId) ?? null)
-  // The scan finds only git repositories; a folder typed by hand is asked.
-  const scanned = useEnvs(st => (loc ? st.projects[projectsKey(loc.hostId, loc.instance)]?.some(p => p.path === path) ?? false : false))
-  const [checked, setChecked] = useState<boolean | null>(null)
-  const repo = scanned || checked === true
+  const [git, setGit] = useState<{ repo: boolean; branch: string | null } | null>(null)
+  // The scan finds only git repositories, so a project from it is one before git has answered.
+  const scanned = useEnvs(st => (loc ? st.projects[projectsKey(loc.hostId, loc.instance)]?.find(p => p.path === path) : undefined))
+  const repo = git ? git.repo : !!scanned
+  const branch = git ? git.branch : scanned?.branch ?? null
 
   useEffect(() => {
-    setChecked(null)
-    setInWorktree(false)
-    if (scanned) return
     let alive = true
-    backend.gitState(path).then(s => { if (alive) setChecked(s.repo) }, () => { if (alive) setChecked(false) })
+    backend.gitState(path).then(g => { if (alive) setGit(g) }, () => {})
     return () => { alive = false }
-  }, [path, scanned])
+  }, [path])
 
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
-    const loc = parseEnvPath(path)
-    if (!loc || !env) { setError("This project's environment is no longer on this phone."); return }
+    const at = parseEnvPath(path)
+    if (!at || !env) return
     let alive = true
     setError(null)
     setInstalled(null)
-    backend.agentsInstalled(env, loc.instance).then(
+    backend.agentsInstalled(env, at.instance).then(
       (list) => { if (alive) setInstalled(list) },
       (e) => { if (alive) setError(messageOf(e)) },
     )
     return () => { alive = false }
-  }, [path, env])
+  }, [path, env, attempt])
 
   const defaultAgent = usePrefs(st => st.defaultAgent)
   const defaultMode = usePrefs(st => modeForProject(st, path))
+  const [ownMode, setMode] = useState<PermissionMode | null>(null)
+  const mode = ownMode ?? defaultMode
+  const [pickingMode, setPickingMode] = useState(false)
+  const [picked, setPicked] = useState<AgentId | null>(null)
   // The agent set in Settings comes first.
-  const agents = (Object.keys(AGENTS) as AgentId[]).sort((a, b) => Number(b === defaultAgent) - Number(a === defaultAgent))
+  const agents = [...AGENT_IDS].sort((a, b) => Number(b === defaultAgent) - Number(a === defaultAgent))
+  const agent = picked ?? agents.find(a => installed?.includes(a)) ?? null
+  const closeModes = useCallback(() => setPickingMode(false), [])
+
+  if (!env) return <Banner tone="error" title={tr('m.tools.envGone')} message={tr('m.tools.envGoneHint')} />
+
   return (
-    <View style={{ gap: space[4] }}>
-      <ListSection title="Project">
-        <ListRow
-          title={projectName(path)}
-          subtitle={placeOf(path, env)}
-          leading={<Folder size={20} strokeWidth={1.75} color={t.colors.fgSubtle} />}
-          accessory="none"
-        />
+    <>
+      <ListSection>
+        <ListRow title={projectName(path)} detail={placeOf(path, env)} leading={<FolderIcon />} />
       </ListSection>
-      {repo
-        ? (
-            <ListSection footer="The branch is named from your first message. Other chats keep working in the project folder.">
-              <ListRow
-                title="New worktree"
-                subtitle="Its own folder and branch"
-                leading={<FolderGit2 size={20} strokeWidth={1.75} color={t.colors.fgSubtle} />}
-                trailing={(
-                  <Switch
-                    value={inWorktree}
-                    onValueChange={(on) => { haptic('select'); setInWorktree(on) }}
-                    trackColor={{ false: t.colors.lineStrong, true: t.colors.accent }}
-                    ios_backgroundColor={t.colors.lineStrong}
-                    accessibilityLabel="Start in a new worktree"
-                  />
-                )}
-              />
-            </ListSection>
-          )
-        : null}
       {error
-        ? <Banner tone="error" title="Could not check the agents" message={error} />
+        ? (
+            <Banner
+              tone="error"
+              title={tr('m.settings.agentsUnchecked')}
+              message={error}
+              action={<Button label={tr('common.actions.retry')} size="sm" onPress={() => setAttempt(n => n + 1)} />}
+              style={s.apart}
+            />
+          )
         : !installed
-            ? <Loading label="Checking the agents" />
-            : (
-                <ListSection title="Agent" footer={installed.length ? 'Model and permissions can be changed in the chat; the defaults are in Settings.' : 'Install an agent in this environment from Mango on your computer (Settings > Agents).'}>
-                  {agents.map((a) => {
-                    const ok = installed.includes(a)
-                    return (
-                      <ListRow
-                        key={a}
-                        title={AGENTS[a].name}
-                        subtitle={ok ? `${AGENTS[a].models[0]!.label} model · ${MODE_SHORT[defaultMode]}` : 'Not installed in this environment'}
-                        subtitleTone={ok ? 'subtle' : 'faint'}
-                        leading={<AgentIcon agent={a} size={20} color={t.colors.fgMuted} />}
-                        detail={ok && a === defaultAgent ? 'Default' : undefined}
-                        disabled={!ok}
-                        onPress={ok ? () => onCreated(useThreads.getState().create({ projectPath: path, agent: a, mode: defaultMode, inWorktree: inWorktree && repo }).id) : undefined}
-                      />
-                    )
-                  })}
-                </ListSection>
-              )}
-    </View>
+            ? <Loading label={tr('m.settings.checkingAgents')} />
+            : !agent
+                ? <Banner title={tr('m.tools.noAgents')} message={tr('m.tools.noAgentsHint')} style={s.apart} />
+                : (
+                    <ListSection title={tr('chat.message.agent')} footer={tr('m.tools.modelLater')}>
+                      {agents.map((a) => {
+                        const ok = installed.includes(a)
+                        return (
+                          <ListRow
+                            key={a}
+                            title={AGENTS[a].name}
+                            leading={<AgentIcon agent={a} size={icon.size} color={t.colors.fgSubtle} />}
+                            detail={ok ? undefined : tr('chat.run.notInstalled')}
+                            role="radio"
+                            checked={a === agent}
+                            accessory={a === agent ? 'check' : 'none'}
+                            disabled={!ok}
+                            onPress={() => { haptic('select'); setPicked(a) }}
+                          />
+                        )
+                      })}
+                    </ListSection>
+                  )}
+      <ListSection>
+        {repo && branch && !inWorktree
+          ? (
+              <ListRow
+                title={tr('releases.fact.branch')}
+                leading={<GitBranch {...gray} />}
+                trailing={<Text variant="mono" tone="subtle" numberOfLines={1} ellipsizeMode="middle" style={s.shrink}>{branch}</Text>}
+              />
+            )
+          : null}
+        {repo
+          ? (
+              <ToggleRow
+                title={tr('chat.pane.inWorktree', { term: tr('chat.terms.worktree') })}
+                subtitle={inWorktree ? tr('chat.pane.inWorktreeHint') : undefined}
+                leading={<FolderGit2 {...gray} />}
+                value={inWorktree}
+                onChange={setInWorktree}
+              />
+            )
+          : null}
+        <ListRow title={tr('chat.run.permissions')} leading={<ShieldCheck {...gray} />} detail={tr(`general.modes.${mode}.label`)} onPress={() => setPickingMode(true)} />
+      </ListSection>
+      <Button
+        label={tr('m.tools.startChat')}
+        variant="primary"
+        block
+        disabled={!agent || !!error}
+        style={s.start}
+        onPress={() => { if (agent) onCreated(useThreads.getState().create({ projectPath: path, agent, mode, inWorktree: inWorktree && repo }).id) }}
+      />
+      <OptionSheet<PermissionMode>
+        visible={pickingMode}
+        title={tr('chat.run.permissions')}
+        options={MODES.map(m => ({ value: m.value, label: tr(`general.modes.${m.value}.label`), hint: tr(`general.modes.${m.value}.hint`) }))}
+        value={mode}
+        onChange={setMode}
+        onClose={closeModes}
+      />
+    </>
   )
 }
+
+const useStyles = makeStyles(() => ({
+  form: { gap: space[4] },
+  loading: { paddingVertical: space[6], alignItems: 'center' },
+  apart: { marginVertical: space[3] },
+  start: { marginTop: space[4] },
+  shrink: { flexShrink: 1 },
+}))

@@ -1,6 +1,7 @@
 import { AGENTS, type AgentId } from '~/types/chat'
 import type { AgentTransport, SpawnFn, SpawnHandlers } from '~/agents/types'
 import { parseEnvPath } from '~/utils/envPath'
+import { HANDOFF_LEAD } from '~/utils/handoff'
 
 /**
  * A fake agent CLI for the web preview (and tests): it speaks just enough of Claude Code's
@@ -11,6 +12,9 @@ import { parseEnvPath } from '~/utils/envPath'
  * A Claude prompt that mentions "background" also starts two background commands, which outlive
  * the reply (the run waits for them, their output can be read and each can be stopped) and are
  * answered with a short follow-up once both are over.
+ * Other words in a message bring out the rest of a chat's states: "question" (Claude Code asks one, with two
+ * options), "yes or no" (the reply ends in such a question) and "long" (headings, a list, a table and code).
+ * Mango's `/handoff` instructions get a short handoff, written without tools, from every agent.
  *
  * The line formats are the ones the adapters parse (see the protocol notes at the top of
  * `app/agents/claude.ts` and `app/agents/codex.ts`); nothing here runs anything.
@@ -39,6 +43,87 @@ const brief = (text: string) => {
 function promptText(content: unknown): string {
   if (typeof content === 'string') return content
   return Array.isArray(content) ? content.map(c => (c?.type === 'text' ? String(c.text ?? '') : '')).join('') : ''
+}
+
+/** The reply to `/handoff`: the headings its instructions ask for (`~/utils/handoff`). */
+const HANDOFF = [
+  '## Goal',
+  'The greeting should say hello from Mango, so a visitor sees where they are.',
+  '## State',
+  `\`${FILE_EDIT}\` has the new greeting, uncommitted. \`pnpm test\` was not run.`,
+  '## Decisions',
+  'Only the greeting changes; the page around it stays as it is.',
+  '## Next',
+  '1. Run `pnpm test`.',
+  '2. Commit as `feat: greet from Mango`.',
+  '## Files',
+  `- \`${FILE_EDIT}\`: the greeting`,
+  '',
+  'This is a **simulated handoff**: no agent ran and nothing above happened.',
+].join('\n')
+
+const isHandoffPrompt = (prompt: string) => prompt.includes(HANDOFF_LEAD)
+
+/** A reply with everything a long one can hold. */
+const LONG = [
+  '## What changed',
+  '',
+  'The greeting now comes from one place, and every page that shows it reads it from there. Before, three pages had their own copy, and they had drifted apart.',
+  '',
+  '- The header greets by name when someone is signed in.',
+  '- The start page keeps the plain greeting.',
+  '- Emails use the same text, so a change shows up everywhere at once.',
+  '',
+  '## Where it is used',
+  '',
+  '| Page | Before | Now |',
+  '| --- | --- | --- |',
+  '| Start | `Hello` | `Hello from Mango` |',
+  '| Account | `Hi there` | `Hello from Mango, Ana` |',
+  '| Email | `Dear customer` | `Hello from Mango, Ana` |',
+  '',
+  '## How to use it',
+  '',
+  '```ts',
+  'import { greet } from \'./greeting\'',
+  '',
+  'export function header(user: User | null) {',
+  '  return user ? greet({ name: user.firstName, language: user.language, fallback: \'Hello from Mango\' }) : greet()',
+  '}',
+  '```',
+  '',
+  '### Still open',
+  '',
+  '1. The German text needs a second look.',
+  '2. The old copies can go once the emails are out.',
+].join('\n')
+
+/** The question a message with "question" in it gets. */
+const QUESTION = {
+  question: 'Which greeting should the start page show?',
+  header: 'Greeting',
+  multiSelect: false,
+  options: [
+    { label: 'Hello from Mango', description: 'Says where the visitor is' },
+    { label: 'Welcome back', description: 'Only fits someone who has been here before' },
+  ],
+}
+
+/** What the person wrote now, without the handoff, the earlier conversation, the asking chat's or the quote put ahead of it. */
+const ownWords = (prompt: string) =>
+  prompt.split(/<\/handoff>\s+Continue from there\.[^\n]*|\[End of the earlier conversation\.[^\]]*\]|\[User reply\]|\nThe question:\n/).at(-1)!
+
+/** What the message asked the simulation to show. */
+function wants(prompt: string) {
+  const own = ownWords(prompt)
+  const yesNo = /\byes or no\b/i.test(own)
+  return { yesNo, question: !yesNo && /\bquestion\b/i.test(own), long: /\blong\b/i.test(own) }
+}
+
+/** What the closing message ends in, when the message asked for more than the usual line. */
+function ending(prompt: string) {
+  const { yesNo, long } = wants(prompt)
+  return `${long ? `\n\n${LONG}` : ''}${yesNo ? '\n\nShould I run the tests?' : ''}`
 }
 
 /** What the simulated agent says. */
@@ -152,7 +237,8 @@ function claudeProcess(dir: string, args: string[], handlers: SpawnHandlers, pac
   let started = false
   let interrupted = false
   const steered: string[] = []
-  const decisions = new Map<string, (allow: boolean) => void>()
+  /** Our requests to the client (approvals and questions), by id; settled with its answer, null when denied. */
+  const decisions = new Map<string, (input: Json | null) => void>()
   let seq = 0
   /** Background commands still running, by task id. */
   const background = new Map<string, { spec: typeof BACKGROUND[number]; startedAt: number; timer?: ReturnType<typeof setTimeout> }>()
@@ -242,10 +328,20 @@ function claudeProcess(dir: string, args: string[], handlers: SpawnHandlers, pac
     await p.wait()
   }
 
+  /** `can_use_tool` for a tool call: the input to use, or null when the user said no (or the run was stopped). */
+  const askClient = (requestId: string, call: Json) => new Promise<Json | null>((resolve) => {
+    decisions.set(requestId, resolve)
+    p.out({ type: 'control_request', request_id: requestId, request: { subtype: 'can_use_tool', tool_name: call.name, input: call.input, tool_use_id: call.id } })
+  })
+
   async function turn(prompt: string) {
     const say = script(prompt)
     p.out({ type: 'system', subtype: 'init', session_id: sessionId, model: 'simulated', permissionMode: mode })
     await p.wait()
+    if (isHandoffPrompt(prompt)) {
+      await message([{ type: 'text', text: HANDOFF }])
+      return finish(HANDOFF)
+    }
     const read = { type: 'tool_use', id: 'toolu_sim_read', name: 'Read', input: { file_path: `${dir}/${FILE_READ}` } }
     await message([{ type: 'thinking', thinking: say.thinking }, { type: 'text', text: say.intro }, read])
     if (interrupted) return finish('')
@@ -254,6 +350,20 @@ function claudeProcess(dir: string, args: string[], handlers: SpawnHandlers, pac
     if (/background/i.test(prompt)) {
       await startBackground()
       if (interrupted) return finish('')
+    }
+    let picked = ''
+    if (wants(prompt).question) {
+      const ask = { type: 'tool_use', id: 'toolu_sim_question', name: 'AskUserQuestion', input: { questions: [QUESTION] } }
+      await message([ask])
+      if (interrupted) return finish('')
+      // Claude Code asks in every mode, and reads the answers from the input it gets back.
+      const input = await askClient('sim-question', ask)
+      if (interrupted) return finish('')
+      const answer = String(input?.answers?.[QUESTION.question] ?? '')
+      if (input) toolResult(ask.id, `The user answered: ${answer}`)
+      else toolResult(ask.id, 'The user dismissed the question.', {}, true)
+      picked = input ? `You picked “${answer}”. ` : 'You left the question open. '
+      await p.wait()
     }
 
     let edited: 'yes' | 'denied' | 'plan' = 'plan'
@@ -264,11 +374,7 @@ function claudeProcess(dir: string, args: string[], handlers: SpawnHandlers, pac
       let allow = true
       if (mode === 'default') {
         // `--permission-prompt-tool stdio`: Claude Code asks before an edit in the default mode.
-        const requestId = 'sim-perm-edit'
-        allow = await new Promise<boolean>((resolve) => {
-          decisions.set(requestId, resolve)
-          p.out({ type: 'control_request', request_id: requestId, request: { subtype: 'can_use_tool', tool_name: 'Edit', input: edit.input, tool_use_id: edit.id } })
-        })
+        allow = await askClient('sim-perm-edit', edit) !== null
         if (interrupted) return finish('')
       }
       if (allow) toolResult(edit.id, `The file ${edit.input.file_path} has been updated.`)
@@ -276,7 +382,7 @@ function claudeProcess(dir: string, args: string[], handlers: SpawnHandlers, pac
       edited = allow ? 'yes' : 'denied'
       await p.wait()
     }
-    const text = say.done(steered, edited) + (background.size ? ' The tests and the build go on in the background; I\'ll look at them when they finish.' : '')
+    const text = picked + say.done(steered, edited) + (background.size ? ' The tests and the build go on in the background; I\'ll look at them when they finish.' : '') + ending(prompt)
     await message([{ type: 'text', text }])
     finish(text)
   }
@@ -286,8 +392,8 @@ function claudeProcess(dir: string, args: string[], handlers: SpawnHandlers, pac
       const sub = m.request?.subtype
       if (sub === 'interrupt') {
         interrupted = true
-        // A permission request still open is settled by the stop.
-        for (const resolve of decisions.values()) resolve(false)
+        // A request still open is settled by the stop.
+        for (const resolve of decisions.values()) resolve(null)
         decisions.clear()
       }
       if (sub === 'stop_task') setTimeout(() => endTask(String(m.request?.task_id ?? ''), 'killed'), 0)
@@ -307,7 +413,7 @@ function claudeProcess(dir: string, args: string[], handlers: SpawnHandlers, pac
     if (m.type === 'control_response') {
       const id = m.response?.request_id
       const decide = decisions.get(id)
-      if (decide) { decisions.delete(id); decide(m.response?.response?.behavior === 'allow') }
+      if (decide) { decisions.delete(id); decide(m.response?.response?.behavior === 'allow' ? m.response.response.updatedInput ?? {} : null) }
       return
     }
     if (m.type === 'user') {
@@ -345,8 +451,9 @@ function opencodeProcess(handlers: SpawnHandlers, pace: number, models: boolean)
     const say = script(text)
     const update = (u: Json) => p.out({ jsonrpc: '2.0', method: 'session/update', params: { sessionId, update: u } })
     await p.wait()
-    for (const t of chunks(say.thinking)) { if (cancelled) break; update({ sessionUpdate: 'agent_thought_chunk', messageId: 'th1', content: { type: 'text', text: t } }); await p.wait() }
-    for (const t of chunks(say.intro + 'OpenCode would answer here (simulated); nothing was changed.')) { if (cancelled) break; update({ sessionUpdate: 'agent_message_chunk', messageId: 'm1', content: { type: 'text', text: t } }); await p.wait() }
+    const reply = isHandoffPrompt(text) ? HANDOFF : say.intro + 'OpenCode would answer here (simulated); nothing was changed.' + ending(text)
+    if (!isHandoffPrompt(text)) for (const t of chunks(say.thinking)) { if (cancelled) break; update({ sessionUpdate: 'agent_thought_chunk', messageId: 'th1', content: { type: 'text', text: t } }); await p.wait() }
+    for (const t of chunks(reply)) { if (cancelled) break; update({ sessionUpdate: 'agent_message_chunk', messageId: 'm1', content: { type: 'text', text: t } }); await p.wait() }
     p.out({ jsonrpc: '2.0', id, result: { stopReason: cancelled ? 'cancelled' : 'end_turn' } })
   }
 
@@ -421,6 +528,10 @@ function codexProcess(dir: string, handlers: SpawnHandlers, pace: number): Agent
     const say = script(prompt)
     notify('turn/started', { turn: { id: turnId, status: 'inProgress' } })
     await p.wait()
+    if (isHandoffPrompt(prompt)) {
+      await textItem('msg_sim_1', HANDOFF)
+      return endTurn()
+    }
     await item({ type: 'reasoning', id: 'rs_sim_1', summary: [], content: [] },
       chunks(say.thinking).map(delta => ['item/reasoning/summaryTextDelta', { delta, summaryIndex: 0 }]),
       { type: 'reasoning', id: 'rs_sim_1', summary: [say.thinking], content: [] })
@@ -449,7 +560,11 @@ function codexProcess(dir: string, handlers: SpawnHandlers, pace: number): Agent
     }
     // A message steered in by now is read before the last reply.
     await p.wait()
-    if (!interrupted) await textItem('msg_sim_2', say.done(steered, edited))
+    if (!interrupted) await textItem('msg_sim_2', say.done(steered, edited) + ending(prompt))
+    endTurn()
+  }
+
+  function endTurn() {
     const used = fillContext(threadId, 9_400)
     const tokens = (total: number) => ({ totalTokens: total, inputTokens: total - 600, cachedInputTokens: Math.round(total * 0.7), outputTokens: 600, reasoningOutputTokens: 200 })
     notify('thread/tokenUsage/updated', { turnId, tokenUsage: { total: tokens(used * 2), last: tokens(used), modelContextWindow: 258_400 } })

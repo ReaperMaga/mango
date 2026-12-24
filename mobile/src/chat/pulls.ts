@@ -227,9 +227,6 @@ export function tidyReference(input: string): string | null {
   return /^\/[^/]+\/[^/]+\/(?:pull|issues)\/\d+(?:\/.*)?$/.test(url.pathname) ? `https://${GITHUB_HOST}${url.pathname}` : null
 }
 
-/** A reference `tidyReference` turned down: what to say under the field. */
-export const REFERENCE_HINT = 'Paste a github.com or GitLab link to a pull request, merge request or issue, or type owner/repo#12, #12 or !12.'
-
 
 /* ---------- times ---------- */
 

@@ -4,7 +4,7 @@ import { pausedRecheck } from './teams'
 import { applyInboxAction } from '~/utils/runInbox'
 import type { SpawnFn } from '~/agents/types'
 import type { AgentAuth } from './auth'
-import { mockChats } from './mockChats'
+import { LONG_NAMED_PROJECT, mockChats } from './mockChats'
 import {
   ghDetailArgv, ghFailure, ghItemArgv, ghMergeArgv, ghPrCreateArgv, parseJobUrl, parseReference, targetOf, targetOfRef,
 } from './github'
@@ -72,7 +72,7 @@ const INSTANCES: Record<string, Instance[]> = {
 
 /** Project folders per `<envId>/<instance>`, with their branch. */
 const PROJECTS: Record<string, [dir: string, branch: string | null][]> = {
-  'mock-forge/dev': [['/home/agent/work/mango', 'main'], ['/home/agent/work/shop-api', 'feat/orders']],
+  'mock-forge/dev': [['/home/agent/work/mango', 'main'], ['/home/agent/work/shop-api', 'feat/orders'], [`/home/agent/work/${LONG_NAMED_PROJECT}`, 'main']],
   'mock-forge/sandbox': [['/home/agent/work/scratch', 'main']],
   'mock-shared/shop': [['/home/agent/work/shop', 'main'], ['/home/agent/work/shop-admin', null]],
 }

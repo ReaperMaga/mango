@@ -67,15 +67,20 @@ src/theme/           tokens.ts + schemes.generated.ts (every colour scheme of ap
                      ThemeProvider (the `Theme` a component reads: colours, fonts, sizes, radii, all per look)
 src/i18n/            Mango's words in English, German and Russian: index.ts (`useT()` in components, `t()` elsewhere, `formatLocale()` for dates and
                      numbers), translate.ts (keys; plain Node), messages/desktop.ts (the parts of `~/i18n/messages` the phone shares),
-                     messages/<area>.ts (the phone's own, `key: [en, de, ru]`, read as `m.<area>.key`), system*.ts (the phone's languages)
+                     messages/<area>.ts (the phone's own, `key: [en, de, ru]`, read as `m.<area>.key`), system*.ts (the phone's languages);
+                     `lookup`: the same words for the desktop's shared factories (`chatTextRules`, `timeTexts`, `usageWords`)
 plugins/             withReleaseSigning.js: config plugin, Android release signing and versionCode (see Commands)
 scripts/             schemes.ts + oklch.ts: tokens.css -> schemes.generated.ts (`pnpm schemes`, `pnpm schemes:check`)
 src/whatsNew.ts     the phone's own release notes (`RELEASES`, hand-written, one entry per `expo.version`; `UNRELEASED` waits for the next one): Settings > About and Home's card after an update (`screens/WhatsNew.tsx`)
 src/ui/              the one set of controls, after the desktop's `components/ui/` and `parts.css`; metrics.ts has its edges and heights
-src/chat/            chat components (presentational)
+src/chat/            chat components (presentational), each naming the desktop component it follows. segments.ts: what a reply folds to one line;
+                     ComposerRow.tsx: the composer's box and the rows above its input (ChatWorking, ChatQueue, ChatReplyTo, ChatAnswer);
+                     RunSheet.tsx: model, effort, context and mode; texts.ts + time.ts: texts a chat file keeps in English, in the phone's language;
+                     rowText.ts: a chat row's second line
 src/dev/             the gallery: every control in every state, at /dev/gallery (`?part=lists|controls|messages|chat`, `?scheme=dark|light`, `?sheet=sheet|select|form|confirm`)
 src/app/             routes (expo-router); settings/ is one screen per category (SettingsPage: tab strip + page)
-src/screens/         shared screen code and the app lifecycle; settings/ holds the category list and the tab strip
+src/screens/         shared screen code and the app lifecycle; ProjectTree.tsx + projectRows.ts (pure): Home's folders with their run and chats;
+                     ThreadSections.tsx: chats by status (a project's page, Home by status, search); settings/ holds the category list and the tab strip
 ```
 
 `~/…` imports resolve to the desktop's `../app/…` (tsconfig `paths`, `metro.config.js`, `vitest.config.mts`): the
@@ -120,7 +125,8 @@ agent adapters and chat types are shared, not copied. Only import types and plai
   - A question ("Delete this chat?") takes the place of a sheet's rows (`ConfirmBox`), never a box among them. The button that
     then does it is `danger-solid`; `danger` is the one that asks.
 - **Words:** new text goes into `src/i18n/messages/` in all three languages and is read with `useT()`; use the desktop's key where
-  it has one. Never for chat, agent, git or terminal output. `useStrings` (`src/state/strings.ts`) is the old way, only for
+  it has one. Never for chat, agent, git or terminal output. Mango's own notices stay English
+  in a chat's file, as the desktop writes them, and are translated where they show (`src/chat/texts.ts`). `useStrings` (`src/state/strings.ts`) is the old way, only for
   screens not moved yet.
 - Never create or edit `ios/` or `android/` by hand (Continuous Native Generation): configure through `app.json`,
   config plugins and the module's podspec.

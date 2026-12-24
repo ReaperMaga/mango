@@ -3,11 +3,13 @@ import type { AgentId, Attachment, BackgroundTask, LinkedItem, Message, Part, Pe
 import { AGENTS, awaitsUser } from '~/types/chat'
 import { createdBy, linkFromRef } from '~/utils/githubLinks'
 import { replyPrompt } from '~/utils/replies'
-import { parseAsk, calledHistory, finalReply, failureOf, addCarry, carryEntry, carryLead } from '~/utils/callAgent'
+import { parseAsk, calledHistory, callLabel, finalReply, failureOf, addCarry, carryEntry, carryLead } from '~/utils/callAgent'
 import { transcript, transcriptBody } from '~/utils/transcript'
 import { createPrPrompt } from '~/utils/createPr'
 import { createReleasePrompt } from '~/utils/createRelease'
+import { continuedTitle, handoffHistory, handoffPrompt, handoffReply, isHandoff } from '~/utils/handoff'
 import { branchFromMessage, untakenName, workdirOf, worktreeName } from '~/utils/worktrees'
+import { t as tr } from '@/i18n'
 import { backend } from '@/remote'
 import { forgeOfProject, knownProvider } from '@/state/forges'
 import { attachRemoteChats, noteSaved } from '@/remote/chatSync'
@@ -96,6 +98,11 @@ export interface ThreadsState {
    * only what the phone last saw, and it goes when a newer copy says the run ended.
    */
   elsewhere: Record<string, ElsewhereRun>
+  /**
+   * Per chat id: the new chat its `/handoff` just started, for the screen showing the old one to go there.
+   * Not saved, and the store never navigates: whoever acted on it calls `clearContinued`.
+   */
+  continued: Record<string, string>
   followUp: FollowUp
 
   /* ---- reading ---- */
@@ -191,6 +198,9 @@ export interface ThreadsState {
   /** Stop one background task or sub-agent of the chat's run. */
   stopTask(threadId: string, taskOrToolId: string): void
 
+  /** The screen went to the chat that continues `id` (or need not): forget it. */
+  clearContinued(id: string): void
+
   /* ---- low level: the agent driver (`agents/turn.ts`) and chat sync ---- */
   /**
    * Change chat `id`: `fn` gets a copy of it (with the messages in `msgIds` copied too, and their
@@ -208,6 +218,8 @@ export interface ThreadsState {
   _appendUser(id: string, text: string, attachments: Attachment[], writtenAt?: number, replyTo?: string): void
   _runTurn(id: string, text: string, attachments: Attachment[]): Promise<void>
   _sendFollowUps(id: string): Promise<void>
+  /** `/handoff` answered: the new chat that goes on from it. Null when the reply is no handoff. */
+  _continueIn(id: string): Thread | null
   _createSubagent(parentId: string, opts: { toolId: string; title: string; agentType?: string; prompt?: string }): Thread | null
   _linkCreated(id: string, part: Extract<Part, { type: 'tool' }>): void
   _taskStart(id: string, task: Omit<BackgroundTask, 'status' | 'startedAt'>): void
@@ -244,6 +256,8 @@ let history: ChatHistory | null = null
 /** Chats whose queue waits for the user: the run was stopped, so nothing goes out by itself. */
 const calls = new Map<string, string>()
 const held = new Set<string>()
+/** Chats whose `/handoff` runs: messages written meanwhile wait for the chat that follows. */
+const handingOff = new Set<string>()
 /** Chats whose context window was already read from the CLI while the app runs (`readContext`). */
 const contextTried = new Set<string>()
 
@@ -257,6 +271,7 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
   contextReading: {},
   viewing: null,
   elsewhere: {},
+  continued: {},
   followUp: 'queue',
 
   byId: id => (id ? get().threads[id] ?? null : null),
@@ -291,7 +306,7 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
       try { threads[t.id] = normalizeLoaded(t) } catch { /* a chat that cannot be read is left out */ }
     }
     held.clear()
-    set({ threads, loaded: true, live: {}, queue: {}, elsewhere: {} })
+    set({ threads, loaded: true, live: {}, queue: {}, elsewhere: {}, continued: {} })
     h.attach({ threads: () => Object.values(get().threads), byId: id => get().byId(id) })
     // Remote projects' chats are kept in their environment too (see `remote/chatSync.ts`).
     attachRemoteChats(get().remoteSource())
@@ -416,6 +431,7 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
       queue: without(s.queue),
       drafts: without(s.drafts),
       elsewhere: without(s.elsewhere),
+      continued: Object.fromEntries(Object.entries(s.continued).filter(([from, to]) => !doomed.has(from) && !doomed.has(to))),
       viewing: s.viewing && doomed.has(s.viewing) ? null : s.viewing,
     }))
     // At once, not at the next sweep: a poll must not adopt the copy the environment still holds.
@@ -571,8 +587,8 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
     const list = get().queue[id]
     const q = list?.find(x => x.id === queuedId)
     if (!t || readOnlyChat(t) || !list || !q) return
-    // No run to hand it to (between turns): it stays queued.
-    if (!isRunning(id)) return
+    // No run to hand it to (between turns): it stays queued. A handoff being written takes none: it goes to the chat that follows.
+    if (!isRunning(id) || handingOff.has(id)) return
     const rest = list.filter(x => x.id !== queuedId)
     set(s => {
       const queue = { ...s.queue }
@@ -704,21 +720,29 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
     if (attachments.length) msg.attachments = attachments.map(a => ({ ...a }))
     get().edit(id, (d) => {
       d.messages.push(msg)
-      if (d.title === 'New chat' && !isClear(text)) d.title = createPrPrompt(text) ? (knownProvider(d.projectPath) === 'gitlab' ? 'Create a merge request' : 'Create a pull request') : createReleasePrompt(text) ? 'Create a release' : titleFrom(text.trim() || attachments[0]!.name)
+      if (d.title === 'New chat' && !isClear(text) && !isHandoff(text)) d.title = createPrPrompt(text) ? (knownProvider(d.projectPath) === 'gitlab' ? 'Create a merge request' : 'Create a pull request') : createReleasePrompt(text) ? 'Create a release' : titleFrom(text.trim() || attachments[0]!.name)
       d.updatedAt = Date.now()
     })
     get().persist(id)
   },
 
-  /** One turn for a message already in the chat, or Mango's own `/clear`, `/create-pr` and `/create-release`. */
+  /** One turn for a message already in the chat, or Mango's own `/clear`, `/create-pr`, `/create-release` and `/handoff`. */
   async _runTurn(id, text, attachments) {
     const t = get().byId(id)
     if (!t || readOnlyChat(t)) return
     if (isClear(text) && !attachments.length) {
       // The CLI's conversation is left behind; the next message starts a fresh one.
-      get().edit(id, (d) => { d.sessionId = null; d.context = undefined })
+      get().edit(id, (d) => { d.sessionId = null; d.context = undefined; delete d.carry })
       const m = get()._pushAgentMessage(id)
       if (m) get()._pushPart(id, m.id, { type: 'notice', level: 'info', text: `New conversation. ${AGENTS[t.agent].name} no longer sees the messages above.` })
+      get().persist(id)
+      return
+    }
+    const handoff = isHandoff(text)
+    // Nothing said in this chat yet (the `/handoff` itself aside): nothing to hand on.
+    if (handoff && !t.sessionId && !t.history && t.messages.filter(m => m.role === 'user').length < 2) {
+      const m = get()._pushAgentMessage(id)
+      if (m) get()._pushPart(id, m.id, { type: 'notice', level: 'info', text: 'Nothing to hand off yet: /handoff starts a new chat from a conversation that has gone on for a while.' })
       get().persist(id)
       return
     }
@@ -768,36 +792,114 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
       })
       calls.set(id, child.id)
       get()._setStatus(id, 'running')
-      const who = AGENTS[ask.agent].name
-      get()._pushPart(id, row.id, { type: 'notice', level: 'info', text: 'Asked ' + who })
+      const known = AGENTS[ask.agent]
+      const who = callLabel(known.name, ask.model && (known.models.find(m => m.id === ask.model)?.label ?? ask.model))
+      // The desktop's `_askTurn`: an "Asked" row that opens the called chat, then the reply under it.
+      const step = uid('ask')
+      get()._pushPart(id, row.id, { type: 'tool', id: step, tool: 'other', label: 'Asked', target: who, status: 'running', childId: child.id })
+      get().persist(id)
+      const end = (status: 'done' | 'error' | 'stopped', text: string) => {
+        if (!get().byId(id)) return
+        get().edit(id, (d) => {
+          const part = d.messages.find(m => m.id === row.id)?.parts.find(p => p.type === 'tool' && p.id === step)
+          if (part?.type === 'tool') {
+            part.status = status === 'done' ? 'ok' : 'error'
+            if (status !== 'done') part.summary = status === 'stopped' ? 'stopped' : 'failed'
+          }
+          // The caller's own agent did not see this: it goes ahead of the next message there.
+          d.carry = addCarry(d.carry, carryEntry(who, ask.question, text, status))
+        }, [row.id])
+        get()._pushPart(id, row.id, status === 'done'
+          ? { type: 'text', text: text || tr('chat.ask.empty', { agent: who }) }
+          : status === 'error' ? { type: 'notice', level: 'error', text } : { type: 'notice', level: 'info', text: 'Stopped.' })
+        get()._setStatus(id, status === 'error' ? 'error' : 'working', status)
+      }
       try {
         await get().send(child.id, ask.question)
         const answer = get().byId(child.id)
-        if (!get().byId(id)) return
-        if (!answer || answer.status === 'error') return fail(failureOf(answer?.messages ?? [], 0) ?? 'The call failed.')
-        if (held.has(id) || answer.messages.at(-1)?.outcome === 'stopped') return get()._setStatus(id, 'working', 'stopped')
-        const reply = finalReply(answer.messages, 0)
-        get()._pushPart(id, row.id, { type: 'text', text: reply || 'No text returned.' })
-        get().edit(id, d => { d.carry = addCarry(d.carry, carryEntry(who, ask.question, reply, 'done')) })
-        get()._setStatus(id, 'working', 'done')
-      } catch (error) { fail(errorText(error)) }
+        const outcome = answer?.messages.findLast(m => m.role === 'agent' && m.outcome)?.outcome
+        if (!answer || answer.status === 'error') end('error', failureOf(answer?.messages ?? [], 0) ?? 'The call failed.')
+        else if (held.has(id) || outcome === 'stopped') end('stopped', '')
+        else end('done', finalReply(answer.messages, 0))
+      } catch (error) { end('error', errorText(error)) }
       finally { calls.delete(id) }
       return
     }
-    // Mango's own `/create-pr` and `/create-release`: the chat keeps the command, the agent gets the instructions.
+    // Mango's own `/create-pr`, `/create-release` and `/handoff`: the chat keeps the command, the agent gets the instructions.
     // On GitLab the instructions are GitLab's (`glab`, merge requests, pipelines), as on the desktop.
     const own = createPrPrompt(text) !== null || createReleasePrompt(text) !== null
     const forge = own ? (await forgeOfProject(t.projectPath))?.provider ?? 'github' : 'github'
-    let prompt = createPrPrompt(text, forge) ?? createReleasePrompt(text, forge) ?? text
+    let prompt = createPrPrompt(text, forge) ?? createReleasePrompt(text, forge) ?? handoffPrompt(text) ?? text
     // A chat cut back or branched: the agent has no session to remember it by, so the earlier part goes along as text.
     const handOver = t.history && !t.sessionId
     if (t.carry) {
       prompt = carryLead(t.carry) + '\n\n' + prompt
       get().edit(id, d => { delete d.carry })
     }
+    if (handoff) handingOff.add(id)
     await runAgentTurn(id, handOver ? `${t.history}\n\n${prompt}` : prompt, attachments)
+      .finally(() => { if (handoff) handingOff.delete(id) })
     const after = get().byId(id)
     if (after?.history && (after.sessionId || after.status !== 'error')) get().edit(id, (d) => { delete d.history })
+    if (handoff) get()._continueIn(id)
+  },
+
+  /**
+   * `/handoff` answered: a new chat in the same folder, with the same agent and settings, that holds the
+   * handoff and gives it to its agent with the first message written there. The old chat stays as it is;
+   * messages written while the handoff ran go out in the new one. The notices are the desktop's to the
+   * letter: they are part of the chat, which both apps share.
+   */
+  _continueIn(id) {
+    const src = get().byId(id)
+    const handoff = src && !readOnlyChat(src) ? handoffReply(src.messages) : null
+    if (!src || !handoff) return null
+    const now = Date.now()
+    const t: Thread = {
+      id: uid('t'),
+      projectPath: src.projectPath,
+      title: continuedTitle(src.title),
+      agent: src.agent,
+      model: src.model,
+      mode: src.mode,
+      effort: src.effort ?? null,
+      status: 'working',
+      messages: [{
+        id: uid('m'),
+        role: 'agent',
+        parts: [
+          { type: 'notice', level: 'info', text: `Continues “${src.title}”. ${AGENTS[src.agent].name} gets this handoff with your first message, not the conversation before it.` },
+          { type: 'text', text: handoff },
+        ],
+        createdAt: now,
+        outcome: 'done',
+      }],
+      createdAt: now,
+      updatedAt: now,
+      seen: true,
+      branch: src.branch ?? null,
+      continues: src.id,
+      history: handoffHistory(src.title, handoff),
+      ...(src.worktree ? { worktree: src.worktree } : {}),
+    }
+    // Written while the handoff ran: meant for what comes next. The new chat has no original to jump to,
+    // so a quoted text goes along in the message itself.
+    const waiting = (get().queue[id] ?? []).map((q): QueuedMessage => ({ ...q, text: replyPrompt(src.messages, q.text, q.replyTo), replyTo: undefined, shown: false }))
+    set((s) => {
+      const queue = { ...s.queue }
+      delete queue[id]
+      if (waiting.length) queue[t.id] = waiting
+      return { threads: { ...s.threads, [t.id]: t }, queue, continued: { ...s.continued, [id]: t.id } }
+    })
+    const last = src.messages.findLast(m => m.role === 'agent')
+    if (last) get()._pushPart(id, last.id, { type: 'notice', level: 'info', text: `Continued in a new chat: “${t.title}”.` })
+    get().persist([id, t.id])
+    if (waiting.length) void get()._sendFollowUps(t.id)
+    return get().byId(t.id)
+  },
+
+  clearContinued(id) {
+    set(s => (id in s.continued ? { continued: Object.fromEntries(Object.entries(s.continued).filter(([k]) => k !== id)) } : {}))
   },
 
   /** Messages written while the last turn ran: one turn answers all the plain ones in a row. */

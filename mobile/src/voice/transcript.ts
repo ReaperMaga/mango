@@ -1,8 +1,10 @@
 /**
  * Dictation's pure parts: piling up what the recognizer hears, putting it into the draft, picking
- * the recognizer's locale, the saved preferences, and what each failure tells the person. No React,
- * no native modules: unit-tested in plain Node.
+ * the recognizer's locale, the saved preferences, and what each failure tells the person. No
+ * components, no native modules: unit-tested in plain Node.
  */
+
+import { t, type Key } from '@/i18n'
 
 /* ---------- what was heard ---------- */
 
@@ -100,10 +102,10 @@ export const VOICE_LANGUAGES: ReadonlyArray<{ code: string; label: string; regio
   { code: 'hi', label: 'Hindi', region: 'hi-IN' },
 ]
 
-/** A language's name; null (the phone's own) is "Automatic". */
+/** A language's name in the interface language; null (the phone's own) is "Automatic". */
 export function languageLabel(code: string | null): string {
-  if (code === null) return 'Automatic'
-  return VOICE_LANGUAGES.find(l => l.code === code)?.label ?? code
+  if (code === null) return t('m.composer.autoLanguage')
+  return VOICE_LANGUAGES.some(l => l.code === code) ? t(`agents.voice.languages.${code}` as Key) : code
 }
 
 const norm = (tag: string) => tag.replace(/_/g, '-').toLowerCase()
@@ -204,34 +206,38 @@ export function problemOf(code: string): VoiceProblem | null {
   }
 }
 
+/** The device as its sentence needs it: "iPhone" in English, "auf diesem iPhone" in German. */
+const ON_DEVICE: Record<string, Key> = { iPhone: 'm.composer.onIphone', phone: 'm.composer.onPhone', browser: 'm.composer.onBrowser' }
+
 /** What to tell the person, naming the problem and the way out. */
 export function noticeFor(problem: VoiceProblem, ctx: { language: string; device: string; detail?: string; os?: string }): VoiceNotice {
   const android = ctx.os === 'android'
+  const on = ON_DEVICE[ctx.device]
+  const device = on ? t(on) : ctx.device
+  const { language } = ctx
   switch (problem) {
     case 'denied':
-      if (android) return { tone: 'error', text: 'Mango may not use the microphone. Allow it in Settings > Apps > Mango > Permissions.', settings: 'system' }
-      return { tone: 'error', text: `Mango may not use the microphone or speech recognition. Allow both for Mango in the ${ctx.device}'s Settings.`, settings: 'system' }
+      return { tone: 'error', text: android ? t('m.composer.voiceDeniedAndroid') : t('m.composer.voiceDenied', { device }), settings: 'system' }
     case 'restricted':
-      return { tone: 'error', text: `Speech recognition is turned off on this ${ctx.device} by Screen Time. Allow it under Content & Privacy Restrictions.`, settings: 'system' }
+      return { tone: 'error', text: t('m.composer.voiceRestricted', { device }), settings: 'system' }
     case 'language':
-      return { tone: 'error', text: `This ${ctx.device} can't recognize ${ctx.language}. Pick another language in Settings > Voice.`, settings: 'app' }
+      return { tone: 'error', text: t('m.composer.voiceLanguage', { device, language }), settings: 'app' }
     case 'unavailable':
-      if (android) return { tone: 'error', text: `Speech recognition isn't available on this ${ctx.device} right now. Check that a speech recognition service (such as Speech Recognition & Synthesis from Google) is installed and on, then try again.` }
-      return { tone: 'error', text: `Speech recognition isn't available on this ${ctx.device} right now. Check that Dictation is on in Settings > General > Keyboard, then try again.` }
+      return { tone: 'error', text: android ? t('m.composer.voiceUnavailableAndroid', { device }) : t('m.composer.voiceUnavailable', { device }) }
     case 'no-module':
-      return { tone: 'error', text: 'This build of Mango has no speech recognition. Install the latest build to dictate.' }
+      return { tone: 'error', text: t('m.composer.voiceNoModule') }
     case 'no-speech':
-      return { tone: 'info', text: 'Nothing was heard. Tap the microphone and speak.' }
+      return { tone: 'info', text: t('m.composer.voiceNothing') }
     case 'network':
-      return { tone: 'error', text: `Recognizing ${ctx.language} needs a connection here. Connect and try again, or pick a language this ${ctx.device} recognizes offline.`, settings: 'app' }
+      return { tone: 'error', text: t('m.composer.voiceNetwork', { device, language }), settings: 'app' }
     case 'audio':
-      return { tone: 'error', text: 'The microphone could not be opened. Close other apps that are recording, then try again.' }
+      return { tone: 'error', text: t('m.composer.voiceAudio') }
     case 'interrupted':
-      return { tone: 'info', text: 'Dictation stopped: something else took the microphone. What was heard is kept.' }
+      return { tone: 'info', text: t('m.composer.voiceInterrupted') }
     case 'busy':
-      return { tone: 'error', text: 'Speech recognition is busy. Try again in a moment.' }
+      return { tone: 'error', text: t('m.composer.voiceBusy') }
     case 'other':
-      return { tone: 'error', text: ctx.detail ? `Dictation stopped: ${ctx.detail}` : 'Dictation stopped with an error. Try again.' }
+      return { tone: 'error', text: ctx.detail ? t('m.composer.voiceStopped', { error: ctx.detail }) : t('m.composer.voiceFailed') }
   }
 }
 

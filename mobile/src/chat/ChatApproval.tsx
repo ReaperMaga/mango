@@ -1,9 +1,9 @@
-import { useStrings } from '@/state/strings'
 import { ScrollView, View } from 'react-native'
-import { Ban, Check, ShieldQuestionMark } from 'lucide-react-native'
 import type { Part } from '~/types/chat'
-import { makeStyles, space, useTheme } from '@/theme'
-import { Button, ButtonRow, Text } from '@/ui'
+import { useT } from '@/i18n'
+import { makeStyles, space } from '@/theme'
+import { Button, Text, edge, line } from '@/ui'
+import { approvalReason, askTitle } from './texts'
 
 export type ApprovalPart = Extract<Part, { type: 'approval' }>
 
@@ -15,77 +15,70 @@ export interface ChatApprovalProps {
   onResolve: (allow: boolean) => void
 }
 
-/**
- * An approval the agent waits on (the desktop's `ChatApproval.vue`). Pending: a card in the Blush
- * Coral border and wash with the command in an Inset Well, holding the view's one primary button.
- * Settled: one quiet line; the tool row above tells the rest.
- */
+/** What the agent may not do without you (the desktop's `ChatApproval.vue`): a card that asks while it is open, one quiet line once it is settled. */
 export function ChatApproval({ part, agentName, onResolve }: ChatApprovalProps) {
-  const tr = useStrings()
-  const t = useTheme()
+  const tr = useT()
   const s = useStyles()
 
   if (part.state !== 'pending') {
     const allowed = part.state === 'allowed'
+    const rules = part.state === 'cancelled' ? [] : part.rules ?? []
+    const said = part.state === 'cancelled'
+      ? tr('chat.notAnswered')
+      : rules.length
+        ? tr(part.added ? 'chat.approval.savedRule' : allowed ? 'chat.approval.byRule' : 'chat.approval.deniedByRule')
+        : tr(allowed ? 'chat.approval.allowed' : 'chat.approval.denied')
     return (
-      <View style={s.done}>
-        {allowed
-          ? <Check size={13} strokeWidth={2} color={t.colors.ripeQueuedFg} />
-          : <Ban size={13} strokeWidth={2} color={t.colors.fgFaint} />}
-        <Text variant="caption" tone={part.state === 'denied' ? 'subtle' : 'faint'}>
-          {tr(part.rules?.length ? (allowed ? 'Allowed by rule' : 'Denied by rule') : allowed ? 'You allowed this' : part.state === 'denied' ? 'You denied this' : 'Not answered')}
-        </Text>
-      </View>
+      <Text variant="caption" tone="subtle" selectable style={s.done}>
+        {said}
+        {rules.map((r, i) => (
+          <Text key={r.id} variant="caption" tone="subtle">
+            {i ? ', ' : ' '}
+            <Text variant={r.kind === 'search' ? 'caption' : 'mono'} tone="muted">{r.kind === 'search' ? tr('rules.anySearch') : r.text}</Text>
+          </Text>
+        ))}
+      </Text>
     )
   }
 
-  const title = part.title ?? `${agentName} wants to run a command`
+  const title = part.title ? askTitle(part.title) : tr('chat.approval.wants.run', { agent: agentName })
   return (
-    <View style={s.card} accessibilityRole="summary" accessibilityLabel={title}>
-      <View style={s.head}>
-        <ShieldQuestionMark size={17} strokeWidth={1.85} color={t.colors.ripeWaiting} />
-        <Text variant="bodySm" style={s.title}>{title}</Text>
-      </View>
+    <View style={s.card} role="group" accessibilityLabel={title}>
+      <Text variant="label" style={s.title}>{title}</Text>
       {part.command
         ? (
-            <ScrollView style={s.cmd} contentContainerStyle={s.cmdPad} nestedScrollEnabled>
-              <Text variant="mono" selectable>{part.command}</Text>
+            <ScrollView style={s.cmd} contentContainerStyle={s.cmdText} nestedScrollEnabled>
+              <Text variant="code" selectable>{part.command}</Text>
             </ScrollView>
           )
         : null}
-      {part.reason ? <Text variant="caption" tone="subtle" selectable style={s.reason}>{part.reason}</Text> : null}
-      <ButtonRow style={s.actions}>
-        <Button label={tr('Allow once')} variant="primary" haptic="success" onPress={() => onResolve(true)} />
-        <Button label={tr('Deny')} variant="ghost" haptic="warning" onPress={() => onResolve(false)} />
-      </ButtonRow>
+      {part.reason ? <Text variant="bodySm" tone="muted" selectable style={s.reason}>{approvalReason(part.reason)}</Text> : null}
+      <View style={s.acts}>
+        <Button label={tr('chat.approval.deny')} haptic="warning" onPress={() => onResolve(false)} />
+        <Button label={tr('chat.approval.allow')} variant="primary" haptic="success" onPress={() => onResolve(true)} />
+      </View>
     </View>
   )
 }
 
+const PAD = edge.fill - line.box
 const useStyles = makeStyles(t => ({
+  // From 8 to 8, its text on the text edge.
   card: {
-    marginVertical: 6,
-    padding: space[3],
-    borderRadius: t.radius.md,
+    marginVertical: space[2],
+    marginHorizontal: -edge.fill,
+    paddingVertical: space[3],
+    borderRadius: t.radius.lg,
     borderCurve: 'continuous',
-    borderWidth: 1,
-    borderColor: t.colors.waitingLine,
-    backgroundColor: t.colors.waitingWash,
-    boxShadow: t.shadow.soft,
+    borderWidth: line.box,
+    borderColor: t.colors.line,
+    overflow: 'hidden',
   },
-  head: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
-  title: { flex: 1, ...t.fonts.semibold },
-  cmd: {
-    marginTop: space[2],
-    maxHeight: 200,
-    borderRadius: t.radius.sm,
-    borderCurve: 'continuous',
-    borderWidth: 1,
-    borderColor: t.colors.lineSoft,
-    backgroundColor: t.colors.bgInset,
-  },
-  cmdPad: { paddingVertical: space[2], paddingHorizontal: 10 },
-  reason: { marginTop: space[2] },
-  actions: { marginTop: space[3] },
-  done: { flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 26, marginBottom: 2, minHeight: 24 },
+  title: { paddingHorizontal: PAD },
+  // Machine text cut into the card from side to side: no box inside the box.
+  cmd: { flexGrow: 0, maxHeight: 200, marginTop: space[2], backgroundColor: t.colors.bgInset },
+  cmdText: { paddingVertical: space[2], paddingHorizontal: PAD },
+  reason: { marginTop: space[2], paddingHorizontal: PAD },
+  acts: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: space[2], marginTop: space[3], paddingHorizontal: PAD },
+  done: { paddingVertical: space[1] },
 }))

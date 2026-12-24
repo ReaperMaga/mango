@@ -1,11 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Thread } from '~/types/chat'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AgentId, Thread } from '~/types/chat'
+import type { SpawnFn } from '~/agents/types'
 
 const remote = vi.hoisted(() => ({
+  spawnFor: vi.fn((_agent: AgentId, _path: string): SpawnFn => { throw new Error('no spawning here') }),
   gitWorktrees: vi.fn(async (_path: string): Promise<{ worktrees: { path: string; branch: string | null; isMain: boolean }[]; branches: string[] }> => ({ worktrees: [], branches: [] })),
   gitWorktreeAdd: vi.fn(async (_path: string, branch: string): Promise<{ path: string; branch: string | null; isMain: boolean }> => ({ path: `env://h1/dev/home/agent/shop.worktrees/${branch}`, branch, isMain: false })),
 }))
-vi.mock('@/remote', () => ({ backend: { real: true, spawnFor: () => { throw new Error('no spawning here') }, gitState: async () => ({ branch: null }), ...remote } }))
+vi.mock('@/remote', () => ({ backend: { real: true, gitState: async () => ({ branch: null }), ...remote } }))
 vi.mock('@/remote/chatSync', () => ({ attachRemoteChats: vi.fn(), noteSaved: vi.fn() }))
 
 const { setStatusHook, useThreads } = await import('@/state/threads')
@@ -453,4 +455,249 @@ it('preserves provider identity and prevents edits or sends to team and provider
     await store().regenerate(chat.id, chat.messages[0]!.id)
     expect(store().byId(chat.id)).toBe(chat)
   }
+})
+
+describe('/handoff', () => {
+  /** Every message the simulated Claude Code was sent, as its agent reads it. */
+  let sent: string[] = []
+  beforeEach(async () => {
+    const { simulatedSpawn } = await import('@/agents/simulated')
+    sent = []
+    remote.spawnFor.mockImplementation((agent, path) => {
+      const spawn = simulatedSpawn(agent, path, { pace: 1 })
+      return async (args, handlers, env) => {
+        const p = await spawn(args, handlers, env)
+        return {
+          ...p,
+          write: (line: string) => {
+            const m = JSON.parse(line)
+            if (m.type === 'user') sent.push(typeof m.message.content === 'string' ? m.message.content : m.message.content.map((c: { text?: string }) => c.text ?? '').join(''))
+            return p.write(line)
+          },
+        }
+      }
+    })
+    await store().load(memoryChatFiles())
+    useThreads.setState({ followUp: 'queue', replying: {}, viewing: null })
+  })
+  afterEach(() => { remote.spawnFor.mockImplementation(() => { throw new Error('no spawning here') }) })
+
+  const textOf = (t: Thread, i: number) => t.messages.at(i)!.parts.map(p => (p.type === 'text' ? p.text : '')).join('')
+  const notices = (t: Thread, i: number) => t.messages.at(i)!.parts.flatMap(p => (p.type === 'notice' ? [p.text] : []))
+
+  /** A chat with one answered message behind it. */
+  async function talked(over: Partial<Thread> = {}): Promise<string> {
+    const t = store().create({ projectPath: PROJECT, agent: 'claude', model: 'opus', mode: 'plan', effort: 'high', branch: 'fix/greeting' })
+    await store().send(t.id, 'Fix the greeting')
+    store().edit(t.id, (d) => { Object.assign(d, over) })
+    sent = []
+    return t.id
+  }
+  const made = (from: string) => store().byId(store().continued[from])!
+
+  it('starts a new chat with the handoff, in the same folder and with the same settings', async () => {
+    const worktree = `${PROJECT}.worktrees/greeting`
+    const id = await talked({ worktree })
+    await store().send(id, '/handoff the tests come next')
+
+    // The chat keeps the command as typed; the agent got the instructions, with the notes.
+    const old = store().byId(id)!
+    expect(textOf(old, -2)).toBe('/handoff the tests come next')
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatch(/^Write a handoff so a fresh agent/)
+    expect(sent[0]).toMatch(/the tests come next$/)
+
+    const next = made(id)
+    const handoff = textOf(old, -1)
+    expect(handoff).toMatch(/^## Goal/)
+    expect(next).toEqual({
+      id: next.id,
+      projectPath: PROJECT,
+      title: 'Fix the greeting (continued)',
+      agent: 'claude',
+      model: 'opus',
+      mode: 'plan',
+      effort: 'high',
+      status: 'working',
+      messages: [{
+        id: next.messages[0]!.id,
+        role: 'agent',
+        parts: [
+          { type: 'notice', level: 'info', text: 'Continues “Fix the greeting”. Claude Code gets this handoff with your first message, not the conversation before it.' },
+          { type: 'text', text: handoff },
+        ],
+        createdAt: next.createdAt,
+        outcome: 'done',
+      }],
+      createdAt: next.createdAt,
+      updatedAt: next.createdAt,
+      seen: true,
+      branch: 'fix/greeting',
+      continues: id,
+      history: expect.stringContaining(`<handoff>\n${handoff}\n</handoff>`),
+      worktree,
+    })
+    expect(notices(old, -1)).toEqual(['Continued in a new chat: “Fix the greeting (continued)”.'])
+    expect(old).toMatchObject({ status: 'working', title: 'Fix the greeting' })
+  })
+
+  it('gives the handoff to the agent once, with the first message', async () => {
+    const id = await talked()
+    await store().send(id, '/handoff')
+    const next = made(id)
+    sent = []
+    await store().send(next.id, 'Go on')
+    await store().send(next.id, 'And then?')
+    expect(sent[0]).toBe(`${next.history}\n\nGo on`)
+    expect(sent[1]).toBe('And then?')
+    expect(store().byId(next.id)!.history).toBeUndefined()
+    expect(store().byId(next.id)!.title).toBe('Fix the greeting (continued)')
+  })
+
+  it('says so when there is nothing to hand off, and never becomes a title', async () => {
+    const t = store().create({ projectPath: PROJECT, agent: 'claude', mode: 'plan' })
+    await store().send(t.id, '/handoff')
+    const now = store().byId(t.id)!
+    expect(now).toMatchObject({ title: 'New chat', status: 'working' })
+    expect(notices(now, -1)).toEqual(['Nothing to hand off yet: /handoff starts a new chat from a conversation that has gone on for a while.'])
+    expect(sent).toEqual([])
+    expect(store().continued).toEqual({})
+    await store().send(t.id, 'Fix the header')
+    expect(store().byId(t.id)!.title).toBe('Fix the header')
+  })
+
+  it('makes no new chat from a stopped, failed or empty reply', async () => {
+    const id = await talked()
+    const stopping = store().send(id, '/handoff')
+    await vi.waitFor(() => expect(textOf(store().byId(id)!, -1)).not.toBe(''))
+    store().stop(id)
+    await stopping
+    expect(store().byId(id)!.messages.at(-1)!.outcome).toBe('stopped')
+
+    remote.spawnFor.mockImplementationOnce(() => { throw new Error('no connection') })
+    await store().send(id, '/handoff')
+    expect(store().byId(id)!.messages.at(-1)!.outcome).toBe('error')
+
+    store()._appendUser(id, '/handoff', [])
+    store()._pushAgentMessage(id)
+    expect(store()._continueIn(id)).toBeNull()
+
+    expect(Object.keys(store().threads)).toEqual([id])
+    expect(store().continued).toEqual({})
+  })
+
+  it('moves messages written meanwhile to the new chat, with what they quote, and never into the handoff', async () => {
+    const id = await talked()
+    const quoted = store().byId(id)!.messages[0]!
+    const running = store().send(id, '/handoff')
+    await vi.waitFor(() => expect(store().byId(id)!.status).toBe('running'))
+    // Asked to steer, twice over: the handoff still takes nothing.
+    store().setFollowUp('steer')
+    useThreads.setState({ replying: { [id]: quoted.id } })
+    await store().send(id, 'Do this first')
+    await store().sendNow(id, store().queue[id]![0]!.id)
+    expect(store().queue[id]).toHaveLength(1)
+    await running
+
+    const next = made(id)
+    await vi.waitFor(() => expect(store().byId(next.id)!.messages).toHaveLength(3))
+    await vi.waitFor(() => expect(store().byId(next.id)!.messages.at(-1)!.outcome).toBe('done'))
+    expect(store().queue).toEqual({})
+    const moved = '[Quoted user message for context only]\n> Fix the greeting\n\n[User reply]\nDo this first'
+    const asked = store().byId(next.id)!.messages[1]!
+    expect(asked).toMatchObject({ role: 'user', parts: [{ type: 'text', text: moved }] })
+    expect(asked.replyTo).toBeUndefined()
+    expect(sent).toHaveLength(2)
+    expect(sent[1]).toBe(`${next.history}\n\n${moved}`)
+    expect(textOf(store().byId(id)!, -2)).toBe('/handoff')
+  })
+
+  it('forgets where a chat went when asked, and with either chat deleted', async () => {
+    const id = await talked()
+    await store().send(id, '/handoff')
+    const next = made(id)
+    store().clearContinued(id)
+    expect(store().continued).toEqual({})
+    useThreads.setState({ continued: { [id]: next.id, other: 'x' } })
+    store().remove(next.id)
+    expect(store().continued).toEqual({ other: 'x' })
+    useThreads.setState({ continued: { [id]: 'x' } })
+    store().remove(id)
+    expect(store().continued).toEqual({})
+  })
+
+  it('leaves team, sub-agent and provider chats alone', async () => {
+    for (const raw of [oldChat({ agent: 'kimi' }), oldChat({ team: { run: 'r', persona: 'a' } }), oldChat({ parentId: 'p' })]) {
+      useThreads.setState({ threads: { [raw.id]: raw } })
+      await store().send(raw.id, '/handoff')
+      expect(store().threads).toEqual({ [raw.id]: raw })
+    }
+  })
+})
+
+describe('/ask', () => {
+  const chat = (over: Partial<Thread> = {}) => {
+    const t = store().create({ projectPath: PROJECT, agent: 'claude', model: 'opus', mode: 'plan', branch: 'fix/greeting' })
+    store().edit(t.id, (d) => { Object.assign(d, { title: 'Fix the greeting' }, over) })
+    return t.id
+  }
+  const calledBy = (id: string) => Object.values(store().threads).find(t => t.callOf === id)!
+  const answer = (id: string) => store().byId(id)!.messages.at(-1)!
+
+  beforeEach(async () => {
+    const { simulatedSpawn } = await import('@/agents/simulated')
+    remote.spawnFor.mockImplementation((agent, path) => simulatedSpawn(agent, path, { pace: 1 }))
+    await store().load(memoryChatFiles())
+    useThreads.setState({ followUp: 'queue', replying: {}, viewing: null })
+  })
+  afterEach(() => { remote.spawnFor.mockImplementation(() => { throw new Error('no spawning here') }) })
+
+  it('leaves the row the desktop leaves: it opens the called chat, the reply is under it', async () => {
+    const id = chat()
+    const asking = store().send(id, '/ask claude:sonnet is the cache the reason?')
+    await vi.waitFor(() => expect(answer(id).parts[0]).toMatchObject({ type: 'tool', tool: 'other', label: 'Asked', target: 'Claude Code · Sonnet', status: 'running', childId: calledBy(id).id }))
+    expect(store().byId(id)!.status).toBe('running')
+    await asking
+
+    const [row, reply] = answer(id).parts
+    expect(row).toMatchObject({ status: 'ok' })
+    expect(row).not.toHaveProperty('summary')
+    expect(reply).toMatchObject({ type: 'text' })
+    expect(answer(id).outcome).toBe('done')
+    expect(store().byId(id)).toMatchObject({ status: 'working' })
+    expect(store().byId(id)!.carry).toContain('In this chat I asked Claude Code · Sonnet:\nis the cache the reason?\nIt replied:')
+    expect(calledBy(id)).toMatchObject({ agent: 'claude', model: 'sonnet', mode: 'plan', branch: 'fix/greeting' })
+  })
+
+  it('says so when the call is stopped, to the agent too', async () => {
+    const id = chat()
+    const asking = store().send(id, '/ask claude why?')
+    await vi.waitFor(() => expect(calledBy(id)?.status).toBe('running'))
+    store().stop(id)
+    await asking
+    expect(answer(id).parts).toMatchObject([{ type: 'tool', status: 'error', summary: 'stopped' }, { type: 'notice', level: 'info', text: 'Stopped.' }])
+    expect(answer(id).outcome).toBe('stopped')
+    expect(store().byId(id)!.status).toBe('working')
+    expect(store().byId(id)!.carry).toContain('The call was stopped before it replied.')
+  })
+
+  it('says why when the call fails', async () => {
+    remote.spawnFor.mockImplementation(() => async () => { throw new Error('No such program') })
+    const id = chat()
+    await store().send(id, '/ask claude why?')
+    expect(answer(id).parts[0]).toMatchObject({ type: 'tool', status: 'error', summary: 'failed' })
+    expect(answer(id).parts[1]).toMatchObject({ type: 'notice', level: 'error' })
+    expect(store().byId(id)!.status).toBe('error')
+    expect(store().byId(id)!.carry).toContain('The call failed: ')
+  })
+
+  it('calls nobody from a called chat, or without a question', async () => {
+    const nested = chat({ callOf: 'other' })
+    await store().send(nested, '/ask claude why?')
+    expect(answer(nested).parts).toMatchObject([{ type: 'notice', level: 'error', text: 'Only a top-level chat can ask another agent.' }])
+    const id = chat()
+    await store().send(id, '/ask claude')
+    expect(answer(id).parts).toMatchObject([{ type: 'notice', level: 'error' }])
+    expect(calledBy(id)).toBeUndefined()
+  })
 })

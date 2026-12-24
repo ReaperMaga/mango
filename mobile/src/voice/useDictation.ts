@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Platform } from 'react-native'
 import { deviceWords } from '@/device'
+import { t } from '@/i18n'
 import { haptic } from '@/ui/haptics'
 import { engine } from './engine'
 import { useVoicePrefs } from './prefs'
@@ -76,7 +77,7 @@ export function useDictation(opts: DictationOptions) {
   /** The language as the person would name it: the chosen one, else "your language". */
   const language = () => {
     const code = useVoicePrefs.getState().language
-    return code === null ? `this ${DEVICE}'s language` : languageLabel(code)
+    return code === null ? t('m.composer.yourLanguage') : languageLabel(code)
   }
   const tell = (p: VoiceProblem, detail?: string) => {
     if (mounted.current) setNotice(noticeFor(p, { language: language(), device: DEVICE, detail, os: Platform.OS }))

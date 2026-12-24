@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parseShared } from './chatSyncCore'
 import { MOCK_ENVS, createMockBackend } from './mockBackend'
 import { validHostKey } from './shareLink'
+import { yesNoQuestion } from '~/utils/yesNo'
 
 describe('mock backend', () => {
   const [forge, shared] = MOCK_ENVS as [typeof MOCK_ENVS[0], typeof MOCK_ENVS[0]]
@@ -28,6 +29,30 @@ describe('mock backend', () => {
     expect(await b.chatsPut(at, list[0]!.id, 0, 1, '{}')).toBe('stale')
     await b.chatsRemove(at, [list[0]!.id])
     expect(await b.chatsPut(at, list[0]!.id, list[0]!.rev!, list[0]!.rev! + 1, '{}')).toBe('gone')
+  })
+
+  it('shows every state of a project\'s chats, with stable ids and marked simulated', async () => {
+    const read = async () => {
+      const b = createMockBackend()
+      const at = { hostId: forge.id, instance: 'dev' }
+      return (await b.chatsFetch(at, (await b.chatsList(at)).map(e => e.id))).map(json => parseShared(json!, at)!)
+    }
+    const [chats, again] = await Promise.all([read(), read()])
+    expect(again.map(t => t.id)).toEqual(chats.map(t => t.id))
+    const shop = chats.filter(t => t.projectPath.endsWith('/shop-api'))
+    expect(shop.length).toBeGreaterThanOrEqual(8)
+    expect(shop.every(t => t.simulated)).toBe(true)
+    // More than the five a list shows first, and one each settled and put away.
+    expect(shop.filter(t => !t.archived && t.status !== 'done').length).toBeGreaterThan(5)
+    expect(shop.some(t => t.status === 'done' && t.seen && !t.archived)).toBe(true)
+    expect(shop.some(t => t.archived)).toBe(true)
+    expect(shop.some(t => t.title.length > 100 && (t.branch?.length ?? 0) > 50)).toBe(true)
+    expect(shop.some((t) => {
+      const last = t.messages.at(-1)!.parts.at(-1)!
+      return last.type === 'text' && yesNoQuestion(last.text)?.question === 'Should I push it?'
+    })).toBe(true)
+    const long = (await createMockBackend().projects(forge, 'dev')).find(p => p.name.length > 40)!
+    expect(chats.some(t => t.projectPath === long.path)).toBe(true)
   })
 
   it('commits and pushes', async () => {

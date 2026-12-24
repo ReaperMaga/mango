@@ -1,6 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
+import { create } from 'zustand'
 import { createChatSync } from './chatSyncCore'
 import { backend } from './index'
+import type { EnvRemote } from './types'
 
 /**
  * The phone's mirror of remote projects' chats (see `chatSyncCore.ts`, a port of the desktop's
@@ -18,4 +20,14 @@ export const noteSaved = sync.noteSaved
 /** Send what is pending now (e.g. when the app goes to the background). */
 export const flushRemoteChats = sync.flushRemoteChats
 /** Pull an environment's chats (when a project or env opens, or the app comes back). */
-export const syncEnv = sync.syncEnv
+export function syncEnv(env: EnvRemote): Promise<void> {
+  const key = `${env.hostId}/${env.instance}`
+  if (useFirstRead.getState()[key] === undefined) useFirstRead.setState({ [key]: true })
+  return sync.syncEnv(env).finally(() => { if (useFirstRead.getState()[key]) useFirstRead.setState({ [key]: false }) })
+}
+
+/**
+ * By `<env id>/<instance>`: true while its chats are read for the first time, false once that has ended (also in vain).
+ * Only then does a list without chats mean that there are none.
+ */
+export const useFirstRead = create<Record<string, boolean>>(() => ({}))

@@ -9,7 +9,7 @@ import { workdirOf } from '~/utils/worktrees'
 import { useAgentModels } from '@/agents/models'
 import { useThreads } from '@/state/threads'
 import { makeStyles, space, useTheme } from '@/theme'
-import { AgentIcon, Button, RipenessDot, Text } from '@/ui'
+import { AgentIcon, Button, RipenessDot, Text, edge } from '@/ui'
 import { ChatApproval } from '@/chat/ChatApproval'
 import { ChatQuestion } from '@/chat/ChatQuestion'
 import { workingActivity } from '@/chat/ChatWorking'
@@ -150,5 +150,6 @@ const useStyles = makeStyles(t => ({
   flex: { flex: 1 },
   shrink: { flexShrink: 1 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2], paddingLeft: space[3] + 14 + space[2], paddingBottom: space[3] },
-  requests: { paddingHorizontal: space[2], paddingBottom: space[2] },
+  // The cards reach 8 out of it, as they do in a chat.
+  requests: { paddingHorizontal: edge.start, paddingBottom: space[2] },
 }))

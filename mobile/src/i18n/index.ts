@@ -1,7 +1,8 @@
 import { formatLocaleOf, resolveLocale, type Locale } from '~/i18n/locales'
+import type { MessageLookup } from '~/utils/chatTextRules'
 import { usePrefs } from '@/state/prefs'
 import { systemLanguages } from './system'
-import { translate, type Translate } from './translate'
+import { translate, type Key, type Translate } from './translate'
 
 /**
  * Mango's own words in English, German and Russian: `useT()` in components, `t()` everywhere else. The language is the
@@ -27,6 +28,10 @@ export const useT = (): Translate => IN[useLocale()]
 
 /** For stores and other code. Call it when the text is needed, never at module level, where it would keep one language. */
 export const t: Translate = (key, params, count) => IN[localeOf(usePrefs.getState().locale)](key, params, count)
+
+/** `t` as the desktop's shared texts call theirs (`~/utils/chatTextRules`, `timeText`, `usageWords`): a number in place of the values is the count. */
+export const lookup: MessageLookup = (key, values) =>
+  (typeof values === 'number' ? t(key as Key, undefined, values) : t(key as Key, values))
 
 /** For `toLocale…` and `Intl`: the shown language, in the phone's own region of it where it has one. */
 export function formatLocale(): string {

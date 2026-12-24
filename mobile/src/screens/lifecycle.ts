@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { AppState, type AppStateStatus } from 'react-native'
 import { addNetworkStateListener, getNetworkStateAsync, type NetworkState } from 'expo-network'
+import { create } from 'zustand'
 import { useEnvs } from '@/state/envs'
 import { useNetwork } from '@/state/network'
 import { setStatusHook, useThreads } from '@/state/threads'
@@ -96,6 +97,9 @@ const systemNetwork: NetworkSource = {
   },
 }
 
+/** The environments were asked for their projects and chats once since the app started (some perhaps in vain). */
+export const useCaughtUp = create<{ once: boolean }>(() => ({ once: false }))
+
 let started: Promise<void> | null = null
 
 /**
@@ -115,7 +119,7 @@ export function startApp(): Promise<void> {
     })
     await useEnvs.getState().load()
     await useThreads.getState().load()
-    void refreshAll()
+    void refreshAll().catch(() => {}).then(() => useCaughtUp.setState({ once: true }))
   })()
   return started
 }

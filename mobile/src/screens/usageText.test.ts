@@ -1,20 +1,62 @@
-import { describe, expect, it } from 'vitest'
-import { accountLine, resetText, usageLevel } from './usageText'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Locale } from '~/i18n/locales'
+import { usePrefs } from '@/state/prefs'
+import { accountLine, limitLabel, percentText, resetText, usageLevel } from './usageText'
 
 const NOW = Date.UTC(2026, 10, 19, 12, 0, 0)
 const min = 60_000
+const each = <T>(show: () => T) => (['en', 'de', 'ru'] as Locale[]).map((locale) => {
+  usePrefs.setState({ locale })
+  return show()
+})
+
+beforeEach(() => vi.stubGlobal('navigator', { languages: ['en-GB', 'de-DE', 'ru-RU'] }))
+afterEach(() => {
+  usePrefs.setState({ locale: 'system' })
+  vi.unstubAllGlobals()
+})
 
 describe('resetText', () => {
   it('counts down to a reset', () => {
     expect(resetText(null, NOW)).toBe('')
-    expect(resetText(NOW - 1, NOW)).toBe('Resetting now')
-    expect(resetText(NOW + 12 * min, NOW)).toBe('Resets in 12 min')
-    expect(resetText(NOW + 156 * min, NOW)).toBe('Resets in 2 h 36 min')
+    expect(each(() => resetText(NOW - 1, NOW))).toEqual(['Resetting now', 'Wird gerade zurückgesetzt', 'Сбрасывается сейчас'])
+    expect(each(() => resetText(NOW + 12 * min, NOW))).toEqual(['Resets in 12 min', 'Zurückgesetzt in 12 min', 'Сброс через 12 мин'])
+    expect(each(() => resetText(NOW + 156 * min, NOW))).toEqual(['Resets in 2 h 36 min', 'Zurückgesetzt in 2 h 36 min', 'Сброс через 2 ч 36 мин'])
   })
 
-  it('names the day for a reset further off', () => {
-    expect(resetText(NOW + 3 * 24 * 60 * min, NOW)).toMatch(/^Resets \S+ \d/)
-    expect(resetText(NOW + 20 * 24 * 60 * min, NOW)).toMatch(/^Resets \d{1,2} \S+$|^Resets \S+ \d{1,2}$/)
+  it('names the day for a reset further off, as the language writes it', () => {
+    const soon = each(() => resetText(NOW + 3 * 24 * 60 * min, NOW))
+    expect(soon[0]).toMatch(/^Resets Sun \d\d:\d\d$/)
+    expect(soon[1]).toMatch(/^Zurückgesetzt: So\.? \d\d:\d\d$/)
+    expect(soon[2]).toMatch(/^Сброс: вс \d\d:\d\d$/i)
+    const later = each(() => resetText(NOW + 20 * 24 * 60 * min, NOW))
+    expect(later[0]).toBe('Resets 9 Dec')
+    expect(later[1]).toMatch(/^Zurückgesetzt: 9\. Dez/)
+    expect(later[2]).toMatch(/^Сброс: 9 дек/)
+  })
+})
+
+describe('limitLabel', () => {
+  const name = (id: string, label = '') => each(() => limitLabel({ id, label }))
+  it('names the windows as the desktop does', () => {
+    expect(name('five-hour', '5-hour')).toEqual(['5-hour', '5 Stunden', '5 часов'])
+    expect(name('weekly', 'Weekly')).toEqual(['Weekly', 'Woche', 'Неделя'])
+    expect(name('weekly:opus', 'Weekly · Opus')).toEqual(['Weekly · Opus', 'Woche · Opus', 'Неделя · Opus'])
+  })
+  it('counts other windows, with the plurals of each language', () => {
+    expect(name('window:1440')).toEqual(['1-day', '1 Tag', '1 день'])
+    expect(name('window:4320')).toEqual(['3-day', '3 Tage', '3 дня'])
+    expect(name('window:360')).toEqual(['6-hour', '6 Stunden', '6 часов'])
+    expect(name('window:90')).toEqual(['90-minute', '90 Minuten', '90 минут'])
+  })
+  it('keeps the name of one it does not know', () => {
+    expect(name('fable', 'Fable limit')).toEqual(Array(3).fill('Fable limit'))
+  })
+})
+
+describe('percentText', () => {
+  it('writes a share as the language does', () => {
+    expect(each(() => percentText(83.6))).toEqual(['84%', '84 %', '84 %'])
   })
 })
 

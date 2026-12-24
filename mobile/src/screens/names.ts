@@ -3,10 +3,12 @@ import { parseEnvPath } from '~/utils/envPath'
 import { baseName } from '~/utils/paths'
 import type { Env, InstanceState } from '@/remote/types'
 import type { EnvStatus } from '@/state/envs'
+import { formatLocale, t as tr } from '@/i18n'
 
 /**
  * Small words and orderings the screens share. Project paths are `env://<envId>/<instance>/<dir>`
- * strings: read them with `parseEnvPath`, never by splitting on slashes.
+ * strings: read them with `parseEnvPath`, never by splitting on slashes. The words are in the language
+ * shown when they are asked for: call these while rendering, in a component that reads `useT()`.
  */
 
 /** A project's display name: its folder's name. */
@@ -20,7 +22,7 @@ export function placeOf(path: string, env: Env | null): string {
   const loc = parseEnvPath(path)
   if (!loc) return ''
   if (!env) return loc.instance
-  return env.joined ? env.name : `${loc.instance} on ${env.name}`
+  return env.joined ? env.name : tr('envs.place.where', { instance: loc.instance, host: env.name })
 }
 
 /**
@@ -45,44 +47,45 @@ export function mostUrgent(threads: readonly Thread[]): Thread | null {
 /** A connection status in words, and the tone to write it in. */
 export function connectionText(s: EnvStatus | undefined): { text: string; tone: 'subtle' | 'faint' | 'error' | 'queued' } {
   switch (s?.state) {
-    case 'ok': return { text: 'Connected', tone: 'queued' }
-    case 'checking': return { text: 'Connecting…', tone: 'subtle' }
-    case 'reconnecting': return { text: 'Reconnecting…', tone: 'subtle' }
-    case 'error': return { text: s.message ? `Can't connect: ${s.message}` : "Can't connect", tone: 'error' }
-    default: return { text: 'Not checked yet', tone: 'faint' }
+    case 'ok': return { text: tr('envs.state.connected'), tone: 'queued' }
+    case 'checking': return { text: tr('m.tools.envConnecting'), tone: 'subtle' }
+    case 'reconnecting': return { text: tr('m.tools.envReconnecting'), tone: 'subtle' }
+    case 'error': return { text: s.message ? tr('m.tools.cantConnectWhy', { why: s.message }) : tr('m.tools.cantConnect'), tone: 'error' }
+    default: return { text: tr('m.tools.notChecked'), tone: 'faint' }
   }
 }
 
+/** An instance's state in words, read when it is shown. */
 export const INSTANCE_STATE: Record<InstanceState, { text: string; tone: 'queued' | 'subtle' | 'faint' | 'error' }> = {
-  running: { text: 'Running', tone: 'queued' },
-  starting: { text: 'Starting…', tone: 'subtle' },
-  stopping: { text: 'Stopping…', tone: 'subtle' },
-  stopped: { text: 'Stopped', tone: 'faint' },
-  frozen: { text: 'Paused', tone: 'faint' },
-  error: { text: 'Error', tone: 'error' },
-  unknown: { text: 'Unknown state', tone: 'faint' },
+  running: { get text() { return tr('envs.status.running') }, tone: 'queued' },
+  starting: { get text() { return tr('envs.status.starting') }, tone: 'subtle' },
+  stopping: { get text() { return tr('envs.status.stopping') }, tone: 'subtle' },
+  stopped: { get text() { return tr('envs.status.stopped') }, tone: 'faint' },
+  frozen: { get text() { return tr('envs.status.frozen') }, tone: 'faint' },
+  error: { get text() { return tr('envs.state.errorState') }, tone: 'error' },
+  unknown: { get text() { return tr('m.tools.stateUnknown') }, tone: 'faint' },
 }
 
 /** "5 chats", "1 chat", "No chats". */
-export const chatCount = (n: number) => (n === 0 ? 'No chats' : n === 1 ? '1 chat' : `${n} chats`)
+export const chatCount = (n: number) => (n === 0 ? tr('m.tools.noChats') : tr('m.tools.chats', undefined, n))
 
 /** When a joined env's access ends, in words. */
 export function expiryText(at: number | null, now = Date.now()): string {
-  if (at === null) return 'No end date'
-  const when = new Date(at).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-  return at <= now ? `Ended ${when}` : `Until ${when}`
+  if (at === null) return tr('m.tools.noEnd')
+  const when = new Date(at).toLocaleString(formatLocale(), { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+  return tr(at <= now ? 'm.tools.ended' : 'm.tools.until', { when })
 }
 
 export const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /** The banner while the phone has no network: calm, it is not the environment's fault. */
 export const OFFLINE = {
-  title: 'No internet connection',
-  message: 'Agents keep working in their environments. Mango reconnects and catches up when this phone is back online.',
+  get title() { return tr('m.errors.offline') },
+  get message() { return tr('m.errors.offlineHint') },
 }
 
 /** "Reconnecting to Lab…", "Reconnecting to Lab and dev…", "Reconnecting to 3 environments…". */
 export function reconnectingText(names: string[]): string {
-  if (names.length <= 2) return `Reconnecting to ${names.join(' and ')}…`
-  return `Reconnecting to ${names.length} environments…`
+  if (names.length > 2) return tr('m.errors.reconnectingMany', undefined, names.length)
+  return tr('m.errors.reconnecting', { names: names.length === 2 ? tr('m.tools.and', { a: names[0]!, b: names[1]! }) : names[0] ?? '' })
 }

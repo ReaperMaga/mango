@@ -90,6 +90,9 @@ function mockGitlabLink(kind: LinkedItem['kind'], number: number, source: Linked
  */
 export const MOCK_GITHUB: Record<string, GhState> = MOCK_GITHUB_ITEMS
 
+/** A project whose name is far wider than a phone. */
+export const LONG_NAMED_PROJECT = 'customer-notifications-and-webhook-delivery-service'
+
 const SEEDS: Record<string, Seed[]> = {
   'shop-api': [
     {
@@ -170,6 +173,140 @@ const SEEDS: Record<string, Seed[]> = {
           { type: 'tool', tool: 'read', target: 'src/routes/orders.ts', status: 'ok', summary: '188 lines' },
           { type: 'tool', tool: 'edit', target: 'src/routes/orders.ts', status: 'ok', summary: '+19 −3' },
           { type: 'text', text: 'Done: `GET /orders?limit=50&after=<cursor>` returns `{ items, next }`. The cursor is the last order\'s `(created_at, id)` in base64url, so new orders never shift a page. The old unpaged call still works and returns the first page.' },
+        ],
+      ]],
+    },
+    {
+      slug: 'stock-webhook',
+      title: 'Reserve stock from the warehouse webhook',
+      agent: 'claude',
+      model: 'opus',
+      effort: null,
+      status: 'working',
+      branch: 'feat/orders',
+      created: 2 * 60,
+      updated: 90,
+      turns: [[
+        'Take the warehouse\'s stock webhook and update our counts from it. Sign-check every call.',
+        [
+          { type: 'tool', tool: 'write', target: 'src/routes/stock-webhook.ts', status: 'ok', summary: '+42' },
+          { type: 'tool', tool: 'bash', target: 'pnpm test routes/stock-webhook', status: 'ok', summary: '9 passed' },
+          { type: 'text', text: 'The webhook updates the counts and turns away calls whose signature does not match. It is committed on `feat/orders`, and nothing is pushed yet.\n\nShould I push it?' },
+        ],
+      ]],
+    },
+    {
+      slug: 'long-title',
+      title: 'Move the nightly invoice export, its retries and the accounting team\'s CSV format from the old cron server into the shop API',
+      agent: 'claude',
+      model: 'sonnet',
+      effort: null,
+      status: 'working',
+      branch: 'feat/move-nightly-invoice-export-and-accounting-csv-from-cron-server',
+      created: 7 * 60,
+      updated: 6 * 60,
+      // Nearly full: the composer says so.
+      context: { used: 172_000, max: 200_000, at: 0 },
+      turns: [[
+        'Move the nightly invoice export off the old cron server and into this API. Keep the CSV exactly as accounting gets it now.',
+        [
+          { type: 'tool', tool: 'read', target: 'scripts/cron/invoice-export.sh', status: 'ok', summary: '88 lines' },
+          { type: 'tool', tool: 'write', target: 'src/jobs/invoiceExport.ts', status: 'ok', summary: '+117' },
+          { type: 'text', text: 'The export runs as a job here, with three retries, and its CSV matches last night\'s file byte for byte. The old cron entry is still on: turn it off once tonight\'s run has worked.' },
+        ],
+      ]],
+    },
+    {
+      slug: 'rate-limit',
+      title: 'Rate limit the public endpoints',
+      agent: 'codex',
+      model: 'default',
+      effort: null,
+      status: 'working',
+      branch: 'feat/orders',
+      created: 30 * 60,
+      updated: 29 * 60,
+      turns: [[
+        'Limit the public endpoints to 60 requests a minute per API key.',
+        [
+          { type: 'tool', tool: 'write', target: 'src/middleware/rateLimit.ts', status: 'ok', summary: '+36' },
+          { type: 'text', text: 'Each API key gets 60 requests a minute on the public endpoints. Over that the answer is **429** with a `Retry-After` header.' },
+        ],
+      ]],
+    },
+    {
+      slug: 'openapi',
+      title: 'Write the OpenAPI file from the routes',
+      agent: 'claude',
+      model: 'haiku',
+      effort: null,
+      status: 'working',
+      branch: 'main',
+      created: 2 * 24 * 60,
+      updated: 2 * 24 * 60 - 25,
+      turns: [[
+        'Generate openapi.json from the route schemas, and fail CI when it is out of date.',
+        [
+          { type: 'tool', tool: 'write', target: 'scripts/openapi.ts', status: 'ok', summary: '+64' },
+          { type: 'text', text: '`pnpm openapi` writes `openapi.json` from the route schemas, and `pnpm openapi --check` fails when it differs. CI runs the check.' },
+        ],
+      ]],
+    },
+    {
+      slug: 'node-24',
+      title: 'Upgrade to Node 24',
+      agent: 'claude',
+      model: 'sonnet',
+      effort: null,
+      status: 'done',
+      branch: 'main',
+      created: 4 * 24 * 60,
+      updated: 4 * 24 * 60 - 40,
+      turns: [[
+        'Move the project to Node 24.',
+        [
+          { type: 'tool', tool: 'edit', target: 'package.json', status: 'ok', summary: '+2 −2' },
+          { type: 'tool', tool: 'bash', target: 'pnpm test', status: 'ok', summary: '212 passed' },
+          { type: 'text', text: 'The project runs on Node 24: `engines`, the Dockerfile and CI agree, and all 212 tests pass.' },
+        ],
+      ]],
+    },
+    {
+      slug: 'mongo-spike',
+      title: 'Try MongoDB for the order history',
+      agent: 'codex',
+      model: 'default',
+      effort: null,
+      status: 'done',
+      archived: true,
+      branch: 'spike/mongo',
+      created: 12 * 24 * 60,
+      updated: 12 * 24 * 60 - 60,
+      turns: [[
+        'See whether the order history would be faster in MongoDB.',
+        [
+          { type: 'tool', tool: 'bash', target: 'pnpm bench history', status: 'ok', summary: 'finished in 41s' },
+          { type: 'text', text: 'It is not worth it: with the index on `(customer_id, created_at)` PostgreSQL answers in 4 ms, and MongoDB in 5 ms.' },
+        ],
+      ]],
+    },
+  ],
+  [LONG_NAMED_PROJECT]: [
+    {
+      slug: 'retries',
+      title: 'Retry failed webhooks with a growing delay',
+      agent: 'claude',
+      model: 'opus',
+      effort: null,
+      status: 'working',
+      branch: 'main',
+      created: 6 * 60,
+      updated: 5 * 60,
+      turns: [[
+        'Retry a webhook that fails, waiting longer each time, and give up after a day.',
+        [
+          { type: 'tool', tool: 'edit', target: 'src/deliver.ts', status: 'ok', summary: '+31 −8' },
+          { type: 'text', text: 'A failed webhook is tried again after 1, 5 and 30 minutes, then every 4 hours for a day. After that it is marked as failed, and the customer gets one email.' },
         ],
       ]],
     },

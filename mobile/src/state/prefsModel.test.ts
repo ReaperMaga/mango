@@ -22,8 +22,8 @@ describe('normalizePrefs', () => {
   })
 
   it('keeps valid choices and drops invalid ones', () => {
-    const p = normalizePrefs({ homeView: 'latest', toolCalls: 'zen', defaultMode: 'auto', defaultAgent: 'codex', followUp: 'steer', confirmArchive: true, confirmDelete: false })
-    expect(p).toMatchObject({ homeView: 'latest', toolCalls: 'zen', defaultMode: 'auto', defaultAgent: 'codex', followUp: 'steer', confirmArchive: true, confirmDelete: false })
+    const p = normalizePrefs({ homeView: 'status', toolCalls: 'zen', defaultMode: 'auto', defaultAgent: 'codex', followUp: 'steer', confirmArchive: true, confirmDelete: false })
+    expect(p).toMatchObject({ homeView: 'status', toolCalls: 'zen', defaultMode: 'auto', defaultAgent: 'codex', followUp: 'steer', confirmArchive: true, confirmDelete: false })
     const bad = normalizePrefs({ homeView: 'grid', toolCalls: 'loud', defaultMode: 'yolo', defaultAgent: 'gpt', followUp: 3, confirmDelete: 'no' })
     expect(bad).toEqual(DEFAULT_PREFS)
   })
@@ -47,8 +47,26 @@ describe('foldedSections', () => {
     expect(normalizePrefs({ foldedSections: 'x' }).foldedSections).toEqual({ settled: true })
   })
 
-  it('keeps what was chosen, and drops what is not a known yes or no', () => {
-    expect(normalizePrefs({ foldedSections: { settled: false, working: true, needs: 'yes', other: true } }).foldedSections).toEqual({ settled: false, working: true })
+  it('keeps what was chosen, and drops the groups older builds folded', () => {
+    expect(normalizePrefs({ foldedSections: { settled: false, working: true, needs: 'yes' } }).foldedSections).toEqual({ settled: false })
+    expect(normalizePrefs({ foldedSections: { settled: 'no' } }).foldedSections).toEqual({ settled: true })
+  })
+})
+
+describe('Home', () => {
+  it('shows the projects, also to someone who had the older list of every chat', () => {
+    expect(normalizePrefs({}).homeView).toBe('projects')
+    expect(normalizePrefs({ homeView: 'latest' }).homeView).toBe('projects')
+    expect(normalizePrefs({ homeView: 'status' }).homeView).toBe('status')
+  })
+
+  it('keeps which projects are folded, and only that', () => {
+    const path = 'env://h1/dev/home/agent/work/mango'
+    expect(normalizePrefs({ folds: { [path]: { open: false, settled: true, archived: 'yes', other: true }, x: 3 } }).folds).toEqual({ [path]: { open: false, settled: true } })
+    expect(normalizePrefs({ folds: 'x' }).folds).toEqual({})
+    // As saved and read again.
+    const folds = normalizePrefs({ folds: { [path]: { open: false } } }).folds
+    expect(normalizePrefs(JSON.parse(JSON.stringify({ folds }))).folds).toEqual(folds)
   })
 })
 

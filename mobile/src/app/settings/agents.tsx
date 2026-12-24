@@ -19,7 +19,7 @@ import type { AgentAuth } from '@/remote/auth'
 import { useEnvs } from '@/state/envs'
 import { SettingsPage } from '@/screens/settings/SettingsPage'
 import { UsageGauge } from '@/screens/UsageGauge'
-import { accountLine, resetText } from '@/screens/usageText'
+import { accountLine, limitLabel, resetText } from '@/screens/usageText'
 
 /**
  * Agents: whether each agent CLI is signed in in an environment, and how much of its plan is
@@ -245,7 +245,7 @@ function AgentSection({ auth, usage, onRetry }: { auth: AgentAuth; usage: UsageS
               <ListRow
                 key={w.id}
                 leading={<View />}
-                title={w.label}
+                title={limitLabel(w)}
                 subtitle={resetText(w.resetsAt) || undefined}
                 trailing={<UsageGauge percent={w.percent} />}
               />

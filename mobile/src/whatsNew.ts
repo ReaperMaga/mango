@@ -86,6 +86,11 @@ export const RELEASES: readonly PhoneRelease[] = [
  * the new version (and empty this). Never shown to anyone from here.
  */
 export const UNRELEASED: readonly WhatsNewItem[] = [
+  { kind: 'new', text: 'Mango on your phone looks like the desktop: projects as folders on Home, and chats with one message box that says what the agent is doing.' },
+  { kind: 'new', text: 'Send /handoff to go on in a new chat that starts from a summary of a long one.' },
+  { kind: 'new', text: 'Answer a yes/no question at the end of a reply with one tap.' },
+  { kind: 'new', text: 'Home, projects and chats speak German and Russian too.' },
+  { kind: 'new', text: 'A question to another agent with /ask shows as a row that opens its chat.' },
   { kind: 'new', text: 'Choose automatic commits and a pull request per phase on your phone, then open the team’s GitHub issues and pull requests.' },
   { kind: 'fix', text: 'Mission Control includes team decisions in Needs you and finds runs by branch or issue number.' },
 ]

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AgentCommand } from '~/types/chat'
+import { usePrefs } from '@/state/prefs'
 import { FALLBACK_COMMANDS, MANGO_COMMANDS, commandsFor, matchCommands, nameParts, pickedText, slashQuery } from '@/chat/commands'
 
 const names = (list: { command: AgentCommand }[]) => list.map(m => m.command.name)
@@ -28,8 +29,20 @@ describe('commandsFor', () => {
   it("uses the CLI's list when there is one, and a Mango name stays Mango's", () => {
     const live: AgentCommand[] = [{ name: 'clear', description: 'CLI clear' }, { name: 'deploy' }]
     const list = commandsFor('claude', live)
-    expect(list.map(c => c.name)).toEqual(['ask', 'clear', 'create-pr', 'create-release', 'deploy'])
+    expect(list.map(c => c.name)).toEqual(['clear', 'create-pr', 'create-release', 'handoff', 'ask', 'deploy'])
     expect(list[0]!.mango).toBe(true)
+  })
+  it("describes Mango's commands in the language shown when the list is asked for", () => {
+    const handoff = () => commandsFor('claude').find(c => c.name === 'handoff')
+    try {
+      usePrefs.setState({ locale: 'en' })
+      expect(handoff()).toMatchObject({ mango: true, description: expect.stringMatching(/^Have the agent write a handoff/), argumentHint: '[notes, e.g. what comes next]' })
+      expect(commandsFor('codex').filter(c => c.mango).every(c => c.description)).toBe(true)
+      usePrefs.setState({ locale: 'de' })
+      expect(handoff()!.description).toMatch(/^Den Agenten eine Übergabe schreiben lassen/)
+    } finally {
+      usePrefs.setState({ locale: 'system' })
+    }
   })
 })
 

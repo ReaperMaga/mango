@@ -1,13 +1,15 @@
 import { useMemo, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
+import { Pressable, ScrollView, View, type StyleProp, type ViewStyle } from 'react-native'
 import type { DiffLine } from '~/types/chat'
+import { useT } from '@/i18n'
 import { makeStyles, space, useTheme } from '@/theme'
-import { Spinner, Text } from '@/ui'
+import { Spinner, Text, edge, height, line } from '@/ui'
+import { useTextGrowth } from '@/ui/metrics'
 
 /**
  * A unified diff, as the desktop draws it (`git/GitDiff.vue` in the Changes view, the diff inside
- * `ChatTool.vue` in a chat): line numbers, a sign column, added and removed lines on the diff
- * washes with their text-grade inks, hunk headers as quiet bands. Lines never wrap; the block
+ * `ChatTool.vue` in a chat): line numbers, a sign column in the diff inks, added and removed lines on
+ * the diff washes, hunk headers in quiet ink. Lines never wrap; the block
  * scrolls sideways. Used by a tool row (`lines`) and by the Changes screen (`text` from git).
  */
 export interface ChatDiffProps {
@@ -100,7 +102,8 @@ const ADVANCE = 0.6
 export function ChatDiff({ lines, text, error, fill = false, style }: ChatDiffProps) {
   const s = useStyles()
   const t = useTheme()
-  const CH = t.fontSize.mono * ADVANCE
+  const tr = useT()
+  const CH = t.type.mono.fontSize * ADVANCE * useTextGrowth()
   const [shown, setShown] = useState(PAGE)
 
   const parsed = useMemo(() => {
@@ -118,20 +121,20 @@ export function ChatDiff({ lines, text, error, fill = false, style }: ChatDiffPr
   if (error) notes.push({ text: error, error: true })
   else if (text === null && !lines) notes.push({ text: '' })
   else {
-    if (parsed.renamedFrom) notes.push({ text: `Renamed from ${parsed.renamedFrom}` })
-    if (parsed.binary) notes.push({ text: 'Binary file: no text diff to show.' })
-    else if (!parsed.rows.length) notes.push({ text: parsed.created ? 'New empty file.' : 'No changes to show.' })
-    if (parsed.truncated) notes.push({ text: 'The diff is too long to show in full.' })
+    if (parsed.renamedFrom) notes.push({ text: tr('git.renamedFrom', { path: parsed.renamedFrom }) })
+    if (parsed.binary) notes.push({ text: tr('git.diff.binary') })
+    else if (!parsed.rows.length) notes.push({ text: tr(parsed.created ? 'git.diff.emptyFile' : parsed.renamedFrom ? 'git.diff.moved' : 'git.diff.nothing') })
+    if (parsed.truncated) notes.push({ text: tr('git.diff.truncated') })
   }
 
   const body = (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.hscroll} bounces={false}>
-      <View style={s.lines} accessibilityLabel="Diff">
+      <View style={s.lines} accessibilityLabel={tr('chat.tool.diff')}>
         {visible.map((r, i) => (
-          <View key={i} style={[s.line, s[r.kind], r.kind === 'hunk' && i === 0 && s.firstHunk]}>
-            {r.kind !== 'hunk' && numbered ? <Text style={[s.mono, s.num, { width: numWidth }]}>{r.n ?? ''}</Text> : null}
-            {r.kind !== 'hunk' ? <Text style={[s.mono, s.sign, s[`${r.kind}Ink`]]}>{SIGN[r.kind]}</Text> : null}
-            <Text selectable style={[s.mono, s.text, s[`${r.kind}Ink`]]}>{r.text || ' '}</Text>
+          <View key={i} style={[s.line, s[r.kind], r.kind === 'hunk' && i > 0 && s.next]}>
+            {r.kind !== 'hunk' && numbered ? <Text variant="mono" tone="subtle" style={[s.num, { width: numWidth }]}>{r.n ?? ''}</Text> : null}
+            {r.kind !== 'hunk' ? <Text variant="mono" tone="subtle" style={[s.sign, s[`${r.kind}Ink`]]}>{SIGN[r.kind]}</Text> : null}
+            <Text variant="mono" tone={r.kind === 'add' ? 'fg' : r.kind === 'hunk' || r.kind === 'meta' ? 'subtle' : 'muted'} selectable style={s.text}>{r.text || ' '}</Text>
           </View>
         ))}
       </View>
@@ -142,30 +145,31 @@ export function ChatDiff({ lines, text, error, fill = false, style }: ChatDiffPr
     <View style={[fill ? s.fill : s.box, style]}>
       {notes.map((n, i) => n.text
         ? <Text key={i} variant={n.error ? 'mono' : 'caption'} tone={n.error ? 'error' : 'subtle'} selectable style={[s.note, i > 0 && s.rule]}>{n.text}</Text>
-        : <View key={i} style={s.loading}><Spinner size={14} label="Loading the diff" /></View>)}
+        : <View key={i} style={s.loading}><Spinner size={14} label={tr('git.diff.reading')} /></View>)}
       {visible.length
         ? fill
-          ? <ScrollView style={s.vscroll} contentContainerStyle={s.vpad}>{body}{rest > 0 ? <More rest={rest} onPress={() => setShown(v => v + PAGE * 5)} /> : null}</ScrollView>
-          : <View style={[s.inline, notes.length ? s.rule : null]}>{body}{rest > 0 ? <More rest={rest} onPress={() => setShown(v => v + PAGE)} /> : null}</View>
+          ? <ScrollView style={s.vscroll} contentContainerStyle={s.vpad}>{body}{rest > 0 ? <More rest={rest} step={PAGE * 5} onPress={() => setShown(v => v + PAGE * 5)} /> : null}</ScrollView>
+          : <View style={[s.inline, notes.length ? s.rule : null]}>{body}{rest > 0 ? <More rest={rest} step={PAGE} onPress={() => setShown(v => v + PAGE)} /> : null}</View>
         : null}
     </View>
   )
 }
 
-function More({ rest, onPress }: { rest: number; onPress: () => void }) {
+function More({ rest, step, onPress }: { rest: number; step: number; onPress: () => void }) {
   const s = useStyles()
+  const tr = useT()
   return (
     <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => [s.more, pressed && s.morePressed]}>
-      <Text variant="caption" tone="subtle" tabular>Show {rest > PAGE ? `${PAGE} more` : `the last ${rest}`} line{rest === 1 ? '' : 's'}</Text>
+      <Text variant="caption" tone="muted" tabular>{tr('git.diff.more', undefined, Math.min(rest, step))}</Text>
     </Pressable>
   )
 }
 
 const useStyles = makeStyles(t => ({
   box: {
-    borderWidth: 1,
+    borderWidth: line.box,
     borderColor: t.colors.lineSoft,
-    borderRadius: t.radius.md,
+    borderRadius: t.radius.sm,
     borderCurve: 'continuous',
     backgroundColor: t.colors.bgInset,
     overflow: 'hidden',
@@ -175,34 +179,26 @@ const useStyles = makeStyles(t => ({
   vpad: { paddingBottom: space[8] },
   inline: {},
   hscroll: { flexGrow: 1 },
-  lines: { flexGrow: 1, paddingVertical: 6 },
+  lines: { flexGrow: 1, paddingVertical: space[2] },
   line: { flexDirection: 'row', paddingRight: space[3] },
+  num: { textAlign: 'right', paddingRight: 2 },
+  sign: { width: 18, textAlign: 'center' },
   // Ligatures off, as the desktop's diff: `::` and `->` stay the characters they are.
-  mono: { ...t.fonts.mono, fontSize: t.fontSize.mono, lineHeight: Math.round(t.fontSize.mono * 1.7), fontVariant: ['no-common-ligatures', 'no-contextual'] },
-  num: { textAlign: 'right', paddingRight: 2, color: t.colors.fgFaint },
-  sign: { width: 18, textAlign: 'center', color: t.colors.fgFaint },
-  text: { color: t.colors.fgMuted },
+  text: { fontVariant: ['no-common-ligatures', 'no-contextual'] },
   ctx: {},
   add: { backgroundColor: t.colors.diffAddBg },
   del: { backgroundColor: t.colors.diffDelBg },
-  hunk: {
-    marginVertical: 4,
-    paddingLeft: space[3],
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: t.colors.lineSoft,
-    backgroundColor: t.colors.bgHover,
-  },
-  firstHunk: { marginTop: -6, borderTopWidth: 0 },
+  hunk: { paddingLeft: edge.fill },
+  next: { marginTop: space[2] },
   meta: {},
   ctxInk: {},
   addInk: { color: t.colors.diffAddFg },
   delInk: { color: t.colors.diffDelFg },
-  hunkInk: { color: t.colors.fgFaint },
-  metaInk: { color: t.colors.fgFaint },
-  note: { paddingHorizontal: space[3], paddingVertical: space[2] },
-  rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.colors.lineSoft },
+  hunkInk: {},
+  metaInk: {},
+  note: { paddingHorizontal: edge.fill, paddingVertical: space[2] },
+  rule: { borderTopWidth: line.hair, borderTopColor: t.colors.line },
   loading: { padding: space[3], alignItems: 'flex-start' },
-  more: { minHeight: 44, alignItems: 'center', justifyContent: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.colors.lineSoft },
+  more: { minHeight: height.row, alignItems: 'center', justifyContent: 'center', borderTopWidth: line.hair, borderTopColor: t.colors.line },
   morePressed: { backgroundColor: t.colors.bgHover },
 }))

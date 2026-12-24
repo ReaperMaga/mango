@@ -11,6 +11,7 @@ import { run } from './run'
 import { settings } from './settings'
 import { setup } from './setup'
 import { tools } from './tools'
+import { usage } from './usage'
 
 /** The phone's own messages, one file per area. Their keys are `m.<area>.<name>`. */
-export const phone = { kit, home, chat, composer, settings, envs, mission, tools, github, git, run, setup, errors }
+export const phone = { kit, home, chat, composer, settings, envs, mission, tools, github, git, run, setup, errors, usage }

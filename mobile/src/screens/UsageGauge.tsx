@@ -1,34 +1,31 @@
 import { View } from 'react-native'
+import { useT } from '@/i18n'
 import { makeStyles } from '@/theme'
-import { Text } from '@/ui'
-import { usageLevel } from './usageText'
+import { Level, Text } from '@/ui'
+import { percentText, usageLevel, type UsageLevel } from './usageText'
 
-/** A usage window's gauge: a thin track with the used part filled, warm from 80% and red when used up, and the number. */
+/** How a limit's level is drawn: its bar, and the ink of its number. Quiet until it runs short. */
+export const LEVEL_LOOK = {
+  ok: { bar: 'ok', ink: 'fg' },
+  high: { bar: 'short', ink: 'running' },
+  full: { bar: 'out', ink: 'error' },
+} as const satisfies Record<UsageLevel, unknown>
+
+/** A limit at the end of its row: a short bar and the number. */
 export function UsageGauge({ percent }: { percent: number }) {
+  const tr = useT()
   const s = useStyles()
-  const level = usageLevel(percent)
-  const shown = Math.max(0, Math.min(100, percent))
+  const look = LEVEL_LOOK[usageLevel(percent)]
   return (
-    <View
-      style={s.wrap}
-      accessible
-      accessibilityRole="progressbar"
-      accessibilityLabel="Used"
-      accessibilityValue={{ min: 0, max: 100, now: Math.round(shown) }}
-    >
-      <View style={s.track}>
-        <View style={[s.fill, level === 'high' && s.high, level === 'full' && s.full, { width: `${shown}%` }]} />
-      </View>
-      <Text variant="bodySm" tone={level === 'ok' ? 'fg' : level === 'high' ? 'waiting' : 'error'} tabular style={s.pct}>{Math.round(percent)}%</Text>
+    <View style={s.wrap}>
+      <Level label={tr('m.usage.used')} percent={percent} tone={look.bar} style={s.bar} />
+      <Text variant="bodySm" tone={look.ink} tabular numberOfLines={1} style={s.number} aria-hidden>{percentText(percent)}</Text>
     </View>
   )
 }
 
-const useStyles = makeStyles(t => ({
+const useStyles = makeStyles(() => ({
   wrap: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  track: { width: 64, height: 6, borderRadius: 999, overflow: 'hidden', backgroundColor: t.colors.bgActive },
-  fill: { height: '100%', borderRadius: 999, backgroundColor: t.colors.accent },
-  high: { backgroundColor: t.colors.ripeWaiting },
-  full: { backgroundColor: t.colors.ripeError },
-  pct: { width: 40, textAlign: 'right' },
+  bar: { alignSelf: 'center', width: 64 },
+  number: { minWidth: 40, textAlign: 'right' },
 }))

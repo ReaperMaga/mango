@@ -1,14 +1,15 @@
 import { useEffect, useState, type ComponentType } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { Pressable, View } from 'react-native'
 import { ChevronRight, CircleCheck, CircleDot, CircleSlash, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Link2, type LucideProps } from 'lucide-react-native'
 import type { LinkedItem } from '~/types/chat'
-import type { Colors } from '@/theme'
-import { makeStyles, space, touch, useTheme } from '@/theme'
-import { Button, ButtonRow, ListRow, ListSection, Sheet, Spinner, Text, TextField, haptic } from '@/ui'
 import type { ForgeProvider } from '~/types/ipc'
-import { capital, forgeName, itemNoun, itemNumber, providerOf, requestsNoun } from '~/utils/forge'
-import type { GhState } from '@/remote/github'
+import { forgeName, itemNumber, providerOf } from '~/utils/forge'
+import { useT } from '@/i18n'
 import { validRef } from '@/remote/forge'
+import type { GhState } from '@/remote/github'
+import { makeStyles, space, useTheme, type Colors } from '@/theme'
+import { Button, ButtonRow, DRAWN, edge, haptic, height, icon, line, ListRow, ListSection, Sheet, Spinner, Status, Text, TextField, type StatusTone } from '@/ui'
+import { useTextGrowth } from '@/ui/metrics'
 import { linkState, type LinkIcon, type LinkTone } from './linkState'
 
 /** The state marks, as the desktop's `linkState.ts` picks them. */
@@ -22,17 +23,21 @@ export const LINK_ICONS: Record<LinkIcon, ComponentType<LucideProps>> = {
   'issue-skipped': CircleSlash,
 }
 
-/** A state's colour: the text grade, since the mark sits beside its word. */
+/** A state's ink, in the text grade. Open and merged are good news, closed without merging is not (the desktop's `linkTone`). */
 export const LINK_TONE_COLORS: Record<LinkTone, keyof Colors> = {
-  running: 'ripeRunningFg',
-  queued: 'ripeQueuedFg',
+  running: 'ripeDoneFg',
+  queued: 'fgSubtle',
   done: 'ripeDoneFg',
   error: 'ripeErrorFg',
-  idle: 'fgFaint',
+  idle: 'fgSubtle',
 }
+/** The same for a dot and a word. */
+const STATUS: Record<LinkTone, StatusTone> = { running: 'good', queued: 'idle', done: 'good', error: 'bad', idle: 'idle' }
 
-/** How many items the bar names before it says "+N". */
+/** How many items the bar names before it says "+N"; large text leaves room for one. */
 const BAR_ITEMS = 2
+/** The size of the bar's words from which two items do not fit side by side. */
+const LARGE = 16
 
 export interface ChatLinksBarProps {
   links: LinkedItem[]
@@ -40,46 +45,47 @@ export interface ChatLinksBarProps {
 }
 
 /**
- * A slim bar under the chat's header while it has linked pull requests (GitLab: merge requests) or issues: each one's
- * state mark and number, in the ripeness colours, so a merged or failed item shows at a glance.
- * Tapping it opens the item when there is one (as the desktop's tool window does), else the list
+ * One line under the chat's header while it has linked pull requests (GitLab: merge requests) or issues: each one's
+ * number and state, and the title when there is one alone. Tapping it opens the item when there is one, else the list
  * (`ChatLinksSheet`).
  */
 export function ChatLinksBar({ links, onPress }: ChatLinksBarProps) {
   const t = useTheme()
+  const tr = useT()
   const s = useStyles()
+  // The phone's text size on top of the one picked in Settings.
+  const large = t.type.caption.fontSize * useTextGrowth() > LARGE
   if (!links.length) return null
-  const shown = links.slice(0, BAR_ITEMS)
+  const shown = links.slice(0, large ? 1 : BAR_ITEMS)
   const more = links.length - shown.length
   const said = links.map((l) => {
     const look = linkState(l.kind, l.state, null, providerOf(l))
-    return `${look.noun} ${l.number}${l.state ? `, ${look.word.toLowerCase()}` : ''}`
+    return [tr('links.item.label', { noun: look.noun, number: itemNumber(l) }), l.state ? look.word : null, links.length === 1 ? l.title : null].filter(Boolean).join(', ')
   }).join('; ')
-  const one = links.length === 1 ? links[0]! : null
-  const requests = links.every(l => providerOf(l) === 'gitlab') ? 'gitlab' : 'github'
+  const gray = { size: icon.size, strokeWidth: icon.stroke, color: t.colors.fgSubtle }
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`Linked: ${said}`}
-      accessibilityHint={one ? `Shows the ${itemNoun(one.kind, providerOf(one))}` : `Shows the ${requestsNoun(requests)} and issues of this chat`}
+      accessibilityLabel={`${tr('links.panel.linked')}: ${said}`}
       style={({ pressed }) => [s.bar, pressed && s.pressed]}
     >
-      {shown.map((l) => {
-        const look = linkState(l.kind, l.state, null, providerOf(l))
-        const Icon = LINK_ICONS[look.icon]
-        return (
-          <View key={l.key} style={s.item}>
-            <Icon size={15} strokeWidth={1.75} color={t.colors[LINK_TONE_COLORS[look.tone]]} />
-            <Text variant="caption" tone="muted" tabular numberOfLines={1}>{itemNumber(l)}</Text>
-            {l.state ? <Text variant="caption" tone="subtle" numberOfLines={1}>{look.word}</Text> : null}
-          </View>
-        )
-      })}
-      {more ? <Text variant="caption" tone="subtle" tabular>+{more}</Text> : null}
-      <View style={s.fill} />
-      <Text variant="caption" tone="subtle" numberOfLines={1}>{one ? capital(itemNoun(one.kind, providerOf(one))) : 'Linked'}</Text>
-      <ChevronRight size={16} strokeWidth={2} color={t.colors.fgFaint} />
+      <View style={s.items} {...DRAWN}>
+        {shown.map((l) => {
+          const look = linkState(l.kind, l.state, null, providerOf(l))
+          const Icon = LINK_ICONS[look.icon]
+          return (
+            <View key={l.key} style={[s.item, links.length === 1 && s.only]}>
+              <Icon {...gray} />
+              <Text variant="caption" tone="muted" tabular numberOfLines={1}>{itemNumber(l)}</Text>
+              {links.length === 1 && l.title ? <Text variant="caption" numberOfLines={1} style={s.title}>{l.title}</Text> : null}
+              {l.state ? <Status label={look.word} tone={STATUS[look.tone]} style={s.state} /> : null}
+            </View>
+          )
+        })}
+        {more ? <Text variant="caption" tone="subtle" tabular>+{more}</Text> : null}
+      </View>
+      <ChevronRight {...gray} />
     </Pressable>
   )
 }
@@ -103,16 +109,18 @@ export interface ChatLinksSheetProps {
 }
 
 /**
- * The pull requests (GitLab: merge requests) and issues linked to the chat (the desktop's Pull
- * requests tool window list): state, title, repository and number. Each opens its own screen; ones
- * on neither github.com nor a GitLab server are listed but not opened. Below them, a field links one by hand.
+ * The pull requests (GitLab: merge requests) and issues linked to the chat (the chat's own part of the desktop's Pull
+ * requests tab): title, repository and number, state. Each opens its own screen; ones on neither github.com nor a
+ * GitLab server are listed but not opened. Below them, a field links one by hand.
  */
 export function ChatLinksSheet({ visible, onClose, links, provider, live, loading, error, onOpen, onLink }: ChatLinksSheetProps) {
   const t = useTheme()
+  const tr = useT()
   const s = useStyles()
   // The project's forge names things; without it, GitLab when every link is on GitLab.
   const forge: ForgeProvider = provider ?? (links.length && links.every(l => providerOf(l) === 'gitlab') ? 'gitlab' : 'github')
-  const site = links.length && !links.every(l => providerOf(l) === forge) ? 'GitHub and GitLab' : forgeName(forge)
+  const words = WORDS[forge]
+  const site = links.every(l => providerOf(l) === forge) ? forgeName(forge) : tr('m.tools.and', { a: 'GitHub', b: 'GitLab' })
   const [adding, setAdding] = useState(false)
   const [reference, setReference] = useState('')
   const [busy, setBusy] = useState(false)
@@ -147,95 +155,103 @@ export function ChatLinksSheet({ visible, onClose, links, provider, live, loadin
     }
   }
 
-  const footer = error ?? (loading ? `Reading the latest from ${site}…` : undefined)
   return (
-    <Sheet visible={visible} onClose={onClose} title={`${capital(requestsNoun(forge))} and issues`} action={loading ? <Spinner size={16} label={`Reading from ${site}`} /> : undefined}>
-      <View style={s.body}>
-        {links.length
-          ? (
-              <ListSection footer={footer}>
-                {links.map((l) => {
-                  const now = live[l.key]
-                  const look = linkState(now?.kind ?? l.kind, now?.state ?? l.state, now?.stateReason, providerOf(l))
-                  const Icon = LINK_ICONS[look.icon]
-                  const readable = validRef(l)
-                  const num = itemNumber(l)
-                  const title = now?.title ?? l.title ?? `${look.noun} ${num}`
-                  return (
-                    <ListRow
-                      key={l.key}
-                      title={title}
-                      subtitle={`${look.word} · ${l.owner}/${l.repo} ${num}`}
-                      leading={<Icon size={20} strokeWidth={1.75} color={t.colors[LINK_TONE_COLORS[look.tone]]} />}
-                      accessibilityHint={readable ? 'Shows its checks, description and actions' : 'Only github.com and GitLab items open from here'}
-                      onPress={readable ? () => onOpen(l) : undefined}
-                    />
-                  )
-                })}
-              </ListSection>
-            )
-          : (
-              <Text variant="bodySm" tone="muted" style={s.empty}>
-                {`When the agent opens a ${itemNoun('pr', forge)} or an issue in this chat, it shows up here. Ask it to “open a ${itemNoun('pr', forge)}” when the work is done.`}
-              </Text>
-            )}
+    <Sheet
+      visible={visible}
+      onClose={onClose}
+      title={tr(`links.panel.label.${forge}`)}
+      action={loading ? <Spinner size={icon.small} label={tr('links.reading', { forge: site })} /> : undefined}
+    >
+      {links.length
+        ? (
+            <ListSection footer={error ? tr('links.couldNotRefresh', { error }) : undefined}>
+              {links.map((l) => {
+                const now = live[l.key]
+                const look = linkState(now?.kind ?? l.kind, now?.state ?? l.state, now?.stateReason, providerOf(l))
+                const Icon = LINK_ICONS[look.icon]
+                const known = !!(now?.state ?? l.state)
+                const where = `${l.owner}/${l.repo} ${itemNumber(l)}`
+                const opens = validRef(l)
+                const title = now?.title ?? l.title ?? tr('links.item.label', { noun: look.noun, number: itemNumber(l) })
+                return (
+                  <ListRow
+                    key={l.key}
+                    title={title}
+                    titleLines={3}
+                    subtitle={where}
+                    subtitleLines={2}
+                    leading={<Icon size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />}
+                    trailing={known ? <View {...(opens ? DRAWN : null)}><Status label={look.word} tone={STATUS[look.tone]} /></View> : undefined}
+                    accessibilityLabel={[title, known ? look.word : null, where].filter(Boolean).join(', ')}
+                    onPress={opens ? () => onOpen(l) : undefined}
+                  />
+                )
+              })}
+            </ListSection>
+          )
+        : <Text variant="bodySm" tone="muted" style={s.empty}>{tr(words.none)}</Text>}
 
-        {adding
-          ? (
-              <View style={s.add}>
-                <TextField
-                  label={`${capital(itemNoun('pr', forge))} or issue`}
-                  value={reference}
-                  onChangeText={(v) => { setReference(v); if (addError) setAddError(null) }}
-                  placeholder={forge === 'gitlab' ? 'Link, !12 or #12' : 'Link, owner/repo#12 or #12'}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  spellCheck={false}
-                  keyboardType="url"
-                  returnKeyType="go"
-                  onSubmitEditing={submit}
-                  autoFocus={!!links.length}
-                  error={addError}
-                  hint={forge === 'gitlab' ? "A number is looked up in this project's GitLab project: !12 is a merge request, #12 an issue." : "A number is looked up in this project's GitHub repository."}
-                />
-                <ButtonRow>
-                  <Button label="Link" variant="primary" icon={Link2} loading={busy} disabled={!reference.trim()} onPress={submit} />
-                  {links.length ? <Button label="Cancel" variant="ghost" disabled={busy} onPress={() => { setAdding(false); setReference(''); setAddError(null) }} /> : null}
-                </ButtonRow>
-              </View>
-            )
-          : (
-              <ListSection>
-                <ListRow
-                  title={`Link a ${itemNoun('pr', forge)} or issue`}
-
-                  leading={<Link2 size={20} strokeWidth={1.75} color={t.colors.accentInk} />}
-                  accessory="none"
-                  onPress={() => setAdding(true)}
-                />
-              </ListSection>
-            )}
-      </View>
+      {adding
+        ? (
+            <View style={s.add}>
+              <TextField
+                label={tr(words.ref)}
+                value={reference}
+                onChangeText={(v) => { setReference(v); if (addError) setAddError(null) }}
+                placeholder={tr(words.shape)}
+                autoCapitalize="none"
+                autoCorrect={false}
+                spellCheck={false}
+                keyboardType="url"
+                returnKeyType="go"
+                onSubmitEditing={submit}
+                autoFocus={!!links.length}
+                error={addError}
+                hint={tr(words.hint)}
+              />
+              <ButtonRow>
+                <Button label={tr('links.panel.linkToChat')} variant="primary" loading={busy} disabled={!reference.trim()} onPress={submit} />
+                {links.length ? <Button label={tr('common.actions.cancel')} variant="ghost" disabled={busy} onPress={() => { setAdding(false); setReference(''); setAddError(null) }} /> : null}
+              </ButtonRow>
+            </View>
+          )
+        : (
+            <ListSection>
+              <ListRow
+                title={tr(words.link)}
+                titleLines={2}
+                leading={<Link2 size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />}
+                accessory="none"
+                onPress={() => setAdding(true)}
+              />
+            </ListSection>
+          )}
     </Sheet>
   )
 }
+
+/** GitLab has merge requests: whole sentences for each forge, since the nouns decline. */
+const WORDS = {
+  github: { none: 'm.github.noLinksGithub', link: 'm.github.linkGithub', ref: 'm.github.refGithub', shape: 'm.github.refShapeGithub', hint: 'm.github.refHintGithub' },
+  gitlab: { none: 'm.github.noLinksGitlab', link: 'm.github.linkGitlab', ref: 'm.github.refGitlab', shape: 'm.github.refShapeGitlab', hint: 'm.github.refHintGitlab' },
+} as const
 
 const useStyles = makeStyles(t => ({
   bar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space[3],
-    minHeight: touch.min,
-    paddingLeft: space[4],
-    paddingRight: space[3],
-    backgroundColor: t.colors.bgCanvas,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: t.colors.lineSoft,
+    gap: space[2],
+    minHeight: height.row,
+    paddingHorizontal: edge.start,
+    borderBottomWidth: line.hair,
+    borderBottomColor: t.colors.line,
   },
-  pressed: { backgroundColor: t.colors.bgActive },
-  item: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 1 },
-  fill: { flex: 1 },
-  body: { gap: space[5] },
-  empty: { paddingHorizontal: space[1] },
-  add: { gap: space[3] },
+  pressed: { backgroundColor: t.colors.bgHover },
+  items: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: space[4] },
+  item: { flexDirection: 'row', alignItems: 'center', gap: edge.text - edge.start - icon.size, flexShrink: 1, minWidth: 0 },
+  only: { flex: 1 },
+  title: { flex: 1, minWidth: 0 },
+  state: { flexShrink: 0 },
+  empty: { paddingVertical: space[2] },
+  add: { gap: space[3], paddingTop: space[3], paddingBottom: space[2] },
 }))

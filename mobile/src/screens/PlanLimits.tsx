@@ -1,64 +1,74 @@
 import { View } from 'react-native'
+import type { UsageWindow } from '~/agents/types'
+import { useNow } from '@/chat/time'
+import { useT } from '@/i18n'
 import { makeStyles, space } from '@/theme'
 import { backend } from '@/remote'
-import { Badge, Button, Spinner, Text } from '@/ui'
-import { UsageGauge } from './UsageGauge'
+import { Badge, Banner, Button, edge, height, Level, ListSection, Status, Text } from '@/ui'
+import { LEVEL_LOOK } from './UsageGauge'
 import type { PlanUsageState } from './usePlanUsage'
-import { resetText } from './usageText'
+import { limitLabel, percentText, resetText, usageLevel } from './usageText'
 
 /**
- * An agent's plan limits (its 5-hour and weekly windows) as rows with a gauge each: what Settings >
- * Agents shows, for the chat's own agent, inside the chat's usage sheet. Nothing when the chat has none to read.
+ * An agent's plan limits (its 5-hour and weekly windows) for the chat's own agent, under its context: a line each over
+ * a bar of what is used, as in the desktop's usage list. Nothing when the chat has none to read.
  */
 export function PlanLimits({ state, agentName }: { state: PlanUsageState; agentName: string }) {
+  const tr = useT()
   const s = useStyles()
+  const now = useNow(15_000)
   if (state.unavailable) return null
   const { usage } = state
+  const about = backend.real ? usage?.plan && tr('shell.usage.plan', { plan: usage.plan }) : tr('shell.usage.simulated')
   return (
-    <View style={s.wrap}>
-      <View style={s.head}>
-        <Text variant="captionStrong" tone="subtle" accessibilityRole="header">Plan limits</Text>
-        {backend.real
-          ? (usage?.plan ? <Text variant="caption" tone="faint">{`${agentName} · ${usage.plan}`}</Text> : null)
-          : <Badge label="Simulated" dashed />}
+    <ListSection title={tr('shell.usage.title')} aside={about ? <Badge label={about} style={s.about} /> : undefined} footer={usage?.windows.length ? usage.note : undefined}>
+      {state.error
+        ? (
+            <Banner
+              tone="error"
+              title={tr('m.usage.limitsFailed')}
+              message={state.error}
+              action={<Button label={tr('common.actions.retry')} size="sm" onPress={state.reload} />}
+            />
+          )
+        : usage
+          ? usage.windows.length
+            ? usage.windows.map(w => <Limit key={w.id} agentName={agentName} window={w} now={now} />)
+            : <Text variant="bodySm" tone="muted" style={s.line}>{usage.note ?? tr('agents.usage.none')}</Text>
+          : <Status label={tr('shell.usage.readingNow')} tone="busy" style={s.line} />}
+    </ListSection>
+  )
+}
+
+function Limit({ agentName, window: w, now }: { agentName: string; window: UsageWindow; now: number }) {
+  const tr = useT()
+  const s = useStyles()
+  const name = limitLabel(w)
+  const reset = resetText(w.resetsAt, now)
+  const look = LEVEL_LOOK[usageLevel(w.percent)]
+  const percent = percentText(w.percent)
+  return (
+    <View style={s.limit} accessible accessibilityLabel={[tr('shell.usage.meter', { agent: agentName, window: name }), percent, reset].filter(Boolean).join(', ')}>
+      <View style={s.words}>
+        <View style={s.what}>
+          <Text variant="bodySm" style={s.name}>{name}</Text>
+          {reset ? <Text variant="caption" tone="subtle" tabular style={s.reset}>{reset}</Text> : null}
+        </View>
+        <Text variant="bodySm" tone={look.ink} tabular style={s.percent}>{percent}</Text>
       </View>
-      {state.loading && !usage
-        ? <View style={s.status}><Spinner size={16} label="Reading plan limits" /><Text variant="bodySm" tone="muted">Reading plan limits…</Text></View>
-        : state.error
-          ? (
-              <View style={s.status}>
-                <Text variant="bodySm" tone="error" style={s.grow}>{`Could not read plan limits: ${state.error}`}</Text>
-                <Button label="Try again" size="sm" variant="ghost" onPress={state.reload} />
-              </View>
-            )
-          : usage && usage.windows.length
-            ? (
-                <View style={s.group}>
-                  {usage.windows.map((w, i) => (
-                    <View key={w.id} style={[s.row, i > 0 && s.rowLine]} accessible accessibilityLabel={`${w.label}: ${Math.round(w.percent)}% used. ${resetText(w.resetsAt)}`}>
-                      <View style={s.grow}>
-                        <Text variant="bodySm" numberOfLines={1}>{w.label}</Text>
-                        {resetText(w.resetsAt) ? <Text variant="caption" tone="subtle" numberOfLines={1}>{resetText(w.resetsAt)}</Text> : null}
-                      </View>
-                      <UsageGauge percent={w.percent} />
-                    </View>
-                  ))}
-                </View>
-              )
-            : usage
-              ? <Text variant="bodySm" tone="muted">{usage.note ?? 'This account has no plan limits.'}</Text>
-              : null}
-      {usage?.windows.length && usage.note ? <Text variant="caption" tone="faint">{usage.note}</Text> : null}
+      <Level label={name} percent={w.percent} tone={look.bar} />
     </View>
   )
 }
 
-const useStyles = makeStyles(t => ({
-  wrap: { gap: space[2] },
-  head: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', paddingHorizontal: space[1] },
-  group: { backgroundColor: t.colors.bgPanel, borderRadius: t.radius.md, borderCurve: 'continuous', paddingHorizontal: space[4] },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space[3], minHeight: 52, paddingVertical: space[2] },
-  rowLine: { borderTopWidth: 1, borderTopColor: t.colors.lineSoft },
-  grow: { flex: 1, minWidth: 0 },
-  status: { flexDirection: 'row', alignItems: 'center', gap: space[3], paddingHorizontal: space[1] },
+const useStyles = makeStyles(() => ({
+  about: { flexShrink: 1 },
+  line: { paddingHorizontal: edge.start, paddingVertical: space[2] },
+  limit: { minHeight: height.row, justifyContent: 'center', gap: 6, paddingHorizontal: edge.start, paddingVertical: 6 },
+  // The reset goes under the name when large text leaves no room beside it.
+  words: { flexDirection: 'row', alignItems: 'baseline', gap: space[2] },
+  what: { flex: 1, minWidth: 0, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: space[2] },
+  name: { flexGrow: 1 },
+  reset: { flexShrink: 1 },
+  percent: { minWidth: 40, textAlign: 'right' },
 }))

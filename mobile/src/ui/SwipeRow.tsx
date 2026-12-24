@@ -17,7 +17,7 @@ export interface SwipeAction {
 }
 
 /** Each action's width (pt); a 44pt target on every side. */
-export const ACTION_WIDTH = 84
+export const ACTION_WIDTH = 100
 /** A swipe this far past the open position runs the first action by itself. */
 const FULL = 56
 /** Past this much horizontal travel, and clearly more across than down, a drag is a swipe and not a scroll. */

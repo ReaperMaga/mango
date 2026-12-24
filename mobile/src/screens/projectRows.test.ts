@@ -1,0 +1,226 @@
+import { describe, expect, it } from 'vitest'
+import type { Thread } from '~/types/chat'
+import type { Orchestration } from '~/types/orchestration'
+import type { SidebarFolds } from '~/utils/sidebar'
+import { applyPlan, newOrchestration, startRun } from '~/utils/orchestration'
+import type { Translate } from '@/i18n'
+import { translate } from '@/i18n/translate'
+import type { TeamRun } from '@/remote/teams'
+import { PAST_CHATS, activityWord, envTrouble, homeProjects, kidsOf, knownRuns, pastCounts, projectRows, runText, whereOf, type ChatList, type ProjectRow } from './projectRows'
+
+const en: Translate = (key, params, count) => translate('en', key, params, count)
+const MANGO = 'env://h1/dev/home/agent/work/mango'
+const SHOP = 'env://h1/dev/home/agent/work/shop'
+
+let clock = 100
+const chat = (id: string, over: Partial<Thread> = {}): Thread => ({
+  id, projectPath: MANGO, title: id, agent: 'claude', model: '', mode: 'ask', status: 'working', messages: [], createdAt: clock--, updatedAt: 1, seen: true, ...over,
+})
+const chats = (n: number, over: Partial<Thread> = {}, name = 'c') => Array.from({ length: n }, (_, i) => chat(`${name}${i + 1}`, over))
+
+function draft(path = MANGO, now = 1): Orchestration {
+  const run = newOrchestration(path, { agent: 'codex', model: 'default' }, now)
+  run.goal = 'Ship it'
+  return run
+}
+function running(path = MANGO, now = 1): Orchestration {
+  const run = draft(path, now)
+  startRun(run)
+  applyPlan(run, { phases: [{ title: 'One', goal: 'a', checks: ['a'] }, { title: 'Two', goal: 'b', checks: ['b'] }] })
+  return run
+}
+
+function tree(threads: Thread[], { folds = {}, more = [], subs = {}, runs = [], elsewhere = {} }: {
+  folds?: SidebarFolds; more?: ChatList[]; subs?: Record<string, boolean>; runs?: Orchestration[]; elsewhere?: Record<string, { status: 'running' | 'waiting'; at: number }>
+} = {}) {
+  const kids = kidsOf(threads)
+  const [project] = homeProjects(threads, kids, runs, elsewhere)
+  return projectRows(project!, kids, elsewhere, { folds, more: new Set(more), subs: new Map(Object.entries(subs)) })
+}
+const brief = (rows: ProjectRow[]) => rows.map((r) => {
+  const what = r.kind === 'chat' || r.kind === 'sub' ? r.chat.id : r.kind === 'more' || r.kind === 'subs' || r.kind === 'fold' ? `${r.kind} ${r.count}` : r.kind
+  return `${'  '.repeat(r.depth)}${what}`
+})
+
+describe('homeProjects', () => {
+  const list = (threads: Thread[], runs: Orchestration[] = [], elsewhere = {}) => homeProjects(threads, kidsOf(threads), runs, elsewhere)
+
+  it('puts the project with the newest chat first, whatever answered last', () => {
+    const threads = [chat('old', { createdAt: 1, updatedAt: 99 }), chat('new', { projectPath: SHOP, createdAt: 2, updatedAt: 2 })]
+    expect(list(threads).map(p => p.name)).toEqual(['shop', 'mango'])
+  })
+
+  it('tells two folders of the same name apart', () => {
+    const other = 'env://h1/dev/home/agent/old/mango'
+    expect(list([chat('a'), chat('b', { projectPath: other })]).map(p => p.name)).toEqual(['mango · work', 'mango · old'])
+  })
+
+  it('leaves out a project with only archived chats, and keeps one with only a run', () => {
+    expect(list([chat('a', { archived: true })])).toEqual([])
+    const run = running()
+    expect(list([], [run]).map(p => p.run?.id)).toEqual([run.id])
+    expect(list([], [draft(), { ...run, archived: true }])).toEqual([])
+  })
+
+  it('keeps a team\'s chats with their run, and shows them when the run is gone', () => {
+    const run = running()
+    const member = chat('lead', { team: { run: run.id, persona: 'p' } as Thread['team'] })
+    expect(list([member, chat('a')], [run])[0]!.live.map(c => c.id)).toEqual(['a'])
+    expect(list([member])[0]!.live.map(c => c.id)).toEqual(['lead'])
+  })
+
+  it('shows a project\'s newest run', () => {
+    const [a, b] = [running(MANGO, 5), running(MANGO, 9)]
+    expect(list([], [b, a])[0]!.run!.id).toBe(b.id)
+  })
+
+  it('counts what goes on, forks, the run and other computers\' runs included', () => {
+    const threads = [
+      chat('a', { status: 'waiting' }), chat('b', { status: 'error' }), chat('c'),
+      chat('fork', { forkOf: 'c', status: 'waiting' }), chat('helper', { parentId: 'c', status: 'running' }),
+    ]
+    const [p] = list(threads, [running()], { c: { status: 'running', at: 1 } })
+    expect(p!.activity).toEqual({ waiting: 2, failed: 1, running: 2 })
+  })
+})
+
+describe('activityWord', () => {
+  it('says the most urgent of it', () => {
+    expect(activityWord({ waiting: 2, failed: 1, running: 1 }, en)).toEqual({ text: '2 need you', tone: 'waiting' })
+    expect(activityWord({ waiting: 0, failed: 1, running: 1 }, en)?.text).toBe('1 failed')
+    expect(activityWord({ waiting: 0, failed: 0, running: 3 }, en)?.text).toBe('3 running')
+    expect(activityWord({ waiting: 0, failed: 0, running: 0 }, en)).toBeNull()
+  })
+})
+
+describe('projectRows', () => {
+  it('is only the folder while it is folded, and open until then', () => {
+    expect(brief(tree([chat('a')], { folds: { open: false } }))).toEqual(['project'])
+    expect(brief(tree([chat('a')]))).toEqual(['project', '  a'])
+  })
+
+  it('shows five chats, then how many more, and all of them on request', () => {
+    const threads = chats(8)
+    expect(brief(tree(threads))).toEqual(['project', '  c1', '  c2', '  c3', '  c4', '  c5', '  more 3'])
+    expect(brief(tree(threads, { more: ['open'] })).slice(-2)).toEqual(['  c8', '  less'])
+    expect(brief(tree(chats(6)))).toHaveLength(7)
+  })
+
+  it('never hides a chat that works, waits, has an unread result or works on another computer', () => {
+    const threads = chats(12)
+    Object.assign(threads[6]!, { status: 'running' })
+    Object.assign(threads[7]!, { status: 'waiting' })
+    Object.assign(threads[8]!, { seen: false })
+    const rows = brief(tree(threads, { elsewhere: { c10: { status: 'running', at: 1 } } }))
+    // What waits comes first and is one of the five.
+    expect(rows).toEqual(['project', '  c8', '  c1', '  c2', '  c3', '  c4', '  c7', '  c9', '  c10', '  more 4'])
+  })
+
+  it('never hides a chat whose fork needs the person', () => {
+    const threads = [...chats(8), chat('fork', { forkOf: 'c8', status: 'waiting' })]
+    expect(brief(tree(threads)).slice(-3)).toEqual(['  c8', '    fork', '  more 2'])
+  })
+
+  it('offers a new chat where none is open', () => {
+    expect(brief(tree([chat('a', { status: 'done' })]))).toEqual(['project', '  empty'])
+  })
+
+  it('brings settled and archived chats back on request, a long list in parts', () => {
+    const threads = [chat('a'), ...chats(2, { status: 'done' }, 's'), chat('x', { archived: true })]
+    expect(brief(tree(threads, { folds: { settled: true, archived: true } }))).toEqual(['project', '  a', '  fold 2', '    s1', '    s2', '  fold 1', '    x'])
+    const [p] = homeProjects(threads, kidsOf(threads), [], {})
+    expect(pastCounts(p!)).toEqual({ settled: 2, archived: 1 })
+    const many = brief(tree([chat('a'), ...chats(PAST_CHATS + 9, { status: 'done' }, 's')], { folds: { settled: true } }))
+    expect(many.at(-1)).toBe('    more 9')
+    expect(many).toHaveLength(3 + PAST_CHATS + 1)
+  })
+
+  it('hangs forks, called chats and sub-agents under their chat', () => {
+    const threads = [chat('a'), chat('fork', { forkOf: 'a' }), chat('deep', { parentId: 'fork', status: 'running' }), chat('b')]
+    expect(brief(tree(threads))).toEqual(['project', '  a', '    subs 2', '    fork', '      deep', '  b'])
+  })
+
+  it('folds several finished ones into a row, and the person\'s choice holds', () => {
+    const threads = [chat('a'), chat('f1', { forkOf: 'a', createdAt: 1 }), chat('f2', { callOf: 'a', createdAt: 2 })]
+    expect(brief(tree(threads))).toEqual(['project', '  a', '    subs 2'])
+    expect(brief(tree(threads, { subs: { a: true } }))).toEqual(['project', '  a', '    subs 2', '    f1', '    f2'])
+  })
+
+  it('gives an archived fork its own row, not one under its open chat', () => {
+    const threads = [chat('a'), chat('fork', { forkOf: 'a', archived: true })]
+    expect(brief(tree(threads, { folds: { archived: true } }))).toEqual(['project', '  a', '  fold 1', '    fork'])
+  })
+
+  it('stays finite with chats that name each other', () => {
+    expect(() => tree([chat('a', { forkOf: 'b' }), chat('b', { forkOf: 'a' }), chat('c')])).not.toThrow()
+  })
+
+  it('shows the run first, and among the settled ones once its whole team is settled', () => {
+    const run = running()
+    expect(brief(tree([chat('a')], { runs: [run] }))).toEqual(['project', '  run', '  a'])
+    run.status = 'paused'
+    const member = chat('lead', { status: 'done', team: { run: run.id, persona: 'p' } as Thread['team'] })
+    expect(brief(tree([chat('a'), member], { runs: [run] }))).toEqual(['project', '  a'])
+    expect(brief(tree([chat('a'), member], { runs: [run], folds: { settled: true } }))).toEqual(['project', '  a', '  fold 1', '    run'])
+  })
+
+  it('has a key of its own for every row, and lines that end at the last one', () => {
+    const rows = tree([...chats(9), chat('f', { forkOf: 'c1' }), ...chats(3, { status: 'done' }, 's')], { folds: { settled: true } })
+    expect(new Set(rows.map(r => r.key)).size).toBe(rows.length)
+    expect(rows[0]).toMatchObject({ opens: true, lines: [] })
+    expect(rows.at(-1)!.lines.every(l => !l.goes)).toBe(true)
+    expect(rows.find(r => r.key === 'c1')!.opens).toBe(true)
+    expect(rows.find(r => r.key === 'c2')!.opens).toBe(false)
+  })
+})
+
+describe('runText', () => {
+  it('says which phase a run is in, and what it waits for', () => {
+    const run = running()
+    expect(runText(run, [], {}, en)).toEqual({ text: 'Phase 1 of 2', tone: 'running', needsYou: false })
+    run.decisions = [{ id: 'd', status: 'pending', kind: 'plan' } as never]
+    expect(runText(run, [], {}, en)).toEqual({ text: 'Awaiting approval', tone: 'waiting', needsYou: true })
+  })
+
+  it('reads a failed run as failed', () => {
+    expect(runText({ ...running(), status: 'failed' }, [], {}, en)).toMatchObject({ text: 'Failed', tone: 'error' })
+  })
+})
+
+describe('knownRuns', () => {
+  const at = (run: Orchestration, rev: number): TeamRun => ({ run, rev, driver: null })
+
+  it('takes an environment at its word, and the saved copies of the others', () => {
+    const [here, gone, far] = [draft(), draft(), draft('env://h2/dev/home/agent/x')]
+    const saved = Object.fromEntries([here, gone, far].map(r => [r.id, at(r, 1)]))
+    expect(knownRuns({ 'h1/dev': [at(here, 1)] }, saved).map(r => r.id)).toEqual([here.id, far.id])
+    expect(knownRuns({}, saved)).toHaveLength(3)
+  })
+
+  it('shows the newer copy of a run', () => {
+    const run = draft()
+    expect(knownRuns({ 'h1/dev': [at(run, 1)] }, { [run.id]: at({ ...run, title: 'Newer' }, 2) })[0]!.title).toBe('Newer')
+  })
+})
+
+describe('envTrouble', () => {
+  const inst = (state: string) => ({ h1: [{ name: 'dev', state, kind: null }] }) as never
+
+  it('is silent while the environment runs, or nobody has looked', () => {
+    expect(envTrouble(MANGO, {}, {}, en)).toBeNull()
+    expect(envTrouble(MANGO, { h1: { state: 'ok', message: null } }, inst('running'), en)).toBeNull()
+  })
+
+  it('says why it cannot be used', () => {
+    expect(envTrouble(MANGO, { h1: { state: 'error', message: 'x' } }, {}, en)).toEqual({ text: 'Can\'t reach it', tone: 'error' })
+    expect(envTrouble(MANGO, {}, inst('stopped'), en)?.text).toBe('Stopped')
+    expect(envTrouble(MANGO, {}, { h1: [] }, en)?.text).toBe('Not on its server any more')
+  })
+})
+
+describe('whereOf', () => {
+  it('is the instance, or a shared environment\'s own name', () => {
+    expect(whereOf(MANGO, null)).toBe('dev')
+    expect(whereOf(MANGO, { name: 'review', joined: {} } as never)).toBe('review')
+  })
+})

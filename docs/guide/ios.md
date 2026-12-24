@@ -13,12 +13,20 @@ Under **Settings** on the phone, either:
 
 ## Chats
 
-**Home** lists your projects as folders (open one for its chats and changes), or every chat newest first if you prefer. **New chat** starts one in any project of any environment, or any folder in it, optionally in its own git worktree.
+**Home** works like the desktop's sidebar. What needs you comes first. Below it are your projects as folders, with their chats under them:
+
+- Tap a folder to fold it, **+** to start a chat there, and **…** (or hold the folder) to open the project or show its settled and archived chats.
+- A chat takes one line. A second line appears while its agent works, when it needs you, or when its run failed.
+- Slide a chat left to settle or archive it. Hold it to rename it, change its status or delete it.
+
+Prefer one list by status? Choose **By status** in **Settings > Chats**. **New chat** starts one in any project of any environment, or any folder in it, optionally in its own git worktree.
 
 In a chat you can:
 
 - read and continue it with Claude Code, Codex or OpenCode: approvals, questions, permission mode, model and slash commands,
-- mark it Working, Settled or Archived,
+- answer a yes/no question at the end of a reply with one tap,
+- see what the agent is doing in the message box, stop it there, and queue your next message,
+- mark it Open, Settled or Archived,
 - attach photos, camera shots and files. They are put into the environment, so the agent reads every kind, and pictures are shown to it directly,
 - dictate with the microphone. iOS recognises the speech on the phone where it can; the language and "send after dictation" are under **Settings > Voice**,
 - see the pictures an agent shows in its replies, for example a screenshot it took with Chromium for agents. Tap one to see it full screen and zoom,
@@ -30,7 +38,9 @@ Runs reattach after a dropped connection, a switch between Wi-Fi and cellular, o
 
 Long press a message to reply with a quote. Tap the quote to return to the original message. **Find in chat** lists your prompts below any pins when the search is empty.
 
-Choose **/ask** in the command menu to pick an installed agent and a model. For example, `/ask codex Check this change` opens a separate chat in the same folder and shares the current conversation as context. The answer appears in the original chat and goes to its agent with your next message. This uses the other agent’s quota. Stop the call from the original chat. A called chat cannot call another agent.
+Choose **/ask** in the command menu to pick an installed agent and a model. For example, `/ask codex Check this change` opens a separate chat in the same folder and shares the current conversation as context. Tap **Open** on the **Asked** row to see that chat, for example when it waits for your approval. The answer appears in the original chat and goes to its agent with your next message. This uses the other agent’s quota. Stop the call from the original chat. A called chat cannot call another agent.
+
+When a conversation gets long, send **/handoff**, with notes if you like (`/handoff the tests come next`). The agent writes a handoff, and a new chat opens that starts from it instead of the whole conversation. Messages you queued meanwhile move there too. The new chat keeps the folder, agent, model and permission mode.
 
 Chats from desktop-only providers such as Kimi and DeepSeek keep their provider and model. Continue those chats on the desktop. The phone stores no provider keys.
 
@@ -41,6 +51,10 @@ Tap the model name beside the message box to see the models and effort levels th
 Mango checks the list without sending a message. Chats in the same environment share the result for 30 minutes. Tap **Refresh models** to check sooner, for example after updating the CLI. If the check fails, you can still use the last list from this session or the built-in choices.
 
 When Claude Code reports a version for **Opus** or another alias, the chat and Mission Control show it. This is the alias’s current meaning in that environment. An earlier reply may have used a different version.
+
+### Context window
+
+Tap the model name to see how full the conversation's context window is. **Context** opens what fills it, the agent's plan limits, and **Compact the conversation**. Once the window runs short, its percentage also shows in the message box.
 
 ## Mission Control
 
@@ -67,7 +81,7 @@ From the same menu, stop an active phone run or retry a failed text prompt. To r
 
 ## Project tools
 
-Open the project from Home and scroll to **Project**.
+Open the project from Home: hold its folder or tap **…**, then **Open project**. Its tools are in groups under its chats: **Code**, **Run**, **GitHub** or **GitLab**, and **Project**.
 
 - **Orchestrator** lists the project’s teams. Choose a lead, zero to eight general workers and an optional reviewer. Select CLI models, dictate or type a goal, and attach photos or files. **Plan first** with a Codex lead lets you check the phases, tasks and dependencies before work starts. Confirming a run allows Full auto in the environment. It spends agent quota and can continue when the phone disconnects. Automatic commits start off. Under **Git**, you can enable **Automatic commits** or **Pull request per phase** independently. Explicit workflow instructions in the goal take precedence. Review the publication reminder before confirming. The environment needs Node 20 or newer, the selected CLIs and standard Linux tools including `flock`.
 - **Pull request per phase** needs a GitHub project with a clean checkout, an initial commit and `gh` signed in inside the environment. Mango checks the repository and creates an issue and branch before implementation. With automatic commits off, commit on the phase branch yourself and resume the run. Each phase shows the branch, verified commit, checks and review findings when available. Tap an issue or PR to open it on GitHub.
@@ -98,7 +112,7 @@ A list of categories, as on the desktop:
 - **Plugins** lets you turn [Mission Control](#mission-control) on or off on this device.
 - **Voice**, **Environments**, **Archive** (restore or delete archived chats) and **About**.
 - **Agents** shows CLI sign-in and plan usage. Choose an environment, then use **Manage agents** to start a CLI sign-in. Owners can also run the vendor’s installer or updater. In the environment list, hold an Incus instance to start or stop it. Open a running instance to install or update Node.js, Java, GitHub CLI or GitLab CLI. Confirming runs the desktop installation script as root in that instance. A shared connection has no instance controls.
-- **Language** follows the system or selects English, German or Russian. Translation coverage is partial. Some screens and errors are still in English.
+- **Language** follows the system or selects English, German or Russian. Home, projects and chats are translated. Some other screens and errors are still in English.
 
 ## Android
 

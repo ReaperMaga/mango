@@ -1,5 +1,5 @@
 import { createContext, useState, type ReactNode } from 'react'
-import { Pressable, View, type StyleProp, type ViewStyle } from 'react-native'
+import { Pressable, View, type AccessibilityActionEvent, type StyleProp, type ViewStyle } from 'react-native'
 import { Check, ChevronDown, ChevronRight } from 'lucide-react-native'
 import type { TreeLine } from '~/utils/treeLines'
 import { useT } from '@/i18n'
@@ -95,6 +95,8 @@ export interface ListRowProps {
   strong?: boolean
   /** Lines the title may take before it is cut off (1 by default). */
   titleLines?: number
+  /** Beside the title, quieter, at most 45% of the line: where a project runs, which project a chat is in. */
+  titleEnd?: string
   /** A second line, only for what matters now: what is running, missing or waited for. */
   subtitle?: string
   subtitleTone?: 'subtle' | 'faint' | 'waiting' | 'error' | 'running' | 'queued' | 'done'
@@ -130,12 +132,18 @@ export interface ListRowProps {
   /** Something hangs under it: the tree's line starts below its icon. By default while it is `expanded`. */
   opens?: boolean
   accessibilityHint?: string
+  /** Read out instead of the title, the second line and the detail. */
+  accessibilityLabel?: string
+  /** What a swipe or a long press does, for a screen reader's actions. */
+  a11yActions?: readonly { id: string; label: string }[]
+  onA11yAction?: (id: string) => void
 }
 
 export function ListRow({
-  title, titleTone = 'fg', strong, titleLines = 1, subtitle, subtitleTone = 'subtle', subtitleMono, subtitleLines = 1, mono,
+  title, titleTone = 'fg', strong, titleLines = 1, titleEnd, subtitle, subtitleTone = 'subtle', subtitleMono, subtitleLines = 1, mono,
   leading, detail, detailTone = 'subtle', trailing, accessory, selected, level = 0, lines, destructive, disabled,
   onPress, onLongPress, role = 'button', checked, expanded, opens = expanded, accessibilityHint,
+  accessibilityLabel, a11yActions, onA11yAction,
 }: ListRowProps) {
   const t = useTheme()
   const s = useStyles()
@@ -152,19 +160,29 @@ export function ListRow({
       {opens ? <View pointerEvents="none" style={[s.stem, { left: lineX(level + 1), top: middle + icon.size / 2 + 2 }]} /> : null}
     </>
   )
+  const name = (
+    <Text
+      variant={mono ? 'code' : strong ? 'label' : 'bodySm'}
+      tone={destructive ? 'error' : selected ? 'fg' : titleTone}
+      numberOfLines={titleLines}
+      ellipsizeMode={mono ? 'middle' : 'tail'}
+      style={[{ lineHeight: lh }, !!titleEnd && s.name]}
+    >
+      {title}
+    </Text>
+  )
   const content = (
     <>
       {leading ? <View style={[s.leading, { height: first }]}>{leading}</View> : null}
       <View style={s.text}>
-        <Text
-          variant={mono ? 'code' : strong ? 'label' : 'bodySm'}
-          tone={destructive ? 'error' : selected ? 'fg' : titleTone}
-          numberOfLines={titleLines}
-          ellipsizeMode={mono ? 'middle' : 'tail'}
-          style={{ lineHeight: lh }}
-        >
-          {title}
-        </Text>
+        {titleEnd
+          ? (
+              <View style={s.names}>
+                {name}
+                <Text variant="caption" tone="subtle" numberOfLines={1} style={[s.titleEnd, { lineHeight: lh }]}>{titleEnd}</Text>
+              </View>
+            )
+          : name}
         {subtitle ? <Text variant={subtitleMono ? 'mono' : 'caption'} tone={selected && subtitleTone === 'subtle' ? 'muted' : subtitleTone} numberOfLines={subtitleLines}>{subtitle}</Text> : null}
       </View>
     </>
@@ -186,7 +204,7 @@ export function ListRow({
   if (!onPress && !onLongPress) {
     return <View style={[box, disabled && s.disabled]}>{selected ? <View style={[s.fill, s.selected]} /> : null}{tree}{content}{extra}{end}</View>
   }
-  const said = [title, subtitle, detail].filter(Boolean).join(', ')
+  const said = accessibilityLabel ?? [title, titleEnd, subtitle, detail].filter(Boolean).join(', ')
   const press = {
     onPress,
     onLongPress,
@@ -194,6 +212,8 @@ export function ListRow({
     accessibilityRole: role,
     accessibilityLabel: said,
     accessibilityHint,
+    accessibilityActions: a11yActions?.map(a => ({ name: a.id, label: a.label })),
+    onAccessibilityAction: onA11yAction ? (e: AccessibilityActionEvent) => onA11yAction(e.nativeEvent.actionName) : undefined,
     accessibilityState: { disabled: !!disabled, selected: selected || acc === 'check' || undefined, checked, expanded },
     'aria-checked': checked,
   } as const
@@ -232,6 +252,9 @@ const useStyles = makeStyles(t => ({
   over: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'flex-start', gap: edge.text - edge.start - icon.size },
   leading: { width: icon.size, alignItems: 'center', justifyContent: 'center' },
   text: { flex: 1, minWidth: 0 },
+  names: { flexDirection: 'row', alignItems: 'baseline', gap: space[2] },
+  name: { flexShrink: 1 },
+  titleEnd: { flexShrink: 0, maxWidth: '45%' },
   end: { flexDirection: 'row', alignItems: 'center', gap: space[1], flexShrink: 0, maxWidth: '55%' },
   middle: { alignSelf: 'center' },
   trailing: { alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: space[2], flexShrink: 0, maxWidth: '65%' },

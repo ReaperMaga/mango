@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { usePrefs } from '@/state/prefs'
 import { runElsewhere } from '@/state/threadModel'
 import { elsewhereCaption, elsewhereSubtitle } from './elsewhere'
+
+afterEach(() => usePrefs.setState({ locale: 'system' }))
 
 describe('a run on another computer', () => {
   it('is read from the statuses a run owns, and nothing else', () => {
@@ -24,5 +27,15 @@ describe('a run on another computer', () => {
     expect(elsewhereSubtitle({ status: 'running', at: 1 })).toBe('Working on another computer…')
     expect(elsewhereSubtitle({ status: 'queued', at: 1 })).toBe('Working on another computer…')
     expect(elsewhereSubtitle({ status: 'waiting', at: 1 })).toBe('Waiting for you on another computer')
+  })
+
+  it('says it in the language shown', () => {
+    const at = 1_000_000
+    usePrefs.setState({ locale: 'de' })
+    expect(elsewhereSubtitle({ status: 'waiting', at: 1 })).toBe('Wartet auf einem anderen Computer auf dich')
+    expect(elsewhereCaption({ status: 'running', at }, at + 12 * 60_000)).toBe('Auf einem anderen Computer · seit 12 min still')
+    usePrefs.setState({ locale: 'ru' })
+    expect(elsewhereSubtitle({ status: 'running', at: 1 })).toBe('Работает на другом компьютере…')
+    expect(elsewhereCaption({ status: 'running', at }, at + 3 * 3600_000)).toBe('На другом компьютере · без новостей 3 ч')
   })
 })

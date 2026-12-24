@@ -1,35 +1,52 @@
 import { useMemo } from 'react'
 import { View } from 'react-native'
 import { useRouter } from 'expo-router'
-import { FolderGit2, FolderOpen } from 'lucide-react-native'
 import type { Thread } from '~/types/chat'
-import { space, useTheme } from '@/theme'
-import { Banner, Button, EmptyState, ListRow, ListSection, RipenessDot, Spinner, dotStatus } from '@/ui'
+import { useT, type Translate } from '@/i18n'
+import { makeStyles, space } from '@/theme'
+import { Banner, Button, DRAWN, EmptyState, FolderIcon, ListRow, ListSection, Spinner, Text } from '@/ui'
 import { projectsKey, useEnvs } from '@/state/envs'
+import type { ElsewhereRun } from '@/state/threadModel'
 import { useThreads } from '@/state/threads'
-import { hasUnreadResult } from '~/types/chat'
-import { chatCount, mostUrgent } from './names'
+import { chatCount } from './names'
 import { knownProjects } from './places'
 
+/** What goes on in a project, the most urgent of it, as the desktop's sidebar says it on a closed folder. */
+function activityOf(chats: readonly Thread[], elsewhere: Record<string, ElsewhereRun | null | undefined>, tr: Translate) {
+  const count = { waiting: 0, error: 0, running: 0 }
+  for (const c of chats) {
+    const status = elsewhere[c.id]?.status ?? c.status
+    if (status === 'waiting' || status === 'error') count[status]++
+    else if (status === 'running' || status === 'queued') count.running++
+  }
+  if (count.waiting) return { text: tr('shell.sidebar.waitingCount', undefined, count.waiting), tone: 'waiting' } as const
+  if (count.error) return { text: tr('shell.sidebar.failedCount', { n: count.error }), tone: 'error' } as const
+  if (count.running) return { text: tr('shell.sidebar.runningCount', { n: count.running }), tone: 'running' } as const
+  return null
+}
+
 /**
- * The projects of one environment instance: name, branch in mono, how many chats, and the dot of
- * its most urgent chat, so a glance says where something waits. Tapping opens the project. Besides
- * the repositories the scan finds, it lists every folder a chat already works in (the desktop opens
- * any folder), recently used first.
+ * The projects of one environment instance, as folders: name, branch, how many chats, and a second
+ * line only while a chat in it works, needs you or failed. Tapping opens the project. Besides the
+ * repositories the scan finds, it lists every folder a chat already works in (the desktop opens any
+ * folder), recently used first.
  */
-export function ProjectList({ envId, instance, title = 'Projects', onRetry }: {
+export function ProjectList({ envId, instance, title, onRetry }: {
   envId: string
   instance: string
+  /** "Projects" unless the list needs another heading. */
   title?: string
   onRetry?: () => void
 }) {
-  const t = useTheme()
+  const s = useStyles()
+  const tr = useT()
   const router = useRouter()
   const key = projectsKey(envId, instance)
-  const env = useEnvs(s => s.envs.find(e => e.id === envId) ?? null)
-  const scanned = useEnvs(s => s.projects[key])
-  const error = useEnvs(s => s.projectErrors[key])
-  const threads = useThreads(s => s.threads)
+  const env = useEnvs(st => st.envs.find(e => e.id === envId) ?? null)
+  const scanned = useEnvs(st => st.projects[key])
+  const error = useEnvs(st => st.projectErrors[key])
+  const threads = useThreads(st => st.threads)
+  const elsewhere = useThreads(st => st.elsewhere)
   const fromScan = useMemo(() => new Set((scanned ?? []).map(p => p.path)), [scanned])
   const merged = useMemo(
     () => (env ? knownProjects([{ env, instance }], { [key]: scanned }, threads) : []),
@@ -51,37 +68,26 @@ export function ProjectList({ envId, instance, title = 'Projects', onRetry }: {
   }, [threads])
 
   if (error && !projects) {
-    return <Banner tone="error" title="Could not list the projects" message={error} action={onRetry ? <Button label="Try again" size="sm" onPress={onRetry} /> : undefined} />
+    return <Banner tone="error" title={tr('m.tools.projectsFailed')} message={error} action={onRetry ? <Button label={tr('common.actions.retry')} size="sm" onPress={onRetry} /> : undefined} />
   }
-  if (!projects) {
-    return <View style={{ paddingVertical: space[8], alignItems: 'center' }}><Spinner size={18} label="Loading projects" /></View>
-  }
-  if (!projects.length) {
-    return (
-      <EmptyState
-        icon={FolderOpen}
-        title="No projects here yet"
-        body="Mango lists the git repositories in the agent's home folder, and every folder a chat works in. Start a chat in any folder with New chat."
-      />
-    )
-  }
+  if (!projects) return <View style={s.loading}><Spinner size={18} label={tr('m.tools.loadingProjects')} /></View>
+  if (!projects.length) return <EmptyState title={tr('m.tools.noProjects')} body={tr('m.tools.noProjectsHint')} />
   return (
-    <ListSection title={title} footer={error ? `Not refreshed: ${error}` : undefined}>
+    <ListSection title={title ?? tr('settings.nav.projects')} footer={error ? tr('m.tools.projectsStale', { why: error }) : undefined}>
       {projects.map((p) => {
         const chats = byPath.get(p.path) ?? []
-        const top = mostUrgent(chats)
+        const doing = activityOf(chats, elsewhere, tr)
+        const where = p.branch ?? (fromScan.has(p.path) ? tr('git.log.notRepo') : null)
         return (
           <ListRow
             key={p.path}
             title={p.name}
-            subtitle={p.branch ?? (fromScan.has(p.path) ? 'Not a git repository' : undefined)}
-            subtitleMono={!!p.branch}
-            subtitleTone={p.branch ? 'subtle' : 'faint'}
+            leading={<FolderIcon />}
+            subtitle={doing?.text}
+            subtitleTone={doing?.tone}
             detail={chats.length ? String(chats.length) : undefined}
-            leading={top
-              ? <RipenessDot status={dotStatus(top)} unseen={hasUnreadResult(top) || top.status === 'waiting'} size={14} />
-              : <FolderGit2 size={20} strokeWidth={1.75} color={t.colors.fgFaint} />}
-            accessibilityHint={chatCount(chats.length)}
+            trailing={p.branch ? <View style={s.branch} {...DRAWN}><Text variant="mono" tone="subtle" numberOfLines={1} ellipsizeMode="middle" style={s.shrink}>{p.branch}</Text></View> : undefined}
+            accessibilityHint={[where, chatCount(chats.length)].filter(Boolean).join(', ')}
             onPress={() => router.push({ pathname: '/project', params: { path: p.path } })}
           />
         )
@@ -89,3 +95,9 @@ export function ProjectList({ envId, instance, title = 'Projects', onRetry }: {
     </ListSection>
   )
 }
+
+const useStyles = makeStyles(() => ({
+  loading: { paddingVertical: space[8], alignItems: 'center' },
+  branch: { flexShrink: 1, minWidth: 0, maxWidth: 136 },
+  shrink: { flexShrink: 1 },
+}))

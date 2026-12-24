@@ -3,6 +3,7 @@ import { enabledPlugins, type PluginId } from '@/plugins/catalog'
 import type { PermissionMode } from '~/agents/types'
 import { AGENTS, isProvider, type AgentId } from '~/types/chat'
 import { notifyPrefsOf, type NotifyPrefs } from '~/utils/notifications'
+import { sidebarFoldsOf, type SidebarFolds } from '~/utils/sidebar'
 
 /**
  * The phone's preferences (Settings), as plain data: the desktop's Preferences, Behaviour and
@@ -14,12 +15,8 @@ export type ToolCalls = 'all' | 'hide-ok' | 'hide' | 'zen'
 /** What a message sent during a turn does: wait for the turn to end, or go to the agent right away. */
 export type FollowUp = 'queue' | 'steer'
 
-/** How Home lists chats: a folder per project (open one for its chats), or every chat in one list. */
-export type HomeView = 'projects' | 'latest'
-
-/** The four groups of chats Home and a project show. */
-export type SectionKey = 'needs' | 'working' | 'unsettled' | 'settled'
-export const SECTION_KEYS: readonly SectionKey[] = ['needs', 'working', 'unsettled', 'settled']
+/** How Home lists chats: projects as folders with their chats under them, or every chat by its status. */
+export type HomeView = 'projects' | 'status'
 
 export interface AppPrefs {
   locale: 'system' | 'en' | 'de' | 'ru'
@@ -29,8 +26,10 @@ export interface AppPrefs {
   homeView: HomeView
   /** The app version whose "What's new" the person has seen or dismissed; null before any. */
   seenVersion: string | null
-  /** Which of those groups are folded to their header. A missing key is open. */
-  foldedSections: Partial<Record<SectionKey, boolean>>
+  /** Per project path: folded on Home or not (open unless it says so), its settled and archived chats shown or not. */
+  folds: Record<string, SidebarFolds>
+  /** A list of chats by status: whether its settled ones are put away behind their row. */
+  foldedSections: { settled: boolean }
   toolCalls: ToolCalls
   /** The permission mode a new chat starts with. */
   defaultMode: PermissionMode
@@ -61,8 +60,8 @@ export const TOOL_CALLS: ReadonlyArray<{ value: ToolCalls; label: string; hint: 
 ]
 
 export const HOME_VIEWS: ReadonlyArray<{ value: HomeView; label: string; hint: string }> = [
-  { value: 'latest', label: 'Chats by status', hint: 'Needs you, Working and Settled, across every project.' },
-  { value: 'projects', label: 'By project', hint: 'A folder per project. Open one to see its chats.' },
+  { value: 'projects', label: 'By project', hint: 'A folder per project with its chats under it.' },
+  { value: 'status', label: 'By status', hint: 'Needs you, Open and Settled, across every project.' },
 ]
 
 export const DEFAULT_PREFS: AppPrefs = {
@@ -70,7 +69,8 @@ export const DEFAULT_PREFS: AppPrefs = {
   rules: [],
   projectRules: {},
   plugins: [],
-  homeView: 'latest',
+  homeView: 'projects',
+  folds: {},
   // Settled is the quietest group: it starts folded, and keeps what the person chose after that.
   foldedSections: { settled: true },
   seenVersion: null,
@@ -103,15 +103,10 @@ function projectModesOf(v: unknown): Record<string, PermissionMode> {
   return out
 }
 
-/** The saved folded groups: known keys with a yes or no, else the default (a newer or hand-edited file). */
-function foldedOf(v: unknown): Partial<Record<SectionKey, boolean>> {
-  if (!v || typeof v !== 'object') return { ...DEFAULT_PREFS.foldedSections }
-  const out: Partial<Record<SectionKey, boolean>> = {}
-  for (const k of SECTION_KEYS) {
-    const f = (v as Record<string, unknown>)[k]
-    if (typeof f === 'boolean') out[k] = f
-  }
-  return out
+/** Whether the settled chats of a list are folded away; the default for anything but a yes or no. */
+function foldedOf(v: unknown): AppPrefs['foldedSections'] {
+  const saved = v && typeof v === 'object' ? (v as Record<string, unknown>).settled : undefined
+  return { settled: flag(saved, DEFAULT_PREFS.foldedSections.settled) }
 }
 
 /** The mode a new chat in this project starts with: the project's own, else the default. */
@@ -128,7 +123,9 @@ export function normalizePrefs(raw: unknown): AppPrefs {
     projectRules: Object.fromEntries(Object.entries(o.projectRules && typeof o.projectRules === 'object' ? o.projectRules : {})
       .filter(([path]) => path.startsWith('env://')).map(([path, value]) => [path, cleanRules(value)])),
     plugins: enabledPlugins(o.plugins),
+    // The older 'latest' (every chat in one list) becomes the projects on purpose: they show the same chats now.
     homeView: oneOf(o.homeView, HOME_VIEWS.map(v => v.value), DEFAULT_PREFS.homeView),
+    folds: { ...sidebarFoldsOf(o.folds) },
     foldedSections: foldedOf(o.foldedSections),
     seenVersion: typeof o.seenVersion === 'string' && /^\d+\.\d+\.\d+$/.test(o.seenVersion) ? o.seenVersion : null,
     toolCalls: oneOf(o.toolCalls, TOOL_CALLS.map(t => t.value), DEFAULT_PREFS.toolCalls),

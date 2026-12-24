@@ -1,19 +1,33 @@
 import type { AgentCommand, AgentId, CliAgentId } from '~/types/chat'
 import { cliOf } from '~/types/chat'
+import { t } from '@/i18n'
 
 /**
- * The composer's slash command list, as pure functions: the desktop's `stores/commands.ts` (which
+ * The composer's slash command list: the desktop's `stores/commands.ts` (which
  * commands there are) and the matching in `ChatComposer.vue` (which of them a typed `/que` shows).
  * Keep both in step with the desktop.
  */
 
-/** Handled by Mango for every agent (`threads.send`: `/clear`, `/create-pr` and `/create-release`). */
+/** Handled by Mango for every agent (`threads.send`), in the desktop's order. `commandsFor` adds the words. */
 export const MANGO_COMMANDS: readonly AgentCommand[] = [
-  { name: 'ask', description: 'Ask another agent with this conversation as context', argumentHint: 'codex, claude or opencode, then your question', mango: true },
-  { name: 'clear', description: 'Start a new conversation in this chat. The agent forgets the messages above.', mango: true },
-  { name: 'create-pr', description: 'Commit, check, push and open a pull request (on GitLab a merge request) for this branch', argumentHint: '[notes, e.g. draft]', mango: true },
-  { name: 'create-release', description: 'Version, tag, push and publish a GitHub or GitLab release from the default branch', argumentHint: '[notes, e.g. minor]', mango: true },
+  { name: 'clear', mango: true },
+  { name: 'create-pr', mango: true },
+  { name: 'create-release', mango: true },
+  { name: 'handoff', mango: true },
+  { name: 'ask', mango: true },
 ]
+
+/** Mango's commands as the list shows them, in the language shown now. */
+function mangoCommands(): AgentCommand[] {
+  const shown: Record<string, Partial<AgentCommand>> = {
+    'clear': { description: t('chat.commands.clear') },
+    'create-pr': { description: t('chat.commands.createPr'), argumentHint: t('chat.commands.createPrArgs') },
+    'create-release': { description: t('chat.commands.createRelease'), argumentHint: t('chat.commands.createReleaseArgs') },
+    'handoff': { description: t('chat.commands.handoff'), argumentHint: t('chat.commands.handoffArgs') },
+    'ask': { description: t('chat.commands.ask'), argumentHint: t('chat.commands.askArgs') },
+  }
+  return MANGO_COMMANDS.map(c => ({ ...c, ...shown[c.name] }))
+}
 
 /** Stand-ins until the agent's CLI has listed its own (the desktop's fallback list). */
 export const FALLBACK_COMMANDS: Record<CliAgentId, readonly AgentCommand[]> = {
@@ -39,7 +53,7 @@ export const FALLBACK_COMMANDS: Record<CliAgentId, readonly AgentCommand[]> = {
  */
 export function commandsFor(agent: AgentId, live?: readonly AgentCommand[] | null): AgentCommand[] {
   const own = (live?.length ? live : FALLBACK_COMMANDS[cliOf(agent)] ?? []).filter(c => !MANGO_COMMANDS.some(m => m.name === c.name))
-  return [...MANGO_COMMANDS, ...own]
+  return [...mangoCommands(), ...own]
 }
 
 /** What follows the slash while only a command name is typed (lower case); null otherwise. */
