@@ -1,12 +1,12 @@
-import type { GhRepoLink } from '~/types/ipc'
+import type { CoordinatorCheck, GhRepoLink } from '~/types/ipc'
 import type { AgentId } from '~/types/chat'
 import type { Orchestration } from '~/types/orchestration'
 import { automaticPush, managed, needsRepository } from '~/utils/executionPolicy'
-import { DEFAULT_SETTINGS, leadOf, newPersona, reviewersOf, teamProblems, type EnvironmentCheck, type TeamProblemCode } from '~/utils/orchestration'
+import { DEFAULT_SETTINGS, leadOf, newPersona, reviewersOf, teamProblems, type TeamProblemCode } from '~/utils/orchestration'
 import { enforcesReadOnly } from '~/utils/runCapabilities'
 import { patchRun } from '~/utils/runDraft'
 import type { AgentAuth } from '@/remote/auth'
-import type { TeamRun } from '@/remote/teams'
+import { writable, type TeamRun } from '@/remote/teams'
 import { bindPolicy, teamOptions } from '@/remote/teamWorkflow'
 import { edited, type RunDraft } from './draft'
 
@@ -23,8 +23,8 @@ export type Stop =
   | { kind: 'problem'; code: Exclude<TeamProblemCode, 'environment-cli'>; persona?: string }
 
 export interface StartContext {
-  /** The agents' CLIs in the environment; null until they are known. */
-  installed: readonly AgentId[] | null
+  /** What the environment has: Node, the agents' CLIs, gh's sign-in; null until it is known. */
+  check: CoordinatorCheck | null
   /** Their sign-ins; null while unknown, which never stops a start: the run says what is wrong. */
   auth: readonly AgentAuth[] | null
   /** The project's repository; null for none, undefined while unknown. */
@@ -33,20 +33,17 @@ export interface StartContext {
   runs: readonly Pick<TeamRun, 'run'>[]
 }
 
-/** What `teamProblems` asks of an environment. Node and gh are not looked at from here: the start itself checks Node, and the run says when gh cannot publish. */
-function checkOf(installed: readonly AgentId[] | null): EnvironmentCheck | null {
-  if (!installed) return null
-  const has = (a: AgentId) => installed.includes(a)
-  return { node: null, nodeOk: true, clis: { claude: has('claude'), codex: has('codex'), opencode: has('opencode') }, gh: 'ready' }
-}
+/** The agents a run in the environment can use; null until they are known. */
+export const installedIn = (check: CoordinatorCheck | null): AgentId[] | null =>
+  check && (['claude', 'codex', 'opencode'] as const).filter(agent => check.clis[agent])
 
 /** The run of this project that is still open, if any: a project has one at a time. */
 export const openRun = (runs: StartContext['runs'], path: string) =>
   runs.map(r => r.run).filter(r => r.projectPath === path && !r.archived && r.status !== 'done').sort((a, b) => b.createdAt - a.createdAt)[0]
 
-/** The project's finished runs that this phone may put away: its environment drove them, and they are not yet among the earlier ones. */
-export const finishedRuns = <T extends Pick<TeamRun, 'run'>>(runs: readonly T[], path: string): T[] =>
-  runs.filter(({ run }) => run.projectPath === path && run.status === 'done' && !run.archived && run.settings.where === 'environment')
+/** The project's finished runs that this phone may put away (`writable`): they are not yet among the earlier ones. */
+export const finishedRuns = <T extends Pick<TeamRun, 'run' | 'driver'>>(runs: readonly T[], path: string): T[] =>
+  runs.filter(team => team.run.projectPath === path && team.run.status === 'done' && writable(team))
 
 /** Everything that stops a start, each once. */
 export function startStops(draft: RunDraft, ctx: StartContext): Stop[] {
@@ -55,16 +52,19 @@ export function startStops(draft: RunDraft, ctx: StartContext): Stop[] {
   const add = (stop: Stop) => { if (!stops.some(s => JSON.stringify(s) === JSON.stringify(stop))) stops.push(stop) }
   const open = openRun(ctx.runs, run.projectPath)
   if (open) add({ kind: 'run', id: open.id })
-  for (const { code, persona } of teamProblems(run, { environment: checkOf(ctx.installed) })) {
+  const start = bound(draft)
+  // The switch and the goal are bound to the record only when it starts, but gh has to be there for its issues before that.
+  for (const { code, persona } of teamProblems({ ...run, tracker: start.tracker }, { environment: ctx.check })) {
     if (code === 'environment-cli') add({ kind: 'install', agent: run.personas.find(p => p.id === persona)!.agent })
     else add({ kind: 'problem', code, ...(persona ? { persona } : {}) })
   }
+  const installed = installedIn(ctx.check)
   for (const { agent } of run.personas) {
-    if (ctx.installed?.includes(agent) && ctx.auth?.some(a => a.agent === agent && a.installed && !a.loggedIn)) add({ kind: 'signIn', agent })
+    if (installed?.includes(agent) && ctx.auth?.some(a => a.agent === agent && a.installed && !a.loggedIn)) add({ kind: 'signIn', agent })
   }
   const lead = leadOf(run)
   if (run.settings.planFirst && lead && !enforcesReadOnly(lead)) add({ kind: 'planLead', persona: lead.id })
-  if (ctx.repo !== undefined && ctx.repo?.provider !== 'github' && needsRepository(bound(draft))) add({ kind: 'github' })
+  if (ctx.repo !== undefined && ctx.repo?.provider !== 'github' && needsRepository(start)) add({ kind: 'github' })
   return stops
 }
 

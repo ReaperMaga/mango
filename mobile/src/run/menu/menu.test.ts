@@ -61,6 +61,22 @@ describe('the menu', () => {
     expect(ids(archived)).toEqual(['readGoal team issue', 'unfold', 'new earlier'])
   })
 
+  it('of a team with an API provider reads and changes nothing, on any page', () => {
+    for (const name of ['work', 'paused', 'failed', 'signoff', 'done'] as const) {
+      const provider = copy(all[name])
+      provider.run.personas[1]!.agent = 'deepseek'
+      const d = data(provider)
+      expect([name, d.mine, mayEdit(d), ids(provider)[0]]).toEqual([name, false, false, expect.stringMatching(/^readGoal team/)])
+      expect(ids(provider).join(' ')).not.toMatch(/settings|name|stop|archive/)
+      const say = () => inboxFile(provider, { kind: 'steer', team: provider, text: 'Go on', payload: { kind: 'message' } }, 'm')
+      if (provider.run.status === 'running') expect(say).toThrow(REFUSED.provider)
+      else {
+        expect(() => heldSteer(provider, { kind: 'steer', team: provider, text: 'Go on', payload: { kind: 'message' } }, 'm')).toThrow(REFUSED.provider)
+        expect(() => heldChange(provider, editAction(provider, [o => patchRun(o, { settings: { reviewRounds: 2 } })]))).toThrow(REFUSED.provider)
+      }
+    }
+  })
+
   it('offers to unfold and fold what there is to unfold and fold', () => {
     const phases = data(all.done).steps.phases.filter(p => p.layers.length)
     const every = (open: boolean) => Object.fromEntries(phases.map(p => [p.id, open]))

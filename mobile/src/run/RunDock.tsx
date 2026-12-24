@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AccessibilityInfo, Keyboard, Platform, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { isProvider, type Attachment } from '~/types/chat'
 import type { DecisionAction } from '~/types/orchestration'
 import { nextJob } from '~/utils/orchestration'
 import { resumable, runState } from '~/utils/orchestratorView'
@@ -14,14 +13,15 @@ import { phaseStepId } from '~/utils/runSteps'
 import type { RunLookup } from '~/utils/runWords'
 import { COMPOSER_PAD, ComposerBox, ComposerNotice, ComposerRow } from '@/chat/ComposerRow'
 import { formatLocale, type Key } from '@/i18n'
-import type { TeamAction } from '@/remote/teams'
+import { usesProvider, type TeamAction } from '@/remote/teams'
 import { ConfirmBox } from '@/screens/ConfirmBox'
 import { runTitle } from '@/screens/ProjectTree'
+import { useAttachments } from '@/screens/useAttachments'
 import { makeStyles, space } from '@/theme'
 import { Button, edge, line, RipenessDot, Sheet, Text } from '@/ui'
 import { DockField, type DockChoice } from './dock/DockField'
 import { DockQuestion } from './dock/DockQuestion'
-import { answerKey } from './dock/sending'
+import { answerKey, answerPayload } from './dock/sending'
 import { useRunNav, type RunPartProps } from './nav'
 import { problemText, questionText } from './problem'
 import { revealStep, runView, setRunDraft, useRunView } from './view'
@@ -61,12 +61,11 @@ export function RunDock({ data, team: state }: RunPartProps) {
   const archived = !!run.archived
   const running = run.status === 'running'
   const driven = running && team.driver === 'environment'
-  const provider = run.personas.some(p => isProvider(p.agent))
   /** What is done here reaches the run. */
-  const mine = data.mine && !provider && (!running || driven)
+  const mine = data.mine && (!running || driven)
   const next = running ? stats.job : nextJob(run)
   const status = runState(run, stats, pausing)
-  const strip = dockStrip({ run, steps, stats, state: status, archived }, shared)
+  const strip = dockStrip({ run, steps, stats, state: status, archived, prompt: data.prompt }, shared)
 
   /* ---------- the question ---------- */
   const question = dockQuestion(run)
@@ -90,6 +89,7 @@ export function RunDock({ data, team: state }: RunPartProps) {
   }, [asked, run.id])
 
   /* ---------- the field ---------- */
+  const files = useAttachments(path)
   const people = dockRecipients(run, shared)
   // While a question waits the lead gets answers to it, not messages; the others can still be written to.
   const answering = replies.length > 0
@@ -137,26 +137,38 @@ export function RunDock({ data, team: state }: RunPartProps) {
 
   /* ---------- acting on it ---------- */
   const act = (action: TeamAction) => { setAsk(null); setLate(false); return state.act(action) }
-  const answer = (action: DecisionAction, text = '', attachments: Attachment[] = []) => {
-    if (!question) return Promise.resolve(false)
+  /** What the field holds. `sent` takes just that out again: what was written or picked meanwhile is the next message. */
+  const held = (text = runView(run.id).draft.text) => {
+    const ready = files.files.filter(f => f.state === 'ready' && f.attachment)
+    return {
+      text: text.trim(),
+      attachments: ready.map(f => f.attachment!),
+      sent: () => {
+        for (const f of ready) files.remove(f.key)
+        files.clearError()
+        setRunDraft(run.id, { task: '', ...(runView(run.id).draft.text === text ? { text: '' } : {}) })
+      },
+    }
+  }
+  /** Every answer takes along what is in the field, a button's too. Only what is addressed to a member stays there for them. */
+  const respond = async (action: DecisionAction, option?: string, text?: string) => {
+    if (!question) return
+    const own = answers ? held(text) : null
     answeredHere.current = asked
-    return act({ kind: 'steer', team, payload: { kind: 'answer', id: question.id, revision: question.revision, answer: text, action, attachments } }).then((ok) => {
-      if (!ok) answeredHere.current = ''
-      return ok
+    if (await act({ kind: 'steer', team, payload: answerPayload(question, action, { option, ...own }) })) own?.sent()
+    else answeredHere.current = ''
+  }
+  const send = async (text: string) => {
+    if (answers && kind) { await respond(kind, undefined, text); return }
+    const own = held(text)
+    const sent = await act({
+      kind: 'steer', team, text: own.text, ...(steers && draft.now ? { now: true as const } : {}),
+      payload: { kind: 'message', recipient: to || undefined, task: task?.id, ...(own.attachments.length ? { attachments: own.attachments } : {}) },
     })
+    if (sent) own.sent()
   }
-  /** An option, with whatever was written to go with it. */
-  const pick = async (option: string) => {
-    const { text } = runView(run.id).draft
-    const own = answers && kind === 'answer' ? text.trim() : ''
-    if (await answer('answer', [option, own].filter(Boolean).join('\n')) && own && runView(run.id).draft.text === text) setRunDraft(run.id, { text: '' })
-  }
-  const send = (text: string, files: Attachment[]) => answers && kind
-    ? answer(kind, text, files)
-    : act({
-        kind: 'steer', team, text, ...(steers && draft.now ? { now: true as const } : {}),
-        payload: { kind: 'message', recipient: to || undefined, task: task?.id, ...(files.length ? { attachments: files } : {}) },
-      })
+  /** A file for the answer is still on its way, or did not get there: as for Send, no button answers without it. */
+  const waits = busy || answers && files.files.some(f => f.state !== 'ready')
 
   /* ---------- how it stands ---------- */
   const lead = people[0]?.label ?? ''
@@ -170,7 +182,7 @@ export function RunDock({ data, team: state }: RunPartProps) {
     if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(text)
   }, [text])
   const notes = [
-    archived ? '' : running && !driven ? t('orchestrator.overview.elsewhere') : provider ? t('m.runDock.provider') : !data.mine ? t('m.runDock.computer') : '',
+    archived ? '' : running && !driven ? t('orchestrator.overview.elsewhere') : usesProvider(run) ? t('m.runDock.provider') : !data.mine ? t('m.runDock.computer') : '',
     dockNote(run, next, lookup),
     dockRetry(run, lookup, formatLocale()).join(' · '),
     archived ? '' : dockStale(data.projection.live, lookup, formatLocale()),
@@ -191,8 +203,8 @@ export function RunDock({ data, team: state }: RunPartProps) {
     actions.has('addPhase') ? <Button key="phase" size="sm" variant="primary" label={t('teamUI.addPhase')} disabled={busy} onPress={addPhase} /> : null,
     canResume ? <Button key="resume" size="sm" variant={primary} label={t('orchestrator.overview.resume')} disabled={busy} onPress={() => setAsk({ kind: 'resume' })} /> : null,
     mine && question && !sent && about ? <Button key="show" size="sm" variant="ghost" label={t('runUI.evidence')} onPress={() => nav.step(phaseStepId(about))} /> : null,
-    actions.has('sign') ? <Button key="sign" size="sm" variant="primary" label={t('runUI.sign')} disabled={busy} onPress={() => void answer('approve')} /> : null,
-    actions.has('approve') ? <Button key="approve" size="sm" variant="primary" label={t(driven ? 'teamUI.approve' : 'm.run.approvePlan')} disabled={busy} onPress={() => void answer('approve')} /> : null,
+    actions.has('sign') ? <Button key="sign" size="sm" variant="primary" label={t('runUI.sign')} disabled={waits} onPress={() => void respond('approve')} /> : null,
+    actions.has('approve') ? <Button key="approve" size="sm" variant="primary" label={t(driven ? 'teamUI.approve' : 'm.run.approvePlan')} disabled={waits} onPress={() => void respond('approve')} /> : null,
     mine && actions.has('newRun') ? <Button key="new" size="sm" label={t('orchestrator.overview.newRun')} onPress={nav.setup} /> : null,
   ].filter(Boolean)
   function addPhase() {
@@ -220,9 +232,9 @@ export function RunDock({ data, team: state }: RunPartProps) {
               text={rules.cap === 'mandatoryCap' ? '' : questionText(question.question, t)}
               options={replies.includes('answer') ? question.options ?? [] : []}
               label={t('runUI.answer')}
-              disabled={busy}
+              disabled={waits}
               typing={typing}
-              onPick={(option) => { void pick(option) }}
+              onPick={(option) => { void respond('answer', option) }}
             >
               {rules.cap ? <Text variant="bodySm" tone="muted">{t(`runUI.${rules.cap}`)}</Text> : null}
             </DockQuestion>
@@ -249,7 +261,7 @@ export function RunDock({ data, team: state }: RunPartProps) {
         ? (
             <DockField
               id={run.id}
-              path={path}
+              files={files}
               draft={draft}
               about={answers ? undefined : task && redactCredentials(task.title)}
               choices={choices}
@@ -257,12 +269,12 @@ export function RunDock({ data, team: state }: RunPartProps) {
               busy={busy}
               focus={focus}
               status={top}
-              hint={(files) => {
+              hint={() => {
                 if (answers) return running ? '' : t('orchestrator.messages.hintPaused', { lead })
                 // Saving a message never starts the team from here, a finished run's neither.
-                return run.status === 'done' && !to ? t('orchestrator.messages.hintPaused', { lead }) : messageHint(run, { to, now: draft.now, files }, shared)
+                return run.status === 'done' && !to ? t('orchestrator.messages.hintPaused', { lead }) : messageHint(run, { to, now: draft.now, files: held().attachments }, shared)
               }}
-              onSend={send}
+              onSend={(text) => { void send(text) }}
             />
           )
         : <ComposerBox>{top}</ComposerBox>}

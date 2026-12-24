@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('@react-native-async-storage/async-storage', () => ({ default: { getItem: async () => null, setItem: async () => {}, removeItem: async () => {} } }))
 
 import type { AgentId } from '~/types/chat'
+import type { CoordinatorCheck } from '~/types/ipc'
 import type { Orchestration } from '~/types/orchestration'
 import { newOrchestration, normalizeOrchestration, reviewersOf, teamProblems, workersOf } from '~/utils/orchestration'
 import { addRunPersona, changeRunPersona, patchRun, withWorker, withWorkerOn } from '~/utils/runDraft'
@@ -18,7 +19,8 @@ const path = 'env://host/dev/home/agent/shop'
 const D = { agent: 'claude' as const, model: 'opus', effort: 'high' }
 const ALL: AgentId[] = ['claude', 'codex', 'opencode']
 const github = { provider: 'github', host: 'github.com', owner: 'org', repo: 'shop' } as const
-const ctx: StartContext = { installed: ALL, auth: [], repo: github, runs: [] }
+const ready = (agents = ALL): CoordinatorCheck => ({ node: 'v22.14.0', nodeOk: true, clis: { claude: agents.includes('claude'), codex: agents.includes('codex'), opencode: agents.includes('opencode') }, gh: 'ready' })
+const ctx: StartContext = { check: ready(), auth: [], repo: github, runs: [] }
 const auth = (agent: AgentId, loggedIn: boolean) => ({ agent, installed: true, loggedIn }) as AgentAuth
 const none = () => D
 let n = 0
@@ -43,7 +45,7 @@ describe('what stops a start', () => {
     changeRunPersona(d.run, codex.id, { agent: 'codex', model: 'default' })
     const open = addRunPersona(d.run, 'reviewer', 'security', none)!
     changeRunPersona(d.run, open.id, { agent: 'opencode', model: 'default' })
-    const stops = startStops(d, { ...ctx, installed: ['claude', 'codex'], auth: [auth('claude', true), auth('codex', false)] })
+    const stops = startStops(d, { ...ctx, check: ready(['claude', 'codex']), auth: [auth('claude', true), auth('codex', false)] })
     expect(stops).toContainEqual({ kind: 'problem', code: 'no-goal' })
     expect(stops).toContainEqual({ kind: 'problem', code: 'unnamed', persona: reviewersOf(d.run)[0]!.id })
     expect(stops).toContainEqual({ kind: 'install', agent: 'opencode' })
@@ -53,8 +55,24 @@ describe('what stops a start', () => {
   })
 
   it('waits for the agents, but not for a sign-in or a repository nobody could read', () => {
-    expect(startStops(draft(), { ...ctx, installed: null })).toEqual([{ kind: 'problem', code: 'environment-checking' }])
+    expect(startStops(draft(), { ...ctx, check: null })).toEqual([{ kind: 'problem', code: 'environment-checking' }])
     expect(startStops(draft('Build it', true), { ...ctx, auth: null, repo: undefined })).toEqual([])
+  })
+
+  it('is a missing or old Node, whatever the goal', () => {
+    for (const check of [{ ...ready(), node: null, nodeOk: false }, { ...ready(), node: 'v18.20.4', nodeOk: false }])
+      expect(startStops(draft(), { ...ctx, check })).toEqual([{ kind: 'problem', code: 'environment-node' }])
+  })
+
+  it('is a signed-out or missing gh, once the run plans on GitHub: by the switch or by what the goal asks', () => {
+    for (const gh of ['signed-out', 'missing'] as const) {
+      const there = { ...ctx, check: { ...ready(), gh } }
+      expect(startStops(draft(), there)).toEqual([])
+      for (const d of [draft('Build it', true), draft('Build it. Open a pull request for every phase.')]) {
+        expect(startFacts(d)).toContain('issues')
+        expect(startStops(d, there)).toEqual([{ kind: 'problem', code: 'environment-gh' }])
+      }
+    }
   })
 
   it('leads to the run of this project that is still open, never another project or a done or archived one', () => {
@@ -64,14 +82,15 @@ describe('what stops a start', () => {
     expect(startStops(draft(), { ...ctx, runs: [...runs, run('open', { status: 'paused' })] })).toEqual([{ kind: 'run', id: 'open' }])
   })
 
-  it('puts away only the finished runs of this project that its environment drove', () => {
+  it('puts away only the finished runs of this project that this phone may write', () => {
     const run = (id: string, more: Partial<Orchestration>, where: 'environment' | 'here' = 'environment') => {
       const o = { ...newOrchestration(path, D), id, ...more }
       o.settings = { ...o.settings, where }
-      return { run: o }
+      return { run: o, driver: null as string | null }
     }
     const runs = [run('done', { status: 'done' }), run('put', { status: 'done', archived: true }), run('open', { status: 'paused' }),
-      run('laptop', { status: 'done' }, 'here'), run('other', { status: 'done', projectPath: path + '2' })]
+      run('laptop', { status: 'done' }, 'here'), { ...run('driven', { status: 'done' }), driver: 'laptop' },
+      run('provider', { status: 'done', personas: [{ ...newOrchestration(path, D).personas[0]!, agent: 'deepseek' }] }), run('other', { status: 'done', projectPath: path + '2' })]
     expect(finishedRuns(runs, path).map(r => r.run.id)).toEqual(['done'])
   })
 

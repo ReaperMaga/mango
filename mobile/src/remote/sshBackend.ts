@@ -1,8 +1,8 @@
-import { isProvider } from '~/types/chat'
 import { coordinatorGone, wrapRun } from '~/utils/sharedRuns'
 import { componentScripts, coordinatorCode } from './coordinatorCode'
 import { componentCommand } from './components'
-import { ACTIVE_TEAMS, LAUNCH, CONTROL_TEAM, REFUSED, drivenThere, heldChange, heldSteer, inboxFile, pausedRecheck, readTeam, teamId, type TeamRun } from './teams'
+import { ACTIVE_TEAMS, LAUNCH, CONTROL_TEAM, REFUSED, drivenThere, heldChange, heldSteer, inboxFile, pausedRecheck, readTeam, teamId, usesProvider, type TeamRun } from './teams'
+import { COORDINATOR_CHECK, parseCheck } from './coordinatorCheck'
 import type { AgentId } from '~/types/chat'
 import type { Orchestration } from '~/types/orchestration'
 import type { AgentTransport, SpawnFn } from '~/agents/types'
@@ -1090,6 +1090,13 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
         : team).sort((a, b) => b.run.updatedAt - a.run.updatedAt)
     },
 
+    async coordinatorCheck(path) {
+      const p = placeOf(path)
+      const r = await exec(p, true, [], ['sh', '-c', COORDINATOR_CHECK, 'mango-check'], { timeoutMs: 60_000 })
+      if (r.code !== 0) throw new Error(explain(p.env, r.code, r.stderr, r.stdout, now()))
+      return parseCheck(r.stdout)
+    },
+
     async teamAction(path, action) {
       const at = parseProjectPath(path)
       const p = placeOf(path)
@@ -1097,8 +1104,9 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
       const id = teamId(run.id)
       if (run.projectPath !== path) throw new Error(REFUSED.workspace)
       if (run.settings.where !== 'environment') throw new Error(REFUSED.elsewhere)
+      if ((action.kind === 'pause' || action.kind === 'stop') && usesProvider(run)) throw new Error(REFUSED.provider)
       if (action.kind === 'start' || action.kind === 'resume') {
-        if (!coordinatorCode || run.settings.mode !== 'auto' || run.personas.some(person => isProvider(person.agent))) throw new Error('Use a CLI team in full auto mode.')
+        if (!coordinatorCode || run.settings.mode !== 'auto' || usesProvider(run)) throw new Error('Use a CLI team in full auto mode.')
         if (action.kind === 'resume' && !['draft', 'paused', 'failed'].includes(run.status)) throw new Error('Refresh the run before resuming.')
         const installed = await this.agentsInstalled(p.env, p.instance)
         if (run.personas.some(person => !installed.includes(person.agent))) throw new Error('Install the selected agents in Settings first.')

@@ -63,7 +63,7 @@ export function RunList({ team: state }: { team: TeamState }) {
 
 function Row({ team: { run }, onPress }: { team: TeamRun; onPress: () => void }) {
   const t = useT()
-  const chats = useRunChats(run)
+  const { chats } = useRunChats(run)
   const list = Object.values(chats)
   // The words Home has for it; the chats come as shown already.
   const { text, tone, needsYou } = runText(run, list, {}, t)

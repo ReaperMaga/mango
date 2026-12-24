@@ -45,6 +45,8 @@ src/ssh/             types.ts (the contract), native.ts (wrapper), mock.ts, inde
 src/remote/          the environment: auth.ts (agent sign-in status: the desktop's `auth.rs`, read-only), shell.ts (quoting, command lines, validators: ports of envs/ssh.rs and envs/mod.rs),
                      shareLink.ts (envs/token.rs, join.rs), git.ts, sshBackend.ts (chats_remote.rs, git.rs, agent_proc.rs),
                      agentRun.ts (a run that reattaches after a dropped connection),
+                     teams.ts (runs: what the phone reads, sends and saves; `writable` says which runs it may change at all) + coordinatorCheck.ts (Node, CLIs and gh
+                     before a start: `CHECK` of coordinator.rs byte for byte),
                      github.ts + releases.ts (gh inside the environment: pull requests, jobs, releases; ports of github.rs, releases.rs),
                      gitlab.ts + gitlabItems.ts + gitlabReleases.ts (glab inside the environment: forge detection, merge requests, CI job traces,
                      releases and pipelines; ports of gitlab.rs, gitlab_items.rs, gitlab_releases.rs), forge.ts (links on either forge),

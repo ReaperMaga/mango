@@ -1,4 +1,6 @@
-import type { TeamMessage } from '~/types/orchestration'
+import type { Attachment } from '~/types/chat'
+import type { Decision, DecisionAction, TeamMessage } from '~/types/orchestration'
+import type { InboxPayload } from '~/utils/runInbox'
 
 /** What the phone has sent and a run's copy does not show yet. Pure (`sending.test.ts`). */
 
@@ -7,6 +9,11 @@ export const ANSWER_UNCONFIRMED = 'Your answer was sent. Refresh to check whethe
 
 /** Names a question as it was asked: changed, it is another one. */
 export const answerKey = (d: { id: string; revision: number }): string => `${d.id}:${d.revision}`
+
+/** The answer a button or Send gives: the option pressed, then what was written to go with it, and the files of the field. */
+export const answerPayload = (d: Pick<Decision, 'id' | 'revision'>, action: DecisionAction, said: { option?: string; text?: string; attachments?: Attachment[] }): Extract<InboxPayload, { kind: 'answer' }> => ({
+  kind: 'answer', id: d.id, revision: d.revision, answer: [said.option, said.text?.trim()].filter(Boolean).join('\n'), action, attachments: said.attachments ?? [],
+})
 
 export interface SentMessage {
   message: TeamMessage

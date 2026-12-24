@@ -7,7 +7,7 @@ import { MOCK_RUNS, MOCK_RUNS_PATH, mockRunId, type MockRun } from '@/remote/moc
 import { heldSteer, inboxFile, type SteerAction, type TeamRun } from '@/remote/teams'
 import { runData } from '../data'
 import type { RunDraft } from '../view'
-import { canComment, canConfirm, canSteer, draftAbout, fileRows, provenChecks, plannedTasks } from './facts'
+import { canComment, canConfirm, canSteer, draftAbout, filePatches, fileRows, provenChecks, plannedTasks } from './facts'
 
 // The stores bring React Native; the facts are worked out without them.
 vi.mock('@/state/threads', () => ({ useThreads: () => undefined }))
@@ -47,6 +47,8 @@ describe('what the person may do', () => {
     // Wherever the dock takes a message, a resting run too.
     for (const name of ['work', 'paused', 'failed', 'done'] as const) expect([name, canComment(data(all[name]))]).toEqual([name, true])
     expect(canComment(data(all.elsewhere))).toBe(false)
+    const provider = { ...all.work, run: { ...all.work.run, personas: all.work.run.personas.map((p, i) => (i ? p : { ...p, agent: 'deepseek' as const })) } }
+    expect([canSteer(data(provider)), canComment(data(provider))]).toEqual([false, false])
     // What the lead gets while a question waits answers it; a reviewer can still be written to.
     expect(canComment(data(all.question))).toBe(false)
     expect(canComment(data(all.question), { kind: 'review', who: 'r1' } as Step)).toBe(true)
@@ -60,6 +62,8 @@ describe('what the person may do', () => {
     expect(canConfirm(data(all.signoff), phase, phase.criteria!.find(c => c.method === 'test')!)).toBe(false)
     expect(canConfirm(data(all.signoff), { ...phase, status: 'done' }, manual)).toBe(false)
     expect(canConfirm(data({ ...all.signoff, driver: 'laptop' }), phase, manual)).toBe(false)
+    const personas = run.personas.map(p => ({ ...p, agent: 'deepseek' as const }))
+    expect(canConfirm(data({ ...all.signoff, run: { ...run, personas } }), phase, manual)).toBe(false)
   })
 })
 
@@ -125,4 +129,17 @@ it('names each changed file with its part of the patch', () => {
   expect(rows).toMatchObject([{ path: 'src/new.ts', name: 'new.ts', folder: 'src', kind: 'A' }, { name: 'readme.md', folder: '', kind: 'M', patch: '' }])
   expect(rows[0]!.patch).toContain('+one')
   expect(fileRows(undefined)).toEqual([])
+})
+
+it('finds what was saved of a file in every phase that changed it', () => {
+  const part = (path: string, line: string) => [`diff --git a/${path} b/${path}`, `--- a/${path}`, `+++ b/${path}`, '@@ -1 +1 @@', '-old', `+${line}`, ''].join('\n')
+  const phase = (id: string, files: string[], patch: string) => ({ id, changes: { files, patch } }) as unknown as Phase
+  const phases = [phase('p1', ['a.ts', 'b.ts'], part('a.ts', 'one') + part('b.ts', 'other')), phase('p2', ['b.ts'], part('b.ts', 'two')), phase('p3', ['a.ts'], ''), { id: 'p4' } as Phase]
+  const found = filePatches(phases, 'a.ts')
+  expect(found.map(f => f.phase.id)).toEqual(['p1', 'p3'])
+  expect(found[0]!.patch).toContain('+one')
+  expect(found[0]!.patch).not.toContain('+other')
+  // Named, but nothing of it was saved: the sheet says so.
+  expect(found[1]!.patch).toBe('')
+  expect(filePatches(phases, 'c.ts')).toEqual([])
 })

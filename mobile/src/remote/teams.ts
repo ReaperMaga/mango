@@ -1,5 +1,6 @@
 import { GOAL_MAX, MESSAGE_MAX, addMessage, normalizeOrchestration, requestRecheck } from '~/utils/orchestration'
 import { ENVIRONMENT, unwrapRun, asRunningElsewhere } from '~/utils/sharedRuns'
+import { isProvider } from '~/types/chat'
 import type { Orchestration } from '~/types/orchestration'
 import type { EnvRemote } from './types'
 import { parseEnvPath } from '~/utils/envPath'
@@ -40,6 +41,7 @@ export const REFUSED = {
   answer: 'This question has changed. Refresh the run.',
   large: 'That message is too large. Send fewer or smaller files.',
   change: 'That cannot be changed now.',
+  provider: 'This team uses an API provider. Its key stays on your computers, so steer the run there.',
 } as const
 
 export function teamId(id: string) {
@@ -62,6 +64,13 @@ const copyOf = (o: Orchestration): Orchestration => JSON.parse(JSON.stringify(o)
 
 /** The environment's coordinator drives the run now. */
 export const drivenThere = (team: TeamRun) => team.run.status === 'running' && team.driver === ENVIRONMENT
+
+/** Somebody in its team works through an API provider. The phone has no keys, so it could never let such a run go on. */
+export const usesProvider = (run: Pick<Orchestration, 'personas'>) => run.personas.some(p => isProvider(p.agent))
+
+/** This phone may write to the run: its environment drives it, or nobody does. Any other run is only looked at, on every screen. */
+export const writable = ({ run, driver }: Pick<TeamRun, 'run' | 'driver'>) =>
+  !run.archived && run.settings.where === 'environment' && (driver === ENVIRONMENT || driver === null) && !usesProvider(run)
 
 /** What a steer says, checked as `sendMessage` and `_submit` in the desktop's store do. Too long is refused, never cut. */
 function said(action: SteerAction) {
@@ -101,6 +110,7 @@ export function applySteer(copy: Orchestration, action: SteerAction, id: string,
 /** The inbox file for the coordinator driving `latest`: what `message_json` in the desktop's `coordinator.rs` writes. */
 export function inboxFile(latest: TeamRun, action: SteerAction, id: string) {
   if (!drivenThere(latest) || latest.run.settings.where !== 'environment') throw new Error(REFUSED.elsewhere)
+  if (usesProvider(latest.run)) throw new Error(REFUSED.provider)
   // The coordinator drops what its reducers refuse without a word, so they are asked here first.
   applySteer(copyOf(latest.run), action, id, Date.now())
   const { text, goal, steer, payload } = said(action)
@@ -113,6 +123,7 @@ function held(latest: TeamRun, seen: TeamRun) {
   const { run } = latest
   if (run.id !== seen.run.id || run.projectPath !== seen.run.projectPath) throw new Error(REFUSED.workspace)
   if (run.settings.where !== 'environment') throw new Error(REFUSED.elsewhere)
+  if (usesProvider(run)) throw new Error(REFUSED.provider)
   if (run.status === 'running') throw new Error(latest.driver === ENVIRONMENT ? REFUSED.driven : REFUSED.elsewhere)
   if (latest.rev !== seen.rev) throw new Error(REFUSED.changed)
   return copyOf(run)

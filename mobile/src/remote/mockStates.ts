@@ -32,7 +32,7 @@ export async function answered<T>(state: MockState | null, answer: () => T | Pro
 /** Whether a call only reads: these methods always do, the others say so by what they are asked. */
 const always = () => true
 const READS: { [K in keyof RemoteBackend]?: (...args: Parameters<Extract<RemoteBackend[K], (...a: never[]) => unknown>>) => boolean } = {
-  check: always, instances: always, projects: always, agentsInstalled: always, agentAuth: always, teamRuns: always,
+  check: always, instances: always, projects: always, agentsInstalled: always, agentAuth: always, teamRuns: always, coordinatorCheck: always,
   chatsList: always, chatsFetch: always, chatImage: always,
   projectFile: (_path, tool) => tool.kind !== 'save',
   // Connecting a shell; an install or a sign-in is something a person starts.
@@ -52,6 +52,7 @@ const EMPTY: { [K in keyof RemoteBackend]?: (answer: Awaited<ReturnType<Extract<
   agentsInstalled: () => [],
   agentAuth: list => list.map(a => ({ ...a, installed: false, version: null, loggedIn: false, account: null, plan: null, method: null, detail: null })),
   teamRuns: () => [],
+  coordinatorCheck: () => ({ node: null, nodeOk: false, clis: { claude: false, codex: false, opencode: false }, gh: 'missing' }),
   chatsList: () => [],
   projectFile: (result, _path, tool) => (tool.kind === 'list' ? { entries: [] } : result),
   gitTool: (text, _path, tool) => (tool.kind === 'history' ? '' : text),

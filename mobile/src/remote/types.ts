@@ -133,6 +133,8 @@ export interface RemoteBackend {
   /** Connect and run a trivial command; rejects with a message a person can act on. */
   check(env: Env): Promise<void>
   teamRuns(path: string | EnvRemote): Promise<import('./teams').TeamRun[]>
+  /** What a run would find in the project's environment: Node, the agents' CLIs, gh's sign-in. */
+  coordinatorCheck(path: string): Promise<import('~/types/ipc').CoordinatorCheck>
   teamAction(path: string, action: import('./teams').TeamAction): Promise<void>
   installComponent(envId: string, instance: string, id: import('./components').ComponentId): Promise<void>
   power(env: Env, instance: string, action: 'start' | 'stop'): Promise<void>

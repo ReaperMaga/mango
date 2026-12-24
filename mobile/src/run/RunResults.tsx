@@ -12,6 +12,9 @@ import { edge, ListRow, ListSection, Select, Text } from '@/ui'
 import { CheckRow } from './CheckRows'
 import { RunBody } from './RunBody'
 import { useRunNav, type RunPartProps } from './nav'
+import { PullRow } from './step/Delivery'
+import { filePatches } from './step/facts'
+import { DiffSheet } from './step/Files'
 import { setRunView, useRunView } from './view'
 import { EvidenceDetail } from './views/EvidenceDetail'
 import { ResultPictures } from './views/ResultPictures'
@@ -21,7 +24,7 @@ import { useRunWords } from './words'
 /** So many paths are listed; a longer list is read in Changes. */
 const MAX_FILES = 100
 
-/** What a run made (the desktop's `OrchestratorMade.vue`): its last word, pictures, checks, test runs, reports, files. One phase or all, newest first. */
+/** What a run made (the desktop's `OrchestratorMade.vue`): its last word, pictures, checks, test runs, reports, files with their diffs, pull requests. One phase or all, newest first. */
 export function RunResults({ data, team }: RunPartProps) {
   const { run, steps, path } = data
   const s = useStyles()
@@ -30,6 +33,7 @@ export function RunResults({ data, team }: RunPartProps) {
   const nav = useRunNav(path, run.id)
   const made = runResults(run, data.groups, useRunView(run.id).only)
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set())
+  const [file, setFile] = useState<string | null>(null)
   const toggle = (id: string) => setOpened((old) => {
     const next = new Set(old)
     if (!next.delete(id)) next.add(id)
@@ -134,7 +138,7 @@ export function RunResults({ data, team }: RunPartProps) {
         {files.length
           ? (
               <UnfoldRow title={t('teamUI.made.changed')} value={String(made.files.length)} {...fold('files')} rows>
-                {files.map(f => <ListRow key={f} title={redactCredentials(f)} mono titleLines={2} level={1} />)}
+                {files.map(f => <ListRow key={f} title={redactCredentials(f)} mono titleLines={2} level={1} accessibilityHint={t('m.runStep.openDiff')} onPress={() => setFile(f)} />)}
                 {more > 0 ? <Text variant="caption" tone="subtle" style={s.none}>{t('m.runViews.moreFiles', { n: more }, more)}</Text> : null}
               </UnfoldRow>
             )
@@ -156,6 +160,12 @@ export function RunResults({ data, team }: RunPartProps) {
               </UnfoldRow>
             )
           : <ListRow title={t('teamUI.made.commits')} detail="0" />}
+        {made.phases.map(p => <PullRow key={p.id} run={run} phase={p} t={t} where={words.phaseName(p)} />)}
+        <DiffSheet
+          path={file}
+          parts={file === null ? [] : filePatches(made.phases, file).map(({ phase, patch }) => ({ title: words.phaseName(phase), patch }))}
+          onClose={() => setFile(null)}
+        />
       </ListSection>
     </RunBody>
   )

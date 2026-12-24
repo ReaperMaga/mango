@@ -89,6 +89,8 @@ export function GoalSheet({ data, team: state }: RunPartProps) {
   const pick = (source: AttachSource) => {
     setPicking(false)
     setFull(false)
+    // The sheet stays and only shows something else, so there is nothing to wait for (`SHEET_GONE`): iOS shows the picker over it,
+    // as Expo presents it from the topmost controller that is not on its way out (`currentViewController`).
     void files.add(source)
   }
   /** A goal changed meanwhile is said once and shown: the next press replaces that one. */

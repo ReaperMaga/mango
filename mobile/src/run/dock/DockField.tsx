@@ -1,14 +1,13 @@
 import { useState, type ReactNode } from 'react'
 import { X } from 'lucide-react-native'
-import type { Attachment } from '~/types/chat'
 import { MESSAGE_MAX } from '~/utils/orchestration'
 import { ChatComposer, TextButton } from '@/chat/ChatComposer'
 import { ComposerNotice, ComposerRow } from '@/chat/ComposerRow'
 import { useT } from '@/i18n'
 import { OptionSheet, type Option } from '@/screens/OptionSheet'
-import { useAttachments, type AttachSource } from '@/screens/useAttachments'
+import type { AttachSource, useAttachments } from '@/screens/useAttachments'
 import { IconButton, ListRow, ListSection, Sheet, SHEET_GONE, Text } from '@/ui'
-import { runView, setRunDraft, type RunDraft } from '../view'
+import { setRunDraft, type RunDraft } from '../view'
 
 /** One choice in the bar: a word that opens its sheet. */
 export interface DockChoice {
@@ -21,10 +20,10 @@ export interface DockChoice {
   onChange: (value: string) => void
 }
 
-/** The run's one field: what is written, its files, and in its bar who gets it and when. The text and the files go only once they were sent. */
-export function DockField({ id, path, draft, about, choices, placeholder, busy, focus, status, hint, onSend }: {
+/** The run's one field: what is written, its files, and in its bar who gets it and when. The dock empties it once it was sent: its buttons send what is in it too. */
+export function DockField({ id, files, draft, about, choices, placeholder, busy, focus, status, hint, onSend }: {
   id: string
-  path: string
+  files: ReturnType<typeof useAttachments>
   draft: RunDraft
   /** The task the message is about. */
   about?: string
@@ -34,22 +33,14 @@ export function DockField({ id, path, draft, about, choices, placeholder, busy, 
   focus: number
   status: ReactNode
   /** What happens to it, once something is written. */
-  hint: (files: readonly Attachment[]) => string
-  /** Whether it was sent. */
-  onSend: (text: string, files: Attachment[]) => Promise<boolean>
+  hint: () => string
+  /** `text` is what goes, which a dictated message has before the draft does. */
+  onSend: (text: string) => void
 }) {
   const t = useT()
-  const files = useAttachments(path)
   const [picking, setPicking] = useState<number | 'files' | null>(null)
-  const ready = files.files.flatMap(f => (f.state === 'ready' && f.attachment ? [f.attachment] : []))
   const long = draft.text.trim().length > MESSAGE_MAX
-  const under = long ? t('m.runDock.messageLong') : draft.text.trim() || ready.length ? hint(ready) : ''
-  const send = async (text: string) => {
-    if (!await onSend(text.trim(), ready)) return
-    files.take()
-    // What was written meanwhile is the next message.
-    setRunDraft(id, { task: '', ...(runView(id).draft.text === text ? { text: '' } : {}) })
-  }
+  const under = long ? t('m.runDock.messageLong') : draft.text.trim() || files.files.some(f => f.state === 'ready') ? hint() : ''
   const pick = (source: AttachSource) => {
     setPicking(null)
     setTimeout(() => { void files.add(source) }, SHEET_GONE)
@@ -59,7 +50,7 @@ export function DockField({ id, path, draft, about, choices, placeholder, busy, 
       <ChatComposer
         value={draft.text}
         onChangeText={text => setRunDraft(id, { text })}
-        onSend={(text) => { void send(text) }}
+        onSend={onSend}
         // The agent's own controls are not shown: a run's members each have their model.
         agent="claude"
         model="default"

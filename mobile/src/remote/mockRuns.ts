@@ -88,7 +88,7 @@ interface Scene {
   /** What a turn answers; null: it is still going at the moment the run shows. */
   turn: (asked: Asked) => Answer | null
   /** What happened after the last turn. */
-  after?: (o: Orchestration, now: number) => void
+  after?: (o: Orchestration, now: number, chats: ReadonlyMap<string, Thread>) => void
 }
 
 const MINUTES: Partial<Record<NonNullable<MockJob>, number>> = { plan: 6, assign: 3, work: 17, build: 9, review: 7, fix: 11, check: 5, wrap: 3, steer: 2 }
@@ -349,10 +349,17 @@ const SCENES: Record<MockRun, Scene> = {
   },
 
   elsewhere: {
-    title: 'Faster product pages', goal: 'Make the slowest product page answer within 200 ms.', settings: { where: 'here' },
+    title: 'Faster product pages', goal: 'Make the slowest product page answer within 200 ms.', settings: { where: 'here', mode: 'ask' },
     workers: 2, reviewers: [API], ago: 1, driver: 'studio-desktop',
     turn: a => a.job === 'plan' ? plan([{ title: 'Measure and fix the slowest queries', goal: 'Find them, then fix them.', tasks: [task('measure', 'Measure', 'Time each query.', ['bench/pages.ts']), task('cache', 'Cache prices', 'Keep them for a minute.', ['src/prices/cache.ts'])] }])
       : a.job === 'work' ? null : ordinary(a),
+    // It works in Ask first there, and one of its members waits for a permission.
+    after(o, _now, chats) {
+      const chat = chats.get(o.chats[o.personas.filter(p => p.role === 'worker')[1]!.id]!)!
+      chat.mode = 'ask'
+      chat.status = 'waiting'
+      chat.messages.at(-1)!.parts.push({ type: 'approval', command: 'pnpm bench --write', reason: 'Runs a command', state: 'pending' })
+    },
   },
 
   legacy: {
@@ -544,7 +551,7 @@ async function play(name: MockRun, now: number, pull: (branch: string, base: str
   if (over) await driving
   // The engine may still hold the record of a run shown under way: it goes on with copies.
   const shown: Played = { ...run, o: clone(o), chats: new Map([...run.chats].map(([id, t]) => [id, clone(t)])) }
-  scene.after?.(shown.o, clock)
+  scene.after?.(shown.o, clock, shown.chats)
   shown.o.updatedAt = clock
   const by = now - scene.ago * MIN - clock
   shift(shown.o, began, by)

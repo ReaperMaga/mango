@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useFocusEffect } from 'expo-router'
-import type { GhRepoLink } from '~/types/ipc'
-import type { AgentId } from '~/types/chat'
+import type { CoordinatorCheck, GhRepoLink } from '~/types/ipc'
 import { parseEnvPath } from '~/utils/envPath'
 import { useAgentModels } from '@/agents/models'
 import { backend } from '@/remote'
@@ -12,12 +11,14 @@ import { usePrefs } from '@/state/prefs'
 import { newChatDefaults } from '@/state/prefsModel'
 import { useTeamRuns } from '@/state/teamRuns'
 import { useRunDrafts } from './draft'
+import { installedIn } from './start'
 
 /** The project's draft, made when there is none, and what the environment has for it: read as its page opens and each time one comes back to it. */
 export function useSetupFacts(path: string) {
   const at = useMemo(() => parseEnvPath(path), [path])
   const env = useEnvs(st => st.envs.find(e => e.id === at?.hostId) ?? null)
-  const [installed, setInstalled] = useState<AgentId[] | null>(null)
+  const [check, setCheck] = useState<CoordinatorCheck | null>(null)
+  const installed = useMemo(() => installedIn(check), [check])
   const [auth, setAuth] = useState<AgentAuth[] | null>(null)
   const [repo, setRepo] = useState<GhRepoLink | null | undefined>(undefined)
   const [git, setGit] = useState<boolean | undefined>(undefined)
@@ -27,13 +28,13 @@ export function useSetupFacts(path: string) {
   const read = useCallback(async () => {
     if (!env || !at) return
     setError(null)
-    // What only locks a choice or warns stays unknown when it cannot be read; the agents decide whether it can start.
+    // What only locks a choice or warns stays unknown when it cannot be read; Node, the agents and gh decide whether it can start.
     void backend.agentAuth(env, at.instance).then(setAuth, () => {})
     void backend.ghRepo(path).then(setRepo, () => {})
     void backend.gitState(path).then(g => setGit(g.repo), () => {})
     void backend.teamRuns(path).then(list => useTeamRuns.getState().save(list), () => {})
     try {
-      setInstalled(await backend.agentsInstalled(env, at.instance))
+      setCheck(await backend.coordinatorCheck(path))
     } catch (e) {
       setError(messageOf(e))
     }
@@ -54,7 +55,7 @@ export function useSetupFacts(path: string) {
   }, [ready, loaded, at, path, agent, model, effort])
 
   return {
-    env, at, draft, installed, auth, repo, git, error, retry: read,
+    env, at, draft, check, installed, auth, repo, git, error, retry: read,
     runs: useMemo(() => Object.values(runs).filter(r => r.run.projectPath === path), [runs, path]),
   }
 }

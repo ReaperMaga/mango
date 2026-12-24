@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import type { Thread } from '~/types/chat'
-import type { Orchestration } from '~/types/orchestration'
+import { waitingFor, type Thread } from '~/types/chat'
+import type { Orchestration, Persona } from '~/types/orchestration'
 import type { GraphLiveState } from '~/types/runGraph'
 import { statsOf, type OrchestrationStats } from '~/utils/orchestration'
 import { projectRun, type RunProjection } from '~/utils/runGraph'
 import { placeShots, runSteps, type RunSteps } from '~/utils/runSteps'
 import { captureGroups, capturesOf, type Capture } from '~/utils/runWorkspace'
-import type { TeamRun } from '@/remote/teams'
+import { writable, type TeamRun } from '@/remote/teams'
 import { shownChat } from '@/screens/projectRows'
+import type { ElsewhereRun } from '@/state/threadModel'
 import { useThreads } from '@/state/threads'
 import type { TeamState } from './useTeam'
 
@@ -27,9 +28,13 @@ export interface RunData {
   stats: OrchestrationStats
   /** Each member's chat, as shown. */
   chats: Record<string, Thread>
-  /** This phone may steer it: its environment drives it, or nobody does. Any other run is only looked at. */
+  /** This phone may write to it (`writable`). Any other run is only looked at. */
   mine: boolean
+  /** The member whose own chat waits for the person, on the computer that drives it, and for what. */
+  prompt: Prompt | null
 }
+
+export interface Prompt { person: Persona; kind: 'approval' | 'answer' }
 
 export interface RunDataOptions {
   /** The clock for what is still going on; null for a run that is only looked back at. */
@@ -38,13 +43,14 @@ export interface RunDataOptions {
   observedAt: number | null
   /** The team's chats by persona, as shown. */
   chats?: Record<string, Thread>
+  prompt?: Prompt | null
   /** The run's last projection: an unchanged graph is kept. */
   previous?: RunProjection | null
 }
 
 /** What every view of a run gets: its projection, steps, pictures and numbers. Never changes the record. */
-export function runData(team: TeamRun, { now, freshness, observedAt, chats = {}, previous }: RunDataOptions): RunData {
-  const { run, driver } = team
+export function runData(team: TeamRun, { now, freshness, observedAt, chats = {}, prompt = null, previous }: RunDataOptions): RunData {
+  const { run } = team
   const projection = projectRun(run, { now, freshness, observedAt }, previous)
   const steps = runSteps(run, projection.graph, projection.live)
   const shots = capturesOf(run)
@@ -54,7 +60,8 @@ export function runData(team: TeamRun, { now, freshness, observedAt, chats = {},
     taken: placeShots(steps, shots),
     chats,
     stats: statsOf(run, Object.values(chats), now ?? run.updatedAt),
-    mine: !run.archived && run.settings.where === 'environment' && (driver === 'environment' || driver === null),
+    mine: writable(team),
+    prompt,
   }
 }
 
@@ -62,18 +69,29 @@ export function runData(team: TeamRun, { now, freshness, observedAt, chats = {},
 export const freshnessOf = (s: Pick<TeamState, 'offline' | 'failing' | 'observedAt'>): GraphLiveState['freshness'] =>
   s.offline || s.failing ? 'remote-stale' : s.observedAt === null ? 'unknown' : 'remote-current'
 
-/** The team's chats by persona, with the turn another computer has under way. */
-export function useRunChats(run: Orchestration | undefined): Record<string, Thread> {
+/** Whose chat waits for a permission or an answer, the first in the team's order. `far`: what other computers have going, by chat. */
+export function waitingMember(run: Orchestration, chats: Record<string, Thread>, far: Record<string, ElsewhereRun | undefined>): Prompt | null {
+  if (run.archived || run.status !== 'running') return null
+  for (const person of run.personas) {
+    const chat = chats[person.id]
+    if (chat?.status === 'waiting') return { person, kind: far[chat.id]?.asks ?? waitingFor(chat) }
+  }
+  return null
+}
+
+/** The team's chats by persona, with the turn another computer has under way, and who of them waits for the person. */
+export function useRunChats(run: Orchestration | undefined): Pick<RunData, 'chats' | 'prompt'> {
   const members = Object.entries(run?.chats ?? {})
   const chats = useThreads(useShallow(s => members.map(([, id]) => s.threads[id])))
   const far = useThreads(useShallow(s => members.map(([, id]) => s.elsewhere[id])))
   return useMemo(() => {
     const out: Record<string, Thread> = {}
+    const going = Object.fromEntries(members.map(([, id], i) => [id, far[i]]))
     members.forEach(([persona, id], i) => {
       const chat = chats[i]
       if (chat) out[persona] = shownChat(chat, far[i] ? { [id]: far[i] } : {})
     })
-    return out
+    return { chats: out, prompt: run ? waitingMember(run, out, going) : null }
   }, [run, chats, far]) // eslint-disable-line react-hooks/exhaustive-deps
 }
 
@@ -103,6 +121,6 @@ export function useRunData(state: TeamState): RunData | null {
     [team, now, freshness, observedAt],
   )
   useEffect(() => { last.current = base?.projection ?? null }, [base])
-  const chats = useRunChats(run)
-  return useMemo(() => base && { ...base, chats, stats: statsOf(base.run, Object.values(chats), now) }, [base, chats, now])
+  const { chats, prompt } = useRunChats(run)
+  return useMemo(() => base && { ...base, chats, prompt, stats: statsOf(base.run, Object.values(chats), now) }, [base, chats, prompt, now])
 }

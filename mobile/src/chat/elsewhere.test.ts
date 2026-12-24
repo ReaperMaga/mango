@@ -1,3 +1,4 @@
+import type { Part } from '~/types/chat'
 import { afterEach, describe, expect, it } from 'vitest'
 import { usePrefs } from '@/state/prefs'
 import { runElsewhere } from '@/state/threadModel'
@@ -7,10 +8,13 @@ afterEach(() => usePrefs.setState({ locale: 'system' }))
 
 describe('a run on another computer', () => {
   it('is read from the statuses a run owns, and nothing else', () => {
-    expect(runElsewhere({ status: 'running', updatedAt: 5 })).toEqual({ status: 'running', at: 5 })
-    expect(runElsewhere({ status: 'queued', updatedAt: 5 })).toEqual({ status: 'queued', at: 5 })
-    expect(runElsewhere({ status: 'waiting', updatedAt: 5 })).toEqual({ status: 'waiting', at: 5 })
-    for (const status of ['working', 'done', 'error'] as const) expect(runElsewhere({ status, updatedAt: 5 })).toBeNull()
+    expect(runElsewhere({ status: 'running', updatedAt: 5, messages: [] })).toEqual({ status: 'running', at: 5 })
+    expect(runElsewhere({ status: 'queued', updatedAt: 5, messages: [] })).toEqual({ status: 'queued', at: 5 })
+    // What it asks for is read before loading the chat ends its open questions.
+    const asking = (parts: Part[]) => runElsewhere({ status: 'waiting', updatedAt: 5, messages: [{ id: 'm', role: 'agent', createdAt: 1, parts }] })
+    expect(asking([{ type: 'approval', command: 'pnpm install', reason: '', state: 'pending' }])).toEqual({ status: 'waiting', at: 5, asks: 'approval' })
+    expect(asking([{ type: 'question', questions: [], state: 'pending' }])).toEqual({ status: 'waiting', at: 5, asks: 'answer' })
+    for (const status of ['working', 'done', 'error'] as const) expect(runElsewhere({ status, updatedAt: 5, messages: [] })).toBeNull()
   })
 
   it('says where, and owns up to a long silence', () => {

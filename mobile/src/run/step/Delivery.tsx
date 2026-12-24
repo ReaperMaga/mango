@@ -26,8 +26,25 @@ export function Delivery({ run, phase, words: { t } }: { run: Orchestration; pha
       {d ? <ListRow title={t('teamUI.side.branch')} subtitle={`${d.branch} → ${d.base}`} subtitleMono subtitleLines={0} /> : null}
       {d?.ci ? <CiWait delivery={d} t={t} /> : null}
       {phase.issue ? <ListRow title={t('orchestrator.overview.issue', { n: phase.issue.number })} onPress={open(teamLink(run, 'issues', phase.issue.number))} /> : null}
-      {d?.pull ? <ListRow title={t('teamUI.openPull', { n: d.pull.number })} titleLines={2} detail={d.merged ? t('m.runStep.merged') : undefined} onPress={open(teamLink(run, 'pull', d.pull.number))} /> : null}
+      <PullRow run={run} phase={phase} t={t} />
     </ListSection>
+  )
+}
+
+/** A phase's pull request, which opens on GitHub; nothing while it has none. `where`: whose it is, in a list of several. */
+export function PullRow({ run, phase, t, where }: { run: Orchestration; phase: Phase; t: PhoneRunWords['t']; where?: string }) {
+  const d = phase.delivery
+  if (!d?.pull) return null
+  const url = teamLink(run, 'pull', d.pull.number)
+  return (
+    <ListRow
+      title={t('teamUI.openPull', { n: d.pull.number })}
+      titleLines={2}
+      subtitle={where}
+      subtitleLines={2}
+      detail={d.merged ? t('m.runStep.merged') : undefined}
+      onPress={url ? () => { Linking.openURL(url).catch(() => {}) } : undefined}
+    />
   )
 }
 

@@ -60,6 +60,10 @@ export function fileRows(changes: RunChanges | undefined): FileRow[] {
   })
 }
 
+/** What was saved of one file, in each of `phases` that changed it. */
+export const filePatches = (phases: readonly Phase[], path: string): { phase: Phase; patch: string }[] =>
+  phases.flatMap(phase => fileRows(phase.changes).filter(f => f.path === path).map(f => ({ phase, patch: f.patch })))
+
 type Steered = Pick<RunData, 'run' | 'team' | 'mine'>
 
 /** This phone can write to the run now: the environment drives it, or it rests and nobody does. */

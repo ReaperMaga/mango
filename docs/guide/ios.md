@@ -108,13 +108,13 @@ A run on the phone is the desktop's [run](./orchestrator), with the same words, 
 
 **Before it can start** names what is still missing. Before the team starts, Mango says once more what will be committed, pushed or opened. A run works in Full auto and uses agent quota. The environment needs Node 20 or newer, the chosen CLIs and standard Linux tools including `flock`.
 
-**Read it** from the goal at the top, over the steps of each phase, to the result. Tap a phase to unfold it and a step to open its report, findings, evidence and numbers. **Timeline** shows when everyone worked, **Results** what the run made: pictures, checks, changed files and pull requests. The magnifier searches the whole run.
+**Read it** from the goal at the top, over the steps of each phase, to the result. Tap a phase to unfold it and a step to open its report, findings, evidence and numbers. **Timeline** shows when everyone worked, **Results** what the run made: pictures, checks, changed files with their diffs and pull requests. The magnifier searches the whole run.
 
 **Steer it** in the box at the bottom. It says what the team is doing, with **Pause** beside it, and asks the team's questions there: approve a plan, ask for changes, choose an answer or sign off a phase. Write to the lead, one member or the whole team, with dictation and attachments. The first answer from any device wins. Answering a paused run leaves it paused until **Resume**.
 
 **…** has the goal, the team, the run's settings, its name, earlier runs and **Stop**. The goal can be edited at any time. Members and settings change while the run is paused.
 
-A run another computer drives can only be read here, and so can the team's chats. To ask Mango about a run, edit a plan by hand, save a workflow or have an agent suggest a team, use the desktop.
+A run another computer drives can only be read here, and so can the team's chats. The same goes for a run whose team has a member on an API provider: the phone has no key for it. To ask Mango about a run, edit a plan by hand, save a workflow or have an agent suggest a team, use the desktop.
 
 ## Changes, pull requests and releases
 

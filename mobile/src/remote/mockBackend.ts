@@ -366,6 +366,12 @@ export function createMockBackend(state: MockState | null = pageMockState, runs:
       powered.set(`${env.id}/${instance}`, action === 'start' ? 'running' : 'stopped')
     },
     async teamRuns(path) { return teams.list(path) },
+    async coordinatorCheck(path) {
+      await wait(200, 500)
+      const at = parseProjectPath(path)
+      running(envOf(at.hostId), at.instance)
+      return { node: 'v22.11.0', nodeOk: true, clis: { claude: true, codex: true, opencode: true }, gh: 'ready' }
+    },
     async teamAction(path, action) {
       await wait()
       await teams.act(path, action, () => Math.random().toString(36).slice(2, 10))

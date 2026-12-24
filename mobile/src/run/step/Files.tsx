@@ -1,8 +1,11 @@
 import { useState } from 'react'
+import { View } from 'react-native'
 import type { RunChanges } from '~/types/orchestration'
+import { baseName } from '~/utils/paths'
 import { redactCredentials } from '~/utils/runRedaction'
 import { ChatDiff } from '@/chat/ChatDiff'
 import { useT } from '@/i18n'
+import { space } from '@/theme'
 import { ListRow, ListSection, Sheet, Text } from '@/ui'
 import { fileRows, type FileRow } from './facts'
 import { Count } from './parts'
@@ -35,16 +38,29 @@ export function Files({ changes }: { changes: RunChanges | undefined }) {
         />
       ))}
       {!all && files.length > MAX ? <ListRow title={t('orchestrator.overview.showAll', { n: files.length })} accessory="none" onPress={() => setAll(true)} /> : null}
-      <Sheet visible={!!shown} title={shown ? redactCredentials(shown.name) : ''} onClose={() => setShown(null)}>
-        {shown
-          ? (
-              <>
-                <Text variant="mono" tone="subtle" selectable>{redactCredentials(shown.path)}</Text>
-                {shown.patch ? <ChatDiff text={redactCredentials(shown.patch)} /> : <Text variant="bodySm" tone="muted">{t('runUI.unavailableFile')}</Text>}
-              </>
-            )
-          : null}
-      </Sheet>
+      <DiffSheet path={shown?.path ?? null} parts={shown ? [{ patch: shown.patch }] : []} onClose={() => setShown(null)} />
     </ListSection>
+  )
+}
+
+/** A file's diff, as it was saved with the run. `parts`: more than one where several phases changed it, each under its name. */
+export function DiffSheet({ path, parts, onClose }: { path: string | null; parts: readonly { title?: string; patch: string }[]; onClose: () => void }) {
+  const t = useT()
+  return (
+    <Sheet visible={path !== null} title={path === null ? '' : redactCredentials(baseName(path))} onClose={onClose}>
+      {path === null
+        ? null
+        : (
+            <View style={{ gap: space[3] }}>
+              <Text variant="mono" tone="subtle" selectable>{redactCredentials(path)}</Text>
+              {parts.map(({ title, patch }, i) => (
+                <View key={i} style={{ gap: space[1] }}>
+                  {title && parts.length > 1 ? <Text variant="label" accessibilityRole="header">{title}</Text> : null}
+                  {patch ? <ChatDiff text={redactCredentials(patch)} /> : <Text variant="bodySm" tone="muted">{t('runUI.unavailableFile')}</Text>}
+                </View>
+              ))}
+            </View>
+          )}
+    </Sheet>
   )
 }

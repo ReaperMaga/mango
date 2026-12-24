@@ -177,7 +177,7 @@ describe('the chat store', () => {
     // It still takes the next copy: the chat is not "running here".
     expect(source.busy(store().byId('t-pc')!)).toBe(false)
     source.adopt([oldChat({ id: 't-pc', status: 'waiting', updatedAt: 50 })])
-    expect(store().elsewhere['t-pc']).toEqual({ status: 'waiting', at: 50 })
+    expect(store().elsewhere['t-pc']).toEqual({ status: 'waiting', at: 50, asks: 'approval' })
     // The run ended there: the chat is just Working again, with no one running it.
     source.adopt([oldChat({ id: 't-pc', status: 'working', updatedAt: 60 })])
     expect(store().elsewhere['t-pc']).toBeUndefined()

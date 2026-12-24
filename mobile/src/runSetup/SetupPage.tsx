@@ -121,7 +121,13 @@ export function SetupPage({ path }: { path: string }) {
         const problem = tr(`orchestrator.problems.${stop.code}`)
         const p = stop.persona ? who(stop.persona) : undefined
         if (p) return { title: tr('orchestrator.problems.persona', { name: personaName(p), problem }), to: memberPage(run, p) }
-        return { title: problem, onPress: stop.code === 'no-goal' ? () => setFocus(n => n + 1) : undefined }
+        // Node and gh are among the tools of an environment, on its page; who only joined one cannot install them.
+        const tools = (stop.code === 'environment-node' || stop.code === 'environment-gh') && env && at && !env.joined
+        return {
+          title: problem,
+          to: tools ? { pathname: '/env/[id]/[instance]', params: { id: env.id, instance: at.instance } } : undefined,
+          onPress: stop.code === 'no-goal' ? () => setFocus(n => n + 1) : undefined,
+        }
       }
     }
   }
