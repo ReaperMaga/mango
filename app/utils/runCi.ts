@@ -32,9 +32,12 @@ export function classifyChecks(value: unknown, head: string): CiResult {
   return pending ? { state: 'pending', total, pending } : { state: 'passed', total }
 }
 
-/** Whether a wait is on (`ciWaitMs` above zero, within the bound). Off: one read decides, as before. */
-export function ciWaitMs(settings: { ciWaitMs?: number }): number {
-  const ms = settings.ciWaitMs
+/**
+ * Whether a wait is on (`ciWaitMs` above zero, within the bound). Off: one read decides, as before, unless nobody is there
+ * to resume the run once the checks are through (`unattended`): then the longest wait.
+ */
+export function ciWaitMs(settings: { ciWaitMs?: number; unattended?: boolean }): number {
+  const ms = settings.ciWaitMs || (settings.unattended ? MAX_CI_WAIT_MS : 0)
   return Number.isSafeInteger(ms) && ms! > 0 ? Math.min(ms!, MAX_CI_WAIT_MS) : 0
 }
 

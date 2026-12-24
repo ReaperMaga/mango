@@ -425,7 +425,7 @@ export function nextJob(o: Orchestration): Job {
       return { kind: 'hold', phase: -1, reason: p.rounds.length >= MAX_REVIEW_ROUNDS ? REWRITE_LIMIT : 'Review is incomplete. Increase review rounds or resolve the review before continuing.' }
     }
     const holds = closureHolds(o, p)
-    if (!holds.length && managed(o) && o.lastCheck === 'added' && o.checks >= MAX_CHECKS) {
+    if (!holds.length && managed(o) && o.lastCheck === 'added' && o.checks >= MAX_CHECKS && !unconfirmed(o)) {
       return { kind: 'hold', phase: -1, reason: 'The last allowed check added work that cannot be verified. Send a revised goal before publication.' }
     }
     if (!holds.length) return job
@@ -446,7 +446,7 @@ export function nextJob(o: Orchestration): Job {
   if (job) return job
   const hold = completionHold(o)
   if (hold) return { kind: 'hold', phase: -1, reason: hold }
-  if (!confirmed(o)) return { kind: 'check' }
+  if (!confirmed(o) && !unconfirmed(o)) return { kind: 'check' }
   if (!o.summary?.trim()) return { kind: 'wrap' }
   return { kind: 'done' }
 }
@@ -522,7 +522,7 @@ function phaseJob(o: Orchestration, i: number): Job {
   if (userFixes.some(unfinished)) return work(userFixes)
   if (p.revisionRequested) return { kind: 'build', phase: i }
   if (p.summary === undefined) {
-    if (o.tracker && p.assignment && p.issueStale) return { kind: 'hold', phase: -1, reason: 'Sync the revised issue before assigning work.' }
+    if (o.tracker && !o.policy?.dropped && p.assignment && p.issueStale) return { kind: 'hold', phase: -1, reason: 'Sync the revised issue before assigning work.' }
     if (assignmentDue(o, p)) return { kind: 'assign', phase: i }
     const tasks = p.tasks ?? []
     if (tasks.some(unfinished)) return work(tasks)
@@ -535,6 +535,7 @@ function phaseJob(o: Orchestration, i: number): Job {
     const tasks = p.tasks?.filter(t => !t.fix?.batch && t.fix?.round === r) ?? []
     return tasks.some(unfinished) ? work(tasks) : { kind: 'fix', phase: i, round: r }
   }
+  if (p.waived !== undefined) return { kind: 'close', phase: i }
   const max = clampRounds(o.settings.reviewRounds)
   if (round?.rewritten && reviewersOf(o).length) {
     if (r + 1 >= max) return { kind: 'hold', phase: -1, reason: 'Review required after rewrite. Increase review rounds to continue.' }
@@ -1032,7 +1033,7 @@ export function applySteer(o: Orchestration, job: Extract<Job, { kind: 'steer' }
   }
   advanceRefresh(o, now)
   // A message during wrap deferred the final push until its effect on the plan was known.
-  if (!o.outcome && o.summary?.trim() && !managed(o) && o.tracker?.push && o.settings.commit && canFinalize(o)) {
+  if (!o.outcome && o.summary?.trim() && !managed(o) && o.policy?.dropped === undefined && o.tracker?.push && o.settings.commit && canFinalize(o)) {
     o.tracker.pushPending = true
   }
   const parts = [out.changed ? `${counted(out.changed, 'phase')} changed` : '', out.added ? `${out.added} added` : '', out.dropped ? `${out.dropped} dropped` : ''].filter(Boolean)
@@ -1178,11 +1179,24 @@ export function applyBuild(o: Orchestration, phase: number, reply: string, now =
       }
     }
     delete p.revisionRequested
+    dropQueued(o, p, now)
   }
   if (p.delivery) delete p.delivery.integrating
   p.summary = clean(proseOf(reply), LEN.summary, true) || 'Built.'
   log(o, 'built', now, { phase, persona: leadOf(o)?.id, text: firstLine(p.summary) })
   settle(o, now)
+}
+
+/** The lead built the whole phase itself: a task still queued from the split or fix round before it is over, or the phase could never close. */
+export function dropQueued(o: Orchestration, p: Phase, now: number) {
+  const queued = p.tasks?.filter(t => unfinished(t) && !t.fix?.batch) ?? []
+  for (const t of queued) {
+    t.status = 'failed'
+    t.report = 'Not started: the lead rebuilt the phase first.'
+    t.endedAt = now
+    delete t.handoff
+  }
+  return queued.length
 }
 
 function reviewTargets(p: Phase, round: number, persona: string) {
@@ -1332,7 +1346,7 @@ export function closePhase(o: Orchestration, phase: number, now = Date.now()) {
     delete o.unattended.rounds
   }
   recordIncomplete(o, now)
-  if (!managed(o) && o.tracker?.push && o.settings.commit && !p.skipped && o.outcome?.kind !== 'incomplete') o.tracker.pushPending = true
+  if (!managed(o) && o.policy?.dropped === undefined && o.tracker?.push && o.settings.commit && !p.skipped && o.outcome?.kind !== 'incomplete') o.tracker.pushPending = true
   log(o, 'phase-done', now, { phase, text: p.title })
 }
 
@@ -1378,13 +1392,18 @@ function resetCompletion(o: Orchestration) {
   delete o.recheckInFlight
   delete o.outcome
   delete o.summary
+  delete o.unattended?.unconfirmed
 }
+
+/** An unattended run that ends without a confirmed goal (`runUnattended.ts`). */
+export const unconfirmed = (o: Orchestration) => o.unattended?.unconfirmed !== undefined
 
 function confirmed(o: Orchestration) {
   return Number.isInteger(o.checks) && o.checks > 0 && o.checks <= MAX_CHECKS && o.lastCheck === 'complete' && !checkSuperseded(o)
 }
 
 function incompleteReason(o: Orchestration) {
+  if (unconfirmed(o)) return
   if (o.outcome?.kind === 'incomplete') return o.outcome.reason ?? 'verification'
   if (!Number.isInteger(o.checks) || o.checks < 0 || o.checks > MAX_CHECKS) return 'verification'
   if (o.recheckRequested && o.checks > 0 && o.checks < MAX_CHECKS) return
@@ -1437,7 +1456,7 @@ function completionHold(o: Orchestration) {
 }
 
 function canSummarize(o: Orchestration) {
-  return !!o.planned && !o.plan?.request && confirmed(o) && !completionHold(o) &&
+  return !!o.planned && !o.plan?.request && (confirmed(o) || unconfirmed(o)) && !completionHold(o) &&
     (!managed(o) || o.phases.every(p => managedReviewComplete(o, p)))
 }
 
@@ -1550,15 +1569,16 @@ export function applyWrap(o: Orchestration, reply: string, now = Date.now()) {
   if (o.status !== 'running' || o.summary?.trim() || !canSummarize(o)) return
   o.summary = clean(proseOf(reply), LEN.summary, true) || 'Done.'
   if (waitingMessages(o).length || managed(o)) return // drive verifies each delivery before finishing.
-  if (o.tracker?.push && o.settings.commit) o.tracker.pushPending = true
+  if (o.tracker?.push && o.settings.commit && !o.policy?.dropped) o.tracker.pushPending = true
   else finishRun(o, now)
 }
 
 export function finishRun(o: Orchestration, now: number) {
   if (o.status !== 'running' || !canFinalize(o) || !o.summary?.trim() || o.tracker?.creating || o.tracker?.pushPending) return
   const kind = runOutcome({ ...o, status: 'done' })
-  if (kind !== 'complete' && kind !== 'exceptions' && (kind !== 'unverified' || managed(o))) return
-  o.outcome = { kind, at: now, reason: kind === 'exceptions' ? 'exception' : kind === 'unverified' ? 'verification' : undefined }
+  if (kind !== 'complete' && kind !== 'exceptions' && (kind !== 'unverified' || managed(o) && !o.settings.unattended)) return
+  o.outcome = { kind, at: now, reason: kind === 'exceptions' ? 'exception' : kind === 'unverified' ? 'verification' : undefined,
+    ...(kind !== 'complete' && o.unattended?.unconfirmed ? { detail: o.unattended.unconfirmed } : {}) }
   stopClock(o, now)
   o.status = 'done'
   o.endedAt = now
@@ -1732,6 +1752,7 @@ export function systemPromptFor(o: Orchestration, persona: Persona): string {
   }
   if (managed(o)) rules.push('- Mango manages the GitHub workflow. Never push, merge, switch branches, or close issues. Follow the run requirements in every job.')
   else if (o.tracker?.push) rules.push('- Mango pushes the current branch after each phase and at the end. Do not push yourself.')
+  else if (o.policy?.push === false) rules.push('- Never push: the person pushes.')
   if (!o.workflow?.readOnly) rules.push('- Work in the real project: read the code before you judge or change it, and run the checks it has (build, tests, linter).')
   if (o.settings.where === 'environment') rules.push('- For scratch builds use mktemp -d so it respects TMPDIR. Hard-coded /tmp paths can exhaust RAM. Check free space first and clean up only your own temporary build files.')
   rules.push(o.format ? '- Use a structured task question when a product decision blocks work. A product answer never grants tool permission.' :
@@ -2140,6 +2161,9 @@ function jobPrompt(o: Orchestration, job: Job, persona: Persona, opts: { task?: 
       const deferred = o.phases.flatMap(p => findingsOf(p).filter(f => f.status === 'deferred'))
       return [
         'The work is finished. Write the final summary for the person who set the goal.',
+        unconfirmed(o) ? 'The goal check did not confirm the goal. Say plainly what is missing or unproven: ' + o.unattended!.unconfirmed : '',
+        ...o.phases.filter(p => p.waived).map(p => `Not proven in “${p.title}”: ${p.waived}`),
+        o.policy?.dropped ? 'Mango stopped delivering through GitHub. Say that nothing more was published, and why: ' + o.policy.dropped : '',
         incompleteNotice(o),
         opts.fresh ? orientation(o, o.phases.length).replace(/\n\nReview findings left open so far:[\s\S]*$/, '') : '',
         deferred.length ? `Findings that were left open:\n${deferred.slice(0, 30).map(f => findingLine(f)).join('\n')}` : '',
@@ -2842,6 +2866,8 @@ function normalizePhase(v: unknown, personas: Set<string>, lead: string | undefi
     })
   }
   if (v.added === true) p.added = true
+  if (typeof v.waived === 'string' && v.waived.trim()) p.waived = clean(v.waived, 2000, true)
+  if (v.undelivered === true) p.undelivered = true
   const issue = normalizeIssueRef(v.issue)
   if (issue) {
     p.issue = issue

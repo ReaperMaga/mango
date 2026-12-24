@@ -71,6 +71,8 @@ export interface CoordinatorOptions {
   workspace?: WorkspaceDriver
   /** `gh` inside the environment, for a run that plans on GitHub. */
   gh?: GhExec
+  /** The project's GitHub repository there, from its remote (`EngineDeps.connect`). */
+  connect?: () => Promise<string | null>
   workflow?: import('../utils/orchestrationWorkflow.ts').Workflow
   /** The ordinary push; `authorize` is called right before the push itself, after the push's own reads, and throws to refuse. */
   push?: (repo: string, authorize: () => void) => Promise<void>
@@ -114,7 +116,7 @@ export function startCoordinator(opts: CoordinatorOptions): CoordinatorHandle {
     control.stop()
     for (const r of active) { try { r.interrupt() } catch { /* ends anyway */ } }
   }
-  const done = run(opts, control, active, stopNow).catch((e) => {
+  const done = run(opts, control, active, stopNow, () => terminated).catch((e) => {
     opts.log(`The coordinator failed: ${e instanceof Error ? e.message : String(e)}`)
     return { code: 1, end: 'failed' }
   }).finally(() => opts.store.release?.())
@@ -129,7 +131,7 @@ export function startCoordinator(opts: CoordinatorOptions): CoordinatorHandle {
   }
 }
 
-async function run(opts: CoordinatorOptions, control: ReturnType<typeof createControl>, active: Set<AgentRun>, stopNow: () => void): Promise<CoordinatorEnd> {
+async function run(opts: CoordinatorOptions, control: ReturnType<typeof createControl>, active: Set<AgentRun>, stopNow: () => void, terminated: () => boolean): Promise<CoordinatorEnd> {
   const now = () => opts.now?.() ?? Date.now()
   const log = opts.log
   const folders = opts.store
@@ -593,9 +595,11 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
     guard()
     return execute(repo, action, guard)
   })
-  let tracker: TrackerDeps | undefined
-  if (o.tracker && gh) {
-    try { tracker = ghTracker(o.tracker.repo, gh) } catch (e) { log(`Planning on GitHub is off for this run: ${e instanceof Error ? e.message : String(e)}`) }
+  // The repository is read at each call: the person may ask for issues and pull requests while the run is on its way.
+  const at = () => ghTracker(o.tracker?.repo, gh!)
+  const tracker: TrackerDeps | undefined = gh && {
+    create: async (...a) => at().create(...a), comment: async (...a) => at().comment(...a), close: async (...a) => at().close(...a),
+    edit: async (...a) => at().edit(...a), read: async n => at().read(n), find: async marker => at().find!(marker),
   }
 
   log(`Driving “${titleOf(o) || o.id}” in ${dir}.`)
@@ -608,7 +612,7 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
       readControl()
       if (lost) break
       end = await drive(o, {
-        control, save: saveRun, runTurn, now, push, workflow, tracker, checkpoint, integrate: workspace.integrate, owns: () => !lost,
+        control, save: saveRun, runTurn, now, push, workflow, tracker, connect: opts.connect, checkpoint, integrate: workspace.integrate, owns: () => !lost,
         saveScreenshot: folders.saveScreenshot?.bind(folders, dir),
       })
       if (!o.waiting || o.outcome?.kind === 'incomplete' || control.pausing || control.stopping || lost || !savedOk) break
@@ -640,7 +644,14 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
     interruptAttempts(o)
     // Never left saying running with nobody driving it.
     delete o.waiting
-    if (o.status === 'running') pauseRun(o, end ? undefined : 'The coordinator in the environment stopped on an error. Resume to go on.', now())
+    if (o.status === 'running') pauseRun(o, end ? undefined : 'The coordinator in the environment stopped on an error. Resume to go on.', now(),
+      // A desktop that sees it starts an unattended run again by itself (`reopens`).
+      false, !end && o.settings.unattended ? { code: 'coordinatorGone' } : undefined)
+    // The server going down is nobody's Stop: an unattended run goes on once a desktop sees it (`reopens`).
+    if (terminated() && o.settings.unattended && o.status === 'paused' && o.noteCode?.code === 'stopped') {
+      o.noteCode = { code: 'coordinatorGone' }
+      o.note = noteText(o.noteCode, () => '')
+    }
     saveRun()
     folders.alive(false)
   }

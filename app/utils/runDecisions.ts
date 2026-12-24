@@ -35,13 +35,15 @@ export function canRequestRewrite(o: Orchestration, phase: Phase): boolean {
 
 /** A pending rebuild or a saved rebuild still awaiting its first independent review. */
 export function rewriteBlocked(o: Orchestration, p: Phase) {
-  return !canRequestRewrite(o, p) && (p.summary === undefined || !!p.revisionRequested || !!p.rounds.at(-1)?.rewritten)
+  return p.waived === undefined && !canRequestRewrite(o, p) && (p.summary === undefined || !!p.revisionRequested || !!p.rounds.at(-1)?.rewritten)
 }
 
 export const REWRITE_LIMIT = 'All five review rounds are used. Start a new run with the outstanding requirements.'
 
 export function revisePhase(o: Orchestration, p: Phase) {
   invalidate(p)
+  // New requirements are proven anew, unless no review round is left to do it with.
+  if (canRequestRewrite(o, p)) delete p.waived
   const i = o.phases.indexOf(p)
   for (const t of p.tasks ?? []) if (t.status === 'done' && t.isolated) supersedeTask(o, i, t)
   delete p.summary
@@ -86,7 +88,7 @@ export function confirmCriterion(o: Orchestration, p: Phase, criterionId: string
 }
 
 export function closureHolds(o: Orchestration, p: Phase, signingOff = false): string[] {
-  if (!o.format || p.skipped) return []
+  if (!o.format || p.skipped || p.waived !== undefined) return []
   if (rewriteBlocked(o, p)) return [REWRITE_LIMIT]
   const first = p.rounds.findLastIndex(r => r.rewritten) + 1
   if (first && reviewersOf(o).some(w => !p.rounds[first]?.reviews.some(v => v.persona === w.id))) {
@@ -129,7 +131,12 @@ export function ask(o: Orchestration, input: Omit<Decision, 'id' | 'at' | 'statu
   const pending = list.find(d => d.status === 'pending' && d.kind === input.kind && d.phase === input.phase && d.task === input.task)
   if (pending && pending.revision === input.revision && pending.question === input.question) return pending
   if (pending) pending.status = 'cancelled'
-  if (list.length >= 200) return
+  if (list.length >= 200) {
+    // A run nobody watches must not stop at the length of its history.
+    const old = o.settings.unattended ? list.findIndex(d => d.status !== 'pending' && d.id !== o.plan?.request && !o.phases.some(p => p.revisionRequested === d.id)) : -1
+    if (old < 0) return
+    list.splice(old, 1)
+  }
   const d: Decision = { ...input, status: 'pending', id: recordId('d'), at: now }
   list.push(d)
   return d

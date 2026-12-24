@@ -92,7 +92,7 @@ Each piece of evidence says whether Mango saw it, it failed, it was reused, only
 
 A finding at a reviewer’s severity threshold overrides approval until that reviewer explicitly rechecks the fix. After a fix, reviewers who asked for changes review again; **Recheck approvals after fixes** (off by default) calls back the ones who approved too. If the team cannot verify the goal within the check limit, the run ends with **Goal not met** and offers [another check or a follow-up phase](./orchestrator#completion-and-recovery).
 
-**Keep going without me**, on in new runs, keeps a run going without you: Mango approves plans, answers the team's questions and has failed or stuck work repaired. [What it does and when it still stops](./orchestrator#keep-going-without-me).
+**Keep going without me**, on in new runs, keeps a run going without you: Mango approves plans, answers the team's questions and has failed or stuck work repaired. Only you pause it. [What it does](./orchestrator#keep-going-without-me).
 
 The team list shows how many workers are active and why others are waiting. Mango fills free slots as soon as independent tasks are ready. A Codex lead can optionally review early reports in one extra read-only turn per phase. With the plan shown first and separate worktrees, you can approve [parallel work in adjacent phases](./orchestrator#worker-workspaces).
 

@@ -88,7 +88,19 @@ export function preparePolicy(o: Orchestration, message?: string) {
     p.push ??= true
   }
   if (p.push) p.branches = true
+  // Asking for delivery again is a new try; anything else said leaves it given up.
+  if (['issues', 'branches', 'pullRequests', 'push', 'merge', 'validation', 'ci', 'review'].some(k => overrides[k as keyof ExecutionPolicy] === true)) delete p.dropped
+  const was = managed(o)
+  const branched = !!prior && !prior.dropped && (prior.branches || prior.push === true)
   o.policy = p
+  // Asked for while the run is on its way: what was worked on until then has no branch of its own. It joins the next one.
+  if (message && managed(o) && (!was || !branched && (p.branches || p.push))) {
+    for (const phase of o.phases) {
+      if (phase.status === 'pending' && phase.startedAt === undefined || phase.delivery?.branch.startsWith('feat/mango-')) continue
+      delete phase.delivery
+      phase.undelivered = true
+    }
+  }
   if (p.commit !== undefined) o.settings.commit = p.commit
   if (p.issues) o.tracker ??= { kind: 'github' }
   if (o.tracker && p.push !== undefined) {
@@ -96,7 +108,7 @@ export function preparePolicy(o: Orchestration, message?: string) {
     else delete o.tracker.push
   }
   // Managed phases publish a pinned commit. Never replay a legacy HEAD push.
-  if (o.tracker && (managed(o) || !o.settings.commit || p.push === false)) delete o.tracker.pushPending
+  if (o.tracker && (managed(o) || p.dropped !== undefined || !o.settings.commit || p.push === false)) delete o.tracker.pushPending
 }
 
 export function restorePolicy(o: Orchestration, value: unknown) {
@@ -119,15 +131,20 @@ export function restorePolicy(o: Orchestration, value: unknown) {
       if (typeof x[k] === 'boolean') p[k] = x[k]
     }
     for (const k of ['base', 'repo', 'origin'] as const) if (typeof x[k] === 'string') p[k] = x[k].slice(0, 200)
+    if (typeof x.dropped === 'string') (p as ExecutionPolicy).dropped = x.dropped.slice(0, 500)
     o.policy = p
   }
   preparePolicy(o)
   if (!x || typeof x.original !== 'string') for (const m of o.messages ?? []) if (!m.sender && !m.batch) preparePolicy(o, m.text)
 }
 
+/**
+ * Whether Mango delivers the work itself and verifies every step of it. Asking it not to push, or saying who commits, asks
+ * for no delivery: those are settings of an ordinary run (`settings.commit`, the rule in `systemPromptFor`).
+ */
 export function managed(o: Orchestration) {
   const p = o.policy
-  return !!p && (p.issues || p.branches || p.pullRequests || p.review || p.validation || p.ci || p.commit !== undefined || p.push !== undefined || !!p.repo)
+  return !!p && p.dropped === undefined && (p.issues || p.branches || p.pullRequests || p.review || p.validation || p.ci || p.push === true || !!p.repo)
 }
 
 export function needsRepository(o: Orchestration) {
@@ -144,12 +161,14 @@ export function pinRepository(o: Orchestration, repo: string) {
 }
 
 export function automaticPush(o: Orchestration) {
-  return o.policy?.push ?? !!o.tracker?.push
+  return o.policy?.dropped === undefined && (o.policy?.push ?? !!o.tracker?.push)
 }
 
 export function policyPrompt(o: Orchestration, phase?: Phase) {
   const p = o.policy
   if (!p) return ''
+  if (p.dropped !== undefined) return 'Mango stopped delivering this run through GitHub: ' + p.dropped +
+    '\nGo on in the current checkout. Never push, merge, or manage issues or pull requests yourself, and leave the person\'s uncommitted changes alone.'
   if (!managed(o)) return /(?:AGENTS\.md|repository (?:instructions|rules|conventions))/i.test(p.original)
     ? 'Original repository instructions (later messages take precedence):\n' + p.original : ''
   const d = phase?.delivery

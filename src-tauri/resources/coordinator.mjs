@@ -1,4 +1,4 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. a55abf8e32056827763cdf7defc88db5
+// Built from app/ by `pnpm coordinator:build`. Do not edit. 6694f8cdd933b5a2296385966bc1b1df
 // Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/verificationContext.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/coordinator/workspaceRunner.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/chatSaves.ts app/utils/criterionEvidence.ts app/utils/envPath.ts app/utils/envShared.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/orchestratorView.ts app/utils/runAssignments.ts app/utils/runCapabilities.ts app/utils/runCi.ts app/utils/runDecisions.ts app/utils/runEvidence.ts app/utils/runFacts.ts app/utils/runInbox.ts app/utils/runKnowledge.ts app/utils/runObservations.ts app/utils/runRecord.ts app/utils/runRedaction.ts app/utils/runReviewImpact.ts app/utils/runTasks.ts app/utils/runUnattended.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { accessSync, chmodSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, statfsSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
@@ -7601,6 +7601,8 @@ function restoreRun(o, raw, files) {
 			tries: Object.fromEntries(tries)
 		};
 		if (integer(u.retryAt)) o.unattended.retryAt = u.retryAt;
+		if (typeof u.waiting === "string") o.unattended.waiting = u.waiting.slice(0, 500);
+		if (typeof u.unconfirmed === "string") o.unattended.unconfirmed = u.unconfirmed.slice(0, 1e3);
 		const r = u.rounds;
 		if (r && integer(r.was) && r.was <= 5 && o.phases.some((p) => p.id === r.phase)) o.unattended.rounds = {
 			phase: r.phase,
@@ -7855,9 +7857,12 @@ function classifyChecks(value, head) {
 		total
 	};
 }
-/** Whether a wait is on (`ciWaitMs` above zero, within the bound). Off: one read decides, as before. */
+/**
+* Whether a wait is on (`ciWaitMs` above zero, within the bound). Off: one read decides, as before, unless nobody is there
+* to resume the run once the checks are through (`unattended`): then the longest wait.
+*/
 function ciWaitMs(settings) {
-	const ms = settings.ciWaitMs;
+	const ms = settings.ciWaitMs || (settings.unattended ? 18e5 : 0);
 	return Number.isSafeInteger(ms) && ms > 0 ? Math.min(ms, MAX_CI_WAIT_MS) : 0;
 }
 /** A wait saved in the record, if it is one (for `restoreDelivery`). Unknown shapes are dropped. */
@@ -8056,14 +8061,31 @@ function preparePolicy(o, message) {
 		p.push ??= true;
 	}
 	if (p.push) p.branches = true;
+	if ([
+		"issues",
+		"branches",
+		"pullRequests",
+		"push",
+		"merge",
+		"validation",
+		"ci",
+		"review"
+	].some((k) => overrides[k] === true)) delete p.dropped;
+	const was = managed(o);
+	const branched = !!prior && !prior.dropped && (prior.branches || prior.push === true);
 	o.policy = p;
+	if (message && managed(o) && (!was || !branched && (p.branches || p.push))) for (const phase of o.phases) {
+		if (phase.status === "pending" && phase.startedAt === void 0 || phase.delivery?.branch.startsWith("feat/mango-")) continue;
+		delete phase.delivery;
+		phase.undelivered = true;
+	}
 	if (p.commit !== void 0) o.settings.commit = p.commit;
 	if (p.issues) o.tracker ??= { kind: "github" };
 	if (o.tracker && p.push !== void 0) {
 		if (p.push) o.tracker.push = true;
 		else delete o.tracker.push;
 	}
-	if (o.tracker && (managed(o) || !o.settings.commit || p.push === false)) delete o.tracker.pushPending;
+	if (o.tracker && (managed(o) || p.dropped !== void 0 || !o.settings.commit || p.push === false)) delete o.tracker.pushPending;
 }
 function restorePolicy(o, value) {
 	const x = value;
@@ -8106,6 +8128,7 @@ function restorePolicy(o, value) {
 			"repo",
 			"origin"
 		]) if (typeof x[k] === "string") p[k] = x[k].slice(0, 200);
+		if (typeof x.dropped === "string") p.dropped = x.dropped.slice(0, 500);
 		o.policy = p;
 	}
 	preparePolicy(o);
@@ -8113,9 +8136,13 @@ function restorePolicy(o, value) {
 		for (const m of o.messages ?? []) if (!m.sender && !m.batch) preparePolicy(o, m.text);
 	}
 }
+/**
+* Whether Mango delivers the work itself and verifies every step of it. Asking it not to push, or saying who commits, asks
+* for no delivery: those are settings of an ordinary run (`settings.commit`, the rule in `systemPromptFor`).
+*/
 function managed(o) {
 	const p = o.policy;
-	return !!p && (p.issues || p.branches || p.pullRequests || p.review || p.validation || p.ci || p.commit !== void 0 || p.push !== void 0 || !!p.repo);
+	return !!p && p.dropped === void 0 && (p.issues || p.branches || p.pullRequests || p.review || p.validation || p.ci || p.push === true || !!p.repo);
 }
 function needsRepository(o) {
 	return !!(o.tracker || o.policy?.push || o.policy?.ci || o.policy?.repo);
@@ -8123,12 +8150,17 @@ function needsRepository(o) {
 function runRepository(o) {
 	return o.tracker?.repo ?? o.policy?.origin;
 }
+function pinRepository(o, repo) {
+	if (o.tracker) o.tracker.repo ??= repo;
+	else if (o.policy) o.policy.origin ??= repo;
+}
 function automaticPush(o) {
-	return o.policy?.push ?? !!o.tracker?.push;
+	return o.policy?.dropped === void 0 && (o.policy?.push ?? !!o.tracker?.push);
 }
 function policyPrompt(o, phase) {
 	const p = o.policy;
 	if (!p) return "";
+	if (p.dropped !== void 0) return "Mango stopped delivering this run through GitHub: " + p.dropped + "\nGo on in the current checkout. Never push, merge, or manage issues or pull requests yourself, and leave the person's uncommitted changes alone.";
 	if (!managed(o)) return /(?:AGENTS\.md|repository (?:instructions|rules|conventions))/i.test(p.original) ? "Original repository instructions (later messages take precedence):\n" + p.original : "";
 	const d = phase?.delivery;
 	return [
@@ -8464,6 +8496,7 @@ function verifyIssue(o, p, issue) {
 }
 /** The same saved review evidence is required by the live workflow and its historical view. */
 function managedReviewComplete(o, p) {
+	if (p.waived !== void 0) return true;
 	const reviews = p.rounds.flatMap((r) => r.reviews);
 	const reviewers = reviewersOf(o);
 	const required = o.policy?.review || reviewers.length > 0 && o.settings.reviewRounds > 0;
@@ -8471,7 +8504,7 @@ function managedReviewComplete(o, p) {
 	return !findingsOf(p).some((f) => f.status !== "fixed") && !reviews.some((r) => r.verdict === "incomplete") && (!required || reviewers.length > 0 && o.settings.reviewRounds > 0 && !!last?.reviews.length && reviewers.every((w) => reviews.filter((v) => v.persona === w.id).at(-1)?.verdict === "approve")) && last?.fixed === void 0 && !last?.reviews.some((v) => v.verdict !== "approve");
 }
 function reviewGate(o, p) {
-	requireThat(!o.policy.validation || p.delivery?.validation, "Missing successful validation evidence for " + p.title + ".");
+	requireThat(!o.policy.validation || p.delivery?.validation || p.waived !== void 0, "Missing successful validation evidence for " + p.title + ".");
 	requireThat(managedReviewComplete(o, p), "Review is incomplete or changes remain on “" + p.title + "”. Increase review rounds or resolve the review before continuing.");
 }
 function phaseBranch(p) {
@@ -8505,6 +8538,13 @@ function workflowFor(o, execute, tracker, save, interrupted, checkpoint, clock) 
 		return MUTATIONS.has(action.kind) ? execute(runRepository(o), action, guard) : execute(runRepository(o), action);
 	};
 	const inspect = async () => checkedCheckout(await call({ kind: "inspect" }));
+	const buildsOn = (branch, start, head) => call({
+		kind: "verify",
+		branch,
+		start,
+		head,
+		dirty: true
+	});
 	const defaultBranch = async () => {
 		const data = object(await call({ kind: "repository" }));
 		requireThat(workflowRef(data.default_branch) && data.full_name === repository(o).name, "Verify the GitHub repository and default branch.");
@@ -8585,6 +8625,50 @@ function workflowFor(o, execute, tracker, save, interrupted, checkpoint, clock) 
 			current
 		};
 	}
+	/** The last phase before `i` that was not left out. */
+	const phaseBefore = (i) => o.phases.slice(0, i).findLast((x) => !x.skipped);
+	/**
+	* Work that began before the person asked for delivery: it is all in the current commit. That commit gets the phase's
+	* branch, on top of the last pull request still open or the default branch, so what this phase delivers includes it.
+	*/
+	async function adopt(i) {
+		const p = o.phases[i];
+		const policy = o.policy;
+		const separate = policy.branches || automaticPush(o);
+		let current = await inspect();
+		requireThat(!current.dirty || !separate && !o.settings.commit, "Commit all phase changes on " + current.branch + " before continuing.");
+		const { head } = current;
+		let { branch } = current;
+		let base = branch;
+		if (separate) {
+			requireThat(!o.tracker || p.issue, "An open phase issue is required.");
+			const main = runRepository(o) ? await defaultBranch() : void 0;
+			base = (o.phases.slice(0, i).findLast((x) => x.delivery?.pushed && !x.delivery.merged)?.delivery)?.branch ?? policy.base ?? main ?? current.branch;
+			branch = phaseBranch(p);
+			requireThat(base !== branch && branch !== main, "A dedicated branch needs a distinct base.");
+			if (current.branch !== branch) {
+				await call({
+					kind: "checkout",
+					branch,
+					base,
+					start: head,
+					fetch: false
+				}, () => {
+					requireThat(o.status === "running" && policy === o.policy && o.phases[i] === p && !p.delivery && !waitingMessages(o).length && !awaitingPlan(o) && !o.decisions?.some((x) => x.status === "pending"), "The run changed before checkout. Resume to verify the current requirements.");
+				});
+				current = await inspect();
+			}
+			requireThat(current.branch === branch && current.head === head && !current.dirty, "Could not verify the new branch at the expected commit.");
+		}
+		p.delivery = {
+			branch,
+			base,
+			start: head,
+			head
+		};
+		save();
+		return p.delivery;
+	}
 	async function verifyPull(d) {
 		requireThat(d.pull && d.head, "Missing pull request or phase commit.");
 		const v = object(await call({
@@ -8619,10 +8703,11 @@ function workflowFor(o, execute, tracker, save, interrupted, checkpoint, clock) 
 			}).then((v) => object(object(v).commit).sha, () => void 0) !== head) await call({
 				kind: "publish",
 				branch,
-				head
+				head,
+				...d.pushed ? { previous: d.pushed } : {}
 			}, authorize);
 		}
-		requireThat(await remoteHead(branch) === head, "Publish " + branch + " at the verified commit before continuing.");
+		requireThat(await (automaticPush(o) ? remoteHead(branch) : remoteHead(branch).catch(() => void 0)) === head, "Publish " + branch + " at the verified commit before continuing.");
 		d.pushed = head;
 		save();
 		if (policy.pullRequests) {
@@ -8641,7 +8726,7 @@ function workflowFor(o, execute, tracker, save, interrupted, checkpoint, clock) 
 					branch,
 					base,
 					title,
-					body: "Refs " + refs.join(", ") + "\n\n" + p.summary
+					body: "Refs " + refs.join(", ") + "\n\n" + p.summary + (p.waived === void 0 ? "" : "\n\n**Not verified, please review before merging.** " + p.waived)
 				}, authorize));
 				requireThat(typeof made.number === "number" && Number.isSafeInteger(made.number) && made.number > 0, "GitHub did not return a PR number.");
 				d.pull = {
@@ -8655,8 +8740,8 @@ function workflowFor(o, execute, tracker, save, interrupted, checkpoint, clock) 
 			requireThat(d.pull.number === number, "The pull request changed during verification.");
 		}
 		const pull = d.pull?.number;
-		if (policy.ci) await checks(d);
-		if (policy.merge && !d.merged) {
+		if (policy.ci && p.waived === void 0) await checks(d);
+		if (policy.merge && !d.merged && p.waived === void 0) {
 			await checkpoint?.();
 			const authorizeMerge = () => {
 				authorize();
@@ -8735,38 +8820,61 @@ function workflowFor(o, execute, tracker, save, interrupted, checkpoint, clock) 
 	async function verifyCompleted(p) {
 		const policy = o.policy;
 		const d = p.delivery;
+		if (p.undelivered && !d) return;
 		requireThat(!p.skipped && p.status === "done" && d && (!policy.issues || p.issue), "Missing workflow evidence for " + p.title + ".");
 		reviewGate(o, p);
-		if (o.settings.commit || policy.ci || policy.pullRequests || automaticPush(o)) requireThat(d.head && d.head !== d.start, "Missing commit for " + p.title + ".");
+		if (o.settings.commit || policy.ci || policy.pullRequests || automaticPush(o)) requireThat(d.head && (d.head !== d.start || p.undelivered), "Missing commit for " + p.title + ".");
 		if (policy.pullRequests) {
 			requireThat(d.branch === phaseBranch(p) && d.branch !== d.base && d.pushed === d.head, "Missing implementation branch for " + p.title + ".");
 			await verifyPull(d);
-			if (policy.merge) requireThat(d.merged, "A required merge is missing.");
+			if (policy.merge && p.waived === void 0) requireThat(d.merged, "A required merge is missing.");
 		} else if (automaticPush(o)) requireThat(d.head === await remoteHead(d.branch), "Published branch changed.");
-		if (policy.ci) await checks(d);
+		if (policy.ci && p.waived === void 0) await checks(d);
 	}
 	async function audit() {
 		const policy = o.policy;
 		requireThat(canFinalize(o), "The lead did not confirm completion. Review the remaining work before continuing.");
 		for (const p of o.phases) {
-			if (policy.taskIssues) requireThat((p.tasks ?? []).every((t) => t.issue && t.issueClosed), "Missing task issue for " + p.title + ".");
+			if (policy.taskIssues && !p.undelivered) requireThat((p.tasks ?? []).every((t) => t.issue && t.issueClosed), "Missing task issue for " + p.title + ".");
 			await verifyCompleted(p);
 		}
 		const last = o.phases.at(-1).delivery;
 		const current = await inspect();
-		requireThat(current.branch === last.branch && current.head === (last.head ?? last.start) && (!last.head || !current.dirty), "The checkout changed after the last phase.");
+		const head = last.head ?? last.start;
+		if (current.branch === last.branch && !policy.branches && !automaticPush(o)) {
+			if (current.head !== head) await buildsOn(last.branch, head, current.head);
+			return;
+		}
+		requireThat(current.branch === last.branch && current.head === head && (!last.head || !current.dirty), "The checkout changed after the last phase.");
 	}
 	async function beforeJob(job) {
 		const policy = o.policy;
 		activePolicy = policy;
 		if (policy.review) requireThat(reviewersOf(o).length && o.settings.reviewRounds, "Add a reviewer and enable review rounds.");
+		if (job.kind === "check" || job.kind === "wrap" || job.kind === "done") {
+			const i = o.phases.findLastIndex((x) => !x.skipped);
+			const last = o.phases[i];
+			if (last?.undelivered && last.status === "done" && (!last.delivery || automaticPush(o) && last.delivery.pushed !== last.delivery.head || policy.pullRequests && !last.delivery.pull)) {
+				const d = last.delivery ?? await adopt(i);
+				const { head } = d;
+				await deliver(i, d, () => {
+					checkControl();
+					requireThat(o.status === "running" && policy === o.policy && o.phases[i] === last && last.delivery === d && d.head === head && !waitingMessages(o).length && !o.decisions?.some((x) => x.status === "pending"), "Publication paused. Resolve pending messages and decisions before continuing.");
+				});
+			}
+		}
 		if (job.kind === "wrap" || job.kind === "done") return audit();
 		if (job.kind === "plan" && runRepository(o)) await inspect();
 		if (!("phase" in job)) return;
 		const p = o.phases[job.phase];
+		if (!p.delivery) {
+			const before = phaseBefore(job.phase);
+			if (p.status === "pending" && before?.undelivered && !before.delivery) p.undelivered = true;
+			if (p.undelivered && (job.kind === "review" || job.kind === "close")) await adopt(job.phase);
+		}
 		const delivery = p.delivery;
-		const reviewedHead = delivery?.head;
-		const reviewedRound = delivery?.round;
+		let reviewedHead = delivery?.head;
+		let reviewedRound = delivery?.round;
 		const inputs = () => JSON.stringify([
 			o.goal,
 			o.runningSince,
@@ -8816,7 +8924,7 @@ function workflowFor(o, execute, tracker, save, interrupted, checkpoint, clock) 
 		if (o.tracker) {
 			requireThat(tracker && p.issue && !p.issueClosed, "An open phase issue is required.");
 			verifyIssue(o, p, await tracker.read(p.issue.number));
-			if (policy.taskIssues && job.kind !== "assign") {
+			if (policy.taskIssues && job.kind !== "assign" && !p.undelivered) {
 				requireThat(!o.tracker.dropped?.length, "Sync retired issues before dispatching revised tasks.");
 				for (const task of p.tasks ?? []) {
 					if (task.issue && task.issueStale) {
@@ -8866,7 +8974,18 @@ function workflowFor(o, execute, tracker, save, interrupted, checkpoint, clock) 
 				}
 			}
 		}
+		if (p.undelivered && !p.delivery) return;
 		const { d, current } = await prepare(job.phase, job);
+		if (o.settings.unattended && job.kind !== "close" && d.head && !d.pushed && current.head !== d.head) try {
+			await buildsOn(d.branch, d.head, current.head);
+		} catch {
+			await buildsOn(d.branch, d.start, current.head);
+			delete d.head;
+			delete d.round;
+			delete d.ciPassedHead;
+			reviewedHead = reviewedRound = void 0;
+			save();
+		}
 		if (job.kind === "close") requireThat(delivery === d && reviewedHead === d.head && reviewedRound === d.round, "The reviewed revision changed before delivery.");
 		const round = p.rounds.filter((r) => r.fixed !== void 0).length;
 		const commit = o.settings.commit || policy.ci || policy.pullRequests || automaticPush(o);
@@ -8875,7 +8994,7 @@ function workflowFor(o, execute, tracker, save, interrupted, checkpoint, clock) 
 				requireThat(!current.dirty, "Commit all phase changes on " + d.branch + " before continuing.");
 				if (d.round !== round) {
 					const start = d.head ?? d.start;
-					requireThat(current.head !== start || d.head && d.round === void 0, "No new implementation commit on " + d.branch + ".");
+					requireThat(current.head !== start || d.head && d.round === void 0 || p.waived !== void 0, "No new implementation commit on " + d.branch + ".");
 					if (current.head !== start) {
 						await call({
 							kind: "verify",
@@ -8891,23 +9010,16 @@ function workflowFor(o, execute, tracker, save, interrupted, checkpoint, clock) 
 					save();
 				}
 			}
-			requireThat(current.head === (d.head ?? d.start), "The reviewed commit changed.");
-		} else if (current.head !== (d.head ?? d.start)) {
-			requireThat(o.settings.commit && d.integrating === job.kind, "Unexpected commit before integration.");
-			await call({
-				kind: "verify",
-				branch: d.branch,
-				start: d.head ?? d.start,
-				head: current.head
-			});
-		}
+			if (!commit && current.head !== d.start) await buildsOn(d.branch, d.start, current.head);
+			else requireThat(current.head === (d.head ?? d.start), "The reviewed commit changed.");
+		} else if (current.head !== (d.head ?? d.start)) await buildsOn(d.branch, d.head ?? d.start, current.head);
 		if (job.kind === "close") {
 			const head = d.head;
 			const authorize = () => {
 				checkControl();
 				const next = nextJob(o);
 				requireThat(o.status === "running" && policy === o.policy && initial === inputs() && o.phases[job.phase] === p && p.delivery === d && delivery === d && d.head === head && (!commit || d.round === round), "The phase or workflow changed. Resume to verify the current requirements.");
-				requireThat(next.kind === "close" && next.phase === job.phase && !p.skipped && !p.revisionRequested && !waitingMessages(o).length && !p.tasks?.some((t) => t.status === "working" || t.status === "pending" || t.isolated && t.status === "done" && t.integration !== "integrated") && !o.decisions?.some((x) => x.status === "pending") && !closureHolds(o, p).length && !d.integrating && o.outcome?.kind !== "incomplete" && (o.checks === 0 && !o.lastCheck || o.checks > 0 && o.checks < 2 && o.lastCheck === "added"), "Publication paused. Resolve pending messages, decisions and phase requirements before continuing.");
+				requireThat(next.kind === "close" && next.phase === job.phase && !p.skipped && !p.revisionRequested && !waitingMessages(o).length && !p.tasks?.some((t) => t.status === "working" || t.status === "pending" || t.isolated && t.status === "done" && t.integration !== "integrated") && !o.decisions?.some((x) => x.status === "pending") && !closureHolds(o, p).length && !d.integrating && o.outcome?.kind !== "incomplete" && (o.checks === 0 && !o.lastCheck || o.checks > 0 && o.checks < 2 && o.lastCheck === "added" || unconfirmed(o)), "Publication paused. Resolve pending messages, decisions and phase requirements before continuing.");
 				reviewGate(o, p);
 			};
 			authorize();
@@ -8947,11 +9059,12 @@ function canRequestRewrite(o, phase) {
 }
 /** A pending rebuild or a saved rebuild still awaiting its first independent review. */
 function rewriteBlocked(o, p) {
-	return !canRequestRewrite(o, p) && (p.summary === void 0 || !!p.revisionRequested || !!p.rounds.at(-1)?.rewritten);
+	return p.waived === void 0 && !canRequestRewrite(o, p) && (p.summary === void 0 || !!p.revisionRequested || !!p.rounds.at(-1)?.rewritten);
 }
 var REWRITE_LIMIT = "All five review rounds are used. Start a new run with the outstanding requirements.";
 function revisePhase(o, p) {
 	invalidate(p);
+	if (canRequestRewrite(o, p)) delete p.waived;
 	const i = o.phases.indexOf(p);
 	for (const t of p.tasks ?? []) if (t.status === "done" && t.isolated) supersedeTask(o, i, t);
 	delete p.summary;
@@ -9008,7 +9121,7 @@ function confirmCriterion(o, p, criterionId, summary, files = []) {
 	return c.result === "passed";
 }
 function closureHolds(o, p, signingOff = false) {
-	if (!o.format || p.skipped) return [];
+	if (!o.format || p.skipped || p.waived !== void 0) return [];
 	if (rewriteBlocked(o, p)) return [REWRITE_LIMIT];
 	const first = p.rounds.findLastIndex((r) => r.rewritten) + 1;
 	if (first && reviewersOf(o).some((w) => !p.rounds[first]?.reviews.some((v) => v.persona === w.id))) return ["Review required after rewrite. Increase review rounds to continue."];
@@ -9040,7 +9153,11 @@ function ask(o, input, now) {
 	const pending = list.find((d) => d.status === "pending" && d.kind === input.kind && d.phase === input.phase && d.task === input.task);
 	if (pending && pending.revision === input.revision && pending.question === input.question) return pending;
 	if (pending) pending.status = "cancelled";
-	if (list.length >= 200) return;
+	if (list.length >= 200) {
+		const old = o.settings.unattended ? list.findIndex((d) => d.status !== "pending" && d.id !== o.plan?.request && !o.phases.some((p) => p.revisionRequested === d.id)) : -1;
+		if (old < 0) return;
+		list.splice(old, 1);
+	}
 	const d = {
 		...input,
 		status: "pending",
@@ -9308,8 +9425,8 @@ function completionRevision(o) {
 			p.checks ?? [],
 			p.summary,
 			!!p.skipped,
-			p.delivery?.head,
-			p.delivery?.branch,
+			p.undelivered ? void 0 : p.delivery?.head,
+			p.undelivered ? void 0 : p.delivery?.branch,
 			p.criteria?.map((c) => [
 				c.id,
 				c.description,
@@ -9372,18 +9489,23 @@ function runOutcome(o) {
 		return o.outcome?.kind === "incomplete" ? "incomplete" : "paused";
 	}
 	if (o.status !== "done") return o.status;
-	if (o.outcome?.kind === "incomplete" || checkSuperseded(o) || o.lastCheck === "stuck" || o.lastCheck === "added" || o.phases.some((p) => p.status !== "done" || p.delivery?.integrating || !p.skipped && (p.revisionRequested || p.tasks?.some((t) => t.status === "pending" || t.status === "working" || t.isolated && t.status === "done" && t.integration !== "integrated"))) || o.decisions?.some((d) => d.status === "pending") || awaitingPlan(o) || o.plan?.request || waitingMessages(o).length || o.tracker?.pushPending || o.tracker?.creating) return "incomplete";
+	if (o.outcome?.kind === "incomplete" || checkSuperseded(o) || !unconfirmed(o) && (o.lastCheck === "stuck" || o.lastCheck === "added") || o.phases.some((p) => p.status !== "done" || p.delivery?.integrating || !p.skipped && (p.revisionRequested || p.tasks?.some((t) => t.status === "pending" || t.status === "working" || t.isolated && t.status === "done" && t.integration !== "integrated"))) || o.decisions?.some((d) => d.status === "pending") || awaitingPlan(o) || o.plan?.request || waitingMessages(o).length || o.tracker?.pushPending || o.tracker?.creating) return "incomplete";
 	if (!Number.isInteger(o.checks) || o.checks < 1 || o.checks > 2 || o.lastCheck !== "complete" || o.outcome?.kind === "unverified" || o.phases.every((p) => p.skipped)) return "unverified";
 	const policy = managed(o) ? o.policy : void 0;
 	const reviewers = reviewersOf(o);
-	let exception = false;
-	for (const p of o.phases) {
+	let exception = !!o.policy?.dropped;
+	for (const [i, p] of o.phases.entries()) {
 		if (policy) {
 			const d = p.delivery;
-			if (p.skipped || !d || policy.issues && !p.issue || policy.validation && !d.validation || !managedReviewComplete(o, p) || (o.settings.commit || policy.ci || policy.pullRequests || automaticPush(o)) && (!d.head || d.head === d.start) || (policy.ci || policy.pullRequests || automaticPush(o)) && d.pushed !== d.head || policy.ci && d.ciPassedHead !== d.head || policy.pullRequests && (!d.pull || d.branch === d.base || policy.merge && !d.merged) || policy.taskIssues && p.tasks?.some((t) => !t.issue || !t.issueClosed)) return "unverified";
+			if (p.undelivered && !d && !p.skipped && o.phases.slice(i + 1).some((x) => x.delivery)) continue;
+			if (p.skipped || !d || policy.issues && !p.issue || policy.validation && !d.validation && p.waived === void 0 || !managedReviewComplete(o, p) || (o.settings.commit || policy.ci || policy.pullRequests || automaticPush(o)) && (!d.head || d.head === d.start && !p.undelivered) || (policy.ci || policy.pullRequests || automaticPush(o)) && d.pushed !== d.head || policy.ci && d.ciPassedHead !== d.head && p.waived === void 0 || policy.pullRequests && (!d.pull || d.branch === d.base || policy.merge && !d.merged && p.waived === void 0) || policy.taskIssues && !p.undelivered && p.tasks?.some((t) => !t.issue || !t.issueClosed)) return "unverified";
 			if (policy.pullRequests && !ownPull(o, p)) return "unverified";
 		}
 		if (p.skipped) {
+			exception = true;
+			continue;
+		}
+		if (p.waived !== void 0) {
 			exception = true;
 			continue;
 		}
@@ -9667,7 +9789,7 @@ function nextJob(o) {
 			reason: p.rounds.length >= 5 ? REWRITE_LIMIT : "Review is incomplete. Increase review rounds or resolve the review before continuing."
 		};
 		const holds = closureHolds(o, p);
-		if (!holds.length && managed(o) && o.lastCheck === "added" && o.checks >= 2) return {
+		if (!holds.length && managed(o) && o.lastCheck === "added" && o.checks >= 2 && !unconfirmed(o)) return {
 			kind: "hold",
 			phase: -1,
 			reason: "The last allowed check added work that cannot be verified. Send a revised goal before publication."
@@ -9707,7 +9829,7 @@ function nextJob(o) {
 		phase: -1,
 		reason: hold
 	};
-	if (!confirmed(o)) return { kind: "check" };
+	if (!confirmed(o) && !unconfirmed(o)) return { kind: "check" };
 	if (!o.summary?.trim()) return { kind: "wrap" };
 	return { kind: "done" };
 }
@@ -9786,7 +9908,7 @@ function phaseJob(o, i) {
 		phase: i
 	};
 	if (p.summary === void 0) {
-		if (o.tracker && p.assignment && p.issueStale) return {
+		if (o.tracker && !o.policy?.dropped && p.assignment && p.issueStale) return {
 			kind: "hold",
 			phase: -1,
 			reason: "Sync the revised issue before assigning work."
@@ -9812,6 +9934,10 @@ function phaseJob(o, i) {
 			round: r
 		};
 	}
+	if (p.waived !== void 0) return {
+		kind: "close",
+		phase: i
+	};
 	const max = clampRounds(o.settings.reviewRounds);
 	if (round?.rewritten && reviewersOf(o).length) {
 		if (r + 1 >= max) return {
@@ -10354,7 +10480,7 @@ function applySteer(o, job, parsed, answer, now = Date.now()) {
 		if (out.changed || out.added || out.dropped || before.some((p, i) => o.phases[i]?.id !== p.id)) propose(o, now, before, true);
 	}
 	advanceRefresh(o, now);
-	if (!o.outcome && o.summary?.trim() && !managed(o) && o.tracker?.push && o.settings.commit && canFinalize(o)) o.tracker.pushPending = true;
+	if (!o.outcome && o.summary?.trim() && !managed(o) && o.policy?.dropped === void 0 && o.tracker?.push && o.settings.commit && canFinalize(o)) o.tracker.pushPending = true;
 	const parts = [
 		out.changed ? `${counted(out.changed, "phase")} changed` : "",
 		out.added ? `${out.added} added` : "",
@@ -10522,6 +10648,7 @@ function applyBuild(o, phase, reply, now = Date.now()) {
 			}
 		}
 		delete p.revisionRequested;
+		dropQueued(o, p, now);
 	}
 	if (p.delivery) delete p.delivery.integrating;
 	p.summary = clean(proseOf(reply), LEN.summary, true) || "Built.";
@@ -10531,6 +10658,17 @@ function applyBuild(o, phase, reply, now = Date.now()) {
 		text: firstLine$1(p.summary)
 	});
 	settle(o, now);
+}
+/** The lead built the whole phase itself: a task still queued from the split or fix round before it is over, or the phase could never close. */
+function dropQueued(o, p, now) {
+	const queued = p.tasks?.filter((t) => unfinished(t) && !t.fix?.batch) ?? [];
+	for (const t of queued) {
+		t.status = "failed";
+		t.report = "Not started: the lead rebuilt the phase first.";
+		t.endedAt = now;
+		delete t.handoff;
+	}
+	return queued.length;
 }
 function reviewTargets(p, round, persona) {
 	return p.rounds.slice(0, round).flatMap((r) => r.reviews.filter((v) => v.persona === persona).flatMap((v) => v.findings.filter((f) => f.status === "open")));
@@ -10680,7 +10818,7 @@ function closePhase$1(o, phase, now = Date.now()) {
 		delete o.unattended.rounds;
 	}
 	recordIncomplete(o, now);
-	if (!managed(o) && o.tracker?.push && o.settings.commit && !p.skipped && o.outcome?.kind !== "incomplete") o.tracker.pushPending = true;
+	if (!managed(o) && o.policy?.dropped === void 0 && o.tracker?.push && o.settings.commit && !p.skipped && o.outcome?.kind !== "incomplete") o.tracker.pushPending = true;
 	log(o, "phase-done", now, {
 		phase,
 		text: p.title
@@ -10733,11 +10871,15 @@ function resetCompletion(o) {
 	delete o.recheckInFlight;
 	delete o.outcome;
 	delete o.summary;
+	delete o.unattended?.unconfirmed;
 }
+/** An unattended run that ends without a confirmed goal (`runUnattended.ts`). */
+var unconfirmed = (o) => o.unattended?.unconfirmed !== void 0;
 function confirmed(o) {
 	return Number.isInteger(o.checks) && o.checks > 0 && o.checks <= 2 && o.lastCheck === "complete" && !checkSuperseded(o);
 }
 function incompleteReason(o) {
+	if (unconfirmed(o)) return;
 	if (o.outcome?.kind === "incomplete") return o.outcome.reason ?? "verification";
 	if (!Number.isInteger(o.checks) || o.checks < 0 || o.checks > 2) return "verification";
 	if (o.recheckRequested && o.checks > 0 && o.checks < 2) return;
@@ -10783,7 +10925,7 @@ function completionHold(o) {
 	if (reason) return (reason === "checkLimit" ? "The last allowed check added work that has not been checked." : reason === "phaseLimit" ? "The completion check reached the phase limit." : reason === "noProgress" ? "The lead reported incomplete work without adding a phase." : "No positive completion check was recorded.") + " Send the team a revised goal or ask it to add a follow-up phase.";
 }
 function canSummarize(o) {
-	return !!o.planned && !o.plan?.request && confirmed(o) && !completionHold(o) && (!managed(o) || o.phases.every((p) => managedReviewComplete(o, p)));
+	return !!o.planned && !o.plan?.request && (confirmed(o) || unconfirmed(o)) && !completionHold(o) && (!managed(o) || o.phases.every((p) => managedReviewComplete(o, p)));
 }
 function canFinalize(o) {
 	return !waitingMessages(o).length && canSummarize(o);
@@ -10791,6 +10933,29 @@ function canFinalize(o) {
 function checkRoom(o) {
 	if (o.recheckRequested) return 0;
 	return Math.max(0, Math.min(3 - o.phases.filter((p) => p.added).length, 24 - o.phases.length));
+}
+/** Only explicit consent can spend the remaining check on an unchanged, held run. */
+function canRecheck(o) {
+	if (o.archived || o.status !== "paused" && o.status !== "failed" || o.outcome?.kind !== "incomplete" || !["verification", "noProgress"].includes(o.outcome.reason ?? "") || !Number.isInteger(o.checks) || o.checks <= 0 || o.checks >= 2 || o.recheckRequested || o.tracker?.creating || o.phases.every((p) => p.skipped) || managed(o) && o.phases.some((p) => !managedReviewComplete(o, p))) return false;
+	return nextJob({
+		...o,
+		outcome: void 0,
+		summary: void 0,
+		lastCheck: void 0,
+		recheckRequested: true
+	}).kind === "check";
+}
+function requestRecheck(o) {
+	if (!canRecheck(o)) return false;
+	rememberCheck(o, o.phases.length);
+	delete o.outcome;
+	delete o.summary;
+	delete o.checkedRevision;
+	delete o.checkDetail;
+	delete o.lastCheck;
+	delete o.waiting;
+	o.recheckRequested = true;
+	return true;
 }
 /** A crash between dispatch and acceptance cannot replay a paid manual check.
 * The last checkpoint may be all we have, even with no observation history. */
@@ -10867,7 +11032,7 @@ function applyWrap(o, reply, now = Date.now()) {
 	if (o.status !== "running" || o.summary?.trim() || !canSummarize(o)) return;
 	o.summary = clean(proseOf(reply), LEN.summary, true) || "Done.";
 	if (waitingMessages(o).length || managed(o)) return;
-	if (o.tracker?.push && o.settings.commit) o.tracker.pushPending = true;
+	if (o.tracker?.push && o.settings.commit && !o.policy?.dropped) o.tracker.pushPending = true;
 	else finishRun(o, now);
 }
 function finishRun(o, now) {
@@ -10876,11 +11041,12 @@ function finishRun(o, now) {
 		...o,
 		status: "done"
 	});
-	if (kind !== "complete" && kind !== "exceptions" && (kind !== "unverified" || managed(o))) return;
+	if (kind !== "complete" && kind !== "exceptions" && (kind !== "unverified" || managed(o) && !o.settings.unattended)) return;
 	o.outcome = {
 		kind,
 		at: now,
-		reason: kind === "exceptions" ? "exception" : kind === "unverified" ? "verification" : void 0
+		reason: kind === "exceptions" ? "exception" : kind === "unverified" ? "verification" : void 0,
+		...kind !== "complete" && o.unattended?.unconfirmed ? { detail: o.unattended.unconfirmed } : {}
 	};
 	stopClock(o, now);
 	o.status = "done";
@@ -11029,6 +11195,7 @@ function systemPromptFor(o, persona) {
 	}
 	if (managed(o)) rules.push("- Mango manages the GitHub workflow. Never push, merge, switch branches, or close issues. Follow the run requirements in every job.");
 	else if (o.tracker?.push) rules.push("- Mango pushes the current branch after each phase and at the end. Do not push yourself.");
+	else if (o.policy?.push === false) rules.push("- Never push: the person pushes.");
 	if (!o.workflow?.readOnly) rules.push("- Work in the real project: read the code before you judge or change it, and run the checks it has (build, tests, linter).");
 	if (o.settings.where === "environment") rules.push("- For scratch builds use mktemp -d so it respects TMPDIR. Hard-coded /tmp paths can exhaust RAM. Check free space first and clean up only your own temporary build files.");
 	rules.push(o.format ? "- Use a structured task question when a product decision blocks work. A product answer never grants tool permission." : "- Nobody watches this chat and nobody answers questions. When something is unclear, choose the sensible option and say what you chose.");
@@ -11393,6 +11560,9 @@ function jobPrompt(o, job, persona, opts) {
 			const deferred = o.phases.flatMap((p) => findingsOf(p).filter((f) => f.status === "deferred"));
 			return [
 				"The work is finished. Write the final summary for the person who set the goal.",
+				unconfirmed(o) ? "The goal check did not confirm the goal. Say plainly what is missing or unproven: " + o.unattended.unconfirmed : "",
+				...o.phases.filter((p) => p.waived).map((p) => `Not proven in “${p.title}”: ${p.waived}`),
+				o.policy?.dropped ? "Mango stopped delivering through GitHub. Say that nothing more was published, and why: " + o.policy.dropped : "",
 				incompleteNotice(o),
 				opts.fresh ? orientation(o, o.phases.length).replace(/\n\nReview findings left open so far:[\s\S]*$/, "") : "",
 				deferred.length ? `Findings that were left open:\n${deferred.slice(0, 30).map((f) => findingLine(f)).join("\n")}` : "",
@@ -12144,6 +12314,8 @@ function normalizePhase(v, personas, lead, workers, remote) {
 		return round;
 	});
 	if (v.added === true) p.added = true;
+	if (typeof v.waived === "string" && v.waived.trim()) p.waived = clean(v.waived, 2e3, true);
+	if (v.undelivered === true) p.undelivered = true;
 	const issue = normalizeIssueRef(v.issue);
 	if (issue) {
 		p.issue = issue;
@@ -12767,7 +12939,14 @@ async function observeOperation(o, deps, scope, execute, result) {
 }
 // app/utils/runUnattended.ts
 var MINUTE = 6e4;
-/** Pauses before a job blocked by a usage or rate limit is sent again: about ten hours in all, then the run pauses. */
+/** Waits before a run tries again what it could not repair; the last one repeats. */
+var LONG_WAITS = [
+	5,
+	15,
+	30,
+	60
+].map((m) => m * MINUTE);
+/** Pauses before a job blocked by a usage or rate limit is sent again: about ten hours in all, then hourly (`waitLonger`). */
 var LIMIT_WAITS = [
 	5,
 	15,
@@ -12792,8 +12971,10 @@ var RETRY_WAITS = [
 var MAX_REWORK = 2;
 /** As the CLIs word it: “You've hit your 5-hour limit · resets 11:30pm”, “Codex usage limit reached”, or the provider's own error. */
 var LIMIT = /usage limit|rate.?limit|hit (?:your|the)\b[^.\n]{0,40}\blimit|limit reached|quota|too many requests|\b429\b|\b529\b|overloaded|at capacity/i;
-/** Nothing here can sign in or install: one more try, then the person. */
+/** Nothing here can sign in or install: one more try, then at long intervals until someone did. */
 var SIGN_IN = /not (?:logged|signed) in|log ?in again|sign ?in|authenticat|unauthori[sz]ed|invalid api key|no key for|\b401\b|enoent|not installed|not found on path/i;
+/** GitHub or the network, not the work: it may be back later. */
+var OUTSIDE = /could not resolve|resolve host|timed? ?out|timeout|network|connection|offline|unreachable|HTTP 5\d\d|\b50[234]\b|temporarily|try again later/i;
 var isLimitError = (text) => !!text && LIMIT.test(text);
 /** Counts one try for `key`, unless it or the run has none left. */
 function take(s, key, max) {
@@ -12807,11 +12988,45 @@ function take(s, key, max) {
 */
 function unblock(o, now) {
 	if (!o.settings.unattended || o.status !== "paused" || o.archived) return null;
-	if (o.decisions?.some((d) => d.status === "pending" && d.kind === "publication")) return null;
+	if (o.noteCode?.code === "stopped" || o.noteCode?.code === "turnStopped") return null;
+	return goOn(o, o.unattended ??= {
+		tries: {},
+		total: 0
+	}, now) ?? waitLonger(o);
+}
+/**
+* Nothing to repair or decide right now: the same job again after a while, at most an hour apart and without end. A
+* sign-in, a reset limit or a returned network then lets the run go on by itself.
+*/
+function waitLonger(o) {
 	const s = o.unattended ??= {
 		tries: {},
 		total: 0
 	};
+	const key = "wait:" + (o.phases.find((p) => p.status !== "done")?.id ?? "end");
+	const n = s.tries[key] ?? 0;
+	s.tries[key] = Math.min(n + 1, 1e3);
+	s.total = Math.min(s.total, 55);
+	delete s.tries.plan;
+	const who = personaOf(o, o.noteCode?.persona);
+	if (who) forget(o, who.id);
+	return LONG_WAITS[Math.min(n, LONG_WAITS.length - 1)];
+}
+/** The persona's next job starts a new conversation. */
+function forget(o, id) {
+	if (o.talks?.[id] !== void 0) o.talks[id] = o.talks[id] === -1 ? AFTER_PHASES : -1;
+}
+/** Settles or repairs what holds the run, and how long to wait first; null when there is nothing to do about it now. */
+function goOn(o, s, now) {
+	if (s.total >= 60) return null;
+	const sent = o.tracker?.creating;
+	if (sent && sent.candidate === void 0) {
+		for (const d of o.decisions ?? []) if (d.kind === "publication" && d.status === "pending") d.status = "cancelled";
+		const key = "issue:" + (sent.task ?? sent.phase ?? "run");
+		const n = s.tries[key] ?? 0;
+		if (take(s, key, LONG_WAITS.length + 1)) return n ? LONG_WAITS[n - 1] : MINUTE;
+		return giveUpDelivery(o, `GitHub did not say whether it made the issue “${sent.title}”.`);
+	}
 	const i = o.phases.findIndex((p) => p.status !== "done");
 	const p = o.phases[i];
 	const scope = p?.id ?? "end";
@@ -12819,10 +13034,8 @@ function unblock(o, now) {
 	const conflict = p?.tasks?.find((t) => t.integration === "conflict");
 	if (p && conflict) {
 		if (take(s, "merge:" + conflict.id, 1)) return 0;
-		if (!take(s, "handover:" + conflict.id, 1)) return null;
 		const where = conflict.workspace?.path ? ` Its version is in ${conflict.workspace.path}.` : "";
-		delete conflict.integration;
-		failTask(o, i, conflict.id, `The change could not be brought into the project${code?.detail ? `: ${code.detail}` : ""}.${where} Bring what is good of it into the project by hand and check it.\n${conflict.report ?? ""}`, now);
+		leadTakes(o, i, conflict, `The change could not be brought into the project${code?.detail ? `: ${code.detail}` : ""}.${where} Bring what is good of it into the project by hand and check it.\n${conflict.report ?? ""}`, now);
 		return 0;
 	}
 	if (code) return retry(o, s, scope, i, now);
@@ -12831,15 +13044,61 @@ function unblock(o, now) {
 		let moved = false;
 		for (const d of pending) {
 			if (d.status !== "pending") continue;
-			if (!settleDecision(o, s, d, now)) return null;
-			moved = true;
+			moved = settleDecision(o, s, d, now) || moved;
 		}
 		return moved ? 0 : null;
 	}
 	if (o.plan && awaitingPlan(o)) return approvePlan(o, s, now) ? 0 : null;
-	if (p) return p.status !== "pending" && moreRounds(o, s, p) ? 0 : null;
+	if (p) {
+		if (p.status !== "pending" && moreRounds(o, s, p)) return 0;
+		const next = nextJob(o);
+		if (next.kind === "close" && dropQueued(o, p, now)) return 0;
+		if (next.kind !== "hold") return null;
+		if (rewriteBlocked(o, p) || p.summary !== void 0 && (managed(o) && !managedReviewComplete(o, p) || !!p.rounds.at(-1)?.rewritten)) {
+			waive(o, p, "Not every change was reviewed: the review rounds are used up or a reviewer could not answer.");
+			return 0;
+		}
+		if (o.lastCheck === "added" && o.checks >= 2 && !unconfirmed(o)) {
+			endUnconfirmed(o, "The last goal check added this work, and no further check is left to confirm it.");
+			waive(o, p, "The last goal check added this phase, and no further check is left to confirm it.");
+			return 0;
+		}
+		return null;
+	}
 	if (o.outcome?.kind === "incomplete" && o.outcome.reason === "noProgress" && o.checks < 2 && take(s, "goal", 2)) return addMessage(o, `Mango: the completion check said the goal is not met, but no work was added. Add the phase that closes the gap, or keep the plan if the goal is met after all.${o.checkDetail ? ` What it said: ${o.checkDetail}` : ""}`, {}, now) ? 0 : null;
-	return null;
+	if (canRecheck(o) && take(s, "recheck:" + (o.completionCycle ?? 0), 1) && requestRecheck(o)) return 0;
+	if (nextJob(o).kind !== "hold") return null;
+	const open = o.phases.filter((x) => closureHolds(o, x).length || managed(o) && !managedReviewComplete(o, x));
+	for (const x of open) waive(o, x, "Not proven: " + (closureHolds(o, x).join("; ") || "its review is incomplete"));
+	if (unconfirmed(o)) return open.length ? 0 : null;
+	endUnconfirmed(o, o.checkDetail ? "The goal check found work missing: " + o.checkDetail : "No goal check could confirm that the goal is met.");
+	return 0;
+}
+/** The run may end without a confirmed goal, as unverified. New work or a new goal from the person clears it. */
+function endUnconfirmed(o, why) {
+	(o.unattended ??= {
+		tries: {},
+		total: 0
+	}).unconfirmed = why.slice(0, 1e3);
+	delete o.outcome;
+}
+/** The phase goes on without the reviews and proof it still owes. */
+function waive(o, p, why) {
+	p.waived = why.slice(0, 2e3);
+	for (const d of o.decisions ?? []) if (d.kind === "closure" && d.phase === p.id && d.status === "pending") d.status = "cancelled";
+}
+/** Mango stops delivering through Git and GitHub; the team goes on with the work itself. Nothing is pushed or merged after it. */
+function giveUpDelivery(o, why) {
+	if (!o.policy || o.policy.dropped !== void 0) return null;
+	o.policy.dropped = why.replace(/\s+/g, " ").trim().slice(0, 500) || "GitHub could not be used.";
+	if (o.tracker) {
+		delete o.tracker.creating;
+		delete o.tracker.pushPending;
+		o.tracker.problem = o.policy.dropped;
+	}
+	for (const p of o.phases) if (p.delivery?.integrating) delete p.delivery.integrating;
+	for (const d of o.decisions ?? []) if (d.kind === "publication" && d.status === "pending") d.status = "cancelled";
+	return 0;
 }
 /**
 * What need not wait for the run to come to rest: a worker's question (while the others work on; an adviser goes first)
@@ -12861,13 +13120,18 @@ function decide(o, d, answer, action) {
 function settleDecision(o, s, d, now) {
 	switch (d.kind) {
 		case "plan": return approvePlan(o, s, now, d);
-		case "question": return take(s, "question:" + (d.task ?? d.phase), 5) && decide(o, d, "Nobody is there to ask. Decide yourself: take the option that serves the goal best and is easy to change later, go on, and name your choice and why in your report.", "answer");
+		case "question": {
+			if (take(s, "question:" + (d.task ?? d.phase), 5) && decide(o, d, "Nobody is there to ask. Decide yourself: take the option that serves the goal best and is easy to change later, go on, and name your choice and why in your report.", "answer")) return true;
+			const i = o.phases.findIndex((p) => p.id === d.phase);
+			const t = o.phases[i]?.tasks?.find((x) => x.id === d.task && x.status !== "done");
+			d.status = "cancelled";
+			if (t) leadTakes(o, i, t, `The worker could not go on without an answer to: ${d.question}\nDecide it yourself and finish the task.`, now);
+			return true;
+		}
 		case "dependency": {
-			if (!take(s, "dependency:" + d.phase, 3)) return false;
-			if (decide(o, d, "The lead takes the failed task over.", "answer")) return true;
+			if (take(s, "dependency:" + d.phase, 3) && decide(o, d, "The lead takes the failed task over.", "answer")) return true;
 			const i = o.phases.findIndex((p) => p.id === d.phase);
 			const stuck = o.phases[i]?.tasks?.filter((t) => t.status === "pending") ?? [];
-			if (!stuck.length) return false;
 			d.status = "cancelled";
 			for (const t of stuck) {
 				failTask(o, i, t.id, `This task could not start: ${d.question}`.slice(0, 1e3), now);
@@ -12895,19 +13159,24 @@ function approvePlan(o, s, now, asked) {
 /** A phase that may not close yet: verified or repaired by the team first, then closed with what is not proven. */
 function closePhase(o, s, d, now) {
 	const p = o.phases.find((x) => x.id === d.phase);
-	if (!p) return false;
+	if (!p || p.status === "done" || d.revision !== (p.revision ?? 0)) {
+		d.status = "cancelled";
+		return true;
+	}
 	for (const b of o.batches ?? []) for (const item of b.items) if (item.status === "addressed" && (!item.phase || item.phase === p.id)) item.status = "verified";
 	const holds = closureHolds(o, p, true);
-	if (!holds.length) return decide(o, d, "", "approve");
+	if (!holds.length && decide(o, d, "", "approve")) return true;
+	if (moreRounds(o, s, p)) return true;
 	if (repairable(o, p)) {
-		if (moreRounds(o, s, p)) return true;
 		if (canRequestRewrite(o, p) && take(s, "rework:" + p.id, MAX_REWORK)) {
 			if (reviewersOf(o).length && o.settings.reviewRounds) roundsFor(o, s, p, p.rounds.length + 1);
 			return decide(o, d, `Mango cannot close this phase yet. Still missing:\n${holds.map((h) => "- " + h).join("\n")}`.slice(0, 4e3), "changes");
 		}
 	}
-	if (managed(o) || !take(s, "accept:" + p.id, 1)) return false;
-	return decide(o, d, `Mango went on by itself. Not proven: ${holds.join("; ")}`.slice(0, 4e3), "accept");
+	const why = `Mango went on by itself. Not proven: ${holds.join("; ") || "its review is incomplete"}`.slice(0, 2e3);
+	if (!managed(o) && decide(o, d, why, "accept") && !closureHolds(o, p).length) return true;
+	waive(o, p, why);
+	return true;
 }
 /** Whether the team can do anything about what holds the phase; a check only a person can confirm is not such a thing. */
 function repairable(o, p) {
@@ -12939,12 +13208,26 @@ function moreRounds(o, s, p) {
 	for (const d of o.decisions ?? []) if (d.kind === "closure" && d.phase === p.id && d.status === "pending") d.status = "cancelled";
 	return true;
 }
+/**
+* A worker's task whose folder or result cannot be used goes to the lead, in the project folder itself: the same worktree
+* would only be refused again. What the worker made stays where it is.
+*/
+function leadTakes(o, i, t, note, now) {
+	delete t.integration;
+	delete t.changes;
+	delete t.workspace;
+	delete t.resolvedTree;
+	t.isolated = false;
+	failTask(o, i, t.id, note, now);
+}
 /** A failed job: again after a pause, then in a new conversation, then around it where the run can do without. */
 function retry(o, s, scope, i, now) {
 	const code = o.noteCode;
 	const who = personaOf(o, code.persona);
 	switch (code.code) {
-		case "daybreak": return withoutReviewer(o, s, i, [code.persona, ...code.blockedReviewers ?? []], now) ? 0 : null;
+		case "daybreak":
+			if (withoutReviewer(o, s, i, [code.persona, ...code.blockedReviewers ?? []], now)) return 0;
+			break;
 		case "turnError":
 		case "unreadable":
 		case "workflow":
@@ -12959,33 +13242,62 @@ function retry(o, s, scope, i, now) {
 	}
 	const n = s.tries[key] ?? 0;
 	if (take(s, key, SIGN_IN.test(code.detail ?? "") ? 1 : RETRY_WAITS.length)) {
-		if (n > 0 && who && o.talks?.[who.id] !== void 0) o.talks[who.id] = o.talks[who.id] === -1 ? AFTER_PHASES : -1;
+		if (who && (n > 0 || code.code === "daybreak")) forget(o, who.id);
 		return SIGN_IN.test(code.detail ?? "") ? 3e4 : RETRY_WAITS[n];
 	}
 	if (who?.role === "reviewer") return withoutReviewer(o, s, i, [who.id], now) ? 0 : null;
-	const p = o.phases[i];
-	if (code.code === "workflow" && p?.summary !== void 0 && canRequestRewrite(o, p) && take(s, "rework:" + p.id, MAX_REWORK)) {
+	if (who?.role === "worker") {
+		const at = o.phases.findIndex((x) => x.tasks?.some((t) => t.persona === who.id && t.status === "working"));
+		const t = o.phases[at]?.tasks?.find((x) => x.persona === who.id && x.status === "working");
+		if (!t || !take(s, "handover:" + t.id, 1)) return null;
+		const where = t.workspace?.path ? ` What the worker made is in ${t.workspace.path}.` : "";
+		leadTakes(o, at, t, `The worker could not finish: ${code.detail ?? "no detail"}.${where} Do the task in the project folder. Uncommitted changes there that are not the team's are the person's: leave them as they are and out of your commits.`, now);
+		return 0;
+	}
+	return code.code === "workflow" || code.code === "trackerFailed" || code.code === "pushFailed" ? delivery(o, s, code, o.phases[i], now) : null;
+}
+/** Git or GitHub refused what a delivery needs, again and again: the lead repairs it, or the run goes on without. */
+function delivery(o, s, code, p, now) {
+	const detail = code.detail ?? "The delivery check failed.";
+	if (/could not save|active driver|disk space/i.test(detail)) return null;
+	if (o.policy?.push === false && /^Publish \S+ at the verified commit/.test(detail)) return giveUpDelivery(o, detail);
+	const scope = p?.id ?? "end";
+	const outside = OUTSIDE.test(detail) || SIGN_IN.test(detail);
+	if (outside || code.code === "workflow" && p && p.summary === void 0) {
+		const n = s.tries["outside:" + scope] ?? 0;
+		if (take(s, "outside:" + scope, outside ? LONG_WAITS.length : 2)) return LONG_WAITS[n];
+		return giveUpDelivery(o, detail);
+	}
+	if (code.code === "workflow" && p?.summary !== void 0 && p.waived === void 0 && canRequestRewrite(o, p) && take(s, "rework:" + p.id, MAX_REWORK)) {
 		const d = ask(o, {
 			kind: "closure",
 			revision: p.revision ?? 0,
 			phase: p.id,
-			question: (code.detail ?? "The delivery check failed.").slice(0, 2e3)
+			question: detail.slice(0, 2e3)
 		}, now);
-		if (!d) return null;
-		if (reviewersOf(o).length && o.settings.reviewRounds) roundsFor(o, s, p, p.rounds.length + 1);
-		return decide(o, d, `Mango's check before delivery failed: ${code.detail ?? "no detail"}\nFind the cause, fix it and verify it.`.slice(0, 4e3), "changes") ? 0 : null;
+		if (d) {
+			if (reviewersOf(o).length && o.settings.reviewRounds) roundsFor(o, s, p, p.rounds.length + 1);
+			if (decide(o, d, `Mango's check before delivery failed: ${detail}\nFind the cause, fix it and verify it.`.slice(0, 4e3), "changes")) return 0;
+		}
 	}
-	return null;
+	if (managed(o) && p?.summary !== void 0 && p.waived === void 0) {
+		waive(o, p, "Mango's check before delivery kept failing: " + detail);
+		return 0;
+	}
+	return giveUpDelivery(o, detail);
 }
-/** A reviewer that cannot answer: its review counts as incomplete, never as an approval. A managed run needs every review. */
+/** A reviewer that cannot answer: its review counts as incomplete, never as an approval (`waive` in a managed run). */
 function withoutReviewer(o, s, i, ids, now) {
 	const job = nextJob(o);
-	if (managed(o) || job.kind !== "review" || job.phase !== i) return false;
+	if (job.kind !== "review" || job.phase !== i) return false;
 	const gone = job.personas.filter((id) => ids.includes(id));
 	if (!gone.length || !take(s, `skip:${gone.join()}:${o.phases[i].id}`, 5)) return false;
 	for (const id of gone) incompleteReview(o, i, job.round, id, now);
 	return true;
 }
+// app/utils/orchestrationEngine.ts
+/** How long after an issue was sent to GitHub its absence there proves that it was not made. */
+var LOOKUP_MS = 6e4;
 var JOB_BACKGROUND_LIMIT_MS = 18e5;
 var minutes = (ms) => {
 	const n = Math.max(1, Math.round(ms / 6e4));
@@ -13259,7 +13571,7 @@ function turnGuard(o, id, job, taskId) {
 			...o,
 			messages: []
 		}).kind === "check";
-		if (job?.kind === "wrap") return !o.decisions?.some((d) => d.status === "pending") && o.lastCheck === "complete";
+		if (job?.kind === "wrap") return !o.decisions?.some((d) => d.status === "pending") && (o.lastCheck === "complete" || unconfirmed(o));
 		if (job?.kind === "plan" || job?.kind === "steer") {
 			const waiting = waitingMessages(o);
 			return nextJob(o).kind === job.kind && messages.every((id) => waiting.includes(id));
@@ -13289,22 +13601,55 @@ function noteText(code, name) {
 * Runs `o` (status `running`) until it is done, paused (a problem, Pause or Stop) or failed, and says which.
 * The record is changed in place and `save` is called after every change.
 */
-async function drive(o, deps) {
+async function drive(o, given) {
 	delete o.unattended?.retryAt;
+	delete o.unattended?.waiting;
+	let turns = 0;
+	const deps = {
+		...given,
+		runTurn: (...args) => {
+			turns++;
+			return given.runTurn(...args);
+		}
+	};
+	/** Times in a row it went on without a wait or a turn: settling that settles nothing must not spin. */
+	let idle = 0;
 	for (;;) {
-		const end = await driveOnce(o, deps);
+		const before = turns;
+		let end;
+		try {
+			end = await driveOnce(o, deps);
+		} catch (e) {
+			const ctl = deps.control;
+			if (!o.settings.unattended || ctl.pausing || ctl.stopping || deps.owns && !deps.owns() || o.status !== "running" && o.status !== "paused") throw e;
+			if (o.status === "paused") resume(o, deps.now?.() ?? Date.now());
+			end = {
+				kind: "unblocked",
+				wait: waitLonger(o),
+				why: "Mango hit an error: " + errorText(e)
+			};
+		}
 		if (end.kind !== "unblocked") return end;
+		idle = end.wait || turns > before ? 0 : idle + 1;
+		if (idle > IDLE_ROUNDS) {
+			idle = 0;
+			end.wait = waitLonger(o);
+		}
 		if (!end.wait) continue;
 		const ctl = deps.control;
 		const had = waitingMessages(o).length;
 		const over = () => ctl.pausing || ctl.stopping || waitingMessages(o).length > had || !!deps.owns && !deps.owns();
 		o.unattended.retryAt = (deps.now?.() ?? Date.now()) + end.wait;
+		if (end.why) o.unattended.waiting = end.why.slice(0, 500);
 		deps.save();
 		await (deps.sleep ?? cancellableSleep(over))(end.wait);
 		delete o.unattended?.retryAt;
+		delete o.unattended?.waiting;
 		deps.save();
 	}
 }
+/** More than a run has phases to close one after another. */
+var IDLE_ROUNDS = 30;
 /** One stretch of `drive`, up to where it ends or "Decide for me" has to settle something. */
 async function driveOnce(o, deps) {
 	const now = () => deps.now?.() ?? Date.now();
@@ -13328,7 +13673,7 @@ async function driveOnce(o, deps) {
 		code: "turnError",
 		detail: "Invalid workflow or incompatible publication settings."
 	});
-	const publishable = () => !awaitingPlan(o) && !o.workflow?.readOnly && !(managed(o) && waitingMessages(o).length);
+	const publishable = () => !o.policy?.dropped && !awaitingPlan(o) && !o.workflow?.readOnly && !(managed(o) && waitingMessages(o).length);
 	const pushDue = () => publishable() && !managed(o) && o.tracker?.pushPending && o.outcome?.kind !== "incomplete" && !waitingMessages(o).length && !o.decisions?.some((d) => d.status === "pending") && (o.summary === void 0 || canFinalize(o));
 	function stillChecked() {
 		if (!checkSuperseded(o)) return true;
@@ -13458,7 +13803,7 @@ async function driveOnce(o, deps) {
 			if (pushDue() || trackerDue()) return;
 			const job = nextJob(o);
 			if (managed(o)) {
-				if (inflight.size && (job.kind !== "work" || !job.tasks.length || !o.phases[job.phase]?.delivery)) return;
+				if (inflight.size && (job.kind !== "work" || !job.tasks.length || !(o.phases[job.phase]?.delivery || o.phases[job.phase]?.undelivered))) return;
 				const policy = o.policy;
 				if (job.kind !== "hold" && !(job.kind === "assign" && o.settings.planFirst)) {
 					observingPhase = "phase" in job ? o.phases[job.phase] : void 0;
@@ -13492,7 +13837,7 @@ async function driveOnce(o, deps) {
 					return;
 				}
 				case "done":
-					if (managed(o) && gh) {
+					if (managed(o) && gh && o.tracker) {
 						await finishTracker();
 						if (o.tracker?.problem || !hasSourceIssue(o) && !o.tracker?.issueClosed) throw new Error(o.tracker?.problem || "Run issue is still open.");
 						if (ctl.stopping || ctl.pausing || nextJob(o).kind !== "done") return;
@@ -13574,7 +13919,7 @@ async function driveOnce(o, deps) {
 	};
 	let observingPhase;
 	let observingJob;
-	const tracker = o.tracker && deps.tracker;
+	const { tracker } = deps;
 	function observePublication(operation, execute, number) {
 		if (managed(o) && waitingMessages(o).length) throw new WorkflowInterrupted("Publication paused for feedback.");
 		return observeOperation(o, deps, {
@@ -13584,6 +13929,7 @@ async function driveOnce(o, deps) {
 		}, execute);
 	}
 	const gh = tracker ? {
+		...tracker.find ? { find: (marker) => tracker.find(marker) } : {},
 		read: (n) => tracker.read(n),
 		create: (...args) => observePublication("create", () => tracker.create(...args)),
 		comment: (n, body) => observePublication("comment", () => tracker.comment(n, body), n),
@@ -13606,7 +13952,7 @@ async function driveOnce(o, deps) {
 				return runs.every((x) => x.status === "completed" && x.conclusion === "success") ? "finished" : "unverified";
 			});
 		}
-		if (action.kind === "verify") {
+		if (action.kind === "verify" && !action.dirty) {
 			const before = observingJob?.kind;
 			const round = observingJob && "round" in observingJob ? observingJob.round : observingPhase?.rounds.filter((r) => r.fixed !== void 0).length;
 			return observeOperation(o, deps, {
@@ -13618,7 +13964,10 @@ async function driveOnce(o, deps) {
 		}
 		if (action.kind === "publish" || action.kind === "open" || action.kind === "merge") return observePublication(action.kind, execute);
 		return execute();
-	}), gh, deps.save, () => ctl.stopping || ctl.pausing || !!deps.owns && !deps.owns() || !!observingPhase && waitingMessages(o).length > 0 || o.status !== "running" || o.planned && !o.plan?.request && awaitingPlan(o) || !!o.decisions?.some((d) => d.status === "pending" && d.kind === "publication"), deps.checkpoint);
+	}), gh, deps.save, () => ctl.stopping || ctl.pausing || !!deps.owns && !deps.owns() || !!observingPhase && waitingMessages(o).length > 0 || o.status !== "running" || o.planned && !o.plan?.request && awaitingPlan(o) || !!o.decisions?.some((d) => d.status === "pending" && d.kind === "publication"), deps.checkpoint, {
+		now,
+		...deps.sleep ? { sleep: deps.sleep } : {}
+	});
 	/** Phases whose issue was read in this drive, and whose close was tried since the last job landed. */
 	const read = /* @__PURE__ */ new Set();
 	const closeTried = /* @__PURE__ */ new Set();
@@ -13627,7 +13976,7 @@ async function driveOnce(o, deps) {
 	let droppedTried = false;
 	let staleTried = false;
 	let bodyChecked = false;
-	const trackerDue = () => publishable() && !!gh && !inflight.size && (needsPublish(o) || phasesToRewrite(o).some((i) => !rewriteTried.has(o.phases[i].id)) || !droppedTried && !!o.tracker?.dropped?.length || !staleTried && !!o.tracker?.stale && !!o.tracker.issue && !o.tracker.issueClosed || phasesToClose(o).some((i) => !closeTried.has(o.phases[i].id)) || (() => {
+	const trackerDue = () => publishable() && !!gh && !!o.tracker && !inflight.size && (needsPublish(o) || phasesToRewrite(o).some((i) => !rewriteTried.has(o.phases[i].id)) || !droppedTried && !!o.tracker?.dropped?.length || !staleTried && !!o.tracker?.stale && !!o.tracker.issue && !o.tracker.issueClosed || phasesToClose(o).some((i) => !closeTried.has(o.phases[i].id)) || (() => {
 		const i = phaseToRead(o);
 		return i !== null && !read.has(o.phases[i].id);
 	})() || !bodyChecked && !!o.tracker?.issue && !o.tracker.issueClosed);
@@ -13646,6 +13995,7 @@ async function driveOnce(o, deps) {
 			"Check GitHub for \"" + intent.title + "\". Enter the issue number to reconnect it.",
 			"Only if no issue was created, type retry to create it."
 		].filter(Boolean).join(" ");
+		if (o.settings.unattended && gh?.find) return question;
 		ask(o, {
 			kind: "publication",
 			revision: intent.at,
@@ -13683,6 +14033,16 @@ async function driveOnce(o, deps) {
 	async function reconcileCreation() {
 		const t = o.tracker;
 		const intent = t.creating;
+		if (!intent.candidate && gh?.find && o.settings.unattended) {
+			const found = await gh.find(creationMarker(intent.token));
+			if (found) intent.candidate = found.number;
+			else if (now() - intent.at < LOOKUP_MS) return "Waiting to see whether GitHub made the issue “" + intent.title + "”.";
+			else {
+				delete t.creating;
+				deps.save();
+				return "";
+			}
+		}
 		if (!intent.candidate || !gh) return askPublication();
 		try {
 			const result = await gh.read(intent.candidate);
@@ -13903,9 +14263,14 @@ async function driveOnce(o, deps) {
 		if (!problem && !ctl.pausing) {
 			try {
 				if (managed(o)) {
+					if (needsRepository(o) && !runRepository(o) && deps.connect) {
+						const repo = await deps.connect();
+						if (repo) pinRepository(o, repo);
+						deps.save();
+					}
 					if (o.tracker && !gh || needsRepository(o) && !runRepository(o)) throw new Error("Connect this run to its GitHub repository and resume.");
 					if (o.policy?.repo && o.policy.repo.toLowerCase() !== runRepository(o)?.toLowerCase()) throw new Error("Expected GitHub repository " + o.policy.repo + ".");
-					if (o.phases.some((p) => p.status !== "pending" && !p.delivery)) throw new Error("Work started without verified workflow evidence. Start a new run to deliver it safely.");
+					if (o.phases.some((p) => p.status !== "pending" && !p.delivery && !p.undelivered)) throw new Error("Work started without verified workflow evidence. Start a new run to deliver it safely.");
 				}
 				if (o.tracker?.creating && !inflight.size && publishable()) {
 					hold = await reconcileCreation();
@@ -14047,7 +14412,7 @@ async function driveOnce(o, deps) {
 		return { kind: "stopped" };
 	}
 	if (o.status === "done") {
-		if (gh && !managed(o)) await finishTracker();
+		if (gh && o.tracker && !o.policy?.dropped && !managed(o)) await finishTracker();
 		return { kind: "done" };
 	}
 	if (o.status !== "running") return o.status === "failed" ? { kind: "failed" } : {
@@ -14062,7 +14427,9 @@ async function driveOnce(o, deps) {
 		return { kind: "failed" };
 	}
 	const settled = () => {
-		const wait = ctl.pausing || ctl.stopping ? null : unblock(o, now());
+		if (ctl.pausing || ctl.stopping || deps.owns && !deps.owns()) return null;
+		const why = o.noteCode?.detail ?? o.note?.replace(/ Resume (?:to|after) [^.]*\.$/, "");
+		const wait = unblock(o, now());
 		if (wait === null) return null;
 		resume(o, now());
 		const resumed = o.events.findLastIndex((e) => e.kind === "resumed");
@@ -14072,7 +14439,8 @@ async function driveOnce(o, deps) {
 		deps.save();
 		return {
 			kind: "unblocked",
-			wait
+			wait,
+			...why ? { why } : {}
 		};
 	};
 	if (p) {
@@ -14154,7 +14522,7 @@ async function runUnit(o, unit, deps, problemOf, current, turn) {
 			persona: unit.persona
 		}) };
 		if (persona.agent === "codex" && isDaybreakError(r.error)) {
-			if (job.kind === "review" && (o.settings.continueBlockedReviews || o.settings.unattended) && !managed(o)) return { apply: () => incompleteReview(o, job.phase, job.round, unit.persona, now()) };
+			if (job.kind === "review" && (o.settings.unattended || o.settings.continueBlockedReviews && !managed(o))) return { apply: () => incompleteReview(o, job.phase, job.round, unit.persona, now()) };
 			return { problem: problemOf({
 				code: "daybreak",
 				persona: unit.persona
@@ -14886,6 +15254,16 @@ async function pushRun(repoText, git, authorize) {
 		"HEAD"
 	]);
 }
+/** The github.com repository `origin` points at, or null. Another host needs the run's own setting: gh is signed in per host. */
+async function originRepo(git) {
+	const url = (await git([
+		"remote",
+		"get-url",
+		"origin"
+	]).catch(() => "")).trim().replace(/\/+$/, "").replace(/\.git$/, "");
+	const m = /^(?:https:\/\/|ssh:\/\/git@|git@)github\.com[/:]([\w.-]+\/[\w.-]+)$/i.exec(url);
+	return m && parseRepo(m[1]) ? m[1] : null;
+}
 var BODY_MAX = 6e4;
 var TITLE_MAX = 256;
 var ISSUE_QUERY = `query($owner: String!, $name: String!, $number: Int!, $last: Int!) {
@@ -14950,6 +15328,23 @@ function ghTracker(repoText, gh) {
 				body: cut(body, BODY_MAX),
 				...t ? { title: t } : {}
 			});
+		},
+		async find(marker) {
+			if (!/^<!-- mango-create-[A-Za-z0-9-]{1,100} -->$/.test(marker)) throw new Error("That is not one of Mango's issue markers.");
+			const list = JSON.parse(await gh([
+				"api",
+				...host,
+				`${path}?state=all&sort=created&direction=desc&per_page=100`,
+				"--method",
+				"GET",
+				"--jq",
+				`[.[]|select((.body//"")|contains("${marker}"))|{number,html_url}]`
+			]));
+			const v = Array.isArray(list) ? list[0] : void 0;
+			return typeof v?.number === "number" && v.number > 0 && str(v.html_url).startsWith("https://") ? {
+				number: v.number,
+				url: v.html_url
+			} : null;
 		},
 		async read(n) {
 			const out = await gh([
@@ -15225,7 +15620,7 @@ function startCoordinator(opts) {
 		} catch {}
 	};
 	return {
-		done: run(opts, control, active, stopNow).catch((e) => {
+		done: run(opts, control, active, stopNow, () => terminated).catch((e) => {
 			opts.log(`The coordinator failed: ${e instanceof Error ? e.message : String(e)}`);
 			return {
 				code: 1,
@@ -15240,7 +15635,7 @@ function startCoordinator(opts) {
 		}
 	};
 }
-async function run(opts, control, active, stopNow) {
+async function run(opts, control, active, stopNow, terminated) {
 	const now = () => opts.now?.() ?? Date.now();
 	const log = opts.log;
 	const folders = opts.store;
@@ -15857,12 +16252,15 @@ async function run(opts, control, active, stopNow) {
 		guard();
 		return execute(repo, action, guard);
 	});
-	let tracker;
-	if (o.tracker && gh) try {
-		tracker = ghTracker(o.tracker.repo, gh);
-	} catch (e) {
-		log(`Planning on GitHub is off for this run: ${e instanceof Error ? e.message : String(e)}`);
-	}
+	const at = () => ghTracker(o.tracker?.repo, gh);
+	const tracker = gh && {
+		create: async (...a) => at().create(...a),
+		comment: async (...a) => at().comment(...a),
+		close: async (...a) => at().close(...a),
+		edit: async (...a) => at().edit(...a),
+		read: async (n) => at().read(n),
+		find: async (marker) => at().find(marker)
+	};
 	log(`Driving “${titleOf(o) || o.id}” in ${dir}.`);
 	saveRun();
 	let end = null;
@@ -15878,6 +16276,7 @@ async function run(opts, control, active, stopNow) {
 				push,
 				workflow,
 				tracker,
+				connect: opts.connect,
 				checkpoint,
 				integrate: workspace.integrate,
 				owns: () => !lost,
@@ -15911,7 +16310,11 @@ async function run(opts, control, active, stopNow) {
 		for (const t of chats.values()) saveChat(t);
 		interruptAttempts(o);
 		delete o.waiting;
-		if (o.status === "running") pause(o, end ? void 0 : "The coordinator in the environment stopped on an error. Resume to go on.", now());
+		if (o.status === "running") pause(o, end ? void 0 : "The coordinator in the environment stopped on an error. Resume to go on.", now(), false, !end && o.settings.unattended ? { code: "coordinatorGone" } : void 0);
+		if (terminated() && o.settings.unattended && o.status === "paused" && o.noteCode?.code === "stopped") {
+			o.noteCode = { code: "coordinatorGone" };
+			o.note = noteText(o.noteCode, () => "");
+		}
 		saveRun();
 		folders.alive(false);
 	}
@@ -16796,7 +17199,23 @@ function workspaceOperation(folder, request, authorize) {
 		]);
 		previous = prior;
 	}
-	if (rec.key !== key || !previous && rec.head !== head || rec.path !== path || rec.branch !== branch) throw new Error("The task base changed. Inspect the worktree before continuing.");
+	if (rec.key !== key || rec.path !== path || rec.branch !== branch) throw new Error("The task base changed. Inspect the worktree before continuing.");
+	/** Whether `at` has only gone on from `from`: commits on top, never another history. */
+	const wentOn = (at, from, now) => {
+		if (from === now) return true;
+		try {
+			git(at, [
+				"merge-base",
+				"--is-ancestor",
+				oid(from),
+				oid(now)
+			]);
+			return true;
+		} catch {
+			return false;
+		}
+	};
+	if (op === "integrate" && !previous && !wentOn(dir, rec.head, head)) throw new Error("The task base changed. Inspect the worktree before continuing.");
 	if (op === "open" && !saved) {
 		if (request.shared !== true && !clean() && (!existsSync(current) || readFileSync(current, "utf8") !== rec.base)) throw new Error("The project has unrelated changes. Integrate or set them aside before starting this task.");
 		if (alongside) {
@@ -16817,7 +17236,7 @@ function workspaceOperation(folder, request, authorize) {
 			branch,
 			"--",
 			path,
-			head
+			rec.head
 		]);
 	}
 	const moved = () => /* @__PURE__ */ new Error("The worker branch or revision changed. Inspect it before integrating.");
@@ -16832,13 +17251,14 @@ function workspaceOperation(folder, request, authorize) {
 		"symbolic-ref",
 		"--short",
 		"HEAD"
-	]).trim() !== branch || pathHead !== rec.head) throw moved();
+	]).trim() !== branch) throw moved();
+	if (!wentOn(path, rec.head, pathHead)) throw moved();
 	if (op === "open") {
 		if (!rec.before) {
 			const initial = tree(path);
 			if (initial !== rec.base) {
-				const input = diff(head, rec.base);
-				if (!input || initial !== git(dir, ["rev-parse", "HEAD^{tree}"]).trim()) throw new Error("Worker inputs have changed.");
+				const input = diff(rec.head, rec.base);
+				if (!input || initial !== git(dir, ["rev-parse", rec.head + "^{tree}"]).trim()) throw new Error("Worker inputs have changed.");
 				authorize?.();
 				git(path, [
 					"apply",
@@ -17023,7 +17443,7 @@ function environmentWorkflow(git, gh) {
 		};
 		const repo = parseRepo(expected);
 		if (expected && !repo) throw new Error("Invalid run repository.");
-		if ("branch" in a && !workflowRef(a.branch) || "base" in a && !workflowRef(a.base) || "head" in a && !sha$1(a.head) || "start" in a && !sha$1(a.start) || "number" in a && (!Number.isSafeInteger(a.number) || a.number < 1)) throw new Error("Invalid workflow arguments.");
+		if ("branch" in a && !workflowRef(a.branch) || "base" in a && !workflowRef(a.base) || "head" in a && !sha$1(a.head) || "start" in a && !sha$1(a.start) || "previous" in a && a.previous !== void 0 && !sha$1(a.previous) || "number" in a && (!Number.isSafeInteger(a.number) || a.number < 1)) throw new Error("Invalid workflow arguments.");
 		if (repo) {
 			const path = repo.owner + "/" + repo.repo;
 			const urls = [
@@ -17058,7 +17478,7 @@ function environmentWorkflow(git, gh) {
 		if (a.kind === "inspect") return inspect();
 		if (a.kind === "checkout" || a.kind === "publish" || a.kind === "verify") {
 			const current = await inspect();
-			if (current.dirty) throw new Error("Commit or set aside outstanding changes first.");
+			if (current.dirty && !(a.kind === "verify" && a.dirty)) throw new Error("Commit or set aside outstanding changes first.");
 			if (a.kind !== "verify" && !/^feat\/mango-[\w-]+$/.test(a.branch)) throw new Error("Expected a dedicated Mango branch.");
 			if (a.kind === "checkout") {
 				if (a.fetch) {
@@ -17089,7 +17509,10 @@ function environmentWorkflow(git, gh) {
 					"--is-ancestor",
 					a.start,
 					a.head
-				]);
+				]).catch(() => {
+					throw new Error("The history of " + a.branch + " was rewritten: the last verified commit is no longer part of it.");
+				});
+				if (a.dirty) return;
 				if (!(await git([
 					"diff",
 					"--no-ext-diff",
@@ -17109,7 +17532,7 @@ function environmentWorkflow(git, gh) {
 				target
 			])).trim();
 			if (remote === a.head + "	" + target) return;
-			if (remote) throw new Error("The remote phase branch already exists at a different commit.");
+			if (remote && !(a.previous && remote === a.previous + "	" + target)) throw new Error("The remote phase branch already exists at a different commit.");
 			beforeWrite();
 			return git([
 				"-c",
@@ -17370,6 +17793,7 @@ async function main() {
 		workspace: workspaceRunner(a.dir, (data) => new Worker(new URL(import.meta.url), { workerData: data })),
 		gh: commandExec("gh", path),
 		workflow: environmentWorkflow(commandExec("git", path, a.dir), commandExec("gh", path)),
+		connect: () => originRepo(commandExec("git", path, a.dir)),
 		push: (repo, authorize) => pushRun(repo, commandExec("git", path, a.dir), authorize),
 		log: (line) => console.log(`${stamp()} ${line}`)
 	});

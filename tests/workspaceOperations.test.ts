@@ -97,15 +97,52 @@ test('a subfolder or a repository without a commit is refused before anything is
   assert.equal(empty.git('worktree', 'list').trim().split('\n').length, 1)
 })
 
-test('a worker worktree moved to another revision or branch is refused at collect and integrate', t => {
-  for (const how of ['commit', 'branch'] as const) {
+const ME = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com']
+
+test('a worker worktree moved to another history or branch is refused at collect and integrate', t => {
+  for (const how of ['history', 'branch'] as const) {
     const { call } = scratch(t)
     const path = call('open', 'one').workspace!.path
     writeFileSync(join(path, 'a'), 'worker\n')
     const wt = (...args: string[]) => real('git', args, { cwd: path, encoding: 'utf8', windowsHide: true })
-    if (how === 'commit') wt('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qam', 'test: moved')
+    if (how === 'history') wt(...ME, 'commit', '-qa', '--amend', '-m', 'test: rewritten')
     else wt('switch', '-q', '-c', 'other')
     assert.throws(() => call('collect', 'one'), /branch or revision changed/, how)
+  }
+})
+
+test('a worker that committed its work is collected, reopened and integrated like any other', t => {
+  const { dir, git, call } = scratch(t)
+  const path = call('open', 'one').workspace!.path
+  writeFileSync(join(path, 'a'), 'worker\n')
+  real('git', [...ME, 'commit', '-qam', 'feat: worker'], { cwd: path, windowsHide: true })
+  writeFileSync(join(path, 'b'), 'more\n')
+  assert.equal(call('open', 'one').workspace!.path, path)
+  assert.deepEqual(call('collect', 'one').changes!.files, ['a', 'b'])
+  call('integrate', 'one')
+  assert.equal(readFileSync(join(dir, 'a'), 'utf8') + readFileSync(join(dir, 'b'), 'utf8'), 'worker\nmore\n')
+  assert.equal(git('log', '--oneline').trim().split('\n').length, 1, 'its commit stays on its own branch')
+})
+
+test('commits in the project while a worker is at its task do not strand it; rewritten history and shared files do', t => {
+  for (const how of ['other file', 'same file', 'rewritten'] as const) {
+    const { dir, git, call } = scratch(t)
+    call('snapshot')
+    const path = call('open', 'one').workspace!.path
+    writeFileSync(join(path, 'a'), 'worker\n')
+    writeFileSync(join(dir, how === 'same file' ? 'a' : 'b'), 'lead\n')
+    git(...ME, 'commit', '-qa', ...(how === 'rewritten' ? ['--amend'] : []), '-m', 'feat: lead')
+    assert.equal(call('open', 'one').workspace!.path, path)
+    call('collect', 'one')
+    const integrate = () => workspaceOperation(dir, { op: 'integrate', task: 'one', run: 'run', phase: 'phase', shared: true,
+      expectedResult: call('collect', 'one').workspace!.result })
+    if (how === 'other file') {
+      integrate()
+      assert.equal(readFileSync(join(dir, 'a'), 'utf8') + readFileSync(join(dir, 'b'), 'utf8'), 'worker\nlead\n')
+    } else {
+      assert.throws(integrate, how === 'same file' ? /overlap/ : /task base changed/)
+      assert.equal(readFileSync(join(dir, 'a'), 'utf8'), how === 'same file' ? 'lead\n' : 'start\n')
+    }
   }
 })
 

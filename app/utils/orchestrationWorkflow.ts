@@ -1,6 +1,6 @@
 import type { Orchestration, Phase, PhaseDelivery } from '../types/orchestration.ts'
 import type { IssueThread, TrackerDeps } from './orchestrationTracker.ts'
-import { MAX_CHECKS, canFinalize, findingsOf, nextJob, parseRepo, reviewersOf, waitingMessages, type Job } from './orchestration.ts'
+import { MAX_CHECKS, canFinalize, findingsOf, nextJob, parseRepo, reviewersOf, unconfirmed, waitingMessages, type Job } from './orchestration.ts'
 import { awaitingPlan, closureHolds } from './runDecisions.ts'
 import { automaticPush, workflowRef, runRepository, sha } from './executionPolicy.ts'
 import { creationMarker, phaseIssue, taskIssue } from './orchestrationTracker.ts'
@@ -11,8 +11,10 @@ import { cancellableSleep, ciProblem, ciWaitMs, waitForChecks } from './runCi.ts
 export type WorkflowAction =
   | { kind: 'inspect' }
   | { kind: 'checkout'; branch: string; base: string; start: string; fetch: boolean }
-  | { kind: 'verify'; branch: string; start: string; head: string }
-  | { kind: 'publish'; branch: string; head: string }
+  /** `dirty`: only that `head` is checked out and builds on `start`; uncommitted work and an empty difference are fine. */
+  | { kind: 'verify'; branch: string; start: string; head: string; dirty?: boolean }
+  /** `previous`: what this run pushed there before (a fix after a red check); only that may be on the remote branch, and `head` builds on it. */
+  | { kind: 'publish'; branch: string; head: string; previous?: string }
   | { kind: 'repository' }
   | { kind: 'branch' | 'rules' | 'find'; branch: string }
   | { kind: 'open'; branch: string; base: string; title: string; body: string }
@@ -58,6 +60,8 @@ export function verifyIssue(o: Orchestration, p: Pick<Phase, 'issue' | 'issueSta
 
 /** The same saved review evidence is required by the live workflow and its historical view. */
 export function managedReviewComplete(o: Orchestration, p: Phase) {
+  // An unattended run went on without the rest, and says so: its pull request stays open (`deliver`).
+  if (p.waived !== undefined) return true
   const reviews = p.rounds.flatMap(r => r.reviews)
   const reviewers = reviewersOf(o)
   const required = o.policy?.review || (reviewers.length > 0 && o.settings.reviewRounds > 0)
@@ -70,7 +74,7 @@ export function managedReviewComplete(o: Orchestration, p: Phase) {
 }
 
 function reviewGate(o: Orchestration, p: Phase) {
-  requireThat(!o.policy!.validation || p.delivery?.validation, 'Missing successful validation evidence for ' + p.title + '.')
+  requireThat(!o.policy!.validation || p.delivery?.validation || p.waived !== undefined, 'Missing successful validation evidence for ' + p.title + '.')
   requireThat(managedReviewComplete(o, p),
   'Review is incomplete or changes remain on “' + p.title + '”. Increase review rounds or resolve the review before continuing.')
 }
@@ -105,6 +109,7 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
     return MUTATIONS.has(action.kind) ? execute(runRepository(o), action, guard) : execute(runRepository(o), action)
   }
   const inspect = async () => checkedCheckout(await call({ kind: 'inspect' }))
+  const buildsOn = (branch: string, start: string, head: string) => call({ kind: 'verify', branch, start, head, dirty: true })
   const defaultBranch = async () => {
     const data = object(await call({ kind: 'repository' }))
     requireThat(workflowRef(data.default_branch) && data.full_name === repository(o).name, 'Verify the GitHub repository and default branch.')
@@ -166,6 +171,43 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
     return { d, current }
   }
 
+  /** The last phase before `i` that was not left out. */
+  const phaseBefore = (i: number) => o.phases.slice(0, i).findLast(x => !x.skipped)
+
+  /**
+   * Work that began before the person asked for delivery: it is all in the current commit. That commit gets the phase's
+   * branch, on top of the last pull request still open or the default branch, so what this phase delivers includes it.
+   */
+  async function adopt(i: number) {
+    const p = o.phases[i]!
+    const policy = o.policy!
+    const separate = policy.branches || automaticPush(o)
+    let current = await inspect()
+    requireThat(!current.dirty || !separate && !o.settings.commit, 'Commit all phase changes on ' + current.branch + ' before continuing.')
+    const { head } = current
+    let { branch } = current
+    let base = branch
+    if (separate) {
+      requireThat(!o.tracker || p.issue, 'An open phase issue is required.')
+      const main = runRepository(o) ? await defaultBranch() : undefined
+      const open = o.phases.slice(0, i).findLast(x => x.delivery?.pushed && !x.delivery.merged)?.delivery
+      base = open?.branch ?? policy.base ?? main ?? current.branch
+      branch = phaseBranch(p)
+      requireThat(base !== branch && branch !== main, 'A dedicated branch needs a distinct base.')
+      if (current.branch !== branch) {
+        await call({ kind: 'checkout', branch, base, start: head, fetch: false }, () => {
+          requireThat(o.status === 'running' && policy === o.policy && o.phases[i] === p && !p.delivery && !waitingMessages(o).length &&
+            !awaitingPlan(o) && !o.decisions?.some(x => x.status === 'pending'), 'The run changed before checkout. Resume to verify the current requirements.')
+        })
+        current = await inspect()
+      }
+      requireThat(current.branch === branch && current.head === head && !current.dirty, 'Could not verify the new branch at the expected commit.')
+    }
+    p.delivery = { branch, base, start: head, head }
+    save()
+    return p.delivery
+  }
+
   async function verifyPull(d: PhaseDelivery) {
     requireThat(d.pull && d.head, 'Missing pull request or phase commit.')
     const v = object(await call({ kind: 'pull', number: d.pull.number }))
@@ -195,9 +237,10 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
       // Pushed before a crash, ahead of the save: the branch is there already and is not pushed again.
       // (No branch yet, or an unreadable one: push, as always; the read after the push decides.)
       const there = await call({ kind: 'branch', branch }).then(v => object(object(v).commit).sha, () => undefined)
-      if (there !== head) await call({ kind: 'publish', branch, head }, authorize)
+      if (there !== head) await call({ kind: 'publish', branch, head, ...(d.pushed ? { previous: d.pushed } : {}) }, authorize)
     }
-    requireThat(await remoteHead(branch) === head, 'Publish ' + branch + ' at the verified commit before continuing.')
+    // Where the person pushes, the branch may not be there at all yet.
+    requireThat(await (automaticPush(o) ? remoteHead(branch) : remoteHead(branch).catch(() => undefined)) === head, 'Publish ' + branch + ' at the verified commit before continuing.')
     d.pushed = head
     save()
     if (policy.pullRequests) {
@@ -208,7 +251,8 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
         const refs = [p.issue!, ...(p.tasks ?? []).flatMap(t => t.issue ? [t.issue] : [])].map(x => '#' + x.number)
         await checkpoint?.()
         authorize()
-        const made = object(list[0] ?? await call({ kind: 'open', branch, base, title, body: 'Refs ' + refs.join(', ') + '\n\n' + p.summary }, authorize))
+        const made = object(list[0] ?? await call({ kind: 'open', branch, base, title, body: 'Refs ' + refs.join(', ') + '\n\n' + p.summary +
+          (p.waived === undefined ? '' : '\n\n**Not verified, please review before merging.** ' + p.waived) }, authorize))
         requireThat(typeof made.number === 'number' && Number.isSafeInteger(made.number) && made.number > 0, 'GitHub did not return a PR number.')
         d.pull = { number: made.number, url: repository(o).url + '/pull/' + made.number }
         save()
@@ -218,8 +262,9 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
       requireThat(d.pull.number === number, 'The pull request changed during verification.')
     }
     const pull = d.pull?.number
-    if (policy.ci) await checks(d)
-    if (policy.merge && !d.merged) {
+    if (policy.ci && p.waived === undefined) await checks(d)
+    // Work nobody could prove is delivered for the person to look at, never merged.
+    if (policy.merge && !d.merged && p.waived === undefined) {
       await checkpoint?.()
       const authorizeMerge = () => {
         authorize()
@@ -284,40 +329,70 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
   async function verifyCompleted(p: Phase) {
     const policy = o.policy!
     const d = p.delivery
+    // Part of the branch the next phase makes; the last one of a run makes its own (`beforeJob`).
+    if (p.undelivered && !d) return
     requireThat(!p.skipped && p.status === 'done' && d && (!policy.issues || p.issue), 'Missing workflow evidence for ' + p.title + '.')
     reviewGate(o, p)
-    if (o.settings.commit || policy.ci || policy.pullRequests || automaticPush(o)) requireThat(d.head && d.head !== d.start, 'Missing commit for ' + p.title + '.')
+    if (o.settings.commit || policy.ci || policy.pullRequests || automaticPush(o)) requireThat(d.head && (d.head !== d.start || p.undelivered), 'Missing commit for ' + p.title + '.')
     if (policy.pullRequests) {
       requireThat(d.branch === phaseBranch(p) && d.branch !== d.base && d.pushed === d.head, 'Missing implementation branch for ' + p.title + '.')
       await verifyPull(d)
-      if (policy.merge) requireThat(d.merged, 'A required merge is missing.')
+      if (policy.merge && p.waived === undefined) requireThat(d.merged, 'A required merge is missing.')
     } else if (automaticPush(o)) requireThat(d.head === await remoteHead(d.branch), 'Published branch changed.')
-    if (policy.ci) await checks(d)
+    if (policy.ci && p.waived === undefined) await checks(d)
   }
 
   async function audit() {
     const policy = o.policy!
     requireThat(canFinalize(o), 'The lead did not confirm completion. Review the remaining work before continuing.')
     for (const p of o.phases) {
-      if (policy.taskIssues) requireThat((p.tasks ?? []).every(t => t.issue && t.issueClosed), 'Missing task issue for ' + p.title + '.')
+      if (policy.taskIssues && !p.undelivered) requireThat((p.tasks ?? []).every(t => t.issue && t.issueClosed), 'Missing task issue for ' + p.title + '.')
       await verifyCompleted(p)
     }
     const last = o.phases.at(-1)!.delivery!
     const current = await inspect()
-    requireThat(current.branch === last.branch && current.head === (last.head ?? last.start) && (!last.head || !current.dirty), 'The checkout changed after the last phase.')
+    const head = last.head ?? last.start
+    // Work Mango does not publish may go on in the same folder: the verified commit only has to be part of it still.
+    if (current.branch === last.branch && !policy.branches && !automaticPush(o)) {
+      if (current.head !== head) await buildsOn(last.branch, head, current.head)
+      return
+    }
+    requireThat(current.branch === last.branch && current.head === head && (!last.head || !current.dirty), 'The checkout changed after the last phase.')
   }
 
   async function beforeJob(job: Job) {
     const policy = o.policy!
     activePolicy = policy
     if (policy.review) requireThat(reviewersOf(o).length && o.settings.reviewRounds, 'Add a reviewer and enable review rounds.')
+    // Delivery asked for once the last phase was closed: everything goes out on one branch, before the goal check.
+    if (job.kind === 'check' || job.kind === 'wrap' || job.kind === 'done') {
+      const i = o.phases.findLastIndex(x => !x.skipped)
+      const last = o.phases[i]
+      if (last?.undelivered && last.status === 'done' && (!last.delivery || automaticPush(o) && last.delivery.pushed !== last.delivery.head ||
+        policy.pullRequests && !last.delivery.pull)) {
+        const d = last.delivery ?? await adopt(i)
+        const { head } = d
+        await deliver(i, d, () => {
+          checkControl()
+          requireThat(o.status === 'running' && policy === o.policy && o.phases[i] === last && last.delivery === d && d.head === head &&
+            !waitingMessages(o).length && !o.decisions?.some(x => x.status === 'pending'),
+          'Publication paused. Resolve pending messages and decisions before continuing.')
+        })
+      }
+    }
     if (job.kind === 'wrap' || job.kind === 'done') return audit()
     if (job.kind === 'plan' && runRepository(o)) await inspect()
     if (!('phase' in job)) return
     const p = o.phases[job.phase]!
+    if (!p.delivery) {
+      const before = phaseBefore(job.phase)
+      // A branch made from the remote now would leave the work before it out.
+      if (p.status === 'pending' && before?.undelivered && !before.delivery) p.undelivered = true
+      if (p.undelivered && (job.kind === 'review' || job.kind === 'close')) await adopt(job.phase)
+    }
     const delivery = p.delivery
-    const reviewedHead = delivery?.head
-    const reviewedRound = delivery?.round
+    let reviewedHead = delivery?.head
+    let reviewedRound = delivery?.round
     // Capture before the first read. Delivery receipts (push, PR, CI) are
     // produced below and must never invalidate their own authorization.
     const inputs = () => JSON.stringify([o.goal, o.runningSince, o.plan?.revision, o.plan?.approved, o.policy,
@@ -330,7 +405,7 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
     if (o.tracker) {
       requireThat(tracker && p.issue && !p.issueClosed, 'An open phase issue is required.')
       verifyIssue(o, p, await tracker.read(p.issue.number))
-      if (policy.taskIssues && job.kind !== 'assign') {
+      if (policy.taskIssues && job.kind !== 'assign' && !p.undelivered) {
         requireThat(!o.tracker.dropped?.length, 'Sync retired issues before dispatching revised tasks.')
         for (const task of p.tasks ?? []) {
           if (task.issue && task.issueStale) {
@@ -374,7 +449,20 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
         }
       }
     }
+    // It gets its branch at its first review, once its work is committed.
+    if (p.undelivered && !p.delivery) return
     const { d, current } = await prepare(job.phase, job)
+    // The lead amended a commit nobody was given yet: the whole phase is reviewed again from where it began.
+    if (o.settings.unattended && job.kind !== 'close' && d.head && !d.pushed && current.head !== d.head) {
+      try { await buildsOn(d.branch, d.head, current.head) } catch {
+        await buildsOn(d.branch, d.start, current.head)
+        delete d.head
+        delete d.round
+        delete d.ciPassedHead
+        reviewedHead = reviewedRound = undefined
+        save()
+      }
+    }
     if (job.kind === 'close') requireThat(delivery === d && reviewedHead === d.head && reviewedRound === d.round,
       'The reviewed revision changed before delivery.')
     const round = p.rounds.filter(r => r.fixed !== undefined).length
@@ -386,7 +474,7 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
           const start = d.head ?? d.start
           // A revision (a sign-off rewrite, a revised goal after the check limit) may keep the implementation it
           // already verified on this branch. A normal fix round still needs a new commit.
-          requireThat(current.head !== start || d.head && d.round === undefined, 'No new implementation commit on ' + d.branch + '.')
+          requireThat(current.head !== start || d.head && d.round === undefined || p.waived !== undefined, 'No new implementation commit on ' + d.branch + '.')
           if (current.head !== start) {
             await call({ kind: 'verify', branch: d.branch, start, head: current.head })
             requireThat(o.phases[job.phase] === p && p.delivery === d && reviewedHead === d.head && reviewedRound === d.round,
@@ -398,10 +486,13 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
           save()
         }
       }
-      requireThat(current.head === (d.head ?? d.start), 'The reviewed commit changed.')
+      // Where the person commits, their commit of the reviewed files is no change to them.
+      if (!commit && current.head !== d.start) await buildsOn(d.branch, d.start, current.head)
+      else requireThat(current.head === (d.head ?? d.start), 'The reviewed commit changed.')
     } else if (current.head !== (d.head ?? d.start)) {
-      requireThat(o.settings.commit && d.integrating === job.kind, 'Unexpected commit before integration.')
-      await call({ kind: 'verify', branch: d.branch, start: d.head ?? d.start, head: current.head })
+      // Commits on top of the verified one: the lead's (a fix the person's message reopened before its review, a turn cut
+      // off after committing) or the person's. The next review pins and covers them; history that was rewritten is refused.
+      await buildsOn(d.branch, d.head ?? d.start, current.head)
     }
     if (job.kind === 'close') {
       const head = d.head
@@ -416,7 +507,7 @@ export function workflowFor(o: Orchestration, execute: Workflow | undefined, tra
             t.isolated && t.status === 'done' && t.integration !== 'integrated') &&
           !o.decisions?.some(x => x.status === 'pending') && !closureHolds(o, p).length && !d.integrating &&
           o.outcome?.kind !== 'incomplete' && (o.checks === 0 && !o.lastCheck ||
-            o.checks > 0 && o.checks < MAX_CHECKS && o.lastCheck === 'added'),
+            o.checks > 0 && o.checks < MAX_CHECKS && o.lastCheck === 'added' || unconfirmed(o)),
           'Publication paused. Resolve pending messages, decisions and phase requirements before continuing.')
         reviewGate(o, p)
       }

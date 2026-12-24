@@ -20,10 +20,16 @@ pub enum Action {
         branch: String,
         start: String,
         head: String,
+        /// Only that `head` is checked out and builds on `start`: uncommitted work is fine.
+        #[serde(default)]
+        dirty: bool,
     },
     Publish {
         branch: String,
         head: String,
+        /// What this run pushed there before: only that may be on the remote branch.
+        #[serde(default)]
+        previous: Option<String>,
     },
     Repository,
     Branch {

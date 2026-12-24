@@ -11,7 +11,7 @@ import { setWorkerGroups, convertDraft, validateWorkflow } from '~/utils/runWork
 import { enforcesReadOnly } from '~/utils/runCapabilities'
 import { editPlan, invalidate } from '~/utils/runDecisions'
 import { MAX_CI_WAIT_MS } from '~/utils/runRecord'
-import { reopens } from '~/utils/runUnattended'
+import { interrupted, LONG_WAITS, reopens } from '~/utils/runUnattended'
 import { applyInboxAction, runContext, observedChecks, type InboxPayload } from '~/utils/runInbox'
 import { matchingEvidence, observedResults, reusableEvidence, reusedResults, reuseNote, verifyCommands } from '~/utils/runEvidence'
 import { workspaceSession, type WorkspaceRequest } from '~/utils/workerWorktrees'
@@ -156,6 +156,8 @@ let listening = false
 let remoteAttached = false
 /** Before an interrupted run goes on by itself: the chats, the agents' CLIs and a reconnecting environment get ready. */
 const REOPEN_DELAY_MS = 5000
+/** Runs that could not go on by themselves yet (an environment out of reach): how often that was tried, and the next try. */
+const reopening = new Map<string, { tries: number; timer?: ReturnType<typeof setTimeout> }>()
 
 /**
  * This window may drive and save the run: it owns the run's project (`utils/windows.ts`), and no other computer drives
@@ -1217,7 +1219,18 @@ export const useOrchestrator = defineStore('orchestrator', {
       }
     },
 
+    /** Until it goes on, the person decides otherwise or too much time has passed. */
     async _reopen(id: string) {
+      try { await this._tryReopen(id) } catch (e) { console.warn('The run could not go on by itself yet:', e) }
+      const o = this.byId(id)
+      const r = reopening.get(id)
+      clearTimeout(r?.timer)
+      if (!o || drivenRuns.has(id) || this.inEnvironment[id] || !interrupted(o, Date.now())) return void reopening.delete(id)
+      const tries = r?.tries ?? 0
+      reopening.set(id, { tries: tries + 1, timer: setTimeout(() => void this._reopen(id), LONG_WAITS[Math.min(tries, LONG_WAITS.length - 1)]) })
+    },
+
+    async _tryReopen(id: string) {
       const before = this.byId(id)
       if (!before?.settings.unattended || drivenRuns.has(id)) return
       // Another computer may drive it by now: without the copy there, nobody goes on by themselves.
@@ -1357,8 +1370,13 @@ export const useOrchestrator = defineStore('orchestrator', {
         const now = this.byId(id)
         // Only this window's own copy: one read from the environment meanwhile (its coordinator drives it) is left as read.
         if (now === o && now.status === 'running' && !this.inEnvironment[id]) {
-          pauseRun(now, `The coordinator could not start in the environment: ${errorWords(e)}.`)
+          pauseRun(now, `The coordinator could not start in the environment: ${errorWords(e)}.`, Date.now(), false,
+            now.settings.unattended ? { code: 'coordinatorGone' } : undefined)
           this.persist(id)
+          // Started by the person: nothing else tries it again.
+          if (now.settings.unattended && !reopening.has(id)) {
+            reopening.set(id, { tries: 1, timer: setTimeout(() => void this._reopen(id), LONG_WAITS[0]) })
+          }
         }
       }
     },
@@ -1478,7 +1496,12 @@ export const useOrchestrator = defineStore('orchestrator', {
             }
             return result
           },
-          ...(o.tracker ? { tracker: this._tracker(id) } : {}),
+          // Also for a run that has none yet: the person may ask for issues and pull requests on the way.
+          tracker: this._tracker(id),
+          async connect() {
+            const link = await call('gh_repo_link', { path: o.projectPath })
+            return link?.provider === 'github' ? repoText(link) : null
+          },
         })
       } catch (e) {
         // The engine itself never throws; this is the last line.
@@ -1597,6 +1620,7 @@ export const useOrchestrator = defineStore('orchestrator', {
         close: (number, notPlanned) => call('gh_issue_close', { ...at(), number, ...(notPlanned ? { notPlanned: true } : {}) }),
         edit: (number, body, title) => call('gh_issue_edit', { ...at(), number, body, ...(title ? { title } : {}) }),
         read: number => call('gh_issue_read', { ...at(), number }),
+        find: marker => call('gh_issue_find', { ...at(), marker }),
       }
     },
 

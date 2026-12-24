@@ -35,13 +35,13 @@
  *   phases, and reads the next phase's issue before its first job (`utils/orchestrationTracker.ts`). After a revised plan
  *   it writes the changed phases' issues again (`issueStale`), closes the dropped ones (`tracker.dropped`) and rewrites
  *   the run's (`tracker.stale`). Failing to write
- *   the plan pauses the run (`trackerFailed`); a failed comment, close or read is kept in `tracker.problem` and the work
+ *   the plan pauses the run (`trackerFailed`; an unattended one tries again, `runUnattended.ts`); a failed comment, close or read is kept in `tracker.problem` and the work
  *   goes on (a close is tried again after the next job). When the run is done its issue gets the summary and closes; a
  *   run that pauses or fails by itself says so on its issue once.
  */
 
 import type { Attachment } from '../types/chat.ts'
-import { managed, needsRepository, policyPrompt, preparePolicy, runRepository } from './executionPolicy.ts'
+import { managed, needsRepository, pinRepository, policyPrompt, preparePolicy, runRepository } from './executionPolicy.ts'
 import { checkedCheckout, verifyIssue, workflowFor, WorkflowInterrupted, type Workflow } from './orchestrationWorkflow.ts'
 import type { Evidence, Orchestration, OrchestrationNote, Phase, PhaseTask, ReportScreenshot, RunAttempt } from '../types/orchestration.ts'
 import { ask, awaitingPlan, recordEvidence, taskQuestion } from './runDecisions.ts'
@@ -51,13 +51,13 @@ import { checkSuperseded, completionRevision } from './runFacts.ts'
 import { attemptScope, interruptAttempts, observeOperation, observeTurns, type TurnObserver } from './runObservations.ts'
 import { IntegrationDeferred, integrationGuard, WorkspaceDeferred } from './workerWorktrees.ts'
 import { cancellableSleep } from './runCi.ts'
-import { isLimitError, settleNow, unblock } from './runUnattended.ts'
+import { isLimitError, settleNow, unblock, waitLonger } from './runUnattended.ts'
 import { isDaybreakError } from '../agents/codexErrors.ts'
 import { enforcesReadOnly } from './runCapabilities.ts'
 import {
   recordIncomplete, restoreCompletion, resume, settleInterruptedRecheck, applyBuild, applyCheck, applyFix, applyPlan, applyReview, applySteer, applyTaskReport, applyTasks, applyWrap, beginJob, canFinalize,
   canDelegateFeedback, earlyReviewPrompt, parallelWork, waitingMessages, normalizeIssueRef, addMessage, explicitBlock, reviewForRound, closePhase, fail, failTask, finishRun, incompleteReview, isFixHandoff, leadOf, nextJob, noteStoppedWork, noteTalk, parseCheck, parsePlan, parseReview, parseSteer, parseTasks,
-  pause, personaOf, reviewersOf, phaseScreenshot, promptFor, proseOf, repairPrompt, replyTagOf, startsFresh, startsTalk, talkKey, taggedJson, type Job, type ReplyTag,
+  pause, personaOf, reviewersOf, phaseScreenshot, promptFor, proseOf, repairPrompt, replyTagOf, startsFresh, startsTalk, talkKey, taggedJson, unconfirmed, type Job, type ReplyTag,
 } from './orchestration.ts'
 import {
   applyPhaseIssue, creationMarker, droppedComment, hasSourceIssue, needsPublish, pausedComment, phaseDoneComment, phaseIssue, phaseToRead, phasesToClose,
@@ -69,6 +69,9 @@ import {
  * cannot move to another window meanwhile (`threads.isBusyChat`).
  */
 export const drivenRuns = new Set<string>()
+
+/** How long after an issue was sent to GitHub its absence there proves that it was not made. */
+const LOOKUP_MS = 60_000
 
 /**
  * A job's turn that answered while background work it started still runs (a command it put in the background, a
@@ -286,6 +289,8 @@ export interface EngineDeps {
   sleep?(ms: number): Promise<void>
   /** GitHub's issues, for a run that plans there (`o.tracker`); without it the run ignores its tracker. */
   tracker?: TrackerDeps
+  /** The project's GitHub repository (`owner/repo`), for a run asked to deliver there once it was already going. */
+  connect?(): Promise<string | null>
   /**
    * Execute a checked workflow action on the project's machine. A mutation comes with `authorize`: call it again right before
    * changing anything after any wait of the driver's own (it throws when the run, its owner or the authorized revision changed).
@@ -309,7 +314,7 @@ export type DriveEnd =
   | { kind: 'failed' }
 
 /** "Decide for me" settled what stopped the run (`runUnattended.ts`): it goes on after `wait` ms. */
-interface Unblocked { kind: 'unblocked'; wait: number }
+interface Unblocked { kind: 'unblocked'; wait: number; why?: string }
 
 interface Problem { note: string; code: OrchestrationNote; fail?: boolean }
 
@@ -410,7 +415,7 @@ function turnGuard(o: Orchestration, id: string, job?: Job, taskId?: string) {
     } else if (phases.length !== o.phases.length || phases.some((p, i) => o.phases[i] !== p)) return false
     if (job?.kind === 'check') return nextJob({ ...o, messages: [] }).kind === 'check'
     // A follow-up question during wrap may retain the summary. applyWrap defers publication.
-    if (job?.kind === 'wrap') return !o.decisions?.some(d => d.status === 'pending') && o.lastCheck === 'complete'
+    if (job?.kind === 'wrap') return !o.decisions?.some(d => d.status === 'pending') && (o.lastCheck === 'complete' || unconfirmed(o))
     if (job?.kind === 'plan' || job?.kind === 'steer') {
       const waiting = waitingMessages(o)
       return nextJob(o).kind === job.kind && messages.every(id => waiting.includes(id))
@@ -446,23 +451,48 @@ export function noteText(code: OrchestrationNote, name: (persona: string | undef
  * Runs `o` (status `running`) until it is done, paused (a problem, Pause or Stop) or failed, and says which.
  * The record is changed in place and `save` is called after every change.
  */
-export async function drive(o: Orchestration, deps: EngineDeps): Promise<DriveEnd> {
+export async function drive(o: Orchestration, given: EngineDeps): Promise<DriveEnd> {
   delete o.unattended?.retryAt
+  delete o.unattended?.waiting
+  let turns = 0
+  const deps: EngineDeps = { ...given, runTurn: (...args) => { turns++; return given.runTurn(...args) } }
+  /** Times in a row it went on without a wait or a turn: settling that settles nothing must not spin. */
+  let idle = 0
   for (;;) {
-    const end = await driveOnce(o, deps)
+    const before = turns
+    let end: DriveEnd | Unblocked
+    try {
+      end = await driveOnce(o, deps)
+    } catch (e) {
+      // Never the end of an unattended run, unless the person or another driver took it.
+      const ctl = deps.control
+      if (!o.settings.unattended || ctl.pausing || ctl.stopping || deps.owns && !deps.owns() || o.status !== 'running' && o.status !== 'paused') throw e
+      if (o.status === 'paused') resume(o, deps.now?.() ?? Date.now())
+      end = { kind: 'unblocked', wait: waitLonger(o), why: 'Mango hit an error: ' + errorText(e) }
+    }
     if (end.kind !== 'unblocked') return end
+    idle = end.wait || turns > before ? 0 : idle + 1
+    if (idle > IDLE_ROUNDS) {
+      idle = 0
+      end.wait = waitLonger(o)
+    }
     if (!end.wait) continue
     // Pause, Stop, a message or another driver ends the wait at once; the loop then does what that asks for.
     const ctl = deps.control
     const had = waitingMessages(o).length
     const over = () => ctl.pausing || ctl.stopping || waitingMessages(o).length > had || !!deps.owns && !deps.owns()
     o.unattended!.retryAt = (deps.now?.() ?? Date.now()) + end.wait
+    if (end.why) o.unattended!.waiting = end.why.slice(0, 500)
     deps.save()
     await (deps.sleep ?? cancellableSleep(over))(end.wait)
     delete o.unattended?.retryAt
+    delete o.unattended?.waiting
     deps.save()
   }
 }
+
+/** More than a run has phases to close one after another. */
+const IDLE_ROUNDS = 30
 
 /** One stretch of `drive`, up to where it ends or "Decide for me" has to settle something. */
 async function driveOnce(o: Orchestration, deps: EngineDeps): Promise<DriveEnd | Unblocked> {
@@ -482,7 +512,7 @@ async function driveOnce(o: Orchestration, deps: EngineDeps): Promise<DriveEnd |
   if (o.workflow && (!validateWorkflow(o.workflow) || o.workflow.readOnly && (o.settings.commit || o.tracker))) {
     problem = problemOf({ code: 'turnError', detail: 'Invalid workflow or incompatible publication settings.' })
   }
-  const publishable = () => !awaitingPlan(o) && !o.workflow?.readOnly && !(managed(o) && waitingMessages(o).length)
+  const publishable = () => !o.policy?.dropped && !awaitingPlan(o) && !o.workflow?.readOnly && !(managed(o) && waitingMessages(o).length)
   const pushDue = () => publishable() && !managed(o) && o.tracker?.pushPending && o.outcome?.kind !== 'incomplete' &&
     !waitingMessages(o).length && !o.decisions?.some(d => d.status === 'pending') && (o.summary === undefined || canFinalize(o))
 
@@ -619,7 +649,7 @@ async function driveOnce(o: Orchestration, deps: EngineDeps): Promise<DriveEnd |
       if (pushDue() || trackerDue()) return
       const job = nextJob(o)
       if (managed(o)) {
-        if (inflight.size && (job.kind !== 'work' || !job.tasks.length || !o.phases[job.phase]?.delivery)) return
+        if (inflight.size && (job.kind !== 'work' || !job.tasks.length || !(o.phases[job.phase]?.delivery || o.phases[job.phase]?.undelivered))) return
         const policy = o.policy
         // A replacement proposal is read-only. Checkout, issue updates and
         // all managed work must wait for approval of the refreshed revision.
@@ -646,7 +676,7 @@ async function driveOnce(o: Orchestration, deps: EngineDeps): Promise<DriveEnd |
           return
         }
         case 'done':
-          if (managed(o) && gh) {
+          if (managed(o) && gh && o.tracker) {
             await finishTracker()
             if (o.tracker?.problem || (!hasSourceIssue(o) && !o.tracker?.issueClosed)) throw new Error(o.tracker?.problem || 'Run issue is still open.')
             if (ctl.stopping || ctl.pausing || nextJob(o).kind !== 'done') return
@@ -711,7 +741,7 @@ async function driveOnce(o: Orchestration, deps: EngineDeps): Promise<DriveEnd |
   // ---- GitHub (see the top of the file). Nothing here is kept beyond this drive but what was tried.
   let observingPhase: Phase | undefined
   let observingJob: Job | undefined
-  const tracker = o.tracker && deps.tracker
+  const { tracker } = deps
   function observePublication<T>(operation: RunAttempt['operation'], execute: () => Promise<T>, number?: number) {
     if (managed(o) && waitingMessages(o).length) throw new WorkflowInterrupted('Publication paused for feedback.')
     const phase = observingPhase ?? (number ? o.phases.find(p => p.issue?.number === number ||
@@ -719,6 +749,7 @@ async function driveOnce(o: Orchestration, deps: EngineDeps): Promise<DriveEnd |
     return observeOperation(o, deps, { kind: 'publication', operation, ...attemptScope(phase) }, execute)
   }
   const gh: TrackerDeps | null = tracker ? {
+    ...(tracker.find ? { find: (marker: string) => tracker.find!(marker) } : {}),
     read: n => tracker.read(n),
     create: (...args) => observePublication('create', () => tracker.create(...args)),
     comment: (n, body) => observePublication('comment', () => tracker.comment(n, body), n),
@@ -742,7 +773,7 @@ async function driveOnce(o: Orchestration, deps: EngineDeps): Promise<DriveEnd |
         return runs.every(x => x.status === 'completed' && x.conclusion === 'success') ? 'finished' : 'unverified'
       })
     }
-    if (action.kind === 'verify') {
+    if (action.kind === 'verify' && !action.dirty) {
       const before = observingJob?.kind
       const round = observingJob && 'round' in observingJob ? observingJob.round :
         observingPhase?.rounds.filter(r => r.fixed !== undefined).length
@@ -755,7 +786,7 @@ async function driveOnce(o: Orchestration, deps: EngineDeps): Promise<DriveEnd |
   const gate = workflowFor(o, workflow, gh, deps.save, () => ctl.stopping || ctl.pausing || !!deps.owns && !deps.owns() ||
     !!observingPhase && waitingMessages(o).length > 0 ||
     o.status !== 'running' || o.planned && !o.plan?.request && awaitingPlan(o) ||
-    !!o.decisions?.some(d => d.status === 'pending' && d.kind === 'publication'), deps.checkpoint)
+    !!o.decisions?.some(d => d.status === 'pending' && d.kind === 'publication'), deps.checkpoint, { now, ...(deps.sleep ? { sleep: deps.sleep } : {}) })
   /** Phases whose issue was read in this drive, and whose close was tried since the last job landed. */
   const read = new Set<string>()
   const closeTried = new Set<string>()
@@ -764,7 +795,7 @@ async function driveOnce(o: Orchestration, deps: EngineDeps): Promise<DriveEnd |
   let droppedTried = false
   let staleTried = false
   let bodyChecked = false
-  const trackerDue = () => publishable() && !!gh && !inflight.size && (
+  const trackerDue = () => publishable() && !!gh && !!o.tracker && !inflight.size && (
     needsPublish(o)
     || phasesToRewrite(o).some(i => !rewriteTried.has(o.phases[i]!.id))
     || (!droppedTried && !!o.tracker?.dropped?.length)
@@ -786,6 +817,8 @@ async function driveOnce(o: Orchestration, deps: EngineDeps): Promise<DriveEnd |
       why, 'Check GitHub for "' + intent.title + '". Enter the issue number to reconnect it.',
       'Only if no issue was created, type retry to create it.',
     ].filter(Boolean).join(' ')
+    // Mango looks for it itself (`reconcileCreation`).
+    if (o.settings.unattended && gh?.find) return question
     ask(o, { kind: 'publication', revision: intent.at, phase: intent.phase, question }, now())
     return question
   }
@@ -814,6 +847,17 @@ async function driveOnce(o: Orchestration, deps: EngineDeps): Promise<DriveEnd |
   async function reconcileCreation() {
     const t = o.tracker!
     const intent = t.creating!
+    if (!intent.candidate && gh?.find && o.settings.unattended) {
+      // Nobody is there to look: the marker in its body tells which issue it was. A failed read is tried again later.
+      const found = await gh.find(creationMarker(intent.token))
+      if (found) intent.candidate = found.number
+      else if (now() - intent.at < LOOKUP_MS) return 'Waiting to see whether GitHub made the issue “' + intent.title + '”.'
+      else {
+        delete t.creating
+        deps.save()
+        return ''
+      }
+    }
     if (!intent.candidate || !gh) return askPublication()
     try {
       const result = await gh.read(intent.candidate)
@@ -1027,9 +1071,14 @@ async function driveOnce(o: Orchestration, deps: EngineDeps): Promise<DriveEnd |
     if (!problem && !ctl.pausing) {
       try {
         if (managed(o)) {
+          if (needsRepository(o) && !runRepository(o) && deps.connect) {
+            const repo = await deps.connect()
+            if (repo) pinRepository(o, repo)
+            deps.save()
+          }
           if ((o.tracker && !gh) || (needsRepository(o) && !runRepository(o))) throw new Error('Connect this run to its GitHub repository and resume.')
           if (o.policy?.repo && o.policy.repo.toLowerCase() !== runRepository(o)?.toLowerCase()) throw new Error('Expected GitHub repository ' + o.policy.repo + '.')
-          if (o.phases.some(p => p.status !== 'pending' && !p.delivery)) throw new Error('Work started without verified workflow evidence. Start a new run to deliver it safely.')
+          if (o.phases.some(p => p.status !== 'pending' && !p.delivery && !p.undelivered)) throw new Error('Work started without verified workflow evidence. Start a new run to deliver it safely.')
         }
         // Push before closing the corresponding issues. A failure leaves the completed work
         // and the pending push in the record, so Resume retries only the Git operation.
@@ -1156,7 +1205,7 @@ async function driveOnce(o: Orchestration, deps: EngineDeps): Promise<DriveEnd |
     return { kind: 'stopped' }
   }
   if (o.status === 'done') {
-    if (gh && !managed(o)) await finishTracker()
+    if (gh && o.tracker && !o.policy?.dropped && !managed(o)) await finishTracker()
     return { kind: 'done' }
   }
   if (o.status !== 'running') return o.status === 'failed' ? { kind: 'failed' } : { kind: 'paused', by: 'person' }
@@ -1169,7 +1218,10 @@ async function driveOnce(o: Orchestration, deps: EngineDeps): Promise<DriveEnd |
   }
   // Synchronous from the pause to the resume: nobody sees a run that settles it itself as paused or waiting.
   const settled = (): Unblocked | null => {
-    const wait = ctl.pausing || ctl.stopping ? null : unblock(o, now())
+    // Another driver has it, or the person paused it: theirs.
+    if (ctl.pausing || ctl.stopping || deps.owns && !deps.owns()) return null
+    const why = o.noteCode?.detail ?? o.note?.replace(/ Resume (?:to|after) [^.]*\.$/, '')
+    const wait = unblock(o, now())
     if (wait === null) return null
     resume(o, now())
     // The activity says once that Mango went on and why, not that the run paused and resumed.
@@ -1178,7 +1230,7 @@ async function driveOnce(o: Orchestration, deps: EngineDeps): Promise<DriveEnd |
     const paused = o.events.findLast(e => e.kind === 'paused')
     if (paused) paused.kind = 'repaired'
     deps.save()
-    return { kind: 'unblocked', wait }
+    return { kind: 'unblocked', wait, ...(why ? { why } : {}) }
   }
   if (p) {
     pause(o, p.note, now(), false, p.code)
@@ -1247,7 +1299,7 @@ async function runUnit(o: Orchestration, unit: Unit, deps: EngineDeps, problemOf
     }
     if (r.status === 'stopped') return { problem: problemOf({ code: 'turnStopped', persona: unit.persona }) }
     if (persona.agent === 'codex' && isDaybreakError(r.error)) {
-      if (job.kind === 'review' && (o.settings.continueBlockedReviews || o.settings.unattended) && !managed(o)) {
+      if (job.kind === 'review' && (o.settings.unattended || o.settings.continueBlockedReviews && !managed(o))) {
         return { apply: () => incompleteReview(o, job.phase, job.round, unit.persona, now()) }
       }
       return { problem: problemOf({ code: 'daybreak', persona: unit.persona }) }

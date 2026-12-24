@@ -1,6 +1,6 @@
 /**
  * Planning on GitHub from inside the environment: the engine's tracker (`TrackerDeps`, `utils/orchestrationTracker.ts`)
- * with the `gh` CLI that is signed in there. The desktop implements the same five calls with its `gh_issue_*` commands
+ * with the `gh` CLI that is signed in there. The desktop implements the same calls with its `gh_issue_*` commands
  * (`stores/orchestrator.ts`, `_tracker`); what is written and what is read back (markers, only comments by people with
  * write access, caps) is the shared pure code both feed. Arguments go to `gh` as an array and text through stdin.
  */
@@ -32,6 +32,13 @@ export async function pushRun(repoText: string, git: (args: string[]) => Promise
   const track = /^# branch\.upstream /m.test(status) ? [] : ['--set-upstream']
   authorize?.()
   await git(['-c', 'remote.origin.mirror=false', 'push', '--no-follow-tags', '--recurse-submodules=no', ...track, 'origin', 'HEAD'])
+}
+
+/** The github.com repository `origin` points at, or null. Another host needs the run's own setting: gh is signed in per host. */
+export async function originRepo(git: (args: string[]) => Promise<string>): Promise<string | null> {
+  const url = (await git(['remote', 'get-url', 'origin']).catch(() => '')).trim().replace(/\/+$/, '').replace(/\.git$/, '')
+  const m = /^(?:https:\/\/|ssh:\/\/git@|git@)github\.com[/:]([\w.-]+\/[\w.-]+)$/i.exec(url)
+  return m && parseRepo(m[1]) ? m[1]! : null
 }
 
 const BODY_MAX = 60_000
@@ -76,6 +83,14 @@ export function ghTracker(repoText: string | undefined, gh: GhExec): TrackerDeps
     async edit(n, body, title) {
       const t = title ? cut(title.trim(), TITLE_MAX) : ''
       await api(`/${number(n)}`, 'PATCH', { body: cut(body, BODY_MAX), ...(t ? { title: t } : {}) })
+    },
+    async find(marker): Promise<IssueRef | null> {
+      if (!/^<!-- mango-create-[A-Za-z0-9-]{1,100} -->$/.test(marker)) throw new Error('That is not one of Mango\'s issue markers.')
+      // As `gh_issue_find`: gh filters, so only the number and address come back.
+      const list = JSON.parse(await gh(['api', ...host, `${path}?state=all&sort=created&direction=desc&per_page=100`, '--method', 'GET', '--jq',
+        `[.[]|select((.body//"")|contains("${marker}"))|{number,html_url}]`]))
+      const v = Array.isArray(list) ? list[0] : undefined
+      return typeof v?.number === 'number' && v.number > 0 && str(v.html_url).startsWith('https://') ? { number: v.number, url: v.html_url } : null
     },
     async read(n): Promise<IssueThread> {
       const out = await gh(['api', 'graphql', ...host, '-f', `owner=${repo.owner}`, '-f', `name=${repo.repo}`, '-F', `number=${number(n)}`, '-F', 'last=100', '-f', `query=${ISSUE_QUERY}`])

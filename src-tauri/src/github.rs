@@ -1467,6 +1467,43 @@ pub async fn gh_issue_read(app: AppHandle, path: String, repo: Option<String>, n
     .await
 }
 
+/// The marker Mango puts in an issue it makes (`creationMarker` in `orchestrationTracker.ts`), and nothing else: it goes into a jq filter.
+fn creation_marker(s: &str) -> Result<&str, String> {
+    s.strip_prefix("<!-- mango-create-")
+        .and_then(|r| r.strip_suffix(" -->"))
+        .filter(|t| !t.is_empty() && t.len() <= 100 && t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+        .map(|_| s)
+        .ok_or_else(|| "That is not one of Mango's issue markers.".into())
+}
+
+/// The newest 100 issues, filtered by gh itself to the ones carrying `marker`: only their number and address come back.
+fn issue_find_args(host: &str, owner: &str, repo: &str, marker: &str) -> Vec<String> {
+    let mut args = vec!["api".to_string()];
+    if host != "github.com" {
+        args.extend(["--hostname".to_string(), host.to_string()]);
+    }
+    args.push(format!("repos/{owner}/{repo}/issues?state=all&sort=created&direction=desc&per_page=100"));
+    args.extend(["--method".to_string(), "GET".to_string(), "--jq".to_string()]);
+    args.push(format!(r#"[.[]|select((.body//"")|contains("{marker}"))|{{number,html_url}}]"#));
+    args
+}
+
+/// The issue Mango made with `marker` in its body, when GitHub has it: for a request whose answer was lost.
+#[tauri::command]
+pub async fn gh_issue_find(app: AppHandle, path: String, repo: Option<String>, marker: String) -> Result<Option<GhIssueRef>, String> {
+    blocking(move || {
+        let (host, owner, name) = issue_repo(&app, &path, repo.as_deref())?;
+        let marker = creation_marker(&marker)?;
+        let target = Target { host: host.clone(), owner: owner.clone(), repo: name.clone(), number: 0 };
+        let mut cmd = gh(None);
+        cmd.args(issue_find_args(&host, &owner, &name, marker));
+        let found = run(cmd, Some(&target))?;
+        let list = found.as_array().ok_or("The GitHub CLI answered with something unexpected.")?;
+        list.first().map(issue_ref_from_json).transpose()
+    })
+    .await
+}
+
 // ---------------------------------------------------------------------------
 // Making a GitHub repository for a project (from the Orchestrator's setup)
 // ---------------------------------------------------------------------------
@@ -1654,6 +1691,18 @@ mod tests {
         assert_eq!(edit_fields("b", Some(" New title ")), json!({ "body": "b", "title": "New title" }));
         let long = "x".repeat(TITLE_MAX + 50);
         assert_eq!(edit_fields("b", Some(&long))["title"].as_str().unwrap().chars().count(), TITLE_MAX);
+    }
+
+    #[test]
+    fn a_lost_issue_is_looked_for_by_mangos_marker_only() {
+        let marker = "<!-- mango-create-issue-abc123 -->";
+        let args = issue_find_args("github.com", "you", "p", creation_marker(marker).unwrap());
+        assert_eq!(args[1], "repos/you/p/issues?state=all&sort=created&direction=desc&per_page=100");
+        assert_eq!(args[2..5], ["--method", "GET", "--jq"]);
+        assert!(args[5].contains(&format!(r#"contains("{marker}")"#)));
+        for bad in ["", "x", "<!-- mango-create- -->", r#"<!-- mango-create-a")) | env | (" -->"#, "<!-- mango-close-a -->"] {
+            assert!(creation_marker(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

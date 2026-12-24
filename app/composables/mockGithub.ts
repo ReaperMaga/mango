@@ -536,7 +536,7 @@ function issueOf(path: string, repo: string | null, number: number): GhIssueThre
 }
 
 /** `gh_issue_*` for the preview: issues kept in memory, as GitHub would (and `window.mangoGithub` to play the people). */
-export function mockGhIssue(cmd: string, args: { path: string; repo: string | null; number?: number; title?: string; body?: string; labels?: string[] }): unknown {
+export function mockGhIssue(cmd: string, args: { path: string; repo: string | null; number?: number; title?: string; body?: string; labels?: string[]; marker?: string }): unknown {
   try {
     return issueCall(cmd, args)
   } finally {
@@ -544,7 +544,7 @@ export function mockGhIssue(cmd: string, args: { path: string; repo: string | nu
   }
 }
 
-function issueCall(cmd: string, args: { path: string; repo: string | null; number?: number; title?: string; body?: string; labels?: string[] }): unknown {
+function issueCall(cmd: string, args: { path: string; repo: string | null; number?: number; title?: string; body?: string; labels?: string[]; marker?: string }): unknown {
   switch (cmd) {
     case 'gh_issue_create': {
       const { key, list } = issuesOf(args.path, args.repo)
@@ -564,6 +564,10 @@ function issueCall(cmd: string, args: { path: string; repo: string | null; numbe
       issue.body = args.body ?? ''
       if (args.title?.trim()) issue.title = args.title.trim()
       return undefined
+    }
+    case 'gh_issue_find': {
+      const found = [...issuesOf(args.path, args.repo).list.values()].findLast(i => i.body.includes(args.marker!))
+      return found ? { number: found.number, url: found.url } : null
     }
     case 'gh_issue_read':
       return JSON.parse(JSON.stringify(issueOf(args.path, args.repo, args.number!)))
