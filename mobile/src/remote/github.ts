@@ -1,5 +1,5 @@
 import type { LinkedItem } from '~/types/chat'
-import type { GhItem, GhJob, GhJobStep, GhRunState } from '~/types/ipc'
+import type { GhItem, GhJob, GhJobStep, GhListItem, GhOpenItems, GhRunState } from '~/types/ipc'
 import { safeRef, tidyOutput } from './git'
 
 /**
@@ -499,6 +499,60 @@ export function detailFailure(instance: string, t: GhTarget, code: number | null
     } catch { /* not JSON after all */ }
   }
   return ghError(instance, code, stderr, stdout, t)
+}
+
+/* ---------- the open ones, to pick one to link (the desktop's OPEN_QUERY, open_items) ---------- */
+
+/** How many of each kind are read, most recently updated first. */
+export const OPEN_LIMIT = 30
+
+export const OPEN_QUERY = `query($owner: String!, $name: String!, $first: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(states: OPEN, first: $first, orderBy: {field: UPDATED_AT, direction: DESC}) {
+      nodes { number title url isDraft headRefName updatedAt author { login } }
+    }
+    issues(states: OPEN, first: $first, orderBy: {field: UPDATED_AT, direction: DESC}) {
+      nodes { number title url updatedAt author { login } }
+    }
+  }
+}`
+
+/** The command that lists a repository's open pull requests and issues. Throws for a name GitHub does not allow. */
+export function ghOpenArgv(repo: { owner: string; repo: string }): string[] {
+  if (!validGhOwner(repo.owner) || !validGhRepo(repo.repo)) throw new Error(NO_REPO)
+  return [
+    'gh', 'api', 'graphql', '--hostname', GITHUB_HOST,
+    '-f', `owner=${repo.owner}`, '-f', `name=${repo.repo}`, '-F', `first=${OPEN_LIMIT}`, '-f', `query=${OPEN_QUERY}`,
+  ]
+}
+
+/** Most recently updated first: ISO 8601 stamps from one server sort as text. */
+export const newestFirst = (items: GhListItem[]): GhListItem[] =>
+  items.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
+
+function openItem(n: any, kind: GhListItem['kind']): GhListItem | null {
+  n = obj(n)
+  if (!Number.isSafeInteger(n.number) || n.number <= 0 || !str(n.url).startsWith('https://')) return null
+  return {
+    kind, url: n.url, number: n.number, title: str(n.title), state: kind === 'pr' && n.isDraft === true ? 'draft' : 'open',
+    headRef: someStr(n.headRefName), author: someStr(obj(n.author).login), updatedAt: str(n.updatedAt),
+  }
+}
+
+/** What `ghOpenArgv` printed (the desktop's `open_items_from_json`). Throws a message. */
+export function parseOpenItems(stdout: string, repo: { owner: string; repo: string }, instance: string): GhOpenItems {
+  let v: any
+  try { v = obj(JSON.parse(stdout)) } catch { throw new Error(`The GitHub CLI in ${instance} answered with something unexpected.`) }
+  const node = obj(v.data).repository
+  if (!node || typeof node !== 'object') {
+    const said = Array.isArray(v.errors) ? someStr(obj(v.errors[0]).message) : null
+    throw new Error(said ? `GitHub: ${said}` : `GitHub has no repository ${repo.owner}/${repo.repo}, or the account gh is signed in with cannot see it.`)
+  }
+  const list = (field: string, kind: GhListItem['kind']) => {
+    const nodes = obj(node[field]).nodes
+    return Array.isArray(nodes) ? nodes.flatMap(n => openItem(n, kind) ?? []) : []
+  }
+  return { provider: 'github', host: GITHUB_HOST, owner: repo.owner, repo: repo.repo, items: newestFirst([...list('pullRequests', 'pr'), ...list('issues', 'issue')]) }
 }
 
 /* ---------- merging (the desktop's merge, merge_error) ---------- */

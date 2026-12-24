@@ -20,7 +20,8 @@ import { chatTitle } from '@/chat/texts'
 import { dayLabel, sameDay } from '@/chat/time'
 import { atEnd, awayFromEnd } from '@/chat/scrollEnd'
 import { ChatTasks, ChatTasksSheet } from '@/chat/ChatTasks'
-import { ChatLinksBar, ChatLinksSheet } from '@/chat/ChatLinks'
+import { ChatLinksBar } from '@/chat/ChatLinks'
+import { LinkPicker } from '@/chat/LinkPicker'
 import { readTaskOutput } from '@/agents/run'
 import { envOf } from '@/remote/chatSync'
 import { LIVE_CHAT_MS } from '@/screens/livePoll'
@@ -35,8 +36,6 @@ import type { ToolCalls } from '@/state/prefsModel'
 import { ThreadActions } from '@/screens/ThreadActions'
 import { useAttachments, type AttachSource } from '@/screens/useAttachments'
 import { projectName } from '@/screens/names'
-import { useLinkDetails } from '@/screens/useLinkDetails'
-import { useLinks } from '@/state/links'
 import { validRef } from '@/remote/forge'
 import { useForge } from '@/screens/useForge'
 import { PlanLimits } from '@/screens/PlanLimits'
@@ -92,7 +91,6 @@ export default function ChatScreen() {
   const [contextOpen, setContextOpen] = useState(false)
   // Between the back button and the two buttons at the end, on a narrow phone too.
   const titleWidth = Math.min(220, useWindowDimensions().width - 168)
-  const linkDetails = useLinkDetails(root?.id ?? id, root?.projectPath ?? null, links, linksOpen)
   // The project's forge names the sheet ("Merge requests" on GitLab): read once it opens.
   const linksForge = useForge(linksOpen ? root?.projectPath ?? null : null)
   // The agent's plan limits, read once the usage sheet is open (a chat with nothing to read shows none).
@@ -454,16 +452,14 @@ export default function ChatScreen() {
         // Not through `send`: the draft and its attachments stay for the next message.
         onCompact={() => { atBottom.current = true; void store.send(id, '/compact') }}
       />
-      <ChatLinksSheet
+      <LinkPicker
         visible={linksOpen}
         onClose={() => setLinksOpen(false)}
+        threadId={chatId}
+        projectPath={root?.projectPath ?? thread.projectPath}
         links={links}
-        provider={linksForge?.provider ?? null}
-        live={linkDetails.live}
-        loading={linkDetails.loading}
-        error={linkDetails.error}
+        home={linksForge}
         onOpen={l => openLink(l, true)}
-        onLink={reference => useLinks.getState().linkByReference(chatId, reference)}
       />
       <ThreadActions
         threadId={id}

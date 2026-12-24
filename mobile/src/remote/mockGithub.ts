@@ -1,6 +1,6 @@
-import type { GhJob } from '~/types/ipc'
+import type { GhJob, GhOpenItems } from '~/types/ipc'
 import {
-  GITHUB_HOST, checkedTarget, jobFromJson, mergeFailure, parseJobUrl, splitLog,
+  GITHUB_HOST, checkedTarget, jobFromJson, mergeFailure, newestFirst, parseJobUrl, splitLog,
   type GhDetail, type GhState, type GhTarget,
 } from './github'
 
@@ -163,6 +163,31 @@ ${SIMULATED}`,
       mergeMethods: ['merge', 'squash', 'rebase'], defaultMergeMethod: 'squash', canMerge: true,
     },
   ]
+}
+
+/** Open in every mock repository beside its own story, so there is something to pick from: number, title, hours since, branch, draft. */
+const OPEN: [number: number, title: string, hours: number, branch?: string, draft?: boolean][] = [
+  [120, 'Bump the Node image to 24', 26, 'chore/node-24'],
+  [121, 'Order export times out for shops with many orders', 6],
+  [122, 'Draft: move the price rules out of the checkout', 9, 'refactor/price-rules', true],
+  [123, 'Document the webhook signatures', 74],
+  [124, 'Retry failed webhooks with a growing delay', 2, 'feat/webhook-retry'],
+  [125, 'Dates in the invoice are off by one day west of Greenwich', 49],
+  [126, 'Keep the reservation, the payment and the order in one transaction so a crash between any two of them can never leave stock held for an order that nobody placed', 14, 'fix/one-transaction-for-reservation-payment-and-order-so-stock-is-never-held'],
+  [127, 'Search ignores accents', 120],
+]
+
+function openItems(owner: string, repo: string): GhDetail[] {
+  return OPEN.map(([number, title, hours, branch, draft]) => ({
+    ...BASE,
+    kind: branch ? 'pr' : 'issue', owner, repo, number, url: `https://github.com/${owner}/${repo}/${branch ? 'pull' : 'issues'}/${number}`,
+    title, state: draft ? 'draft' : 'open', createdAt: ago(hours + 20), updatedAt: ago(hours), body: SIMULATED,
+    ...(branch ? {
+      headRef: branch, baseRef: 'main', additions: 24, deletions: 6, changedFiles: 3, reviewDecision: 'review_required' as const,
+      headSha: number.toString(16).padStart(40, '0'), mergeable: 'mergeable' as const, mergeState: draft ? 'draft' as const : 'clean' as const,
+      mergeMethods: ['merge', 'squash', 'rebase'] as GhDetail['mergeMethods'], defaultMergeMethod: 'squash' as const, canMerge: true,
+    } : {}),
+  }))
 }
 
 /** What the list shows of an item. */
@@ -328,6 +353,8 @@ function jobAnswer(plan: JobPlan): { json: object; log: string | null } {
 export const mockRepoOf = (folder: string): { owner: string; repo: string } => ({ owner: 'acme', repo: folder })
 
 export interface MockGithub {
+  /** The open pull requests and issues of a repository; each can then be read in full. */
+  open(repo: { owner: string; repo: string }): GhOpenItems
   /** An item in full; throws the real messages (signed out, no such item, no such repository). */
   detail(t: GhTarget, instance: string): GhDetail
   merge(t: GhTarget, method: string, headSha: string, instance: string): void
@@ -344,8 +371,15 @@ export function createMockGithub(): MockGithub {
 
   const signedOut = (instance: string) => `The GitHub CLI in ${instance} is not signed in. Run gh auth login in its terminal, then try again.`
 
+  /** Every repository of the preview's account has some; what changed one here stays. */
+  function seed(repo: { owner: string; repo: string }) {
+    if (repo.owner !== 'acme') return
+    for (const d of openItems(repo.owner, repo.repo)) if (!known.has(keyOf(d))) known.set(keyOf(d), d)
+  }
+
   function detail(t: GhTarget, instance: string): GhDetail {
     const c = checkedTarget(t)
+    seed(c)
     const key = keyOf(c)
     if (MOCK_SIGNED_OUT.has(key)) throw new Error(signedOut(instance))
     const found = known.get(key)
@@ -358,6 +392,13 @@ export function createMockGithub(): MockGithub {
 
   return {
     detail,
+
+    open(repo) {
+      seed(repo)
+      const items = [...known.values()].filter(d => d.owner === repo.owner && d.repo === repo.repo).flatMap(({ kind, url, number, title, state, headRef, author, updatedAt }) =>
+        state === 'open' || state === 'draft' ? [{ kind, url, number, title, state, headRef, author: author?.login ?? null, updatedAt }] : [])
+      return { provider: 'github', host: GITHUB_HOST, ...repo, items: newestFirst(items) }
+    },
 
     merge(t, method, headSha, instance) {
       const d = known.get(keyOf(detail(t, instance)))!

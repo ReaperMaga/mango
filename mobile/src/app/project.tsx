@@ -279,7 +279,7 @@ export default function ProjectScreen() {
           detail={tr(`general.modes.${startMode}.label`)}
           onPress={() => setPickingMode(true)}
         />
-        <ListRow title={tr('m.settings.commandRules')} leading={<Terminal {...gray} />} onPress={() => router.push({ pathname: '/settings/confirmations', params: { path } })} />
+        <ListRow title={tr('rules.title')} leading={<Terminal {...gray} />} onPress={() => router.push({ pathname: '/settings/rules', params: { path } })} />
       </ListSection>
 
       <OptionSheet<PermissionMode | 'default'>
@@ -287,7 +287,7 @@ export default function ProjectScreen() {
         title={tr('settings.projects.permissions')}
         options={[
           { value: 'default', label: tr('m.tools.modeDefault'), hint: tr('m.tools.modeDefaultHint', { mode: tr(`general.modes.${defaultMode}.label`) }) },
-          ...MODES.map(m => ({ value: m.value, label: tr(`general.modes.${m.value}.label`), hint: tr(`general.modes.${m.value}.hint`) })),
+          ...MODES.map(m => ({ value: m, label: tr(`general.modes.${m}.label`), hint: tr(`general.modes.${m}.hint`) })),
         ]}
         value={ownMode ?? 'default'}
         onChange={(v) => {

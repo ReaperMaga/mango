@@ -1,7 +1,9 @@
 import { cleanRules, type ApprovalRule } from '~/utils/approvalRules'
 import { enabledPlugins, type PluginId } from '@/plugins/catalog'
 import type { PermissionMode } from '~/agents/types'
-import { AGENTS, isProvider, type AgentId } from '~/types/chat'
+import { AGENTS, isProvider, type AgentId, type AgentModel } from '~/types/chat'
+import { resolveChatDefaults, type AgentDefaults, type ChatDefaults, type ChatDefaultsModel } from '~/utils/chatDefaults'
+import { withKnownModels } from '~/utils/modelLists'
 import { notifyPrefsOf, type NotifyPrefs } from '~/utils/notifications'
 import { sidebarFoldsOf, type SidebarFolds } from '~/utils/sidebar'
 
@@ -37,6 +39,8 @@ export interface AppPrefs {
   projectModes: Record<string, PermissionMode>
   /** The agent a new chat starts with; null asks every time. */
   defaultAgent: AgentId | null
+  /** The model and effort each agent's new chats start with, as the desktop keeps them; a missing one follows the agent. */
+  chatDefaults: Partial<Record<AgentId, AgentDefaults>>
   followUp: FollowUp
   /** Ask before a chat moves to Archived. */
   confirmArchive: boolean
@@ -45,24 +49,13 @@ export interface AppPrefs {
   notify: NotifyPrefs
 }
 
-export const MODES: ReadonlyArray<{ value: PermissionMode; label: string; hint: string }> = [
-  { value: 'plan', label: 'Plan', hint: 'Read-only. The agent explores and proposes a plan; it changes nothing.' },
-  { value: 'ask', label: 'Ask first', hint: 'The agent asks before every edit and every command.' },
-  { value: 'edits', label: 'Accept edits', hint: 'The agent edits files without asking, and still asks before commands.' },
-  { value: 'auto', label: 'Full auto', hint: 'The agent never asks. It edits files and runs commands on its own.' },
-]
-
-export const TOOL_CALLS: ReadonlyArray<{ value: ToolCalls; label: string; hint: string }> = [
-  { value: 'all', label: 'Show all', hint: 'Every command, edit and search an agent runs.' },
-  { value: 'hide-ok', label: 'Hide successful', hint: 'Only the ones that failed.' },
-  { value: 'hide', label: 'Hide all', hint: 'Just the conversation.' },
-  { value: 'zen', label: 'Zen', hint: 'Only final answers.' },
-]
-
-export const HOME_VIEWS: ReadonlyArray<{ value: HomeView; label: string; hint: string }> = [
-  { value: 'projects', label: 'By project', hint: 'A folder per project with its chats under it.' },
-  { value: 'status', label: 'By status', hint: 'Needs you, Open and Settled, across every project.' },
-]
+/** Least to most independent. Their names are `general.modes`. */
+export const MODES: readonly PermissionMode[] = ['plan', 'ask', 'edits', 'auto']
+export const TOOL_CALLS: readonly ToolCalls[] = ['all', 'hide-ok', 'hide', 'zen']
+export const HOME_VIEWS: readonly HomeView[] = ['projects', 'status']
+export const FOLLOW_UPS: readonly FollowUp[] = ['queue', 'steer']
+/** The agents a chat here can run: providers are the desktop's, whose keys never leave it. */
+export const PHONE_AGENTS: readonly AgentId[] = (Object.keys(AGENTS) as AgentId[]).filter(a => !isProvider(a))
 
 export const DEFAULT_PREFS: AppPrefs = {
   locale: 'system',
@@ -78,6 +71,7 @@ export const DEFAULT_PREFS: AppPrefs = {
   defaultMode: 'ask',
   projectModes: {},
   defaultAgent: null,
+  chatDefaults: {},
   followUp: 'queue',
   confirmArchive: false,
   confirmDelete: true,
@@ -90,14 +84,12 @@ const oneOf = <T extends string>(v: unknown, allowed: readonly T[], fallback: T)
 
 const flag = (v: unknown, fallback: boolean) => (typeof v === 'boolean' ? v : fallback)
 
-const MODE_VALUES = MODES.map(m => m.value)
-
 /** The saved per-project modes, dropping anything that is not a known mode. */
 function projectModesOf(v: unknown): Record<string, PermissionMode> {
   const out: Record<string, PermissionMode> = {}
   if (v && typeof v === 'object') {
     for (const [path, mode] of Object.entries(v as Record<string, unknown>)) {
-      if (typeof mode === 'string' && (MODE_VALUES as string[]).includes(mode)) out[path] = mode as PermissionMode
+      if (typeof mode === 'string' && (MODES as readonly string[]).includes(mode)) out[path] = mode as PermissionMode
     }
   }
   return out
@@ -113,6 +105,43 @@ function foldedOf(v: unknown): AppPrefs['foldedSections'] {
 export const modeForProject = (prefs: Pick<AppPrefs, 'defaultMode' | 'projectModes'>, path: string): PermissionMode =>
   prefs.projectModes[path] ?? prefs.defaultMode
 
+/** Each agent's model and effort for new chats, only in a shape this build reads. 'default' is no choice of its own. */
+function chatDefaultsOf(v: unknown): AppPrefs['chatDefaults'] {
+  let out: AppPrefs['chatDefaults'] = {}
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return out
+  const text = (x: unknown) => (typeof x === 'string' ? x.trim() : '')
+  for (const agent of PHONE_AGENTS) {
+    const raw = (v as Record<string, unknown>)[agent]
+    if (!raw || typeof raw !== 'object') continue
+    const { model, effort } = raw as Record<string, unknown>
+    out = withChatDefaults(out, agent, text(model) === 'default' ? '' : text(model), text(effort))
+  }
+  return out
+}
+
+/** What `agent`'s new chats start with; empty values leave it to the agent. */
+export function withChatDefaults(all: AppPrefs['chatDefaults'], agent: AgentId, model: string, effort: string): AppPrefs['chatDefaults'] {
+  const { [agent]: _, ...rest } = all
+  return model || effort ? { ...rest, [agent]: { ...(model ? { model } : {}), ...(effort ? { effort } : {}) } } : rest
+}
+
+/** The model and effort a new chat with `agent` starts with, by the desktop's rules. `models`: what the chat's environment offers. */
+export const newChatDefaults = (prefs: Pick<AppPrefs, 'chatDefaults'>, agent: AgentId, models: ChatDefaultsModel[]): ChatDefaults =>
+  resolveChatDefaults({ defaultAgent: agent, pick: agent, own: prefs.chatDefaults, remote: true, models: () => models })
+
+/** The chosen model of `agent` when `models` does not have it: a new chat there starts with the agent's own. */
+export function missingModel(prefs: Pick<AppPrefs, 'chatDefaults'>, agent: AgentId, models: readonly ChatDefaultsModel[]): string | null {
+  const own = prefs.chatDefaults[agent]?.model
+  return own && !models.some(m => m.id === own) ? own : null
+}
+
+/** The models to choose a default from: what each environment's CLI listed, then the ones Mango knows. */
+export function modelsAcross(lists: ReadonlyArray<readonly AgentModel[]>, known: AgentModel[]): AgentModel[] {
+  const byId = new Map<string, AgentModel>()
+  for (const m of lists.flat()) if (!byId.has(m.id)) byId.set(m.id, m)
+  return withKnownModels([...byId.values()], known)
+}
+
 /** Preferences from whatever was saved, tolerating missing, old or hand-edited data. */
 export function normalizePrefs(raw: unknown): AppPrefs {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
@@ -124,27 +153,18 @@ export function normalizePrefs(raw: unknown): AppPrefs {
       .filter(([path]) => path.startsWith('env://')).map(([path, value]) => [path, cleanRules(value)])),
     plugins: enabledPlugins(o.plugins),
     // The older 'latest' (every chat in one list) becomes the projects on purpose: they show the same chats now.
-    homeView: oneOf(o.homeView, HOME_VIEWS.map(v => v.value), DEFAULT_PREFS.homeView),
+    homeView: oneOf(o.homeView, HOME_VIEWS, DEFAULT_PREFS.homeView),
     folds: { ...sidebarFoldsOf(o.folds) },
     foldedSections: foldedOf(o.foldedSections),
     seenVersion: typeof o.seenVersion === 'string' && /^\d+\.\d+\.\d+$/.test(o.seenVersion) ? o.seenVersion : null,
-    toolCalls: oneOf(o.toolCalls, TOOL_CALLS.map(t => t.value), DEFAULT_PREFS.toolCalls),
-    defaultMode: oneOf(o.defaultMode, MODES.map(m => m.value), DEFAULT_PREFS.defaultMode),
+    toolCalls: oneOf(o.toolCalls, TOOL_CALLS, DEFAULT_PREFS.toolCalls),
+    defaultMode: oneOf(o.defaultMode, MODES, DEFAULT_PREFS.defaultMode),
     projectModes: projectModesOf(o.projectModes),
     defaultAgent: typeof o.defaultAgent === 'string' && o.defaultAgent in AGENTS && !isProvider(o.defaultAgent) ? (o.defaultAgent as AgentId) : null,
-    followUp: oneOf(o.followUp, ['queue', 'steer'] as const, DEFAULT_PREFS.followUp),
+    chatDefaults: chatDefaultsOf(o.chatDefaults),
+    followUp: oneOf(o.followUp, FOLLOW_UPS, DEFAULT_PREFS.followUp),
     confirmArchive: flag(o.confirmArchive, DEFAULT_PREFS.confirmArchive),
     confirmDelete: flag(o.confirmDelete, DEFAULT_PREFS.confirmDelete),
     notify: { ...notifyPrefsOf(notify), enabled: flag(notify.enabled, DEFAULT_PREFS.notify.enabled) },
   }
 }
-
-/** A mode in a few words, for the end of a line ("Opus · asks before edits"). */
-export const MODE_SHORT: Record<PermissionMode, string> = {
-  plan: 'plans only',
-  ask: 'asks before edits',
-  edits: 'accepts edits',
-  auto: 'never asks',
-}
-
-export const modeLabel = (mode: PermissionMode) => MODES.find(m => m.value === mode)?.label ?? mode

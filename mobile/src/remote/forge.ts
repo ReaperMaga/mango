@@ -41,6 +41,3 @@ export function repoWebUrl(r: { provider: ForgeProvider; host: string; owner: st
   if (r.provider === 'gitlab') return isHost(host) && isNamespace(r.owner) && isSegment(r.repo) ? `https://${host}/${r.owner}/${r.repo}` : null
   return host === 'github.com' && isSegment(r.owner) && isSegment(r.repo) ? `https://github.com/${r.owner}/${r.repo}` : null
 }
-
-/** "only github.com" no longer says it: what the phone reads, for messages. */
-export const READABLE = 'Only pull requests, merge requests and issues on github.com or a GitLab server can be read here.'

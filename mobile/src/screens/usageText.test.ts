@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Locale } from '~/i18n/locales'
 import { usePrefs } from '@/state/prefs'
-import { accountLine, limitLabel, percentText, resetText, usageLevel } from './usageText'
+import { fullestLimit, limitLabel, percentText, planName, resetText, usageLevel } from './usageText'
 
 const NOW = Date.UTC(2026, 10, 19, 12, 0, 0)
 const min = 60_000
@@ -66,10 +66,24 @@ describe('usageLevel', () => {
   })
 })
 
-describe('accountLine', () => {
-  it('lists what is known', () => {
-    expect(accountLine({ account: 'a@b.c', organization: null, plan: 'max', method: 'claude.ai' })).toBe('a@b.c · Max · claude.ai')
-    expect(accountLine({ account: null, organization: null, plan: null, method: 'ChatGPT' })).toBe('ChatGPT')
-    expect(accountLine({ account: null, organization: null, plan: null, method: null })).toBe('')
+describe('fullestLimit', () => {
+  const hour = 60 * min
+  const five = { id: 'five-hour', label: '5-hour', percent: 38, resetsAt: NOW + hour }
+  const week = { id: 'weekly', label: 'Weekly', percent: 84.4, resetsAt: NOW + 50 * hour }
+  it('names the one closest to its end', () => {
+    expect(each(() => fullestLimit([five, week], NOW))).toEqual(['84% weekly', '84 % Woche', '84 % неделя'])
+    expect(fullestLimit([], NOW)).toBe('')
+  })
+  it('says when a used up one starts over', () => {
+    usePrefs.setState({ locale: 'en' })
+    expect(fullestLimit([five, { ...week, percent: 100 }], NOW)).toBe('Limit · back in 2d 2h')
+    expect(fullestLimit([{ ...week, percent: 100, resetsAt: null }], NOW)).toBe('Limit reached')
+  })
+})
+
+describe('planName', () => {
+  it('writes a plan as its vendor does', () => {
+    expect(planName('max')).toBe('Max')
+    expect(planName('Plus')).toBe('Plus')
   })
 })

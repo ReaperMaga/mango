@@ -49,7 +49,9 @@ src/remote/          the environment: auth.ts (agent sign-in status: the desktop
                      gitlab.ts + gitlabItems.ts + gitlabReleases.ts (glab inside the environment: forge detection, merge requests, CI job traces,
                      releases and pipelines; ports of gitlab.rs, gitlab_items.rs, gitlab_releases.rs), forge.ts (links on either forge),
                      mockGitlab.ts (the preview's `scratch` project is on gitlab.com); `state/forges.ts`: each project's forge, for words and `/create-pr`
-                     mockBackend.ts (its releases are the desktop preview's story, `~/composables/mockReleases`), chatSync*.ts (app/utils/remoteChats.ts), index.ts (`backend`)
+                     mockBackend.ts (its releases are the desktop preview's story, `~/composables/mockReleases`), mockStates.ts (the preview's `?mock=slow|empty|fail`),
+                     chatSync*.ts (app/utils/remoteChats.ts), index.ts (`backend`)
+                     gitBatch/: several git commands in one round trip (`backend.gitBatch`): check.ts and refs.ts check every command and name first, as git.rs does
 src/attachments/     picking (Photos, camera, Files), previews, pictures fitted for the model, upload into the
                      environment (`~/.local/share/mango/attachments/<id>/`); input.ts: what a run gets (pure)
 src/voice/           dictation: transcript.ts (merging, locales, messages: pure), engine.native.ts (the system's recognizer via
@@ -73,7 +75,8 @@ plugins/             withReleaseSigning.js: config plugin, Android release signi
 scripts/             schemes.ts + oklch.ts: tokens.css -> schemes.generated.ts (`pnpm schemes`, `pnpm schemes:check`)
 src/whatsNew.ts     the phone's own release notes in every language (`RELEASES`, hand-written, one entry per `expo.version`; `UNRELEASED` waits for the next one): Settings > About and Home's card after an update (`screens/WhatsNew.tsx`)
 src/ui/              the one set of controls, after the desktop's `components/ui/` and `parts.css`; metrics.ts has its edges and heights
-src/chat/            chat components (presentational), each naming the desktop component it follows. segments.ts: what a reply folds to one line;
+src/chat/            chat components (presentational), each naming the desktop component it follows. LinkPicker.tsx + linkRows.ts (pure): what is linked to a chat and
+                     the project's open ones; runState.ts: a workflow run's, job's or release's state as a dot and a word. segments.ts: what a reply folds to one line;
                      ComposerRow.tsx: the composer's box and the rows above its input (ChatWorking, ChatQueue, ChatReplyTo, ChatAnswer);
                      RunSheet.tsx: model, effort, context and mode; texts.ts + time.ts: texts a chat file keeps in English, in the phone's language;
                      rowText.ts: a chat row's second line
@@ -81,7 +84,9 @@ src/dev/             the gallery: every control in every state, at /dev/gallery 
 src/app/             routes (expo-router); settings/ is one screen per category (SettingsPage: tab strip + page)
 src/screens/         shared screen code and the app lifecycle; ProjectTree.tsx + projectRows.ts (pure): Home's folders with their run and chats;
                      NeedsYou.tsx: how much waits for the person, over them; ThreadSections.tsx: chats by status (a project's page, Home by status, search);
-                     ChatListRows.tsx: the rows both are made of; settings/ holds the category list and the tab strip
+                     ChatListRows.tsx: the rows both are made of; settings/ holds the category list, the tab strip and what the pages are made of (AgentPage, ModelDefaults, CommandRules);
+                     tools/: a project's tools (Files, the editor, Browser, Actions, Git) shown by app/workspace.tsx; envNext.ts (pure): the one thing to do next for an
+                     environment, drawn by EnvActions.tsx; useForge.ts: a project's forge, for "Merge request" and "Pipelines" on GitLab
 ```
 
 `~/…` imports resolve to the desktop's `../app/…` (tsconfig `paths`, `metro.config.js`, `vitest.config.mts`): the
@@ -136,6 +141,7 @@ agent adapters and chat types are shared, not copied. Only import types and plai
 
 ## Verifying a change
 
-Typecheck and tests always; the web preview for UI (both themes, a 390x844 viewport). Native behaviour (SSH, camera,
+Typecheck and tests always; the web preview for UI (both themes, a 390x844 viewport, and `?mock=slow`, `empty` and `fail` on the address for the
+states in between). Native behaviour (SSH, camera,
 Keychain, deep links, backgrounding) needs a development build on a simulator or iPhone, against a throwaway
 environment. Say what was and was not run on iOS.

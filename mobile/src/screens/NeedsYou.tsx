@@ -40,6 +40,7 @@ export function NeedsYou({ chats, runs, now, onOpen, onRun }: {
         <ListRow
           title={tr('shell.activity.needs', {}, count)}
           strong
+          titleTone="waiting"
           leading={<RipenessDot status="waiting" />}
           accessibilityHint={one ? (one.run ? runTitle(one.run, tr) : chatTitle(one.chat!.title)) : tr('shell.activity.title')}
           onPress={press}

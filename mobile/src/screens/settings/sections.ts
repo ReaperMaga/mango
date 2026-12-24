@@ -1,37 +1,46 @@
 import type { ComponentType } from 'react'
 import type { Href } from 'expo-router'
-import { Archive, Bell, Bot, Info, ListChecks, MessageSquare, Mic, Puzzle, Server, SunMoon, type LucideProps } from 'lucide-react-native'
+import { Archive, Bell, Bot, Info, MessageSquare, Mic, Puzzle, Server, Settings2, SunMoon, type LucideProps } from 'lucide-react-native'
+import type { Key } from '@/i18n'
 
 /**
- * The settings categories, as the desktop groups them (General, Technical, then the rest): the
- * Settings screen lists them, each opens its own screen, and the tab strip on every one of those
- * screens jumps between them.
+ * The settings categories under the desktop's names and in its groups (`SettingsView.vue`): the Settings screen lists
+ * them, each opens its own screen, and the tab strip on every one of those screens jumps between them.
  */
-export type SettingsId = 'chats' | 'confirmations' | 'appearance' | 'notifications' | 'voice' | 'environments' | 'agents' | 'plugins' | 'archive' | 'about'
+export type SettingsId = 'general' | 'appearance' | 'notifications' | 'voice' | 'agents' | 'chats' | 'environments' | 'plugins' | 'archive' | 'about'
 
 export interface SettingsSection {
   id: SettingsId
-  label: string
+  label: Key
   icon: ComponentType<LucideProps>
 }
 
-const S: Record<SettingsId, SettingsSection> = {
-  chats: { id: 'chats', label: 'Chats', icon: MessageSquare },
-  confirmations: { id: 'confirmations', label: 'Confirmations', icon: ListChecks },
-  appearance: { id: 'appearance', label: 'Appearance', icon: SunMoon },
-  notifications: { id: 'notifications', label: 'Notifications', icon: Bell },
-  voice: { id: 'voice', label: 'Voice', icon: Mic },
-  environments: { id: 'environments', label: 'Environments', icon: Server },
-  agents: { id: 'agents', label: 'Agents', icon: Bot },
-  plugins: { id: 'plugins', label: 'Plugins', icon: Puzzle },
-  archive: { id: 'archive', label: 'Archive', icon: Archive },
-  about: { id: 'about', label: 'About', icon: Info },
-}
-
-export const SETTINGS_GROUPS: ReadonlyArray<{ title?: string; items: readonly SettingsSection[] }> = [
-  { title: 'General', items: [S.chats, S.confirmations, S.appearance, S.notifications, S.voice] },
-  { title: 'Technical', items: [S.environments, S.agents, S.plugins] },
-  { items: [S.archive, S.about] },
+export const SETTINGS_GROUPS: ReadonlyArray<{ title: Key; items: readonly SettingsSection[] }> = [
+  {
+    title: 'settings.groups.app',
+    items: [
+      { id: 'general', label: 'settings.nav.general', icon: Settings2 },
+      { id: 'appearance', label: 'settings.nav.appearance', icon: SunMoon },
+      { id: 'notifications', label: 'settings.nav.notifications', icon: Bell },
+      { id: 'voice', label: 'settings.nav.voice', icon: Mic },
+    ],
+  },
+  {
+    title: 'settings.groups.ai',
+    items: [
+      { id: 'agents', label: 'settings.nav.agents', icon: Bot },
+      { id: 'chats', label: 'settings.nav.behavior', icon: MessageSquare },
+    ],
+  },
+  { title: 'settings.groups.code', items: [{ id: 'environments', label: 'settings.nav.environments', icon: Server }] },
+  {
+    title: 'settings.groups.mango',
+    items: [
+      { id: 'plugins', label: 'settings.nav.plugins', icon: Puzzle },
+      { id: 'archive', label: 'settings.nav.archive', icon: Archive },
+      { id: 'about', label: 'm.settings.about', icon: Info },
+    ],
+  },
 ]
 
 /** Every category in the order of the list: the tab strip's order. */

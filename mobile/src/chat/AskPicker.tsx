@@ -9,11 +9,12 @@ import { useT } from '@/i18n'
 import { backend } from '@/remote'
 import { messageOf } from '@/screens/names'
 import { useEnvs } from '@/state/envs'
-import { space } from '@/theme'
+import { space, useTheme } from '@/theme'
 import { AgentIcon, Banner, Button, EmptyState, icon, IconButton, ListRow, ListSection, Sheet, Status } from '@/ui'
 
 /** `/ask` picked from the commands: which agent, then which of its models. Writes the command into the message. */
 export function AskPicker({ path, choose, close }: { path: string; choose: (value: string) => void; close: () => void }) {
+  const t = useTheme()
   const tr = useT()
   const [agents, setAgents] = useState<AgentId[]>()
   const [selected, select] = useState<AgentId>()
@@ -46,7 +47,7 @@ export function AskPicker({ path, choose, close }: { path: string; choose: (valu
     if (!agents.length) return <EmptyState title={tr('m.tools.noAgents')} body={tr('m.tools.noAgentsHint')} />
     return (
       <ListSection>
-        {agents.map(a => <ListRow key={a} title={AGENTS[a].name} leading={<AgentIcon agent={a} size={icon.size} />} onPress={() => select(a)} />)}
+        {agents.map(a => <ListRow key={a} title={AGENTS[a].name} leading={<AgentIcon agent={a} size={icon.size} color={t.colors.fgSubtle} />} onPress={() => select(a)} />)}
       </ListSection>
     )
   }

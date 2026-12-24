@@ -1,67 +1,23 @@
 import type { GhCheck, GhJob, GhMergeMethod, GhRunState } from '~/types/ipc'
 import { GITHUB_HOST, type GhDetail } from '@/remote/github'
-import { forgeName, itemNoun, itemNumber, providerOf } from '~/utils/forge'
+import { lookup, t } from '@/i18n'
+import { forgeName, itemNumber, providerOf } from '~/utils/forge'
+import { checkSummary as summaryOf, type CheckSummary } from '~/utils/linkChecks'
+import type { StatusTone, TextTone } from '@/ui'
+import { shortAgo } from './time'
 
 /**
- * What the pull request screen works out from a read: the desktop's `LinksItem.vue`, `LinksMerge.vue`,
- * `LinksPanel.vue` and `LinksCheckLog.vue` logic, as plain TypeScript (tested in `pulls.test.ts`).
- * The wording is the desktop's, for GitHub's pull requests and GitLab's merge requests alike
- * (`~/utils/forge`: "Merge request", `!12`, a GitLab pipeline's jobs as checks).
+ * What the pull request screen works out from a read: the logic of the desktop's `LinksItem.vue`, `LinksVerdict.vue`
+ * and `LinksCheckLog.vue`, as plain TypeScript (tested in `pulls.test.ts`). The words are the desktop's, in the language
+ * shown when they are asked for, for GitHub's pull requests and GitLab's merge requests alike.
  */
 
 /* ---------- checks ---------- */
 
-export type CheckState = GhCheck['state']
-
-/** Failures first, then what was cancelled, what runs, what passed, and the rest. */
-export const CHECK_ORDER: CheckState[] = ['failure', 'cancelled', 'pending', 'success', 'neutral', 'skipped']
-
-export const CHECK_WORD: Record<GhRunState, string> = {
-  failure: 'Failed',
-  cancelled: 'Cancelled',
-  pending: 'Running',
-  queued: 'Queued',
-  success: 'Passed',
-  neutral: 'Neutral',
-  skipped: 'Skipped',
-}
-
-/** The checks in the order the list shows them (stable within a state). */
-export function sortChecks(runs: readonly GhCheck[]): GhCheck[] {
-  return runs
-    .map((c, i) => ({ c, i }))
-    .sort((a, b) => CHECK_ORDER.indexOf(a.c.state) - CHECK_ORDER.indexOf(b.c.state) || a.i - b.i)
-    .map(x => x.c)
-}
-
-export interface CheckSummary {
-  tone: 'success' | 'failure' | 'pending'
-  text: string
-}
-
-const ROLLUP = { success: 'Passed', failure: 'Failed', pending: 'Running' } as const
+export { sortChecks, type CheckSummary } from '~/utils/linkChecks'
 
 /** One line for all the checks: what failed first, then what runs, then what passed. */
-export function checkSummary(item: Pick<GhDetail, 'checkRuns' | 'checks'>): CheckSummary | null {
-  const all = item.checkRuns
-  if (!all.length) return item.checks ? { tone: item.checks, text: ROLLUP[item.checks] } : null
-  const n = (s: CheckState) => all.filter(c => c.state === s).length
-  const failed = n('failure')
-  const cancelled = n('cancelled')
-  const running = n('pending')
-  const passed = n('success')
-  const skipped = n('skipped') + n('neutral')
-  if (!failed && !cancelled && !running) {
-    return { tone: 'success', text: skipped ? `${passed} passed, ${skipped} skipped` : passed === 1 ? 'Passed' : `All ${passed} passed` }
-  }
-  const parts = [
-    failed && `${failed} failed`,
-    cancelled && `${cancelled} cancelled`,
-    running && `${running} running`,
-    passed && `${passed} passed`,
-  ].filter(Boolean)
-  return { tone: failed || cancelled ? 'failure' : 'pending', text: parts.join(', ') }
-}
+export const checkSummary = (item: Pick<GhDetail, 'checkRuns' | 'checks'>): CheckSummary | null => summaryOf(item, lookup)
 
 /**
  * A check's details link that `ghJob` can read: a GitHub Actions job on github.com, or a GitLab CI
@@ -84,22 +40,32 @@ export function checkLink(url: string | null | undefined): string | null {
 
 /* ---------- facts ---------- */
 
-export const REVIEW_WORD = { approved: 'Approved', changes_requested: 'Changes requested', review_required: 'Required' } as const
+type Decision = NonNullable<GhDetail['reviewDecision']>
+const REVIEW_TONE: Record<Decision, TextTone> = { approved: 'done', changes_requested: 'waiting', review_required: 'subtle' }
 
-/** A label's colour from GitHub (hex without `#`), or null when it is not one. */
-export const labelColor = (hex: string): string | null => (/^[0-9a-f]{6}$/i.test(hex) ? `#${hex}` : null)
+/** What the reviewers said, in a word or two, and its ink. */
+export const reviewWord = (decision: Decision): { word: string; tone: TextTone } =>
+  ({ word: t(`links.item.decision.${decision}`), tone: REVIEW_TONE[decision] })
+
+/** `shortAgo` gives a date from seven days on, in whole hours and days rounded as it rounds them. */
+const dated = (ms: number): boolean => Math.round(Math.round(ms / 3_600_000) / 24) >= 7
+
+/** "ana opened 3h ago"; the name alone when the time can't be read. */
+export function openedText(who: string, createdAt: string, now = Date.now()): string {
+  const at = Date.parse(createdAt)
+  if (Number.isNaN(at)) return who
+  const time = shortAgo(at, now)
+  if (now - at < 45_000) return t('links.item.openedNow', { who })
+  return dated(now - at) ? t('m.github.openedOn', { who, date: time }) : t('links.item.openedAgo', { who, time })
+}
 
 /* ---------- merging ---------- */
 
-export const MERGE_METHODS: Record<GhMergeMethod, { action: string; label: string; short: string; hint: string }> = {
-  squash: { action: 'Squash and merge', label: 'Squash and merge', short: 'Squash', hint: 'All commits become one' },
-  merge: { action: 'Merge', label: 'Create a merge commit', short: 'Merge', hint: 'Keeps every commit, adds a merge commit' },
-  rebase: { action: 'Rebase and merge', label: 'Rebase and merge', short: 'Rebase', hint: 'Replays each commit onto the base' },
-}
+const METHODS: readonly GhMergeMethod[] = ['squash', 'merge', 'rebase']
 
 /** The merge methods offered: what the repository allows (GitLab merges or squashes; rebasing is a project setting there). */
 export function mergeMethodsOf(item: Pick<GhDetail, 'mergeMethods'> & Partial<Pick<GhDetail, 'provider'>>): GhMergeMethod[] {
-  return item.mergeMethods.filter(m => m in MERGE_METHODS && (providerOf(item) !== 'gitlab' || m !== 'rebase'))
+  return item.mergeMethods.filter(m => METHODS.includes(m) && (providerOf(item) !== 'gitlab' || m !== 'rebase'))
 }
 
 /** The method picked first: the repository's default when it is allowed, else the first allowed. */
@@ -110,58 +76,70 @@ export function defaultMethod(item: Pick<GhDetail, 'mergeMethods' | 'defaultMerg
     : allowed[0] ?? 'squash'
 }
 
-export type MergeTone = 'done' | 'running' | 'queued' | 'error' | 'idle' | 'checking'
-
 export interface MergeStatus {
-  tone: MergeTone
+  tone: StatusTone
   title: string
-  detail?: string
+  detail: string
   /** The merge button may be pressed. */
   ready: boolean
 }
 
-type MergeFacts = Pick<GhDetail, 'state' | 'baseRef' | 'checkRuns' | 'checks' | 'mergeable' | 'mergeState'> & Partial<Pick<GhDetail, 'provider'>>
+type OnForge = Partial<Pick<GhDetail, 'provider'>>
+type MergeFacts = Pick<GhDetail, 'state' | 'baseRef' | 'checkRuns' | 'checks' | 'mergeable' | 'mergeState'> & OnForge
 
-/** What GitHub or GitLab says about merging it now: a short title, the detail under it, and whether it may be pressed. */
+/** What GitHub or GitLab says about merging it now: a short title, the detail under it, and whether the button may be pressed. */
 export function mergeStatus(it: MergeFacts): MergeStatus {
-  const base = it.baseRef ?? 'the base branch'
-  const gitlab = providerOf(it) === 'gitlab'
-  const forge = forgeName(providerOf(it))
+  const base = it.baseRef
+  const provider = providerOf(it)
+  const forge = forgeName(provider)
   const running = it.checkRuns.some(c => c.state === 'pending') || (!it.checkRuns.length && it.checks === 'pending')
-  if (it.state === 'draft') return { tone: 'idle', title: 'Draft', detail: gitlab ? 'Mark it ready on GitLab to merge it.' : 'Mark it ready for review on GitHub to merge it.', ready: false }
-  if (it.mergeable === 'conflicting' || it.mergeState === 'dirty') return { tone: 'error', title: `Conflicts with ${base}`, detail: 'Resolve them before merging.', ready: false }
-  if (!it.mergeState || it.mergeState === 'unknown' || it.mergeable === 'unknown') return { tone: 'checking', title: 'Checking whether it can merge', detail: `${forge} is still working it out.`, ready: false }
-  if (it.mergeState === 'blocked') {
-    const why = running ? 'Required checks have not passed yet.' : gitlab ? 'It needs approvals or a passing pipeline first.' : 'Branch protection wants approvals or passing checks.'
-    return { tone: 'error', title: 'Blocked', detail: why, ready: true }
+  if (it.state === 'draft') return { tone: 'idle', title: t('links.merge.draft'), detail: t('links.merge.draftDetail', { forge }), ready: false }
+  if (it.mergeable === 'conflicting' || it.mergeState === 'dirty') {
+    return { tone: 'bad', title: base ? t('links.merge.conflicts', { base }) : t('links.merge.conflictsBase'), detail: t('links.merge.conflictsDetail'), ready: false }
   }
-  if (it.mergeState === 'behind') return { tone: 'queued', title: `Behind ${base}`, detail: 'It can still be merged.', ready: true }
+  if (!it.mergeState || it.mergeState === 'unknown' || it.mergeable === 'unknown') {
+    return { tone: 'busy', title: t('links.merge.checking'), detail: t('links.merge.checkingDetail', { forge }), ready: false }
+  }
+  if (it.mergeState === 'blocked') {
+    return { tone: 'bad', title: t('links.merge.notReady'), detail: running ? t('links.merge.blockedRunning') : t(`links.merge.blockedDetail.${provider}`), ready: true }
+  }
+  if (it.mergeState === 'behind') {
+    return { tone: 'warn', title: base ? t('links.merge.behind', { base }) : t('links.merge.behindBase'), detail: t(`links.merge.behindDetail.${provider}`), ready: true }
+  }
   if (it.mergeState === 'unstable') {
     return running
-      ? { tone: 'running', title: 'Checks are running', detail: 'It can be merged anyway.', ready: true }
-      : { tone: 'error', title: 'Some checks failed', detail: 'It can still be merged.', ready: true }
+      ? { tone: 'busy', title: t('links.merge.running'), detail: t('links.merge.runningDetail'), ready: true }
+      : { tone: 'bad', title: t('links.merge.failed'), detail: t('links.merge.failedDetail'), ready: true }
   }
-  return { tone: 'done', title: 'Ready to merge', detail: `Into ${base}.`, ready: true }
+  return { tone: 'good', title: t('links.merge.ready'), detail: base ? t('links.merge.readyDetail', { base }) : t('links.merge.readyDetailBase'), ready: true }
 }
 
 /** Checks that did not pass (failed or cancelled), for the merge question. */
 export const failingChecks = (runs: readonly GhCheck[]): number =>
   runs.filter(c => c.state === 'failure' || c.state === 'cancelled').length
 
-/** The merge question: "Squash and merge #42 into main on GitHub? 2 checks have not passed." (GitLab: `!42`, "on GitLab"). */
-export function mergeQuestion(item: Pick<GhDetail, 'number' | 'baseRef' | 'checkRuns'> & Partial<Pick<GhDetail, 'provider'>>, method: GhMergeMethod): string {
+/** The merge question: "Squash and merge #42 into main on GitHub?" (GitLab: `!42`, "on GitLab"). */
+export const mergeQuestion = (item: Pick<GhDetail, 'number' | 'baseRef'> & OnForge, method: GhMergeMethod): string =>
+  t(`links.merge.ask.${method}`, {
+    number: itemNumber({ kind: 'pr', number: item.number, provider: providerOf(item) }),
+    base: item.baseRef ?? t('links.merge.baseBranch'),
+    forge: forgeName(providerOf(item)),
+  })
+
+/** What to know before answering it: whom it reaches, and how many checks have not passed. */
+export function mergeWarning(item: Pick<GhDetail, 'baseRef' | 'checkRuns'>): string {
   const failing = failingChecks(item.checkRuns)
-  const more = failing ? ` ${failing} check${failing === 1 ? ' has' : 's have'} not passed.` : ''
-  const num = itemNumber({ kind: 'pr', number: item.number, provider: providerOf(item) })
-  return `${MERGE_METHODS[method].label} ${num} into ${item.baseRef ?? 'the base branch'} on ${forgeName(providerOf(item))}?${more}`
+  return [
+    t('m.github.mergeReach', { base: item.baseRef ?? t('links.merge.baseBranch') }),
+    failing ? t('links.merge.notPassed', undefined, failing) : '',
+  ].filter(Boolean).join(' ')
 }
 
-/** Why the merge controls are missing, when the account or the repository rules them out. */
-export function mergeUnavailable(item: Pick<GhDetail, 'canMerge' | 'mergeMethods' | 'owner' | 'repo'> & Partial<Pick<GhDetail, 'provider'>>): string | null {
-  const p = providerOf(item)
-  const forge = forgeName(p)
-  if (!item.canMerge) return `The account ${p === 'gitlab' ? 'glab' : 'gh'} is signed in with cannot merge ${itemNoun('pr', p)}s in ${item.owner}/${item.repo}.`
-  if (!mergeMethodsOf(item).length) return `${forge} did not say which merge methods this repository allows; merge it on ${forge}.`
+/** Why the merge button is missing, when the account or the repository rules merging out. */
+export function mergeUnavailable(item: Pick<GhDetail, 'canMerge' | 'mergeMethods' | 'owner' | 'repo'> & OnForge): string | null {
+  const provider = providerOf(item)
+  if (!item.canMerge) return t(`links.merge.cannot.${provider}`, { repo: `${item.owner}/${item.repo}` })
+  if (!mergeMethodsOf(item).length) return t('links.merge.noMethods', { forge: forgeName(provider) })
   return null
 }
 
@@ -226,7 +204,6 @@ export function tidyReference(input: string): string | null {
   if (host !== GITHUB_HOST) return null
   return /^\/[^/]+\/[^/]+\/(?:pull|issues)\/\d+(?:\/.*)?$/.test(url.pathname) ? `https://${GITHUB_HOST}${url.pathname}` : null
 }
-
 
 /* ---------- times ---------- */
 

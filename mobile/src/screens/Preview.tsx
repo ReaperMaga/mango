@@ -1,5 +1,9 @@
-import { Banner } from '@/ui'
+import { View } from 'react-native'
+import { useT } from '@/i18n'
+import { edge, EmptyState } from '@/ui'
 
+/** The web preview has no SSH, so there is no tunnel to show a server through. */
 export function Preview(_: { path: string; port: number }) {
-  return <Banner message="Open Mango on a phone to preview a server over SSH." />
+  const tr = useT()
+  return <View style={{ padding: edge.start }}><EmptyState title={tr('m.tools.unavailable')} body={tr('m.tools.previewPhone')} /></View>
 }

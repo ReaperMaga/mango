@@ -1,3 +1,4 @@
+import type { UsageWindow } from '~/agents/types'
 import { usageWords } from '~/utils/usageWords'
 import { formatLocale, lookup, t } from '@/i18n'
 
@@ -14,7 +15,7 @@ export const usageLevel = (percent: number): UsageLevel => (percent >= 100 ? 'fu
 export const percentText = (percent: number): string => t('m.usage.percent', { n: Math.round(percent) })
 
 /** A window's name: "5-hour", "Weekly", "Weekly · Opus". One the desktop has no word for keeps the CLI's. */
-export const { limitLabel } = usageWords(lookup)
+export const { limitLabel, shortIn } = usageWords(lookup)
 
 /** "Resets in 2 h 36 min", "Resets Wed 21:00", "Resets 16 Dec". */
 export function resetText(at: number | null, now = Date.now()): string {
@@ -31,9 +32,13 @@ export function resetText(at: number | null, now = Date.now()): string {
   return t('shell.usage.resetsAt', { when })
 }
 
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
-
-/** "you@example.com · Max · claude.ai": what the CLI says about the account, in the order a person looks for it. */
-export function accountLine(a: { account: string | null; organization: string | null; plan: string | null; method: string | null }): string {
-  return [a.account, a.organization, a.plan ? cap(a.plan) : null, a.method].filter(Boolean).join(' · ')
+/** The fullest limit in a few words, as the desktop's list of agents says it: "84% weekly", "Limit · back in 6h". Empty without one. */
+export function fullestLimit(windows: readonly UsageWindow[], now = Date.now()): string {
+  const w = windows.reduce<UsageWindow | null>((best, x) => (!best || x.percent > best.percent ? x : best), null)
+  if (!w) return ''
+  if (usageLevel(w.percent) !== 'full') return t('shell.usage.short', { percent: Math.max(0, Math.round(w.percent)), window: limitLabel(w, true) })
+  return w.resetsAt !== null && w.resetsAt > now ? t('shell.usage.backIn', { left: shortIn(w.resetsAt - now) }) : t('shell.usage.reached')
 }
+
+/** A plan as its vendor writes it: the CLIs say "max", people say "Max". */
+export const planName = (plan: string): string => plan.charAt(0).toUpperCase() + plan.slice(1)

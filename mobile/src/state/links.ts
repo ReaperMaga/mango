@@ -1,10 +1,10 @@
 import { create } from 'zustand'
 import type { LinkedItem } from '~/types/chat'
-import type { GhJob, GhMergeMethod } from '~/types/ipc'
-import { linkFromItem } from '~/utils/githubLinks'
+import type { GhJob, GhMergeMethod, GhOpenItems } from '~/types/ipc'
+import { itemKey, linkFromItem } from '~/utils/githubLinks'
 import { backend } from '@/remote'
 import type { GhDetail } from '@/remote/github'
-import { READABLE, validRef } from '@/remote/forge'
+import { providerOf, validRef } from '@/remote/forge'
 import { useThreads } from '@/state/threads'
 import { t } from '@/i18n'
 import { isJobUrl, tidyReference } from '@/chat/pulls'
@@ -34,8 +34,18 @@ export interface JobDetail {
   fetchedAt: number
 }
 
+/** A project's open pull requests and issues as last listed, to pick one to link. */
+export interface OpenList {
+  list: GhOpenItems | null
+  loading: boolean
+  error: string | null
+  fetchedAt: number
+}
+
 /** What was read is good for this long before opening the item reads it again. */
 const FRESH_MS = 4 * 60_000
+/** The open ones are listed again when the list is older than this. */
+const OPEN_FRESH_MS = 3 * 60_000
 
 type LinkRef = Pick<LinkedItem, 'key' | 'kind' | 'host' | 'owner' | 'repo' | 'number' | 'provider'>
 
@@ -46,6 +56,8 @@ const sources = new Map<string, { link: LinkRef; projectPath: string; threadId: 
 /** The same for job reads, by job link. */
 const jobReads = new Map<string, number>()
 const jobSources = new Map<string, string>()
+/** Links on their way, by chat and reference: a second tap waits for the first. */
+const linking = new Map<string, Promise<LinkedItem>>()
 
 const message = (e: unknown) => (typeof e === 'string' ? e : e instanceof Error ? e.message : String(e))
 
@@ -54,6 +66,8 @@ export interface LinksState {
   details: Record<string, LinkDetail>
   /** GitHub Actions and GitLab CI jobs, by link. */
   jobs: Record<string, JobDetail>
+  /** Open pull requests and issues, by project path. */
+  open: Record<string, OpenList>
 
   /**
    * Read an item from GitHub, unless what we have is recent (or `force`), then keep its title and
@@ -64,6 +78,8 @@ export interface LinksState {
   merge(threadId: string, link: LinkRef, projectPath: string, method: GhMergeMethod): Promise<void>
   /** Link the item the person named (a link, `owner/repo#12` or `#12`) to a chat. Rejects with a message to show. */
   linkByReference(threadId: string, reference: string): Promise<LinkedItem>
+  /** List the project's open pull requests and issues, unless the last list is recent (or `force`). */
+  loadOpen(projectPath: string, force?: boolean): Promise<void>
   /** Keep an item read elsewhere (a pull request just opened) and link it to a chat. */
   adopt(threadId: string | null, item: GhDetail): LinkedItem
   /** Read a job (its steps, and its log once it finished). The newest read wins. */
@@ -74,6 +90,7 @@ export interface LinksState {
 
 export const useLinks = create<LinksState>()((set, get) => {
   const put = (key: string, d: LinkDetail) => set(s => ({ details: { ...s.details, [key]: d } }))
+  const putOpen = (path: string, o: OpenList) => set(s => ({ open: { ...s.open, [path]: o } }))
   const putJob = (url: string, j: JobDetail) => set(s => ({ jobs: { ...s.jobs, [url]: j } }))
 
   /** The chat's saved link follows what GitHub says, so the list reads well offline. */
@@ -85,13 +102,24 @@ export const useLinks = create<LinksState>()((set, get) => {
     }
   }
 
+  /** One that was merged or closed is no longer among the open ones, whenever they were listed. */
+  const dropClosed = (key: string, item: GhDetail) => {
+    if (item.state !== 'merged' && item.state !== 'closed') return
+    for (const [path, o] of Object.entries(get().open)) {
+      const l = o.list
+      const items = l?.items.filter(i => itemKey(l.host, l.owner, l.repo, i.number, i.kind, l.provider) !== key)
+      if (l && items!.length < l.items.length) putOpen(path, { ...o, list: { ...l, items: items! } })
+    }
+  }
+
   return {
     details: {},
     jobs: {},
+    open: {},
 
     async load(threadId, link, projectPath, force = false, quiet = false) {
       if (!validRef(link)) {
-        put(link.key, { item: null, loading: false, quiet: false, error: READABLE, fetchedAt: 0 })
+        put(link.key, { item: null, loading: false, quiet: false, error: t('m.github.readable'), fetchedAt: 0 })
         return
       }
       const had = get().details[link.key]
@@ -108,6 +136,7 @@ export const useLinks = create<LinksState>()((set, get) => {
         if (reads.get(link.key) !== mine) return
         put(link.key, { item, loading: false, quiet: false, error: null, fetchedAt: Date.now() })
         keepOnChat(threadId, link.key, item)
+        dropClosed(link.key, item)
       } catch (e) {
         if (reads.get(link.key) !== mine) return
         put(link.key, { ...keep, loading: false, quiet: false, error: message(e) })
@@ -116,7 +145,7 @@ export const useLinks = create<LinksState>()((set, get) => {
 
     async merge(threadId, link, projectPath, method) {
       const headSha = get().details[link.key]?.item?.headSha
-      if (!headSha) throw new Error(`Read the ${link.provider === 'gitlab' ? 'merge' : 'pull'} request again before merging it.`)
+      if (!headSha) throw new Error(t(`links.merge.readAgain.${providerOf(link)}`))
       try {
         await backend.ghMerge(projectPath, link, method, headSha)
       } catch (e) {
@@ -131,19 +160,34 @@ export const useLinks = create<LinksState>()((set, get) => {
       if (!chat) throw new Error(t('links.chatGone'))
       const tidy = tidyReference(reference)
       if (!tidy) throw new Error(t('m.github.refTry'))
-      let item: GhDetail
+      const id = `${chat.id} ${tidy}`
+      const going = linking.get(id)
+      if (going) return going
+      const made = backend.ghResolve(chat.projectPath, tidy)
+        .then(item => get().adopt(chat.id, item), (e) => { throw new Error(message(e)) })
+        .finally(() => linking.delete(id))
+      linking.set(id, made)
+      return made
+    },
+
+    async loadOpen(projectPath, force = false) {
+      const had = get().open[projectPath]
+      if (had?.loading) return
+      if (!force && had?.list && !had.error && Date.now() - had.fetchedAt < OPEN_FRESH_MS) return
+      const keep = { list: had?.list ?? null, fetchedAt: had?.fetchedAt ?? 0 }
+      putOpen(projectPath, { ...keep, loading: true, error: null })
       try {
-        item = await backend.ghResolve(chat.projectPath, tidy)
+        const list = await backend.ghOpenItems(projectPath)
+        putOpen(projectPath, { list, loading: false, error: null, fetchedAt: Date.now() })
       } catch (e) {
-        throw new Error(message(e))
+        putOpen(projectPath, { ...keep, loading: false, error: message(e) })
       }
-      return get().adopt(chat.id, item)
     },
 
     adopt(threadId, item) {
       // `linkFromItem` reads only the fields both shapes share; the description is not part of a link.
       const link = linkFromItem({ ...item, bodyHtml: '' }, 'user')
-      if (!validRef(link)) throw new Error(READABLE)
+      if (!validRef(link)) throw new Error(t('m.github.readable'))
       put(link.key, { item, loading: false, quiet: false, error: null, fetchedAt: Date.now() })
       if (threadId) useThreads.getState().link(threadId, link)
       return link
@@ -151,8 +195,7 @@ export const useLinks = create<LinksState>()((set, get) => {
 
     async loadJob(projectPath, url) {
       if (!isJobUrl(url)) {
-        putJob(url, { job: null, loading: false, error: 'Only GitHub Actions jobs on github.com and GitLab CI jobs have a log here.', fetchedAt: 0 })
-
+        putJob(url, { job: null, loading: false, error: t('m.github.noLogHint'), fetchedAt: 0 })
         return
       }
       const had = get().jobs[url]
@@ -179,6 +222,7 @@ export const useLinks = create<LinksState>()((set, get) => {
         const from = jobSources.get(url)
         if (j.error && !j.loading && from) void get().loadJob(from, url)
       }
+      for (const [path, o] of Object.entries(get().open)) if (o.error && !o.loading) void get().loadOpen(path, true)
     },
   }
 })

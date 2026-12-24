@@ -9,7 +9,6 @@ export const home = {
   noMatch: ['No chats match', 'Keine passenden Chats', 'Подходящих чатов нет'],
   noMatchHint: ['Nothing in your chats has “{query}”. Search reads titles, projects and what was said.', 'In deinen Chats kommt „{query}“ nicht vor. Die Suche liest Titel, Projekte und Nachrichten.', 'В ваших чатах нет «{query}». Поиск смотрит названия, проекты и сообщения.'],
   lastUsed: ['Last used', 'Zuletzt aktiv', 'Недавние'],
-  unsettled: ['Unsettled', 'Noch offen', 'Открытые'],
 
   /** Nothing saved yet: the ways in. */
   joinTitle: ['Open an environment', 'Umgebung öffnen', 'Откройте окружение'],

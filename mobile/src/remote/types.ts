@@ -1,8 +1,9 @@
 import type { AgentId } from '~/types/chat'
 import type { SpawnFn } from '~/agents/types'
 import type { SshEndpoint } from '@/ssh/types'
-import type { GhJob, GhMergeMethod, GhRepoLink, GhRunAction, GhRunDetail } from '~/types/ipc'
+import type { GhJob, GhMergeMethod, GhOpenItems, GhRepoLink, GhRunAction, GhRunDetail } from '~/types/ipc'
 import type { GhDetail, GhRef, GhState } from './github'
+import type { GitBatchOptions, GitCommand, GitResult } from './gitBatch/types'
 import type { ChatPicture } from './images'
 import type { Releases } from './releases'
 import type { AgentAuth } from './auth'
@@ -159,6 +160,13 @@ export interface RemoteBackend {
 
   /* Git, in a project folder (`projectPath` is an env:// path). */
   gitTool(projectPath: string, tool: import('./workspace').GitTool): Promise<string>
+  /**
+   * Git commands of a feature's own (`gitBatch/`), at the root of the project's repository. Reads: one
+   * round trip, every result in order, a failed one too. With `write`: one after another, up to and with the
+   * first that fails (then the last result). Rejects before anything runs for a command that is not
+   * allowed, and when the environment can't be reached or the folder is no repository.
+   */
+  gitBatch(projectPath: string, commands: readonly GitCommand[], options?: GitBatchOptions): Promise<GitResult[]>
   projectFile(projectPath: string, tool: import('./workspace').FileTool): Promise<import('./workspace').FileResult>
   forward(projectPath: string, port: number, handlers: import('@/ssh/types').ExecHandlers): Promise<import('@/ssh/types').ExecProcess>
   terminal(projectPath: string, handlers: import('@/ssh/types').ExecHandlers, setup?: import('./sessions').Setup): Promise<import('@/ssh/types').ExecProcess>
@@ -201,6 +209,11 @@ export interface RemoteBackend {
    * inside the environment; on GitLab a bare number is the merge request, else the issue).
    */
   ghResolve(projectPath: string, reference: string): Promise<GhDetail>
+  /**
+   * The open pull requests (merge requests) and issues of the project's own repository, up to 30 of each,
+   * most recently updated first, to pick one to link (the desktop's `gh_open_items`).
+   */
+  ghOpenItems(projectPath: string): Promise<GhOpenItems>
   /**
    * Merge a pull request on GitHub with `method`, only while its branch still points at `headSha`
    * (GitHub refuses with 409 otherwise). Nothing in the environment's checkout changes.

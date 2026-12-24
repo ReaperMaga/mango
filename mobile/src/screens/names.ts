@@ -1,9 +1,12 @@
 import { displayStatus, hasUnreadResult, type Thread } from '~/types/chat'
 import { parseEnvPath } from '~/utils/envPath'
 import { baseName } from '~/utils/paths'
+import { SCHEME_PREFIX } from '@/remote/shareLink'
 import type { Env, InstanceState } from '@/remote/types'
 import type { EnvStatus } from '@/state/envs'
+import type { StatusTone } from '@/ui/Status'
 import { formatLocale, t as tr } from '@/i18n'
+import { accessEnded } from './envNext'
 
 /**
  * Small words and orderings the screens share. Project paths are `env://<envId>/<instance>/<dir>`
@@ -44,36 +47,48 @@ export function mostUrgent(threads: readonly Thread[]): Thread | null {
   return best
 }
 
-/** A connection status in words, and the tone to write it in. */
-export function connectionText(s: EnvStatus | undefined): { text: string; tone: 'subtle' | 'faint' | 'error' | 'queued' } {
+/** How an environment stands, in a word or two and with the dot's tone (the desktop's `directState`). */
+export function connectionWord(env: Pick<Env, 'joined'>, s: EnvStatus | undefined, now = Date.now()): { label: string; tone: StatusTone } {
+  if (accessEnded(env, now)) return { label: tr('envs.state.accessEnded'), tone: 'warn' }
   switch (s?.state) {
-    case 'ok': return { text: tr('envs.state.connected'), tone: 'queued' }
-    case 'checking': return { text: tr('m.tools.envConnecting'), tone: 'subtle' }
-    case 'reconnecting': return { text: tr('m.tools.envReconnecting'), tone: 'subtle' }
-    case 'error': return { text: s.message ? tr('m.tools.cantConnectWhy', { why: s.message }) : tr('m.tools.cantConnect'), tone: 'error' }
-    default: return { text: tr('m.tools.notChecked'), tone: 'faint' }
+    case 'ok': return { label: tr('envs.state.connected'), tone: 'good' }
+    case 'checking': return { label: tr('envs.state.checking'), tone: 'busy' }
+    case 'reconnecting': return { label: tr('m.tools.envReconnecting'), tone: 'busy' }
+    case 'error': return { label: tr('envs.state.cantReach'), tone: 'bad' }
+    default: return { label: tr('envs.state.notChecked'), tone: 'idle' }
   }
 }
 
-/** An instance's state in words, read when it is shown. */
-export const INSTANCE_STATE: Record<InstanceState, { text: string; tone: 'queued' | 'subtle' | 'faint' | 'error' }> = {
-  running: { get text() { return tr('envs.status.running') }, tone: 'queued' },
-  starting: { get text() { return tr('envs.status.starting') }, tone: 'subtle' },
-  stopping: { get text() { return tr('envs.status.stopping') }, tone: 'subtle' },
-  stopped: { get text() { return tr('envs.status.stopped') }, tone: 'faint' },
-  frozen: { get text() { return tr('envs.status.frozen') }, tone: 'faint' },
-  error: { get text() { return tr('envs.state.errorState') }, tone: 'error' },
-  unknown: { get text() { return tr('m.tools.stateUnknown') }, tone: 'faint' },
+/** An instance's state in a word, read when it is shown. */
+export const INSTANCE_STATE: Record<InstanceState, { label: string; tone: StatusTone }> = {
+  running: { get label() { return tr('envs.status.running') }, tone: 'good' },
+  starting: { get label() { return tr('envs.status.starting') }, tone: 'busy' },
+  stopping: { get label() { return tr('envs.status.stopping') }, tone: 'busy' },
+  stopped: { get label() { return tr('envs.status.stopped') }, tone: 'idle' },
+  frozen: { get label() { return tr('envs.status.frozen') }, tone: 'idle' },
+  error: { get label() { return tr('envs.state.errorState') }, tone: 'bad' },
+  unknown: { get label() { return tr('m.tools.stateUnknown') }, tone: 'idle' },
 }
 
 /** "5 chats", "1 chat", "No chats". */
 export const chatCount = (n: number) => (n === 0 ? tr('m.tools.noChats') : tr('m.tools.chats', undefined, n))
 
-/** When a joined env's access ends, in words. */
+/** A day, for "Your access ended on …". */
+export const dayText = (at: number) => new Date(at).toLocaleDateString(formatLocale(), { day: 'numeric', month: 'short', year: 'numeric' })
+
+/** What stands after "Access ends": the moment, that it is over, or that only the owner ends it. */
 export function expiryText(at: number | null, now = Date.now()): string {
-  if (at === null) return tr('m.tools.noEnd')
-  const when = new Date(at).toLocaleString(formatLocale(), { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-  return tr(at <= now ? 'm.tools.ended' : 'm.tools.until', { when })
+  if (at === null) return tr('envs.common.whenRevoked')
+  if (at <= now) return tr('envs.join.expired', { day: dayText(at) })
+  return new Date(at).toLocaleString(formatLocale(), { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
+
+/** Why a pasted text can't be joined, from what `decode` (`remote/shareLink.ts`) said about it. Null while its start is still being typed. */
+export function linkProblem(text: string, why: string): string | null {
+  const link = text.replace(/\s+/g, '')
+  if (SCHEME_PREFIX.startsWith(link)) return null
+  if (!link.startsWith(SCHEME_PREFIX)) return tr('envs.join.notALink', { prefix: SCHEME_PREFIX })
+  return tr(why.includes('newer Mango') ? 'm.envs.newerLink' : 'm.envs.badLink')
 }
 
 export const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))

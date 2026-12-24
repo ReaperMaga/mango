@@ -1,7 +1,10 @@
-import { View } from 'react-native'
+import { Platform, View } from 'react-native'
 import { useT } from '@/i18n'
 import { makeStyles, space } from '@/theme'
 import { Button, DRAWN, RipenessDot, Text } from '@/ui'
+
+/** The browser's Tab key would still stop at the sample buttons: `inert` takes the drawing out of its way. */
+const inert = Platform.OS === 'web' ? (view: unknown) => { (view as HTMLElement | null)?.setAttribute('inert', '') } : undefined
 
 /**
  * A small window in the look you have chosen: the ground and a chat on its sheet, built from the real
@@ -15,7 +18,7 @@ export function LookPreview() {
   const tr = useT()
   return (
     <View style={s.window} accessible accessibilityRole="image" accessibilityLabel={tr('m.settings.lookPreview')}>
-      <View style={s.sheet} {...DRAWN}>
+      <View ref={inert} style={s.sheet} {...DRAWN}>
         <View style={s.head}>
           <RipenessDot status="working" size={14} />
           <Text variant="label" numberOfLines={1} style={s.title}>{tr('m.settings.previewTitle')}</Text>

@@ -62,7 +62,7 @@ export function groupName(c: Thread, group: Group) {
   }
 }
 
-export function usageReport(chats: Thread[], days: number, group: Group, now: number) {
+export function usageReport(chats: Thread[], days: number, group: Group, now: number, label: (chat: Pick<Thread, 'messages'>) => string = usageLabel) {
   const since = new Date(now)
   since.setHours(0, 0, 0, 0)
   since.setDate(since.getDate() - days + 1)
@@ -73,5 +73,5 @@ export function usageReport(chats: Thread[], days: number, group: Group, now: nu
     for (const m of chat.messages) if (m.createdAt >= +since && m.createdAt <= now && m.usage) messages.push(m)
     buckets.set(name, messages)
   }
-  return Array.from(buckets, ([name, messages]) => [name, usageLabel({ messages })] as const).filter(([, label]) => label)
+  return Array.from(buckets, ([name, messages]) => [name, label({ messages })] as const).filter(([, text]) => text)
 }

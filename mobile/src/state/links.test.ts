@@ -7,6 +7,7 @@ const remote = vi.hoisted(() => ({
   ghResolve: vi.fn(),
   ghMerge: vi.fn(),
   ghJob: vi.fn(),
+  ghOpenItems: vi.fn(),
 }))
 const threads = vi.hoisted(() => ({
   chat: { id: 'c1', projectPath: 'env://h1/dev/home/agent/shop', links: [] as LinkedItem[] },
@@ -41,7 +42,7 @@ function deferred<T>() {
 }
 
 beforeEach(() => {
-  useLinks.setState({ details: {}, jobs: {} })
+  useLinks.setState({ details: {}, jobs: {}, open: {} })
   for (const f of Object.values(remote)) f.mockReset()
   threads.link.mockReset()
   threads.chat.links = [link]
@@ -126,5 +127,43 @@ describe('links store', () => {
     remote.ghJob.mockResolvedValueOnce({ id: 2, name: 'test', workflow: 'CI', url, state: 'success', startedAt: null, completedAt: null, steps: [], logReady: true, logError: null, logTruncated: false })
     useLinks.getState().retryFailed()
     await vi.waitFor(() => expect(useLinks.getState().jobs[url]?.job?.name).toBe('test'))
+  })
+
+  it('links once on a double tap', async () => {
+    const read = deferred<GhDetail>()
+    remote.ghResolve.mockReturnValue(read.promise)
+    const url = 'https://github.com/acme/shop/pull/7'
+    const taps = [useLinks.getState().linkByReference('c1', url), useLinks.getState().linkByReference('c1', url)]
+    read.resolve(detail({ number: 7, url }))
+    const [a, b] = await Promise.all(taps)
+    expect(a).toBe(b)
+    expect(remote.ghResolve).toHaveBeenCalledTimes(1)
+    expect(threads.link).toHaveBeenCalledTimes(1)
+  })
+
+  it('says why linking failed, and lets it be tried again', async () => {
+    remote.ghResolve.mockRejectedValueOnce(new Error('There is no pull request or issue #9 in acme/shop.'))
+    await expect(useLinks.getState().linkByReference('c1', '#9')).rejects.toThrow('no pull request or issue #9')
+    expect(threads.link).not.toHaveBeenCalled()
+    remote.ghResolve.mockResolvedValue(detail({ number: 9 }))
+    expect((await useLinks.getState().linkByReference('c1', '#9')).number).toBe(9)
+  })
+
+  it('keeps the open list a few minutes, and what it had when a read fails', async () => {
+    const list = { provider: 'github', host: 'github.com', owner: 'acme', repo: 'shop', items: [{ kind: 'pr', url: link.url, number: 42, title: 'Add cart', state: 'open', headRef: 'cart', author: null, updatedAt: '' }] }
+    remote.ghOpenItems.mockResolvedValueOnce(list)
+    await useLinks.getState().loadOpen(PATH)
+    await useLinks.getState().loadOpen(PATH)
+    expect(remote.ghOpenItems).toHaveBeenCalledTimes(1)
+    remote.ghOpenItems.mockRejectedValueOnce(new Error('offline'))
+    await useLinks.getState().loadOpen(PATH, true)
+    expect(useLinks.getState().open[PATH]).toMatchObject({ error: 'offline', loading: false, list: { items: [{ number: 42 }] } })
+    // A merged one is not open any more.
+    remote.ghDetail.mockResolvedValue(detail({ state: 'merged' }))
+    await useLinks.getState().load('c1', link, PATH)
+    expect(useLinks.getState().open[PATH]?.list?.items).toEqual([])
+    remote.ghOpenItems.mockResolvedValueOnce(list)
+    useLinks.getState().retryFailed()
+    await vi.waitFor(() => expect(useLinks.getState().open[PATH]).toMatchObject({ error: null, loading: false }))
   })
 })

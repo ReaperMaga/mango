@@ -549,6 +549,74 @@ describe('ssh backend', () => {
     await expect(b.ghPrCreate('env://h/dev/home/agent/work/shop', '-x')).rejects.toThrow(/not a valid branch name/)
     expect(calls).toHaveLength(3)
   })
+
+  it('lists the open pull requests and issues, and words what stops it', async () => {
+    const remotes = 'origin\tgit@github.com:acme/shop.git (fetch)\n'
+    const list = { data: { repository: { pullRequests: { nodes: [{ number: 3, title: 'Fix', url: 'https://github.com/acme/shop/pull/3', updatedAt: '2026-01-01T00:00:00Z' }] }, issues: { nodes: [] } } } }
+    let answer: RunResult = { code: 0, stdout: JSON.stringify(list), stderr: '' }
+    const { b, calls } = backendWith(c => (c.includes(' remote -v') ? { code: 0, stdout: batchOut([{ code: 0, stdout: remotes }, { code: 0 }]), stderr: '' } : answer))
+    const p = 'env://h/dev/home/agent/work/shop'
+    expect(await b.ghOpenItems(p)).toMatchObject({ provider: 'github', owner: 'acme', repo: 'shop', items: [{ kind: 'pr', number: 3, state: 'open' }] })
+    expect(calls).toHaveLength(2)
+    expect(calls[1]!.command).toContain(' mango /home/agent gh api graphql --hostname github.com -f owner=acme -f name=shop -F first=30 -f ')
+    answer = { code: 4, stdout: '', stderr: 'To get started with GitHub CLI, please run:  gh auth login' }
+    await expect(b.ghOpenItems(p)).rejects.toThrow(/not signed in/)
+    answer = { code: 1, stdout: '', stderr: "gh: Could not resolve to a Repository with the name 'acme/shop'." }
+    await expect(b.ghOpenItems(p)).rejects.toThrow(/no repository acme\/shop/)
+  })
+
+  it('reads a git batch in one round trip at the root, failed commands included', async () => {
+    const { b, calls } = backendWith((_c, n) => ({ code: 0, stdout: batchOut([
+      ...(n === 1 ? [{ code: 0, stdout: '/home/agent/work/shop\n' }] : []), { code: 0, stdout: 'a\0b' }, { code: 1, stderr: 'fatal: no' },
+    ]), stderr: '' }))
+    const p = 'env://h/dev/home/agent/work/shop/src'
+    const commands = [{ args: ['log', '--format=%s', "it's"] }, { args: ['rev-parse', '-q', '--verify', 'MERGE_HEAD'] }]
+    const want = [{ code: 0, out: 'a\0b', err: '', truncated: false }, { code: 1, out: '', err: 'fatal: no', truncated: false }]
+    expect(await b.gitBatch(p, commands)).toEqual(want)
+    expect(calls).toHaveLength(1)
+    expect(calls[0]!.command).toContain(' mango /home/agent/work/shop/src bash -c ')
+    expect(calls[0]!.command).toContain(' GIT_OPTIONAL_LOCKS=0 git ')
+    expect(calls[0]!.command).toContain(`log --no-ext-diff --no-textconv --format=%s ${quote("it's")}`)
+    // The root is known now.
+    expect(await b.gitBatch(p, commands)).toEqual(want)
+    expect(calls).toHaveLength(2)
+    expect(calls[1]!.command).toContain(' mango /home/agent/work/shop bash -c ')
+    expect(await b.gitBatch(p, [])).toEqual([])
+    // Refused before anything is sent.
+    await expect(b.gitBatch(p, [...commands, { args: ['push'] }])).rejects.toThrow(/can't run/)
+    await expect(b.gitBatch(p, [{ args: ['diff', '--outp=/x'] }])).rejects.toThrow(/can't take/)
+    expect(calls).toHaveLength(2)
+  })
+
+  it('says when a git batch has no repository or no connection', async () => {
+    const none = backendWith(() => ({ code: 0, stdout: batchOut([{ code: 128, stderr: 'fatal: not a git repository' }, { code: 128 }]), stderr: '' }))
+    await expect(none.b.gitBatch('env://h/dev/home/agent/x', [{ args: ['status'] }])).rejects.toThrow(/not inside a git repository/)
+    const gone = backendWith(() => new Error('Connection refused'))
+    await expect(gone.b.gitBatch('env://h/dev/home/agent/x', [{ args: ['status'] }])).rejects.toThrow(/Could not reach Lab/)
+  })
+
+  it('runs git writes one by one in the login shell, stops at a failure and forgets the known files', async () => {
+    const status = `# branch.oid ${H}\0# branch.head main\0? notes.md\0`
+    const { b, calls } = backendWith((c) => {
+      if (c.includes('--porcelain=v2')) return { code: 0, stdout: batchOut([{ code: 0, stdout: '/home/agent/work/shop\n' }, { code: 0, stdout: status }, { code: 0 }]), stderr: '' }
+      if (c.endsWith(' add -- notes.md')) return { code: 0, stdout: '', stderr: '' }
+      if (c.endsWith(' commit -F -')) return { code: 1, stdout: '', stderr: 'hook said no' }
+      return { code: 0, stdout: batchOut([{ code: 0, stdout: '+tracked' }, { code: 0, stdout: 'notes.md' }, { code: 0 }]), stderr: '' }
+    })
+    const p = 'env://h/dev/home/agent/work/shop'
+    await b.gitState(p)
+    const results = await b.gitBatch(p, [{ args: ['add', '--', 'notes.md'] }, { args: ['commit', '-F', '-'], stdin: 'Notes' }, { args: ['push'] }], { write: true })
+    expect(results.map(r => [r.code, r.err])).toEqual([[0, ''], [1, 'hook said no']])
+    expect(calls).toHaveLength(3)
+    for (const c of calls.slice(1)) {
+      expect(c.command).toContain(' bash -lc ')
+      expect(c.command).toContain(' GIT_TERMINAL_PROMPT=0 GIT_LITERAL_PATHSPECS=1 GIT_EDITOR=true ')
+      expect(c.options?.timeoutMs).toBe(600_000)
+    }
+    expect(calls[2]!.options?.stdin).toBe('Notes')
+    // No longer taken for untracked: the ordinary diff is asked for again.
+    expect(await b.gitDiff(p, 'notes.md')).toBe('+tracked')
+  })
 })
 
 describe('ssh backend on GitLab', () => {
@@ -665,6 +733,19 @@ describe('ssh backend on GitLab', () => {
         : c.includes(' --method POST') ? { code: 1, stdout: '{"message":["Another open merge request already exists for this source branch: !12"]}', stderr: 'glab: 409 Conflict (HTTP 409)' }
           : { code: 0, stdout: mr(), stderr: '' }))
     expect((await b.ghPrCreate(P, 'main')).number).toBe(12)
+  })
+
+  it('lists the open merge requests and issues in one round trip, also when issues are refused', async () => {
+    const mrs = JSON.stringify([{ iid: 4, title: 'Fix', web_url: 'https://gitlab.com/acme/apps/app/-/merge_requests/4', updated_at: '2026-01-01T00:00:00Z' }])
+    let first: { code: number; stdout?: string; stderr?: string } = { code: 0, stdout: mrs }
+    const { b, calls } = backendWith(c => (c.includes(' remote -v') ? remoteAnswer(glRemotes)
+      : { code: 0, stdout: batchOut([first, { code: 1, stdout: '{"message":"403 Forbidden"}', stderr: 'glab: 403 Forbidden (HTTP 403)' }]), stderr: '' }))
+    expect(await b.ghOpenItems(P)).toMatchObject({ provider: 'gitlab', owner: 'acme/apps', repo: 'app', items: [{ kind: 'pr', number: 4 }] })
+    expect(calls).toHaveLength(2)
+    expect(calls[1]!.command).toContain(" 'projects/acme%2Fapps%2Fapp/merge_requests?state=opened&per_page=30&order_by=updated_at&sort=desc' ")
+    expect(calls[1]!.command).toContain(" 'projects/acme%2Fapps%2Fapp/issues?state=opened&per_page=30&order_by=updated_at&sort=desc'")
+    first = { code: 1, stderr: 'glab: 401 Unauthorized' }
+    await expect(b.ghOpenItems(P)).rejects.toThrow(/not signed in to gitlab\.com/)
   })
 
   it('lists releases and pipelines in one round trip, and re-runs a pipeline as a new one for its ref', async () => {

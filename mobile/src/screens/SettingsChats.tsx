@@ -1,137 +1,94 @@
 import { useState } from 'react'
-import { Archive, Bot, CornerDownRight, Folders, Shield, Trash2, Wrench } from 'lucide-react-native'
 import { AGENTS, type AgentId } from '~/types/chat'
 import type { PermissionMode } from '~/agents/types'
-import { useTheme } from '@/theme'
-import { AgentIcon, icon, ListRow, ListSection, ToggleRow } from '@/ui'
+import { useT, type Key } from '@/i18n'
+import { ListRow, ListSection } from '@/ui'
 import { usePrefs } from '@/state/prefs'
-import { HOME_VIEWS, modeLabel, MODES, TOOL_CALLS, type FollowUp, type HomeView, type ToolCalls } from '@/state/prefsModel'
+import { FOLLOW_UPS, HOME_VIEWS, MODES, PHONE_AGENTS, TOOL_CALLS, type FollowUp, type HomeView, type ToolCalls } from '@/state/prefsModel'
+import { CommandRules } from './settings/CommandRules'
+import { ModelDefaults } from './settings/ModelDefaults'
 import { OptionSheet } from './OptionSheet'
 
-const FOLLOW_UPS: ReadonlyArray<{ value: FollowUp; label: string; hint: string }> = [
-  { value: 'queue', label: 'Queue', hint: 'A message written while the agent works waits for its turn to end.' },
-  { value: 'steer', label: 'Steer', hint: 'It goes to the agent at once, to change course mid-turn.' },
-]
+const HOME: Record<HomeView, { label: Key; hint: Key }> = {
+  projects: { label: 'm.settings.byProject', hint: 'm.settings.byProjectHint' },
+  status: { label: 'm.settings.byStatus', hint: 'm.settings.byStatusHint' },
+}
+const FOLLOW: Record<FollowUp, { label: Key; hint: Key }> = {
+  queue: { label: 'm.settings.queue', hint: 'm.settings.queueHint' },
+  steer: { label: 'm.settings.steer', hint: 'm.settings.steerHint' },
+}
 
-type Picking = 'home' | 'mode' | 'agent' | 'tools' | 'follow' | null
-
-const AGENT_IDS = Object.keys(AGENTS) as AgentId[]
-const AGENT_OPTIONS = [
-  { value: 'ask', label: 'Ask each time', hint: 'Pick Claude Code or Codex when you start a chat.' },
-  ...AGENT_IDS.map(a => ({ value: a, label: AGENTS[a].name, hint: undefined })),
-] as ReadonlyArray<{ value: AgentId | 'ask'; label: string; hint?: string }>
-
-/** Settings > Chats: what a new chat starts with, what a chat shows, and how a message sent mid-run behaves. */
+/**
+ * Settings > Chats (the desktop's `SettingsBehavior`): what new chats start with, the rules that answer an agent's
+ * requests, what a chat shows and does with a message written meanwhile, and how Home lists the chats.
+ */
 export function ChatsSection() {
-  const t = useTheme()
-  const { homeView, defaultMode, defaultAgent, toolCalls, followUp } = usePrefs()
-  const [picking, setPicking] = useState<Picking>(null)
+  const tr = useT()
+  const { homeView, defaultMode, defaultAgent, toolCalls, followUp, set } = usePrefs()
+  const [picking, setPicking] = useState<'home' | 'mode' | 'agent' | 'tools' | 'follow' | null>(null)
   const close = () => setPicking(null)
-  const gray = { size: icon.size, strokeWidth: icon.stroke, color: t.colors.fgSubtle }
   return (
     <>
-      <ListSection footer="How the Home screen lists your chats.">
-        <ListRow
-          title="Home list"
-          leading={<Folders {...gray} />}
-          detail={HOME_VIEWS.find(o => o.value === homeView)?.label}
-          onPress={() => setPicking('home')}
-        />
+      <ListSection title={tr('behavior.newChats')}>
+        <ListRow title={tr('behavior.agent.label')} detail={defaultAgent ? AGENTS[defaultAgent].name : tr('general.windows.ask')} onPress={() => setPicking('agent')} />
+        <ListRow title={tr('behavior.permissions.label')} detail={tr(`general.modes.${defaultMode}.label`)} onPress={() => setPicking('mode')} />
       </ListSection>
 
-      <ListSection footer="Defaults for new chats. You can change the agent, model and permissions in any chat.">
-        <ListRow
-          title="Permissions"
-          leading={<Shield {...gray} />}
-          detail={modeLabel(defaultMode)}
-          onPress={() => setPicking('mode')}
-        />
-        <ListRow
-          title="Agent"
-          leading={defaultAgent ? <AgentIcon agent={defaultAgent} size={icon.size} color={t.colors.fgSubtle} /> : <Bot {...gray} />}
-          detail={defaultAgent ? AGENTS[defaultAgent].name : 'Ask each time'}
-          onPress={() => setPicking('agent')}
-        />
-        <ListRow
-          title="Tool calls"
-          leading={<Wrench {...gray} />}
-          detail={TOOL_CALLS.find(o => o.value === toolCalls)?.label}
-          onPress={() => setPicking('tools')}
-        />
-        <ListRow
-          title="Messages while it works"
-          leading={<CornerDownRight {...gray} />}
-          detail={FOLLOW_UPS.find(o => o.value === followUp)?.label}
-          onPress={() => setPicking('follow')}
-        />
+      <ModelDefaults />
+
+      <CommandRules project={null} />
+
+      <ListSection title={tr('behavior.activity')}>
+        <ListRow title={tr('behavior.toolCalls.label')} detail={tr(`behavior.toolCalls.${toolCalls}`)} onPress={() => setPicking('tools')} />
+        <ListRow title={tr('m.settings.whileWorking')} titleLines={2} detail={tr(FOLLOW[followUp].label)} onPress={() => setPicking('follow')} />
       </ListSection>
 
-      <OptionSheet<HomeView>
-        visible={picking === 'home'}
-        title="Home list"
-        options={HOME_VIEWS}
-        value={homeView}
-        onChange={v => usePrefs.getState().set('homeView', v)}
+      <ListSection title={tr('m.settings.home')}>
+        <ListRow title={tr('m.settings.homeList')} detail={tr(HOME[homeView].label)} onPress={() => setPicking('home')} />
+      </ListSection>
+
+      <OptionSheet<AgentId | 'ask'>
+        visible={picking === 'agent'}
+        title={tr('behavior.agent.label')}
+        options={[{ value: 'ask', label: tr('general.windows.ask') }, ...PHONE_AGENTS.map(a => ({ value: a, label: AGENTS[a].name }))]}
+        value={defaultAgent ?? 'ask'}
+        onChange={v => set('defaultAgent', v === 'ask' ? null : v)}
         onClose={close}
+        footer={tr('behavior.agent.hint')}
       />
       <OptionSheet<PermissionMode>
         visible={picking === 'mode'}
-        title="Permissions"
-        options={MODES}
+        title={tr('behavior.permissions.label')}
+        options={MODES.map(value => ({ value, label: tr(`general.modes.${value}.label`), hint: tr(`general.modes.${value}.hint`) }))}
         value={defaultMode}
-        onChange={v => usePrefs.getState().set('defaultMode', v)}
+        onChange={v => set('defaultMode', v)}
         onClose={close}
-        footer="How much an agent may do before it checks with you."
-      />
-      <OptionSheet<AgentId | 'ask'>
-        visible={picking === 'agent'}
-        title="Agent"
-        options={AGENT_OPTIONS}
-        value={defaultAgent ?? 'ask'}
-        onChange={v => usePrefs.getState().set('defaultAgent', v === 'ask' ? null : v)}
-        onClose={close}
-        footer="Listed first, marked Default, when you start a chat."
       />
       <OptionSheet<ToolCalls>
         visible={picking === 'tools'}
-        title="Tool calls"
-        options={TOOL_CALLS}
+        title={tr('behavior.toolCalls.label')}
+        options={TOOL_CALLS.map(value => ({ value, label: tr(`behavior.toolCalls.${value}`) }))}
         value={toolCalls}
-        onChange={v => usePrefs.getState().set('toolCalls', v)}
+        onChange={v => set('toolCalls', v)}
         onClose={close}
-        footer="Which commands, edits and searches a chat lists. Approvals, questions and errors always show."
+        footer={tr('behavior.toolCalls.hint')}
       />
       <OptionSheet<FollowUp>
         visible={picking === 'follow'}
-        title="Messages while it works"
-        options={FOLLOW_UPS}
+        title={tr('m.settings.whileWorking')}
+        options={FOLLOW_UPS.map(value => ({ value, label: tr(FOLLOW[value].label), hint: tr(FOLLOW[value].hint) }))}
         value={followUp}
-        onChange={v => usePrefs.getState().set('followUp', v)}
+        onChange={v => set('followUp', v)}
+        onClose={close}
+      />
+      <OptionSheet<HomeView>
+        visible={picking === 'home'}
+        title={tr('m.settings.homeList')}
+        options={HOME_VIEWS.map(value => ({ value, label: tr(HOME[value].label), hint: tr(HOME[value].hint) }))}
+        value={homeView}
+        onChange={v => set('homeView', v)}
         onClose={close}
       />
     </>
-  )
-}
-
-/** Settings > Confirmations: the questions Mango asks before it changes your chats. */
-export function ConfirmSection() {
-  const t = useTheme()
-  const confirmArchive = usePrefs(s => s.confirmArchive)
-  const confirmDelete = usePrefs(s => s.confirmDelete)
-  return (
-    <ListSection footer="Mango asks before it changes your chats. A deleted chat is gone on every computer.">
-      <ToggleRow
-        title="Archiving a chat"
-        leading={<Archive size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />}
-        value={confirmArchive}
-        onChange={on => usePrefs.getState().set('confirmArchive', on)}
-      />
-      <ToggleRow
-        title="Deleting a chat"
-        leading={<Trash2 size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />}
-        value={confirmDelete}
-        onChange={on => usePrefs.getState().set('confirmDelete', on)}
-      />
-    </ListSection>
   )
 }

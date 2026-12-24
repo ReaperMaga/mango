@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Locale } from '~/i18n/locales'
 import type { Env } from '@/remote/types'
+import { decode, encode } from '@/remote/shareLink'
 import { usePrefs } from '@/state/prefs'
-import { INSTANCE_STATE, OFFLINE, chatCount, connectionText, expiryText, placeOf, projectName, reconnectingText } from './names'
+import { INSTANCE_STATE, OFFLINE, chatCount, connectionWord, expiryText, linkProblem, placeOf, projectName, reconnectingText } from './names'
 
 /** A text in English, German and Russian, one after the other: the language may change at any time. */
 const each = <T>(show: () => T) => (['en', 'de', 'ru'] as Locale[]).map((locale) => {
@@ -53,18 +54,21 @@ describe('connections', () => {
     expect(each(() => reconnectingText(['a', 'b', 'c']))[0]).toBe('Reconnecting to 3 environments…')
   })
 
-  it('says how a connection is, with the reason as it came', () => {
-    expect(each(() => connectionText({ state: 'ok', message: null }).text)).toEqual(['Connected', 'Verbunden', 'Подключено'])
-    expect(each(() => connectionText({ state: 'error', message: 'Timed out.' }).text)).toEqual([
-      'Can\'t connect: Timed out.', 'Keine Verbindung: Timed out.', 'Не удаётся подключиться: Timed out.'])
-    expect(connectionText({ state: 'error', message: null }).tone).toBe('error')
-    expect(each(() => connectionText(undefined).text)[1]).toBe('Noch nicht geprüft')
+  it('says how an environment stands in a word', () => {
+    const own = {}
+    expect(each(() => connectionWord(own, { state: 'ok', message: null }).label)).toEqual(['Connected', 'Verbunden', 'Подключено'])
+    expect(connectionWord(own, { state: 'error', message: 'Timed out.' })).toMatchObject({ tone: 'bad' })
+    expect(connectionWord(own, { state: 'reconnecting', message: null }).tone).toBe('busy')
+    expect(connectionWord(own, undefined).tone).toBe('idle')
+    const over = { joined: { instance: 'dev', sharedFrom: 'a/dev', shareId: 's', expiresAt: 5 } }
+    expect(connectionWord(over, { state: 'error', message: null }, 5).tone).toBe('warn')
+    expect(connectionWord(over, { state: 'ok', message: null }, 4).tone).toBe('good')
   })
 
   it('reads the constants in the language shown now', () => {
-    expect(each(() => INSTANCE_STATE.stopped.text)).toEqual(['Stopped', 'Gestoppt', 'Остановлено'])
+    expect(each(() => INSTANCE_STATE.stopped.label)).toEqual(['Stopped', 'Gestoppt', 'Остановлено'])
     expect(each(() => OFFLINE.title)).toEqual(['No internet connection', 'Keine Internetverbindung', 'Нет подключения к интернету'])
-    expect(each(() => ({ ...INSTANCE_STATE.unknown }).text)[2]).toBe('Неизвестное состояние')
+    expect(each(() => ({ ...INSTANCE_STATE.unknown }).label)[2]).toBe('Неизвестное состояние')
   })
 })
 
@@ -73,21 +77,39 @@ describe('the end of an access', () => {
   const later = new Date(2027, 2, 5, 18, 30).getTime()
   const before = new Date(2026, 9, 5, 18, 30).getTime()
 
-  it('has none', () => {
-    expect(each(() => expiryText(null, now))).toEqual(['No end date', 'Kein Enddatum', 'Без срока окончания'])
+  it('is the owner\'s to end', () => {
+    expect(each(() => expiryText(null, now))).toEqual(['When the owner revokes it', 'Wenn der Besitzer ihn widerruft', 'Пока владелец его не отзовёт'])
   })
 
   it('is still to come, or over', () => {
     const [en, de, ru] = each(() => expiryText(later, now))
-    expect(en).toMatch(/^Until .*Mar.*2027/)
-    expect(de).toMatch(/^Bis 5\. März 2027.*18:30/)
-    expect(ru).toMatch(/^До 5 мар.*2027.*18:30/)
+    expect(en).toMatch(/Mar.*2027/)
+    expect(de).toMatch(/^5\. März 2027.*18:30/)
+    expect(ru).toMatch(/^5 мар.*2027.*18:30/)
     const over = each(() => expiryText(before, now))
-    expect(over[0]).toMatch(/^Ended .*Oct.*2026/)
-    expect(over[1]).toMatch(/^Beendet am 5\. Okt/)
-    expect(over[2]).toMatch(/^Закончился 5 окт/)
+    expect(over[0]).toMatch(/^Expired .*Oct.*2026/)
+    expect(over[1]).toMatch(/^Abgelaufen am 5\. Okt/)
+    expect(over[2]).toMatch(/^Истекла 5 окт/)
     // The moment it ends it is over.
     usePrefs.setState({ locale: 'en' })
-    expect(expiryText(now, now)).toMatch(/^Ended/)
+    expect(expiryText(now, now)).toMatch(/^Expired/)
+  })
+})
+
+describe('a link that cannot be joined', () => {
+  const why = (text: string) => {
+    try { decode(text) } catch (e) { return linkProblem(text, (e as Error).message) }
+    return 'joined'
+  }
+  it('says what is wrong with it, and nothing while it is being typed', () => {
+    usePrefs.setState({ locale: 'en' })
+    const token = { v: 1, id: 'abc', n: 'dev', f: 'forge/dev', h: 'host', p: 22, u: 'agent', k: '', hk: '', e: 0 }
+    expect(why('mango://jo')).toBeNull()
+    expect(why('https://example.com')).toMatch(/isn't a Mango share link/)
+    expect(why('mango://join/abc')).toMatch(/incomplete or damaged/)
+    expect(why(encode(token))).toMatch(/incomplete or damaged/)
+    expect(why(encode({ ...token, v: 2 }))).toMatch(/newer Mango/)
+    usePrefs.setState({ locale: 'de' })
+    expect(why(encode({ ...token, v: 2 }))).toMatch(/neueren Mango/)
   })
 })

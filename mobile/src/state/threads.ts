@@ -13,11 +13,12 @@ import { t as tr } from '@/i18n'
 import { backend } from '@/remote'
 import { forgeOfProject, knownProvider } from '@/state/forges'
 import { attachRemoteChats, noteSaved } from '@/remote/chatSync'
-import { cachedCatalog } from '@/agents/models'
+import { cachedCatalog, modelLabel, refreshAgentModels } from '@/agents/models'
 import { answerQuestion as answerRun, interruptRun, isRunning, readAgentContext, respondApproval, runAgentTurn, steerRun, stopTask } from '@/agents/run'
 import { type ChatFiles, ChatHistory } from '@/state/chatHistory'
 import { chatFiles } from '@/state/chatFiles'
-import type { FollowUp } from '@/state/prefsModel'
+import { usePrefs } from '@/state/prefs'
+import { missingModel, newChatDefaults, type FollowUp } from '@/state/prefsModel'
 import { readOnlyChat, errorText, isBusy, isClear, isCommand, isSafeId, normalizeLoaded, runElsewhere, stillMarked, titleFrom, uid, type ElsewhereRun, type StatusMark } from '@/state/threadModel'
 
 /**
@@ -67,6 +68,7 @@ export type { FollowUp }
 export interface NewChat {
   projectPath: string
   agent: AgentId
+  /** Left out, like the effort: what the agent's new chats start with (Settings > Chats). */
   model?: string
   mode?: PermissionMode
   effort?: string | null
@@ -294,6 +296,22 @@ function withoutAsk(text: string): string {
   return ask ? (ask.ok ? ask.question : '') : text
 }
 
+/** What a chat made without a model starts with: Settings > Chats, by the models its environment offers. */
+const defaultsFor = (projectPath: string, agent: AgentId) =>
+  newChatDefaults(usePrefs.getState(), agent, cachedCatalog(agent, projectPath).models)
+
+/** How long a new chat waits for an environment's model list. Without an answer it starts with the agent's own model. */
+export const MODELS_WAIT_MS = 15_000
+
+/** Read an environment's models before a chat is made there, when only that list can tell whether the chosen default runs. */
+async function readDefaultModel(projectPath: string, agent: AgentId): Promise<void> {
+  const { models, fetchedAt } = cachedCatalog(agent, projectPath)
+  if (fetchedAt || !missingModel(usePrefs.getState(), agent, models)) return
+  let timer: ReturnType<typeof setTimeout> | undefined
+  await Promise.race([refreshAgentModels(agent, projectPath), new Promise<void>((done) => { timer = setTimeout(done, MODELS_WAIT_MS) })])
+  clearTimeout(timer)
+}
+
 export const useThreads = create<ThreadsState>()((set, get) => ({
   threads: {},
   loaded: false,
@@ -387,7 +405,10 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
   },
 
   create({ projectPath, agent, model, mode, effort, branch, fresh, inWorktree = false }) {
-    const pick = model ?? AGENTS[agent].models[0]!.id
+    const own = defaultsFor(projectPath, agent)
+    const pick = model ?? own.model
+    // The chosen effort belongs to the chosen model.
+    const level = effort !== undefined ? effort : pick === own.model ? own.effort : null
     // Reuse an untouched empty chat of the project (waiting for a worktree or not, as asked) instead of piling up "New chat" rows.
     const blank = Object.values(get().threads).find(x => x.projectPath === projectPath && !x.worktree && !!x.awaitingWorktree === inWorktree
       && x.messages.length === 0 && x.title === 'New chat' && !x.archived && !readOnlyChat(x) && !get().elsewhere[x.id])
@@ -395,7 +416,7 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
       get().edit(blank.id, (d) => {
         d.agent = agent
         d.model = pick
-        d.effort = effort ?? null
+        d.effort = level
         if (mode) d.mode = mode
         d.seen = true
       })
@@ -410,7 +431,7 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
       agent,
       model: pick,
       mode: mode ?? 'ask',
-      effort: effort ?? null,
+      effort: level,
       status: 'working',
       messages: [],
       createdAt: now,
@@ -486,9 +507,10 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
   setAgent(id, agent) {
     get().edit(id, (d) => {
       if (d.agent === agent) return
+      const own = defaultsFor(d.projectPath, agent)
       d.agent = agent
-      d.model = AGENTS[agent].models[0]!.id
-      d.effort = null
+      d.model = own.model
+      d.effort = own.effort
       // Each CLI keeps its own conversation; the other agent starts fresh.
       d.sessionId = null
       d.context = undefined
@@ -814,6 +836,11 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
       if (get().byId(id)?.status !== 'queued') return
     }
     if (ask?.ok) {
+      if (!ask.model) {
+        await readDefaultModel(t.projectPath, ask.agent)
+        // Stopped meanwhile, or deleted: nobody is asked.
+        if (get().byId(id)?.status !== 'queued') return
+      }
       const row = get()._pushAgentMessage(id)
       if (!row) return
       const child = get().create({ fresh: true, projectPath: t.projectPath, mode: t.mode, agent: ask.agent, model: ask.model ?? undefined, branch: t.branch })
@@ -825,7 +852,7 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
       calls.set(id, child.id)
       get()._setStatus(id, 'running')
       const known = AGENTS[ask.agent]
-      const who = callLabel(known.name, ask.model && (known.models.find(m => m.id === ask.model)?.label ?? ask.model))
+      const who = callLabel(known.name, cachedCatalog(ask.agent, t.projectPath).models.find(m => m.id === child.model)?.label ?? modelLabel(child.model))
       // The desktop's `_askTurn`: an "Asked" row that opens the called chat, then the reply under it.
       const step = uid('ask')
       get()._pushPart(id, row.id, { type: 'tool', id: step, tool: 'other', label: 'Asked', target: who, status: 'running', childId: child.id })

@@ -12,6 +12,8 @@ vi.mock('@/remote', () => ({ backend: { real: true, gitState: async () => ({ bra
 vi.mock('@/remote/chatSync', () => ({ attachRemoteChats: vi.fn(), noteSaved: vi.fn() }))
 
 const { setStatusHook, useThreads } = await import('@/state/threads')
+const { usePrefs } = await import('@/state/prefs')
+const { refreshAgentModels } = await import('@/agents/models')
 const { memoryChatFiles } = await import('@/state/chatHistory')
 const chatSync = await import('@/remote/chatSync')
 
@@ -21,6 +23,7 @@ const store = () => useThreads.getState()
 const listed = () => projectChats(Object.values(store().threads).filter(t => t.projectPath === PROJECT), [])
 
 beforeEach(() => {
+  usePrefs.setState({ chatDefaults: {} })
   vi.mocked(chatSync.noteSaved).mockClear()
   vi.mocked(chatSync.attachRemoteChats).mockClear()
 })
@@ -209,6 +212,35 @@ describe('the chat store', () => {
     store().archive(a.id)
     expect(listed().live).toEqual([])
     expect(listed().archived.map(t => t.id)).toEqual([a.id])
+  })
+
+  it('starts a chat with the model and effort chosen for its agent', async () => {
+    await store().load(memoryChatFiles())
+    usePrefs.setState({ chatDefaults: { codex: { model: 'gpt-5.5', effort: 'high' }, claude: { model: 'opus' } } })
+    const a = store().create({ projectPath: PROJECT, agent: 'codex' })
+    expect(a).toMatchObject({ agent: 'codex', model: 'gpt-5.5', effort: 'high' })
+    // The untouched chat it reuses for another agent takes that one's.
+    expect(store().create({ projectPath: PROJECT, agent: 'claude' })).toMatchObject({ id: a.id, model: 'opus', effort: null })
+    expect(store().create({ projectPath: PROJECT, agent: 'opencode' })).toMatchObject({ id: a.id, model: 'default', effort: null })
+    store().setAgent(a.id, 'codex')
+    expect(store().byId(a.id)).toMatchObject({ agent: 'codex', model: 'gpt-5.5', effort: 'high' })
+
+    // What is asked for wins; the chosen effort goes only with the chosen model.
+    const make = (over: object) => store().create({ projectPath: PROJECT, agent: 'codex', fresh: true, ...over })
+    expect(make({ model: 'gpt-5.4' })).toMatchObject({ model: 'gpt-5.4', effort: null })
+    expect(make({ model: 'gpt-5.5' })).toMatchObject({ model: 'gpt-5.5', effort: 'high' })
+    expect(make({ effort: null })).toMatchObject({ model: 'gpt-5.5', effort: null })
+  })
+
+  it('starts with the agent\'s own model where the environment does not offer the chosen one', async () => {
+    await store().load(memoryChatFiles())
+    usePrefs.setState({ chatDefaults: { codex: { model: 'gpt-reserve', effort: 'medium' } } })
+    const make = () => store().create({ projectPath: 'env://h1/listed/home/agent/shop', agent: 'codex', fresh: true })
+    expect(make()).toMatchObject({ model: 'default', effort: null })
+    const { simulatedSpawn } = await import('@/agents/simulated')
+    remote.spawnFor.mockImplementationOnce((agent, path) => simulatedSpawn(agent, path, { pace: 0 }))
+    await refreshAgentModels('codex', 'env://h1/listed/home/agent/shop')
+    expect(make()).toMatchObject({ model: 'gpt-reserve', effort: 'medium' })
   })
 
   it('sets a chat working or settled as the desktop does, and leaves a run its status', async () => {
@@ -670,6 +702,25 @@ describe('/ask', () => {
     expect(store().byId(id)).toMatchObject({ status: 'working' })
     expect(store().byId(id)!.carry).toContain('In this chat I asked Claude Code · Sonnet:\nis the cache the reason?\nIt replied:')
     expect(calledBy(id)).toMatchObject({ agent: 'claude', model: 'sonnet', mode: 'plan', branch: 'fix/greeting' })
+  })
+
+  it('asks with the model and effort chosen for that agent, once the environment has said that it has them', async () => {
+    usePrefs.setState({ chatDefaults: { codex: { model: 'gpt-reserve', effort: 'medium' } } })
+    const id = chat({ projectPath: 'env://h1/ask/home/agent/shop' })
+    await store().send(id, '/ask codex why?')
+    expect(calledBy(id)).toMatchObject({ agent: 'codex', model: 'gpt-reserve', effort: 'medium' })
+    expect(answer(id).parts[0]).toMatchObject({ label: 'Asked', target: 'Codex · GPT-Reserve', status: 'ok' })
+  })
+
+  it('asks nobody when stopped while the models are read', async () => {
+    usePrefs.setState({ chatDefaults: { codex: { model: 'gpt-reserve' } } })
+    const id = chat({ projectPath: 'env://h1/ask-stop/home/agent/shop' })
+    const asking = store().send(id, '/ask codex why?')
+    expect(store().byId(id)!.status).toBe('queued')
+    store().stop(id)
+    await asking
+    expect(calledBy(id)).toBeUndefined()
+    expect(store().byId(id)!.status).toBe('working')
   })
 
   it('says so when the call is stopped, to the agent too', async () => {

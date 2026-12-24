@@ -11,14 +11,14 @@ export const LEVEL_LOOK = {
   full: { bar: 'out', ink: 'error' },
 } as const satisfies Record<UsageLevel, unknown>
 
-/** A limit at the end of its row: a short bar and the number. */
-export function UsageGauge({ percent }: { percent: number }) {
+/** A limit at the end of its row: a short bar and the number. `label` is read out for it. */
+export function UsageGauge({ percent, label }: { percent: number; label?: string }) {
   const tr = useT()
   const s = useStyles()
   const look = LEVEL_LOOK[usageLevel(percent)]
   return (
     <View style={s.wrap}>
-      <Level label={tr('m.usage.used')} percent={percent} tone={look.bar} style={s.bar} />
+      <Level label={label ?? tr('m.usage.used')} percent={percent} tone={look.bar} style={s.bar} />
       <Text variant="bodySm" tone={look.ink} tabular numberOfLines={1} style={s.number} aria-hidden>{percentText(percent)}</Text>
     </View>
   )

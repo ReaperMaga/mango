@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { View } from 'react-native'
-import { ArrowLeft, FolderGit2, GitBranch, ShieldCheck } from 'lucide-react-native'
+import { ArrowLeft, Box, FolderGit2, GitBranch, ShieldCheck } from 'lucide-react-native'
 import type { PermissionMode } from '~/agents/types'
-import { AGENTS, isProvider, type AgentId } from '~/types/chat'
+import { AGENTS, type AgentId } from '~/types/chat'
 import { envPath, parseEnvPath } from '~/utils/envPath'
+import { modelLabel, useAgentModels } from '@/agents/models'
 import { useT } from '@/i18n'
 import { makeStyles, space, useTheme } from '@/theme'
 import { AgentIcon, Banner, Button, FolderIcon, icon, IconButton, ListRow, ListSection, Sheet, Spinner, Text, TextField, ToggleRow, haptic } from '@/ui'
@@ -11,11 +12,12 @@ import { backend } from '@/remote'
 import { AGENT_HOME, validInstanceDir } from '@/remote/shell'
 import { projectsKey, useEnvs } from '@/state/envs'
 import { usePrefs } from '@/state/prefs'
-import { MODES, modeForProject } from '@/state/prefsModel'
-import { useThreads } from '@/state/threads'
+import { missingModel, MODES, modeForProject, newChatDefaults, PHONE_AGENTS } from '@/state/prefsModel'
+import { MODELS_WAIT_MS, useThreads } from '@/state/threads'
 import { messageOf, placeOf, projectName } from './names'
 import { OptionSheet } from './OptionSheet'
 import { knownProjects, placesOf, type Place } from './places'
+import { runLine } from './settings/ModelDefaults'
 
 type Step = 'project' | 'folder' | 'agent'
 
@@ -192,11 +194,9 @@ function FolderStep({ places, several, onPick }: { places: Place[]; several: boo
   )
 }
 
-const AGENT_IDS = (Object.keys(AGENTS) as AgentId[]).filter(a => !isProvider(a))
-
 /**
  * What the chat starts with, then one button: the agent (those installed in the project's environment,
- * the one from Settings chosen), its branch or a new worktree (the desktop's "New chat in a
+ * the one from Settings chosen) with the model and effort it will use, its branch or a new worktree (the desktop's "New chat in a
  * worktree": its own folder and branch, made when the first message goes), and its permissions.
  */
 function AgentStep({ path, onCreated }: { path: string; onCreated: (id: string) => void }) {
@@ -243,8 +243,22 @@ function AgentStep({ path, onCreated }: { path: string; onCreated: (id: string) 
   const [pickingMode, setPickingMode] = useState(false)
   const [picked, setPicked] = useState<AgentId | null>(null)
   // The agent set in Settings comes first.
-  const agents = [...AGENT_IDS].sort((a, b) => Number(b === defaultAgent) - Number(a === defaultAgent))
+  const agents = [...PHONE_AGENTS].sort((a, b) => Number(b === defaultAgent) - Number(a === defaultAgent))
   const agent = picked ?? agents.find(a => installed?.includes(a)) ?? null
+  // What the store will start it with, from the same list: the environment's, read again when it is old.
+  const chatDefaults = usePrefs(st => st.chatDefaults)
+  const catalog = useAgentModels(agent ?? 'claude', agent ? path : null, 'default', true)
+  const run = agent ? newChatDefaults({ chatDefaults }, agent, catalog.models) : null
+  const missing = agent ? missingModel({ chatDefaults }, agent, catalog.models) : null
+  const [waited, setWaited] = useState(false)
+  // Only the list can say whether the chosen model runs here. A list that does not come never holds up the chat.
+  const reading = !!missing && !!catalog.loading && !waited
+  useEffect(() => {
+    if (!missing || !catalog.loading) return
+    setWaited(false)
+    const timer = setTimeout(() => setWaited(true), MODELS_WAIT_MS)
+    return () => clearTimeout(timer)
+  }, [agent, missing, catalog.loading])
   const closeModes = useCallback(() => setPickingMode(false), [])
 
   if (!env) return <Banner tone="error" title={tr('m.tools.envGone')} message={tr('m.tools.envGoneHint')} />
@@ -269,7 +283,7 @@ function AgentStep({ path, onCreated }: { path: string; onCreated: (id: string) 
             : !agent
                 ? <Banner title={tr('m.tools.noAgents')} message={tr('m.tools.noAgentsHint')} style={s.apart} />
                 : (
-                    <ListSection title={tr('chat.message.agent')} footer={tr('m.tools.modelLater')}>
+                    <ListSection title={tr('chat.message.agent')}>
                       {agents.map((a) => {
                         const ok = installed.includes(a)
                         return (
@@ -288,6 +302,18 @@ function AgentStep({ path, onCreated }: { path: string; onCreated: (id: string) 
                       })}
                     </ListSection>
                   )}
+      {agent && run && !error
+        ? (
+            <ListSection footer={missing && !reading ? tr('m.settings.notOffered', { model: modelLabel(missing), agent: AGENTS[agent].name }) : tr('m.tools.modelLater')}>
+              <ListRow
+                title={tr('settings.projects.model')}
+                leading={<Box {...gray} />}
+                detail={reading ? undefined : runLine(catalog.models.find(m => m.id === run.model)?.label ?? modelLabel(run.model), run.effort, tr)}
+                trailing={reading ? <Spinner size={16} label={tr('m.composer.readingModels')} /> : undefined}
+              />
+            </ListSection>
+          )
+        : null}
       <ListSection>
         {repo && branch && !inWorktree
           ? (
@@ -316,13 +342,14 @@ function AgentStep({ path, onCreated }: { path: string; onCreated: (id: string) 
         variant="primary"
         block
         disabled={!agent || !!error}
+        loading={reading}
         style={s.start}
         onPress={() => { if (agent) onCreated(useThreads.getState().create({ projectPath: path, agent, mode, inWorktree: inWorktree && repo }).id) }}
       />
       <OptionSheet<PermissionMode>
         visible={pickingMode}
         title={tr('chat.run.permissions')}
-        options={MODES.map(m => ({ value: m.value, label: tr(`general.modes.${m.value}.label`), hint: tr(`general.modes.${m.value}.hint`) }))}
+        options={MODES.map(m => ({ value: m, label: tr(`general.modes.${m}.label`), hint: tr(`general.modes.${m}.hint`) }))}
         value={mode}
         onChange={setMode}
         onClose={closeModes}

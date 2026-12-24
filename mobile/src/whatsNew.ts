@@ -137,9 +137,29 @@ export const UNRELEASED: readonly WhatsNewItem[] = [
     'Отвечайте на вопрос «да или нет» в конце ответа одним касанием.',
   ] },
   { kind: 'new', text: [
-    'Home, projects and chats speak German and Russian too.',
-    'Startseite, Projekte und Chats gibt es jetzt auch auf Deutsch und Russisch.',
-    'Главный экран, проекты и чаты теперь есть и на русском, и на немецком.',
+    'Most of the app speaks German and Russian too.',
+    'Fast die ganze App gibt es jetzt auch auf Deutsch und Russisch.',
+    'Почти всё приложение теперь есть и на русском, и на немецком.',
+  ] },
+  { kind: 'new', text: [
+    'Choose the model and effort new chats start with, for each agent, in Settings > Chats.',
+    'Lege in Einstellungen > Chats für jeden Agenten fest, mit welchem Modell und Aufwand neue Chats starten.',
+    'Выберите в «Настройки > Чаты», с какой моделью и каким усилием начинаются новые чаты каждого агента.',
+  ] },
+  { kind: 'new', text: [
+    'Link an open pull request or issue to a chat by picking it from a list.',
+    'Verknüpfe einen offenen Pull Request oder ein Issue mit einem Chat, indem du ihn aus einer Liste wählst.',
+    'Связывайте открытый pull request или issue с чатом, выбирая его из списка.',
+  ] },
+  { kind: 'new', text: [
+    'An environment opens with the one thing to do next, such as starting it or signing in to an agent.',
+    'Eine Umgebung zeigt zuerst, was als Nächstes zu tun ist, etwa sie zu starten oder einen Agenten anzumelden.',
+    'Окружение сразу показывает, что сделать дальше: запустить его или войти в агента.',
+  ] },
+  { kind: 'new', text: [
+    'Files opens every folder on its own screen and asks before unsaved edits are lost.',
+    'Dateien öffnet jeden Ordner auf einem eigenen Bildschirm und fragt, bevor ungespeicherte Änderungen verloren gehen.',
+    '«Файлы» открывают каждую папку на своём экране и спрашивают, прежде чем потерять несохранённые правки.',
   ] },
   { kind: 'new', text: [
     'A question to another agent with /ask shows as a row that opens its chat.',

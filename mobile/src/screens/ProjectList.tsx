@@ -12,7 +12,7 @@ import { chatCount } from './names'
 import { knownProjects } from './places'
 
 /** What goes on in a project, the most urgent of it, as the desktop's sidebar says it on a closed folder. */
-function activityOf(chats: readonly Thread[], elsewhere: Record<string, ElsewhereRun | null | undefined>, tr: Translate) {
+export function activityOf(chats: readonly Thread[], elsewhere: Record<string, ElsewhereRun | null | undefined>, tr: Translate) {
   const count = { waiting: 0, error: 0, running: 0 }
   for (const c of chats) {
     const status = elsewhere[c.id]?.status ?? c.status
@@ -31,11 +31,13 @@ function activityOf(chats: readonly Thread[], elsewhere: Record<string, Elsewher
  * repositories the scan finds, it lists every folder a chat already works in (the desktop opens any
  * folder), recently used first.
  */
-export function ProjectList({ envId, instance, title, onRetry }: {
+export function ProjectList({ envId, instance, title, quiet = false, onRetry }: {
   envId: string
   instance: string
   /** "Projects" unless the list needs another heading. */
   title?: string
+  /** Its page already says why nothing can be read: show the projects that are known, and nothing else. */
+  quiet?: boolean
   onRetry?: () => void
 }) {
   const s = useStyles()
@@ -67,13 +69,14 @@ export function ProjectList({ envId, instance, title, onRetry }: {
     return m
   }, [threads])
 
+  if (quiet && !projects?.length) return null
   if (error && !projects) {
     return <Banner tone="error" title={tr('m.tools.projectsFailed')} message={error} action={onRetry ? <Button label={tr('common.actions.retry')} size="sm" onPress={onRetry} /> : undefined} />
   }
   if (!projects) return <View style={s.loading}><Spinner size={18} label={tr('m.tools.loadingProjects')} /></View>
   if (!projects.length) return <EmptyState title={tr('m.tools.noProjects')} body={tr('m.tools.noProjectsHint')} />
   return (
-    <ListSection title={title ?? tr('settings.nav.projects')} footer={error ? tr('m.tools.projectsStale', { why: error }) : undefined}>
+    <ListSection title={title ?? tr('settings.nav.projects')} footer={error && !quiet ? tr('m.tools.projectsStale', { why: error }) : undefined}>
       {projects.map((p) => {
         const chats = byPath.get(p.path) ?? []
         const doing = activityOf(chats, elsewhere, tr)

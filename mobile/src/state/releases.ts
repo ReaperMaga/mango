@@ -1,12 +1,15 @@
+import { useEffect, useState } from 'react'
 import { create } from 'zustand'
-import type { GhRunAction, GhRunDetail } from '~/types/ipc'
+import type { GhRun, GhRunAction, GhRunDetail } from '~/types/ipc'
 import { backend } from '@/remote'
 import type { Releases } from '@/remote/releases'
+import { forgeOfProject, knownForge } from './forges'
 
 /**
  * GitHub releases and the workflow runs that build them, for the Releases screens: the port of the
  * desktop's `app/stores/releases.ts`. Kept per project path; not saved, read again when shown. Which
- * run belongs to which release is the desktop's `~/utils/releaseRuns.ts`.
+ * run belongs to which release is the desktop's `~/utils/releaseRuns.ts`. The Actions screen's runs
+ * (`app/stores/actions.ts`) are kept here too, since an open run and its jobs are the same for both.
  */
 
 export interface ReleaseList {
@@ -30,6 +33,15 @@ export interface RunRead {
   fetchedAt: number
 }
 
+/** The recent runs of a project or one of its branches, as last read. */
+export interface RunList {
+  runs: GhRun[] | null
+  loading: boolean
+  /** The read in progress is not one the person asked for. */
+  quiet: boolean
+  error: string | null
+}
+
 export const PAGE = 30
 const MAX = 100
 /** A list read this recently is not read again unless asked. */
@@ -38,6 +50,9 @@ const FRESH_MS = 30_000
 const message = (e: unknown) => (typeof e === 'string' ? e : e instanceof Error ? e.message : String(e))
 /** Where a run read is kept: the project, then the entry (`tag:<tag>` or `run:<id>`). */
 export const readKey = (path: string, key: string) => `${path}\n${key}`
+
+/** Where a list of runs is kept: the project, then the branch ('' for all of them). */
+export const runListKey = (path: string, branch: string | null) => `${path}\n${branch ?? ''}`
 
 /** The newest read started per list or run; an older one that finishes later is dropped. */
 const reads = new Map<string, number>()
@@ -50,6 +65,8 @@ function begin(key: string) {
 export interface ReleasesState {
   lists: Record<string, ReleaseList>
   runs: Record<string, RunRead>
+  /** The Actions screen's lists, by project and branch: a late answer for one branch never shows as another's. */
+  runLists: Record<string, RunList>
   /** An action on a run under way, by run id. */
   acting: Record<number, GhRunAction>
 
@@ -57,6 +74,8 @@ export interface ReleasesState {
   load(path: string, opts?: { force?: boolean; quiet?: boolean }): Promise<void>
   /** List a page of older releases too. */
   more(path: string): Promise<void>
+  /** Read the project's recent runs (a branch's when named). What was read before stays when it fails. */
+  loadRuns(path: string, branch: string | null, opts?: { quiet?: boolean }): Promise<void>
   /** Read an entry's run and its jobs: a release's newest run by its tag, or a run by id. */
   loadRun(path: string, key: string): Promise<void>
   /** Re-run or cancel a run, then read it and the list again. Rejects with a message to show. */
@@ -72,6 +91,7 @@ export const useReleases = create<ReleasesState>()((set, get) => {
   return {
     lists: {},
     runs: {},
+    runLists: {},
     acting: {},
 
     async load(path, opts = {}) {
@@ -99,6 +119,20 @@ export const useReleases = create<ReleasesState>()((set, get) => {
       await get().load(path, { force: true })
     },
 
+    async loadRuns(path, branch, opts = {}) {
+      const key = runListKey(path, branch)
+      const put = (l: RunList) => set(s => ({ runLists: { ...s.runLists, [key]: l } }))
+      const current = begin(`runs\n${key}`)
+      const had = get().runLists[key]
+      put({ runs: had?.runs ?? null, loading: true, quiet: !!opts.quiet, error: had?.error ?? null })
+      try {
+        const runs = await backend.ghRuns(path, branch ?? undefined)
+        if (current()) put({ runs, loading: false, quiet: false, error: null })
+      } catch (e) {
+        if (current()) put({ runs: get().runLists[key]?.runs ?? null, loading: false, quiet: false, error: message(e) })
+      }
+    },
+
     async loadRun(path, key) {
       const at = readKey(path, key)
       const had = get().runs[at]
@@ -122,6 +156,9 @@ export const useReleases = create<ReleasesState>()((set, get) => {
       set(s => ({ acting: { ...s.acting, [runId]: action } }))
       try {
         await backend.ghRunAction(path, runId, action)
+        // GitHub takes a moment to show the new state. Until it is read the action counts as under way, so it is not asked for twice.
+        await new Promise(r => setTimeout(r, 1500))
+        await Promise.all([get().loadRun(path, key), get().load(path, { force: true, quiet: true })])
       } catch (e) {
         throw new Error(message(e))
       } finally {
@@ -130,9 +167,6 @@ export const useReleases = create<ReleasesState>()((set, get) => {
           return { acting }
         })
       }
-      // GitHub takes a moment to show the new state.
-      await new Promise(r => setTimeout(r, 1500))
-      await Promise.all([get().loadRun(path, key), get().load(path, { force: true, quiet: true })])
     },
 
     retryFailed() {
@@ -147,3 +181,16 @@ export const useReleases = create<ReleasesState>()((set, get) => {
     },
   }
 })
+
+/** Whether the project is known to be on neither GitHub nor GitLab, so it has no runs or releases. A failed look says no. */
+export function useNoForge(path: string): boolean {
+  const [none, setNone] = useState(() => knownForge(path) === null)
+  useEffect(() => {
+    let alive = true
+    const look = () => { if (alive) setNone(knownForge(path) === null) }
+    look()
+    if (path) void forgeOfProject(path).then(look)
+    return () => { alive = false }
+  }, [path])
+  return none
+}

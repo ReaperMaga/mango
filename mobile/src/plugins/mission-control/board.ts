@@ -5,6 +5,8 @@ import type { ElsewhereRun } from '@/state/threadModel'
 import type { Orchestration } from '~/types/orchestration'
 import type { RunResult } from '~/utils/runFacts'
 import { finishedResult, sharedOutcome, type SharedOutcome } from '~/utils/sharedRuns'
+import type { Key, Translate } from '@/i18n'
+import { translate } from '@/i18n/translate'
 
 export const primary = ['waiting', 'finished', 'running', 'error'] as const
 export const sections = [...primary, 'recent', 'idle', 'settled'] as const
@@ -12,6 +14,11 @@ export type Section = typeof sections[number]
 export const titles: Record<Section, string> = {
   waiting: 'Needs you', finished: 'Finished', running: 'Running', error: 'Failed',
   recent: 'Last used', idle: 'Idle', settled: 'Settled',
+}
+/** The groups' names for `useT`, in the words of a chat's status where it has one. */
+export const sectionKeys: Record<Section, Key> = {
+  waiting: 'shell.status.waiting', finished: 'shell.notify.done', running: 'graphUI.status.running', error: 'shell.status.error',
+  recent: 'm.home.lastUsed', idle: 'shell.status.idle', settled: 'shell.status.done',
 }
 
 // The environment is already visible. Only add a parent folder for duplicates within it.
@@ -66,8 +73,10 @@ export function groupChats(chats: readonly Thread[], elsewhere: Record<string, E
   return groups
 }
 
+type Used = Pick<Thread, 'messages' | 'context'>
+
 /** Usage comes from saved replies, including an explicit reported zero. */
-export function usageLabel(chat: Pick<Thread, 'messages' | 'context'>) {
+function usageOf(chat: Used) {
   let tokens = 0
   let cost: number | null = null
   for (const { role, usage } of chat.messages) {
@@ -75,12 +84,18 @@ export function usageLabel(chat: Pick<Thread, 'messages' | 'context'>) {
     if (Number.isFinite(usage.input) && Number.isFinite(usage.output)) tokens += usage.input + usage.output
     if (usage.costUsd != null && Number.isFinite(usage.costUsd)) cost = (cost ?? 0) + usage.costUsd
   }
-  const pct = contextPercent(chat.context)
-  return [
-    tokens ? `${formatTokens(tokens)} tokens` : '',
-    cost != null ? formatCost(cost) : '',
-    pct != null ? `${pct}% context` : '',
-  ].filter(Boolean).join(' · ')
+  return { tokens: tokens ? formatTokens(tokens) : '', cost: cost != null ? formatCost(cost) : '', pct: contextPercent(chat.context) }
+}
+
+export function usageLabel(chat: Used) {
+  const { tokens, cost, pct } = usageOf(chat)
+  return [tokens && `${tokens} tokens`, cost, pct != null ? `${pct}% context` : ''].filter(Boolean).join(' · ')
+}
+
+/** The same in the language shown. */
+export function usageText(chat: Used, tr: Translate) {
+  const { tokens, cost, pct } = usageOf(chat)
+  return [tokens && tr('chat.context.tokens', { used: tokens }), cost, pct != null ? tr('chat.context.share', { pct }) : ''].filter(Boolean).join(' · ')
 }
 
 /** Count one run per row. A decision takes precedence over the live coordinator or a pause. A run that ended short
@@ -102,23 +117,35 @@ export const outcomeLabels: Record<RunResult, string> = {
   unverified: 'Unverified', incomplete: 'Incomplete',
 }
 
-const reasons: Record<NonNullable<SharedOutcome['reason']>, string> = {
-  noProgress: 'The completion check found work left and added none.',
-  checkLimit: 'The last check added work. Delivery and any remaining phases are on hold until you revise the goal or request a new phase.',
-  phaseLimit: 'The check requested more phases but could not add them.',
-  verification: 'Some work could not be verified.',
-  exception: 'Accepted with exceptions.',
+/** The same for `useT`. */
+export const outcomeKeys: Record<RunResult, Key> = {
+  draft: 'orchestrator.state.draft', running: 'graphUI.status.running', paused: 'orchestrator.state.paused', failed: 'orchestrator.state.failed',
+  stopped: 'graphUI.status.stopped', interrupted: 'graphUI.status.interrupted', complete: 'm.run.complete', exceptions: 'm.run.completeExceptions',
+  unverified: 'graphUI.status.unverified', incomplete: 'graphUI.status.incomplete',
 }
 
-/** What the run's outcome banner says, as keys to translate, or null for a run that needs no explanation.
- * The recorded detail is an agent's text: shown as is, never translated. */
-export function outcomeNotes(o: SharedOutcome): { keys: string[]; detail?: string } | null {
-  const keys: string[] = []
-  if (o.result === 'incomplete') keys.push('The goal is not met. Nothing restarts by itself.')
-  else if (o.result === 'unverified') keys.push('The team finished, but Mango could not verify every required check.')
-  else if (o.result === 'interrupted') keys.push('The run was interrupted before it finished.')
+const reasons: Record<NonNullable<SharedOutcome['reason']>, Key> = {
+  noProgress: 'm.run.noProgress',
+  checkLimit: 'runUI.why_checkLimit',
+  phaseLimit: 'runUI.why_phaseLimit',
+  verification: 'm.run.someUnverified',
+  exception: 'm.run.withExceptions',
+}
+
+/** What the run's outcome banner says, as messages for `useT`; none for a run that needs no explanation. */
+export function outcomeNoteKeys(o: SharedOutcome): Key[] {
+  const keys: Key[] = []
+  if (o.result === 'incomplete') keys.push('m.run.goalNotMet')
+  else if (o.result === 'unverified') keys.push('m.run.notProven')
+  else if (o.result === 'interrupted') keys.push('m.run.interrupted')
   if (o.reason) keys.push(reasons[o.reason])
-  if (o.partial) keys.push('Some saved observations were unreadable. Timings may be missing.')
+  if (o.partial) keys.push('m.run.partial')
+  return keys
+}
+
+/** The same as English texts for `useStrings`, or null. The recorded detail is an agent's text: shown as is, never translated. */
+export function outcomeNotes(o: SharedOutcome): { keys: string[]; detail?: string } | null {
+  const keys = outcomeNoteKeys(o).map(key => translate('en', key))
   return keys.length || o.detail ? { keys, ...(o.detail ? { detail: o.detail } : {}) } : null
 }
 
@@ -155,5 +182,14 @@ export function countsLabel(counts: RunCounts, tr: (key: string) => string) {
     counts.waiting && counts.waiting + ' ' + tr('waiting'),
     counts.error && counts.error + ' ' + tr(counts.error === 1 ? 'error' : 'errors'),
     counts.finished && counts.finished + ' ' + tr('finished'),
+  ].filter(Boolean).join(' · ')
+}
+
+/** The same for `useT`. */
+export function countsText(counts: RunCounts, tr: Translate) {
+  return [
+    counts.waiting && tr('m.mission.waiting', {}, counts.waiting),
+    counts.error && tr('m.mission.failed', {}, counts.error),
+    counts.finished && tr('m.mission.finished', {}, counts.finished),
   ].filter(Boolean).join(' · ')
 }

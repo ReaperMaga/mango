@@ -31,7 +31,6 @@ export const composer = {
   photoLibrary: ['Photo Library', 'Fotomediathek', 'Медиатека'],
   takePhoto: ['Take Photo', 'Foto aufnehmen', 'Сделать фото'],
   chooseFile: ['Choose File', 'Datei auswählen', 'Выбрать файл'],
-  noAgents: ['No agents installed', 'Keine Agenten installiert', 'Агенты не установлены'],
 
   onlyFirst: [
     'Only the first file went along: a message can carry up to {max} files. | Only the first {n} went along: a message can carry up to {max} files.',

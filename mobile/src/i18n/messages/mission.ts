@@ -3,16 +3,22 @@ import type { Area } from './area'
 /** Mission Control: its board, a chat's marks and tools, going through finished chats. */
 export const mission = {
   focus: ['Focus', 'Fokus', 'Фокус'],
+  focusHint: ['Hides last used, idle and settled chats.', 'Blendet zuletzt aktive, ruhende und erledigte Chats aus.', 'Скрывает недавние, неактивные и завершённые чаты.'],
+  emptyHint: ['Start a chat from Home or pull down to refresh your environments.', 'Starte einen Chat auf der Startseite oder ziehe nach unten, um deine Umgebungen zu aktualisieren.', 'Начните чат на главном экране или потяните вниз, чтобы обновить окружения.'],
+  /** An environment that does not answer. */
+  savedOnly: ['Showing saved chats for {names}. Pull down to retry.', 'Für {names} werden gespeicherte Chats angezeigt. Ziehe nach unten, um es erneut zu versuchen.', 'Для {names} показаны сохранённые чаты. Потяните вниз, чтобы повторить.'],
   board: ['Board settings', 'Ansicht', 'Вид панели'],
   groupBy: ['Group by', 'Gruppieren nach', 'Группировка'],
   views: ['Saved views', 'Gespeicherte Ansichten', 'Сохранённые виды'],
   viewsHint: ['Includes your search. Long press to remove.', 'Enthält deine Suche. Zum Entfernen gedrückt halten.', 'Включает поисковый запрос. Удерживайте для удаления.'],
   viewName: ['View name', 'Name der Ansicht', 'Название вида'],
   saveView: ['Save current view', 'Aktuelle Ansicht speichern', 'Сохранить текущий вид'],
+  /** Names of groups that are not by status. */
+  allChats: ['All chats', 'Alle Chats', 'Все чаты'],
+  independent: ['Independent chats', 'Einzelne Chats', 'Отдельные чаты'],
   sinceVisit: ['Since your last visit', 'Seit deinem letzten Besuch', 'С прошлого визита'],
   tag: ['Filter by tag', 'Nach Tag filtern', 'Фильтр по метке'],
   allTags: ['All tags', 'Alle Tags', 'Все метки'],
-  clearTag: ['Clear tag', 'Tag-Filter aufheben', 'Сбросить метку'],
 
   usage: ['Reported usage', 'Gemeldeter Verbrauch', 'Указанный расход'],
   usageHint: ['Only reported charges are included. Historical replies use the current chat model.', 'Enthält nur gemeldete Kosten. Frühere Antworten zählen zum aktuellen Modell des Chats.', 'Учтены только указанные расходы. Прежние ответы относятся к текущей модели чата.'],
@@ -22,13 +28,20 @@ export const mission = {
   days30: ['30 days', '30 Tage', '30 дней'],
 
   chatTools: ['Chat tools', 'Chatoptionen', 'Действия чата'],
-  unpin: ['Unpin', 'Lösen', 'Открепить'],
+  /** The button at a row's end, read out. */
+  moreFor: ['More for {name}', 'Mehr zu {name}', 'Ещё: {name}'],
   pinned: ['Pinned', 'Angeheftet', 'Закреплено'],
   pinOnFailure: ['Pin when a run fails', 'Bei Fehler anheften', 'Закреплять при ошибке'],
   retry: ['Retry', 'Wiederholen', 'Повторить'],
+  retryAsk: ['Send the last prompt again?', 'Letzten Prompt erneut senden?', 'Отправить последний промпт ещё раз?'],
+  retryHint: ['The agent starts a new turn, which uses quota.', 'Der Agent beginnt eine neue Runde. Sie verbraucht Kontingent.', 'Агент начнёт новый ход, это расходует квоту.'],
   confirmRetry: ['Confirm retry', 'Wiederholen bestätigen', 'Подтвердить повтор'],
+  stopAsk: ['Stop the agent?', 'Agent stoppen?', 'Остановить агента?'],
+  stopHint: ['Its turn ends here. Files it has changed stay as they are.', 'Seine Runde endet hier. Bereits geänderte Dateien bleiben, wie sie sind.', 'Его ход закончится здесь. Уже изменённые файлы останутся как есть.'],
   recent: ['Recent messages', 'Letzte Nachrichten', 'Последние сообщения'],
   noText: ['No text', 'Kein Text', 'Без текста'],
+  /** On a row: only high and low are said. */
+  priorityIs: ['{level} priority', 'Priorität: {level}', 'Приоритет: {level}'],
   tags: ['Tags, separated by commas', 'Tags, durch Kommas getrennt', 'Метки через запятую'],
   autoTags: ['Detect tags automatically', 'Tags automatisch erkennen', 'Определять метки автоматически'],
   note: ['Private note on this device', 'Private Notiz auf diesem Gerät', 'Личная заметка на этом устройстве'],
@@ -41,6 +54,8 @@ export const mission = {
   savePrompt: ['Save last prompt', 'Letzten Prompt speichern', 'Сохранить последний промпт'],
   tasksHint: ['Separate prompts with --- on its own line. Each successful answer starts the next task and uses quota. Keep Mango open.', 'Trenne Prompts mit --- in einer eigenen Zeile. Jede erfolgreiche Antwort startet die nächste Aufgabe und verbraucht Kontingent. Lass Mango geöffnet.', 'Разделяйте промпты строкой ---. Каждый успешный ответ запускает следующую задачу и расходует квоту. Не закрывайте Mango.'],
   startTasks: ['Start tasks', 'Aufgaben starten', 'Запустить задачи'],
+  startAsk: ['Start {n} task? | Start {n} tasks?', '{n} Aufgabe starten? | {n} Aufgaben starten?', 'Запустить {n} задачу? | Запустить {n} задачи? | Запустить {n} задач?'],
+  startHint: ['Each successful answer starts the next task and uses quota. Keep Mango open.', 'Jede erfolgreiche Antwort startet die nächste Aufgabe und verbraucht Kontingent. Lass Mango geöffnet.', 'Каждый успешный ответ запускает следующую задачу и расходует квоту. Не закрывайте Mango.'],
   confirmStart: ['Confirm start', 'Start bestätigen', 'Подтвердить запуск'],
   openChecks: ['Open checks', 'Prüfungen öffnen', 'Открыть проверки'],
   editedElsewhere: ['Also edited by another run', 'Auch von einem anderen Lauf bearbeitet', 'Также изменено другим запуском'],
@@ -61,11 +76,9 @@ export const mission = {
   runs: ['Orchestrators', 'Orchestratoren', 'Оркестраторы'],
   runSettled: ['Orchestrator settled', 'Orchestrator erledigt', 'Оркестратор завершён'],
   settledRuns: ['Settled orchestrators', 'Erledigte Orchestratoren', 'Завершённые оркестраторы'],
-  settleHint: ['Long press to settle', 'Gedrückt halten, um ihn als erledigt zu markieren', 'Удерживайте, чтобы отметить завершённым'],
   runsUnread: ['Some teams could not be loaded.', 'Einige Teams konnten nicht geladen werden.', 'Не удалось загрузить некоторые команды.'],
   waiting: ['{n} waiting', '{n} wartet | {n} warten', '{n} ожидает | {n} ожидают | {n} ожидают'],
   failed: ['{n} error | {n} errors', '{n} Fehler', '{n} ошибка | {n} ошибки | {n} ошибок'],
   finished: ['{n} finished', '{n} fertig', '{n} готов | {n} готовы | {n} готовы'],
   members: ['{n} member | {n} members', '{n} Mitglied | {n} Mitglieder', '{n} участник | {n} участника | {n} участников'],
-  phases: ['{done}/{total} phases complete', '{done}/{total} Phasen abgeschlossen', 'Завершено этапов: {done}/{total}'],
 } satisfies Area

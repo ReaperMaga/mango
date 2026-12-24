@@ -93,8 +93,8 @@ export function KitLists() {
 
       <ListSection title="One line, two lines" footer="A quiet line under a group: what its rows do, or why one is missing.">
         <ListRow title="Notifications" leading={<Bell {...gray} />} detail="On" onPress={() => {}} />
-        <ListRow title="Claude Code" subtitle="2.1.4 · signed in as you" leading={<AgentIcon agent="claude" size={icon.size} />} onPress={() => {}} />
-        <ListRow title="Codex" leading={<AgentIcon agent="codex" size={icon.size} />} trailing={<Status label="Not signed in" tone="warn" />} />
+        <ListRow title="Claude Code" subtitle="2.1.4 · signed in as you" leading={<AgentIcon agent="claude" size={icon.size} color={t.colors.fgSubtle} />} onPress={() => {}} />
+        <ListRow title="Codex" leading={<AgentIcon agent="codex" size={icon.size} color={t.colors.fgSubtle} />} trailing={<Status label="Not signed in" tone="warn" />} />
         <ListRow title="feat/terminal-panel-that-has-a-rather-long-branch-name" mono subtitle="origin/main · 2 to push" leading={<GitBranch {...gray} />} accessory="check" onPress={() => {}} />
         <ListRow title="pty.rs" subtitle="src-tauri/src" subtitleMono leading={<FileText {...gray} />} trailing={<IconButton icon={Plus} label="Stage pty.rs" edge="end" />} onPress={() => {}} accessory="none" />
         <ListRow title="Pull request #241" leading={<GitPullRequest {...gray} />} trailing={<Button label="Merge" size="sm" />} />

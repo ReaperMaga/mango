@@ -1,10 +1,10 @@
 // First: loading the envs store hands `backend` its env lookup, which every `env://` path needs.
 import '@/state/envs'
-import { useStrings } from '@/state/strings'
 import { useCallback, useEffect } from 'react'
 import { Stack, ThemeProvider as NavigationThemeProvider, useRouter } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
+import { useT } from '@/i18n'
 import { navigationTheme, ThemeProvider, useAppearance, useTheme } from '@/theme'
 import { startApp, useAppLifecycle, useNetworkWatch } from '@/screens/lifecycle'
 import { useNotificationTaps } from '@/notify/taps'
@@ -35,7 +35,7 @@ export default function RootLayout() {
 }
 
 function Root() {
-  const tr = useStrings()
+  const tr = useT()
   const t = useTheme()
   const { ready } = useAppearance()
   const go = ready
@@ -64,7 +64,7 @@ function Root() {
           headerStyle: { backgroundColor: t.colors.bgCanvas },
           headerShadowVisible: false,
           headerTintColor: t.colors.fgSubtle,
-          headerTitleStyle: { ...t.fonts.strong, color: t.colors.fg },
+          headerTitleStyle: { ...t.fonts.strong, fontSize: t.type.label.fontSize, color: t.colors.fg },
           headerLargeTitleStyle: { ...t.fonts.strong, color: t.colors.fg },
           headerLargeStyle: { backgroundColor: t.colors.bgCanvas },
           headerLargeTitleShadowVisible: false,
@@ -74,10 +74,13 @@ function Root() {
         }}
       >
         <Stack.Screen name="index" options={{ ...home, title: 'Mango', headerLargeTitle: true }} />
-        <Stack.Screen name="join/index" options={{ ...modal, title: 'Join an environment' }} />
-        <Stack.Screen name="join/[payload]" options={{ ...modal, title: 'Join an environment' }} />
-        <Stack.Screen name="add-server" options={{ ...modal, title: 'Add a server' }} />
-        <Stack.Screen name="settings/index" options={{ title: tr('Settings') }} />
+        <Stack.Screen name="join/index" options={{ ...modal, title: tr('m.envs.join') }} />
+        <Stack.Screen name="join/[payload]" options={{ ...modal, title: tr('m.envs.join') }} />
+        <Stack.Screen name="add-server" options={{ ...modal, title: tr('envs.common.addServer') }} />
+        <Stack.Screen name="changes" options={{ title: tr('shell.tools.changes') }} />
+        <Stack.Screen name="releases" options={{ title: tr('shell.tools.releases') }} />
+        <Stack.Screen name="team" options={{ title: tr('orchestrator.name') }} />
+        <Stack.Screen name="settings/index" options={{ title: tr('settings.title') }} />
       </Stack>
       <UndoHost />
     </NavigationThemeProvider>

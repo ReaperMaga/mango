@@ -150,28 +150,10 @@ const ALLOWED: Partial<Record<Rule, Record<string, string>>> = {
 
 /** Files that still have the old look. Move a screen to the kit, then take its line out. */
 const NOT_MOVED: string[] = [
-  'app/add-server.tsx',
   'app/changes.tsx',
-  'app/check.tsx',
   'app/diff.tsx',
-  'app/env/[id]/index.tsx',
-  'app/pull.tsx',
-  'app/release.tsx',
-  'app/releases.tsx',
-  'app/settings/notifications.tsx',
   'app/team.tsx',
-  'app/workspace.tsx',
   'chat/ChangeRow.tsx',
-  'chat/PullDetail.tsx',
-  'chat/PullMerge.tsx',
-  'chat/ReleaseDetail.tsx',
-  'plugins/mission-control/ChatRow.tsx',
-  'plugins/mission-control/MissionControl.tsx',
-  'plugins/mission-control/ReviewSheet.tsx',
-  'screens/EnvActions.tsx',
-  'screens/JoinScreen.tsx',
-  'screens/Terminal.tsx',
-  'screens/settings/SettingsPage.tsx',
 ]
 
 /** The kit works out what brings a control to 44pt (its line, its text's height); what is built from it takes the scale. */

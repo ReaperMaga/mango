@@ -1,17 +1,171 @@
-import { useEffect, useState } from 'react'
-import { View } from 'react-native'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useWindowDimensions, View } from 'react-native'
+import { useFocusEffect, useRouter } from 'expo-router'
 import * as Clipboard from 'expo-clipboard'
-import { Copy, KeyRound, RefreshCw, Trash2 } from 'lucide-react-native'
+import { Copy, KeyRound, LogOut, Pencil, RefreshCw, Trash2 } from 'lucide-react-native'
+import { AGENTS } from '~/types/chat'
+import { useT } from '@/i18n'
 import { ssh } from '@/ssh'
 import { makeStyles, space, useTheme } from '@/theme'
-import { Banner, Button, ButtonRow, ListRow, ListSection, Sheet, Text, TextField, haptic } from '@/ui'
+import {
+  Banner, Button, DRAWN, haptic, height, icon, line, ListRow, ListSection, RipenessDot, Sheet, Status, Strip, Text, TextField, type DotStatus, type StatusTone,
+} from '@/ui'
+import { backend } from '@/remote'
+import type { AgentAuth } from '@/remote/auth'
+import type { Env } from '@/remote/types'
 import { useEnvs } from '@/state/envs'
-import { connectionText, messageOf } from './names'
+import { useNetwork } from '@/state/network'
+import { ConfirmBox } from './ConfirmBox'
+import { envNext, type EnvStep } from './envNext'
+import { connectionWord, dayText, messageOf, OFFLINE, reconnectingText } from './names'
+
+/** What the pages of an environment share: the line that says what is next, a fact, a box with a key in it, and the sheet that changes one. */
 
 /**
- * What can be done to a saved environment, in one sheet (the env screen's "more" button and
- * Settings): rename it, check its connection, see this phone's key for a server again, remove it.
- * Removing asks twice: it deletes this phone's key for it, and a joined env needs a new link after.
+ * What is next for an environment, or for one instance of a server, while its page is open. Its agents' sign-ins are read
+ * once per visit, beside everything else: until they are here, or when they can't be read, the page says nothing about them.
+ */
+export function useNextStep(env: Env | null, instance: string | null, retry: () => Promise<void>) {
+  const id = env?.id ?? ''
+  const status = useEnvs(st => st.status[id])
+  const instances = useEnvs(st => st.instances[id])
+  const online = useNetwork(st => st.online)
+  const [agents, setAgents] = useState<AgentAuth[] | null>(null)
+  const [retrying, setRetrying] = useState(false)
+  const [visit, setVisit] = useState(0)
+  const read = useRef(0)
+  useFocusEffect(useCallback(() => { setVisit(v => v + 1) }, []))
+
+  const up = online !== false && (status?.state === 'ok' || status?.state === 'checking')
+    && !!instance && instances?.find(i => i.name === instance)?.state === 'running'
+  useEffect(() => {
+    if (!up || !env || !instance || read.current === visit) return
+    read.current = visit
+    backend.agentAuth(env, instance).then(setAgents, () => {})
+  }, [up, env, instance, visit])
+
+  const fresh = env ? envNext({ env, online, status, instances, instance, agents, now: Date.now() }) : null
+  // While it is tried again the line stays, with its button at work, instead of going and coming back.
+  const last = useRef(fresh)
+  if (!retrying) last.current = fresh
+  const again = async () => {
+    setRetrying(true)
+    try { await retry() } finally { setRetrying(false) }
+  }
+  return { step: retrying ? last.current : fresh, retrying, again }
+}
+
+const DOT: Record<EnvStep['kind'], DotStatus> = {
+  offline: 'idle', reconnecting: 'running', unreachable: 'error', ended: 'waiting', gone: 'waiting', stopped: 'idle', moving: 'running', install: 'waiting', sign: 'waiting',
+}
+
+/** The one line that says what is next, with the button that does it (the desktop's `EnvStrip`). */
+export function NextStrip({ env, instance, step, retrying, starting, onRetry, onStart }: {
+  env: Env
+  /** The instance the page is about; null on the page of a server. */
+  instance: string | null
+  step: EnvStep
+  retrying: boolean
+  /** It is being started. */
+  starting: boolean
+  onRetry: () => void
+  onStart: (instance: string) => void
+}) {
+  const tr = useT()
+  const s = useStyles()
+  const router = useRouter()
+  const name = env.joined ? env.name : instance ?? env.name
+  const owner = !env.joined
+  const from = env.joined?.sharedFrom
+
+  const say = ((): { title: string; detail?: string } => {
+    switch (step.kind) {
+      case 'offline': return { title: OFFLINE.title, detail: OFFLINE.message }
+      case 'reconnecting': return { title: reconnectingText([env.name]) }
+      case 'unreachable': return { title: tr('envs.instance.unreachable', { name: env.name }) }
+      case 'ended': return { title: tr('envs.instance.expired', { day: dayText(step.at) }), detail: from ? tr('m.envs.askNew', { from }) : undefined }
+      case 'gone': return { title: tr('envs.instance.gone', { host: env.name }) }
+      case 'stopped': return { title: tr(step.broken ? 'envs.next.broken' : 'envs.next.stopped') }
+      case 'moving': return { title: tr(`envs.status.${step.to}`) }
+      case 'install': return { title: tr('m.tools.noAgents'), detail: owner ? undefined : tr('m.envs.ownerInstalls') }
+      case 'sign': {
+        const [a, b] = step.agents.map(x => AGENTS[x].name)
+        return { title: tr('envs.next.sign', { names: b ? tr('m.tools.and', { a: a!, b }) : a! }) }
+      }
+    }
+  })()
+
+  const agents = () => router.push({ pathname: '/settings/agents', params: { env: env.id, instance: instance ?? '' } })
+  const button = (() => {
+    switch (step.kind) {
+      case 'unreachable':
+      case 'gone': return <Button label={tr('envs.common.checkAgain')} size="sm" loading={retrying} onPress={onRetry} />
+      case 'ended': return <Button label={tr('envs.instance.joinNew')} size="sm" variant="primary" onPress={() => router.push('/join')} />
+      case 'stopped': return owner ? <Button label={tr('envs.instance.start')} size="sm" variant="primary" loading={starting} onPress={() => onStart(step.instance)} /> : null
+      case 'install': return owner ? <Button label={tr('common.actions.install')} size="sm" variant="primary" onPress={agents} /> : null
+      case 'sign': return <Button label={tr('common.actions.signIn')} size="sm" variant="primary" onPress={agents} />
+      default: return null
+    }
+  })()
+
+  // What failed is said in full and can be copied; a strip keeps to three lines.
+  const why = step.kind === 'unreachable' ? step.why : null
+  return (
+    <View style={s.next}>
+      <Strip {...say} leading={<RipenessDot status={DOT[step.kind]} size={14} />}>{button}</Strip>
+      {why ? <Text variant="caption" tone="subtle" selectable>{why}</Text> : null}
+    </View>
+  )
+}
+
+/** A name in the navigation bar, cut off before the buttons beside it: two at each side's width, as it stands in the middle. */
+export function BarTitle({ text }: { text: string }) {
+  const { width } = useWindowDimensions()
+  return <Text variant="label" numberOfLines={1} maxFontSizeMultiplier={1.2} accessibilityRole="header" style={{ maxWidth: width - 2 * (2 * height.row + space[4]) }}>{text}</Text>
+}
+
+/** How something stands at the end of its row: the row says it to a screen reader. */
+export function StateEnd({ label, tone }: { label: string; tone: StatusTone }) {
+  const s = useStyles()
+  return <View style={s.shrink} {...DRAWN}><Status label={label} tone={tone} /></View>
+}
+
+/** One known thing about an environment (the desktop's `EnvFact`): what it is, and its value at the end of the line. */
+export function Fact({ label, value, mono, tone = 'muted' }: { label: string; value: string; mono?: boolean; tone?: 'muted' | 'waiting' }) {
+  const s = useStyles()
+  return (
+    <ListRow
+      title={label}
+      trailing={<Text variant={mono ? 'mono' : 'bodySm'} tone={tone} numberOfLines={mono ? 1 : 2} ellipsizeMode={mono ? 'middle' : 'tail'} selectable style={s.value}>{value}</Text>}
+    />
+  )
+}
+
+/** A key or a fingerprint: one flat box of machine text, and a button to copy it when it is wanted elsewhere. */
+export function CodeBox({ text, copy }: { text: string; copy?: string }) {
+  const s = useStyles()
+  const tr = useT()
+  const [copied, setCopied] = useState(false)
+  return (
+    <View style={s.code}>
+      <View style={s.box}><Text variant="mono" selectable>{text}</Text></View>
+      {copy
+        ? (
+            <Button
+              label={copied ? tr('common.actions.copied') : copy}
+              icon={Copy}
+              onPress={() => { void Clipboard.setStringAsync(text).then(() => { setCopied(true); haptic('success') }, () => {}) }}
+            />
+          )
+        : null}
+    </View>
+  )
+}
+
+/**
+ * What can be done to a saved environment (its page's "more" button, a long press in Settings): rename it, check its
+ * connection, see this phone's key for a server again, remove it. The name, the key and the question take the place of
+ * the rows. Removing deletes this phone's key for it; a shared one needs a new link after.
  */
 export function EnvActions({ envId, visible, onClose, onRemoved }: {
   envId: string
@@ -20,158 +174,165 @@ export function EnvActions({ envId, visible, onClose, onRemoved }: {
   onRemoved?: () => void
 }) {
   const t = useTheme()
-  const s = useStyles()
+  const tr = useT()
   const env = useEnvs(st => st.envs.find(e => e.id === envId) ?? null)
   const status = useEnvs(st => st.status[envId])
-  const [name, setName] = useState(env?.name ?? '')
-  const [nameError, setNameError] = useState<string | null>(null)
+  const [step, setStep] = useState<'rename' | 'key' | 'remove' | null>(null)
+  const [name, setName] = useState('')
   const [publicKey, setPublicKey] = useState<string | null>(null)
-  const [keyError, setKeyError] = useState<string | null>(null)
-  const [copied, setCopied] = useState(false)
-  const [armed, setArmed] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const [removing, setRemoving] = useState(false)
-  const [removeError, setRemoveError] = useState<string | null>(null)
 
-  // Each opening starts clean: the current name, nothing armed.
-  useEffect(() => {
-    if (!visible) return
-    setName(env?.name ?? '')
-    setNameError(null)
-    setArmed(false)
-    setRemoveError(null)
-    setPublicKey(null)
-    setKeyError(null)
-    setCopied(false)
-  }, [visible]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (visible) { setStep(null); setError(null) } }, [visible, envId])
 
   if (!env) return null
-  const conn = connectionText(status)
-  const renamed = name.trim() !== env.name && !!name.trim()
+  const shared = !!env.joined
+  const word = connectionWord(env, status)
+  const gray = { size: icon.size, strokeWidth: icon.stroke, color: t.colors.fgSubtle }
 
-  const saveName = async () => {
+  const save = async () => {
+    if (!name.trim()) return
     try {
-      await useEnvs.getState().rename(env.id, name)
-      setNameError(null)
-      haptic('success')
+      if (name.trim() !== env.name) {
+        await useEnvs.getState().rename(env.id, name)
+        haptic('success')
+      }
+      onClose()
     } catch (e) {
-      setNameError(messageOf(e))
+      setError(messageOf(e))
     }
   }
 
   const showKey = async () => {
+    setPublicKey(null)
+    setError(null)
+    setStep('key')
     try {
       const line = await ssh.publicKey(env.endpoint.keyId)
-      if (!line) throw new Error("This phone's key for the server is missing. Remove the server and add it again.")
-      setPublicKey(line)
+      if (line) setPublicKey(line)
+      else setError(tr('m.envs.keyMissing'))
     } catch (e) {
-      setKeyError(messageOf(e))
+      setError(messageOf(e))
     }
   }
 
   const remove = async () => {
     setRemoving(true)
+    setError(null)
     try {
       await useEnvs.getState().remove(env.id)
       haptic('success')
       onClose()
       onRemoved?.()
     } catch (e) {
-      setRemoveError(messageOf(e))
+      setError(messageOf(e))
     } finally {
       setRemoving(false)
     }
   }
 
-  return (
-    <Sheet visible={visible} onClose={onClose} title={env.name}>
-      <View style={s.body}>
-        <View style={s.rename}>
+  if (step === 'rename') {
+    return (
+      <Sheet visible={visible} onClose={onClose} title={tr('common.actions.rename')}>
+        <View style={{ gap: space[4] }}>
           <TextField
-            label="Name"
+            label={tr('envs.common.name')}
             value={name}
-            onChangeText={(v) => { setName(v); setNameError(null) }}
-            onSubmitEditing={() => { if (renamed) void saveName() }}
+            onChangeText={(v) => { setName(v); setError(null) }}
+            onSubmitEditing={save}
             returnKeyType="done"
             autoCorrect={false}
-            error={nameError}
-            style={s.flex}
+            autoFocus
+            selectTextOnFocus
+            error={error}
           />
-          <Button label="Save" size="sm" disabled={!renamed} onPress={saveName} style={s.save} />
+          <Button label={tr('common.actions.save')} variant="primary" block disabled={!name.trim()} onPress={save} />
         </View>
+      </Sheet>
+    )
+  }
 
-        <ListSection>
-          <ListRow
-            title="Check connection"
-            subtitle={conn.text}
-            subtitleTone={conn.tone}
-            leading={<RefreshCw size={20} strokeWidth={1.75} color={t.colors.fgSubtle} />}
-            accessory="none"
-            disabled={status?.state === 'checking'}
-            onPress={() => { void useEnvs.getState().check(env.id).catch(() => {}) }}
-          />
-          {env.server
+  if (step === 'key') {
+    return (
+      <Sheet visible={visible} onClose={onClose} title={tr('m.envs.key')}>
+        <View style={{ gap: space[4] }}>
+          {error ? <Banner tone="error" message={error} /> : null}
+          {publicKey
             ? (
-                <ListRow
-                  title="This phone's key"
-                  subtitle="The line to put in the server's authorized_keys"
-                  leading={<KeyRound size={20} strokeWidth={1.75} color={t.colors.fgSubtle} />}
-                  accessory="none"
-                  onPress={showKey}
-                />
+                <>
+                  <Text variant="bodySm" tone="muted">{tr('m.envs.keyHint', { user: env.endpoint.user, host: env.endpoint.host })}</Text>
+                  <CodeBox text={publicKey} copy={tr('m.envs.copyKey')} />
+                </>
               )
             : null}
-          <ListRow
-            title="Remove"
-            destructive
-            leading={<Trash2 size={20} strokeWidth={1.75} color={t.colors.ripeErrorFg} />}
-            accessory="none"
-            onPress={() => { haptic('warning'); setArmed(true) }}
+        </View>
+      </Sheet>
+    )
+  }
+
+  // The question takes the place of the rows, as a dialog takes the place of the desktop's menu.
+  if (step === 'remove') {
+    return (
+      <Sheet visible={visible} onClose={() => { if (!removing) onClose() }} title={env.name}>
+        <View style={{ gap: space[4] }}>
+          {error ? <Banner tone="error" message={error} /> : null}
+          <ConfirmBox
+            title={tr(shared ? 'envs.instance.leaveTitle' : 'envs.server.removeTitle', { name: env.name })}
+            message={shared ? `${tr('envs.instance.leaveBody')} ${tr('m.envs.leaveNote')}` : `${tr('envs.server.removeBody')} ${tr('m.envs.removeKey')}`}
+            actionLabel={tr(shared ? 'envs.instance.leave' : 'envs.server.remove')}
+            busy={removing}
+            onKeep={() => setStep(null)}
+            onConfirm={() => void remove()}
           />
-        </ListSection>
+        </View>
+      </Sheet>
+    )
+  }
 
-        {keyError ? <Banner tone="error" message={keyError} /> : null}
-        {publicKey
-          ? (
-              <View style={s.keyBlock}>
-                <View style={s.well}><Text variant="mono" selectable>{publicKey}</Text></View>
-                <Button
-                  label={copied ? 'Copied' : 'Copy'}
-                  icon={Copy}
-                  size="sm"
-                  onPress={() => { void Clipboard.setStringAsync(publicKey).then(() => { setCopied(true); haptic('success') }) }}
-                />
-              </View>
-            )
-          : null}
-
-        {armed
-          ? (
-              <View style={s.confirm} accessibilityLiveRegion="polite">
-                <Text variant="label" tone="error">Remove {env.name} from this phone?</Text>
-                <Text variant="bodySm" tone="muted">
-                  {env.joined
-                    ? 'This phone forgets the environment and its key. Its chats stay in the environment; to come back you need a new share link.'
-                    : 'This phone forgets the server and deletes its key for it. Take the key out of the server\'s authorized_keys as well.'}
-                </Text>
-                {removeError ? <Text variant="caption" tone="error" accessibilityRole="alert">{removeError}</Text> : null}
-                <ButtonRow>
-                  <Button label="Keep it" variant="ghost" size="sm" onPress={() => setArmed(false)} />
-                  <Button label="Remove" variant="danger" size="sm" loading={removing} onPress={remove} />
-                </ButtonRow>
-              </View>
-            )
-          : null}
-      </View>
+  return (
+    <Sheet visible={visible} onClose={onClose} title={env.name}>
+      <ListSection>
+        <ListRow
+          title={tr('envs.instance.rename')}
+          leading={<Pencil {...gray} />}
+          accessory="none"
+          onPress={() => { setName(env.name); setError(null); setStep('rename') }}
+        />
+        <ListRow
+          title={tr('m.envs.check')}
+          leading={<RefreshCw {...gray} />}
+          trailing={<StateEnd {...word} />}
+          accessibilityLabel={`${tr('m.envs.check')}, ${word.label}`}
+          accessory="none"
+          disabled={status?.state === 'checking'}
+          onPress={() => { void useEnvs.getState().check(env.id).catch(() => {}) }}
+        />
+        {env.server ? <ListRow title={tr('m.envs.key')} leading={<KeyRound {...gray} />} onPress={() => void showKey()} /> : null}
+      </ListSection>
+      <ListSection>
+        <ListRow
+          title={tr(shared ? 'envs.instance.leaveMore' : 'envs.server.removeMore')}
+          destructive
+          leading={shared ? <LogOut {...gray} /> : <Trash2 {...gray} />}
+          accessory="none"
+          onPress={() => { haptic('warning'); setError(null); setStep('remove') }}
+        />
+      </ListSection>
     </Sheet>
   )
 }
 
 const useStyles = makeStyles(t => ({
-  body: { gap: space[5] },
-  flex: { flex: 1 },
-  rename: { flexDirection: 'row', alignItems: 'flex-start', gap: space[2] },
-  save: { marginTop: 26, minHeight: 44 },
-  keyBlock: { gap: space[2], alignItems: 'flex-start' },
-  well: { alignSelf: 'stretch', padding: space[3], borderRadius: t.radius.md, borderWidth: 1, borderColor: t.colors.line, backgroundColor: t.colors.bgInset },
-  confirm: { gap: space[2], padding: space[3], borderRadius: t.radius.md, borderWidth: 1, borderColor: t.colors.errorLine, backgroundColor: t.colors.errorWash },
+  next: { gap: space[2] },
+  shrink: { flexShrink: 1 },
+  value: { flexShrink: 1, textAlign: 'right' },
+  code: { gap: space[2] },
+  box: {
+    padding: space[3],
+    borderRadius: t.radius.lg,
+    borderCurve: 'continuous',
+    borderWidth: line.box,
+    borderColor: t.colors.line,
+    backgroundColor: t.colors.bgInset,
+  },
 }))

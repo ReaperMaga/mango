@@ -90,7 +90,7 @@ export function ListSection({ title, footer, aside, children, style, folded = fa
 export interface ListRowProps {
   title: string
   /** Its ink: primary by default, `muted` in a long list where only some rows matter now. */
-  titleTone?: 'fg' | 'muted' | 'subtle'
+  titleTone?: 'fg' | 'muted' | 'subtle' | 'waiting'
   /** A name that leads: strong. A chat with a result nobody has looked at. */
   strong?: boolean
   /** Lines the title may take before it is cut off (1 by default). */
@@ -192,8 +192,8 @@ export function ListRow({
   const extra = trailing ? <View style={[s.trailing, { marginVertical: -pad }]} pointerEvents="box-none"><InList.Provider value={false}>{trailing}</InList.Provider></View> : null
   const end = detail || acc !== 'none'
     ? (
-        // Beside something of its own at the end it stands in the row's middle too; else on the first line.
-        <View style={[s.end, { height: first }, !!trailing && s.middle]} {...(beside ? DRAWN : null)}>
+        // Words stand on the title's line; a mark alone, or beside something of the row's own, in the row's middle.
+        <View style={[s.end, { height: first }, (!detail || !!trailing) && s.middle]} {...(beside ? DRAWN : null)}>
           {detail ? <Text variant="caption" tone={selected && detailTone === 'subtle' ? 'muted' : detailTone} numberOfLines={1} tabular style={s.detail}>{detail}</Text> : null}
           {acc === 'chevron' ? <ChevronRight size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} /> : null}
           {acc === 'check' ? <Check size={icon.size} strokeWidth={icon.stroke} color={t.colors.accentInk} /> : null}

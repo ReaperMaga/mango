@@ -6,6 +6,7 @@ import {
   ghJobArgv, ghJobLogArgv, ghMergeArgv, ghPrCreateArgv, ghWebUrl, isSha, jobFailure, jobFromJson, jobLogFailure, mergeFailure, parseGhDetail,
   parseGhItem, parseJobUrl, parseReference, parseRemotes, prCreateFailure, projectRepo, repoFromUrl, runState, splitLog, splitStamp, targetOf,
   targetOfRef, validGhOwner, validGhRepo, type GhRef, type GhTarget,
+  ghOpenArgv, parseOpenItems,
 } from './github'
 import { line } from './shell'
 
@@ -413,5 +414,31 @@ describe('opening a pull request', () => {
     expect(prCreateFailure('dev', 'main', 1, 'MANGO-BRANCH:feat/x\npull request create failed: GraphQL: No commits between main and feat/x (createPullRequest)')).toMatch(/^feat\/x has no commits that main doesn't have/)
     expect(prCreateFailure('dev', null, 4, 'MANGO-BRANCH:feat/x\nTo get started with GitHub CLI, please run:  gh auth login')).toMatch(/not signed in/)
     expect(prCreateFailure('dev', null, 1, 'MANGO-BRANCH:feat/x\nboom')).toBe('The GitHub CLI failed: boom')
+  })
+})
+
+describe('the open ones', () => {
+  const repo = { owner: 'acme', repo: 'app' }
+  const nodes = { data: { repository: {
+    pullRequests: { nodes: [
+      { number: 75, title: 'feat: a', url: 'https://github.com/acme/app/pull/75', isDraft: false, headRefName: 'feat/a', updatedAt: '2026-11-20T10:00:00Z', author: { login: 'ann' } },
+      { number: 76, title: 'fix: b', url: 'https://github.com/acme/app/pull/76', isDraft: true, headRefName: 'fix/b', updatedAt: '2026-11-21T09:00:00Z', author: null },
+      { number: 77, title: 'no link', url: 'javascript:alert(1)', updatedAt: '2026-11-21T11:00:00Z' }, null,
+    ] },
+    issues: { nodes: [{ number: 70, title: 'Crash', url: 'https://github.com/acme/app/issues/70', updatedAt: '2026-11-20T12:00:00Z', author: { login: 'bo' } }] },
+  } } }
+
+  it('asks for 30 of each, only for names GitHub allows', () => {
+    expect(ghOpenArgv(repo).slice(0, 11)).toEqual(['gh', 'api', 'graphql', '--hostname', 'github.com', '-f', 'owner=acme', '-f', 'name=app', '-F', 'first=30'])
+    for (const bad of [{ owner: 'a;b', repo: 'app' }, { owner: 'acme', repo: '..' }]) expect(() => ghOpenArgv(bad)).toThrow()
+  })
+
+  it('lists them newest first, and words a repository that is not there', () => {
+    const list = parseOpenItems(JSON.stringify(nodes), repo, 'dev')
+    expect(list.items.map(i => [i.number, i.kind, i.state])).toEqual([[76, 'pr', 'draft'], [70, 'issue', 'open'], [75, 'pr', 'open']])
+    expect(list.items.map(i => [i.headRef, i.author])).toEqual([['fix/b', null], [null, 'bo'], ['feat/a', 'ann']])
+    expect(() => parseOpenItems('{"data":{"repository":null},"errors":[{"message":"Could not resolve"}]}', repo, 'dev')).toThrow('GitHub: Could not resolve')
+    expect(() => parseOpenItems('{"data":{"repository":null}}', repo, 'dev')).toThrow(/no repository acme\/app/)
+    expect(() => parseOpenItems('<html>', repo, 'dev')).toThrow(/unexpected/)
   })
 })

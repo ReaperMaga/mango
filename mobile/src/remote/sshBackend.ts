@@ -28,8 +28,8 @@ import { IMAGE_READ, MAX_IMAGE_BYTES, checkedPicturePath, parsePicture } from '.
 import {
   GH_ENV, GITHUB_HOST, JOB_RUNNING, LOG_CAP,
   createdTarget, detailFailure, ghDetailArgv, ghFailure, ghItemArgv, ghJobArgv, ghJobLogArgv, ghMergeArgv, ghPrCreateArgv,
-  jobFailure, jobFromJson, jobLogFailure, mergeFailure, parseGhDetail, parseGhItem, parseJobUrl, parseReference, prCreateFailure,
-  splitLog, targetOf, targetOfRef, unknownFlag,
+  ghOpenArgv, jobFailure, jobFromJson, jobLogFailure, mergeFailure, parseGhDetail, parseGhItem, parseJobUrl, parseOpenItems, parseReference, prCreateFailure,
+  ghError, splitLog, targetOf, targetOfRef, unknownFlag,
   type GhDetail, type GhTarget,
 } from './github'
 import {
@@ -39,11 +39,14 @@ import {
 import { GITLAB_COM, GLAB_ENV, GLAB_HOSTS, NO_FORGE, fullPath, glabError, isGitlabHostIn, parseGlabHosts, pickForge, type Forge } from './gitlab'
 import {
   createdMr, glDetailArgv, glDetailFromJson, glGraphqlAnswer, glJobArgvs, glJobFailure, glJobFromJson, glMergeArgv, glMergeFailure,
-  glMrDetailsArgv, glMrPostArgv, glStateArgv, glTargetOfRef, isGlJobUrl, mrDetailsFailure, mrPostFailure, parseGlJobUrl, parseGlState,
+  glMrDetailsArgv, glMrPostArgv, glOpenArgvs, glStateArgv, glTargetOfRef, isGlJobUrl, mrDetailsFailure, mrPostFailure, parseGlJobUrl, parseGlOpenItems, parseGlState,
   parseMrDetails, postedIid, route, schemaLacksField, splitTrace, targetUrl, unknownServer, type GlTarget,
 
 } from './gitlabItems'
 import * as glr from './gitlabReleases'
+import { atRoot, readArgv, writeArgv, WRITE_ENV } from './gitBatch/argv'
+import { checkBatch, DEFAULT_CAP } from './gitBatch/check'
+import type { GitResult } from './gitBatch/types'
 import type {
   Env, EnvRemote, GitState, GitWorktree, GitWorktreeList, Instance, InstanceState, RemoteBackend, RemoteChatEntry, RemoteProject, RemotePut,
 } from './types'
@@ -1222,6 +1225,42 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
       return output.join('\n').trim()
     },
 
+    async gitBatch(projectPath, commands, options = {}): Promise<GitResult[]> {
+      checkBatch(commands, options)
+      const p = placeOf(projectPath)
+      if (!commands.length) return []
+      if (options.write) {
+        const root = await rootOf(p)
+        const results: GitResult[] = []
+        try {
+          for (const command of commands) {
+            const r = await exec(root, true, WRITE_ENV, writeArgv(command), {
+              timeoutMs: SLOW_TIMEOUT, ...(command.stdin !== undefined ? { stdin: command.stdin } : {}),
+            })
+            results.push({ code: r.code, out: r.stdout, err: r.stderr, truncated: false })
+            if (r.code !== 0) break
+          }
+        } finally {
+          // Even one that failed, or whose answer was lost, may have changed files.
+          lastFiles.delete(projectPath)
+        }
+        return results
+      }
+      const known = roots.get(folderKey(p))
+      const cmds = commands.map((c): BatchCmd => ({ argv: known ? readArgv(c) : atRoot(readArgv(c)), cap: c.cap ?? DEFAULT_CAP }))
+      let outs: Output[]
+      if (known) outs = await runAll({ ...p, dir: known }, cmds)
+      else {
+        // The root and the commands from there: still one round trip.
+        const [where, ...rest] = await runAll(p, [{ argv: gitRead(['rev-parse', '--show-toplevel']), cap: 64 * 1024 }, ...cmds])
+        const root = located(where!)
+        if (!root) throw new Error(`${p.dir} in ${p.instance} is not inside a git repository`)
+        roots.set(folderKey(p), root)
+        outs = rest
+      }
+      return outs.map(o => ({ code: o.code, out: text(o), err: utf8Decode(o.stderr), truncated: o.truncated }))
+    },
+
     async gitState(projectPath): Promise<GitState> {
       const p = placeOf(projectPath)
       // Where, what and how much at once: one round trip. Outside a work tree they just fail.
@@ -1468,6 +1507,22 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
       // A bare number is in the project's own repository, read from its remotes in the folder.
       const repo = parsed.kind === 'number' ? await repoOf(projectPath) : { owner: '', repo: '' }
       return readDetail(projectPath, targetOf(parsed, repo))
+    },
+
+    async ghOpenItems(projectPath) {
+      const f = await forgeOf(projectPath)
+      const { hostId, instance } = parseProjectPath(projectPath)
+      const home = homeOf({ hostId, instance })
+      if (f.provider === 'gitlab') {
+        await checkedGitlab(projectPath, f.host)
+        // The merge requests and the issues: one round trip.
+        const [mrs, issues] = await runAll(home, glOpenArgvs(f).map(argv => ({ argv: glabBatch(argv), cap: 8 * 1024 * 1024 })), GH_TIMEOUT * 2)
+        if (!ok(mrs!)) throw new Error(glabError(instance, f.host, mrs!.code, utf8Decode(mrs!.stderr), text(mrs!)))
+        return parseGlOpenItems(f, text(mrs!), ok(issues!) ? text(issues!) : null, instance)
+      }
+      const r = await runPlain(home, GH_ENV, ghOpenArgv(f), { timeoutMs: GH_TIMEOUT })
+      if (r.code !== 0) throw new Error(ghError(instance, r.code, r.stderr, r.stdout, { host: GITHUB_HOST, owner: f.owner, repo: f.repo, number: 0 }))
+      return parseOpenItems(r.stdout, f, instance)
     },
 
     async ghRepo(projectPath) {
