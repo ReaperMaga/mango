@@ -2,6 +2,13 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.60.2
+
+### Fixes
+
+- Show a remote project's run on every computer.
+- Keep long model menus short, searchable and readable.
+
 ## 0.60.1
 
 ### Fixes
