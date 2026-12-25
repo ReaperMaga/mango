@@ -8,6 +8,7 @@ export const gitChanges = {
   clearFilter: ['Clear the filter first', 'Zuerst den Filter löschen', 'Сначала сбросьте фильтр'],
   toCommit: ['The file goes back to the last commit.', 'Die Datei geht auf den letzten Commit zurück.', 'Файл вернётся к последнему коммиту.'],
   toStaged: ['The file goes back to what is staged.', 'Die Datei geht auf den gestagten Stand zurück.', 'Файл вернётся к версии из индекса.'],
+  opensConflict: ['Shows what can be done with the conflict', 'Zeigt, was sich mit dem Konflikt machen lässt', 'Показывает, что можно сделать с конфликтом'],
   counts: ['{ahead} to push, {behind} to pull', '{ahead} zu pushen, {behind} zu pullen', 'Отправить: {ahead}, получить: {behind}'],
   added: ['{n} line added | {n} lines added', '{n} Zeile hinzugefügt | {n} Zeilen hinzugefügt', 'Добавлена {n} строка | Добавлено {n} строки | Добавлено {n} строк'],
   removed: ['{n} line removed | {n} lines removed', '{n} Zeile entfernt | {n} Zeilen entfernt', 'Удалена {n} строка | Удалено {n} строки | Удалено {n} строк'],
@@ -20,6 +21,8 @@ export const gitChanges = {
   openMerge: ['Open a merge request', 'Merge Request öffnen', 'Открыть merge request'],
   openPullHint: ['Pushes {branch} and opens a pull request into the default branch, or finds the one already open.', 'Pusht {branch} und öffnet einen Pull Request in den Standardbranch oder findet den schon offenen.', 'Отправит {branch} и откроет pull request в основную ветку или найдёт уже открытый.'],
   openMergeHint: ['Pushes {branch} and opens a merge request into the default branch, or finds the one already open.', 'Pusht {branch} und öffnet einen Merge Request in den Standardbranch oder findet den schon offenen.', 'Отправит {branch} и откроет merge request в основную ветку или найдёт уже открытый.'],
+  /** Why it can't be opened, beside the desktop's own reasons. */
+  onBase: ['This is {base}, the branch it would go into', 'Das ist {base}, also schon der Zielbranch', 'Это {base}, то есть сама целевая ветка'],
   requestOpen: ['{noun} {number} is open: {title}', '{noun} {number} ist offen: {title}', '{noun} {number} открыт: {title}'],
   linkedChat: ['It is linked to this chat.', 'Er ist mit diesem Chat verknüpft.', 'Он связан с этим чатом.'],
   linkedChats: ['It is linked to the chats working here.', 'Er ist mit den Chats verknüpft, die hier arbeiten.', 'Он связан с чатами, которые работают здесь.'],

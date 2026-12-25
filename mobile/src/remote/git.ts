@@ -9,7 +9,7 @@ import type { GitChange, GitChangeKind } from './types'
 
 /** A diff larger than this is cut off with a marker line. */
 export const DIFF_CAP = 400 * 1024
-const DIFF_TRUNCATED = '\\ Diff truncated at 400 KB'
+export const DIFF_TRUNCATED = '\\ Diff truncated at 400 KB'
 
 /** One file in `git status --porcelain=v2 -z` (the desktop's `GitFile`). */
 export interface GitFile {

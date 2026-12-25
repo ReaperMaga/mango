@@ -1,11 +1,10 @@
 import type { Area } from './area'
 
-/** Changes, branches, worktrees and history. */
+/** Changes, branches and worktrees. */
 export const git = {
   title: ['Branches', 'Branches', 'Ветки'],
   branch: ['Branch', 'Branch', 'Ветка'],
   remoteBranch: ['Remote branch', 'Remote-Branch', 'Удалённая ветка'],
-  history: ['History', 'Verlauf', 'История'],
   switchAndPull: ['Switch and pull', 'Wechseln und pullen', 'Перейти и сделать pull'],
   detached: ['Detached', 'Losgelöst', 'Без ветки'],
   confirmRemoveWorktree: ['Remove this worktree and its files?', 'Diesen Worktree mit seinen Dateien entfernen?', 'Удалить этот worktree вместе с файлами?'],

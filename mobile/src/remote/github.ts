@@ -202,18 +202,23 @@ export function repoFromUrl(input: string): [string, string, string] | null {
  * (the desktop's `choose_remote`).
  */
 export function chooseRemote(remotes: readonly (readonly [string, string])[]): [string, string, string] | null {
+  return chosenRemote(remotes)?.repo ?? null
+}
+
+/** The same with the remote's name. */
+export function chosenRemote(remotes: readonly (readonly [string, string])[]): { name: string; repo: [string, string, string] } | null {
   const onGithub = (h: string) => h === 'github.com' || h.endsWith('.ghe.com')
   const rank = (name: string) => { const i = ['upstream', 'github', 'origin'].indexOf(name); return i < 0 ? 3 : i }
-  let best: { key: [number, number, number]; repo: [string, string, string] } | null = null
+  let best: { key: [number, number, number]; name: string; repo: [string, string, string] } | null = null
   remotes.forEach(([name, url], i) => {
     const repo = repoFromUrl(url)
     if (!repo) return
     const key: [number, number, number] = [onGithub(repo[0]) ? 0 : 1, rank(name), i]
     if (!best || key[0] < best.key[0] || (key[0] === best.key[0] && (key[1] < best.key[1] || (key[1] === best.key[1] && key[2] < best.key[2])))) {
-      best = { key, repo }
+      best = { key, name, repo }
     }
   })
-  return (best as { repo: [string, string, string] } | null)?.repo ?? null
+  return best as { name: string; repo: [string, string, string] } | null
 }
 
 /**

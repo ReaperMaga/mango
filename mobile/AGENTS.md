@@ -98,7 +98,8 @@ src/screens/         shared screen code and the app lifecycle; ProjectTree.tsx +
                      ChatListRows.tsx: the rows both are made of; settings/ holds the category list, the tab strip and what the pages are made of (AgentPage, ModelDefaults, CommandRules);
                      tools/: a project's tools (Files, the editor, Browser, Actions, Git) shown by app/workspace.tsx; envNext.ts (pure): the one thing to do next for an
                      environment, drawn by EnvActions.tsx; changes/ (folder.ts: what a folder's git says and every action in its turn), branches/ and history/ are the desktop's Changes
-                     window, branch popup and Git log; MergeBanner.tsx + ConflictSheet.tsx: a stopped merge and its files, in Changes and Branches; useForge.ts: a project's forge, for "Merge request" and "Pipelines" on GitLab
+                     window, branch popup and Git log; MergeBanner.tsx + ConflictSheet.tsx: a stopped merge and its files, in Changes and Branches;
+                     ActionDock.tsx: what an action said, at the foot of its screen (never in a list's header, which scrolls away); useForge.ts: a project's forge, for "Merge request" and "Pipelines" on GitLab
 ```
 
 `~/…` imports resolve to the desktop's `../app/…` (tsconfig `paths`, `metro.config.js`, `vitest.config.mts`): the
@@ -138,6 +139,7 @@ agent adapters and chat types are shared, not copied. Only import types and plai
     further. What ends a row ends 16 from the other side. Rows and controls are 44pt high, a row with a second line 60.
   - Type: `headline` 22/28 (a title), `chat` 16/24 (reading), `bodySm` 15/22 (rows, fields, buttons), `label` the same in strong,
     `caption` 13/18 (second lines, ages), `code` and `mono`. Two weights; strong is the Medium face. Corners 4, 6, 10.
+  - A row that is off says why in its second line: `ListRow` dims the rest of it and leaves that line readable.
   - Icons are Lucide at `icon.size` and `icon.stroke`, gray, a destructive row's too. Color is the accent on the next step, or a
     status: a dot and a word (`Status`), never a colored icon.
   - A question ("Delete this chat?") takes the place of a sheet's rows (`ConfirmBox`), never a box among them. The button that

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { GitCompareArrows, Minus, Plus, Undo2 } from 'lucide-react-native'
+import { GitCompareArrows, Minus, Plus, Trash2, Undo2 } from 'lucide-react-native'
 import { useT } from '@/i18n'
 import { splitPath } from '@/chat/ChangeRow'
 import { ConfirmBox } from '@/screens/ConfirmBox'
@@ -61,7 +61,7 @@ export function FileMenu({ path, row, visible, onClose, onDiff, onDone }: {
                     />
                   )}
               {row.side === 'changes' && !isNested(row.path)
-                ? <ListRow title={tr('git.panel.discardItem')} destructive leading={<Undo2 {...gray} />} accessory="none" onPress={() => { haptic('warning'); setAsking(true) }} />
+                ? <ListRow title={tr(isNew ? 'git.row.deleteFile' : 'git.panel.discardItem')} destructive leading={isNew ? <Trash2 {...gray} /> : <Undo2 {...gray} />} accessory="none" onPress={() => { haptic('warning'); setAsking(true) }} />
                 : null}
             </ListSection>
           )}

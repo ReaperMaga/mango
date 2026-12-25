@@ -278,7 +278,7 @@ describe('mock backend: picking, files, power and states', () => {
 
     const merging = createMockBackend(null, [], 'merge')
     expect(await settle(merging.gitOperation(shop))).toMatchObject({ kind: 'merge', incoming: 'feat/pricing' })
-    expect((await settle(merging.gitState(shop))).changes.filter(c => c.kind === 'conflicted')).toHaveLength(2)
+    expect((await settle(merging.gitState(shop))).changes.filter(c => c.kind === 'conflicted')).toHaveLength(3)
     expect(await settle(merging.gitOperation(mango))).toBeNull()
     expect(await settle(createMockBackend(null, [], 'rebase').gitOperation(shop))).toMatchObject({ kind: 'rebase', branch: 'feat/orders' })
     expect(await settle(createMockBackend('empty', [], 'merge').gitOperation(shop))).toBeNull()

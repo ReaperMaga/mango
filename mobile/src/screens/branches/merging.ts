@@ -1,5 +1,8 @@
 import type { GitOperation, GitOperationKind } from '~/types/ipc'
 import type { Key, Translate } from '@/i18n'
+import type { RemoteBackend } from '@/remote'
+import { DIFF_TRUNCATED } from '@/remote/git'
+import { takenWhole } from '@/remote/gitBatch/operation'
 import type { Said } from './rows'
 
 /** What the banner over a stopped merge or rebase says and offers: the desktop's `GitMergeBanner.vue` as plain decisions. */
@@ -47,14 +50,17 @@ export function question(text: string): { title: string; message: string } {
 export type Unready = { markers: number } | 'noSide' | null
 
 /**
- * `diff` is the file's against HEAD, `unmerged` the index's stages of it (`git ls-files -u -z`). Only added lines count as
- * markers: they are what git would commit. A file one side deleted, or that is no text, has none and needs a side.
+ * `diff` is the file's against HEAD, `whole` whether a side has to be picked for it (`takenWhole`). Only added lines count
+ * as markers: they are what git would commit. In a diff that was cut off there may be more of them.
  */
-export function unready(diff: string, unmerged: string, taken: boolean): Unready {
+export function unready(diff: string, whole: boolean, taken: boolean): Unready {
   const markers = diff.match(/^\+{1,2}<{7}(?= |\r?$)/gm)?.length ?? 0
   if (markers) return { markers }
-  if (taken) return null
-  const stages = new Set(unmerged.split('\0').flatMap(r => /^\d+ [0-9a-f]+ ([1-3])\t/.exec(r)?.[1] ?? []))
-  const whole = stages.size > 0 && !(stages.has('2') && stages.has('3'))
-  return whole || /^Binary files .* differ$/m.test(diff) ? 'noSide' : null
+  return !taken && (whole || diff.endsWith(`\n${DIFF_TRUNCATED}\n`)) ? 'noSide' : null
+}
+
+/** The same for a file in conflict as it is now. `taken`: a side was picked for it. */
+export async function readUnready(git: Pick<RemoteBackend, 'gitBatch' | 'gitDiff'>, path: string, file: string, taken: boolean): Promise<Unready> {
+  const [diff, whole] = await Promise.all([git.gitDiff(path, file), takenWhole(git, path, file)])
+  return unready(diff, whole, taken)
 }

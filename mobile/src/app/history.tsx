@@ -142,7 +142,7 @@ export default function HistoryScreen() {
 
   return (
     <View style={[s.screen, keyboard > 0 && { marginBottom: keyboard }]}>
-      <Stack.Screen options={{ title: tr('m.git.history') }} />
+      <Stack.Screen options={{ title: tr('shell.tools.gitLog') }} />
       <FlatList
         data={commits}
         keyExtractor={c => c.hash}

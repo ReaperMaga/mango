@@ -160,40 +160,42 @@ export function ListRow({
       {opens ? <View pointerEvents="none" style={[s.stem, { left: lineX(level + 1), top: middle + icon.size / 2 + 2 }]} /> : null}
     </>
   )
+  // The second line of a row that is off says why, so it stays readable (the desktop's menus do the same).
+  const off = disabled && s.disabled
   const name = (
     <Text
       variant={mono ? 'code' : strong ? 'label' : 'bodySm'}
       tone={destructive ? 'error' : selected ? 'fg' : titleTone}
       numberOfLines={titleLines}
       ellipsizeMode={mono ? 'middle' : 'tail'}
-      style={[{ lineHeight: lh }, !!titleEnd && s.name]}
+      style={[{ lineHeight: lh }, !!titleEnd && s.name, off]}
     >
       {title}
     </Text>
   )
   const content = (
     <>
-      {leading ? <View style={[s.leading, { height: first }]}>{leading}</View> : null}
+      {leading ? <View style={[s.leading, { height: first }, off]}>{leading}</View> : null}
       <View style={s.text}>
         {titleEnd
           ? (
               <View style={s.names}>
                 {name}
-                <Text variant="caption" tone="subtle" numberOfLines={1} style={[s.titleEnd, { lineHeight: lh }]}>{titleEnd}</Text>
+                <Text variant="caption" tone="subtle" numberOfLines={1} style={[s.titleEnd, { lineHeight: lh }, off]}>{titleEnd}</Text>
               </View>
             )
           : name}
-        {subtitle ? <Text variant={subtitleMono ? 'mono' : 'caption'} tone={selected && subtitleTone === 'subtle' ? 'muted' : subtitleTone} numberOfLines={subtitleLines}>{subtitle}</Text> : null}
+        {subtitle ? <Text variant={subtitleMono ? 'mono' : 'caption'} tone={(selected || disabled) && subtitleTone === 'subtle' ? 'muted' : subtitleTone} numberOfLines={subtitleLines}>{subtitle}</Text> : null}
       </View>
     </>
   )
   // A button at the end stands beside the row's own press, not inside it: a screen reader finds both.
   const beside = !!trailing && role === 'button' && !!(onPress || onLongPress)
-  const extra = trailing ? <View style={[s.trailing, { marginVertical: -pad }]} pointerEvents="box-none"><InList.Provider value={false}>{trailing}</InList.Provider></View> : null
+  const extra = trailing ? <View style={[s.trailing, { marginVertical: -pad }, off]} pointerEvents="box-none"><InList.Provider value={false}>{trailing}</InList.Provider></View> : null
   const end = detail || acc !== 'none'
     ? (
         // Words stand on the title's line; a mark alone, or beside something of the row's own, in the row's middle.
-        <View style={[s.end, { height: first }, (!detail || !!trailing) && s.middle]} {...(beside ? DRAWN : null)}>
+        <View style={[s.end, { height: first }, (!detail || !!trailing) && s.middle, off]} {...(beside ? DRAWN : null)}>
           {detail ? <Text variant="caption" tone={selected && detailTone === 'subtle' ? 'muted' : detailTone} numberOfLines={1} tabular style={s.detail}>{detail}</Text> : null}
           {acc === 'chevron' ? <ChevronRight size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} /> : null}
           {acc === 'check' ? <Check size={icon.size} strokeWidth={icon.stroke} color={t.colors.accentInk} /> : null}
@@ -202,7 +204,7 @@ export function ListRow({
     : null
   const box = [s.row, { minHeight: subtitle ? height.row2 : height.row, paddingVertical: pad, paddingLeft: edge.start + level * edge.level }]
   if (!onPress && !onLongPress) {
-    return <View style={[box, disabled && s.disabled]}>{selected ? <View style={[s.fill, s.selected]} /> : null}{tree}{content}{extra}{end}</View>
+    return <View style={box}>{selected ? <View style={[s.fill, s.selected]} /> : null}{tree}{content}{extra}{end}</View>
   }
   const said = accessibilityLabel ?? [title, titleEnd, subtitle, detail].filter(Boolean).join(', ')
   const press = {
@@ -220,7 +222,7 @@ export function ListRow({
   const fill = (pressed: boolean) => (pressed || selected ? <View style={[s.fill, selected ? s.selected : s.pressed]} /> : null)
   if (beside) {
     return (
-      <View style={[box, disabled && s.disabled]}>
+      <View style={box}>
         <Pressable {...press} style={s.under}>{({ pressed }) => fill(pressed)}</Pressable>
         {tree}
         <View style={s.over} {...DRAWN}>{content}</View>
@@ -230,7 +232,7 @@ export function ListRow({
     )
   }
   return (
-    <Pressable {...press} style={[box, disabled && s.disabled]}>
+    <Pressable {...press} style={box}>
       {({ pressed }) => <>{fill(pressed)}{tree}{content}{extra}{end}</>}
     </Pressable>
   )

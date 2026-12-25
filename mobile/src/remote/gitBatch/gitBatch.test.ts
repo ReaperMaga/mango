@@ -8,7 +8,7 @@ import { parseStatus, toChanges } from '../git'
 import { atRoot, readArgv, writeArgv } from './argv'
 import { checkBatch, MAX_ARG_BYTES, MAX_COMMANDS } from './check'
 import { previewGit, runPreview, type PreviewRepo } from './preview'
-import { branchRef, refArg, shaArg } from './refs'
+import { branchRef, refArg, revArg, shaArg } from './refs'
 
 const read = (...args: string[]) => () => checkBatch([{ args }])
 const write = (...args: string[]) => () => checkBatch([{ args }], { write: true })
@@ -64,7 +64,10 @@ describe('what a git batch may run', () => {
   it('takes a branch name as a name only', () => {
     expect(refArg(' feat/orders ')).toBe('feat/orders')
     expect(branchRef('main')).toBe('refs/heads/main')
-    for (const bad of ['', '-D', 'a b', 'a..b', 'a~1', 'a^', '@{u}', '@', 'a:b', '+main', 'a*', 'a?', '[a', 'a\\b', 'a//b', '/a', 'a/', 'a.', '.a', 'a/.b', 'a.lock', 'a\0b']) {
+    // Odd, but git's own names. A plain `@` as a commit would be HEAD.
+    expect(['+main', '@', '@x'].map(refArg)).toEqual(['+main', '@', '@x'])
+    expect(['+main', '@', '@x'].map(revArg)).toEqual(['+main', 'heads/@', '@x'])
+    for (const bad of ['', '-D', 'a b', 'a..b', 'a~1', 'a^', '@{u}', 'a:b', '/', 'a*', 'a?', '[a', 'a\\b', 'a//b', '/a', 'a/', 'a.', '.a', 'a/.b', 'a.lock', 'a\0b']) {
       expect(() => refArg(bad), bad).toThrow()
     }
     expect(shaArg('a'.repeat(40))).toBe('a'.repeat(40))

@@ -48,8 +48,9 @@ export function hereActions(list: BranchList, operation: GitOperationKind | null
   const at = list.local.find(b => b.isCurrent) ?? null
   const upstream = at?.upstream ?? null
   const noRemote: Said | undefined = !list.remotes.length && !upstream ? ['m.git.noRemote'] : undefined
-  const noBranch: Said | undefined = at ? undefined : ['m.git.noBranch']
   const stopped: Said | undefined = operation ? ['m.git.finishFirst'] : undefined
+  // A rebase stands on no branch until it is over, and git lets no one switch before.
+  const noBranch: Said | undefined = at ? undefined : stopped ?? ['m.git.noBranch']
   return [
     {
       id: 'update',

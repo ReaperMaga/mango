@@ -10,7 +10,7 @@ import type { GitChange } from '../types'
 
 /**
  * The preview's branches: what `branches.ts` and `operation.ts` ask, answered from its made-up history. In `shop-api`
- * (on `feat/orders`) `feat/receipts` merges cleanly, `feat/pricing` stops on two conflicts, `spike/…` is not merged and
+ * (on `feat/orders`) `feat/receipts` merges cleanly, `feat/pricing` stops on three conflicts (one no text), `spike/…` is not merged and
  * `fix/rounding` is checked out in a worktree.
  */
 
@@ -30,6 +30,7 @@ const heldBy = (repo: PreviewRepo, name: string) => (repo.trees?.() ?? []).find(
 const RATES = 'src/pricing/rates.ts'
 const DISCOUNTS = 'src/pricing/discounts.ts'
 const LEGACY = 'src/legacy/cart.ts'
+const PHOTO = 'assets/price-list.png'
 const LONG = 'spike/full-text-search-across-orders-customers-and-refunds-with-typo-tolerance'
 
 const discounts = (rule: string) => `diff --git a/${DISCOUNTS} b/${DISCOUNTS}
@@ -56,6 +57,8 @@ index 3f1c2a9,8b0e4d1..0000000
   }
 `,
   [LEGACY]: `* Unmerged path ${LEGACY}\n`,
+  // No text: git leaves our version in the folder and says nothing about the lines.
+  [PHOTO]: `diff --cc ${PHOTO}\nindex 5d1f0c2,a90b7e4..0000000\nBinary files differ\n`,
   [RATES]: `diff --git a/${RATES} b/${RATES}
 new file mode 100644
 --- /dev/null
@@ -83,7 +86,7 @@ export function seedBranches(repo: PreviewRepo, state: PreviewGitState | null): 
   const pdf = add(base, PRIYA, 'Render a receipt as PDF', 28, [file('src/receipts/pdf.ts', 70, 0, 'A'), file('src/receipts/template.ts', 22, 0, 'A'), file('package.json', 4, 0)])
   const receipts = add(pdf, PRIYA, 'Email the receipt after payment', 20, [file('src/receipts/mail.ts', 33, 0, 'A'), file('src/payments/webhook.ts', 8, 5)])
   const cart = add(base, TOMAS, 'Drop the legacy cart', 70, [file(LEGACY, 0, 9, 'D')])
-  const table = add(cart, TOMAS, 'Read discounts from a table', 55, [file(RATES, 2, 0, 'A'), file(DISCOUNTS, 20, 8)])
+  const table = add(cart, TOMAS, 'Read discounts from a table', 55, [file(RATES, 2, 0, 'A'), file(DISCOUNTS, 20, 8), { path: PHOTO, status: 'M', added: null, deleted: null }])
   const pricing = add(table, TOMAS, 'Give members 8 %', 52, [file(RATES, 1, 1)])
   const early = past.findLast(id => h.commits.get(id)!.time < Date.now() - 610 * HOUR)!
   const heads: Record<string, string> = {
@@ -133,7 +136,7 @@ function stopMerge(h: History, repo: PreviewRepo, name: string, target: string):
   stops.set(repo, { op, target, before: snapshot(repo), later: [] })
   repo.changes = [...repo.changes, { path: RATES, kind: 'added', staged: true, additions: 2, deletions: 0 }]
   repo.diffs[RATES] = DIFFS[RATES]!
-  conflictIn(repo, [DISCOUNTS, LEGACY])
+  conflictIn(repo, [DISCOUNTS, LEGACY, PHOTO])
 }
 
 function stopRebase(h: History, repo: PreviewRepo, name: string, target: string, at: { step: number; steps: number; later: string[][] }): void {
@@ -146,7 +149,7 @@ function stopRebase(h: History, repo: PreviewRepo, name: string, target: string,
   }
   stops.set(repo, { op, target, before: snapshot(repo), later: at.later })
   goTo(h, repo, null, target)
-  conflictIn(repo, [DISCOUNTS, LEGACY])
+  conflictIn(repo, [DISCOUNTS, LEGACY, PHOTO])
 }
 
 const mergeMessage = (repo: PreviewRepo, name: string) => `Merge branch '${name}'${repo.branch && repo.branch !== 'main' ? ` into ${repo.branch}` : ''}`
@@ -252,6 +255,13 @@ previewGit('ls-files', (repo, args) => {
   return stages.map(n => `100644 ${HEAD} ${n}\t${at!.path}\0`).join('')
 })
 
+// Its versions in the index, as `takenWhole` compares them.
+const version = (repo: PreviewRepo, arg: string | undefined) => {
+  const [, n, path] = /^:([1-3]):(.+)$/.exec(arg ?? '') ?? []
+  return path !== undefined && conflicted(repo).some(c => c.path === path) && !(path === LEGACY && n === '3') ? path : null
+}
+previewGit('cat-file', (repo, args) => (args[1] !== '-s' ? null : version(repo, args[2]) ? '2048\n' : previewFailed('fatal: path is not in the index', 128)))
+
 previewGit('restore', (repo, args) => {
   const side = args.find(a => a === '--ours' || a === '--theirs')
   const at = side && stuck(repo, args)
@@ -340,7 +350,9 @@ function forget(h: History, repo: PreviewRepo, name: string): void {
 
 /* ---------- reads ---------- */
 
-previewGit('remote', (_repo, args) => (args.length === 1 ? 'origin\n' : null))
+previewGit('remote', (repo, args) => (args.length === 1 ? 'origin\n' : args[1] === '-v' ? `origin\thttps://github.com/acme/${repo.dir?.split('/').at(-1) ?? 'app'}.git (fetch)\n` : null))
+// Nothing is set here.
+previewGit('config', () => previewFailed(''))
 previewGit('check-ref-format', (_repo, args) => (/[\s~^:?*[\\]|\.\.|\/$|\.lock$/.test(args.at(-1)!) ? previewFailed('') : `${args.at(-1)}\n`))
 previewGit('show-ref', (repo, args) => (args.includes('--verify') ? (historyOf(repo).refs.has(args.at(-1)!) ? '' : previewFailed('')) : null))
 previewGit('worktree', (repo, args) => (args[1] === 'list'
@@ -354,6 +366,8 @@ previewGit('rev-parse', (repo, args) => (args.includes('--show-toplevel') ? `${r
 
 previewGit('for-each-ref', (repo, args) => {
   const h = historyOf(repo)
+  // What `requestBlock` asks: `main` is the default branch.
+  if (args.includes('--format=%(refname) %(symref)')) return h.refs.has('refs/remotes/origin/main') ? 'refs/remotes/origin/HEAD refs/remotes/origin/main\nrefs/remotes/origin/main \n' : ''
   const wanted = args.slice(1).filter(a => !a.startsWith('-'))
   const refs = [...h.refs].filter(([ref]) => wanted.some(w => ref.startsWith(`${w}/`)))
   if (args.includes('--format=%(refname)')) return refs.map(([ref]) => `${ref}\n`).join('')
@@ -385,6 +399,10 @@ previewGit('rev-list', (repo, args) => {
 })
 
 previewGit('diff', (repo, args) => {
+  if (args.includes('--numstat') && args.at(-1) === '--' && args.at(-2)!.startsWith(':')) {
+    const [a, b] = args.slice(-3, -1).map(arg => version(repo, arg))
+    return !a || !b ? previewFailed('fatal: bad revision', 128) : a === PHOTO ? `-\t-\t${a}\n` : `1\t1\t${a}\n`
+  }
   const [from, to] = args.slice(-2)
   if (args[1] !== '--numstat' || to !== 'HEAD' || !/^[0-9a-f]{40}$/.test(from!)) return null
   return single(range(repo, `${from}..HEAD`) ?? []).flatMap(c => c.files.map(f => `${f.added ?? '-'}\t${f.deleted ?? '-'}\t${f.path}\n`)).join('')

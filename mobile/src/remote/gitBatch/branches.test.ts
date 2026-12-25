@@ -12,8 +12,9 @@ import {
 } from './branches'
 import { parsePreviewGit, previewOperation, seedBranches, type PreviewGitState } from './branchesPreview'
 import { readCommit, readGraph } from './graph'
-import { abortOperation, conflictHistory, ConflictsError, continueOperation, skipOperation, takeSide } from './operation'
+import { abortOperation, conflictHistory, ConflictsError, continueOperation, skipOperation, takenWhole, takeSide } from './operation'
 import { runPreview, type PreviewRepo } from './preview'
+import { requestBlock } from './request'
 
 const chats = vi.hoisted(() => ({ threads: {} as Record<string, object>, elsewhere: {} as Record<string, object> }))
 vi.mock('@/state/threads', async () => ({
@@ -21,6 +22,7 @@ vi.mock('@/state/threads', async () => ({
   useThreads: { getState: () => chats },
 }))
 const { folderBusy } = await import('@/state/folderBusy')
+const { clearBranches, leftToClear } = await import('@/screens/branches/work')
 
 /* ---------- a scratch repository, reached by the real backend's own command lines ---------- */
 
@@ -203,6 +205,28 @@ describe('branches of a real repository', SLOW, () => {
     await expect(createBranch(real, r.path, 'HEAD', null, false)).rejects.toThrow('"HEAD" is not a valid branch name')
   })
 
+  it('works with a branch called +main, and with one called @, which is not HEAD', async () => {
+    const r = two()
+    r.git('branch', '+main', 'feat/x')
+    r.git('switch', '-q', '-c', 'at', 'main')
+    r.commit('at work', { at: 'at' })
+    r.git('switch', '-q', 'main')
+    r.git('branch', '@', 'at')
+    expect(await list(r)).toEqual(['+main', '@', 'at', 'feat/x', 'main'])
+    expect((await readGraph(real, r.path, { limit: 9, refs: ['@'] })).commits.map(c => c.subject)).toEqual(['at work', 'base'])
+    expect((await readGraph(real, r.path, { limit: 9, refs: ['+main'] })).commits.map(c => c.subject)).toEqual(['feature work', 'base'])
+    expect(await mergeBranch(real, r.path, '@')).toMatch(/^Merged 1 commit from @ into main\./)
+    expect(await mergeBranch(real, r.path, '+main')).toMatch(/^Merged 1 commit from \+main into main\./)
+    await createBranch(real, r.path, 'late', '@', false)
+    expect(r.oid('late')).toBe(r.oid('refs/heads/@'))
+    await checkoutBranch(real, r.path, '+main')
+    expect(r.git('branch', '--show-current').trim()).toBe('+main')
+    await renameBranch(real, r.path, '@', '+late')
+    await checkoutBranch(real, r.path, 'main')
+    await deleteBranch(real, r.path, '+main', false, false)
+    expect(await list(r)).toEqual(['+late', 'at', 'feat/x', 'late', 'main'])
+  })
+
   it('takes the branch when a tag has its name', async () => {
     const r = two()
     r.git('tag', 'feat/x', 'main')
@@ -347,6 +371,24 @@ describe('deleting a branch', SLOW, () => {
     await abortOperation(real, w.path)
     expect(await deleteBranch(real, r.path, 'held', true, true)).toBe(w.path)
     expect([w.has('a.txt'), await list(r)]).toEqual([false, ['feat/x', 'main']])
+  })
+
+  it('clears many, and then asks only about the one that could not go', async () => {
+    const r = two()
+    r.git('branch', 'done')
+    r.git('merge', '-q', '--ff-only', 'feat/x')
+    const w = tree(r, 'feat/x')
+    w.write('b.txt', 'edited\n')
+    const clear = async (branches: Awaited<ReturnType<typeof listBranches>>['local']) =>
+      clearBranches(real, r.path, branches.filter(b => b.name !== 'main'), false, key => key, e => (e as Error).message)
+    const { local } = await listBranches(real, r.path)
+    const done = await clear(local)
+    expect([done.deleted, done.failed.map(f => f.name), done.failed[0]!.why]).toEqual([['done'], ['feat/x'], expect.stringMatching(/uncommitted changes/)])
+    const left = (await leftToClear(real, r.path, local, done))!
+    expect([left.local.map(b => b.name).toSorted(), left.unmerged]).toEqual([['feat/x', 'main'], null])
+    w.git('restore', '.')
+    const again = await clear([...left.local])
+    expect([again, await leftToClear(real, r.path, left.local, again)]).toEqual([{ deleted: ['feat/x'], unmerged: [], failed: [], trees: 1 }, null])
   })
 
   it('forgets a worktree whose folder is gone', async () => {
@@ -511,18 +553,21 @@ describe('the preview\'s branches', () => {
     expect((await listBranches(git, path)).local.find(x => x.isCurrent)).toMatchObject({ name: 'feat/export', upstream: 'origin/feat/export' })
   })
 
-  it('merges one cleanly, stops the other on two conflicts and ends it with a commit', async () => {
+  it('merges one cleanly, stops the other on three conflicts and ends it with a commit', async () => {
     const { git, path, repo } = shop()
     expect(await mergeBranch(git, path, 'feat/receipts')).toBe('Merged 2 commits from feat/receipts into feat/orders.\n5 files changed, +137 \u22125')
     expect(await mergeBranch(git, path, 'feat/receipts')).toBe('feat/orders already has every commit from feat/receipts.')
     expect(await deleteBranch(git, path, 'feat/receipts', false, false)).toBeNull()
     const e = await refused(mergeBranch(git, path, 'feat/pricing'))
-    expect((e as ConflictsError).files).toHaveLength(2)
+    expect((e as ConflictsError).files).toHaveLength(3)
     expect((await conflictHistory(git, path)).theirs).toEqual(['Give members 8 %', 'Read discounts from a table', 'Drop the legacy cart'])
     await takeSide(git, path, 'src/pricing/discounts.ts', 'theirs')
     await takeSide(git, path, 'src/legacy/cart.ts', 'theirs')
-    await expect(continueOperation(git, path)).rejects.toThrow('1 file still has conflicts.')
-    await git.gitBatch(path, [{ args: ['add', '--', 'src/pricing/discounts.ts'] }], { write: true })
+    const photo = 'assets/price-list.png'
+    expect([await takenWhole(git, path, photo), await takenWhole(git, path, 'src/pricing/discounts.ts')]).toEqual([true, false])
+    await expect(continueOperation(git, path)).rejects.toThrow('2 files still have conflicts.')
+    await git.gitBatch(path, [{ args: ['add', '--', 'src/pricing/discounts.ts', photo] }], { write: true })
+    expect(await takenWhole(git, path, photo)).toBe(false)
     const [amend] = await git.gitBatch(path, [{ args: ['commit', '--amend', '-F', '-'], stdin: 'x' }], { write: true })
     expect([amend!.code, await git.gitOperation(path)]).toEqual([128, expect.objectContaining({ kind: 'merge' })])
     await git.gitBatch(path, [{ args: ['commit', '-F', '-'], stdin: 'x' }], { write: true })
@@ -530,10 +575,19 @@ describe('the preview\'s branches', () => {
     expect(await mergeBranch(git, path, 'feat/pricing')).toMatch(/already has every commit/)
   })
 
+  it('has something to open a pull request for on a branch with work, and nothing on main', async () => {
+    const { git, path } = shop()
+    expect(await requestBlock(git, path)).toBeNull()
+    await createBranch(git, path, 'fresh', 'main', true)
+    expect(await requestBlock(git, path)).toEqual({ why: 'nothingNew', base: 'main' })
+    await checkoutBranch(git, path, 'main')
+    expect(await requestBlock(git, path)).toEqual({ why: 'onBase', base: 'main' })
+  })
+
   it('starts in the middle of a merge or a rebase', async () => {
     expect([undefined, '?git=merge', '?mock=slow&git=rebase', '?git=x'].map(parsePreviewGit)).toEqual([null, 'merge', 'rebase', null])
     const merge = shop('merge')
-    expect(merge.repo.changes.map(c => c.kind)).toEqual(['added', 'conflicted', 'conflicted'])
+    expect(merge.repo.changes.map(c => c.kind)).toEqual(['added', 'conflicted', 'conflicted', 'conflicted'])
     await abortOperation(merge.git, merge.path)
     expect([merge.repo.changes, await merge.git.gitOperation(merge.path)]).toEqual([[], null])
     const rebase = shop('rebase')
@@ -569,5 +623,49 @@ describe('the preview\'s branches', () => {
     expect(await fetchRemote(git, path)).toBe('Fetched: 1 branch updated.\nfeat/orders is 1 commit behind origin/feat/orders. Update to bring them in.')
     expect(await pullBranch(git, path)).toBe('Pulled 1 commit into feat/orders.\n2 files changed, +15 \u22124')
     expect(await pullBranch(git, path)).toBe('feat/orders is already up to date with origin/feat/orders.')
+  })
+})
+
+describe('whether a pull request can be opened', { timeout: 30_000, concurrent: true }, () => {
+  it('needs a remote, a branch of its own and a commit the default branch lacks', async () => {
+    const alone = two()
+    expect(await requestBlock(real, alone.path)).toEqual({ why: 'noRemote' })
+    const { r } = shared()
+    expect(await requestBlock(real, r.path)).toEqual({ why: 'onBase', base: 'main' })
+    // Also with a commit of its own: opening one would push it to `main` first.
+    r.commit('mine')
+    expect(await requestBlock(real, r.path)).toEqual({ why: 'onBase', base: 'main' })
+    r.git('switch', '-q', '-c', 'fresh', 'origin/main')
+    expect(await requestBlock(real, r.path)).toEqual({ why: 'nothingNew', base: 'main' })
+    r.write('a.txt', 'not committed\n')
+    expect(await requestBlock(real, r.path)).toEqual({ why: 'nothingNew', base: 'main' })
+    r.commit('work')
+    expect(await requestBlock(real, r.path)).toBeNull()
+    r.git('switch', '-q', '--detach')
+    expect(await requestBlock(real, r.path)).toEqual({ why: 'detached' })
+  })
+
+  it('knows the default branch by its name where the remote never said it, and lets the forge decide where it can\'t', async () => {
+    const { r } = shared()
+    r.git('remote', 'set-head', 'origin', '--delete')
+    expect(await requestBlock(real, r.path)).toEqual({ why: 'onBase', base: 'main' })
+    const never = two()
+    never.git('remote', 'add', 'origin', 'https://github.com/acme/app.git')
+    expect(await requestBlock(real, never.path)).toBeNull()
+    // A default branch of another name, and a feature branch that is up to date with it.
+    r.git('update-ref', 'refs/remotes/origin/trunk', 'refs/remotes/origin/feat/x')
+    r.git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk')
+    expect(await requestBlock(real, r.path)).toEqual({ why: 'nothingNew', base: 'trunk' })
+  })
+
+  it('goes from a fork\'s main into the other repository\'s', async () => {
+    const { r } = shared()
+    r.git('remote', 'add', 'upstream', 'https://github.com/acme/app.git')
+    r.git('update-ref', 'refs/remotes/upstream/main', 'refs/remotes/origin/main')
+    expect(await requestBlock(real, r.path)).toEqual({ why: 'nothingNew', base: 'main' })
+    r.commit('mine')
+    expect(await requestBlock(real, r.path)).toBeNull()
+    r.git('config', 'remote.pushDefault', 'upstream')
+    expect(await requestBlock(real, r.path)).toEqual({ why: 'onBase', base: 'main' })
   })
 })

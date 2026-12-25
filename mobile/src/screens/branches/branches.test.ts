@@ -1,26 +1,23 @@
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Thread } from '~/types/chat'
 import type { GitOperation, GitOperationKind } from '~/types/ipc'
 import type { Translate } from '@/i18n'
 import { translate } from '@/i18n/translate'
+import { DIFF_TRUNCATED } from '@/remote/git'
 import { UnmergedError, type BranchList, type LocalBranch } from '@/remote/gitBatch'
 import type { BranchRow } from './rows'
 
 vi.mock('@/remote', () => ({ backend: {} }))
 vi.mock('@/state/envs', () => ({ useEnvs: { getState: () => ({ byId: () => ({ id: 'h1' }) }) } }))
 vi.mock('@/remote/chatSync', () => ({ attachRemoteChats: vi.fn(), noteSaved: vi.fn() }))
-const removing = vi.hoisted(() => ({ deleteBranch: vi.fn() }))
+const removing = vi.hoisted(() => ({ deleteBranch: vi.fn(), listBranches: vi.fn() }))
 vi.mock('@/remote/gitBatch', async original => ({ ...await original<object>(), ...removing }))
 
 const { useThreads } = await import('@/state/threads')
 const { usePrefs } = await import('@/state/prefs')
 const { branchActions, branchLine, branchMeta, clearable, clearedText, hereActions, resultLines, typedName } = await import('./rows')
 const { abortWords, headline, parts, progress, question, sides, unready } = await import('./merging')
-const { clearBranches, forgetWorktree, removeBranch } = await import('./work')
+const { clearBranches, forgetWorktree, leftToClear, removeBranch } = await import('./work')
 const { chatForConflicts, solveConflicts } = await import('./solve')
 
 const tr: Translate = (key, params, count) => translate('en', key, params, count)
@@ -53,6 +50,8 @@ describe('the branch checked out', () => {
   it('leaves the folder alone while something is in progress', () => {
     const list = listOf([branch('main', { isCurrent: true, upstream: 'origin/main' })])
     expect(here(list, 'merge')).toMatchObject({ update: [expect.anything(), tr('m.git.finishFirst')], fetch: ['Fetch', null], push: ['Push', null], new: [expect.anything(), tr('m.git.finishFirst')] })
+    // A stopped rebase stands on no branch: that one can't be left before it is over.
+    expect(here(listOf([branch('main')]), 'rebase')).toMatchObject({ update: [expect.anything(), tr('m.git.finishFirst')], push: ['Push', tr('m.git.finishFirst')] })
   })
 })
 
@@ -143,6 +142,21 @@ describe('deleting', () => {
     expect(clearedText({ deleted: [], unmerged: [], failed: [{ name: 'c', why: 'locked' }], trees: 0 }, tr)).toBe('1 branch could not be deleted.\nc: locked')
   })
 
+  it('asks again only about what is still there', async () => {
+    const [a, b, c, main] = ['a', 'b', 'c', 'main'].map(n => branch(n)) as [LocalBranch, LocalBranch, LocalBranch, LocalBranch]
+    const names = (left: Awaited<ReturnType<typeof leftToClear>>) => left && [left.local, left.unmerged].map(l => l?.map(x => x.name) ?? null)
+    const done = { deleted: ['a'], unmerged: [] as string[], failed: [{ name: 'c', why: 'locked' }], trees: 0 }
+    removing.listBranches.mockResolvedValue(listOf([c, main]))
+    expect(names(await leftToClear(git, SHOP, [a, c, main], done))).toEqual([['c', 'main'], null])
+    // The branch went, only its worktree stayed.
+    removing.listBranches.mockResolvedValue(listOf([main]))
+    expect(await leftToClear(git, SHOP, [a, c, main], done)).toBeNull()
+    removing.listBranches.mockResolvedValue(listOf([b, c, main]))
+    expect(names(await leftToClear(git, SHOP, [a, b, c, main], { ...done, unmerged: ['b'] }))).toEqual([['b', 'c', 'main'], ['b']])
+    removing.listBranches.mockRejectedValue(new Error('offline'))
+    expect(names(await leftToClear(git, SHOP, [a, c, main], done))).toEqual([['c', 'main'], null])
+  })
+
   it('parts a sentence from what is under it', () => {
     expect(resultLines('Pulled 3 commits into main.\n12 files changed')).toEqual({ title: 'Pulled 3 commits into main.', detail: '12 files changed' })
     expect(resultLines('Pushed.')).toEqual({ title: 'Pushed.', detail: '' })
@@ -183,43 +197,12 @@ describe('something in progress', () => {
 })
 
 describe('marking a file resolved', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'mango-unready-'))
-  afterAll(() => rmSync(dir, { recursive: true, force: true }))
-  const git = (...args: string[]) => execFileSync('git', args, {
-    cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, HOME: dir, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', LC_ALL: 'C' },
-  })
-  const write = (file: string, text: string | Uint8Array) => writeFileSync(join(dir, file), text)
-  const commit = (message: string) => { git('add', '-A'); git('commit', '-qm', message) }
-  const state = (file: string, taken = false) => unready(git('diff', '--no-color', 'HEAD', '--', file), git('ls-files', '-u', '-z', '--', file), taken)
-
-  it('asks while markers are left or no side was picked, on a real merge', () => {
-    git('init', '-qb', 'main'); git('config', 'user.name', 'T'); git('config', 'user.email', 't@example.com')
-    write('text', 'a\nb\n'); write('gone', 'x\n'); write('bin', new Uint8Array([0, 1, 2]))
-    // Text that only shows markers and was committed that way.
-    write('doc', '<<<<<<< not a conflict\nb\n')
-    commit('base')
-    git('switch', '-qc', 'side')
-    write('text', 'a\nside\n'); write('bin', new Uint8Array([0, 3])); write('doc', '<<<<<<< not a conflict\nside\n'); rmSync(join(dir, 'gone'))
-    commit('side')
-    git('switch', '-q', 'main')
-    write('text', 'a\nmain\n'); write('bin', new Uint8Array([0, 4])); write('gone', 'main\n'); write('doc', '<<<<<<< not a conflict\nmain\n')
-    commit('main')
-    expect(() => git('merge', 'side')).toThrow()
-
-    expect(state('text')).toEqual({ markers: 1 })
-    // Taking a side is not enough when the file was changed since.
-    expect(state('text', true)).toEqual({ markers: 1 })
-    write('text', 'a\nboth\n')
-    expect(state('text')).toBeNull()
-    expect(state('gone')).toBe('noSide')
-    expect(state('gone', true)).toBeNull()
-    expect(state('doc')).toEqual({ markers: 1 })
-    write('doc', '<<<<<<< not a conflict\nboth\n')
-    expect(state('doc')).toBeNull()
-    git('checkout', '--theirs', '--', 'bin')
-    expect(state('bin')).toBe('noSide')
-    expect(state('bin', true)).toBeNull()
+  it('asks while markers are left, and for a side where the file is taken whole', () => {
+    const marked = 'diff --cc a\n++<<<<<<< HEAD\n +a\n++=======\n+ b\n++>>>>>>> side\n'
+    expect([unready(marked, false, false), unready(marked, true, true), unready('+a\n', false, false)]).toEqual([{ markers: 1 }, { markers: 1 }, null])
+    expect([unready('', true, false), unready('', true, true)]).toEqual(['noSide', null])
+    // What a cut off diff holds further down nobody knows.
+    expect([unready(`+a\n${DIFF_TRUNCATED}\n`, false, false), unready(`+a\n${DIFF_TRUNCATED}\n`, false, true)]).toEqual(['noSide', null])
   })
 })
 

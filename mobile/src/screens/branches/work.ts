@@ -1,10 +1,10 @@
 import { parseEnvPath } from '~/utils/envPath'
 import type { Translate } from '@/i18n'
 import type { RemoteBackend } from '@/remote/types'
-import { deleteBranch, UnmergedError, type LocalBranch } from '@/remote/gitBatch'
+import { deleteBranch, listBranches, UnmergedError, type LocalBranch } from '@/remote/gitBatch'
 import { folderBusy } from '@/state/folderBusy'
 import { useThreads } from '@/state/threads'
-import type { Cleared } from './rows'
+import { clearable, type Cleared } from './rows'
 
 type Git = Pick<RemoteBackend, 'gitBatch' | 'gitWorktreeRemove'>
 
@@ -53,4 +53,16 @@ export async function clearBranches(git: Git, path: string, branches: readonly L
     }
   }
   return out
+}
+
+/**
+ * What there is to ask about once more after some could not be deleted, from the branches as they are now: a branch can be
+ * gone although its worktree could not be removed. The unmerged ones come first. Null: nothing is left.
+ */
+export async function leftToClear(
+  git: Git, path: string, before: readonly LocalBranch[], done: Cleared,
+): Promise<{ local: readonly LocalBranch[]; unmerged: readonly LocalBranch[] | null } | null> {
+  const local = await listBranches(git, path).then(l => l.local, () => before.filter(b => !done.deleted.includes(b.name)))
+  const unmerged = local.filter(b => done.unmerged.includes(b.name))
+  return unmerged.length ? { local, unmerged } : clearable(local).go.length ? { local, unmerged: null } : null
 }

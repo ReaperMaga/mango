@@ -3,7 +3,7 @@ import { utf8Encode } from '../bytes'
 import { cleanRel, DIFF_CAP, errorOf, finishDiff, isNewFileDiff, outputOf, parseNumstat } from '../git'
 import type { RemoteBackend } from '../types'
 import './graphPreview'
-import { refArg } from './refs'
+import { revArg } from './refs'
 import type { GitCommand, GitResult } from './types'
 
 /**
@@ -138,7 +138,7 @@ function logArgs(q: GraphQuery, limit: number, withHead: boolean): string[] {
   ]
 }
 
-const revisions = (q: GraphQuery) => (q.refs ?? []).map(r => r.trim()).filter(Boolean).map(r => (r === 'HEAD' ? r : refArg(r)))
+const revisions = (q: GraphQuery) => (q.refs ?? []).map(r => r.trim()).filter(Boolean).map(r => (r === 'HEAD' ? r : revArg(r)))
 
 /** A page of the history, newest first in `--date-order` (a parent never before its children). One round trip. */
 export async function readGraph(git: Git, path: string, q: GraphQuery): Promise<GitGraph> {

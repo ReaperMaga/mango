@@ -7,6 +7,7 @@ import { onFilesChanged } from '@/agents/run'
 import { ChangeRow, splitPath } from '@/chat/ChangeRow'
 import { useT } from '@/i18n'
 import type { StoppedOperation } from '@/remote/gitBatch'
+import { ActionDock } from '@/screens/ActionDock'
 import { ConfirmBox } from '@/screens/ConfirmBox'
 import { useConflictSheet, type RunStep } from '@/screens/ConflictSheet'
 import { MergeBanner } from '@/screens/MergeBanner'
@@ -40,7 +41,9 @@ export function ChangesPage({ path, chat }: { path: string; chat: string }) {
   const router = useRouter()
   const headerHeight = useHeaderHeight()
   const { known, error, busy, notice, pending } = useFolder(path)
-  const request = useOpenRequest(path, chat)
+  /** Counts up when the folder is looked at again: its remotes may have changed too. */
+  const [looks, setLooks] = useState(0)
+  const request = useOpenRequest(path, chat, known ? [looks, known.oid, known.branch, known.upstream].join('\n') : null)
   const [refreshing, setRefreshing] = useState(false)
   const [query, setQuery] = useState('')
   /** The row whose menu is open, kept while the sheet slides away. */
@@ -51,7 +54,10 @@ export function ChangesPage({ path, chat }: { path: string; chat: string }) {
   /** Undefined until it was read. A merge brings its message and is finished with the commit box; the others make their own commits. */
   const [operation, setOperation] = useState<StoppedOperation | null>()
 
-  const read = useCallback(() => changes.refresh(path), [path])
+  const read = useCallback(() => {
+    setLooks(n => n + 1)
+    return changes.refresh(path)
+  }, [path])
   useFocusEffect(useCallback(() => { void read() }, [read]))
   useEffect(() => onFilesChanged((p) => { if (p === path || p.startsWith(`${path}/`)) void read() }), [path, read])
   const refresh = async () => {
@@ -110,6 +116,8 @@ export function ChangesPage({ path, chat }: { path: string; chat: string }) {
   const newFiles = losing.filter(f => f.worktree === '?').length
   const clean = !staged.length && !unstaged.length
   const locked = busy === 'commit' || busy === 'step'
+  /** Until the operation was read, conflicts say that something else than a plain commit may be due. */
+  const commits = (operation ? merging : operation === null || !conflicts) && (!clean || drafted || merging)
   const openDiff = (row: Row) => router.push({ pathname: '/diff', params: { path, file: row.path, staged: row.side === 'staged' ? '1' : '0' } })
   const hold = (row: Row) => {
     haptic('select')
@@ -148,9 +156,6 @@ export function ChangesPage({ path, chat }: { path: string; chat: string }) {
           onPress={() => void changes.push(path).then(ok => haptic(ok ? 'success' : 'warning'))}
         />
       </View>
-      {error ? <Banner tone="error" title={tr('git.panel.couldNotRefresh')} message={error} action={<Button label={tr('common.actions.retry')} size="sm" onPress={() => void refresh()} />} /> : null}
-      {notice ? <Banner tone={notice.tone} title={notice.title} message={notice.text} onDismiss={() => changes.say(path, null)} /> : null}
-      {request.banner}
       {clean ? null : <SearchField label={tr('git.panel.filterFiles')} value={query} onChangeText={setQuery} />}
     </View>
   )
@@ -172,7 +177,7 @@ export function ChangesPage({ path, chat }: { path: string; chat: string }) {
           ListEmptyComponent={clean
             ? <EmptyState title={tr('git.panel.noChanges')} body={!oid ? tr('git.noCommits') : ahead ? tr('m.gitChanges.waiting', undefined, ahead) : tr('m.gitChanges.clean')} />
             : <EmptyState title={tr('shell.menu.noMatches')} />}
-          ListFooterComponent={branch && oid && !operation ? <View style={s.foot}>{request.row(branch, !!busy)}</View> : undefined}
+          ListFooterComponent={oid && !operation ? <View style={s.foot}>{request.row(branch, !!busy)}</View> : undefined}
           renderItem={({ item }) => {
             if ('head' in item) {
               const { head: section, rows } = item
@@ -218,8 +223,16 @@ export function ChangesPage({ path, chat }: { path: string; chat: string }) {
           }}
         />
       </Gutter.Provider>
-      {/* Until it was read, conflicts say that something else than a plain commit may be due. */}
-      {(operation ? merging : operation === null || !conflicts) && (!clean || drafted || merging)
+      {error || notice || request.banner
+        ? (
+            <ActionDock last={!commits}>
+              {error ? <Banner tone="error" title={tr('git.panel.couldNotRefresh')} message={error} action={<Button label={tr('common.actions.retry')} size="sm" onPress={() => void refresh()} />} /> : null}
+              {notice ? <Banner tone={notice.tone} title={notice.title} message={notice.text} onDismiss={() => changes.say(path, null)} /> : null}
+              {request.banner}
+            </ActionDock>
+          )
+        : null}
+      {commits
         ? (
             <CommitBox
               path={path}

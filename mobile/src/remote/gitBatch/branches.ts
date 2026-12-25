@@ -5,7 +5,7 @@ import { count, explainSyncFailure, NO_REMOTE, parseWorktrees, type RawWorktree 
 import {
   change, changed, conflictedFiles, conflictLines, ConflictsError, saidBy, STATUS, statusIn, stoppedOnConflicts,
 } from './operation'
-import { branchRef, refArg, shaArg } from './refs'
+import { branchRef, refArg, revArg, shaArg } from './refs'
 import type { GitCommand, GitResult } from './types'
 
 /**
@@ -147,7 +147,7 @@ function checkName(r: GitResult, name: string): void {
 /** Whether a branch and a tag both have the name: git would take the tag. */
 const twice = (name: string): GitCommand[] => [exists(`refs/heads/${name}`), exists(`refs/tags/${name}`)]
 /** The name to hand git: as it is (a merge's message quotes it), unless a tag has it too. */
-const branchFirst = (name: string, [branch, tag]: readonly GitResult[]) => (ok(branch!) && ok(tag!) ? `heads/${name}` : name)
+const branchFirst = (name: string, [branch, tag]: readonly GitResult[]) => (ok(branch!) && ok(tag!) ? `heads/${name}` : revArg(name))
 
 /** A new branch at `from` (a branch, tag or commit; null: at HEAD), checked out when `checkout` is set. */
 export async function createBranch(git: Batch, path: string, name: string, from: string | null, checkout: boolean): Promise<void> {

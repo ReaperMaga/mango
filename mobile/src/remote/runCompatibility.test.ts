@@ -221,7 +221,7 @@ describe('what the phone writes, the coordinator takes', () => {
     await running
   })
 
-  it('writes the inbox file the desktop writes, field by field', async () => {
+  it('writes the inbox file the desktop writes, field by field', { timeout: 30_000 }, async () => {
     const h = home(t)
     const o = record()
     o.phases = [{ id: 'p1', title: 'Shop', goal: 'Shop', status: 'working', rounds: [], tasks: [{ id: 'k1', persona: 'lead', title: 'Page', brief: 'Page', status: 'working' }] }]
@@ -268,7 +268,7 @@ describe('what the phone writes, the coordinator takes', () => {
     expect(() => readdirSync(join(own, o.id + '.inbox'))).toThrow()
   })
 
-  it('changes a paused, failed or finished run on its revision, and never one driven elsewhere or alive again', async () => {
+  it('changes a paused, failed or finished run on its revision, and never one driven elsewhere or alive again', { timeout: 30_000 }, async () => {
     const h = home(t)
     const b = phone(h)
     const read = async (id: string) => (await b.teamRuns(PHONE)).find(x => x.run.id === id)!

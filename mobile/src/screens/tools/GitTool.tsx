@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { View } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { Trash2 } from 'lucide-react-native'
 import type { GitOperationKind } from '~/types/ipc'
@@ -15,12 +14,13 @@ import {
 import { problemText } from '@/run/problem'
 import { BranchSheet, type Ask } from '@/screens/branches/BranchSheet'
 import { branchLine, clearable, clearedText, hereActions, matches, resultLines, say, type BranchActionId, type BranchRow, type HereId } from '@/screens/branches/rows'
-import { clearBranches, dirOf, forgetWorktree, needFree, needFreeTree, removeBranch } from '@/screens/branches/work'
+import { clearBranches, forgetWorktree, leftToClear, needFree, needFreeTree, removeBranch } from '@/screens/branches/work'
+import { ActionDock } from '@/screens/ActionDock'
 import { MergeBanner } from '@/screens/MergeBanner'
 import { messageOf } from '@/screens/names'
 import { ScreenScroll } from '@/screens/Screen'
-import { makeStyles, space } from '@/theme'
-import { Banner, Button, edge, EmptyState, haptic, icon, IconButton, ListRow, ListSection, SearchField, Spinner, Status, Text } from '@/ui'
+import { makeStyles } from '@/theme'
+import { Banner, Button, EmptyState, haptic, icon, IconButton, ListRow, ListSection, SearchField, Spinner, Status, Text } from '@/ui'
 
 /** Rows of a group drawn at once: a repository can have thousands of remote branches. */
 const PAGE = 100
@@ -34,7 +34,6 @@ export function GitTool({ path, base }: { path: string; base: string }) {
   const tr = useT()
   const s = useStyles()
   const router = useRouter()
-  const insets = useSafeAreaInsets()
   const [list, setList] = useState<BranchList | null>(null)
   const [trees, setTrees] = useState<GitWorktree[]>([])
   const [readError, setReadError] = useState('')
@@ -198,13 +197,17 @@ export function GitTool({ path, base }: { path: string; base: string }) {
         needFree(path, tr)
         const done = await clearBranches(backend, path, going, !!unmerged, tr, reason)
         const text = clearedText(done, tr)
-        if (done.unmerged.length) {
-          setAsk({ ...ask, unmerged: going.filter(b => done.unmerged.includes(b.name)) })
+        if (!done.unmerged.length && !done.failed.length) return text
+        const left = await leftToClear(backend, path, local, done)
+        haptic('warning')
+        if (left) {
+          setAsk({ view: 'clear', ...left })
           setSheetError(text)
-          return false
+        } else {
+          setOpen(false)
+          setSaid({ text, failed: true })
         }
-        if (done.failed.length) throw new Error(text)
-        return text
+        return false
       }, true)
     } else if (ask?.view === 'tree') {
       const folder = ask.path
@@ -362,14 +365,14 @@ export function GitTool({ path, base }: { path: string; base: string }) {
       </ScreenScroll>
       {result
         ? (
-            <View style={[s.dock, { paddingBottom: Math.max(insets.bottom, space[3]) }]}>
+            <ActionDock last>
               <Banner
                 tone={said!.failed ? 'error' : undefined}
                 title={result.detail ? result.title : undefined}
                 message={result.detail || result.title}
                 onDismiss={() => setSaid(null)}
               />
-            </View>
+            </ActionDock>
           )
         : null}
       <BranchSheet
@@ -390,6 +393,4 @@ export function GitTool({ path, base }: { path: string; base: string }) {
 
 const useStyles = makeStyles(t => ({
   screen: { flex: 1, backgroundColor: t.colors.bgCanvas },
-  /** What an action said stays in sight, wherever the page was scrolled to. */
-  dock: { paddingHorizontal: edge.start, paddingTop: space[2] },
 }))

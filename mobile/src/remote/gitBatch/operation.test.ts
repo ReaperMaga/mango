@@ -9,8 +9,9 @@ import { createSshBackend } from '../sshBackend'
 import type { Env } from '../types'
 import {
   abortOperation, cleanMessage, conflictHistory, ConflictsError, continueOperation, FILES, mergedName, ontoName, parseOperation, parseState,
-  skipOperation, STATE, stateWords, stoppedOnConflicts, takeSide,
+  skipOperation, STATE, stateWords, stoppedOnConflicts, takenWhole, takeSide,
 } from './operation'
+import { readUnready } from '@/screens/branches/merging'
 
 /* ---------- a scratch repository, reached by the real backend's own command lines ---------- */
 
@@ -213,6 +214,47 @@ describe('ways out, on real repositories', { timeout: 30_000, concurrent: true }
     expect(await continueOperation(real, r.path)).toBe('Merge finished.')
     expect(r.subjects()[0]).toBe("Merge branch 'side'")
     expect(r.git('status', '--porcelain')).toBe('')
+  })
+
+  it('asks for a side before a file is marked resolved that git could not merge by lines', async () => {
+    const r = new Repo()
+    const bytes = (file: string, ...of: number[]) => writeFileSync(join(r.dir, file), new Uint8Array(of))
+    r.write('text', 'a\nb\n'); r.write('gone', 'x\n'); bytes('bin', 0, 1, 2); bytes('-odd [b].png', 0, 1); r.write('was bin', 'text\n')
+    // Text that only shows markers and was committed that way.
+    r.write('doc', '<<<<<<< not a conflict\nb\n')
+    r.commit('base')
+    r.git('switch', '-q', '-c', 'side')
+    r.write('text', 'a\nside\n'); bytes('bin', 0, 3); bytes('-odd [b].png', 0, 3); r.write('was bin', 'side\n'); r.write('doc', '<<<<<<< not a conflict\nside\n'); rmSync(join(r.dir, 'gone'))
+    bytes('new', 0, 3)
+    r.write('large', `side\n${'x\n'.repeat(2_700_000)}`)
+    r.commit('side')
+    r.git('switch', '-q', 'main')
+    r.write('text', 'a\nmain\n'); bytes('bin', 0, 4); bytes('-odd [b].png', 0, 4); bytes('was bin', 0, 4); r.write('gone', 'main\n'); r.write('doc', '<<<<<<< not a conflict\nmain\n')
+    bytes('new', 0, 4)
+    r.write('large', `main\n${'x\n'.repeat(2_700_000)}`)
+    r.commit('main')
+    stops(r, 'merge', 'side')
+    const state = (file: string, taken = false) => readUnready(real, r.path, file, taken)
+
+    expect(await state('text')).toEqual({ markers: 1 })
+    // Taking a side is not enough when the file was changed since.
+    expect(await state('text', true)).toEqual({ markers: 1 })
+    r.write('text', 'a\nboth\n')
+    expect(await state('text')).toBeNull()
+    // Both sides changed them: ours is in the folder as it was, so the diff has nothing to say.
+    for (const file of ['bin', '-odd [b].png', 'was bin', 'new']) {
+      expect([file, await real.gitDiff(r.path, file), await state(file), await state(file, true)]).toEqual([file, '', 'noSide', null])
+    }
+    await takeSide(real, r.path, 'bin', 'theirs')
+    expect([await state('bin'), await state('bin', true)]).toEqual(['noSide', null])
+    expect([await state('gone'), await state('gone', true)]).toEqual(['noSide', null])
+    expect(await takenWhole(real, r.path, 'large')).toBe(true)
+    expect(await state('doc')).toEqual({ markers: 1 })
+    r.write('doc', '<<<<<<< not a conflict\nboth\n')
+    expect(await state('doc')).toBeNull()
+    r.git('add', '--', 'bin')
+    expect(await takenWhole(real, r.path, 'bin')).toBe(false)
+    await expect(takenWhole(real, r.path, '../x')).rejects.toThrow(/not a path inside/)
   })
 
   it('takes a side of a file named like an option', async () => {

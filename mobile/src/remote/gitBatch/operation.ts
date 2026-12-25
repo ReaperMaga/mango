@@ -195,6 +195,30 @@ export async function conflictedFiles(git: Pick<RemoteBackend, 'gitBatch'>, path
 /** Which stages the index holds in `git ls-files -u -z` output (1 base, 2 ours, 3 theirs). */
 const stagesIn = (out: string): number[] => out.split('\0').flatMap(r => /^\d+ [0-9a-f]+ ([1-3])\t/.exec(r)?.slice(1).map(Number) ?? [])
 
+/** A file larger than this is not merged line by line (the desktop's `BASE_CAP`). */
+const MERGE_CAP = 5 * 1024 * 1024
+
+/**
+ * Whether a file in conflict is taken whole, not merged line by line (the desktop's `wholeOnly`): a side deleted it, it
+ * is no text, or it is too large. Git leaves our version of such a file in the folder, without a marker in it: only the
+ * index's versions of it (1 base, 2 ours, 3 theirs) tell that a side is still to be picked. False once it is staged.
+ */
+export async function takenWhole(git: Pick<RemoteBackend, 'gitBatch'>, path: string, file: string): Promise<boolean> {
+  const stage = (n: number) => `:${n}:${cleanRel(file)}`
+  const size = (n: number): GitCommand => ({ args: ['cat-file', '-s', stage(n)] })
+  // Git's own judgement: it names no lines for a file that is not text on either side.
+  const compared = (a: number, b: number): GitCommand => ({ args: ['diff', '--no-color', '--numstat', stage(a), stage(b), '--'] })
+  const [listed, base, ours, theirs, ...lines] = await git.gitBatch(path, [
+    { args: ['ls-files', '-u', '-z', '--', file.startsWith('-') ? `./${file}` : file] },
+    size(1), size(2), size(3), compared(2, 3), compared(1, 2),
+  ])
+  if (listed!.code !== 0) throw new Error(saidBy(listed!, 'git ls-files'))
+  if (!stagesIn(listed!.out).length) return false
+  return ours!.code !== 0 || theirs!.code !== 0
+    || [base, ours, theirs].some(r => r!.code === 0 && Number(r!.out) > MERGE_CAP)
+    || lines.some(r => r.out.startsWith('-\t-\t'))
+}
+
 /**
  * Put one side's whole `file` in the folder; it stays in conflict until it is staged. A side that deleted
  * the file deletes it, which also settles the conflict: a git batch can't remove a file and leave it in conflict.

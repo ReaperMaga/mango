@@ -8,7 +8,7 @@ import { backend } from '@/remote'
 import { takeSide, type StoppedOperation } from '@/remote/gitBatch'
 import { changed } from '@/remote/gitBatch/operation'
 import { problemText } from '@/run/problem'
-import { sides, unready, type Unready } from '@/screens/branches/merging'
+import { readUnready, sides, type Unready } from '@/screens/branches/merging'
 import { chatForConflicts, solveConflicts } from '@/screens/branches/solve'
 import { needFree } from '@/screens/branches/work'
 import { ConfirmBox } from '@/screens/ConfirmBox'
@@ -103,11 +103,7 @@ export function useConflictSheet({ path, operation, files, runStep = atOnce, onC
   const resolve = (file: string, anyway: boolean) => void run('resolve', file, () => runStep(async () => {
     const name = file.startsWith('-') ? `./${file}` : file
     if (!anyway) {
-      const [diff, [stages]] = await Promise.all([
-        backend.gitDiff(path, file),
-        backend.gitBatch(path, [{ args: ['ls-files', '-u', '-z', '--', name] }]),
-      ])
-      const why = unready(diff, stages!.out, !!taken[file])
+      const why = await readUnready(backend, path, file, !!taken[file])
       if (why) return ask(file, why)
     }
     await changed(backend, path, 'add', '-A', '--', name)

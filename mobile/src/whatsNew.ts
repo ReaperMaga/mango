@@ -182,9 +182,9 @@ export const UNRELEASED: readonly WhatsNewItem[] = [
     'Добавляйте в индекс отдельные файлы, дополняйте последний коммит, решайте конфликты слияния и rebase или прерывайте их.',
   ] },
   { kind: 'new', text: [
-    'Merge, rebase, rename and delete branches, and read the history as a graph with branches and tags.',
-    'Merge, rebase, benenne und lösche Branches, und lies den Verlauf als Graph mit Branches und Tags.',
-    'Сливайте, перебазируйте, переименовывайте и удаляйте ветки, а историю смотрите как граф с ветками и тегами.',
+    'Merge, rebase, rename and delete branches, and read the Git log as a graph with branches and tags.',
+    'Merge, rebase, benenne und lösche Branches, und lies das Git-Log als Graph mit Branches und Tags.',
+    'Сливайте, перебазируйте, переименовывайте и удаляйте ветки, а Git-лог смотрите как граф с ветками и тегами.',
   ] },
   { kind: 'fix', text: [
     'Mission Control includes team decisions in Needs you and finds runs by branch or issue number.',

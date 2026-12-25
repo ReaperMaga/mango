@@ -74,7 +74,7 @@ export function ChangeRow({ change, onPress, onLongPress, staged = false, onStag
         disabled={!onPress && !onLongPress}
         accessibilityRole="button"
         accessibilityLabel={said}
-        accessibilityHint={tr('git.row.opensDiff')}
+        accessibilityHint={tr(change.kind === 'conflicted' ? 'm.gitChanges.opensConflict' : 'git.row.opensDiff')}
         accessibilityActions={a11yActions?.map(a => ({ name: a.id, label: a.label }))}
         onAccessibilityAction={onA11yAction ? e => onA11yAction(e.nativeEvent.actionName) : undefined}
         style={s.main}

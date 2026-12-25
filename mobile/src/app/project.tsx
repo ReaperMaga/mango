@@ -234,7 +234,7 @@ export default function ProjectScreen() {
                   accessibilityHint={git ? git.branch ?? tr('m.git.detached') : undefined}
                   onPress={tool('git')}
                 />
-                <ListRow title={tr('m.git.history')} leading={<History {...gray} />} onPress={() => router.push({ pathname: '/history', params: { path } })} />
+                <ListRow title={tr('shell.tools.gitLog')} leading={<History {...gray} />} onPress={() => router.push({ pathname: '/history', params: { path } })} />
               </>
             )}
         <ListRow title={tr('shell.tools.files')} leading={<Files {...gray} />} onPress={tool('files')} />
