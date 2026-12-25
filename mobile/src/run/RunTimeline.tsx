@@ -44,7 +44,7 @@ export function RunTimeline({ data, team }: RunPartProps) {
     <RunBody onRefresh={team.reload}>
       <View style={s.head}>
         <Text variant="headline" accessibilityRole="header">{t('teamUI.time.title')}</Text>
-        <Text variant="bodySm" tone="muted">{t(line.bars.length ? 'teamUI.time.lead' : 'graphUI.noHistory')}</Text>
+        <Text variant="bodySm" tone="muted">{t(line.bars.length ? 'm.runViews.lead' : 'graphUI.noHistory')}</Text>
         {notes.map(n => <Text key={n} variant="caption" tone="muted">{n}</Text>)}
       </View>
       {line.bars.length

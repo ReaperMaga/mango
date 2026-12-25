@@ -197,8 +197,8 @@ export function ListRow({
         // Words stand on the title's line; a mark alone, or beside something of the row's own, in the row's middle.
         <View style={[s.end, { height: first }, (!detail || !!trailing) && s.middle, off]} {...(beside ? DRAWN : null)}>
           {detail ? <Text variant="caption" tone={selected && detailTone === 'subtle' ? 'muted' : detailTone} numberOfLines={1} tabular style={s.detail}>{detail}</Text> : null}
-          {acc === 'chevron' ? <ChevronRight size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} /> : null}
-          {acc === 'check' ? <Check size={icon.size} strokeWidth={icon.stroke} color={t.colors.accentInk} /> : null}
+          {acc === 'chevron' ? <ChevronRight size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} style={s.mark} /> : null}
+          {acc === 'check' ? <Check size={icon.size} strokeWidth={icon.stroke} color={t.colors.accentInk} style={s.mark} /> : null}
         </View>
       )
     : null
@@ -261,4 +261,6 @@ const useStyles = makeStyles(t => ({
   middle: { alignSelf: 'center' },
   trailing: { alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: space[2], flexShrink: 0, maxWidth: '65%' },
   detail: { flexShrink: 1 },
+  /** Beside a long value the mark keeps its size (a browser would squeeze it). */
+  mark: { flexShrink: 0 },
 }))

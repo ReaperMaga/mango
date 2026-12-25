@@ -5,6 +5,7 @@ import {
   Settings, SlidersHorizontal, Smartphone, Sun, Trash2,
 } from 'lucide-react-native'
 import { treeLines } from '~/utils/treeLines'
+import { useT } from '@/i18n'
 import { makeStyles, space, useAppearance, useTheme, type Appearance } from '@/theme'
 import { ConfirmBox } from '@/screens/ConfirmBox'
 import { OptionSheet } from '@/screens/OptionSheet'
@@ -14,7 +15,10 @@ import {
   Tabs, Text, TextField, ToggleRow, UndoBar, type DotStatus, type SwipeAction,
 } from '@/ui'
 
-/** The kit itself, every control in every state, with sample data: what the desktop's parts look like on a phone. */
+/**
+ * The kit itself, every control in every state, with sample data: what the desktop's parts look like on a phone.
+ * A control says Mango's own words where it has them, so the longer German and Russian ones prove it too.
+ */
 
 const LONG = 'A very long name that does not fit in one line of a phone, whatever its text size'
 const STATUSES: DotStatus[] = ['idle', 'working', 'queued', 'running', 'waiting', 'done', 'error', 'archived']
@@ -32,6 +36,7 @@ export function Samples({ title, children }: { title: string; children: ReactNod
 
 /** Rows, trees, headings, folds, swipes. */
 export function KitLists() {
+  const tr = useT()
   const t = useTheme()
   const [open, setOpen] = useState(true)
   const [folded, setFolded] = useState(true)
@@ -43,8 +48,8 @@ export function KitLists() {
     { title: 'mango', depth: 0, folder: true },
     { title: 'Fix the flaky terminal test', depth: 1, status: 'running', subtitle: 'Editing pty.rs', age: '2m' },
     { title: 'Port the resize handler', depth: 2, status: 'done', age: '9m' },
-    { title: 'Check Windows', depth: 2, status: 'error', subtitle: 'Failed', age: '12m' },
-    { title: 'Add a settings page', depth: 1, status: 'waiting', subtitle: 'Needs your approval', age: '4m', strong: true },
+    { title: 'Check Windows', depth: 2, status: 'error', subtitle: tr('shell.status.error'), age: '12m' },
+    { title: 'Add a settings page', depth: 1, status: 'waiting', subtitle: tr('shell.chat.needsApproval'), age: '4m', strong: true },
     { title: 'Release notes for 0.60', depth: 1, status: 'done', age: '1h', strong: true },
     { title: LONG, depth: 1, status: 'working', age: '3d', selected: true },
   ]
@@ -52,12 +57,12 @@ export function KitLists() {
   const lines = treeLines(shown.map(r => r.depth))
 
   const settle: SwipeAction[] = [
-    { key: 'settle', label: 'Settle', icon: Check, tone: 'done', onPress: () => {} },
+    { key: 'settle', label: tr('shell.chat.markSettled'), icon: Check, tone: 'done', onPress: () => {} },
     { key: 'later', label: 'Later', icon: Clock, onPress: () => {} },
   ]
   return (
     <>
-      <ListSection title="Projects" aside={<IconButton icon={Plus} label="New project" size="sm" edge="end" />}>
+      <ListSection title={tr('shell.titlebar.projects')} aside={<IconButton icon={Plus} label={tr('project.new.title')} size="sm" edge="end" />}>
         {shown.map((r, i) => (
           <ListRow
             key={r.title}
@@ -80,32 +85,32 @@ export function KitLists() {
         <ListRow title={LONG} leading={<FolderIcon />} detail="12" accessory="none" onPress={() => {}} />
       </ListSection>
 
-      <ListSection title="Waiting for you" tint lead={<RipenessDot status="waiting" />} aside={<Badge label="1" tone="waiting" />}>
+      <ListSection title={tr('m.composer.waitsForYou')} tint lead={<RipenessDot status="waiting" />} aside={<Badge label="1" tone="waiting" />}>
         <SwipeRow actions={settle}>
-          <ListRow title="Swipe this row to the left" subtitle="Needs your answer" subtitleTone="waiting" leading={<RipenessDot status="waiting" />} detail="4m" accessory="none" onPress={() => {}} />
+          <ListRow title="Swipe this row to the left" subtitle={tr('shell.chat.needsAnswer')} subtitleTone="waiting" leading={<RipenessDot status="waiting" />} detail="4m" accessory="none" onPress={() => {}} />
         </SwipeRow>
       </ListSection>
 
-      <ListSection title="Settled" folded={folded} onToggleFold={() => setFolded(!folded)} aside={<Badge label="2" />}>
+      <ListSection title={tr('shell.status.done')} folded={folded} onToggleFold={() => setFolded(!folded)} aside={<Badge label="2" />}>
         <ListRow title="Update the changelog" titleTone="muted" leading={<RipenessDot status="done" />} detail="2d" accessory="none" onPress={() => {}} />
         <ListRow title="Bump the version" titleTone="muted" leading={<RipenessDot status="archived" />} detail="5d" accessory="none" onPress={() => {}} />
       </ListSection>
 
       <ListSection title="One line, two lines" footer="A quiet line under a group: what its rows do, or why one is missing.">
-        <ListRow title="Notifications" leading={<Bell {...gray} />} detail="On" onPress={() => {}} />
+        <ListRow title={tr('settings.nav.notifications')} leading={<Bell {...gray} />} detail={tr('m.kit.on')} onPress={() => {}} />
         <ListRow title="Claude Code" subtitle="2.1.4 · signed in as you" leading={<AgentIcon agent="claude" size={icon.size} color={t.colors.fgSubtle} />} onPress={() => {}} />
-        <ListRow title="Codex" leading={<AgentIcon agent="codex" size={icon.size} color={t.colors.fgSubtle} />} trailing={<Status label="Not signed in" tone="warn" />} />
+        <ListRow title="Codex" leading={<AgentIcon agent="codex" size={icon.size} color={t.colors.fgSubtle} />} trailing={<Status label={tr('agents.cli.notSignedIn')} tone="warn" />} />
         <ListRow title="feat/terminal-panel-that-has-a-rather-long-branch-name" mono subtitle="origin/main · 2 to push" leading={<GitBranch {...gray} />} accessory="check" onPress={() => {}} />
         <ListRow title="pty.rs" subtitle="src-tauri/src" subtitleMono leading={<FileText {...gray} />} trailing={<IconButton icon={Plus} label="Stage pty.rs" edge="end" />} onPress={() => {}} accessory="none" />
-        <ListRow title="Pull request #241" leading={<GitPullRequest {...gray} />} trailing={<Button label="Merge" size="sm" />} />
-        <ListRow title="Without an icon" detail="Default" onPress={() => {}} />
+        <ListRow title="Pull request #241" leading={<GitPullRequest {...gray} />} trailing={<Button label={tr('links.merge.label')} size="sm" />} />
+        <ListRow title="Without an icon" detail={tr('envs.common.default')} onPress={() => {}} />
         <ListRow title="Not available here" leading={<Bot {...gray} />} disabled onPress={() => {}} />
-        <ListRow title="Remove this server" destructive leading={<Trash2 {...gray} />} accessory="none" onPress={() => {}} />
+        <ListRow title={tr('envs.server.removeMore')} destructive leading={<Trash2 {...gray} />} accessory="none" onPress={() => {}} />
       </ListSection>
 
       <ListSection title="On and off">
         <ToggleRow title="Push notifications" value={push} onChange={setPush} />
-        <ToggleRow title="Play a sound" subtitle="When a chat needs you or an agent has finished, unless the phone is silent." leading={<Bell {...gray} />} value={sound} onChange={setSound} />
+        <ToggleRow title={tr('notifications.sound')} subtitle="When a chat needs you or an agent has finished, unless the phone is silent." leading={<Bell {...gray} />} value={sound} onChange={setSound} />
         <ToggleRow title="Not on this phone" value disabled onChange={() => {}} />
       </ListSection>
     </>
@@ -114,6 +119,7 @@ export function KitLists() {
 
 /** Fields, choices, buttons, tabs, bars, sheets. */
 export function KitControls({ sheetOpen }: { sheetOpen?: 'sheet' | 'select' | 'form' | 'confirm' }) {
+  const tr = useT()
   const t = useTheme()
   const s = useStyles()
   const { appearance, setAppearance } = useAppearance()
@@ -136,13 +142,13 @@ export function KitControls({ sheetOpen }: { sheetOpen?: 'sheet' | 'select' | 'f
         <View style={s.wide}>
           <Bar end={<IconButton icon={SlidersHorizontal} label="Options" />}>
             <Tabs
-              label="Tools"
+              label={tr('envs.kit.tools')}
               value={tab}
               onChange={setTab}
-              tabs={[{ value: 'files', label: 'Files' }, { value: 'changes', label: 'Changes', count: 9 }, { value: 'github', label: 'GitHub' }, { value: 'run', label: 'Run' }, { value: 'terminal', label: 'Terminal' }]}
+              tabs={[{ value: 'files', label: tr('shell.tools.files') }, { value: 'changes', label: tr('shell.tools.changes'), count: 9 }, { value: 'github', label: 'GitHub' }, { value: 'run', label: tr('shell.tools.run') }, { value: 'terminal', label: tr('shell.tools.terminal') }]}
             />
           </Bar>
-          <Bar foot end={<IconButton icon={RefreshCw} label="Refresh" />}>
+          <Bar foot end={<IconButton icon={RefreshCw} label={tr('common.actions.refresh')} />}>
             <Text variant="caption" tone="subtle" style={s.barText}>A bar at the foot</Text>
           </Bar>
         </View>
@@ -150,45 +156,45 @@ export function KitControls({ sheetOpen }: { sheetOpen?: 'sheet' | 'select' | 'f
 
       <Samples title="Buttons">
         <ButtonRow>
-          <Button label="Allow" variant="primary" />
+          <Button label={tr('chat.approval.allow')} variant="primary" />
           <Button label="Connect" icon={Plus} />
-          <Button label="Cancel" variant="ghost" />
-          <Button label="Discard" variant="danger" />
-          <Button label="Delete chat" variant="danger-solid" />
+          <Button label={tr('common.actions.cancel')} variant="ghost" />
+          <Button label={tr('git.discard')} variant="danger" />
+          <Button label={tr('shell.chat.delete')} variant="danger-solid" />
         </ButtonRow>
         <ButtonRow>
-          <Button label="Allow" variant="primary" size="sm" />
-          <Button label="Refresh" size="sm" icon={RefreshCw} loading={loading} onPress={() => { setLoading(true); setTimeout(() => setLoading(false), 1500) }} />
-          <Button label="Skip" variant="ghost" size="sm" />
-          <Button label="Stop" variant="danger" size="sm" />
+          <Button label={tr('chat.approval.allow')} variant="primary" size="sm" />
+          <Button label={tr('common.actions.refresh')} size="sm" icon={RefreshCw} loading={loading} onPress={() => { setLoading(true); setTimeout(() => setLoading(false), 1500) }} />
+          <Button label={tr('m.mission.skip')} variant="ghost" size="sm" />
+          <Button label={tr('chat.stop')} variant="danger" size="sm" />
         </ButtonRow>
         <ButtonRow>
-          <Button label="Allow" variant="primary" disabled />
+          <Button label={tr('chat.approval.allow')} variant="primary" disabled />
           <Button label="Connect" disabled />
-          <Button label="Saving" loading />
-          <Button label="Discard" variant="danger" disabled />
-          <Button label="Delete chat" variant="danger-solid" disabled />
+          <Button label={tr('files.editor.saving')} loading />
+          <Button label={tr('git.discard')} variant="danger" disabled />
+          <Button label={tr('shell.chat.delete')} variant="danger-solid" disabled />
         </ButtonRow>
-        <Button label="Commit 6 files" variant="primary" block />
+        <Button label={tr('git.panel.commitFiles', undefined, 6)} variant="primary" block />
         <ButtonRow>
-          <IconButton icon={RefreshCw} label="Refresh" />
-          <IconButton icon={Eye} label="Preview" active />
-          <IconButton icon={Settings} label="Settings" disabled />
-          <IconButton icon={Copy} label="Copy" size="sm" />
-          <Spinner label="Loading" />
+          <IconButton icon={RefreshCw} label={tr('common.actions.refresh')} />
+          <IconButton icon={Eye} label={tr('m.tools.preview')} active />
+          <IconButton icon={Settings} label={tr('settings.title')} disabled />
+          <IconButton icon={Copy} label={tr('common.actions.copy')} size="sm" />
+          <Spinner label={tr('common.actions.loading')} />
         </ButtonRow>
       </Samples>
 
       <Samples title="Choosing">
         <Segmented<Appearance>
-          label="Theme"
+          label={tr('appearance.theme.label')}
           value={appearance}
           onChange={setAppearance}
-          options={[{ value: 'system', label: 'System', icon: Smartphone }, { value: 'dark', label: 'Dark', icon: Moon }, { value: 'light', label: 'Light', icon: Sun }]}
+          options={[{ value: 'system', label: tr('appearance.theme.system'), icon: Smartphone }, { value: 'dark', label: tr('appearance.theme.dark'), icon: Moon }, { value: 'light', label: tr('appearance.theme.light'), icon: Sun }]}
         />
-        <Segmented label="Layout" value="unified" onChange={() => {}} options={[{ value: 'unified', label: 'Unified' }, { value: 'split', label: 'Side by side', disabled: true }]} />
+        <Segmented label="Layout" value="unified" onChange={() => {}} options={[{ value: 'unified', label: 'Unified' }, { value: 'split', label: tr('git.diff.split'), disabled: true }]} />
         <Select
-          label="Model"
+          label={tr('orchestrator.picker.model')}
           value={model}
           onChange={setModel}
           hint="For new chats. A chat keeps the one it has."
@@ -201,23 +207,23 @@ export function KitControls({ sheetOpen }: { sheetOpen?: 'sheet' | 'select' | 'f
         />
         <Select
           label="Base branch"
-          note="Optional"
+          note={tr('chat.question.optional')}
           value={branch}
           onChange={setBranch}
           placeholder="Choose a branch"
-          search="Search branches"
+          search={tr('m.tools.searchBranches')}
           mono
           error="Pick the branch to merge into."
           options={['main', 'develop', 'feat/terminal', 'fix/flaky-test', LONG.toLowerCase().replace(/[ ,]+/g, '-')].map(b => ({ value: b, label: b }))}
         />
         <Select label="Machine" value="forge" onChange={() => {}} disabled options={[{ value: 'forge', label: 'forge' }]} />
         <View>
-          <Checkbox label="Amend the last commit" hint="It has not been pushed yet." value={amend} onChange={setAmend} />
+          <Checkbox label={tr('git.panel.amend')} hint="It has not been pushed yet." value={amend} onChange={setAmend} />
           <Checkbox label="Push after the commit" value={push} onChange={setPush} />
           <Checkbox label="All files" indeterminate value={false} onChange={() => {}} />
           <Checkbox label="Sign the commit" value disabled onChange={() => {}} />
         </View>
-        <Field label="Strictness">
+        <Field label={tr('orchestrator.strictness.label')}>
           <View accessibilityRole="radiogroup" accessibilityLabel="Strictness">
             <Radio option="light" label="Light" hint="Only what is broken sends the work back." value={plan} onChange={setPlan} />
             <Radio option="safe" label="Normal" hint="What a careful reviewer would ask to change." value={plan} onChange={setPlan} />
@@ -225,20 +231,20 @@ export function KitControls({ sheetOpen }: { sheetOpen?: 'sheet' | 'select' | 'f
           </View>
         </Field>
         <ButtonRow>
-          <Switch label="On" value={on} onChange={setOn} />
-          <Switch label="Off" value={!on} onChange={v => setOn(!v)} />
+          <Switch label={tr('m.kit.on')} value={on} onChange={setOn} />
+          <Switch label={tr('m.kit.off')} value={!on} onChange={v => setOn(!v)} />
           <Switch label="Disabled" value disabled onChange={() => {}} />
         </ButtonRow>
       </Samples>
 
       <Samples title="Fields">
-        <SearchField label="Search chats" value={query} onChangeText={setQuery} />
+        <SearchField label={tr('m.home.search')} value={query} onChangeText={setQuery} />
         <SearchField label="Search files" value={found} onChangeText={setFound} />
         <TextField label="Host" value={host} onChangeText={setHost} mono autoCapitalize="none" hint="A name from ~/.ssh/config, or user@host:port." />
-        <TextField label="Name" note="Optional" placeholder="forge" error="That name is taken by another server." />
-        <TextField label="Link" icon={KeyRound} defaultValue="mango://join/8Qf2" trailing={<IconButton icon={Copy} label="Copy the link" size="sm" edge="end" />} />
-        <TextField label="Message" value={note} onChangeText={setNote} multiline />
-        <TextField label="Port" value="22" editable={false} />
+        <TextField label={tr('envs.common.name')} note={tr('chat.question.optional')} placeholder="forge" error="That name is taken by another server." />
+        <TextField label={tr('envs.join.link')} icon={KeyRound} defaultValue="mango://join/8Qf2" trailing={<IconButton icon={Copy} label="Copy the link" size="sm" edge="end" />} />
+        <TextField label={tr('orchestrator.events.message')} value={note} onChangeText={setNote} multiline />
+        <TextField label={tr('envs.host.port')} value="22" editable={false} />
       </Samples>
 
       <Samples title="Sheets">
@@ -251,34 +257,29 @@ export function KitControls({ sheetOpen }: { sheetOpen?: 'sheet' | 'select' | 'f
       </Samples>
       <OptionSheet
         visible={sheet === 'select'}
-        title="Permissions"
+        title={tr('chat.run.permissions')}
         value="ask"
         onChange={() => {}}
         onClose={() => setSheet(undefined)}
-        footer="Applies from the next message."
-        options={[
-          { value: 'plan', label: 'Plan', hint: 'Reads and plans, changes nothing.' },
-          { value: 'ask', label: 'Ask first', hint: 'Asks before it edits a file or runs a command.' },
-          { value: 'edits', label: 'Accept edits', hint: 'Edits files by itself and asks before it runs a command.' },
-          { value: 'auto', label: 'Full auto', hint: 'Runs everything without asking.' },
-        ]}
+        footer={tr('chat.run.nextMessage')}
+        options={(['plan', 'ask', 'edits', 'auto'] as const).map(id => ({ value: id, label: tr(`general.modes.${id}.label`), hint: tr(`chat.run.modes.${id}`) }))}
       />
       <Sheet visible={sheet === 'sheet'} onClose={() => setSheet(undefined)} title="Fix the flaky terminal test">
         <ListSection>
-          <ListRow title="Rename" leading={<FileText size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />} onPress={() => {}} accessory="none" />
+          <ListRow title={tr('common.actions.rename')} leading={<FileText size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />} onPress={() => {}} accessory="none" />
           <ListRow title="Copy as Markdown" leading={<Copy size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />} onPress={() => {}} accessory="none" />
         </ListSection>
-        <ListSection title="Status" footer="Settled chats go to the end of the list.">
-          <ListRow title="Open" leading={<RipenessDot status="working" />} accessory="check" onPress={() => {}} />
-          <ListRow title="Settled" leading={<RipenessDot status="done" />} accessory="none" onPress={() => {}} />
+        <ListSection title={tr('shell.chat.statusGroup')} footer="Settled chats go to the end of the list.">
+          <ListRow title={tr('links.state.open')} leading={<RipenessDot status="working" />} accessory="check" onPress={() => {}} />
+          <ListRow title={tr('shell.status.done')} leading={<RipenessDot status="done" />} accessory="none" onPress={() => {}} />
         </ListSection>
       </Sheet>
-      <Sheet visible={sheet === 'confirm'} onClose={() => setSheet(undefined)} title="Chat">
-        <ConfirmBox title="Delete “Fix the flaky terminal test”?" message="It is deleted on every computer that opens this environment." actionLabel="Delete chat" onKeep={() => setSheet(undefined)} onConfirm={() => setSheet(undefined)} />
+      <Sheet visible={sheet === 'confirm'} onClose={() => setSheet(undefined)} title={tr('m.home.aChat')}>
+        <ConfirmBox title={tr('shell.chat.deleteTitle')} message="It is deleted on every computer that opens this environment." actionLabel={tr('shell.chat.delete')} onKeep={() => setSheet(undefined)} onConfirm={() => setSheet(undefined)} />
       </Sheet>
-      <Sheet visible={sheet === 'form'} onClose={() => setSheet(undefined)} title="New branch" action={<Button label="Create" variant="primary" size="sm" onPress={() => setSheet(undefined)} />}>
+      <Sheet visible={sheet === 'form'} onClose={() => setSheet(undefined)} title={tr('git.log.newBranch')} action={<Button label={tr('git.branches.create')} variant="primary" size="sm" onPress={() => setSheet(undefined)} />}>
         <View style={s.form}>
-          <TextField label="Name" mono placeholder="feat/…" autoCapitalize="none" />
+          <TextField label={tr('envs.common.name')} mono placeholder="feat/…" autoCapitalize="none" />
           <Checkbox label="Switch to it" value={amend} onChange={setAmend} />
         </View>
       </Sheet>
@@ -288,6 +289,7 @@ export function KitControls({ sheetOpen }: { sheetOpen?: 'sheet' | 'select' | 'f
 
 /** Status, limits, what waits, messages, empty. */
 export function KitMessages() {
+  const tr = useT()
   const s = useStyles()
   const [undo, setUndo] = useState(0)
   return (
@@ -313,19 +315,19 @@ export function KitMessages() {
 
       <Samples title="Status in words">
         <View style={s.words}>
-          <Status label="Signed in" tone="good" />
+          <Status label={tr('agents.cli.signedIn')} tone="good" />
           <Status label="Update available" tone="warn" />
-          <Status label="Not reachable" tone="bad" />
-          <Status label="Installing" tone="busy" />
-          <Status label="Stopped" />
+          <Status label={tr('envs.state.cantReach')} tone="bad" />
+          <Status label={tr('envs.kit.installing')} tone="busy" />
+          <Status label={tr('envs.status.stopped')} />
         </View>
         <View style={s.words}>
-          <Badge label="Simulated" dashed />
-          <Badge label="Working" tone="running" />
-          <Badge label="Needs you" tone="waiting" />
-          <Badge label="Settled" tone="done" />
-          <Badge label="Failed" tone="error" />
-          <Badge label="Queued" tone="queued" />
+          <Badge label={tr('shell.usage.simulated')} dashed />
+          <Badge label={tr('shell.status.running')} tone="running" />
+          <Badge label={tr('shell.status.waiting')} tone="waiting" />
+          <Badge label={tr('shell.status.done')} tone="done" />
+          <Badge label={tr('shell.status.error')} tone="error" />
+          <Badge label={tr('shell.status.queued')} tone="queued" />
           <Badge label="12" tone="accent" />
         </View>
       </Samples>
@@ -344,28 +346,28 @@ export function KitMessages() {
 
       <Samples title="What a chat waits for">
         <Strip title="Run this command?" detail="cargo test --manifest-path src-tauri/Cargo.toml pty::tests" detailMono leading={<RipenessDot status="waiting" />}>
-          <Button label="Deny" variant="ghost" size="sm" />
-          <Button label="Allow" variant="primary" size="sm" />
+          <Button label={tr('chat.approval.deny')} variant="ghost" size="sm" />
+          <Button label={tr('chat.approval.allow')} variant="primary" size="sm" />
         </Strip>
-        <Strip title="Paused">
-          <Button label="Resume" variant="primary" size="sm" />
+        <Strip title={tr('orchestrator.state.paused')}>
+          <Button label={tr('orchestrator.overview.resume')} variant="primary" size="sm" />
         </Strip>
         <Strip title="Two questions before it starts" detail="Where to keep the history, and which systems to support." leading={<RipenessDot status="waiting" />}>
-          <Button label="Answer" variant="primary" size="sm" />
+          <Button label={tr('chat.question.answer')} variant="primary" size="sm" />
         </Strip>
       </Samples>
 
       <Samples title="Messages">
-        <Banner tone="error" title="Could not connect" message="ssh: connect to host forge.example.com port 22: Operation timed out. Check the host and that the server is up, then try again." action={<Button label="Try again" size="sm" />} onDismiss={() => {}} />
+        <Banner tone="error" title="Could not connect" message="ssh: connect to host forge.example.com port 22: Operation timed out. Check the host and that the server is up, then try again." action={<Button label={tr('common.actions.retry')} size="sm" />} onDismiss={() => {}} />
         <Banner tone="error" message="Not refreshed: the environment did not answer." />
         <Banner tone="waiting" message="2 chats need you: an approval and a question." />
         <Banner message="Replies here are simulated: there is no server behind the web preview." />
-        <UndoBar key={undo} message="Settled “Release notes for 0.60”" onUndo={() => setUndo(undo + 1)} />
+        <UndoBar key={undo} message={tr('m.home.didSettle', { title: 'Release notes for 0.60' })} onUndo={() => setUndo(undo + 1)} />
       </Samples>
 
       <Samples title="Empty">
-        <EmptyState title="No chats in this project yet" body="Start one here, or on the desktop: chats in an environment show up on every computer that opens it." action={<Button label="New chat" variant="primary" icon={Plus} />} />
-        <EmptyState icon={Search} title="No chats match" />
+        <EmptyState title={tr('m.home.empty')} body="Start one here, or on the desktop: chats in an environment show up on every computer that opens it." action={<Button label={tr('shell.chat.new')} variant="primary" icon={Plus} />} />
+        <EmptyState icon={Search} title={tr('m.home.noMatch')} />
       </Samples>
     </>
   )

@@ -5,6 +5,7 @@ import { STRICTNESS_LEVELS, strictnessOf } from '~/utils/orchestration'
 import { runWords, type RunLookup } from '~/utils/runWords'
 import { modelLabel, refreshAgentModels, useModelsAcross } from '@/agents/models'
 import { useT, type Key } from '@/i18n'
+import { workerName } from '@/run/memberName'
 
 /** What names a team where no run is drawn (a draft, a member's page): the desktop's own words (`~/utils/runWords`), and what a member runs on. */
 export function useTeamWords(path: string) {
@@ -14,6 +15,7 @@ export function useTeamWords(path: string) {
   const words = runWords({
     t: ((key, values, count) => t(key as Key, values, count)) as RunLookup,
     modelLabel: (agent, model) => models.of(agent).models.find(m => m.id === model)?.label ?? modelLabel(model),
+    workerName: workerName(t),
   })
   const effortName = (level: string) => (level in EFFORT_LABELS ? t(`chat.effort.levels.${level}` as Key) : level)
   return {

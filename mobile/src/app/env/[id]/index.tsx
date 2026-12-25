@@ -5,7 +5,7 @@ import { Box, Ellipsis, Monitor, SquarePen } from 'lucide-react-native'
 import type { Thread } from '~/types/chat'
 import { useT } from '@/i18n'
 import { makeStyles, space, useTheme } from '@/theme'
-import { Banner, Button, EmptyState, icon, IconButton, ListRow, ListSection, Spinner } from '@/ui'
+import { Banner, Button, EmptyState, icon, IconButton, ListRow, ListSection, Spinner, Status } from '@/ui'
 import { envOf, syncEnv } from '@/remote/chatSync'
 import type { Env, Instance } from '@/remote/types'
 import { useEnvs } from '@/state/envs'
@@ -66,6 +66,8 @@ export default function EnvScreen() {
   }
   const away = outOfReach(step)
   const shared = env.joined
+  /** A chat needs an environment to run in. */
+  const nowhere = !shared && instances?.length === 0
 
   return (
     <ScreenScroll refreshing={refreshing} onRefresh={refresh}>
@@ -75,7 +77,7 @@ export default function EnvScreen() {
           headerTitle: () => <BarTitle text={env.name} />,
           headerRight: () => (
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-              {away ? null : <IconButton icon={SquarePen} label={tr('shell.chat.new')} onPress={() => setNewChat(true)} />}
+              {away || nowhere ? null : <IconButton icon={SquarePen} label={tr('shell.chat.new')} onPress={() => setNewChat(true)} />}
               <IconButton icon={Ellipsis} label={tr('envs.instance.moreActions')} onPress={() => setMenu(true)} />
             </View>
           ),
@@ -128,7 +130,7 @@ function Instances({ env, instances, quiet, power }: { env: Env; instances: Inst
     return m
   }, [threads, env.id])
 
-  if (!instances) return quiet ? null : <View style={s.loading}><Spinner size={18} label={tr('m.envs.loading')} /></View>
+  if (!instances) return quiet ? null : <View style={s.loading}><Status label={tr('m.envs.loading')} tone="busy" /></View>
   if (!instances.length) return quiet ? null : <EmptyState title={tr('m.envs.none')} body={tr('m.envs.noneHint')} />
 
   const gray = { size: icon.size, strokeWidth: icon.stroke, color: t.colors.fgSubtle }

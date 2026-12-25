@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { View } from 'react-native'
-import { Stack } from 'expo-router'
+import { Stack, useRouter } from 'expo-router'
 import type { AgentId } from '~/types/chat'
 import { parseEnvPath } from '~/utils/envPath'
 import { useT } from '@/i18n'
@@ -11,7 +11,7 @@ import { useModelNames, useTeamWords } from '@/runSetup/useTeamWords'
 import { ScreenScroll } from '@/screens/Screen'
 import { useEnvs } from '@/state/envs'
 import { space } from '@/theme'
-import { AgentIcon, EmptyState, icon, ListRow, ListSection, Text } from '@/ui'
+import { AgentIcon, Button, EmptyState, icon, ListRow, ListSection, Text } from '@/ui'
 import type { RunPartProps } from '../nav'
 import { mayEdit } from './entries'
 import { useMenuNav } from './useMenuNav'
@@ -32,10 +32,17 @@ function useInstalled(path: string) {
   return installed
 }
 
+/** The way on from a page with nothing to change. */
+function BackButton() {
+  const t = useT()
+  const router = useRouter()
+  return router.canGoBack() ? <Button label={t('common.actions.back')} onPress={() => router.back()} /> : null
+}
+
 /** In place of the choices while the run takes none. */
 function NotNow({ data }: Pick<RunPartProps, 'data'>) {
   const t = useT()
-  return <EmptyState title={t(data.mine && data.run.status === 'running' ? 'teamUI.menu.settingsHint' : 'm.runMenu.settingsOver')} />
+  return <EmptyState title={t(data.mine && data.run.status === 'running' ? 'teamUI.menu.settingsHint' : 'm.runMenu.settingsOver')} action={<BackButton />} />
 }
 
 /** How a resting run goes on (the desktop's dialog around `OrchestratorSettings.vue`): its settings, and what each member runs on. */
@@ -88,10 +95,10 @@ export function MemberEditPage({ data, team, member }: RunPartProps & { member: 
   const persona = run.personas.find(p => p.id === member)
   return (
     <ScreenScroll>
-      <Stack.Screen options={{ title: persona ? words.personaName(persona) : '' }} />
+      <Stack.Screen options={{ title: persona ? words.personaName(persona) : t('orchestrator.overview.team') }} />
       {ui}
       {!persona
-        ? <EmptyState title={t('m.setup.memberGone')} />
+        ? <EmptyState title={t('m.setup.memberGone')} action={<BackButton />} />
         : mayEdit(data)
           ? (
               <View style={{ gap: space[4] }}>

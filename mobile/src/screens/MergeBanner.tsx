@@ -7,13 +7,12 @@ import { useT } from '@/i18n'
 import { backend } from '@/remote'
 import { abortOperation, ConflictsError, continueOperation, skipOperation, type StoppedOperation } from '@/remote/gitBatch'
 import { STATUS, statusIn, saidBy } from '@/remote/gitBatch/operation'
-import { problemText } from '@/run/problem'
+import { problemOf, problemText } from '@/run/problem'
 import { abortWords, headline, parts, progress, question } from '@/screens/branches/merging'
 import { chatForConflicts, solveConflicts } from '@/screens/branches/solve'
 import { needFree } from '@/screens/branches/work'
 import { useConflictSheet, type ConflictSheetOptions, type RunStep } from '@/screens/ConflictSheet'
 import { ConfirmBox } from '@/screens/ConfirmBox'
-import { messageOf } from '@/screens/names'
 import { useThreads } from '@/state/threads'
 import { makeStyles, space } from '@/theme'
 import { Banner, Button, ButtonRow, edge, haptic, line, ListRow, ListSection, Sheet, Text } from '@/ui'
@@ -81,7 +80,7 @@ export function MergeBanner({ path, onChanged, version = 0, onRead, conflicts, r
   if (!stopped) return null
   const { op } = stopped
   const left = files.length
-  const reason = (e: unknown) => problemText(messageOf(e).trim(), tr)
+  const reason = (e: unknown) => problemOf(e, tr)
 
   /** Run one step: never while a chat works in the folder. */
   const step = async (id: StepId) => {
@@ -99,7 +98,7 @@ export function MergeBanner({ path, onChanged, version = 0, onRead, conflicts, r
     } catch (e) {
       haptic('warning')
       // It stopped at the next conflicts, which are listed anyway.
-      failed = e instanceof ConflictsError ? e.message.split('\n')[0]! : reason(e)
+      failed = e instanceof ConflictsError ? reason(e).split('\n')[0]! : reason(e)
       setError(failed)
     }
     let now: Stopped | null = stopped
@@ -108,7 +107,7 @@ export function MergeBanner({ path, onChanged, version = 0, onRead, conflicts, r
     setDoing(null)
     // Without a banner left, the screen says why the step came to nothing.
     if (!now && failed) onChanged(failed, true)
-    else onChanged(said)
+    else onChanged(said && problemText(said, tr))
   }
 
   const solve = async () => {

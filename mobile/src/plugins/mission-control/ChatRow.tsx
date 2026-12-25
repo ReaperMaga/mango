@@ -17,7 +17,9 @@ import { chatTitle } from '@/chat/texts'
 import { formatDuration, shortAgo, useNow } from '@/chat/time'
 import { useT, type Translate } from '@/i18n'
 import { validRef } from '@/remote/forge'
+import { memberName } from '@/run/memberName'
 import { useLinks } from '@/state/links'
+import { useTeamRuns } from '@/state/teamRuns'
 import { useThreads } from '@/state/threads'
 import { makeStyles, space } from '@/theme'
 import { Button, ButtonRow, IconButton, ListRow, RipenessDot, Text, dotStatus, edge, haptic, type ListRowProps } from '@/ui'
@@ -46,13 +48,13 @@ function Requests({ chat }: { chat: Thread }) {
 }
 
 /** What the person set on it themselves, and what is due: first in a quiet row's second line. */
-function markWords(chat: Thread, mark: ReturnType<typeof useBoard.getState>['marks'][string] | undefined, now: number, tr: Translate): string[] {
+function markWords(mark: ReturnType<typeof useBoard.getState>['marks'][string] | undefined, now: number, tr: Translate, member: string): string[] {
   return [
     mark?.until && now >= mark.until ? tr('m.mission.reminderDue') : '',
     mark?.pin ? tr('m.mission.pinned') : '',
     mark?.priority === 'High' || mark?.priority === 'Low' ? tr('m.mission.priorityIs', { level: tr(mark.priority === 'High' ? 'runUI.high' : 'runUI.low') }) : '',
     ...(mark?.tags ?? '').split(',').map(tag => tag.trim()),
-    chat.team?.persona ?? '',
+    member,
   ].filter(Boolean)
 }
 
@@ -82,6 +84,8 @@ export const ChatRow = memo(function ChatRow({ chat, section, project, place, no
   const remote = useThreads(st => st.elsewhere[chat.id])
   const live = useThreads(st => st.live[chat.id])
   const mark = useBoard(st => st.marks[chat.id])
+  // Its run is here only once it was read; until then nothing names the member.
+  const member = useTeamRuns(st => (chat.team ? st.runs[chat.team.run]?.run.personas.find(p => p.id === chat.team?.persona) : undefined))
   const running = section === 'running'
   const waiting = section === 'waiting'
 
@@ -109,7 +113,7 @@ export const ChatRow = memo(function ChatRow({ chat, section, project, place, no
     return footprint ? footprintLabel(footprint) : said(chat, tr)
   }, [chat, doing, section, tr])
 
-  const marks = markWords(chat, mark, now, tr)
+  const marks = markWords(mark, now, tr, member ? memberName(member, tr) : '')
   // Only once the conversation runs short: until then the sheet says it.
   const full = section !== 'settled' && chat.context && contextLevel(chat.context) !== 'ok' ? contextPercent(chat.context) : null
   const context = full === null ? '' : tr('chat.context.share', { pct: full })
@@ -140,7 +144,7 @@ export const ChatRow = memo(function ChatRow({ chat, section, project, place, no
         strong={strong}
         subtitle={line || undefined}
         subtitleTone={doing?.tone}
-        subtitleLines={doing || marks.length ? 2 : 1}
+        subtitleLines={doing || marks.length || section === 'finished' ? 2 : 1}
         leading={<RipenessDot status={status} />}
         accessory="none"
         trailing={(

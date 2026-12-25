@@ -4,7 +4,7 @@ import { Stack, useLocalSearchParams } from 'expo-router'
 import { baseName } from '~/utils/paths'
 import { useT } from '@/i18n'
 import { makeStyles, space } from '@/theme'
-import { Banner, Button, edge, Text } from '@/ui'
+import { Banner, Button, edge, Status, Text } from '@/ui'
 import { ChatDiff } from '@/chat'
 import { backend } from '@/remote'
 import { readCommitDiff } from '@/remote/gitBatch/graph'
@@ -54,7 +54,7 @@ export default function CommitDiffScreen() {
               style={s.box}
             />
           )
-        : <ChatDiff text={text} fill />}
+        : text === null ? <Status label={tr('git.diff.reading')} tone="busy" style={s.wait} /> : <ChatDiff text={text} fill />}
     </View>
   )
 }
@@ -62,5 +62,6 @@ export default function CommitDiffScreen() {
 const useStyles = makeStyles(t => ({
   screen: { flex: 1, backgroundColor: t.colors.bgInset },
   title: { alignItems: 'center', maxWidth: 240 },
+  wait: { paddingHorizontal: edge.start, paddingVertical: space[3] },
   box: { marginHorizontal: edge.start, marginVertical: space[3] },
 }))

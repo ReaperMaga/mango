@@ -62,6 +62,7 @@ export function BranchSheet({ ask, open, onClose, current, operation, doing, err
                 subtitle={a.why && say(tr, a.why)}
                 subtitleLines={2}
                 accessory="none"
+                destructive={a.id === 'delete'}
                 disabled={!!a.why || (!!doing && doing !== a.id)}
                 trailing={doing === a.id ? <Spinner size={icon.size} /> : undefined}
                 onPress={() => onAction(a.id, row)}

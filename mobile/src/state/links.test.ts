@@ -19,6 +19,8 @@ vi.mock('@/state/threads', () => ({
 }))
 
 const { useLinks } = await import('@/state/links')
+const { usePrefs } = await import('@/state/prefs')
+const { translate } = await import('@/i18n/translate')
 
 const PATH = threads.chat.projectPath
 const link: LinkedItem = {
@@ -127,6 +129,25 @@ describe('links store', () => {
     remote.ghJob.mockResolvedValueOnce({ id: 2, name: 'test', workflow: 'CI', url, state: 'success', startedAt: null, completedAt: null, steps: [], logReady: true, logError: null, logTruncated: false })
     useLinks.getState().retryFailed()
     await vi.waitFor(() => expect(useLinks.getState().jobs[url]?.job?.name).toBe('test'))
+  })
+
+  it('says why a job has no log in the person’s language, and leaves what the forge said', async () => {
+    const url = 'https://github.com/acme/shop/actions/runs/1/job/3'
+    const job = { id: 3, name: 'test', workflow: 'CI', url, state: 'success', startedAt: null, completedAt: null, steps: [], logReady: true, logTruncated: false }
+    const { locale } = usePrefs.getState()
+    usePrefs.setState({ locale: 'de' })
+    try {
+      for (const [logError, shown] of [
+        ['The log is not ready yet. Try again in a moment.', translate('de', 'm.problemsForge.logLater')],
+        ['HTTP 500: Internal Server Error', 'HTTP 500: Internal Server Error'],
+      ]) {
+        remote.ghJob.mockResolvedValueOnce({ ...job, logError })
+        await useLinks.getState().loadJob(PATH, url)
+        expect(useLinks.getState().jobs[url]?.job?.logError).toBe(shown)
+      }
+    } finally {
+      usePrefs.setState({ locale })
+    }
   })
 
   it('links once on a double tap', async () => {

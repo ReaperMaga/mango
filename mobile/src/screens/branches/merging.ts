@@ -36,6 +36,13 @@ export function progress(o: GitOperation, tr: Translate): string {
 export const sides = (kind: GitOperationKind): { ours: Key; theirs: Key } =>
   (kind === 'rebase' ? { ours: 'git.merge.use.onto', theirs: 'git.merge.use.applied' } : { ours: 'git.merge.use.ours', theirs: 'git.merge.use.theirs' })
 
+/** What stands behind each side, as the desktop's merge editor names it: a branch, or the commit being applied. Empty when git does not say. */
+export function sideNames(o: Pick<GitOperation, 'kind' | 'branch' | 'incoming' | 'commit' | 'subject'>): { ours: string; theirs: string } {
+  const applied = [o.commit, o.subject].filter(Boolean).join(' ')
+  if (o.kind === 'rebase') return { ours: o.incoming ?? '', theirs: applied }
+  return { ours: o.branch ?? '', theirs: o.kind === 'merge' ? o.incoming ?? '' : applied }
+}
+
 const WORD = { merge: 'merge', rebase: 'rebase', 'cherry-pick': 'cherryPick', revert: 'revert' } as const
 export const abortWords = (kind: GitOperationKind): { ask: Key; act: Key } =>
   ({ ask: `git.merge.abortAsk.${WORD[kind]}`, act: `git.merge.abortDo.${WORD[kind]}` })

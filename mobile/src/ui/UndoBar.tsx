@@ -33,7 +33,8 @@ export function UndoBar({ message, onUndo }: UndoBarProps) {
       style={[s.bar, { opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) }] }]}
       accessibilityLiveRegion="polite"
     >
-      <Text variant="bodySm" numberOfLines={1} style={s.message}>{message}</Text>
+      {/* Two lines: in German and Russian what was done may follow a long name. */}
+      <Text variant="bodySm" numberOfLines={2} style={s.message}>{message}</Text>
       <Pressable
         onPress={() => { haptic('select'); onUndo() }}
         accessibilityRole="button"
@@ -62,7 +63,7 @@ const useStyles = makeStyles(t => ({
     backgroundColor: t.colors.bgRaised,
     boxShadow: t.shadow.pop,
   },
-  message: { flex: 1, minWidth: 0 },
+  message: { flex: 1, minWidth: 0, paddingVertical: space[2] },
   undo: { minHeight: height.row, justifyContent: 'center', paddingHorizontal: space[3], borderRadius: t.radius.sm },
   pressed: { backgroundColor: t.colors.bgActive },
 }))

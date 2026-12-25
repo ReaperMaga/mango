@@ -30,7 +30,7 @@ const changes070: readonly WhatsNewItem[] = [
   { kind: 'new', text: [
     'Start and steer CLI teams in the Orchestrator and follow their progress in Mission Control.',
     'Starte und lenke CLI-Teams im Orchestrator und verfolge ihren Fortschritt in Mission Control.',
-    'Запускайте команды CLI в Orchestrator, направляйте их и следите за ходом работы в Mission Control.',
+    'Запускайте команды агентов CLI в Orchestrator, направляйте их и следите за ходом работы в Mission Control.',
   ] },
   { kind: 'new', text: [
     'Open a project to browse files, branches, worktrees, history, workflow runs, a terminal and a development server preview.',
@@ -122,54 +122,19 @@ export const RELEASES: readonly PhoneRelease[] = [
  */
 export const UNRELEASED: readonly WhatsNewItem[] = [
   { kind: 'new', text: [
-    'Mango on your phone looks like the desktop: projects as folders on Home, and chats with one message box that says what the agent is doing.',
-    'Mango auf dem Handy sieht aus wie am Desktop: Projekte als Ordner und Chats mit einem Eingabefeld, das zeigt, was der Agent gerade tut.',
-    'Mango на телефоне выглядит как на компьютере: проекты в виде папок и чаты с одним полем ввода, где видно, чем занят агент.',
+    'Mango on your phone looks like the desktop: projects as folders on Home, and one message box that says what the agent is doing.',
+    'Mango auf dem Telefon sieht aus wie am Desktop: Projekte als Ordner und ein Eingabefeld, das zeigt, was der Agent gerade tut.',
+    'Mango на телефоне выглядит как на компьютере: проекты в виде папок и одно поле ввода, где видно, чем занят агент.',
   ] },
   { kind: 'new', text: [
-    'Send /handoff to go on in a new chat that starts from a summary of a long one.',
-    'Sende /handoff, um in einem neuen Chat weiterzumachen, der mit einer Zusammenfassung des langen beginnt.',
-    'Отправьте /handoff, чтобы продолжить в новом чате, который начинается с краткого итога длинного.',
+    'The whole app is in English, German and Russian, with its error messages and what iOS asks when Mango needs a permission.',
+    'Die ganze App gibt es auf Deutsch, Englisch und Russisch, samt Fehlermeldungen und den Fragen von iOS nach Berechtigungen.',
+    'Всё приложение доступно на русском, английском и немецком, включая сообщения об ошибках и запросы разрешений в iOS.',
   ] },
   { kind: 'new', text: [
-    'Answer a yes/no question at the end of a reply with one tap.',
-    'Beantworte eine Ja/Nein-Frage am Ende einer Antwort mit einem Tippen.',
-    'Отвечайте на вопрос «да или нет» в конце ответа одним касанием.',
-  ] },
-  { kind: 'new', text: [
-    'Most of the app speaks German and Russian too.',
-    'Fast die ganze App gibt es jetzt auch auf Deutsch und Russisch.',
-    'Почти всё приложение теперь есть и на русском, и на немецком.',
-  ] },
-  { kind: 'new', text: [
-    'Choose the model and effort new chats start with, for each agent, in Settings > Chats.',
-    'Lege in Einstellungen > Chats für jeden Agenten fest, mit welchem Modell und Aufwand neue Chats starten.',
-    'Выберите в «Настройки > Чаты», с какой моделью и каким усилием начинаются новые чаты каждого агента.',
-  ] },
-  { kind: 'new', text: [
-    'Link an open pull request or issue to a chat by picking it from a list.',
-    'Verknüpfe einen offenen Pull Request oder ein Issue mit einem Chat, indem du ihn aus einer Liste wählst.',
-    'Связывайте открытый pull request или issue с чатом, выбирая его из списка.',
-  ] },
-  { kind: 'new', text: [
-    'An environment opens with the one thing to do next, such as starting it or signing in to an agent.',
-    'Eine Umgebung zeigt zuerst, was als Nächstes zu tun ist, etwa sie zu starten oder einen Agenten anzumelden.',
-    'Окружение сразу показывает, что сделать дальше: запустить его или войти в агента.',
-  ] },
-  { kind: 'new', text: [
-    'Files opens every folder on its own screen and asks before unsaved edits are lost.',
-    'Dateien öffnet jeden Ordner auf einem eigenen Bildschirm und fragt, bevor ungespeicherte Änderungen verloren gehen.',
-    '«Файлы» открывают каждую папку на своём экране и спрашивают, прежде чем потерять несохранённые правки.',
-  ] },
-  { kind: 'new', text: [
-    'A question to another agent with /ask shows as a row that opens its chat.',
-    'Eine Frage an einen anderen Agenten mit /ask erscheint als Zeile, die dessen Chat öffnet.',
-    'Вопрос другому агенту через /ask показан строкой, которая открывает его чат.',
-  ] },
-  { kind: 'new', text: [
-    'An Orchestrator run reads as on the desktop: goal, steps and result, with a timeline, search, and one box for questions, messages and Pause.',
-    'Ein Orchestrator-Lauf liest sich wie am Desktop: Ziel, Schritte und Ergebnis, dazu Zeitachse, Suche und ein Feld für Fragen, Nachrichten und Pause.',
-    'Запуск Оркестратора читается как на компьютере: цель, шаги и результат, а ещё шкала времени, поиск и одно поле для вопросов, сообщений и паузы.',
+    'An Orchestrator run reads as on the desktop, with a timeline, search, and one box for questions, messages and Pause.',
+    'Ein Orchestrator-Lauf liest sich wie am Desktop, mit Zeitachse, Suche und einem Feld für Fragen, Nachrichten und Pause.',
+    'Запуск Оркестратора читается как на компьютере: со шкалой времени, поиском и одним полем для вопросов, сообщений и паузы.',
   ] },
   { kind: 'new', text: [
     'Set up a team with up to eight workers and 11 reviewers, each with its own model, and let it keep going without you.',
@@ -185,6 +150,21 @@ export const UNRELEASED: readonly WhatsNewItem[] = [
     'Merge, rebase, rename and delete branches, and read the Git log as a graph with branches and tags.',
     'Merge, rebase, benenne und lösche Branches, und lies das Git-Log als Graph mit Branches und Tags.',
     'Сливайте, перебазируйте, переименовывайте и удаляйте ветки, а Git-лог смотрите как граф с ветками и тегами.',
+  ] },
+  { kind: 'new', text: [
+    'Continue a long chat in a new one with /handoff, and open the chat of an agent you asked with /ask from its row.',
+    'Setze einen langen Chat mit /handoff in einem neuen fort, und öffne den Chat eines mit /ask gefragten Agenten über seine Zeile.',
+    'Продолжайте длинный чат в новом через /handoff и открывайте чат агента, спрошенного через /ask, касанием его строки.',
+  ] },
+  { kind: 'new', text: [
+    'Answer a yes/no question with one tap, and pick the pull request or issue to link to a chat from a list.',
+    'Beantworte Ja/Nein-Fragen mit einem Tippen, und wähle den Pull Request oder das Issue für einen Chat aus einer Liste.',
+    'Отвечайте на вопросы «да или нет» одним касанием и выбирайте pull request или issue для чата из списка.',
+  ] },
+  { kind: 'new', text: [
+    'Choose the model and effort new chats start with, for each agent, in Settings > Chats.',
+    'Lege in Einstellungen > Chats für jeden Agenten fest, mit welchem Modell und Aufwand neue Chats starten.',
+    'Выберите в «Настройки > Чаты», с какой моделью и каким усилием начинаются новые чаты каждого агента.',
   ] },
   { kind: 'fix', text: [
     'Mission Control includes team decisions in Needs you and finds runs by branch or issue number.',

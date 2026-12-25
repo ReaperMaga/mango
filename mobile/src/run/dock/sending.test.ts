@@ -2,13 +2,14 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type { Attachment } from '~/types/chat'
 import type { DecisionAction, Orchestration, TeamMessage } from '~/types/orchestration'
+import type { Step } from '~/utils/runSteps'
 import { applyInboxAction } from '~/utils/runInbox'
 import { createMockBackend } from '@/remote/mockBackend'
 import { MOCK_RUNS_PATH, mockRunId } from '@/remote/mockRuns'
 import { REFUSED, heldSteer, inboxFile, type TeamRun } from '@/remote/teams'
 import { keyOfText } from '@/i18n/ofText'
 import { translate, type Key, type Translate } from '@/i18n/translate'
-import { questionText } from '../problem'
+import { questionText, questionTitle } from '../problem'
 import { ANSWER_UNCONFIRMED, answerKey, answerPayload, stillSending } from './sending'
 
 const message = (id: string, text: string, over: Partial<TeamMessage> = {}): TeamMessage => ({ id, text, at: 1, ...over })
@@ -80,6 +81,16 @@ it('what Mango asks itself is said in the person\'s language, line by line, and 
     expect(questionText(line, t)).not.toBe(line)
   }
   expect(questionText('pnpm test\nPhase sign-off required', t)).toBe('pnpm test\nDiese Phase braucht deine Freigabe')
+})
+
+it('a question\'s step is named the same way, and other steps keep their own name', () => {
+  const t = ((key: Key) => translate('de', key)) as Translate
+  const run = { decisions: [{ id: 'd1', question: 'Phase sign-off required' }, { id: 'd2', question: 'Which service?' }] } as Orchestration
+  const step = (kind: string, decision?: string) => ({ kind, decision }) as Step
+  expect(questionTitle(run, step('question', 'd1'), t)).toBe('Diese Phase braucht deine Freigabe')
+  expect(questionTitle(run, step('question', 'd2'), t)).toBe('Which service?')
+  expect(questionTitle(run, step('question', 'gone'), t)).toBeNull()
+  expect(questionTitle(run, step('task'), t)).toBeNull()
 })
 
 it('every refusal is said in the person\'s language, and an unconfirmed answer is known by the backend\'s own words', () => {

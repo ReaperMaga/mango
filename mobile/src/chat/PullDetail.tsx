@@ -7,10 +7,9 @@ import { forgeName, itemNumber, providerOf } from '~/utils/forge'
 import { useT } from '@/i18n'
 import type { LinkDetail } from '@/state/links'
 import { makeStyles, space, useTheme } from '@/theme'
-import { Banner, DRAWN, edge, icon, ListRow, ListSection, Status, Text, useGutter } from '@/ui'
+import { Banner, Button, DRAWN, edge, icon, ListRow, ListSection, Status, Text } from '@/ui'
 import { ChatMarkdown } from './ChatMarkdown'
 import { LINK_STATUS } from './ChatLinks'
-import { Reading } from './LinkPicker'
 import { linkState } from './linkState'
 import { checkLink, checkSummary, isJobUrl, openedText, reviewWord, sortChecks } from './pulls'
 import { runState } from './runState'
@@ -21,6 +20,8 @@ export interface PullDetailProps {
   detail: LinkDetail | undefined
   /** A GitHub Actions or GitLab CI job: its log opens in the app. */
   onOpenCheck: (check: GhCheck) => void
+  /** Reads it again, after an error. */
+  onRetry: () => void
 }
 
 /**
@@ -29,12 +30,11 @@ export interface PullDetailProps {
  * The description is GitHub's or GitLab's Markdown drawn by `ChatMarkdown`: no HTML, http(s) links only, no pictures
  * fetched from the web.
  */
-export function PullDetail({ link, detail, onOpenCheck }: PullDetailProps) {
+export function PullDetail({ link, detail, onOpenCheck, onRetry }: PullDetailProps) {
   const t = useTheme()
   const tr = useT()
   const s = useStyles()
   const now = useNow()
-  const gutter = useGutter()
   const item = detail?.item ?? null
   const provider = providerOf(item ?? link)
   const forge = forgeName(provider)
@@ -71,9 +71,15 @@ export function PullDetail({ link, detail, onOpenCheck }: PullDetailProps) {
       </View>
 
       {detail?.error
-        ? <Banner tone="error" message={item ? tr('links.couldNotRefresh', { error: detail.error }) : detail.error} />
+        ? (
+            <Banner
+              tone="error"
+              message={item ? tr('links.couldNotRefresh', { error: detail.error }) : detail.error}
+              action={<Button label={tr('common.actions.retry')} size="sm" loading={detail.loading} onPress={onRetry} />}
+            />
+          )
         : null}
-      {!item && detail?.loading ? <View style={{ marginHorizontal: -gutter.side }}><Reading label={tr('links.reading', { forge })} /></View> : null}
+      {!item && detail?.loading ? <Status label={tr('links.reading', { forge })} tone="busy" /> : null}
 
       {item && (item.headRef || item.baseRef || sized || review || item.labels.length || (summary && !runs.length))
         ? (

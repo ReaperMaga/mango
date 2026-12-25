@@ -13,7 +13,7 @@ export const device = {
   noneRunning: ['No environment is running', 'Keine Umgebung läuft', 'Ни одно окружение не запущено'],
   notRunningHint: ['An agent\'s sign-in is kept in its environment. Start it, then pull down to look again.', 'Die Anmeldung eines Agenten liegt in seiner Umgebung. Starte sie und ziehe dann nach unten, um erneut zu suchen.', 'Вход агента хранится в его окружении. Запустите окружение и потяните вниз, чтобы проверить снова.'],
   openEnvs: ['Open environments', 'Umgebungen öffnen', 'Открыть окружения'],
-  lookingForEnvs: ['Looking for running environments…', 'Laufende Umgebungen werden gesucht…', 'Поиск запущенных окружений…'],
+  lookingForEnvs: ['Looking for running environments…', 'Laufende Umgebungen werden gesucht …', 'Поиск запущенных окружений…'],
   ownSignIns: ['Each environment keeps its own agents and sign-ins.', 'Jede Umgebung hat ihre eigenen Agenten und Anmeldungen.', 'В каждом окружении свои агенты и свои входы.'],
   /** OpenCode with nothing connected. */
   freeModels: ['Free models only', 'Nur kostenlose Modelle', 'Только бесплатные модели'],
@@ -31,6 +31,11 @@ export const device = {
   notifyOff: ['Notifications are off for Mango', 'Mitteilungen sind für Mango ausgeschaltet', 'Уведомления для Mango выключены'],
   notifyOffIos: ['iOS is not letting Mango show them. Allow them in Settings > Notifications > Mango.', 'iOS lässt Mango keine anzeigen. Erlaube sie unter Einstellungen > Mitteilungen > Mango.', 'iOS не разрешает Mango их показывать. Разрешите их в «Настройки» > «Уведомления» > Mango.'],
   notifyOffAndroid: ['Android is not letting Mango show them. Allow them in Settings > Apps > Mango > Notifications.', 'Android lässt Mango keine anzeigen. Erlaube sie unter Einstellungen > Apps > Mango > Benachrichtigungen.', 'Android не разрешает Mango их показывать. Разрешите их в «Настройки» > «Приложения» > Mango > «Уведомления».'],
+  /** Android's list of what Mango notifies about, in the system's settings. */
+  channel: ['Chats', 'Chats', 'Чаты'],
+  channelHint: ['A chat needs you, finishes or fails.', 'Ein Chat braucht dich, ist fertig oder schlägt fehl.', 'Чату нужны вы, он завершил работу или произошёл сбой.'],
+  channelQuiet: ['Chats without sound', 'Chats ohne Ton', 'Чаты без звука'],
+  channelQuietHint: ['The same, when “{sound}” is off in Mango.', 'Dasselbe, wenn „{sound}“ in Mango ausgeschaltet ist.', 'То же, когда в Mango выключено «{sound}».'],
   openSettings: ['Open Settings', 'Einstellungen öffnen', 'Открыть настройки'],
   previewHint: ['Off, a notification only says that something happened, so nothing from your work shows on a locked screen.', 'Aus: Die Mitteilung sagt nur, dass etwas passiert ist. So erscheint nichts aus deiner Arbeit auf dem Sperrbildschirm.', 'Если выключено, уведомление лишь сообщает о событии, и на экране блокировки ничего из вашей работы не видно.'],
   simulatedNotify: ['This preview has no notifications. The switches are saved, but nothing is shown.', 'Diese Vorschau hat keine Mitteilungen. Die Schalter werden gespeichert, angezeigt wird nichts.', 'В этом предпросмотре нет уведомлений. Переключатели сохраняются, но ничего не показывается.'],

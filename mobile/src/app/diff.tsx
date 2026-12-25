@@ -12,7 +12,7 @@ import { FileMenu } from '@/screens/changes/FileMenu'
 import { reasonOf } from '@/screens/changes/folder'
 import { sections } from '@/screens/changes/rows'
 import { makeStyles, space } from '@/theme'
-import { Banner, IconButton, Text } from '@/ui'
+import { Banner, Button, edge, IconButton, Status, Text } from '@/ui'
 
 /**
  * One changed file's diff, the whole screen, scrolling both ways (lines never wrap). `staged` picks the side ('1' what
@@ -25,6 +25,7 @@ export default function DiffScreen() {
   const { path = '', file = '', staged } = useLocalSearchParams<{ path: string; file: string; staged?: string }>()
   const [text, setText] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
   const [menu, setMenu] = useState(false)
   const side = staged === '1' ? 'staged' : staged === '0' ? 'changes' : null
   const { known, notice } = useFolder(path)
@@ -41,7 +42,7 @@ export default function DiffScreen() {
     // Opened by itself: what can be done with the file is in the folder's status.
     if (side && changes.store.getState().folders[path]?.known === undefined) void changes.refresh(path)
     return () => { alive = false }
-  }, [path, file, side]))
+  }, [path, file, side, attempt]))
 
   const { name, dir } = splitPath(file)
   return (
@@ -51,15 +52,26 @@ export default function DiffScreen() {
           title: name,
           headerTitle: () => (
             <View style={s.title} accessibilityRole="header">
-              <Text variant="label" numberOfLines={1} ellipsizeMode="middle">{name}</Text>
-              {dir ? <Text variant="caption" tone="subtle" numberOfLines={1} ellipsizeMode="head">{dir}</Text> : null}
+              <Text variant="label" numberOfLines={1} ellipsizeMode="middle" maxFontSizeMultiplier={1.2}>{name}</Text>
+              {dir ? <Text variant="caption" tone="subtle" numberOfLines={1} ellipsizeMode="head" maxFontSizeMultiplier={1.2}>{dir}</Text> : null}
             </View>
           ),
           headerRight: row ? () => <IconButton icon={Ellipsis} label={tr('git.diff.actions')} onPress={() => setMenu(true)} /> : undefined,
         }}
       />
       {side && notice?.tone === 'error' ? <Banner tone="error" title={notice.title} message={notice.text} onDismiss={() => changes.say(path, null)} style={s.banner} /> : null}
-      <ChatDiff text={error ? '' : text} error={error} fill />
+      {error
+        ? (
+            <Banner
+              tone="error"
+              title={tr('m.tools.noDiffHere')}
+              message={error}
+              action={<Button label={tr('common.actions.retry')} size="sm" onPress={() => { setError(null); setAttempt(n => n + 1) }} />}
+              style={s.banner}
+            />
+          )
+        : text === null ? <Status label={tr('git.diff.reading')} tone="busy" style={s.wait} /> : null}
+      {text === null ? null : <ChatDiff text={text} fill />}
       {/* Done with this side of the file, there is nothing left to show here. */}
       <FileMenu path={path} row={row} visible={menu} onClose={() => setMenu(false)} onDone={() => { if (router.canGoBack()) router.back() }} />
     </View>
@@ -69,5 +81,6 @@ export default function DiffScreen() {
 const useStyles = makeStyles(t => ({
   screen: { flex: 1, backgroundColor: t.colors.bgInset },
   title: { alignItems: 'center', maxWidth: 240 },
-  banner: { margin: space[3] },
+  banner: { marginHorizontal: edge.start, marginVertical: space[3] },
+  wait: { paddingHorizontal: edge.start, paddingVertical: space[3] },
 }))

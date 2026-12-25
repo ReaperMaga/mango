@@ -50,7 +50,9 @@ export function useRunEdits({ data, team: state }: RunPartProps): { run: Orchest
     ui: (
       <>
         <Stack.Screen
-          options={{ headerRight: () => <HeaderButton strong label={t('common.actions.save')} disabled={!dirty || blocked || state.busy} onPress={() => { void save(() => router.back()) }} /> }}
+          options={{ headerRight: dirty || mayEdit(data)
+            ? () => <HeaderButton strong label={t('common.actions.save')} disabled={!dirty || blocked || state.busy} onPress={() => { void save(() => router.back()) }} />
+            : undefined }}
         />
         {failed ? <Banner tone="error" title={t('m.runMenu.settingsFailed')} message={problemText(state.error, t)} onDismiss={() => setFailed(false)} /> : null}
         <Sheet visible={!!leaving} title={t('m.runMenu.unsaved')} closeLabel={t('m.tools.keepEditing')} onClose={() => setLeaving(null)}>

@@ -4,7 +4,7 @@ import { useRouter } from 'expo-router'
 import type { Thread } from '~/types/chat'
 import { useT, type Translate } from '@/i18n'
 import { makeStyles, space } from '@/theme'
-import { Banner, Button, DRAWN, EmptyState, FolderIcon, ListRow, ListSection, Spinner, Text } from '@/ui'
+import { Banner, Button, DRAWN, EmptyState, FolderIcon, ListRow, ListSection, Status, Text } from '@/ui'
 import { projectsKey, useEnvs } from '@/state/envs'
 import type { ElsewhereRun } from '@/state/threadModel'
 import { useThreads } from '@/state/threads'
@@ -73,7 +73,7 @@ export function ProjectList({ envId, instance, title, quiet = false, onRetry }: 
   if (error && !projects) {
     return <Banner tone="error" title={tr('m.tools.projectsFailed')} message={error} action={onRetry ? <Button label={tr('common.actions.retry')} size="sm" onPress={onRetry} /> : undefined} />
   }
-  if (!projects) return <View style={s.loading}><Spinner size={18} label={tr('m.tools.loadingProjects')} /></View>
+  if (!projects) return <View style={s.loading}><Status label={tr('m.tools.loadingProjects')} tone="busy" /></View>
   if (!projects.length) return <EmptyState title={tr('m.tools.noProjects')} body={tr('m.tools.noProjectsHint')} />
   return (
     <ListSection title={title ?? tr('settings.nav.projects')} footer={error && !quiet ? tr('m.tools.projectsStale', { why: error }) : undefined}>

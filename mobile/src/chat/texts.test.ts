@@ -40,6 +40,27 @@ describe('the texts Mango keeps in a chat', () => {
     expect(each(() => contextPart('Free space'))[0]).toBe('Free space')
   })
 
+  it('says why a run failed, and an error inside a notice', () => {
+    const texts = [
+      'Codex is not signed in. Open Settings > Agents and sign in.',
+      'Mango: nothing was connected to this run for 30 minutes, so it was stopped.',
+      'Not sent: a.png. File is empty.',
+    ]
+    for (const text of texts) {
+      const said = each(() => noticeText(text))
+      expect(said[0]).toBe(text)
+      expect(new Set(said).size, text).toBe(3)
+    }
+    const around = (error: string) => `Could not make a worktree for this chat: ${error}. Nothing ran yet; send a message to try again (what you wrote goes along).`
+    // `errorText` takes the full stop off, and git's own words stay.
+    const [en, de] = each(() => noticeText(around('This project has no GitHub remote, so it has no releases to show')))
+    expect(en).toBe(around('This project has no GitHub remote, so it has no releases to show'))
+    expect(de).toContain('Dieses Projekt hat kein GitHub-Remote')
+    expect(de).not.toMatch(/GitHub remote|\.\./)
+    for (const said of each(() => noticeText(around('fatal: invalid reference: main')))) expect(said).toContain('fatal: invalid reference: main')
+    for (const said of each(() => noticeText('API Error: 529 Overloaded'))) expect(said).toBe('API Error: 529 Overloaded')
+  })
+
   it('words notices, those of a handoff and of a question to another agent too', () => {
     expect(each(() => noticeText('Stopped.'))).toEqual(['Stopped.', 'Gestoppt.', 'Остановлено.'])
     const texts = [

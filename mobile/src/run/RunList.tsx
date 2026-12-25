@@ -10,7 +10,7 @@ import type { TeamRun } from '@/remote/teams'
 import { projectName } from '@/screens/names'
 import { runText } from '@/screens/projectRows'
 import { runTitle } from '@/screens/ProjectTree'
-import { Banner, Button, edge, EmptyState, ListRow, ListSection, RipenessDot, Spinner, Text } from '@/ui'
+import { Banner, Button, EmptyState, ListRow, ListSection, RipenessDot, Status, Text } from '@/ui'
 import { makeStyles, space } from '@/theme'
 import { useRunChats } from './data'
 import { useRunNav } from './nav'
@@ -44,9 +44,9 @@ export function RunList({ team: state }: { team: TeamState }) {
         {all.length
           ? null
           : state.loaded
-            ? <EmptyState icon={Network} title={t('m.runViews.none')} />
-            : state.offline || state.failing ? null : <View style={s.wait}><Spinner label={t('common.actions.loading')} /></View>}
-        {state.loaded || all.length
+            ? <EmptyState icon={Network} title={t('m.runViews.none')} action={add} />
+            : state.offline || state.failing ? null : <Status label={t('common.actions.loading')} tone="busy" />}
+        {all.length
           ? <View style={s.new}>{add}{unfinished ? <Text variant="caption" tone="muted">{t('m.setup.openExisting')}</Text> : null}</View>
           : null}
         {archived.length
@@ -82,5 +82,4 @@ function Row({ team: { run }, onPress }: { team: TeamRun; onPress: () => void })
 const useStyles = makeStyles(() => ({
   add: { alignSelf: 'flex-start' },
   new: { gap: space[2] },
-  wait: { alignItems: 'center', paddingVertical: edge.text },
 }))

@@ -11,13 +11,12 @@ import {
   checkoutBranch, checkoutRemote, ConflictsError, createBranch, fetchRemote, listBranches, mergeBranch, pullBranch, rebaseOnto, renameBranch,
   switchAndPull, UnmergedError, type BranchList,
 } from '@/remote/gitBatch'
-import { problemText } from '@/run/problem'
+import { problemOf, problemText } from '@/run/problem'
 import { BranchSheet, type Ask } from '@/screens/branches/BranchSheet'
 import { branchLine, clearable, clearedText, hereActions, matches, resultLines, say, type BranchActionId, type BranchRow, type HereId } from '@/screens/branches/rows'
 import { clearBranches, forgetWorktree, leftToClear, needFree, needFreeTree, removeBranch } from '@/screens/branches/work'
 import { ActionDock } from '@/screens/ActionDock'
 import { MergeBanner } from '@/screens/MergeBanner'
-import { messageOf } from '@/screens/names'
 import { ScreenScroll } from '@/screens/Screen'
 import { makeStyles } from '@/theme'
 import { Banner, Button, EmptyState, haptic, icon, IconButton, ListRow, ListSection, SearchField, Spinner, Status, Text } from '@/ui'
@@ -36,6 +35,7 @@ export function GitTool({ path, base }: { path: string; base: string }) {
   const router = useRouter()
   const [list, setList] = useState<BranchList | null>(null)
   const [trees, setTrees] = useState<GitWorktree[]>([])
+  /** In its own English: what it is about decides what the page shows. */
   const [readError, setReadError] = useState('')
   const [refreshing, setRefreshing] = useState(false)
   const [query, setQuery] = useState('')
@@ -59,7 +59,7 @@ export function GitTool({ path, base }: { path: string; base: string }) {
   isOpen.current = open
   const running = useRef(false)
 
-  const reason = useCallback((e: unknown) => problemText(messageOf(e).trim(), tr), [tr])
+  const reason = useCallback((e: unknown) => problemOf(e, tr), [tr])
 
   /* ---------- reading ---------- */
 
@@ -73,7 +73,7 @@ export function GitTool({ path, base }: { path: string; base: string }) {
       setTrees(worktrees)
       setReadError('')
     } catch (e) {
-      if (asked.current === mine) setReadError(messageOf(e))
+      if (asked.current === mine) setReadError(e instanceof Error ? e.message : String(e))
     }
   }, [path])
   const reload = useCallback(() => {
@@ -111,14 +111,14 @@ export function GitTool({ path, base }: { path: string; base: string }) {
       if (text !== false) {
         setOpen(false)
         haptic('success')
-        if (text) setSaid({ text, failed: false })
+        if (text) setSaid({ text: problemText(text, tr), failed: false })
       }
     } catch (e) {
       haptic('warning')
       if (e instanceof ConflictsError) {
         setOpen(false)
         // The banner names the files and the ways out.
-        setSaid({ text: resultLines(e.message).title, failed: true })
+        setSaid({ text: resultLines(problemOf(e, tr)).title, failed: true })
         setStops(n => n + 1)
       } else if (inSheet && isOpen.current) setSheetError(reason(e))
       else {

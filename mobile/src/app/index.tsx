@@ -6,7 +6,7 @@ import { ClipboardPaste, Plus, QrCode, Radar, Server, Settings, SquarePen } from
 import type { Orchestration } from '~/types/orchestration'
 import { useT } from '@/i18n'
 import { makeStyles, space } from '@/theme'
-import { Badge, Banner, Button, EmptyState, IconButton, ListSection, MangoMark, SearchField, Spinner } from '@/ui'
+import { Badge, Banner, Button, ButtonRow, EmptyState, IconButton, ListSection, MangoMark, SearchField, Status } from '@/ui'
 import { useNow } from '@/chat'
 import { backend } from '@/remote'
 import { envOf, useFirstRead } from '@/remote/chatSync'
@@ -160,7 +160,7 @@ export default function Home() {
   )
 
   if (!loaded || !chatsLoaded) {
-    return <View style={s.center}>{header}<Spinner size={18} label={tr('shell.sidebar.loading')} /></View>
+    return <View style={s.center}>{header}<Status label={tr('shell.sidebar.loading')} tone="busy" /></View>
   }
 
   if (!envs.length) {
@@ -213,7 +213,7 @@ export default function Home() {
     // The banner says why nothing can be known.
     if (offline || broken.length || reconnecting.length) return null
     if (!caughtUp || reads.includes('reading') || envs.some(e => status[e.id]?.state === 'checking')) {
-      return <View style={s.wait}><Spinner size={18} label={tr('shell.sidebar.loading')} /></View>
+      return <View style={s.wait}><Status label={tr('shell.sidebar.loading')} tone="busy" /></View>
     }
     if (!places.length) return <EmptyState title={tr('m.tools.nowhere')} body={tr('m.tools.nothingRuns')} />
     if (reads.some(r => r !== 'read')) {
@@ -265,7 +265,12 @@ export default function Home() {
               tone="error"
               title={broken.length === 1 ? tr('m.home.cantReach', { name: broken[0]!.name }) : tr('m.home.cantReachSome', {}, broken.length)}
               message={broken.length === 1 ? (status[broken[0]!.id]?.message ?? tr('m.home.noAnswer')) : broken.map(e => e.name).join(', ')}
-              action={<Button label={tr('settings.title')} size="sm" onPress={() => router.push('/settings')} />}
+              action={(
+                <ButtonRow>
+                  <Button label={tr('common.actions.retry')} size="sm" loading={refreshing} onPress={refresh} />
+                  <Button label={tr('settings.nav.environments')} size="sm" variant="ghost" onPress={() => router.push('/settings/environments')} />
+                </ButtonRow>
+              )}
             />
           )
         : null}

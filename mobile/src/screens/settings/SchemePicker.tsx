@@ -64,7 +64,8 @@ export function SchemePicker({ value, onChange }: { value: ColorScheme; onChange
 }
 
 const useStyles = makeStyles(t => ({
-  picker: { gap: space[4] },
+  // The field's hint follows the last names: it is not one of them.
+  picker: { gap: space[4], paddingBottom: space[1] },
   group: { gap: space[2] },
   // The cells' own padding is the gap, so a short last line keeps its columns.
   grid: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -space[1], rowGap: space[3] },

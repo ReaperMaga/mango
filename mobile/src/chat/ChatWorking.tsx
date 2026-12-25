@@ -119,6 +119,8 @@ export function ChatWorking({ thread: saved, waitingOnTasks = 0, reconnectingTo 
   const caption = elsewhere ? elsewhereCaption(elsewhere, now) : null
   const elapsed = formatDuration(Math.max(0, now - startedAt))
   const show = waiting && !elsewhere ? onShow : undefined
+  /** Beside the tasks' button there is no room for both: what it waits for has to be read whole. */
+  const under = waiting && !!tasks
 
   return (
     <ComposerRow
@@ -132,9 +134,10 @@ export function ChatWorking({ thread: saved, waitingOnTasks = 0, reconnectingTo 
         : undefined}
     >
       <View style={s.line}>
-        <Text variant="bodySm" tone={waiting ? 'waiting' : 'fg'} numberOfLines={1} style={s.activity} accessibilityLiveRegion="polite">{activity}</Text>
-        <Text variant="bodySm" tone="subtle" tabular numberOfLines={1} style={s.elapsed}>{elapsed}</Text>
+        <Text variant="bodySm" tone={waiting ? 'waiting' : 'fg'} numberOfLines={under ? 3 : waiting ? 2 : 1} style={s.activity} accessibilityLiveRegion="polite">{activity}</Text>
+        {under ? null : <Text variant="bodySm" tone="subtle" tabular numberOfLines={1} style={s.elapsed}>{elapsed}</Text>}
       </View>
+      {under ? <Text variant="caption" tone="subtle" tabular>{elapsed}</Text> : null}
       {caption ? <Text variant="caption" tone="subtle" numberOfLines={2}>{caption}</Text> : null}
     </ComposerRow>
   )

@@ -43,7 +43,7 @@ export const chat = {
   /** `time` is the desktop's short one: "12m", "3h". */
   elsewhereQuiet: ['On another computer · quiet for {time}', 'Auf einem anderen Computer · seit {time} still', 'На другом компьютере · без новостей {time}'],
   elsewhereWaiting: ['Waiting for you on another computer', 'Wartet auf einem anderen Computer auf dich', 'Ждёт вас на другом компьютере'],
-  elsewhereWorking: ['Working on another computer…', 'Arbeitet auf einem anderen Computer…', 'Работает на другом компьютере…'],
+  elsewhereWorking: ['Working on another computer…', 'Arbeitet auf einem anderen Computer …', 'Работает на другом компьютере…'],
 
   /** Notices Mango keeps in English in the chat (`chat/texts.ts`). */
   handoffNothing: ['Nothing to hand off yet: /handoff starts a new chat from a conversation that has gone on for a while.', 'Noch nichts zu übergeben: /handoff beginnt aus einer längeren Unterhaltung einen neuen Chat.', 'Передавать пока нечего: /handoff начинает новый чат из уже продолжительного разговора.'],

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Platform } from 'react-native'
 import { deviceWords } from '@/device'
 import { t } from '@/i18n'
+import { messageOf } from '@/screens/names'
 import { haptic } from '@/ui/haptics'
 import { engine } from './engine'
 import { useVoicePrefs } from './prefs'
@@ -186,7 +187,7 @@ export function useDictation(opts: DictationOptions) {
         run.current = null
         if (mounted.current) {
           setPhase('idle')
-          tell('other', e instanceof Error ? e.message : String(e))
+          tell('other', messageOf(e))
         }
       }
     }

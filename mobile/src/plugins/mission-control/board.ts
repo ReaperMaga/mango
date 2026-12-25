@@ -10,10 +10,6 @@ import type { Key, Translate } from '@/i18n'
 export const primary = ['waiting', 'finished', 'running', 'error'] as const
 export const sections = [...primary, 'recent', 'idle', 'settled'] as const
 export type Section = typeof sections[number]
-export const titles: Record<Section, string> = {
-  waiting: 'Needs you', finished: 'Finished', running: 'Running', error: 'Failed',
-  recent: 'Last used', idle: 'Idle', settled: 'Settled',
-}
 /** The groups' names for `useT`, in the words of a chat's status where it has one. */
 export const sectionKeys: Record<Section, Key> = {
   waiting: 'shell.status.waiting', finished: 'shell.notify.done', running: 'graphUI.status.running', error: 'shell.status.error',
@@ -86,12 +82,7 @@ function usageOf(chat: Used) {
   return { tokens: tokens ? formatTokens(tokens) : '', cost: cost != null ? formatCost(cost) : '', pct: contextPercent(chat.context) }
 }
 
-export function usageLabel(chat: Used) {
-  const { tokens, cost, pct } = usageOf(chat)
-  return [tokens && `${tokens} tokens`, cost, pct != null ? `${pct}% context` : ''].filter(Boolean).join(' · ')
-}
-
-/** The same in the language shown. */
+/** What a chat has used, in the language shown. */
 export function usageText(chat: Used, tr: Translate) {
   const { tokens, cost, pct } = usageOf(chat)
   return [tokens && tr('chat.context.tokens', { used: tokens }), cost, pct != null ? tr('chat.context.share', { pct }) : ''].filter(Boolean).join(' · ')

@@ -192,10 +192,13 @@ export function releaseMarks(r: GhRelease, latest: boolean): string[] {
   ]
 }
 
+/** A running time that wraps as one piece, never between a number and its unit. */
+const unbroken = (took: string | null) => took?.replace(/ /g, '\u00a0') ?? null
+
 /** Under an entry's row: its tag when that is not its name, then how far its build is, or its files and age. */
 export function entryLine(e: ReleaseEntry, jobs: GhRunJob[] | null, now = Date.now()): string {
   const done = jobs?.length ? t('releases.jobsDone', { done: jobs.filter(j => !isActive(j.state)).length, total: jobs.length }) : null
-  const since = e.run ? (isActive(e.run.state) ? runTook(e.run, now) : age(e.run.updatedAt, now)) : null
+  const since = e.run ? (isActive(e.run.state) ? unbroken(runTook(e.run, now)) : age(e.run.updatedAt, now)) : null
   if (e.kind === 'run') return e.why === 'trial' ? joined([e.run.headBranch, done ?? t('releases.byHand'), since]) : joined([done, since])
   const r = e.release
   const tag = r.tag === r.name ? null : r.tag

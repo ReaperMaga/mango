@@ -7,12 +7,11 @@ import { useT } from '@/i18n'
 import { backend } from '@/remote'
 import { takeSide, type StoppedOperation } from '@/remote/gitBatch'
 import { changed } from '@/remote/gitBatch/operation'
-import { problemText } from '@/run/problem'
-import { readUnready, sides, type Unready } from '@/screens/branches/merging'
+import { problemOf } from '@/run/problem'
+import { readUnready, sideNames, sides, type Unready } from '@/screens/branches/merging'
 import { chatForConflicts, solveConflicts } from '@/screens/branches/solve'
 import { needFree } from '@/screens/branches/work'
 import { ConfirmBox } from '@/screens/ConfirmBox'
-import { messageOf } from '@/screens/names'
 import { useThreads } from '@/state/threads'
 import { makeStyles, space } from '@/theme'
 import { Banner, haptic, icon, ListRow, ListSection, Sheet, Spinner, Text } from '@/ui'
@@ -79,7 +78,7 @@ export function useConflictSheet({ path, operation, files, runStep = atOnce, onC
       haptic('success')
     } catch (e) {
       haptic('warning')
-      setError(problemText(messageOf(e).trim(), tr))
+      setError(problemOf(e, tr))
       ask(file)
     }
     // What was read last stays.
@@ -121,7 +120,7 @@ export function useConflictSheet({ path, operation, files, runStep = atOnce, onC
       router.push({ pathname: '/chat/[id]', params: { id } })
     } catch (e) {
       haptic('warning')
-      setError(problemText(messageOf(e).trim(), tr))
+      setError(problemOf(e, tr))
     } finally {
       running.current = false
       setDoing(null)
@@ -129,6 +128,7 @@ export function useConflictSheet({ path, operation, files, runStep = atOnce, onC
   }
 
   const names = sides(operation?.kind ?? 'merge')
+  const behind = operation && sideNames(operation)
   const spin = (id: typeof doing) => (doing === id ? <Spinner size={icon.size} /> : undefined)
   const body = (file: string, why: Unready) => (why
     ? (
@@ -167,8 +167,9 @@ export function useConflictSheet({ path, operation, files, runStep = atOnce, onC
               <ListRow
                 key={side}
                 title={tr(names[side])}
-                subtitle={tr('git.merge.useTitle')}
+                subtitle={behind?.[side] || undefined}
                 subtitleLines={2}
+                accessibilityHint={tr('git.merge.useTitle')}
                 accessory={taken[file] === side ? 'check' : 'none'}
                 trailing={spin(side)}
                 disabled={settled}

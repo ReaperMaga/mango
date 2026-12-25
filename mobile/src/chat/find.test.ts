@@ -17,6 +17,13 @@ describe('finding in a chat', () => {
     expect(hits.map(h => h.index)).toEqual([0, 1])
     expect(hits[1]!.snippet).toContain('login form')
   })
+  it('cuts the line around a match between words', () => {
+    const long = msg('d', 'agent', 'It must be safe to retry: the same Idempotency-Key header returns the first answer instead of refunding the customer twice in a row.')
+    expect(findMessages([long], 'key')[0]!.snippet).toBe('…the same Idempotency-Key header returns the first answer instead of refunding the customer…')
+    // A match in the middle of a long word keeps the match.
+    const word = msg('e', 'agent', `${'x'.repeat(40)}needle${'y'.repeat(200)}`)
+    expect(findMessages([word], 'needle')[0]!.snippet).toMatch(/^…needley+…$/)
+  })
   it('finds nothing for an empty or unknown query', () => {
     expect(findMessages(all, '  ')).toEqual([])
     expect(findMessages(all, 'zebra')).toEqual([])

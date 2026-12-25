@@ -12,9 +12,9 @@ export const runMenu = {
 
   /** The goal, on a run that rests: saving never starts it from a phone. */
   goalRests: [
-    'The new goal holds at once, but nothing starts by itself. After Resume {lead} hears of it and revises the plan.',
-    'Das neue Ziel gilt sofort, aber nichts startet von selbst. Nach dem Fortsetzen erfährt {lead} davon und passt den Plan an.',
-    'Новая цель действует сразу, но само ничего не запустится. После продолжения {lead} узнает о ней и пересмотрит план.',
+    'The new goal holds at once, but nothing starts by itself. After Resume the lead hears of it and revises the plan.',
+    'Das neue Ziel gilt sofort, aber nichts startet von selbst. Nach dem Fortsetzen erfährt die Leitung davon und passt den Plan an.',
+    'Новая цель действует сразу, но само ничего не запустится. После продолжения лид узнает о ней и пересмотрит план.',
   ],
   goalChanged: [
     'The goal was changed meanwhile. Your text is kept: compare it with the current goal, then save again.',

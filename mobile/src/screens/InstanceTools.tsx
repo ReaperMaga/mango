@@ -103,13 +103,13 @@ export function InstanceMenu({ env, inst, power, tools = false, onClose }: {
 
   if (step === 'tools') {
     return (
-      <Sheet visible onClose={close} title={tr('m.envs.toolsTitle')}>
+      <Sheet visible onClose={close} title={tr('envs.kit.tools')}>
         <ListSection footer={backend.real ? undefined : tr('shell.usage.simulated')}>
           {TOOLS.map(id => (
             <ListRow
               key={id}
               title={tr(`envs.components.${id}.name`)}
-              titleEnd={tr(`envs.components.${id}.description`)}
+              subtitle={tr(`envs.components.${id}.description`)}
               detail={done.includes(id) ? tr('envs.common.installed') : undefined}
               onPress={() => { setError(null); setStep(id) }}
             />

@@ -327,8 +327,8 @@ const useStyles = makeStyles(t => ({
   alone: { paddingVertical: space[2] },
   inList: { paddingHorizontal: edge.start, paddingVertical: space[2] },
   setup: { gap: space[4] },
-  outcome: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
-  grow: { flex: 1 },
+  outcome: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space[2] },
+  grow: { flexGrow: 1, maxWidth: '100%' },
   command: {
     padding: space[3],
     borderRadius: t.radius.lg,

@@ -12,6 +12,7 @@ import { useNow } from '@/chat/time'
 import { onFilesChanged } from '@/agents/run'
 import { backend } from '@/remote'
 import { readGraph } from '@/remote/gitBatch/graph'
+import { problemText } from '@/run/problem'
 import { CommitRow, useCommitRowHeight } from '@/screens/history/CommitRow'
 import { createLog, isSearch, listed } from '@/screens/history/log'
 import { onHistoryChanged } from '@/screens/history/actions'
@@ -94,7 +95,7 @@ export default function HistoryScreen() {
     if (view.phase === 'error') {
       return /is not inside a git repository$/.test(view.error)
         ? <EmptyState title={tr('git.log.notRepo')} />
-        : <Banner tone="error" title={tr('git.log.couldNotRead')} message={view.error} action={view.ref === null ? retry : <ButtonRow>{retry}{showAll('sm')}</ButtonRow>} style={s.box} />
+        : <Banner tone="error" title={tr('git.log.couldNotRead')} message={problemText(view.error, tr)} action={view.ref === null ? retry : <ButtonRow>{retry}{showAll('sm')}</ButtonRow>} style={s.box} />
     }
     if (searching) {
       return (
@@ -121,7 +122,7 @@ export default function HistoryScreen() {
       <SearchField label={tr('git.log.searchLabel')} value={query} onChangeText={setQuery} />
       <BranchFilter path={path} value={view.ref} branch={view.branch} known={view.phase === 'ready'} onChange={ref => void log.show(ref)} />
       {view.phase === 'ready' && view.error
-        ? <Banner tone="error" title={tr('git.log.couldNotRead')} message={view.error} action={<Button label={tr('common.actions.retry')} size="sm" loading={view.refreshing} onPress={() => void log.refresh()} />} />
+        ? <Banner tone="error" title={tr('git.log.couldNotRead')} message={problemText(view.error, tr)} action={<Button label={tr('common.actions.retry')} size="sm" loading={view.refreshing} onPress={() => void log.refresh()} />} />
         : null}
       {summary ? <Text variant="caption" tone="subtle" accessibilityLiveRegion="polite">{summary}</Text> : null}
     </View>
@@ -133,7 +134,7 @@ export default function HistoryScreen() {
       ? (
           <Banner
             tone="error"
-            message={tr('git.log.moreFailed', { error: view.moreError })}
+            message={tr('git.log.moreFailed', { error: problemText(view.moreError, tr) })}
             action={<Button label={tr('common.actions.retry')} size="sm" onPress={() => void log.loadMore()} />}
             style={s.box}
           />

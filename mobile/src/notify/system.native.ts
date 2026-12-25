@@ -1,5 +1,7 @@
 import { Platform } from 'react-native'
 import * as Notifications from 'expo-notifications'
+import { t } from '@/i18n'
+import { usePrefs } from '@/state/prefs'
 import type { NotifyPermission, SystemNotifier } from './types'
 
 // A notification only reaches the handler while Mango is in front: `notify()` already decided that
@@ -22,32 +24,47 @@ const asPermission = (p: Notifications.NotificationPermissionsStatus): NotifyPer
  * Android shows a notification through a channel, whose sound is fixed once made (and the person's
  * to change in the system's settings), so Settings' "Play a sound" picks one of two. Android 13 and
  * later only asks for the permission once a channel exists, so they are made before anything else.
- * High importance: a banner, as iOS shows it.
+ * High importance: a banner, as iOS shows it. Setting a channel again under its id changes only its
+ * name and description, which is how they follow the language.
  */
 const CHANNEL = { sound: 'chats', quiet: 'chats-quiet' } as const
-let channels: Promise<unknown> | null = null
+let channels: { said: string; made: Promise<unknown> } | null = null
 function ensureChannels(): Promise<unknown> {
   if (Platform.OS !== 'android') return Promise.resolve()
-  channels ??= Promise.all([
-    Notifications.setNotificationChannelAsync(CHANNEL.sound, {
-      name: 'Chats',
-      description: 'A chat needs you, finishes or fails.',
-      importance: Notifications.AndroidImportance.HIGH,
-      sound: 'default',
+  const words = {
+    sound: { name: t('m.device.channel'), description: t('m.device.channelHint') },
+    quiet: { name: t('m.device.channelQuiet'), description: t('m.device.channelQuietHint', { sound: t('notifications.sound') }) },
+  }
+  const said = JSON.stringify(words)
+  if (channels?.said === said) return channels.made
+  const mine = {
+    said,
+    // After the ones still being made in another language, which would otherwise have the last word.
+    made: (channels?.made.catch(() => {}) ?? Promise.resolve()).then(() => Promise.all([
+      Notifications.setNotificationChannelAsync(CHANNEL.sound, {
+        ...words.sound,
+        importance: Notifications.AndroidImportance.HIGH,
+        sound: 'default',
+      }),
+      Notifications.setNotificationChannelAsync(CHANNEL.quiet, {
+        ...words.quiet,
+        importance: Notifications.AndroidImportance.HIGH,
+        sound: null,
+        enableVibrate: false,
+      }),
+    ])).catch((e: unknown) => {
+      if (channels === mine) channels = null
+      throw e
     }),
-    Notifications.setNotificationChannelAsync(CHANNEL.quiet, {
-      name: 'Chats without sound',
-      description: 'The same, when Play a sound is off in Mango.',
-      importance: Notifications.AndroidImportance.HIGH,
-      sound: null,
-      enableVibrate: false,
-    }),
-  ]).catch((e: unknown) => {
-    channels = null
-    throw e
-  })
-  return channels
+  }
+  channels = mine
+  return mine.made
 }
+
+// The system's settings list the channels: another language picked in Mango shows there at once.
+usePrefs.subscribe((now, before) => {
+  if (now.locale !== before.locale) ensureChannels().catch(() => { /* made again before the next notification */ })
+})
 
 export const systemNotifier: SystemNotifier = {
   kind: 'system',

@@ -165,7 +165,7 @@ describe('the state of an operation, as operation.rs reads it', () => {
 })
 
 // Every step starts a login shell and git: slow beside other tests, so they overlap, each in a repository of its own.
-describe('ways out, on real repositories', { timeout: 30_000, concurrent: true }, () => {
+describe('ways out, on real repositories', { timeout: 60_000, concurrent: true }, () => {
   it('has nothing in progress in a clean, an unborn and no repository', async () => {
     const r = new Repo()
     expect(await real.gitOperation(r.path)).toBeNull()

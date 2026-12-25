@@ -5,7 +5,7 @@ import { mockRunGraph } from '~/utils/mockRunGraph'
 import { projectRun } from '~/utils/runGraph'
 import { runSteps } from '~/utils/runSteps'
 import { hitsOf } from './hits'
-import { beganAt, drawn, memberRows, phaseMark, share } from './time'
+import { axisTicks, beganAt, drawn, memberRows, phaseMark, share } from './time'
 
 describe('the timeline\'s drawing', () => {
   it('names a phase where its name fits, numbers it where only that does, and else leaves it out', () => {
@@ -15,6 +15,16 @@ describe('the timeline\'s drawing', () => {
     expect(phaseMark(p, 100, 200, 1.6)).toBe('2')
     expect(phaseMark({ ...p, ms: 1 }, 100, 358)).toBe('')
     expect(phaseMark(p, 100, 0)).toBe('')
+  })
+
+  it('shows as many times as fit beside each other', () => {
+    const times = (...words: string[]) => (f: number) => words[f * 4]!
+    const en = times('Start', '15m 3s', '30m 6s', '45m 8s', '1h 0m')
+    const de = times('Start', '15 min 3 s', '30 min 6 s', '45 min 8 s', '1 h 0 min')
+    expect(axisTicks(en, 358)).toEqual([0, 0.25, 0.5, 0.75, 1])
+    expect(axisTicks(de, 358)).toEqual([0, 0.5, 1])
+    expect(axisTicks(de, 358, 2)).toEqual([0, 1])
+    expect(axisTicks(en, 0)).toEqual([0, 1])
   })
 
   it('stays on the axis', () => {

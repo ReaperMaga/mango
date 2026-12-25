@@ -14,7 +14,7 @@ import { useThreads } from '@/state/threads'
 import { makeStyles, space, useTheme } from '@/theme'
 import { Button, Field, IconButton, ListRow, ListSection, Segmented, Sheet, Text, TextField, ToggleRow, haptic, icon } from '@/ui'
 import { usageText } from './board'
-import { topics, usageReport, type Group, type Mark } from './organizer'
+import { tagKey, tagText, topics, usageReport, type Group, type Mark } from './organizer'
 import { useBoard, type BoardView } from './settings'
 
 const GROUPS: Record<Group, Key> = {
@@ -37,7 +37,8 @@ export function BoardTools({ chats, current, nameOf, onChange, apply, onClose }:
   const [period, setPeriod] = useState('7')
   const [name, setName] = useState('')
   const { group, marks, views } = useBoard()
-  const tags = [...new Set([...chats.flatMap(c => topics(c, marks[c.id])), ...(current.tag ? [current.tag] : [])])].sort()
+  const chosen = current.tag ? tagKey(current.tag) : ''
+  const tags = [...new Set([...chats.flatMap(c => topics(c, marks[c.id])), ...(chosen ? [chosen] : [])])].sort()
   const report = usageReport(chats, Number(period), group, Date.now(), chat => usageText(chat, tr))
   const taken = views.some(v => v.name === name.trim())
   const save = () => {
@@ -58,7 +59,7 @@ export function BoardTools({ chats, current, nameOf, onChange, apply, onClose }:
       {tags.length
         ? (
             <ListSection title={tr('m.mission.tag')} line>
-              <Choices label={tr('m.mission.tag')} options={['', ...tags].map(value => ({ value, label: value || tr('m.mission.allTags') }))} value={current.tag} onChange={tag => onChange({ tag })} />
+              <Choices label={tr('m.mission.tag')} options={['', ...tags].map(value => ({ value, label: tagText(value, tr) || tr('m.mission.allTags') }))} value={chosen} onChange={tag => onChange({ tag })} />
             </ListSection>
           )
         : null}
@@ -232,9 +233,9 @@ export function ChatTools({ chat, remote, where, pull, onPull, onTeam, onReview,
               options={(['Low', 'Normal', 'High'] as const).map(value => ({ value, label: tr(PRIORITIES[value]) }))}
             />
           </Field>
-          <TextField label={tr('m.mission.tags')} value={m.tags ?? topics(chat).join(', ')} onChangeText={value => mark(chat.id, { tags: value })} />
+          <TextField label={tr('m.mission.tags')} value={m.tags ?? topics(chat).map(tag => tagText(tag, tr)).join(', ')} onChangeText={value => mark(chat.id, { tags: value })} />
         </View>
-        <ToggleRow title={tr('m.mission.autoTags')} value={m.tags === undefined} onChange={auto => mark(chat.id, { tags: auto ? undefined : topics(chat).join(', ') })} />
+        <ToggleRow title={tr('m.mission.autoTags')} value={m.tags === undefined} onChange={auto => mark(chat.id, { tags: auto ? undefined : topics(chat).map(tag => tagText(tag, tr)).join(', ') })} />
         <View style={s.fields}>
           <TextField label={tr('m.mission.note')} multiline value={m.note ?? ''} onChangeText={note => mark(chat.id, { note })} />
         </View>

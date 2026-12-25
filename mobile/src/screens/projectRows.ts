@@ -1,5 +1,6 @@
 import { displayStatus, hasUnreadResult, type Thread } from '~/types/chat'
 import type { Orchestration } from '~/types/orchestration'
+import { currentRun as shownRun } from '~/utils/currentRun'
 import { parseEnvPath } from '~/utils/envPath'
 import { statsOf } from '~/utils/orchestration'
 import { runState, runTone } from '~/utils/orchestratorView'
@@ -26,7 +27,7 @@ export interface HomeProject {
   /** Its chats in list order, without those under another one or in the run's team. */
   live: Thread[]
   archived: Thread[]
-  /** Its Orchestrator run: the newest that is not put away. */
+  /** Its Orchestrator run (`currentRun`). */
   run: Orchestration | null
   /** Every chat of a finished run's team is settled: the run is among the settled chats. */
   runSettled: boolean
@@ -105,9 +106,9 @@ export function outsideRuns(threads: readonly Thread[], runs: readonly Orchestra
   return threads.filter(t => !team.has(t.id) && !(t.team && known.has(t.team.run)))
 }
 
-/** A project's newest run that is neither put away nor still being set up. */
+/** The run a project shows, as on the desktop: the one at work, else the newest. None that is put away or still being set up. */
 export const currentRun = (runs: readonly Orchestration[], path: string): Orchestration | null =>
-  runs.filter(r => r.projectPath === path && !r.archived && r.status !== 'draft').sort((a, b) => b.createdAt - a.createdAt)[0] ?? null
+  shownRun(runs.filter(r => r.projectPath === path && !r.archived && r.status !== 'draft').sort((a, b) => b.createdAt - a.createdAt))
 
 /** The chats a project's page lists, without those under another one or in a run's team. `threads`: the project's own. */
 export function projectChats(threads: readonly Thread[], runs: readonly Orchestration[]): { live: Thread[]; archived: Thread[] } {

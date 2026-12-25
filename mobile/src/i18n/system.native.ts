@@ -2,7 +2,7 @@ import { I18nManager, Platform, Settings } from 'react-native'
 
 /**
  * The phone's languages, in the order the person prefers them. iOS: read from its settings, because `Intl` there
- * answers with a language the app is built for, and Mango's bundle names only English. Android: the system's first.
+ * answers with a language the app's bundle names (`mobile/locales`), whatever stands first there. Android: the system's first.
  */
 function read(): readonly string[] {
   try {

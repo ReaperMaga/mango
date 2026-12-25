@@ -145,8 +145,8 @@ describe('a release', () => {
   it('says how far its build is', () => {
     const r = release('v3', { draft: true, publishedAt: null })
     const live = run({ state: 'pending', startedAt: '2026-11-21T11:58:00Z' })
-    expect(entryLine(entry(r, live), [job('success'), job('pending')], NOW)).toBe('v3 · 1 of 2 jobs · 2m 0s')
-    expect(entryLine(build(live, 'trial'), null, NOW)).toBe('v1 · Run by hand, no release · 2m 0s')
+    expect(entryLine(entry(r, live), [job('success'), job('pending')], NOW)).toBe('v3 · 1 of 2 jobs · 2m\u00a00s')
+    expect(entryLine(build(live, 'trial'), null, NOW)).toBe('v1 · Run by hand, no release · 2m\u00a00s')
     expect(entryTitle(build(live, 'trial'))).toBe('Trial build')
     expect(entryTitle(build(live))).toBe('v1')
   })

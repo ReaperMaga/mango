@@ -101,7 +101,7 @@ export default function ReleasesScreen() {
             )
           : <SearchField label={tr('releases.find')} value={query} onChangeText={setQuery} />}
         {!empty && !building.length && !releases.length
-          ? <Text variant="bodySm" tone="subtle" accessibilityLiveRegion="polite">{tr('shell.menu.noMatches')}</Text>
+          ? <EmptyState title={tr('shell.menu.noMatches')} action={<Button label={tr('m.kit.clearSearch')} onPress={() => setQuery('')} />} />
           : null}
         {building.length ? <ListSection title={tr('releases.inProgress')}>{building.map(row)}</ListSection> : null}
         {releases.length ? <ListSection title={building.length ? tr('releases.title') : undefined}>{releases.map(row)}</ListSection> : null}

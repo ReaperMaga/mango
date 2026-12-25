@@ -183,7 +183,8 @@ export function RunDock({ data, team: state }: RunPartProps) {
   }, [text])
   const notes = [
     archived ? '' : running && !driven ? t('orchestrator.overview.elsewhere') : usesProvider(run) ? t('m.runDock.provider') : !data.mine ? t('m.runDock.computer') : '',
-    dockNote(run, next, lookup),
+    // By the names shown here, not those of the record ("Lead").
+    dockNote({ ...run, personas: run.personas.map(p => ({ ...p, name: words.personaName(p) })) }, next, lookup),
     dockRetry(run, lookup, formatLocale()).join(' · '),
     archived ? '' : dockStale(data.projection.live, lookup, formatLocale()),
     actions.has('approve') ? t(driven ? 'm.runDock.approveStarts' : 'm.runDock.approveWaits') : '',

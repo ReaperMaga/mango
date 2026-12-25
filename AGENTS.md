@@ -40,8 +40,8 @@ pnpm tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc
 # Drive an agent adapter against the real CLI, outside the app
 node scripts/try-agent.ts claude /path/to/scratch-project "say hi" --mode ask --raw
 
-# The iOS app (its own package; see mobile/AGENTS.md)
-cd mobile && pnpm install && pnpm typecheck && pnpm test   # must be clean
+# The phone app, iOS and Android (its own package; see mobile/AGENTS.md)
+cd mobile && pnpm install && pnpm typecheck && pnpm test && pnpm schemes:check   # must be clean
 cd mobile && pnpm web                                      # UI in a browser, simulated environment
 cd mobile && pnpm ios                                      # development build (needs Xcode 16.3+)
 ```
@@ -179,7 +179,7 @@ src-tauri/src/
 scripts/try-agent.ts run an adapter against the real CLI
 plugins/             the official plugins (one folder each) and catalog.json, the catalog Settings > Plugins > Browse shows (also compiled in as the offline copy); planner/ is built from its src/,
                      and planner/server/ is the planner server people host themselves (Go, its own module: `go vet ./... && go test ./...` there)
-mobile/              the iOS app (Expo SDK 58, React Native, expo-router): its own package, see mobile/AGENTS.md
+mobile/              the phone app for iOS and Android (Expo SDK 58, React Native, expo-router): its own package, see mobile/AGENTS.md
 ```
 
 ## Rules that keep the app working
@@ -427,8 +427,8 @@ mobile/              the iOS app (Expo SDK 58, React Native, expo-router): its o
   desktop (ported in `mobile/src/remote/`) and syncs chats through the same files (`chats_remote.rs`). Change one
   side's scripts, chat JSON or revision rules and the other must follow; the desktop's `app/agents/` adapters and
   `app/types/chat.ts` are shared with it directly (`~/…`), so keep them free of Vue, Pinia and Tauri.
-- The phone speaks SSH itself (`mobile/modules/mango-ssh`, SwiftNIO SSH): Ed25519 keys stay in the Keychain, every
-  connection pins the host key. Values from the UI, a link or a chat file reach the remote shell only through
+- The phone speaks SSH itself (`mobile/modules/mango-ssh`, SwiftNIO SSH; sshj on Android): Ed25519 keys stay in the Keychain
+  (on Android sealed by the Keystore), every connection pins the host key. Values from the UI, a link or a chat file reach the remote shell only through
   `quote` (`mobile/src/remote/shell.ts`), after the same validators as `envs/mod.rs`.
 
 ### Interface languages

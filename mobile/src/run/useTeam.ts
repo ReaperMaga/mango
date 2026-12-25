@@ -124,7 +124,7 @@ export function useTeam(path: string, id?: string): TeamState {
     setActError('')
     try {
       // An answer the coordinator has not confirmed in time is on its way like a message.
-      await backend.teamAction(path, action).catch((e: unknown) => { if (messageOf(e) !== ANSWER_UNCONFIRMED) throw e })
+      await backend.teamAction(path, action).catch((e: unknown) => { if (!(e instanceof Error && e.message === ANSWER_UNCONFIRMED)) throw e })
       if (action.kind !== 'start') note(action)
       await reload()
       return true

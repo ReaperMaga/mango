@@ -25,10 +25,12 @@ export interface RunWordsOptions {
   t: RunLookup
   /** What a model is called; never asked for `default`. */
   modelLabel: (agent: AgentId, model: string, where: string | null) => string
+  /** What a member nobody named is called ("Worker 2"); without it the name stays as it was saved. */
+  workerName?: (n: number) => string
 }
 
 /** A run's state, a persona's name and focus (a ready-made persona shows its template's translation until it is edited), what a job is doing. */
-export function runWords({ t, modelLabel }: RunWordsOptions) {
+export function runWords({ t, modelLabel, workerName }: RunWordsOptions) {
   function stateText(s: RunState): string {
     if (s.key === 'phase') return t('orchestrator.state.phase', { n: s.n, total: s.total, doing: t(`orchestrator.state.doing.${s.doing}`) })
     return t(`orchestrator.state.${s.key}`)
@@ -39,7 +41,11 @@ export function runWords({ t, modelLabel }: RunWordsOptions) {
   function personaName(p: Pick<Persona, 'name' | 'template'> | undefined): string {
     if (!p) return t('orchestrator.setup.unnamed')
     const tpl = translated(p)
-    return tpl ? t(`orchestrator.templates.${tpl}.name`) : p.name.trim() || t('orchestrator.setup.unnamed')
+    if (tpl) return t(`orchestrator.templates.${tpl}.name`)
+    const name = p.name.trim()
+    // As `setWorkerGroups` numbers them.
+    const own = workerName && /^Worker (\d+)$/.exec(name)
+    return own ? workerName(Number(own[1])) : name || t('orchestrator.setup.unnamed')
   }
 
   function personaFocus(p: Pick<Persona, 'focus' | 'template'>): string {

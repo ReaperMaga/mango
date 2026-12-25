@@ -49,7 +49,7 @@ export function CommandRules({ project }: { project: string | null }) {
                 <ListRow
                   key={r.id}
                   title={text}
-                  titleLines={2}
+                  titleLines={6}
                   mono={r.kind !== 'search'}
                   subtitle={`${tr(`rules.action.${r.action}`)} · ${tr(`rules.kind.${r.kind}`)}`}
                   trailing={<IconButton icon={Trash2} label={`${tr('rules.remove')}: ${text}`} edge="end" onPress={() => remove(r)} />}

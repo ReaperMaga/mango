@@ -7,6 +7,7 @@ import type { GhDetail } from '@/remote/github'
 import { providerOf, validRef } from '@/remote/forge'
 import { useThreads } from '@/state/threads'
 import { t } from '@/i18n'
+import { sayText } from '@/i18n/ofText'
 import { isJobUrl, tidyReference } from '@/chat/pulls'
 
 /**
@@ -60,6 +61,8 @@ const jobSources = new Map<string, string>()
 const linking = new Map<string, Promise<LinkedItem>>()
 
 const message = (e: unknown) => (typeof e === 'string' ? e : e instanceof Error ? e.message : String(e))
+/** The same as the screens show it. What is thrown on stays English. */
+const shown = (e: unknown) => sayText(message(e), t)
 
 export interface LinksState {
   /** By link key (`LinkedItem.key`). */
@@ -139,7 +142,7 @@ export const useLinks = create<LinksState>()((set, get) => {
         dropClosed(link.key, item)
       } catch (e) {
         if (reads.get(link.key) !== mine) return
-        put(link.key, { ...keep, loading: false, quiet: false, error: message(e) })
+        put(link.key, { ...keep, loading: false, quiet: false, error: shown(e) })
       }
     },
 
@@ -180,7 +183,7 @@ export const useLinks = create<LinksState>()((set, get) => {
         const list = await backend.ghOpenItems(projectPath)
         putOpen(projectPath, { list, loading: false, error: null, fetchedAt: Date.now() })
       } catch (e) {
-        putOpen(projectPath, { ...keep, loading: false, error: message(e) })
+        putOpen(projectPath, { ...keep, loading: false, error: shown(e) })
       }
     },
 
@@ -206,10 +209,12 @@ export const useLinks = create<LinksState>()((set, get) => {
       try {
         const job = await backend.ghJob(projectPath, url)
         if (jobReads.get(url) !== mine) return
-        putJob(url, { job, loading: false, error: null, fetchedAt: Date.now() })
+        // Why there is no log is said with the job, not thrown.
+        const said = job.logError ? { ...job, logError: sayText(job.logError, t) } : job
+        putJob(url, { job: said, loading: false, error: null, fetchedAt: Date.now() })
       } catch (e) {
         if (jobReads.get(url) !== mine) return
-        putJob(url, { job: had?.job ?? null, fetchedAt: had?.fetchedAt ?? 0, loading: false, error: message(e) })
+        putJob(url, { job: had?.job ?? null, fetchedAt: had?.fetchedAt ?? 0, loading: false, error: shown(e) })
       }
     },
 

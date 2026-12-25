@@ -6,7 +6,7 @@ export const mission = {
   focusHint: ['Hides last used, idle and settled chats.', 'Blendet zuletzt aktive, ruhende und erledigte Chats aus.', 'Скрывает недавние, неактивные и завершённые чаты.'],
   emptyHint: ['Start a chat from Home or pull down to refresh your environments.', 'Starte einen Chat auf der Startseite oder ziehe nach unten, um deine Umgebungen zu aktualisieren.', 'Начните чат на главном экране или потяните вниз, чтобы обновить окружения.'],
   /** A tab of the board with nothing under it. */
-  noneWaiting: ['Nothing needs you', 'Nichts braucht dich', 'Вы нигде не нужны'],
+  noneWaiting: ['Nothing needs you', 'Nichts braucht dich', 'Ничто не требует внимания'],
   noneFinished: ['No finished chats', 'Keine fertigen Chats', 'Нет готовых чатов'],
   noneRunning: ['No chat is running', 'Kein Chat läuft', 'Сейчас ни один чат не работает'],
   noneFailed: ['No failed chats', 'Keine fehlgeschlagenen Chats', 'Нет чатов с ошибкой'],
@@ -15,7 +15,7 @@ export const mission = {
   board: ['Board settings', 'Ansicht', 'Вид панели'],
   groupBy: ['Group by', 'Gruppieren nach', 'Группировка'],
   views: ['Saved views', 'Gespeicherte Ansichten', 'Сохранённые виды'],
-  viewsHint: ['Includes your search. Long press to remove.', 'Enthält deine Suche. Zum Entfernen gedrückt halten.', 'Включает поисковый запрос. Удерживайте для удаления.'],
+  viewsHint: ['A view keeps your search too.', 'Eine Ansicht enthält auch deine Suche.', 'Вид сохраняет и поисковый запрос.'],
   viewName: ['View name', 'Name der Ansicht', 'Название вида'],
   saveView: ['Save current view', 'Aktuelle Ansicht speichern', 'Сохранить текущий вид'],
   /** Names of groups that are not by status. */
@@ -23,6 +23,9 @@ export const mission = {
   independent: ['Independent chats', 'Einzelne Chats', 'Отдельные чаты'],
   sinceVisit: ['Since your last visit', 'Seit deinem letzten Besuch', 'С прошлого визита'],
   tag: ['Filter by tag', 'Nach Tag filtern', 'Фильтр по метке'],
+  /** Tags Mango gives a chat by itself; Unity, CI and UI are names. */
+  tagBug: ['Bug', 'Bug', 'Баг'],
+  tagTests: ['Tests', 'Tests', 'Тесты'],
   allTags: ['All tags', 'Alle Tags', 'Все метки'],
 
   usage: ['Reported usage', 'Gemeldeter Verbrauch', 'Указанный расход'],
@@ -55,7 +58,7 @@ export const mission = {
   cancelReminder: ['Cancel reminder', 'Erinnerung löschen', 'Отменить напоминание'],
   reminderDue: ['Reminder due', 'Erinnerung fällig', 'Пора: напоминание'],
   templates: ['Prompt templates', 'Prompt-Vorlagen', 'Шаблоны промптов'],
-  templatesHint: ['Stored on this device. Avoid secrets. Long press to remove.', 'Auf diesem Gerät gespeichert. Speichere keine Geheimnisse. Zum Entfernen gedrückt halten.', 'Хранятся на этом устройстве. Не сохраняйте секреты. Удерживайте для удаления.'],
+  templatesHint: ['Stored on this device. Avoid secrets.', 'Auf diesem Gerät gespeichert. Speichere keine Geheimnisse.', 'Хранятся на этом устройстве. Не сохраняйте секреты.'],
   savePrompt: ['Save last prompt', 'Letzten Prompt speichern', 'Сохранить последний промпт'],
   tasksHint: ['Separate prompts with --- on its own line. Each successful answer starts the next task and uses quota. Keep Mango open.', 'Trenne Prompts mit --- in einer eigenen Zeile. Jede erfolgreiche Antwort startet die nächste Aufgabe und verbraucht Kontingent. Lass Mango geöffnet.', 'Разделяйте промпты строкой ---. Каждый успешный ответ запускает следующую задачу и расходует квоту. Не закрывайте Mango.'],
   startTasks: ['Start tasks', 'Aufgaben starten', 'Запустить задачи'],
@@ -66,6 +69,8 @@ export const mission = {
   editedElsewhere: ['Also edited by another run', 'Auch von einem anderen Lauf bearbeitet', 'Также изменено другим запуском'],
 
   review: ['Review', 'Ansehen', 'Просмотреть'],
+  /** The sheet that goes through them: its name, not the button's word. */
+  reviewTitle: ['Review', 'Durchsicht', 'Просмотр'],
   markRead: ['Mark read', 'Als gelesen markieren', 'Отметить прочитанным'],
   skip: ['Skip', 'Überspringen', 'Пропустить'],
   changedMeanwhile: ['This chat changed during review. Open it to see the latest messages.', 'Dieser Chat hat sich inzwischen geändert. Öffne ihn, um die neuesten Nachrichten zu sehen.', 'Чат за это время изменился. Откройте его, чтобы увидеть последние сообщения.'],

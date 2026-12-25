@@ -6,7 +6,7 @@ import { makeStyles, space } from '@/theme'
 import { DRAWN, edge, height, Text } from '@/ui'
 import { useTextGrowth } from '@/ui/metrics'
 import type { PhoneRunWords } from '../words'
-import { drawn, memberRows, phaseMark, share } from './time'
+import { axisTicks, drawn, memberRows, phaseMark, share } from './time'
 
 /** A phase as the chart marks it; `n` is its number in the run. */
 export interface MarkedPhase { id: string; n: number; title: string; from: number; ms: number }
@@ -33,8 +33,9 @@ export function TimelineChart({ line, phases, words, onPerson, onUnfit }: {
     setWidth(w)
     onUnfit(phases.some(p => phaseMark(p, total, w, growth) !== p.title))
   }
-  // Larger text has room for fewer times.
-  const ticks = growth > 1.15 ? [0, 0.5, 1] : [0, 0.25, 0.5, 0.75, 1]
+  // The axis is as wide as the marks, but there in a run without phases too.
+  const [axis, setAxis] = useState(0)
+  const time = (part: number) => (part ? formatDuration(total * part) : t('teamUI.time.start'))
   return (
     <View>
       {phases.length
@@ -52,7 +53,7 @@ export function TimelineChart({ line, phases, words, onPerson, onUnfit }: {
         const bars = line.bars.filter(b => b.who === id)
         const steps = memberRows(bars)
         const counted = steps.filter(x => x.step && line.critical.has(x.step.id)).length
-        const time = formatDuration(coveredMs(bars))
+        const worked = formatDuration(coveredMs(bars))
         const name = words.who(id)
         return (
           <Pressable
@@ -60,7 +61,7 @@ export function TimelineChart({ line, phases, words, onPerson, onUnfit }: {
             onPress={() => onPerson(id)}
             accessibilityRole="button"
             accessibilityLabel={[
-              t('m.runViews.worked', { name, n: steps.length, time }, steps.length),
+              t('m.runViews.worked', { name, n: steps.length, time: worked }, steps.length),
               !counted ? '' : line.basis === 'durations' ? t('m.runViews.workedCounted', { n: counted }, counted) : t('m.runViews.workedLikely', { n: counted }, counted),
               steps.some(x => x.step?.state === 'run') ? t('graphUI.times.running') : '',
             ].filter(Boolean).join(', ')}
@@ -72,7 +73,7 @@ export function TimelineChart({ line, phases, words, onPerson, onUnfit }: {
                 {pressed ? <View style={s.fill} /> : null}
                 <View style={s.head}>
                   <Text variant="bodySm" numberOfLines={growth > 1.15 ? 2 : 1} style={s.name}>{name}</Text>
-                  <Text variant="caption" tone="subtle" tabular>{time}</Text>
+                  <Text variant="caption" tone="subtle" tabular>{worked}</Text>
                 </View>
                 <View style={s.track}>
                   {phases.map(p => <View key={p.id} style={[s.edge, { left: share(p.from, total) }]} />)}
@@ -93,17 +94,17 @@ export function TimelineChart({ line, phases, words, onPerson, onUnfit }: {
           </Pressable>
         )
       })}
-      <View style={[s.axis, { height: MARK * growth }]} {...DRAWN}>
-        {ticks.map(f => (
+      <View style={[s.axis, { height: MARK * growth }]} onLayout={e => setAxis(e.nativeEvent.layout.width)} {...DRAWN}>
+        {axisTicks(time, axis, growth).map(f => (
           <Text
             key={f}
             variant="caption"
             tone="subtle"
             tabular
             numberOfLines={1}
-            style={[s.tick, f === 0 ? s.first : f === 1 ? s.last : { left: `${f * 100}%` }]}
+            style={[s.tick, { width: TICK * growth }, f === 0 ? s.first : f === 1 ? s.last : { left: `${f * 100}%`, marginLeft: -TICK * growth / 2 }]}
           >
-            {f ? formatDuration(total * f) : t('teamUI.time.start')}
+            {time(f)}
           </Text>
         ))}
       </View>
@@ -115,7 +116,7 @@ const MARK = 20
 const TRACK = 20
 const TALL = 16
 const SHORT = 8
-const TICK = 80
+const TICK = 88
 const useStyles = makeStyles(t => ({
   marks: { flexDirection: 'row' },
   mark: { position: 'absolute', overflow: 'hidden' },
@@ -138,7 +139,7 @@ const useStyles = makeStyles(t => ({
   counted: { top: (TRACK - TALL) / 2, height: TALL, backgroundColor: t.colors.fgSubtle },
   running: { backgroundColor: t.colors.ripeRunning },
   axis: { marginTop: space[1] },
-  tick: { position: 'absolute', width: TICK, marginLeft: -TICK / 2, textAlign: 'center' },
-  first: { left: 0, marginLeft: 0, textAlign: 'left' },
-  last: { right: 0, marginLeft: 0, textAlign: 'right' },
+  tick: { position: 'absolute', textAlign: 'center' },
+  first: { left: 0, textAlign: 'left' },
+  last: { right: 0, textAlign: 'right' },
 }))

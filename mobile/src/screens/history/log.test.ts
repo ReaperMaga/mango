@@ -90,6 +90,14 @@ describe('the history as it is read', () => {
     expect(log.store.getState()).toMatchObject({ phase: 'error', error: 'gone', commits: [] })
   })
 
+  it('keeps what git said as it was said: the screen knows a folder without a repository by it, in any language', async () => {
+    const repo = repository(150)
+    const log = createLog(repo.read)
+    repo.broken = '/w/shop in dev is not inside a git repository'
+    await log.load()
+    expect(log.store.getState()).toMatchObject({ phase: 'error', error: '/w/shop in dev is not inside a git repository' })
+  })
+
   it('reads the next page after a refresh that was under way at the end of the list', async () => {
     const repo = repository(250)
     const log = createLog(repo.read)

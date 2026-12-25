@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ellipsis, ExternalLink, RefreshCw, Unlink } from 'lucide-react-native'
 import type { GhCheck } from '~/types/ipc'
 import { forgeName, itemNumber, providerOf, siteName } from '~/utils/forge'
+import { ChatMissing } from '@/chat/ChatMissing'
 import { linkState } from '@/chat/linkState'
 import { PullDetail } from '@/chat/PullDetail'
 import { PullMerge } from '@/chat/PullMerge'
@@ -122,11 +123,15 @@ export default function PullScreen() {
     return (
       <View style={s.screen}>
         {header}
-        <EmptyState
-          title={tr(chat ? 'm.github.unlinked' : 'm.composer.gone')}
-          body={tr(chat ? 'm.github.unlinkedHint' : 'm.composer.goneHint')}
-          action={<Button label={tr('m.composer.goBack')} onPress={() => router.back()} />}
-        />
+        {chat
+          ? (
+              <EmptyState
+                title={tr('m.github.unlinked')}
+                body={tr('m.github.unlinkedHint')}
+                action={<Button label={tr('m.composer.goBack')} onPress={() => router.back()} />}
+              />
+            )
+          : <ChatMissing onBack={() => router.back()} />}
       </View>
     )
   }
@@ -137,7 +142,7 @@ export default function PullScreen() {
       {readable
         ? (
             <ScreenScroll refreshing={refreshing} onRefresh={() => load(true)}>
-              <PullDetail link={link} detail={detail} onOpenCheck={openCheck} />
+              <PullDetail link={link} detail={detail} onOpenCheck={openCheck} onRetry={() => load(true)} />
               {projectPath && item?.state === 'merged' && item.baseRef
                 ? (
                     <ListSection>

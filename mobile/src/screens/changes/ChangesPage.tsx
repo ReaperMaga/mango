@@ -15,7 +15,7 @@ import { projectName } from '@/screens/names'
 import { ScreenScroll } from '@/screens/Screen'
 import { useCommitDrafts } from '@/state/commitDrafts'
 import { makeStyles, space, useTheme } from '@/theme'
-import { Banner, Button, Checkbox, edge, EmptyState, haptic, icon, IconButton, ListRow, ListSection, SearchField, Sheet, Spinner, Text } from '@/ui'
+import { Banner, Button, Checkbox, edge, EmptyState, haptic, icon, IconButton, ListRow, ListSection, SearchField, Sheet, Status, Text } from '@/ui'
 import { Gutter } from '@/ui/metrics'
 import { changes, useFolder } from '.'
 import { CommitBox } from './CommitBox'
@@ -104,7 +104,7 @@ export function ChangesPage({ path, chat }: { path: string; chat: string }) {
           ? <EmptyState title={tr('git.panel.notRepo', { name: projectName(path) })} />
           : error
             ? <Banner tone="error" title={tr('git.panel.couldNotRead')} message={error} action={<Button label={tr('common.actions.retry')} size="sm" loading={refreshing} onPress={() => void refresh()} />} />
-            : <View style={s.loading}><Spinner size={icon.size} label={tr('git.panel.readingRepo')} /></View>}
+            : <Status label={tr('git.panel.readingRepo')} tone="busy" />}
       </ScreenScroll>
     )
   }
@@ -291,7 +291,6 @@ const useStyles = makeStyles(t => ({
   screen: { flex: 1, backgroundColor: t.colors.bgCanvas, backgroundImage: t.paint.sheet },
   list: { flex: 1 },
   content: { paddingHorizontal: edge.start, paddingTop: space[2], paddingBottom: space[6] },
-  loading: { paddingVertical: space[8], alignItems: 'center' },
   head: { gap: space[3], paddingBottom: space[2] },
   branch: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
   where: { flex: 1, minWidth: 0 },

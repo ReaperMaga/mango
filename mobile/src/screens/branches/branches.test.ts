@@ -16,7 +16,7 @@ vi.mock('@/remote/gitBatch', async original => ({ ...await original<object>(), .
 const { useThreads } = await import('@/state/threads')
 const { usePrefs } = await import('@/state/prefs')
 const { branchActions, branchLine, branchMeta, clearable, clearedText, hereActions, resultLines, typedName } = await import('./rows')
-const { abortWords, headline, parts, progress, question, sides, unready } = await import('./merging')
+const { abortWords, headline, parts, progress, question, sideNames, sides, unready } = await import('./merging')
 const { clearBranches, forgetWorktree, leftToClear, removeBranch } = await import('./work')
 const { chatForConflicts, solveConflicts } = await import('./solve')
 
@@ -184,6 +184,13 @@ describe('something in progress', () => {
   it('names a rebase\'s sides as the desktop does', () => {
     expect(Object.values(sides('merge')).map(k => tr(k))).toEqual(['Use yours', 'Use theirs'])
     expect(Object.values(sides('rebase')).map(k => tr(k))).toEqual(['Use base', 'Use commit'])
+  })
+  it('says what stands behind each side: the branches, or the commit being applied', () => {
+    const o = { branch: 'feat/orders', incoming: 'feat/pricing', commit: '1a2b3c4', subject: 'Reserve stock' }
+    expect(sideNames({ ...o, kind: 'merge' })).toEqual({ ours: 'feat/orders', theirs: 'feat/pricing' })
+    expect(sideNames({ ...o, kind: 'rebase' })).toEqual({ ours: 'feat/pricing', theirs: '1a2b3c4 Reserve stock' })
+    expect(sideNames({ ...o, kind: 'cherry-pick' })).toEqual({ ours: 'feat/orders', theirs: '1a2b3c4 Reserve stock' })
+    expect(sideNames({ kind: 'merge', branch: null, incoming: null, commit: null, subject: null })).toEqual({ ours: '', theirs: '' })
   })
   it('asks before it aborts, in every language and for every kind', () => {
     for (const locale of ['en', 'de', 'ru'] as const) {

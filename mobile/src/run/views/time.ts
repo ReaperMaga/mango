@@ -20,6 +20,22 @@ export function phaseMark(p: { ms: number; title: string; n: number }, total: nu
   return room >= p.title.length * 7 * growth + 8 ? p.title : String(p.n)
 }
 
+/** Which times fit under the chart without touching, as parts of the run: five, three, or its two ends. `width` as above. */
+export function axisTicks(label: (part: number) => string, width: number, growth = 1): number[] {
+  const fits = (parts: number[]) => {
+    let end = -Infinity
+    return parts.every((f) => {
+      const w = label(f).length * 7 * growth
+      // The first time starts at the edge, the last ends there, the others stand centered on their moment.
+      const from = f === 0 ? 0 : f === 1 ? width - w : f * width - w / 2
+      const free = from >= end + 8
+      end = from + w
+      return free
+    })
+  }
+  return [[0, 0.25, 0.5, 0.75, 1], [0, 0.5, 1]].find(fits) ?? [0, 1]
+}
+
 /** Bars drawn in this order: what decided the length, and what still runs, lies over the rest. */
 export const drawn = (bars: readonly TimelineBar[], critical: ReadonlySet<string>): TimelineBar[] =>
   [...bars].sort((a, b) => rank(a, critical) - rank(b, critical))

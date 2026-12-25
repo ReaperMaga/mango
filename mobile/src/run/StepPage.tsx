@@ -141,7 +141,10 @@ function StepParts({ data, words, confirming, nav, onTask, comment, onAnswer, st
   const who = words.who(words.doer(step))
   // Why a goal is not met stands under its own heading.
   const ended = step.id === 'end' ? (runOutcomeView(run, data.stats.job)?.reasons.length ? '' : graphTitle(words.endSays())) : words.says(step).map(x => x.text).filter(x => x && x !== who).join(' · ')
-  const said = now?.text || ended || (step.status && step.id !== 'end' ? t(`graphUI.status.${step.status}` as Key) : '')
+  const state = step.status && step.id !== 'end' ? t(`graphUI.status.${step.status}` as Key) : ''
+  // A length alone says nothing yet: the state goes before it.
+  const only = step.ms !== null && ended === formatDuration(step.ms) && state
+  const said = now?.text || (only ? `${state} · ${ended}` : ended || state)
   const goal = step.kind === 'goal'
   return (
     <>

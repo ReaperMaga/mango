@@ -233,6 +233,13 @@ describe('projectChats', () => {
     expect(currentRun([first, second], MANGO)!.id).toBe(second.id)
   })
 
+  it('shows the run at work before a newer one that rests, and never a draft', () => {
+    const [working, rests] = [running(MANGO, 1), { ...running(MANGO, 2), status: 'done' as const }]
+    expect(currentRun([rests, working, draft(MANGO, 3)], MANGO)!.id).toBe(working.id)
+    expect(currentRun([{ ...working, archived: true }, rests], MANGO)!.id).toBe(rests.id)
+    expect(currentRun([draft(MANGO, 3)], MANGO)).toBeNull()
+  })
+
   it('hangs forks and called chats under their original', () => {
     const threads = [chat('a'), chat('fork', { forkOf: 'a' }), chat('asked', { callOf: 'a', status: 'running' }), chat('b'), chat('helper', { parentId: 'b' })]
     const { live } = projectChats(threads, [])

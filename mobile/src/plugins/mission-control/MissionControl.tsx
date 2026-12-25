@@ -24,11 +24,11 @@ import { readOnlyChat } from '@/state/threadModel'
 import { useThreads } from '@/state/threads'
 import { useUndo } from '@/state/undo'
 import { makeStyles, space } from '@/theme'
-import { Badge, Banner, Button, EmptyState, ListRow, ListSection, RipenessDot, Sheet, Spinner, Text, haptic, type DotStatus } from '@/ui'
+import { Badge, Banner, Button, EmptyState, ListRow, ListSection, RipenessDot, Sheet, Status, Text, haptic, type DotStatus } from '@/ui'
 import { addCounts, countsText, groupChats, primary, projectLabels, runCounts, sectionKeys, sections, teamChats, teamSection, type Section } from './board'
 import { BoardHead, type Filter } from './BoardHead'
 import { ChatRow } from './ChatRow'
-import { groupName, sharedFiles, topics, weight, type Group } from './organizer'
+import { groupKey, NO_RUN, sharedFiles, tagKey, tagText, topics, weight, type Group } from './organizer'
 import { reviewOrder } from './review'
 import { ReviewSheet } from './ReviewSheet'
 import { RunRow } from './RunRow'
@@ -67,7 +67,15 @@ export function MissionControl() {
   const [board, setBoard] = useState<{ teams: TeamRun[]; incomplete: boolean }>(() => ({ teams: Object.values(useTeamRuns.getState().runs), incomplete: false }))
   /** The environments were asked at least once: only then does an empty board mean that there is nothing. */
   const [read, setRead] = useState(false)
-  const load = useCallback(async () => { setBoard(await syncBoard()); setRead(true) }, [])
+  /** A pass that asked fewer places can end after a newer one: only the newest counts. */
+  const pass = useRef(0)
+  const load = useCallback(async () => {
+    const mine = ++pass.current
+    const next = await syncBoard()
+    if (mine !== pass.current) return
+    setBoard(next)
+    setRead(true)
+  }, [])
   const threads = useThreads(st => st.threads)
   const elsewhere = useThreads(st => st.elsewhere)
   const chatsLoaded = useThreads(st => st.loaded)
@@ -97,10 +105,12 @@ export function MissionControl() {
     previous.current = threads
   }, [threads, marks])
   useEffect(() => () => { useBoard.setState({ visited: Date.now() }) }, [])
+  // Opened before the instances are known, the first pass asks nobody: look again as soon as there are places, not one wait later.
+  const reachable = placesOf(envs, instances).map(p => `${p.env.id}/${p.instance}`).join('\n')
   useFocusEffect(useCallback(() => startPolling(load, LIVE_LIST_MS, {
     immediate: true,
     canRun: () => AppState.currentState === 'active' && useNetwork.getState().online !== false,
-  }), []))
+  }), [load, reachable]))
 
   const searching = !!query.trim()
   const hosts = new Map(envs.map(env => [env.id, env]))
@@ -131,7 +141,8 @@ export function MissionControl() {
   const rowProject = (path: string) => (project ? '' : labelOf(path))
 
   const scoped = filterChats(project ? chats.filter(c => c.projectPath === project) : chats, query)
-  const matches = scoped.filter(c => !tag || topics(c, marks[c.id]).includes(tag))
+  const chosen = tag ? tagKey(tag) : ''
+  const matches = scoped.filter(c => !chosen || topics(c, marks[c.id]).includes(chosen))
   const groups = groupChats(matches, elsewhere)
   const shared = sharedFiles([...groups.running, ...groups.waiting])
   const pinned = groups.idle.filter(c => marks[c.id]?.pin || (marks[c.id]?.until ?? Infinity) <= now)
@@ -157,11 +168,11 @@ export function MissionControl() {
     if (by === 'Status') return tr('m.mission.allChats')
     if (by !== 'Team') return key
     const run = useTeamRuns.getState().runs[key]?.run
-    return run ? titleOf(run) : key === groupName({} as Thread, 'Team') ? tr('m.mission.independent') : key
+    return run ? titleOf(run) : tr(key === NO_RUN ? 'm.mission.independent' : 'orchestrator.name')
   }
   const blocks = new Map<string, { title: string; key: Section; chats: Thread[] }>()
   for (const key of visible) for (const chat of groups[key]) {
-    const id = group === 'Status' ? key : group === 'Project' ? chat.projectPath : groupName(chat, group)
+    const id = group === 'Status' ? key : group === 'Project' ? chat.projectPath : groupKey(chat, group)
     const block = blocks.get(id) ?? { title: group === 'Status' ? tr(sectionKeys[key]) : nameOf(id, group), key, chats: [] }
     block.chats.push(chat)
     blocks.set(id, block)
@@ -194,7 +205,7 @@ export function MissionControl() {
     try { await refreshAll(); await load() } finally { setRefreshing(false) }
   }
 
-  if (!envsLoaded || !chatsLoaded) return <View style={s.center}><Spinner size={18} label={tr('shell.sidebar.loading')} /></View>
+  if (!envsLoaded || !chatsLoaded) return <View style={s.center}><Status label={tr('shell.sidebar.loading')} tone="busy" /></View>
 
   if (!envs.length) {
     return (
@@ -218,7 +229,7 @@ export function MissionControl() {
     if (project || tag || focus || searching) return <EmptyState title={tr('m.home.noMatch')} action={<Button label={tr('git.log.clearFilters')} onPress={clear} />} />
     // The banner over the board says why nothing can be known.
     if (offline || (!filter && settledTeams.length)) return null
-    if (!read) return <View style={s.wait}><Spinner size={18} label={tr('shell.sidebar.loading')} /></View>
+    if (!read) return <View style={s.wait}><Status label={tr('shell.sidebar.loading')} tone="busy" /></View>
     if (stale.length || board.incomplete) {
       return <EmptyState title={tr('m.home.unread')} body={tr('m.tools.noAnswer')} action={<Button label={tr('common.actions.retry')} loading={refreshing} onPress={() => void refresh()} />} />
     }
@@ -227,12 +238,14 @@ export function MissionControl() {
     return <EmptyState title={tr('m.home.empty')} body={tr('m.mission.emptyHint')} />
   }
   const empty = !visible.length && !teams.length
+  /** Something of an earlier visit is here to show; without it the empty board says why itself. */
+  const saved = chats.length > 0 || runsHere.length > 0
   const count = (n: number) => <Badge label={String(n)} />
 
   return (
     <ScreenScroll refreshing={refreshing} onRefresh={() => void refresh()}>
       {offline ? <Banner title={OFFLINE.title} message={OFFLINE.message} />
-        : stale.length ? <Banner message={tr('m.mission.savedOnly', { names: stale.map(e => e.name).join(', ') })} /> : null}
+        : stale.length && saved ? <Banner message={tr('m.mission.savedOnly', { names: stale.map(e => e.name).join(', ') })} /> : null}
 
       <BoardHead
         projects={projects.map(({ path, chats }) => ({ path, label: labelOf(path), place: place(path), count: chats.length + available.filter(t => t.run.projectPath === path).length }))}
@@ -243,13 +256,13 @@ export function MissionControl() {
         filter={filter}
         counts={counts}
         onFilter={setFilter}
-        narrowed={[focus ? tr('m.mission.focus') : '', tag].filter(Boolean)}
+        narrowed={[focus ? tr('m.mission.focus') : '', tagText(chosen, tr)].filter(Boolean)}
         onWiden={() => { setFocus(false); setTag('') }}
         simulated={!backend.real}
         onSettings={() => showTools(true)}
       />
 
-      {board.incomplete && !offline && !stale.length ? <Banner message={tr('m.mission.runsUnread')} /> : null}
+      {board.incomplete && saved && !offline && !stale.length ? <Banner message={tr('m.mission.runsUnread')} /> : null}
 
       {visibleSince
         ? (

@@ -14,6 +14,7 @@ import { RUN_BUSY_MS, entryTitle, githubLink, runActions, runName, runQuestion }
 import { readKey, useReleases } from '@/state/releases'
 import { ConfirmBox } from '@/screens/ConfirmBox'
 import { BarTitle } from '@/screens/EnvActions'
+import { messageOf } from '@/screens/names'
 import { ScreenScroll } from '@/screens/Screen'
 import { useForge } from '@/screens/useForge'
 import { useWatching } from '@/screens/useWatching'
@@ -97,7 +98,7 @@ export default function ReleaseScreen() {
     try {
       await useReleases.getState().act(path, key, run.id, action)
     } catch (e) {
-      setActionError(e instanceof Error ? e.message : String(e))
+      setActionError(messageOf(e))
     }
   }
   const openJob = (j: GhRunJob, workflow: string) => {

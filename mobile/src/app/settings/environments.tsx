@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useRouter } from 'expo-router'
-import { Link2, Plus, QrCode, Server } from 'lucide-react-native'
+import { Layers, Plus, QrCode, Server } from 'lucide-react-native'
 import { useT } from '@/i18n'
 import { useTheme } from '@/theme'
 import { Banner, Button, EmptyState, icon, ListRow, ListSection } from '@/ui'
@@ -28,7 +28,7 @@ export default function EnvironmentsSettings() {
 
   const row = (e: Env) => {
     const word = connectionWord(e, status[e.id])
-    const Icon = e.joined ? Link2 : Server
+    const Icon = e.joined ? Layers : Server
     return (
       <ListRow
         key={e.id}

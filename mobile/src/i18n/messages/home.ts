@@ -28,7 +28,7 @@ export const home = {
   /** A chat's second line, where the desktop has no words for it. */
   worksElsewhere: ['Working on another computer', 'Arbeitet auf einem anderen Computer', 'Работает на другом компьютере'],
   waitsElsewhere: ['Needs you on another computer', 'Braucht dich auf einem anderen Computer', 'Ждёт вас на другом компьютере'],
-  reconnecting: ['Reconnecting…', 'Verbindet sich wieder…', 'Подключается снова…'],
+  reconnecting: ['Reconnecting…', 'Verbindet sich wieder …', 'Подключается снова…'],
 
   /** After a swipe, with a way to take it back. */
   didSettle: ['Settled “{title}”', '„{title}“ erledigt', 'Завершён: «{title}»'],

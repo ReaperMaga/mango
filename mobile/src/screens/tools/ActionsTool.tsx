@@ -9,7 +9,7 @@ import { useT } from '@/i18n'
 import { makeStyles, space } from '@/theme'
 import { backend } from '@/remote'
 import { hasMoreRuns, runListKey, useNoForge, useReleases } from '@/state/releases'
-import { matches, runLine, runName } from '@/chat/releases'
+import { matches, runLine, runName, runTitle } from '@/chat/releases'
 import { runState } from '@/chat/runState'
 import { useNow } from '@/chat/time'
 import { StateEnd } from '@/screens/EnvActions'
@@ -72,15 +72,18 @@ export function ActionsTool({ path }: { path: string }) {
 
   const row = (r: GhRun) => {
     const state = runState(r.state)
-    const line = runLine(r, now)
+    // Titled as on the desktop, by what it is about; its workflow and number stand under it, once.
+    const title = runTitle(r, provider)
+    const name = runName(r)
+    const line = [name === title ? '' : title === r.workflow ? `#${r.number}` : name, runLine({ ...r, title: r.workflow }, now)].filter(Boolean).join(' · ')
     return (
       <ListRow
         key={r.id}
-        title={runName(r)}
+        title={title}
         subtitle={line}
         subtitleLines={2}
         trailing={<StateEnd label={state.word} tone={state.tone} />}
-        accessibilityLabel={[runName(r), state.word, line].filter(Boolean).join(', ')}
+        accessibilityLabel={[title, state.word, line].filter(Boolean).join(', ')}
         onPress={() => router.push({ pathname: '/release', params: { path, key: `run:${r.id}`, from: 'actions' } })}
       />
     )
@@ -108,7 +111,7 @@ export function ActionsTool({ path }: { path: string }) {
         {!runs.length
           ? <EmptyState title={name ? tr(`actions.noneBranch.${provider}`, { branch: name }) : tr(`actions.none.${provider}`)} body={tr(`actions.noneHint.${provider}`)} />
           : !active.length && !done.length
-            ? <Text variant="bodySm" tone="subtle" accessibilityLiveRegion="polite">{tr('shell.menu.noMatches')}</Text>
+            ? <EmptyState title={tr('shell.menu.noMatches')} action={<Button label={tr('m.kit.clearSearch')} onPress={() => setQuery('')} />} />
             : null}
         {active.length ? <ListSection title={tr('actions.running')}>{active.map(row)}</ListSection> : null}
         {done.length ? <ListSection title={active.length ? tr('actions.recent') : undefined}>{done.map(row)}</ListSection> : null}

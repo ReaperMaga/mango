@@ -6,7 +6,9 @@ import type { Env, InstanceState } from '@/remote/types'
 import type { EnvStatus } from '@/state/envs'
 import type { StatusTone } from '@/ui/Status'
 import { formatLocale, t as tr } from '@/i18n'
+import { keyOfText, sayText } from '@/i18n/ofText'
 import { accessEnded } from './envNext'
+import { problemOf } from './tools/files'
 
 /**
  * Small words and orderings the screens share. Project paths are `env://<envId>/<instance>/<dir>`
@@ -88,10 +90,19 @@ export function linkProblem(text: string, why: string): string | null {
   const link = text.replace(/\s+/g, '')
   if (SCHEME_PREFIX.startsWith(link)) return null
   if (!link.startsWith(SCHEME_PREFIX)) return tr('envs.join.notALink', { prefix: SCHEME_PREFIX })
-  return tr(why.includes('newer Mango') ? 'm.envs.newerLink' : 'm.envs.badLink')
+  return tr(keyOfText(why) === 'm.problems.linkNewer' ? 'm.envs.newerLink' : 'm.envs.badLink')
 }
 
-export const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
+/**
+ * What went wrong, for the person: Mango's own words in the language shown, git's or a server's as they came. Compare the
+ * error's own message, never this. What the file screens tell apart by its English (`problemOf` in `tools/files.ts`: a
+ * file that is too large, no text, read-only) stays as it is: they say it in their own words.
+ */
+export function messageOf(e: unknown): string {
+  const text = e instanceof Error ? e.message : String(e)
+  const { kind } = problemOf(text)
+  return kind === 'other' || kind === 'denied' || /no such file or directory/i.test(text) ? sayText(text, tr) : text
+}
 
 /** The banner while the phone has no network: calm, it is not the environment's fault. */
 export const OFFLINE = {

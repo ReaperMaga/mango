@@ -3,6 +3,7 @@ import { Image, Modal, Pressable, ScrollView, View, useWindowDimensions, type La
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { X } from 'lucide-react-native'
 import { useT } from '@/i18n'
+import { problemText } from '@/run/problem'
 import { makeStyles, space } from '@/theme'
 import { IconButton, Text, height, line } from '@/ui'
 import { pictures, usePicture } from './usePicture'
@@ -45,7 +46,7 @@ export function ChatPicture({ base, path, name }: ChatPictureProps) {
   }
   if (state.status === 'error') {
     return (
-      <Pressable onPress={() => pictures.retry(base, path)} accessibilityRole="button" accessibilityHint={`${state.error}. ${tr('m.chat.retryPicture')}`} style={s.failed}>
+      <Pressable onPress={() => pictures.retry(base, path)} accessibilityRole="button" accessibilityHint={`${problemText(state.error, tr)}. ${tr('m.chat.retryPicture')}`} style={s.failed}>
         <Text variant="bodySm" tone="subtle">{tr('chat.markdown.notFound', { name })}</Text>
       </Pressable>
     )

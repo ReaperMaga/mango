@@ -2,7 +2,7 @@ import type { Area } from './area'
 
 /** Environments: the list, the page of one, joining one and adding a server. Most words are the desktop's `envs`. */
 export const envs = {
-  ownerInstalls: ['Only the owner can install components.', 'Nur der Eigentümer kann Komponenten installieren.', 'Устанавливать компоненты может только владелец.'],
+  ownerInstalls: ['Only the owner can install components.', 'Nur der Besitzer kann Komponenten installieren.', 'Устанавливать компоненты может только владелец.'],
 
   /** What is next, where the phone has a thing of its own to say. */
   askNew: ['Ask {from} for a new link.', 'Bitte {from} um einen neuen Link.', 'Попросите новую ссылку: {from}.'],
@@ -19,8 +19,7 @@ export const envs = {
   menuOf: ['Actions for {name}', 'Aktionen für {name}', 'Действия: {name}'],
   stopTitle: ['Stop {name}?', '{name} stoppen?', 'Остановить {name}?'],
   stopHint: ['Agents, terminals and everything else running in it are interrupted.', 'Agenten, Terminals und alles andere, was darin läuft, werden unterbrochen.', 'Агенты, терминалы и всё, что в нём работает, будут прерваны.'],
-  tools: ['Add or update tools…', 'Werkzeuge hinzufügen oder aktualisieren…', 'Добавить или обновить инструменты…'],
-  toolsTitle: ['Add or update tools', 'Werkzeuge hinzufügen oder aktualisieren', 'Добавить или обновить инструменты'],
+  tools: ['Add or update tools…', 'Werkzeuge hinzufügen oder aktualisieren …', 'Добавить или обновить инструменты…'],
   installTitle: ['Install {tool} in {name}?', '{tool} in {name} installieren?', 'Установить {tool} в {name}?'],
   installHint: ['This installs or updates system software as root in this environment. Keep Mango open until it finishes.', 'Das installiert oder aktualisiert Systemsoftware als root in dieser Umgebung. Lass Mango geöffnet, bis es fertig ist.', 'Системные программы в этом окружении будут установлены или обновлены от имени root. Не закрывайте Mango до завершения.'],
   installFailed: ['{tool} could not be installed', '{tool} konnte nicht installiert werden', 'Не удалось установить {tool}'],

@@ -6,7 +6,7 @@ import { setWorkerGroups } from '~/utils/runWorkflow'
 import { useT } from '@/i18n'
 import { ScreenScroll } from '@/screens/Screen'
 import { space } from '@/theme'
-import { EmptyState, ListRow, ListSection } from '@/ui'
+import { Button, EmptyState, ListRow, ListSection } from '@/ui'
 import { newGroupId, PersonaForm } from './PersonaForm'
 import { useTeamWords } from './useTeamWords'
 import { useSetupFacts } from './useSetupFacts'
@@ -23,8 +23,8 @@ export function MemberPage({ path, id, worker }: { path: string; id?: string; wo
   if (!run || !persona) {
     return (
       <ScreenScroll>
-        <Stack.Screen options={{ title: '' }} />
-        {run ? <EmptyState title={tr('m.setup.memberGone')} /> : null}
+        <Stack.Screen options={{ title: tr('orchestrator.overview.team') }} />
+        {run ? <EmptyState title={tr('m.setup.memberGone')} action={<Button label={tr('common.actions.back')} onPress={() => { if (router.canGoBack()) router.back(); else router.replace({ pathname: '/team-setup', params: { path } }) }} />} /> : null}
       </ScreenScroll>
     )
   }

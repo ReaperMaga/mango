@@ -7,7 +7,7 @@ import { envPath, parseEnvPath } from '~/utils/envPath'
 import { modelLabel, useAgentModels } from '@/agents/models'
 import { useT } from '@/i18n'
 import { makeStyles, space, useTheme } from '@/theme'
-import { AgentIcon, Banner, Button, FolderIcon, icon, IconButton, ListRow, ListSection, Sheet, Spinner, Text, TextField, ToggleRow, haptic } from '@/ui'
+import { AgentIcon, Banner, Button, FolderIcon, icon, IconButton, ListRow, ListSection, Sheet, Spinner, Status, Text, TextField, ToggleRow, haptic } from '@/ui'
 import { backend } from '@/remote'
 import { AGENT_HOME, validInstanceDir } from '@/remote/shell'
 import { projectsKey, useEnvs } from '@/state/envs'
@@ -135,7 +135,7 @@ export function NewChatSheet({ visible, onClose, onCreated, path: fixed, envId, 
 
 function Loading({ label }: { label: string }) {
   const s = useStyles()
-  return <View style={s.loading}><Spinner size={18} label={label} /></View>
+  return <View style={s.loading}><Status label={label} tone="busy" /></View>
 }
 
 /** Any folder in an instance, typed: the desktop opens folders that aren't repositories too. */

@@ -1,6 +1,6 @@
 import type { AgentCommand, AgentId, CliAgentId } from '~/types/chat'
 import { cliOf } from '~/types/chat'
-import { t } from '@/i18n'
+import { t, type Key } from '@/i18n'
 
 /**
  * The composer's slash command list: the desktop's `stores/commands.ts` (which
@@ -29,30 +29,37 @@ function mangoCommands(): AgentCommand[] {
   return MANGO_COMMANDS.map(c => ({ ...c, ...shown[c.name] }))
 }
 
-/** Stand-ins until the agent's CLI has listed its own (the desktop's fallback list). */
-export const FALLBACK_COMMANDS: Record<CliAgentId, readonly AgentCommand[]> = {
+/** A command Mango describes itself. `argumentHint` is for one that reads the same in every language. */
+interface StandIn extends Pick<AgentCommand, 'name' | 'aliases' | 'argumentHint'> { about: Key; args?: Key }
+
+/** Stand-ins until the agent's CLI has listed its own (the desktop's fallback list), in Mango's words; what the CLI reports stays as it is. */
+export const FALLBACK_COMMANDS: Record<CliAgentId, readonly StandIn[]> = {
   claude: [
-    { name: 'compact', description: 'Free up context by summarizing the conversation so far', argumentHint: '<optional custom summarization instructions>' },
-    { name: 'context', description: 'Show current context usage' },
-    { name: 'code-review', description: 'Review the current diff for correctness bugs', argumentHint: '[low|medium|high] [<pr#>|<branch>|<path>]', aliases: ['review'] },
-    { name: 'security-review', description: 'Complete a security review of the pending changes on the current branch' },
-    { name: 'init', description: 'Initialize a new CLAUDE.md file with codebase documentation' },
-    { name: 'usage', description: 'Show session cost, plan usage, and what is contributing to your limits', aliases: ['cost'] },
+    { name: 'compact', about: 'm.composer.cmdCompact', args: 'm.composer.cmdCompactArgs' },
+    { name: 'context', about: 'm.composer.cmdContext' },
+    { name: 'code-review', about: 'm.composer.cmdCodeReview', argumentHint: '[low|medium|high] [<pr#>|<branch>|<path>]', aliases: ['review'] },
+    { name: 'security-review', about: 'm.composer.cmdSecurityReview' },
+    { name: 'init', about: 'm.composer.cmdInit' },
+    { name: 'usage', about: 'm.composer.cmdUsage', aliases: ['cost'] },
   ],
   codex: [
-    { name: 'review', description: 'Review the uncommitted changes, or what the instructions ask for', argumentHint: '[instructions]' },
-    { name: 'compact', description: 'Summarize the conversation so far to free up context' },
-    { name: 'init', description: 'Create an AGENTS.md with instructions for Codex' },
+    { name: 'review', about: 'm.composer.cmdReview', args: 'm.composer.cmdReviewArgs' },
+    { name: 'compact', about: 'm.composer.cmdCompactCodex' },
+    { name: 'init', about: 'm.composer.cmdInitCodex' },
   ],
   opencode: [],
 }
+
+/** The stand-ins as the list shows them, in the language shown now. */
+const standIns = (cli: CliAgentId): AgentCommand[] =>
+  (FALLBACK_COMMANDS[cli] ?? []).map(({ about, args, ...c }) => ({ ...c, description: t(about), ...(args && { argumentHint: t(args) }) }))
 
 /**
  * The commands offered for `agent`: Mango's first, then what its CLI reported (`live`), or the
  * fallback list while there is none. A CLI command with a Mango command's name is Mango's.
  */
 export function commandsFor(agent: AgentId, live?: readonly AgentCommand[] | null): AgentCommand[] {
-  const own = (live?.length ? live : FALLBACK_COMMANDS[cliOf(agent)] ?? []).filter(c => !MANGO_COMMANDS.some(m => m.name === c.name))
+  const own = (live?.length ? live : standIns(cliOf(agent))).filter(c => !MANGO_COMMANDS.some(m => m.name === c.name))
   return [...mangoCommands(), ...own]
 }
 

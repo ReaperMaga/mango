@@ -12,6 +12,7 @@ import { makeStyles, space, useTheme } from '@/theme'
 import { Badge, Banner, Button, EmptyState, IconButton, ListRow, ListSection, Sheet, Text, edge, haptic, height, icon } from '@/ui'
 import { ChatComposer, ChatContextSheet, ChatFind, ChatMessage, ChatMessageActions, ChatWorking } from '@/chat'
 import { openYesNo } from '@/chat/answer'
+import { ChatMissing } from '@/chat/ChatMissing'
 import { ChatAnswer } from '@/chat/ChatAnswer'
 import { ChatQueue } from '@/chat/ChatQueue'
 import { ChatReplyTo } from '@/chat/ChatReplyTo'
@@ -65,6 +66,9 @@ export default function ChatScreen() {
     ),
   } : {}
   const thread = useThreads(st => st.threads[id] ?? null)
+  // It was here: when it goes while it is open, it was deleted.
+  const [had, setHad] = useState(!!thread)
+  if (thread && !had) setHad(true)
   const draft = useThreads(st => st.drafts[id] ?? '')
   const queue = useThreads(st => st.queue[id])
   const live = useThreads(st => st.live[id])
@@ -180,7 +184,7 @@ export default function ChatScreen() {
     return (
       <View style={s.screen}>
         <Stack.Screen options={{ ...backOptions, title: '' }} />
-        <EmptyState title={tr('m.composer.gone')} body={tr('m.composer.goneHint')} action={<Button label={tr('m.composer.goBack')} onPress={goBack} />} />
+        <ChatMissing had={had} onBack={goBack} />
       </View>
     )
   }

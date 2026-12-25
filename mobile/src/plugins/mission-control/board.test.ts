@@ -6,7 +6,7 @@ import type { Key, Params } from '@/i18n'
 import { translate } from '@/i18n/translate'
 import {
   addCounts, countsText, groupChats, outcomeKeys, outcomeNoteKeys, projectLabels, runCounts,
-  sectionKeys, sections, teamChats, teamSection, titles, usageLabel, usageText,
+  sectionKeys, sections, teamChats, teamSection, usageText,
 } from './board'
 import { usageReport } from './organizer'
 
@@ -49,12 +49,12 @@ describe('Mission Control', () => {
 
   it('shows reported usage without inventing costs', () => {
     const c = chat('a')
-    expect(usageLabel(c)).toBe('')
+    expect(usageText(c, tr('en'))).toBe('')
     c.messages.push({ id: 'm', createdAt: 2, role: 'agent', parts: [], usage: { input: 12, output: 4 } })
-    expect(usageLabel(c)).toBe('16 tokens')
+    expect(usageText(c, tr('en'))).toBe('16 tokens')
     c.context = { used: 50, max: 200, at: 3 }
     c.messages.push({ id: 'm2', createdAt: 3, role: 'agent', parts: [], usage: { input: 21, output: 5, costUsd: 0 } })
-    expect(usageLabel(c)).toBe('42 tokens · $0.00 · 25% context')
+    expect(usageText(c, tr('en'))).toBe('42 tokens · $0.00 · 25% context')
   })
 })
 
@@ -101,7 +101,7 @@ it('keeps member chats on their orchestrator and counts what they hold', () => {
 
 describe('the words on the board', () => {
   it('names every group and every result', () => {
-    for (const key of sections) expect(tr('en')(sectionKeys[key])).toBe(titles[key])
+    expect(sections.map(key => tr('en')(sectionKeys[key]))).toEqual(['Needs you', 'Finished', 'Running', 'Failed', 'Last used', 'Idle', 'Settled'])
     const results = Object.keys(outcomeKeys) as Array<keyof typeof outcomeKeys>
     for (const locale of ['en', 'de', 'ru'] as const) expect(new Set(results.map(key => tr(locale)(outcomeKeys[key]))).size).toBe(results.length)
   })
@@ -128,11 +128,11 @@ describe('the words on the board', () => {
   it('says the usage in the language shown, per group too', () => {
     const c = chat('a', { context: { used: 50, max: 200, at: 3 } })
     c.messages.push({ id: 'm', createdAt: 2, role: 'agent', parts: [], usage: { input: 2000, output: 500, costUsd: 0.5 } })
-    expect(usageText(c, tr('en'))).toBe(usageLabel(c))
+    expect(usageText(c, tr('en'))).toBe('2.5k tokens · $0.50 · 25% context')
     expect(usageText(c, tr('de'))).toContain(tr('de')('chat.context.tokens', { used: '2.5k' }))
     const now = 1_000_000
     c.messages[0]!.createdAt = now
-    expect(usageReport([c], 7, 'Agent', now)).toEqual([['Claude Code', '2.5k tokens · $0.50']])
+    expect(usageReport([c], 7, 'Agent', now, x => usageText(x, tr('en')))).toEqual([['Claude Code', '2.5k tokens · $0.50']])
     expect(usageReport([c], 7, 'Agent', now, x => usageText(x, tr('ru')))[0]![1]).toBe(usageText({ messages: c.messages }, tr('ru')))
   })
 })

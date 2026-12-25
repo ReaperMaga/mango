@@ -8,6 +8,8 @@ import { MOCK_ENVS } from '@/remote/mockBackend'
 import { checkNotExpired, decode, envFromToken, pickName, preview, type JoinPreview } from '@/remote/shareLink'
 import { hasControl, validEnvId, validRemote, validSshDest } from '@/remote/shell'
 import type { Env, Instance, RemoteProject } from '@/remote/types'
+import { t as tr } from '@/i18n'
+import { sayText } from '@/i18n/ofText'
 
 /**
  * The environments saved on this phone (the desktop's `EnvHost` list): joined from a share link,
@@ -87,6 +89,8 @@ export interface EnvsState {
 export const projectsKey = (envId: string, instance: string) => `${envId}/${instance}`
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
+/** The same as the screens show it. What is thrown on stays English. */
+const shown = (e: unknown) => sayText(messageOf(e), tr)
 
 /** A name a person typed: trimmed, short, printable. */
 function cleanName(name: string, fallback: string): string {
@@ -280,7 +284,7 @@ export const useEnvs = create<EnvsState>()((set, get) => {
         await backend.check(env)
         setStatus(id, { state: 'ok', message: null })
       } catch (e) {
-        setStatus(id, { state: 'error', message: messageOf(e) })
+        setStatus(id, { state: 'error', message: shown(e) })
         throw e
       }
     },
@@ -292,7 +296,7 @@ export const useEnvs = create<EnvsState>()((set, get) => {
       try {
         instances = await backend.instances(env)
       } catch (e) {
-        setStatus(id, { state: 'error', message: messageOf(e) })
+        setStatus(id, { state: 'error', message: shown(e) })
         return
       }
       setStatus(id, { state: 'ok', message: null })
@@ -312,7 +316,7 @@ export const useEnvs = create<EnvsState>()((set, get) => {
         })
         return list
       } catch (e) {
-        set(st => ({ projectErrors: { ...st.projectErrors, [key]: messageOf(e) } }))
+        set(st => ({ projectErrors: { ...st.projectErrors, [key]: shown(e) } }))
         throw e
       }
     },

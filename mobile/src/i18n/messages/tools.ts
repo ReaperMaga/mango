@@ -3,9 +3,8 @@ import type { Area } from './area'
 /** A project's page and its tools, the sheets that start and manage chats, and the small words screens share (`screens/names.ts`). */
 export const tools = {
   filterFolder: ['Filter folder', 'Ordner filtern', 'Фильтр по папке'],
-  reading: ['Reading…', 'Wird gelesen…', 'Чтение…'],
+  reading: ['Reading…', 'Wird gelesen …', 'Чтение…'],
   sensitive: ['Sensitive file. Changes stay in memory until saved.', 'Vertrauliche Datei. Änderungen bleiben bis zum Speichern nur im Arbeitsspeicher.', 'Конфиденциальный файл. До сохранения правки остаются только в памяти.'],
-  unsaved: ['Unsaved changes. Save the file or tap Discard edits to leave.', 'Ungespeicherte Änderungen. Speichere die Datei oder tippe auf „Änderungen verwerfen“, um sie zu verlassen.', 'Есть несохранённые изменения. Сохраните файл или нажмите «Отменить правки», чтобы выйти.'],
   keepEditing: ['Keep editing', 'Weiter bearbeiten', 'Продолжить правку'],
   play: ['Play', 'Abspielen', 'Воспроизвести'],
   preview: ['Preview', 'Vorschau', 'Предпросмотр'],
@@ -14,7 +13,7 @@ export const tools = {
   leaveUnsaved: ['Leaving discards what you changed in {name} since it was last saved.', 'Beim Verlassen geht verloren, was du seit dem letzten Speichern in {name} geändert hast.', 'Если выйти, правки в {name} после последнего сохранения пропадут.'],
   discard: ['Discard', 'Verwerfen', 'Не сохранять'],
   draftKept: ['Your edits are still here and not saved.', 'Deine Änderungen sind noch hier und nicht gespeichert.', 'Ваши правки остались здесь, но не сохранены.'],
-  sizeLimit: ['Mango opens up to {size} of this kind of file on the phone.', 'Dateien dieser Art öffnet Mango auf dem Handy bis {size}.', 'На телефоне Mango открывает такие файлы размером до {size}.'],
+  sizeLimit: ['Mango opens up to {size} of this kind of file on the phone.', 'Dateien dieser Art öffnet Mango auf diesem Gerät bis {size}.', 'На телефоне Mango открывает такие файлы размером до {size}.'],
   notTextHint: ['It holds binary data, or text in an encoding other than UTF-8.', 'Sie enthält Binärdaten oder Text in einer anderen Kodierung als UTF-8.', 'В нём двоичные данные или текст не в кодировке UTF-8.'],
   wrongKind: ['What it holds does not match its name.', 'Ihr Inhalt passt nicht zu ihrem Namen.', 'Содержимое не соответствует имени.'],
   gone: ['It is no longer there. It may have been renamed or deleted.', 'Hier ist nichts mehr. Vielleicht wurde es umbenannt oder gelöscht.', 'Здесь этого больше нет. Возможно, это переименовали или удалили.'],
@@ -27,7 +26,7 @@ export const tools = {
   portRange: ['Choose a port from 1024 to 65535.', 'Wähle einen Port von 1024 bis 65535.', 'Укажите порт от 1024 до 65535.'],
   portsFound: ['Found in the terminal', 'Im Terminal gefunden', 'Найдено в терминале'],
   previewEnded: ['The preview ended', 'Die Vorschau wurde beendet', 'Предпросмотр завершён'],
-  previewPhone: ['The preview needs the app on a phone: a browser cannot open a tunnel over SSH.', 'Die Vorschau braucht die App auf einem Handy: Ein Browser kann keinen Tunnel über SSH öffnen.', 'Для предпросмотра нужно приложение на телефоне: браузер не может открыть туннель через SSH.'],
+  previewPhone: ['The preview needs the app on a phone: a browser cannot open a tunnel over SSH.', 'Die Vorschau braucht die App auf einem Telefon: Ein Browser kann keinen Tunnel über SSH öffnen.', 'Для предпросмотра нужно приложение на телефоне: браузер не может открыть туннель через SSH.'],
   openPreview: ['Open preview', 'Vorschau öffnen', 'Открыть предпросмотр'],
   previewClosed: ['Preview closed in the background. Reopen to reconnect.', 'Die Vorschau wurde im Hintergrund geschlossen. Öffne sie erneut, um sie wieder zu verbinden.', 'Предпросмотр закрылся в фоновом режиме. Откройте его снова.'],
 
@@ -70,7 +69,7 @@ export const tools = {
   /** The new-chat sheet. */
   startChat: ['Start chat', 'Chat starten', 'Начать чат'],
   otherFolder: ['Another folder', 'Anderer Ordner', 'Другая папка'],
-  pickFolder: ['Another folder…', 'Anderer Ordner…', 'Другая папка…'],
+  pickFolder: ['Another folder…', 'Anderer Ordner …', 'Другая папка…'],
   continue: ['Continue', 'Weiter', 'Продолжить'],
   folderHint: ['An absolute path inside the environment. The agent starts there.', 'Ein absoluter Pfad in der Umgebung. Dort startet der Agent.', 'Абсолютный путь внутри окружения. Агент запустится там.'],
   noRepos: ['No git repositories were found in the agent\'s home folder. Pick the folder yourself.', 'Im Home-Ordner des Agenten wurden keine Git-Repositorys gefunden. Wähle den Ordner selbst.', 'В домашней папке агента нет репозиториев git. Укажите папку сами.'],
@@ -80,7 +79,7 @@ export const tools = {
   readingEnvs: ['Reading the environments', 'Umgebungen werden gelesen', 'Чтение окружений'],
   readingProjects: ['Looking for projects', 'Projekte werden gesucht', 'Поиск проектов'],
   noAgents: ['No agent is installed here', 'Hier ist kein Agent installiert', 'Здесь не установлен ни один агент'],
-  noAgentsHint: ['Install one in this environment from Mango on your computer.', 'Installiere einen in dieser Umgebung mit Mango auf deinem Computer.', 'Установите агента в этом окружении через Mango на компьютере.'],
+  noAgentsHint: ['The owner of the environment can install one in Settings > Agents.', 'Der Besitzer der Umgebung kann einen unter Einstellungen > Agenten installieren.', 'Владелец окружения может установить агента в разделе «Настройки > Агенты».'],
   modelLater: ['The model can be changed in the chat.', 'Das Modell kannst du im Chat ändern.', 'Модель можно изменить в чате.'],
 
   /** A chat's sheet. */
@@ -112,7 +111,7 @@ export const tools = {
   /** `screens/names.ts`. */
   chats: ['{n} chat | {n} chats', '{n} Chat | {n} Chats', '{n} чат | {n} чата | {n} чатов'],
   noChats: ['No chats', 'Keine Chats', 'Нет чатов'],
-  envReconnecting: ['Reconnecting…', 'Verbindet wieder…', 'Повторное подключение…'],
+  envReconnecting: ['Reconnecting…', 'Verbindet wieder …', 'Повторное подключение…'],
   cantConnect: ['Can\'t connect', 'Keine Verbindung', 'Не удаётся подключиться'],
   stateUnknown: ['Unknown state', 'Status unbekannt', 'Неизвестное состояние'],
   and: ['{a} and {b}', '{a} und {b}', '{a} и {b}'],

@@ -48,7 +48,7 @@ export function ReviewSheet({ chat, project, place, remaining, offline, onNext, 
       visible
       size="large"
       scroll={false}
-      title={tr('m.mission.review')}
+      title={tr('m.mission.reviewTitle')}
       onClose={onClose}
       action={remaining ? <Button label={`${tr('m.mission.skip')} · ${remaining}`} size="sm" variant="ghost" onPress={onNext} /> : null}
     >

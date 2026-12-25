@@ -69,7 +69,8 @@
     "doctor": "expo-doctor",
     "test": "vitest run",
     "schemes": "node scripts/schemes.ts",
-    "schemes:check": "node scripts/schemes.ts --check"
+    "schemes:check": "node scripts/schemes.ts --check",
+    "screens": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/screens.ts"
   },
   "private": true
 }

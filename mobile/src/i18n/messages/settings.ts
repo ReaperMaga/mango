@@ -32,7 +32,7 @@ export const settings = {
 
   /** Appearance, where the phone differs from the desktop's `appearance`. */
   modeHint: ['System follows the phone\'s light or dark setting.', 'System folgt der Einstellung des Telefons für Hell oder Dunkel.', '«Системная» следует настройке телефона.'],
-  fontsHint: ['The interface font is for chats and settings; the code font for code, paths and branches.', 'Die Oberflächenschrift gilt für Chats und Einstellungen, die Code-Schrift für Code, Pfade und Branches.', 'Шрифт интерфейса — для чатов и настроек, шрифт кода — для кода, путей и веток.'],
+  fontsHint: ['The interface font is for chats and settings; the code font for code, paths and branches.', 'Die Oberflächenschrift gilt für Chats und Einstellungen, die Code-Schrift für Code, Pfade und Branches.', 'Шрифт интерфейса используется в чатах и настройках, шрифт кода в коде, путях и ветках.'],
   textSizeHint: ['The phone\'s own text size applies on top.', 'Die Textgröße des Telefons kommt noch dazu.', 'Размер текста телефона применяется дополнительно.'],
   motionHint: ['Reduced turns transitions off. System follows the phone\'s setting.', 'Reduziert schaltet Übergänge aus. System folgt der Einstellung des Telefons.', '«Меньше» отключает переходы. «Системные» следуют настройке телефона.'],
   /** The look in a row of Settings: "Blue · Large text". */

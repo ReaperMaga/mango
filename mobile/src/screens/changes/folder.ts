@@ -4,6 +4,7 @@ import { expectMarks, type Mark, type MarkKind } from '~/utils/gitMarks'
 import { t } from '@/i18n'
 import type { RemoteBackend } from '@/remote'
 import { ChangesRefusal, commit, discard, readChanges, stage, stageAll, unstage, type Changes } from '@/remote/gitBatch/changes'
+import { messageOf } from '@/screens/names'
 
 /**
  * What the Changes screen and a file's diff know about a folder (the desktop's `stores/git.ts`): a press on a box shows
@@ -35,7 +36,7 @@ const NEW: FolderState = { known: undefined, error: null, pending: [], busy: nul
 /** Why something failed: Mango's own refusals in the person's language, git's words as they are. */
 export function reasonOf(e: unknown): string {
   if (e instanceof ChangesRefusal) return t(`m.gitChanges.${e.key}`, e.params, e.count)
-  return e instanceof Error ? e.message : String(e)
+  return messageOf(e)
 }
 
 /** `known` as it will read once `marks` are done. */

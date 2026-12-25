@@ -15,11 +15,20 @@ export interface Found {
 
 const SNIPPET = 90
 
-/** A short stretch of the one-line `flat` text around `at`. */
+/** A short stretch of the one-line `flat` text around `at`, from one whole word to another. */
 function around(flat: string, at: number): string {
-  const start = Math.max(0, at - 24)
-  const cut = flat.slice(start, start + SNIPPET).trim()
-  return `${start > 0 ? '…' : ''}${cut}${start + SNIPPET < flat.length ? '…' : ''}`
+  let start = Math.max(0, at - 24)
+  // The word cut in two at the start goes, never the match itself.
+  if (start > 0 && flat[start - 1] !== ' ') {
+    const space = flat.indexOf(' ', start)
+    start = space >= 0 && space < at ? space + 1 : at
+  }
+  let end = Math.min(flat.length, start + SNIPPET)
+  if (end < flat.length && flat[end] !== ' ') {
+    const space = flat.lastIndexOf(' ', end)
+    if (space > at) end = space
+  }
+  return `${start > 0 ? '…' : ''}${flat.slice(start, end).trim()}${end < flat.length ? '…' : ''}`
 }
 
 /** Messages whose words contain `query` (case-insensitive), in chat order. An empty query finds nothing. */

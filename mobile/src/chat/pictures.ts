@@ -1,4 +1,5 @@
 import type { ChatPicture } from '@/remote/images'
+import { messageOf } from '@/screens/names'
 
 /**
  * Pictures in agent replies, as the desktop's `app/utils/chatImages.ts`: each one is read from the
@@ -51,7 +52,7 @@ export function createPictureCache(load: (base: string, path: string) => Promise
     load(base, path)
       .then(
         p => settle(key, { status: 'ready', uri: `data:${p.mime};base64,${p.data}`, mime: p.mime, size: p.size }),
-        (e: unknown) => settle(key, { status: 'error', error: e instanceof Error ? e.message : String(e), at: now() }),
+        (e: unknown) => settle(key, { status: 'error', error: messageOf(e), at: now() }),
       )
       .finally(() => inFlight.delete(key))
   }

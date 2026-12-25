@@ -93,7 +93,7 @@ export function BranchFilter({ path, value, branch, known, onChange }: {
         onPress={() => { haptic('select'); setQuery(''); setAll(false); setOpen(true); void read() }}
       />
       <Sheet visible={open} onClose={() => setOpen(false)} title={tr('git.branches.title')} size="large">
-        <SearchField label={tr('m.tools.searchBranches')} value={query} onChangeText={setQuery} mono style={s.search} />
+        <SearchField label={tr('m.tools.searchBranches')} value={query} onChangeText={setQuery} style={s.search} />
         <View accessibilityRole="radiogroup" accessibilityLabel={tr('git.branches.title')}>
           {searching && !currentFits
             ? null

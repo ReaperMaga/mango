@@ -81,3 +81,16 @@ test('the logic stays plain TypeScript and masks what it names', () => {
   assert.match(source, /scrubText\(personaName\(p\), 120\)/)
   assert.match(source, /graphTitle\(d\.question\)/)
 })
+
+test('a worker nobody named is called in the language shown only where the caller asks for it', () => {
+  i18n.global.locale.value = 'de'
+  try {
+    const options = { t, modelLabel: () => '' }
+    const own = runWords({ ...options, workerName: n => t('teamUI.set.worker', { n }) })
+    assert.equal(own.personaName({ name: 'Worker 2' }), 'Mitarbeiter 2')
+    assert.equal(own.personaName({ name: 'Worker 2 for the API' }), 'Worker 2 for the API')
+    assert.equal(runWords(options).personaName({ name: 'Worker 2' }), 'Worker 2')
+  } finally {
+    i18n.global.locale.value = 'en'
+  }
+})

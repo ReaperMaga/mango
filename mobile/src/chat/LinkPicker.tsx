@@ -5,6 +5,7 @@ import type { LinkedItem } from '~/types/chat'
 import type { ForgeProvider, GhRepoLink } from '~/types/ipc'
 import { itemNumber, providerOf } from '~/utils/forge'
 import { useT } from '@/i18n'
+import { messageOf } from '@/screens/names'
 import { useLinkDetails } from '@/screens/useLinkDetails'
 import { useLinks } from '@/state/links'
 import { makeStyles, space, useTheme } from '@/theme'
@@ -85,7 +86,7 @@ export function LinkPicker({ visible, onClose, threadId, projectPath, links, hom
       AccessibilityInfo.announceForAccessibility(tr('m.github.nowLinked', { number: itemNumber(item), title: item.title ?? '' }))
     } catch (e) {
       haptic('warning')
-      setError(e instanceof Error ? e.message : String(e))
+      setError(messageOf(e))
     } finally {
       going.current = false
       setBusy(null)
@@ -154,23 +155,12 @@ export function LinkPicker({ visible, onClose, threadId, projectPath, links, hom
               />
             )
           : !list
-              ? <Reading label={tr(`links.picker.reading.${provider}`)} />
+              ? <Status label={tr(`links.picker.reading.${provider}`)} tone="busy" style={s.note} />
               : none || (!query.trim() && !list.items.length)
                 ? <Text variant="bodySm" tone="muted" accessibilityLiveRegion="polite" style={s.note}>{query.trim() ? tr('m.github.noMatchOpen') : tr('m.github.noneOpen', { repo: repo ?? '' })}</Text>
                 : null}
       </ScrollView>
     </Sheet>
-  )
-}
-
-/** Something is being read, where it will stand: a spinner in the icons' column and what is read. */
-export function Reading({ label }: { label: string }) {
-  const s = useStyles()
-  return (
-    <View style={s.wait} accessible accessibilityRole="progressbar" accessibilityLabel={label}>
-      <View style={s.lead}><Spinner size={icon.small} /></View>
-      <Text variant="bodySm" tone="muted" style={s.text}>{label}</Text>
-    </View>
   )
 }
 
@@ -236,7 +226,6 @@ const useStyles = makeStyles(t => ({
   content: { gap: space[2], paddingTop: space[1], paddingBottom: space[4] },
   inset: { marginHorizontal: edge.start },
   note: { paddingHorizontal: edge.start, paddingVertical: space[2] },
-  wait: { flexDirection: 'row', alignItems: 'center', gap: edge.text - edge.start - icon.size, minHeight: height.row, paddingHorizontal: edge.start },
   row: {
     flexDirection: 'row',
     alignItems: 'flex-start',

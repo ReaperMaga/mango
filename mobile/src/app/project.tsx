@@ -5,7 +5,7 @@ import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-rou
 import { CirclePlay, ExternalLink, FileDiff, Files, GitBranch, Globe, History, Network, Plus, ShieldCheck, SquarePen, SquareTerminal, Tag, Terminal } from 'lucide-react-native'
 import { useT, type Translate } from '@/i18n'
 import { makeStyles, space, useTheme } from '@/theme'
-import { Banner, Button, DRAWN, EmptyState, icon, IconButton, ListRow, ListSection, Spinner, Text } from '@/ui'
+import { Banner, Button, DRAWN, EmptyState, icon, IconButton, ListRow, ListSection, Status, Text } from '@/ui'
 import { useNow } from '@/chat'
 import { RunRow } from '@/screens/ProjectTree'
 import { ThreadSections } from '@/screens/ThreadSections'
@@ -151,7 +151,7 @@ export default function ProjectScreen() {
   /** In place of the open chats. That there are no chats at all is only said once they were read. */
   const none = () => {
     if (unreachable) return null
-    if (read === 'reading') return <View style={s.loading}><Spinner size={18} label={tr('shell.sidebar.loading')} /></View>
+    if (read === 'reading') return <View style={s.loading}><Status label={tr('shell.sidebar.loading')} tone="busy" /></View>
     if (read === 'failed') {
       return (
         <EmptyState
@@ -178,7 +178,16 @@ export default function ProjectScreen() {
   }
 
   if (envsLoaded && !env) {
-    return <ScreenScroll>{header}<EmptyState title={tr('m.tools.envGone')} body={tr('m.tools.envGoneHint')} /></ScreenScroll>
+    return (
+      <ScreenScroll>
+        {header}
+        <EmptyState
+          title={tr('m.tools.envGone')}
+          body={tr('m.tools.envGoneHint')}
+          action={<Button label={tr('m.envs.join')} onPress={() => router.push('/join')} />}
+        />
+      </ScreenScroll>
+    )
   }
 
   return (

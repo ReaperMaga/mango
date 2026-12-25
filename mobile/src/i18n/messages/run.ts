@@ -25,7 +25,7 @@ export const run = {
 
   approvePlan: ['Approve plan', 'Plan freigeben', 'Утвердить план'],
 
-  waitingForRun: ['Waiting for the shared run…', 'Wartet auf den geteilten Lauf…', 'Ожидание общего запуска…'],
+  waitingForRun: ['Waiting for the shared run…', 'Wartet auf den geteilten Lauf …', 'Ожидание общего запуска…'],
   gone: ['This run is no longer available.', 'Dieser Lauf ist nicht mehr verfügbar.', 'Этот запуск больше недоступен.'],
   notLoaded: ['This run has not been loaded on this device yet.', 'Dieser Lauf wurde auf diesem Gerät noch nicht geladen.', 'Этот запуск ещё не загружен на это устройство.'],
 } satisfies Area

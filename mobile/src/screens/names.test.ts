@@ -3,7 +3,7 @@ import type { Locale } from '~/i18n/locales'
 import type { Env } from '@/remote/types'
 import { decode, encode } from '@/remote/shareLink'
 import { usePrefs } from '@/state/prefs'
-import { INSTANCE_STATE, OFFLINE, chatCount, connectionWord, expiryText, linkProblem, placeOf, projectName, reconnectingText } from './names'
+import { INSTANCE_STATE, OFFLINE, chatCount, connectionWord, expiryText, linkProblem, messageOf, placeOf, projectName, reconnectingText } from './names'
 
 /** A text in English, German and Russian, one after the other: the language may change at any time. */
 const each = <T>(show: () => T) => (['en', 'de', 'ru'] as Locale[]).map((locale) => {
@@ -111,5 +111,27 @@ describe('a link that cannot be joined', () => {
     expect(why(encode({ ...token, v: 2 }))).toMatch(/newer Mango/)
     usePrefs.setState({ locale: 'de' })
     expect(why(encode({ ...token, v: 2 }))).toMatch(/neueren Mango/)
+  })
+  it('tells a newer link apart in every language', () => {
+    const newer = 'This share link is from a newer Mango. Update Mango to join it.'
+    const link = 'mango://join/abc'
+    const said = each(() => linkProblem(link, messageOf(new Error(newer))))
+    expect(new Set(said).size).toBe(3)
+    expect(said).toEqual(each(() => linkProblem(link, newer)))
+    expect(said).not.toEqual(each(() => linkProblem(link, 'That is not a Mango share link.')))
+  })
+})
+
+describe('what went wrong', () => {
+  it('is said in the language shown, what git or a server said is not', () => {
+    const [en, de, ru] = each(() => messageOf(new Error('Write a commit message first')))
+    expect([en, de]).toEqual(['Write a commit message first', 'Schreibe zuerst eine Commit-Nachricht'])
+    expect(ru).toMatch(/[а-я]/)
+    for (const text of ['fatal: not a git repository', 'gh: Not Found (HTTP 404)']) expect(each(() => messageOf(text))).toEqual([text, text, text])
+  })
+  it('stays in English where the file screens tell it apart by it', () => {
+    for (const text of ['File changed on disk.', 'Choose a text file up to 512 KiB', 'This file is read-only or shared']) {
+      expect(each(() => messageOf(new Error(text)))).toEqual([text, text, text])
+    }
   })
 })

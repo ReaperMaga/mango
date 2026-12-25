@@ -114,7 +114,7 @@ function BottomSheet({ visible, onClose, title, action, size = 'auto', scroll = 
     <ListGround.Provider value="raised">
       <Modal visible transparent animationType="none" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
         <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: t.colors.scrim, opacity: fade }]}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel={closeLabel ?? tr('common.actions.close')} />
+          <Pressable style={[StyleSheet.absoluteFill, Platform.OS === 'web' && s.web]} onPress={onClose} accessibilityRole="button" accessibilityLabel={closeLabel ?? tr('common.actions.close')} />
         </Animated.View>
         <View style={[s.dock, keyboard > 0 && { paddingBottom: keyboard }]} pointerEvents="box-none">
           <Animated.View
@@ -179,4 +179,6 @@ const useStyles = makeStyles(t => ({
   // Loose parts of a sheet keep the gutter; lists run to its edges and part with their own hairline.
   body: { paddingHorizontal: edge.start },
   fill: { flex: 1 },
+  /** An opened sheet puts the browser's focus on the scrim, whose outline would frame the screen. */
+  web: { outlineStyle: 'none' } as object,
 }))

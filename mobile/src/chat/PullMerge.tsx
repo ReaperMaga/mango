@@ -6,6 +6,7 @@ import type { GhMergeMethod } from '~/types/ipc'
 import { useT } from '@/i18n'
 import type { GhDetail } from '@/remote/github'
 import { ConfirmBox } from '@/screens/ConfirmBox'
+import { messageOf } from '@/screens/names'
 import { useLinks } from '@/state/links'
 import { makeStyles, space } from '@/theme'
 import { Button, Segmented, Sheet, Status, Text, haptic } from '@/ui'
@@ -47,7 +48,7 @@ export function PullMerge({ threadId, link, item, projectPath }: PullMergeProps)
       haptic('success')
     } catch (e) {
       haptic('warning')
-      setError(e instanceof Error ? e.message : String(e))
+      setError(messageOf(e))
     } finally {
       setBusy(false)
       setAsking(false)

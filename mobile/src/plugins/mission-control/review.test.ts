@@ -65,12 +65,20 @@ describe('reviewing results in Mission Control', () => {
     }
   })
 
+  it('goes on when sync replaced the chat with the same one, until that copy was read', () => {
+    const store = storeFor(structuredClone(result()))
+    expect(finishReview(store, result(), 'read')).toBe(true)
+    expect(canReview(storeFor({ ...result(), seen: true }), result())).toBe(false)
+    expect(canReview({ ...store, byId: () => null }, result())).toBe(false)
+  })
+
   it('rejects a stale sheet, remote runs and queued work without touching the draft', () => {
     const chat = result()
     const store = storeFor(chat)
     const pc = { ...store, elsewhere: { a: { status: 'running' as const, at: 5 } } }
     for (const action of ['read', 'settle', 'reply'] as const) {
-      expect(finishReview(store, { ...chat }, action)).toBe(false)
+      expect(finishReview(store, { ...chat, updatedAt: 1 }, action)).toBe(false)
+      expect(finishReview(store, { ...chat, messages: chat.messages.slice(0, 1) }, action)).toBe(false)
       expect(finishReview(pc, chat, action)).toBe(false)
     }
     const queue = { a: [{ id: 'q', text: 'wait', attachments: [] }] }

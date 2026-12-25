@@ -83,23 +83,23 @@ function clampSelection(draft: string, sel: Selection | null | undefined): Selec
  * language at a time and cannot detect it, so "Detect automatically" becomes the phone's own
  * language (null).
  */
-export const VOICE_LANGUAGES: ReadonlyArray<{ code: string; label: string; region: string }> = [
-  { code: 'en', label: 'English', region: 'en-US' },
-  { code: 'de', label: 'German', region: 'de-DE' },
-  { code: 'fr', label: 'French', region: 'fr-FR' },
-  { code: 'es', label: 'Spanish', region: 'es-ES' },
-  { code: 'it', label: 'Italian', region: 'it-IT' },
-  { code: 'pt', label: 'Portuguese', region: 'pt-BR' },
-  { code: 'nl', label: 'Dutch', region: 'nl-NL' },
-  { code: 'pl', label: 'Polish', region: 'pl-PL' },
-  { code: 'uk', label: 'Ukrainian', region: 'uk-UA' },
-  { code: 'ru', label: 'Russian', region: 'ru-RU' },
-  { code: 'tr', label: 'Turkish', region: 'tr-TR' },
-  { code: 'sv', label: 'Swedish', region: 'sv-SE' },
-  { code: 'ja', label: 'Japanese', region: 'ja-JP' },
-  { code: 'zh', label: 'Chinese', region: 'zh-CN' },
-  { code: 'ko', label: 'Korean', region: 'ko-KR' },
-  { code: 'hi', label: 'Hindi', region: 'hi-IN' },
+export const VOICE_LANGUAGES: ReadonlyArray<{ code: string; region: string }> = [
+  { code: 'en', region: 'en-US' },
+  { code: 'de', region: 'de-DE' },
+  { code: 'fr', region: 'fr-FR' },
+  { code: 'es', region: 'es-ES' },
+  { code: 'it', region: 'it-IT' },
+  { code: 'pt', region: 'pt-BR' },
+  { code: 'nl', region: 'nl-NL' },
+  { code: 'pl', region: 'pl-PL' },
+  { code: 'uk', region: 'uk-UA' },
+  { code: 'ru', region: 'ru-RU' },
+  { code: 'tr', region: 'tr-TR' },
+  { code: 'sv', region: 'sv-SE' },
+  { code: 'ja', region: 'ja-JP' },
+  { code: 'zh', region: 'zh-CN' },
+  { code: 'ko', region: 'ko-KR' },
+  { code: 'hi', region: 'hi-IN' },
 ]
 
 /** A language's name in the interface language; null (the phone's own) is "Automatic". */

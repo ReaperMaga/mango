@@ -46,10 +46,11 @@ const START: LogState = {
 
 export const isSearch = (s: Pick<LogState, 'text' | 'author' | 'hit'>) => !!(s.text || s.author || s.hit)
 
+/** What went wrong as it was said: the screen knows some of it by its English, and translates it where it shows. */
+const rawOf = (e: unknown) => (e instanceof Error ? e.message : String(e)).trim()
+
 /** What git is asked for: everything, or one branch. */
 const refsOf = (ref: string | null) => (ref === null ? null : [ref])
-
-const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /** `read` answers one page; `open` shows a commit whose hash was searched for. */
 export function createLog(read: (q: GraphQuery) => Promise<GitGraph>, open: (hash: string) => void = () => {}) {
@@ -93,7 +94,7 @@ export function createLog(read: (q: GraphQuery) => Promise<GitGraph>, open: (has
         if (mine !== token) return
       }
     } catch (e) {
-      if (mine === token) set({ ...(kept ? {} : { phase: 'error' }), error: messageOf(e), refreshing: false })
+      if (mine === token) set({ ...(kept ? {} : { phase: 'error' }), error: rawOf(e), refreshing: false })
       return
     }
     const done = { phase: 'ready', error: '', moreError: '', refreshing: false, head, branch, more, hit } as const
@@ -126,7 +127,7 @@ export function createLog(read: (q: GraphQuery) => Promise<GitGraph>, open: (has
         more: page.more && page.commits.length > 0, loadingMore: false,
       })
     } catch (e) {
-      if (mine === token) set({ loadingMore: false, moreError: messageOf(e) })
+      if (mine === token) set({ loadingMore: false, moreError: rawOf(e) })
     }
   }
 

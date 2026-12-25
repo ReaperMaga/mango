@@ -155,9 +155,8 @@ export default function AddServer() {
                 </View>
                 <View style={s.part}>
                   <Text variant="label" accessibilityRole="header">{tr('m.envs.compare')}</Text>
-                  <Text variant="bodySm" tone="muted">
-                    {tr('m.envs.compareHint', { host })} <Text variant="mono" selectable>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</Text>
-                  </Text>
+                  <Text variant="bodySm" tone="muted">{tr('m.envs.compareHint', { host })}</Text>
+                  <Text variant="mono" selectable>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</Text>
                   <CodeBox text={`${draft.hostKey.type}\n${draft.hostKey.fingerprint}`} />
                 </View>
 

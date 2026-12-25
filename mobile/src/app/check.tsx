@@ -1,12 +1,12 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AppState, FlatList, Linking, Platform, Pressable, RefreshControl, Text as RNText, View } from 'react-native'
-import { Stack, useFocusEffect, useLocalSearchParams } from 'expo-router'
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ChevronDown, ChevronRight, ExternalLink } from 'lucide-react-native'
 import type { LogLine, LogSpan } from '~/utils/actionsLog'
 import { forgeName, siteName } from '~/utils/forge'
+import { ChatMissing } from '@/chat/ChatMissing'
 import { firstErrorRow, logRows, parseSteps, type LogRow } from '@/chat/checkLog'
-import { Reading } from '@/chat/LinkPicker'
 import { JOB_POLL_MS, isJobUrl, jobRunning, jobWantsMore, tookMs } from '@/chat/pulls'
 import { runState } from '@/chat/runState'
 import { formatDuration, useNow } from '@/chat/time'
@@ -14,7 +14,7 @@ import { formatLocale, useT } from '@/i18n'
 import { useLinks } from '@/state/links'
 import { useThreads } from '@/state/threads'
 import { makeStyles, space, useTheme, type Colors } from '@/theme'
-import { Banner, DRAWN, edge, height, EmptyState, icon, IconButton, line as rule, ListRow, Status, Text } from '@/ui'
+import { Banner, Button, DRAWN, edge, height, EmptyState, icon, IconButton, line as rule, ListRow, Status, Text } from '@/ui'
 import { useTextGrowth } from '@/ui/metrics'
 
 /**
@@ -29,6 +29,7 @@ export default function CheckScreen() {
   const t = useTheme()
   const tr = useT()
   const s = useStyles()
+  const router = useRouter()
   const insets = useSafeAreaInsets()
   // From a pull request: its chat names the project. From a release: the project's path itself.
   const { chat: chatId = '', path = '', url = '', name = '', workflow = '' } = useLocalSearchParams<{ chat: string; path: string; key: string; url: string; name: string; workflow: string }>()
@@ -106,7 +107,7 @@ export default function CheckScreen() {
     return (
       <View style={s.screen}>
         {header}
-        <EmptyState title={tr(valid ? 'm.composer.gone' : 'm.github.noLog')} body={tr(valid ? 'm.composer.goneHint' : 'm.github.noLogHint')} />
+        {valid ? <ChatMissing onBack={() => router.back()} /> : <EmptyState title={tr('m.github.noLog')} body={tr('m.github.noLogHint')} />}
       </View>
     )
   }
@@ -129,8 +130,17 @@ export default function CheckScreen() {
           : null}
         {note ? <Text variant="bodySm" tone="muted">{note}</Text> : null}
       </View>
-      {detail?.error ? <Banner tone="error" message={job ? tr('links.couldNotRefresh', { error: detail.error }) : detail.error} style={s.banner} /> : null}
-      {!job && !detail?.error ? <Reading label={tr('links.reading', { forge })} /> : null}
+      {detail?.error
+        ? (
+            <Banner
+              tone="error"
+              message={job ? tr('links.couldNotRefresh', { error: detail.error }) : detail.error}
+              action={<Button label={tr('common.actions.retry')} size="sm" loading={detail.loading} onPress={load} />}
+              style={s.banner}
+            />
+          )
+        : null}
+      {!job && !detail?.error ? <Status label={tr('links.reading', { forge })} tone="busy" style={s.banner} /> : null}
     </View>
   )
 

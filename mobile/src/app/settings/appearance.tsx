@@ -30,9 +30,9 @@ export default function AppearanceSettings() {
           value={appearance}
           onChange={setAppearance}
           options={[
-            { value: 'system', label: tr('appearance.theme.system'), icon: Monitor },
             { value: 'dark', label: tr('appearance.theme.dark'), icon: Moon },
             { value: 'light', label: tr('appearance.theme.light'), icon: Sun },
+            { value: 'system', label: tr('appearance.theme.system'), icon: Monitor },
           ]}
         />
       </Field>

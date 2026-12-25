@@ -1,10 +1,12 @@
 import type { ThreadStatus } from '~/types/chat'
-import type { StepState } from '~/utils/runSteps'
+import type { Step, StepState } from '~/utils/runSteps'
 import { runStepWords, runWords, stepRipeness, type RunLookup, type StepSaid } from '~/utils/runWords'
 import { modelLabel, useModelsAcross } from '@/agents/models'
 import { useT, type Key } from '@/i18n'
 import type { TextTone } from '@/ui'
 import type { RunData } from './data'
+import { workerName } from './memberName'
+import { questionTitle } from './problem'
 
 /** The ink of what a step says about itself. */
 export const SAID: Record<NonNullable<StepSaid['tone']>, Extract<TextTone, 'running' | 'waiting' | 'error' | 'done'>> = {
@@ -22,7 +24,15 @@ export function useRunWords(data: RunData) {
   const words = runWords({
     t: lookup,
     modelLabel: (agent, model) => models.of(agent).models.find(m => m.id === model)?.label ?? modelLabel(model),
+    workerName: workerName(t),
   })
-  return { t, ...words, ...runStepWords({ t: lookup, words, source: () => data, chatOf: (_, persona) => data.chats[persona] }) }
+  const steps = runStepWords({ t: lookup, words, source: () => data, chatOf: (_, persona) => data.chats[persona] })
+  return {
+    t,
+    ...words,
+    ...steps,
+    title: (s: Step) => questionTitle(data.run, s, t) ?? steps.title(s),
+    fullTitle: (s: Step) => questionTitle(data.run, s, t) ?? steps.fullTitle(s),
+  }
 }
 export type PhoneRunWords = ReturnType<typeof useRunWords>

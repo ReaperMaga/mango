@@ -4,7 +4,7 @@ import type { Area } from './area'
 export const github = {
   searchRuns: ['Search recent runs', 'Letzte Läufe durchsuchen', 'Поиск по недавним запускам'],
   noRuns: ['No matching runs', 'Keine passenden Läufe', 'Подходящих запусков нет'],
-  readingRuns: ['Reading runs…', 'Läufe werden gelesen…', 'Чтение запусков…'],
+  readingRuns: ['Reading runs…', 'Läufe werden gelesen …', 'Чтение запусков…'],
   updateTarget: ['Update target branch', 'Zielbranch aktualisieren', 'Обновить целевую ветку'],
 
   /** Linking a pull request or issue to a chat: the list of the open ones, and a reference typed itself. */
