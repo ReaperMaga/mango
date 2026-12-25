@@ -139,6 +139,8 @@ export const SCREENS: Screen[] = [
       { state: 'no-match', steps: [{ type: 'zebra', into: 'm.home.search' }] },
       { state: 'needs-you', params: { runs: 'question,approval,signoff' }, steps: [{ tap: ['shell.activity.needs', {}, 3] }] },
       { state: 'project-menu', steps: [{ hold: { text: 'shop-api' } }] },
+      { state: 'project-closed', steps: [{ hold: { text: 'scratch' } }, { tap: ['shell.titlebar.closeProject', { name: 'scratch' }] }] },
+      { state: 'all-closed', saved: { 'mango.prefs': { closedProjects: Object.fromEntries([API, MANGO, LONG, LAB, SHOP, `${SHOP}-admin`].map(p => [p, 4e12])) } } },
       { state: 'chat-menu', steps: [{ hold: { text: 'Checkout test fails' } }] },
       { state: 'chat-delete', steps: [{ hold: { text: 'Checkout test fails' } }, { tap: 'shell.chat.delete' }] },
       { state: 'whats-new', saved: { 'mango.prefs': { seenVersion: '0.1.0' } } },

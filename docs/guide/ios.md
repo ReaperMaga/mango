@@ -23,7 +23,8 @@ The same page lists your servers and what is shared with you. An environment's p
 In the list:
 
 - Every chat is listed once, in its project, with forks and called chats under their original. Projects without chats come last, folded.
-- Tap a folder to fold it, **+** to start a chat there, and **…** (or hold the folder) to open the project or show its settled and archived chats.
+- Tap a folder to fold it, **+** to start a chat there, and **…** (or hold the folder) to open the project, show its settled and archived chats or close it.
+- **Close** takes a project off Home on this device only. Its files and chats stay, and search still finds the chats. It comes back when a chat or an Orchestrator run starts in it, when something in it needs you, or when you open it from its environment in **Settings > Environments**.
 - A chat takes one line. A second line appears while its agent works, when it needs you, or when its run failed.
 - Slide a chat left to settle or archive it. Hold it to rename it, change its status or delete it.
 

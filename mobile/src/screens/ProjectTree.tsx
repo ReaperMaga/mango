@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { View } from 'react-native'
 import { ChevronDown, Ellipsis, Network, Plus } from 'lucide-react-native'
 import type { Orchestration } from '~/types/orchestration'
@@ -13,11 +13,12 @@ import { envOf } from '@/remote/chatSync'
 import { useEnvs } from '@/state/envs'
 import { usePrefs } from '@/state/prefs'
 import { useThreads } from '@/state/threads'
+import { useUndo } from '@/state/undo'
 import { makeStyles, space, useTheme } from '@/theme'
 import { Badge, DRAWN, FolderIcon, IconButton, ListRow, ListSection, RipenessDot, Sheet, Text, haptic, icon } from '@/ui'
 import { placeOf } from './names'
 import {
-  activityWord, envTrouble, isOpen, pastCounts, projectRows, runText, whereOf, type ChatList, type HomeProject, type Kids, type ProjectRow, type RowEnd,
+  activityWord, comesBack, envTrouble, isOpen, pastCounts, projectRows, runText, whereOf, type ChatList, type HomeProject, type Kids, type ProjectRow, type RowEnd,
 } from './projectRows'
 import { FamilyRowView, MoreRow } from './ChatListRows'
 
@@ -111,7 +112,10 @@ export interface ProjectTreeProps {
   onNewChat: (path: string) => void
 }
 
-/** Home's projects, as the desktop's sidebar has them: folders with their run and their chats on tree lines under them. */
+/**
+ * Home's projects, as the desktop's sidebar has them: folders with their run and their chats on tree lines under them.
+ * The phone finds its projects by itself, so a closed one is remembered (`closedProjects`) until something brings it back.
+ */
 export function ProjectTree({ projects, kids, now, simulated, onOpen, onLongPress, onProject, onRun, onNewChat }: ProjectTreeProps) {
   const t = useTheme()
   const tr = useT()
@@ -120,13 +124,18 @@ export function ProjectTree({ projects, kids, now, simulated, onOpen, onLongPres
   const status = useEnvs(st => st.status)
   const instances = useEnvs(st => st.instances)
   const folds = usePrefs(st => st.folds)
+  const closed = usePrefs(st => st.closedProjects)
   const [more, setMore] = useState<Record<string, ReadonlySet<ChatList>>>({})
   const [subs, setSubs] = useState<ReadonlyMap<string, boolean>>(new Map())
   const [menu, setMenu] = useState<{ path: string; open: boolean } | null>(null)
 
+  const back = useMemo(() => projects.filter(p => p.path in closed && comesBack(p, closed[p.path]!)).map(p => p.path), [projects, closed])
+  // Back for good, not only while it needs the person.
+  useEffect(() => { if (back.length) usePrefs.getState().reopenProjects(back) }, [back])
+  const listed = useMemo(() => projects.filter(p => !(p.path in closed) || back.includes(p.path)), [projects, closed, back])
   const trees = useMemo(
-    () => projects.map(p => ({ project: p, rows: projectRows(p, kids, elsewhere, { folds: folds[p.path] ?? {}, more: more[p.path] ?? NONE, subs }) })),
-    [projects, kids, elsewhere, folds, more, subs],
+    () => listed.map(p => ({ project: p, rows: projectRows(p, kids, elsewhere, { folds: folds[p.path] ?? {}, more: more[p.path] ?? NONE, subs }) })),
+    [listed, kids, elsewhere, folds, more, subs],
   )
   const fold = (path: string, change: SidebarFolds) => usePrefs.getState().set('folds', { ...folds, [path]: { ...folds[path], ...change } })
   const toggleMore = (path: string, list: ChatList) => {
@@ -202,6 +211,12 @@ export function ProjectTree({ projects, kids, now, simulated, onOpen, onLongPres
   const shown = menu && projects.find(p => p.path === menu.path)
   const counts = shown ? pastCounts(shown, kids, elsewhere) : { settled: 0, archived: 0 }
   const close = () => setMenu(m => m && { ...m, open: false })
+  const closeProject = (p: HomeProject) => {
+    close()
+    haptic('select')
+    usePrefs.getState().closeProject(p.path)
+    useUndo.getState().offer(tr('m.home.didClose', { name: p.name }), () => usePrefs.getState().reopenProjects([p.path]))
+  }
   const past = (id: 'settled' | 'archived') => {
     if (!shown || !counts[id]) return null
     const on = isOpen(shown, folds[shown.path]) && !!folds[shown.path]?.[id]
@@ -217,7 +232,7 @@ export function ProjectTree({ projects, kids, now, simulated, onOpen, onLongPres
 
   return (
     <>
-      <ListSection title={tr('shell.titlebar.projects')} aside={simulated ? <Badge label={tr('shell.usage.simulated')} dashed /> : undefined}>
+      <ListSection title={tr('shell.titlebar.projects')} footer={listed.length ? undefined : tr('m.home.allClosed')} aside={simulated ? <Badge label={tr('shell.usage.simulated')} dashed /> : undefined}>
         {trees.flatMap(({ project, rows }) => rows.map(row => draw(project, row)))}
       </ListSection>
       {shown
@@ -228,6 +243,16 @@ export function ProjectTree({ projects, kids, now, simulated, onOpen, onLongPres
                 <ListRow title={tr('shell.chat.new')} accessory="none" onPress={() => { close(); onNewChat(shown.path) }} />
               </ListSection>
               {counts.settled || counts.archived ? <ListSection>{past('settled')}{past('archived')}</ListSection> : null}
+              <ListSection>
+                <ListRow
+                  title={tr('shell.titlebar.closeProject', { name: shown.name })}
+                  subtitle={tr(shown.activity.waiting ? 'm.home.closeWaits' : 'm.home.closeHint')}
+                  subtitleLines={3}
+                  accessory="none"
+                  disabled={shown.activity.waiting > 0}
+                  onPress={() => closeProject(shown)}
+                />
+              </ListSection>
             </Sheet>
           )
         : null}

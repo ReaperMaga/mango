@@ -30,6 +30,8 @@ export interface AppPrefs {
   seenVersion: string | null
   /** Per project path: folded on Home or not (open unless it says so), its settled and archived chats shown or not. */
   folds: Record<string, SidebarFolds>
+  /** Projects closed on Home, by path, with when: nothing of theirs changes, and they come back by themselves (`comesBack`). */
+  closedProjects: Record<string, number>
   /** A list of chats by status: whether its settled ones are put away behind their row. */
   foldedSections: { settled: boolean }
   toolCalls: ToolCalls
@@ -64,6 +66,7 @@ export const DEFAULT_PREFS: AppPrefs = {
   plugins: [],
   homeView: 'projects',
   folds: {},
+  closedProjects: {},
   // Settled is the quietest group: it starts folded, and keeps what the person chose after that.
   foldedSections: { settled: true },
   seenVersion: null,
@@ -93,6 +96,12 @@ function projectModesOf(v: unknown): Record<string, PermissionMode> {
     }
   }
   return out
+}
+
+/** When each closed project was closed, dropping anything that is no time. */
+function closedProjectsOf(v: unknown): Record<string, number> {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return {}
+  return Object.fromEntries(Object.entries(v).filter(([path, at]) => path.startsWith('env://') && Number.isFinite(at) && at > 0))
 }
 
 /** Whether the settled chats of a list are folded away; the default for anything but a yes or no. */
@@ -155,6 +164,7 @@ export function normalizePrefs(raw: unknown): AppPrefs {
     // The older 'latest' (every chat in one list) becomes the projects on purpose: they show the same chats now.
     homeView: oneOf(o.homeView, HOME_VIEWS, DEFAULT_PREFS.homeView),
     folds: { ...sidebarFoldsOf(o.folds) },
+    closedProjects: closedProjectsOf(o.closedProjects),
     foldedSections: foldedOf(o.foldedSections),
     seenVersion: typeof o.seenVersion === 'string' && /^\d+\.\d+\.\d+$/.test(o.seenVersion) ? o.seenVersion : null,
     toolCalls: oneOf(o.toolCalls, TOOL_CALLS, DEFAULT_PREFS.toolCalls),

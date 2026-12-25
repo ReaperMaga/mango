@@ -130,6 +130,15 @@ describe('Home', () => {
   })
 })
 
+describe('closedProjects', () => {
+  it('keeps when each was closed, and only that', () => {
+    const path = 'env://h1/dev/home/agent/work/mango'
+    expect(normalizePrefs({}).closedProjects).toEqual({})
+    expect(normalizePrefs({ closedProjects: [path] }).closedProjects).toEqual({})
+    expect(normalizePrefs({ closedProjects: { [path]: 5, 'env://h1/dev/a': true, 'env://h1/dev/b': '5', '/local': 5 } }).closedProjects).toEqual({ [path]: 5 })
+  })
+})
+
 describe('seenVersion', () => {
   it('is kept when it is a version, and null otherwise', () => {
     expect(normalizePrefs({ seenVersion: '0.3.0' }).seenVersion).toBe('0.3.0')

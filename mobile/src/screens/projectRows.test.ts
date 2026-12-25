@@ -6,7 +6,7 @@ import { applyPlan, newOrchestration, startRun } from '~/utils/orchestration'
 import type { Translate } from '@/i18n'
 import { translate } from '@/i18n/translate'
 import type { TeamRun } from '@/remote/teams'
-import { PAST_CHATS, activityWord, askingRuns, currentRun, envTrouble, familyRows, homeProjects, kidsOf, knownRuns, pastCounts, projectChats, projectRows, runText, whereOf, type ChatList, type ProjectRow } from './projectRows'
+import { PAST_CHATS, activityWord, askingRuns, comesBack, currentRun, envTrouble, familyRows, homeProjects, kidsOf, knownRuns, pastCounts, projectChats, projectRows, runText, whereOf, type ChatList, type ProjectRow } from './projectRows'
 
 const en: Translate = (key, params, count) => translate('en', key, params, count)
 const MANGO = 'env://h1/dev/home/agent/work/mango'
@@ -94,6 +94,22 @@ describe('homeProjects', () => {
     ]
     const [p] = list(threads, [running()], { c: { status: 'running', at: 1 } })
     expect(p!.activity).toEqual({ waiting: 2, failed: 1, running: 2 })
+  })
+})
+
+describe('comesBack', () => {
+  const back = (threads: Thread[], closedAt: number, runs: Orchestration[] = []) => comesBack(homeProjects(threads, kidsOf(threads), runs, {})[0]!, closedAt)
+
+  it('leaves a project closed while its chats only go on', () => {
+    expect(back([chat('a', { createdAt: 5, updatedAt: 99, status: 'running' }), chat('b', { createdAt: 4, status: 'error' })], 10)).toBe(false)
+    expect(back([], 10, [running(MANGO, 5)])).toBe(false)
+  })
+
+  it('brings it back for a new chat, a new run or something that waits', () => {
+    expect(back([chat('a', { createdAt: 11 })], 10)).toBe(true)
+    expect(back([], 10, [running(MANGO, 11)])).toBe(true)
+    expect(back([chat('a', { createdAt: 5, status: 'waiting' })], 10)).toBe(true)
+    expect(back([chat('a', { createdAt: 5 }), chat('fork', { createdAt: 5, forkOf: 'a', status: 'waiting' })], 10)).toBe(true)
   })
 })
 
