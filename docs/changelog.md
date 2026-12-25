@@ -2,6 +2,17 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.61.0
+
+### New
+
+- Sign in to Lore from an environment's Lore row.
+
+### Fixes
+
+- Say when an environment is out of storage, and never leave a failed run going there.
+- Center the account row in the sidebar when it has no second line.
+
 ## 0.60.2
 
 ### Fixes
