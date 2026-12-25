@@ -6,6 +6,7 @@ import { useModels } from '~/stores/models'
 import { useProviders } from '~/stores/providers'
 import { envPath, placeKey } from '~/utils/envPath'
 import { resolveChatDefaults } from '~/utils/chatDefaults'
+import { manyModels } from '~/utils/modelGroups'
 import EnvFact from './EnvFact.vue'
 
 /**
@@ -83,7 +84,7 @@ watch(() => props.running, (running) => { if (running) refresh() })
   <EnvFact :label="t('envs.kit.startWith')">
     <span />
     <template #end>
-      <UiSelect class="ecd" :model-value="start" :options="startOptions" :label="t('envs.kit.startWith')" placement="bottom-end" @update:model-value="setStart" />
+      <UiSelect class="ecd" :model-value="start" :options="startOptions" :search="manyModels(startOptions.length) && t('chat.run.search')" :label="t('envs.kit.startWith')" placement="bottom-end" @update:model-value="setStart" />
     </template>
   </EnvFact>
   <EnvFact v-if="ownAgent && efforts.length" :label="t('envs.kit.withEffort')">

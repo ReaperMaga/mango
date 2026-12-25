@@ -11,7 +11,7 @@ import type { MenuItem } from '~/types/ui'
  */
 const props = defineProps<{
   modelValue?: T | null
-  options?: Array<{ value: T; label: string; aside?: string; hint?: string; icon?: Component; disabled?: boolean; group?: string; divider?: boolean }>
+  options?: Array<{ value: T; label: string; aside?: string; hint?: string; icon?: Component; disabled?: boolean; group?: string; divider?: boolean; find?: string }>
   items?: MenuItem[]
   text?: string
   placeholder?: string
@@ -89,6 +89,7 @@ const rows = computed<MenuItem[]>(() => props.items ?? (props.options ?? []).map
   disabled: o.disabled,
   group: o.group,
   divider: o.divider,
+  find: o.find,
   check: 'radio',
   checked: o.value === props.modelValue,
   preview: fontFaces.value ? { font: fontFaces.value[String(o.value)]! } : undefined,
@@ -98,7 +99,7 @@ const current = computed(() => props.text ?? props.options?.find(o => o.value ==
 </script>
 
 <template>
-  <UiMenu class="ui-select" :items="rows" :placement="placement ?? 'bottom-start'" fit :width="160" :max-width="480" :search="search" :label="label ?? t('common.actions.choose')">
+  <UiMenu class="ui-select" :items="rows" :placement="placement ?? 'bottom-start'" fit :width="160" :max-width="480" fixed-search :search="search" :max-height="search ? 420 : undefined" :label="label ?? t('common.actions.choose')">
     <template #default="{ toggle, open }">
       <button
         :id="id"

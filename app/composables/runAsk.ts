@@ -4,6 +4,7 @@ import type { Attachment } from '~/types/chat'
 import { AGENTS } from '~/types/chat'
 import type { MenuItem } from '~/types/ui'
 import { formatTokens } from '~/agents/context'
+import { listedModels } from '~/utils/modelGroups'
 import { matchCaptures, OPENCODE_ASK, questionScope } from '~/utils/runWorkspace'
 import { runView, type PrivateReply, type RunData } from '~/composables/runWorkspace'
 import { useOrchestratorWords } from '~/composables/orchestratorWords'
@@ -27,21 +28,23 @@ export function useRunAsk(source: () => RunData) {
   // Questions run on this computer, so it is this computer's OpenCode that lists the models.
   watch(() => ui.to === 'mango', on => { if (on) void catalog.refreshHere('opencode') }, { immediate: true })
 
+  /** `label` is the menu's row, under its provider's heading; `name` is the model said on its own. */
   const choices = computed(() => [
     ...AGENTS.claude.models.filter(m => m.id !== 'fable').map((m, i) => ({
-      value: m.id, label: modelText('claude', m.id, null), icon: ClaudeMark, group: i ? undefined : t('runUI.modelOption'),
+      value: m.id, name: modelText('claude', m.id, null), label: modelText('claude', m.id, null), icon: ClaudeMark, group: i ? undefined : t('runUI.modelOption'), find: AGENTS.claude.name,
     })),
     // Only once OpenCode has answered here: without it the list would offer a CLI that is not installed.
-    ...(catalog.lists.local?.opencode?.length ? catalog.list('opencode', null) : []).map((m, i) => ({
-      value: OPENCODE_ASK + m.id, label: modelText('opencode', m.id, null), icon: OpenCodeMark, group: i ? undefined : t('runUI.opencodeOption'),
+    ...listedModels('opencode', catalog.lists.local?.opencode?.length ? catalog.list('opencode', null) : []).map(({ model: m, name, provider, head }, i) => ({
+      value: OPENCODE_ASK + m.id, name: modelText('opencode', m.id, null), label: provider ? name : modelText('opencode', m.id, null), icon: OpenCodeMark,
+      group: i ? head : t('runUI.opencodeOption'), find: `${m.id} ${provider ?? AGENTS.opencode.name}`,
     })),
   ])
   /** The one chosen last, else the first CLI that is here. */
   const model = computed(() => ws.askModel ||
     (ws.agents.find(a => a.id === 'claude')?.installed === false && ws.agents.find(a => a.id === 'opencode')?.installed ? OPENCODE_ASK + 'default' : 'sonnet'))
-  const nameOf = (id: string) => choices.value.find(c => c.value === id)?.label ?? id.replace(OPENCODE_ASK, '')
+  const nameOf = (id: string) => choices.value.find(c => c.value === id)?.name ?? id.replace(OPENCODE_ASK, '')
   const modelItems = computed<MenuItem[]>(() => choices.value.map(c => ({
-    label: c.label, icon: c.icon, group: c.group, check: 'radio', checked: c.value === model.value, onSelect: () => { ws.askModel = c.value; ws.persist() },
+    label: c.label, icon: c.icon, group: c.group, find: c.find, check: 'radio', checked: c.value === model.value, onSelect: () => { ws.askModel = c.value; ws.persist() },
   })))
   const modelLabel = computed(() => nameOf(model.value))
   /** Who answered, for a reply already given. */

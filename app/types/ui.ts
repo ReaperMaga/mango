@@ -29,6 +29,8 @@ export interface MenuItem {
   asideNear?: boolean
   /** small muted text on the right (e.g. a shortcut) */
   kbd?: string
+  /** Other words a search finds the row by, which it does not show (a model's full id). */
+  find?: string
   onSelect?: () => void
   /** Choosing it runs `onSelect` and leaves the menu open: a row that shows or hides others ("More configurations"). */
   keepOpen?: boolean

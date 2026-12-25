@@ -44,6 +44,8 @@ const keyed = ref(false)
 const pos = ref<{ left: number; top?: number; bottom?: number; origin: string; maxHeight: number; minWidth?: number }>({ left: 0, top: 0, origin: 'top left', maxHeight: 400 })
 /* A menu that searches keeps the width it opened with, so it does not jump as rows come and go. */
 const lockedWidth = ref<number | null>(null)
+/* One that opens upwards keeps its height too: its search field stays where it is while the rows get fewer. */
+const lockedHeight = ref<number | null>(null)
 
 /* ---------- search ---------- */
 const query = ref('')
@@ -52,7 +54,7 @@ const placeholder = computed(() => (typeof props.search === 'string' ? props.sea
 function matches(it: MenuItem) {
   const q = needle.value
   if (!q || it.foot) return true
-  return [it.label, it.aside, it.hint].some(s => s?.toLowerCase().includes(q))
+  return [it.label, it.aside, it.hint, it.find].some(s => s?.toLowerCase().includes(q))
 }
 /** A text in pieces, the parts that match the search marked. */
 function pieces(text: string): Array<{ s: string; hit: boolean }> {
@@ -221,6 +223,7 @@ async function show(at: { x: number; y: number } | null = null) {
   keyed.value = false
   query.value = ''
   lockedWidth.value = null
+  lockedHeight.value = null
   pos.value = { ...pos.value, minWidth: undefined }
   place()
   open.value = true
@@ -229,6 +232,9 @@ async function show(at: { x: number; y: number } | null = null) {
   await nextTick()
   if (props.search && props.maxWidth && list.value) lockedWidth.value = list.value.offsetWidth
   place()
+  await nextTick()
+  if (!open.value) return
+  if (props.search && pos.value.bottom != null && list.value) lockedHeight.value = list.value.offsetHeight
   focusMenu()
   revealActive()
 }
@@ -381,6 +387,7 @@ defineExpose({ show: () => show(), showAt, close, toggle })
             left: `${pos.left}px`,
             top: pos.top != null ? `${pos.top}px` : undefined,
             bottom: pos.bottom != null ? `${pos.bottom}px` : undefined,
+            minHeight: lockedHeight ? `${lockedHeight}px` : undefined,
             maxHeight: `${pos.maxHeight}px`,
             '--pop-origin': pos.origin,
           }"

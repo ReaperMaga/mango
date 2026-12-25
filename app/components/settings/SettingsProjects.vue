@@ -9,6 +9,7 @@ import { useProviders } from '~/stores/providers'
 import { baseName } from '~/utils/paths'
 import { resolveChatDefaults } from '~/utils/chatDefaults'
 import { isEnvPath, parseEnvPath, placeKey } from '~/utils/envPath'
+import { listedModels, manyModels } from '~/utils/modelGroups'
 import { remotePlace } from '~/composables/envProjects'
 import { THRESHOLDS, thresholdOf } from '~/utils/idleCompaction'
 import { formatTokens } from '~/agents/context'
@@ -163,7 +164,8 @@ const below = computed(() => resolveChatDefaults({
 }))
 const modelOptions = computed(() => [
   { value: '', label: below.value.model === 'default' ? t('settings.projects.default') : t('settings.projects.defaultIs', { value: models.label(agent.value, below.value.model, path.value) }) },
-  ...models.list(agent.value, path.value).filter(m => m.id !== 'default').map(m => ({ value: m.id, label: m.label })),
+  ...listedModels(agent.value, models.list(agent.value, path.value).filter(m => m.id !== 'default'))
+    .map(({ model: m, name, provider, head }) => ({ value: m.id, label: name, group: head, find: provider && `${m.id} ${provider}` })),
 ])
 /** The model the effort levels come from: the project's, else the one it falls back to. */
 const model = computed(() => prefs.value.model || below.value.model)
@@ -282,7 +284,7 @@ function askRemove() {
       </SettingsRow>
       <SettingsRow :label="t('settings.projects.model')">
         <template #default="{ labelId }">
-          <UiSelect :model-value="prefs.model ?? ''" :options="modelOptions" :labelledby="labelId" :label="t('settings.projects.model')" @update:model-value="setModel" />
+          <UiSelect :model-value="prefs.model ?? ''" :options="modelOptions" :text="prefs.model ? models.label(agent, prefs.model, path) : undefined" :search="manyModels(modelOptions.length) && t('chat.run.search')" :labelledby="labelId" :label="t('settings.projects.model')" @update:model-value="setModel" />
         </template>
       </SettingsRow>
       <SettingsRow v-if="effortOptions.length > 1" :label="t('settings.projects.effort')">

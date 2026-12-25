@@ -37,6 +37,8 @@ The button under the message box (the agent's mark, then the model, effort and p
 
 **Default** means whatever the CLI itself is configured to use.
 
+OpenCode's models are grouped by provider. A long list has a search field at the top: type part of a model's or a provider's name.
+
 ### Asking another agent
 
 `/orchestrator <goal>` sends a task to the [Mango Orchestrator](./orchestrator#from-a-chat) in this project. Turn it on in **Settings > Agents**. Choose **Ask** to review the team first or **Automatic** to start on direct requests. For example, type `/orchestrator Add pagination and test the last page`. You can keep chatting as the team works.

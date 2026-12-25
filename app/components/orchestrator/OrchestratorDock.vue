@@ -6,6 +6,7 @@ import { useRunAsk } from '~/composables/runAsk'
 import { runView, selectStep, TO_MANGO, TO_TEAM, type RunData, type RunLook } from '~/composables/runWorkspace'
 import { useStepWords } from '~/composables/runStepWords'
 import { leadOf } from '~/utils/orchestration'
+import { manyModels } from '~/utils/modelGroups'
 import { askTarget } from '~/utils/runWorkspace'
 import { resumable, runState } from '~/utils/orchestratorView'
 import {
@@ -261,7 +262,7 @@ const line = computed(() => error.value || ui.askError || said.value || waiting.
       <UiMenu :items="toItems" :width="304" placement="top-start" :label="t('runUI.recipient')">
         <template #default="{ toggle, open }"><UiButton variant="ghost" size="sm" aria-haspopup="menu" :aria-expanded="open" @click="toggle"><span class="m-cut">{{ toLabel }}</span><ChevronDown class="btn__chev" aria-hidden="true" /></UiButton></template>
       </UiMenu>
-      <UiMenu v-if="isPrivate" :items="asking.modelItems.value" :width="264" placement="top-start" :label="t('orchestrator.picker.model')">
+      <UiMenu v-if="isPrivate" :items="asking.modelItems.value" :width="264" :max-width="360" :max-height="420" :search="manyModels(asking.modelItems.value.length) && t('chat.run.search')" fixed-search placement="top-start" :label="t('orchestrator.picker.model')">
         <template #default="{ toggle, open }"><UiButton variant="ghost" size="sm" aria-haspopup="menu" :aria-expanded="open" @click="toggle"><span class="m-cut">{{ asking.modelLabel.value }}</span><ChevronDown class="btn__chev" aria-hidden="true" /></UiButton></template>
       </UiMenu>
       <UiMenu v-else-if="canSteer" :items="whenItems" :width="304" placement="top-start" :label="t('teamUI.when.label')">
