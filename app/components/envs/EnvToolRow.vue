@@ -10,6 +10,7 @@ import { OPENCODE_GO } from '~/utils/agentCli'
 import EnvGitlabServer from './EnvGitlabServer.vue'
 import EnvIcon from './EnvIcon.vue'
 import EnvLog from './EnvLog.vue'
+import EnvLoreServerPick from './EnvLoreServerPick.vue'
 import EnvSignIn from './EnvSignIn.vue'
 import EnvVersionPicker from './EnvVersionPicker.vue'
 
@@ -47,14 +48,20 @@ const isDesktop = computed(() => props.row.id === 'desktop' || props.row.id === 
 const versioned = computed(() => !!props.row.component?.versioned)
 const version = ref<string | null>(null)
 const otherServer = ref(false)
-watch(() => props.open, (o) => { if (!o) { otherServer.value = false; version.value = null } })
+const lorePick = ref(false)
+watch(() => props.open, (o) => { if (!o) { otherServer.value = false; lorePick.value = false; version.value = null } })
 
 const signInAgain = computed(() => (props.row.id === 'opencode' ? t('envs.kit.provider')
   : props.row.id === 'tailscale' ? t('envs.kit.connectAgain')
     : props.row.id === 'glab' ? t('envs.kit.otherServer') : props.row.signed ? t('envs.kit.otherAccount') : t('common.actions.signIn')))
 function again() {
   if (props.row.id === 'glab') otherServer.value = true
+  else if (props.row.id === 'lore') lorePick.value = true
   else start()
+}
+function pickLore(url: string) {
+  lorePick.value = false
+  void signIn(props.at, 'lore', url)
 }
 const update = () => installTools(props.at, [props.row.id], version.value ? { versions: { [props.row.id]: version.value } } : {})
 </script>
@@ -110,6 +117,7 @@ const update = () => installTools(props.at, [props.row.id], version.value ? { ve
         <p v-if="row.state === 'failed'" class="tool__note">{{ t('envs.kit.safe') }}</p>
       </template>
       <EnvGitlabServer v-else-if="otherServer" @pick="h => signIn(at, 'glab', h)" @cancel="otherServer = false" />
+      <EnvLoreServerPick v-else-if="lorePick" :host-id="at.hostId" @pick="pickLore" @cancel="lorePick = false" />
       <template v-else>
         <EnvLog v-if="row.signInFailed && login" :job="login" :rows="8" />
         <div class="m-acts tool__acts">
@@ -144,8 +152,8 @@ const update = () => installTools(props.at, [props.row.id], version.value ? { ve
 .is-fail { color: var(--ripe-error-fg); }
 /* In a panel its fields stack: the text column is narrow. */
 .tool__in { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 4px 8px 12px 32px; }
-.tool__in :deep(:is(.sign__f, .gls__row)) { flex-wrap: wrap; }
-.tool__in :deep(:is(.sign__in, .sign__code, .gls__row .m-box)) { flex: 1 0 100%; width: 100%; }
+.tool__in :deep(:is(.sign__f, .gls__row, .lls__row)) { flex-wrap: wrap; }
+.tool__in :deep(:is(.sign__in, .sign__code, .gls__row .m-box, .lls__row .m-box)) { flex: 1 0 100%; width: 100%; }
 .tool__end > .btn { margin-right: -8px; }
 .tool__ver { max-width: 168px; color: inherit; }
 </style>

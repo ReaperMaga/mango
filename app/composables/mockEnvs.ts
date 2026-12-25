@@ -4,6 +4,7 @@ import type {
   LoreSignInState,
 } from '~/types/ipc'
 import { GITLAB_COM, normalizeHost } from '~/utils/gitHosts'
+import { normalizeLoreServer } from '~/utils/lore'
 import { validUnityChangeset, validUnityModule, validUnityVersion } from '~/utils/unity'
 import { machineInstanceName } from '~/utils/loreMachine'
 import { mockGitlabHosts, mockGitlabHostsSave } from '~/composables/mockHosting'
@@ -1182,9 +1183,11 @@ export function createMockEnvs(ctx: MockEnvContext) {
           const c = CATALOG.find(x => x.id === needs)
           throw new Error(`${c?.name ?? tool} is not installed in ${i.name}. Install it first.`)
         }
-        // Only glab takes a server, checked like the backend's `valid_gitlab_host`.
+        // Only glab and lore take a server, checked like the backend's `valid_gitlab_host` / `parse_server_url`.
         const server = tool === 'glab' ? (args.host ? normalizeHost(String(args.host)) : GITLAB_COM) : null
         if (tool === 'glab' && !server) throw new Error(`"${args.host}" is not a GitLab server name. Type it like gitlab.example.com.`)
+        const loreUrl = tool === 'lore' ? normalizeLoreServer(String(args.host ?? '')) : null
+        if (tool === 'lore' && !loreUrl) throw new Error(`"${args.host ?? ''}" is not a Lore server address. Use lore://host or lores://host[:port].`)
         await latency(200)
         const id = ctx.newPty()
         const code = `${rid(4)}-${rid(4)}`.toUpperCase()
@@ -1243,6 +1246,14 @@ export function createMockEnvs(ctx: MockEnvContext) {
                   out(id, ok(`Logged in as you ${dim('(simulated)')}`))
                 }],
               ],
+          lore: [
+            [0, dim(`$ lore login --no-browser ${loreUrl}`)],
+            [500, `Login at: https://lore.example.com/login?session=${rid(12)}`],
+            [100, `Code: ${code}`],
+            [200, 'Waiting for approval...'],
+            [6000, ok('Authentication successful')],
+            [200, ok('Logged in as you (simulated)')],
+          ],
           // Like the backend, a node already on the tailnet is left as it is.
           tailscale: i.tsIp ? [
             [300, `Already on the tailnet as ${i.tsIp}. Its Tailscale settings are left as they are. ${dim('(simulated)')}`],

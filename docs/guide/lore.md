@@ -36,7 +36,7 @@ Lore reads only `.loreignore`. When the folder has none, Mango offers one to edi
 
 An existing `.loreignore` is never replaced. A Unity VCS workspace shows as Lore from then on; a git repository keeps showing as git.
 
-In an environment, creating and cloning run the Lore CLI inside it, signed in there; the environment needs the **Lore** component.
+In an environment, creating and cloning run the Lore CLI inside it, signed in there; the environment needs the **Lore** component. To sign in there, open the Lore row under **Tools** on the environment's page and choose **Sign in**: pick a saved server or type its address, then open the sign-in page Mango shows and enter its code there. `lore login` runs inside the environment as its agent user.
 
 ## Lore servers
 

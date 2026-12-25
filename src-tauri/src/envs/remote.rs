@@ -93,9 +93,10 @@ const OPENCODE_GO_LOGIN: &str = r#"v=$(opencode --version 2>/dev/null); case "$v
 /// Ends the Tailscale sign-in when the node is already on the tailnet (`BackendState` Running; no jq needed).
 const TAILSCALE_RUNNING: &str = r#"state=$(tailscale status --json 2>/dev/null | sed -n 's/^ *"BackendState": *"\([A-Za-z]*\)".*/\1/p' | head -n 1); if [ "$state" = Running ]; then echo "Already on the tailnet as $(tailscale ip -4 2>/dev/null | head -n 1). Its Tailscale settings are left as they are."; exit 0; fi; "#;
 
-/// Master-side argv running `tool`'s own sign-in inside the instance. `gitlab_host` is the server
-/// a `glab` sign-in is for (gitlab.com when none); other tools ignore it.
-fn login_line(host: &EnvHost, instance: &str, tool: &str, gitlab_host: Option<&str>) -> Result<Vec<String>, String> {
+/// Master-side argv running `tool`'s own sign-in inside the instance. `server` is the GitLab server
+/// a `glab` sign-in is for (gitlab.com when none), or the Lore server address a `lore` sign-in is
+/// for; other tools ignore it.
+fn login_line(host: &EnvHost, instance: &str, tool: &str, server: Option<&str>) -> Result<Vec<String>, String> {
     let as_agent = |script: String| ssh::as_agent(None, &[], &["bash".into(), "-c".into(), script]);
     let inner = match tool {
         // The same command Settings > Agents runs locally; it prints a link and asks for the code.
@@ -114,9 +115,15 @@ fn login_line(host: &EnvHost, instance: &str, tool: &str, gitlab_host: Option<&s
         // prints the device page and Mango opens it here. Then git uses gh's sign-in for https remotes.
         "gh" => as_agent(need("gh", "The GitHub CLI") + "GH_BROWSER=echo gh auth login --hostname github.com --git-protocol https --web && exec gh auth setup-git"),
         "glab" => {
-            let server = super::valid_gitlab_host(gitlab_host)?;
+            let server = super::valid_gitlab_host(server)?;
             let script = need("glab", "The GitLab CLI") + GLAB_LOGIN;
             ssh::as_agent(None, &[], &["bash".into(), "-c".into(), script, "mango-glab".into(), server])
+        }
+        // No browser in the instance: the CLI prints its sign-in page and code, which Mango shows and opens.
+        "lore" => {
+            let raw = server.map(str::trim).filter(|s| !s.is_empty()).ok_or("Pick a Lore server to sign in to.")?;
+            let url = crate::lore_servers::parse_server_url(raw)?;
+            as_agent(need("lore", "The Lore CLI") + &format!("exec lore login --no-browser {url}"))
         }
         // Root (incus exec runs as root; sudo in a joined environment): it joins the whole instance to the tailnet.
         // A machine already on it is left as it is, like the component's installer does: `tailscale up` with
@@ -1014,6 +1021,14 @@ mod tests {
         assert!(l.ends_with(" mango-glab gitlab.corp.io:8443"), "{l}");
         for bad in ["corp", "a.io;id", "$(id).io", "a.io' x"] {
             assert!(login_line(&h, "dev", "glab", Some(bad)).is_err(), "{bad:?}");
+        }
+        // lore: the server is validated and handed over in the script; no browser there, so it prints the page.
+        let l = ssh::line(&login_line(&h, "dev", "lore", Some("lore://Lore.Example.com")).unwrap());
+        assert!(l.starts_with("incus exec dev -t -- runuser -u agent"), "{l}");
+        assert!(l.contains("command -v lore >/dev/null 2>&1 || { echo \"The Lore CLI is not installed"), "{l}");
+        assert!(l.contains("exec lore login --no-browser lore://lore.example.com'"), "{l}");
+        for bad in [None, Some(""), Some("lore://"), Some("https://h"), Some("lore://h/repo"), Some("lore://h;id")] {
+            assert!(login_line(&h, "dev", "lore", bad).is_err(), "{bad:?}");
         }
         // Other tools ignore a server.
         let l = ssh::line(&login_line(&h, "dev", "gh", Some("a.io;id")).unwrap());

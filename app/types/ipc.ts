@@ -1617,8 +1617,8 @@ export interface EnvDesktop { url: string }
 /** Where a remote agent run happens. */
 export interface EnvRemote { hostId: string; instance: string }
 
-/** What `env_login` can sign in to inside an instance (each CLI's own flow, in a terminal). */
-export type EnvLoginTool = 'claude' | 'codex' | 'opencode' | 'opencode-go' | 'gh' | 'glab' | 'tailscale'
+/** What `env_login` can sign in to inside an instance (each CLI's own flow). */
+export type EnvLoginTool = 'claude' | 'codex' | 'opencode' | 'opencode-go' | 'gh' | 'glab' | 'lore' | 'tailscale'
 
 /** One chat as saved in the chat history (`chats_save`): the chat itself is JSON. */
 export interface ChatRow { id: string; projectPath: string; updatedAt: number; data: string }
@@ -2541,8 +2541,11 @@ export interface Commands {
   env_shell: [{ hostId: string; instance: string; cwd: string | null; cols: number; rows: number }, string]
   /** A login shell as the SSH user on the server itself, where Incus runs; returns the pty id. */
   env_server_shell: [{ hostId: string; cols: number; rows: number }, string]
-  /** Run a CLI's own sign-in inside the instance, in a terminal; returns the pty id. */
-  /** `host`: the GitLab server a `glab` sign-in is for (gitlab.com when none; a new one joins `gitlab_hosts`). Other tools ignore it. */
+  /**
+   * Run a CLI's own sign-in inside the instance; returns the pty id. `host` is the GitLab server a
+   * `glab` sign-in is for (gitlab.com when none; a new one joins `gitlab_hosts`), or the Lore server
+   * a `lore` sign-in is for (lore://host or lores://host[:port], required). Other tools ignore it.
+   */
   env_login: [{ hostId: string; instance: string; tool: EnvLoginTool; host?: string | null; cols: number; rows: number }, string]
   /** Whether Claude Code, Codex and OpenCode are signed in inside the instance (as the agent user; read-only). */
   env_agent_auth: [{ hostId: string; instance: string }, AuthStatus[]]

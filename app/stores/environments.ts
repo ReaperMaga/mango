@@ -536,7 +536,7 @@ export const useEnvironments = defineStore('environments', {
     shell(hostId: string, instance: string, cwd: string | null, cols: number, rows: number) {
       return call('env_shell', { hostId, instance, cwd, cols, rows })
     },
-    /** `host`: the GitLab server a glab sign-in is for (gitlab.com when none). */
+    /** `host`: the GitLab server a glab sign-in is for (gitlab.com when none), or the Lore server address for lore. */
     login(hostId: string, instance: string, tool: EnvLoginTool, cols: number, rows: number, host?: string | null) {
       return call('env_login', { hostId, instance, tool, ...(host ? { host } : {}), cols, rows })
     },

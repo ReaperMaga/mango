@@ -15,7 +15,7 @@ export const lore = {
   },
   servers: {
     note: 'Jeder wird von diesem Computer aus geprüft: ob er auf seinem TCP- und UDP-Port antwortet und ob er eine Anmeldung verlangt.',
-    envNote: 'Projekte in einer Umgebung führen lore dort aus, mit der eigenen Anmeldung der Umgebung: Führe {command} in ihrem Terminal aus.',
+    envNote: 'Projekte in einer Umgebung führen lore dort aus, mit der eigenen Anmeldung der Umgebung: Verwende Anmelden in der Lore-Zeile, oder führe {command} in ihrem Terminal aus.',
     name: 'Name',
     url: 'Adresse',
     urlHint: 'lore://host, oder lore://host:port, wenn der Port nicht 41337 ist. Ein Hostname oder eine IP-Adresse.',
