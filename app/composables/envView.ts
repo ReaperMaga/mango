@@ -50,7 +50,7 @@ export interface ToolRow {
 }
 
 const LOGIN_OF: Partial<Record<EnvComponentId, EnvLoginTool>> = {
-  claude: 'claude', codex: 'codex', opencode: 'opencode', gh: 'gh', glab: 'glab', tailscale: 'tailscale',
+  claude: 'claude', codex: 'codex', opencode: 'opencode', gh: 'gh', glab: 'glab', lore: 'lore', tailscale: 'tailscale',
 }
 
 /** "octocat", or "ops on gitlab.example.com" for a server that is not the usual one. */

@@ -150,7 +150,7 @@ export function setupServer(hostId: string) {
 export const toolOfLogin = (tool: EnvLoginTool): EnvComponentId => (tool === 'opencode-go' ? 'opencode' : tool)
 export const loginName = (tool: EnvLoginTool) => (tool === 'opencode-go' ? 'OpenCode Go' : envComponentName(toolOfLogin(tool)))
 
-/** Sign one tool in; the sign-in under way there, if any, gives way. */
+/** Sign one tool in; the sign-in under way there, if any, gives way. `server`: the GitLab host or, for lore, the Lore server address. */
 export async function signIn(at: EnvAt, tool: EnvLoginTool, server?: string | null): Promise<unknown> {
   const envs = useEnvironments()
   const jobs = useEnvJobs()
@@ -166,7 +166,7 @@ export async function signIn(at: EnvAt, tool: EnvLoginTool, server?: string | nu
     slot: 'signin',
     name: nameOf(at),
     tool,
-    host: tool === 'glab' ? server ?? GITLAB_COM : null,
+    host: tool === 'glab' ? server ?? GITLAB_COM : tool === 'lore' ? server ?? null : null,
     typed: typedSignIn(tool) || own,
     hint: own
       ? t('envs.job.signIn.tokenMore', { server: server! })
@@ -176,7 +176,7 @@ export async function signIn(at: EnvAt, tool: EnvLoginTool, server?: string | nu
     again: () => signIn(at, tool, server),
     after: async (code) => {
       // Whatever the exit code: a sign-in can finish and still be closed with Cancel.
-      if (tool === 'gh' || tool === 'glab' || tool === 'tailscale') await envs.refreshComponents(at.hostId, at.instance)
+      if (tool === 'gh' || tool === 'glab' || tool === 'lore' || tool === 'tailscale') await envs.refreshComponents(at.hostId, at.instance)
       else await envs.refreshAgentAuth(at.hostId, at.instance)
       if (code === 0 && tool === 'tailscale') await envs.refreshInstances(at.hostId)
       if (code === 0 && own) void envs.loadGitlabHosts()

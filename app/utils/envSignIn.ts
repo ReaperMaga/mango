@@ -21,7 +21,8 @@ export const newSignIn = (): SignInState => ({ link: null, code: null, wantsCode
 
 /**
  * The sign-in pages of the tools Mango signs in to. CLIs print other links too (GitHub's notices
- * link to its changelog), so only these are opened or offered as "the sign-in page".
+ * link to its changelog), so only these are opened or offered as "the sign-in page"; Lore prints
+ * `Login at:` with a page on the server's own domain, read below.
  */
 export const SIGN_IN_PAGE = /^https:\/\/(github\.com\/login\/(device|oauth)|gitlab\.com\/oauth\/device\b|([a-z0-9-]+\.)?claude\.(ai|com)\/(.*\/)?oauth|([a-z0-9-]+\.)?anthropic\.com\/(.*\/)?oauth|auth\.openai\.com\/|login\.tailscale\.com\/)/i
 
@@ -58,6 +59,11 @@ export function readSignIn(s: SignInState, chunk: string): string[] {
     const said = [...s.text.matchAll(/one-time code:\s*([A-Za-z0-9][A-Za-z0-9-]{3,15})\b/gi)].pop()?.[1]
     s.code = (codes?.length ? codes[codes.length - 1]! : said) ?? null
   }
+  // Lore serves its login page from the server's own domain (and a code to confirm there).
+  const lore = /(?:^|\n)Login at:\s*(https?:\/\/\S+)/.exec(s.text)
+  if (lore) s.link = lore[1]!.replace(/[.,;:)\]]+$/, '')
+  const code = /(?:^|\n)\s*Code:\s*([A-Za-z0-9-]+)/.exec(s.text)
+  if (code) s.code = code[1]!
   if (!s.wantsCode && /paste (the |your )?(authentication |authorization )?code/i.test(s.text)) s.wantsCode = true
   return replies
 }

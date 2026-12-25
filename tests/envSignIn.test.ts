@@ -29,3 +29,15 @@ test('GitHub: its questions are answered once, and other links are not the sign-
   assert.equal(s.link, 'https://github.com/login/device')
   assert.equal(s.code, '1A2B-3C4D')
 })
+
+test('Lore: its sign-in page and code, from whatever server it runs on', () => {
+  const s = newSignIn()
+  readSignIn(s, '\x1b[2m$ lore login --no-browser lore://lore.example.com\x1b[0m\r\nLogin at: \x1b[4mhttps://lore.example.com/login?session=6f2a\x1b[0m\r\nCode: WXYZ-2345\r\n')
+  assert.equal(s.link, 'https://lore.example.com/login?session=6f2a')
+  assert.equal(s.code, 'WXYZ-2345')
+  assert.equal(pageName(s.link), 'lore.example.com')
+  // A link printed without the login line is not taken for a sign-in page.
+  const other = newSignIn()
+  readSignIn(other, 'See https://example.com/notes for details.\n')
+  assert.equal(other.link, null)
+})

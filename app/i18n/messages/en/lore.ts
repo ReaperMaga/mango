@@ -15,7 +15,7 @@ export const lore = {
   },
   servers: {
     note: 'Each is checked from this computer: whether it answers on its TCP and UDP port, and whether it wants you to sign in.',
-    envNote: 'Projects in an environment run lore inside it, with that environment\'s own sign-in: run {command} in its terminal.',
+    envNote: 'Projects in an environment run lore inside it, with that environment\'s own sign-in: use Sign in on its Lore row, or run {command} in its terminal.',
     name: 'Name',
     url: 'Address',
     urlHint: 'lore://host, or lore://host:port when it isn\'t 41337. A host name or an IP address.',
