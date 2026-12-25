@@ -66,6 +66,71 @@ const changes070: readonly WhatsNewItem[] = [
 
 /** Newest first. Add the entry when `expo.version` goes up: a test fails until the current version has one. */
 export const RELEASES: readonly PhoneRelease[] = [
+  {
+    version: '0.8.0',
+    items: [
+      { kind: 'new', text: [
+        'Mango on your phone looks like the desktop: projects as folders on Home, and one message box that says what the agent is doing.',
+        'Mango auf dem Telefon sieht aus wie am Desktop: Projekte als Ordner und ein Eingabefeld, das zeigt, was der Agent gerade tut.',
+        'Mango на телефоне выглядит как на компьютере: проекты в виде папок и одно поле ввода, где видно, чем занят агент.',
+      ] },
+      { kind: 'new', text: [
+        'The whole app is in English, German and Russian, with its error messages and what iOS asks when Mango needs a permission.',
+        'Die ganze App gibt es auf Deutsch, Englisch und Russisch, samt Fehlermeldungen und den Fragen von iOS nach Berechtigungen.',
+        'Всё приложение доступно на русском, английском и немецком, включая сообщения об ошибках и запросы разрешений в iOS.',
+      ] },
+      { kind: 'new', text: [
+        'An Orchestrator run reads as on the desktop, with a timeline, search, and one box for questions, messages and Pause.',
+        'Ein Orchestrator-Lauf liest sich wie am Desktop, mit Zeitachse, Suche und einem Feld für Fragen, Nachrichten und Pause.',
+        'Запуск Оркестратора читается как на компьютере: со шкалой времени, поиском и одним полем для вопросов, сообщений и паузы.',
+      ] },
+      { kind: 'new', text: [
+        'Set up a team with up to eight workers and 11 reviewers, each with its own model, and let it keep going without you.',
+        'Stelle ein Team mit bis zu acht Mitarbeitern und 11 Prüfern zusammen, jeder mit eigenem Modell, und lass es ohne dich weiterarbeiten.',
+        'Соберите команду: до восьми исполнителей и 11 проверяющих, каждый со своей моделью, и пусть она работает без вас.',
+      ] },
+      { kind: 'new', text: [
+        'Stage single files in Changes, amend the last commit, and resolve or abort a merge or rebase that stopped on conflicts.',
+        'Stage einzelne Dateien in den Änderungen, ergänze den letzten Commit und löse oder beende einen Merge oder Rebase, der an Konflikten hängt.',
+        'Добавляйте в индекс отдельные файлы, дополняйте последний коммит, решайте конфликты слияния и rebase или прерывайте их.',
+      ] },
+      { kind: 'new', text: [
+        'Merge, rebase, rename and delete branches, and read the Git log as a graph with branches and tags.',
+        'Merge, rebase, benenne und lösche Branches, und lies das Git-Log als Graph mit Branches und Tags.',
+        'Сливайте, перебазируйте, переименовывайте и удаляйте ветки, а Git-лог смотрите как граф с ветками и тегами.',
+      ] },
+      { kind: 'new', text: [
+        'Continue a long chat in a new one with /handoff, and open the chat of an agent you asked with /ask from its row.',
+        'Setze einen langen Chat mit /handoff in einem neuen fort, und öffne den Chat eines mit /ask gefragten Agenten über seine Zeile.',
+        'Продолжайте длинный чат в новом через /handoff и открывайте чат агента, спрошенного через /ask, касанием его строки.',
+      ] },
+      { kind: 'new', text: [
+        'Answer a yes/no question with one tap, and pick the pull request or issue to link to a chat from a list.',
+        'Beantworte Ja/Nein-Fragen mit einem Tippen, und wähle den Pull Request oder das Issue für einen Chat aus einer Liste.',
+        'Отвечайте на вопросы «да или нет» одним касанием и выбирайте pull request или issue для чата из списка.',
+      ] },
+      { kind: 'new', text: [
+        'Choose the model and effort new chats start with, for each agent, in Settings > Chats.',
+        'Lege in Einstellungen > Chats für jeden Agenten fest, mit welchem Modell und Aufwand neue Chats starten.',
+        'Выберите в «Настройки > Чаты», с какой моделью и каким усилием начинаются новые чаты каждого агента.',
+      ] },
+      { kind: 'new', text: [
+        'An environment opens with the one thing to do next, such as starting it or signing in to an agent.',
+        'Eine Umgebung zeigt zuerst, was als Nächstes zu tun ist, etwa sie zu starten oder einen Agenten anzumelden.',
+        'Окружение сразу показывает, что сделать дальше: запустить его или войти в агента.',
+      ] },
+      { kind: 'new', text: [
+        'Files opens every folder on its own screen and asks before unsaved edits are lost.',
+        'Dateien öffnet jeden Ordner auf einem eigenen Bildschirm und fragt, bevor ungespeicherte Änderungen verloren gehen.',
+        '«Файлы» открывают каждую папку на своём экране и спрашивают, прежде чем потерять несохранённые правки.',
+      ] },
+      { kind: 'fix', text: [
+        'Mission Control includes team decisions in Needs you and finds runs by branch or issue number.',
+        'Mission Control zeigt Entscheidungen des Teams unter „Braucht dich“ und findet Läufe nach Branch oder Issue-Nummer.',
+        'Mission Control показывает решения команды в разделе «Нужны вы» и находит запуски по ветке или номеру issue.',
+      ] },
+    ],
+  },
   { version: '0.7.1', items: changes070 },
   { version: '0.7.0', items: changes070 },
   {
@@ -120,68 +185,7 @@ export const RELEASES: readonly PhoneRelease[] = [
  * Written ahead of the next release: when `expo.version` goes up, move these into `RELEASES` under
  * the new version (and empty this). Never shown to anyone from here.
  */
-export const UNRELEASED: readonly WhatsNewItem[] = [
-  { kind: 'new', text: [
-    'Mango on your phone looks like the desktop: projects as folders on Home, and one message box that says what the agent is doing.',
-    'Mango auf dem Telefon sieht aus wie am Desktop: Projekte als Ordner und ein Eingabefeld, das zeigt, was der Agent gerade tut.',
-    'Mango на телефоне выглядит как на компьютере: проекты в виде папок и одно поле ввода, где видно, чем занят агент.',
-  ] },
-  { kind: 'new', text: [
-    'The whole app is in English, German and Russian, with its error messages and what iOS asks when Mango needs a permission.',
-    'Die ganze App gibt es auf Deutsch, Englisch und Russisch, samt Fehlermeldungen und den Fragen von iOS nach Berechtigungen.',
-    'Всё приложение доступно на русском, английском и немецком, включая сообщения об ошибках и запросы разрешений в iOS.',
-  ] },
-  { kind: 'new', text: [
-    'An Orchestrator run reads as on the desktop, with a timeline, search, and one box for questions, messages and Pause.',
-    'Ein Orchestrator-Lauf liest sich wie am Desktop, mit Zeitachse, Suche und einem Feld für Fragen, Nachrichten und Pause.',
-    'Запуск Оркестратора читается как на компьютере: со шкалой времени, поиском и одним полем для вопросов, сообщений и паузы.',
-  ] },
-  { kind: 'new', text: [
-    'Set up a team with up to eight workers and 11 reviewers, each with its own model, and let it keep going without you.',
-    'Stelle ein Team mit bis zu acht Mitarbeitern und 11 Prüfern zusammen, jeder mit eigenem Modell, und lass es ohne dich weiterarbeiten.',
-    'Соберите команду: до восьми исполнителей и 11 проверяющих, каждый со своей моделью, и пусть она работает без вас.',
-  ] },
-  { kind: 'new', text: [
-    'Stage single files in Changes, amend the last commit, and resolve or abort a merge or rebase that stopped on conflicts.',
-    'Stage einzelne Dateien in den Änderungen, ergänze den letzten Commit und löse oder beende einen Merge oder Rebase, der an Konflikten hängt.',
-    'Добавляйте в индекс отдельные файлы, дополняйте последний коммит, решайте конфликты слияния и rebase или прерывайте их.',
-  ] },
-  { kind: 'new', text: [
-    'Merge, rebase, rename and delete branches, and read the Git log as a graph with branches and tags.',
-    'Merge, rebase, benenne und lösche Branches, und lies das Git-Log als Graph mit Branches und Tags.',
-    'Сливайте, перебазируйте, переименовывайте и удаляйте ветки, а Git-лог смотрите как граф с ветками и тегами.',
-  ] },
-  { kind: 'new', text: [
-    'Continue a long chat in a new one with /handoff, and open the chat of an agent you asked with /ask from its row.',
-    'Setze einen langen Chat mit /handoff in einem neuen fort, und öffne den Chat eines mit /ask gefragten Agenten über seine Zeile.',
-    'Продолжайте длинный чат в новом через /handoff и открывайте чат агента, спрошенного через /ask, касанием его строки.',
-  ] },
-  { kind: 'new', text: [
-    'Answer a yes/no question with one tap, and pick the pull request or issue to link to a chat from a list.',
-    'Beantworte Ja/Nein-Fragen mit einem Tippen, und wähle den Pull Request oder das Issue für einen Chat aus einer Liste.',
-    'Отвечайте на вопросы «да или нет» одним касанием и выбирайте pull request или issue для чата из списка.',
-  ] },
-  { kind: 'new', text: [
-    'Choose the model and effort new chats start with, for each agent, in Settings > Chats.',
-    'Lege in Einstellungen > Chats für jeden Agenten fest, mit welchem Modell und Aufwand neue Chats starten.',
-    'Выберите в «Настройки > Чаты», с какой моделью и каким усилием начинаются новые чаты каждого агента.',
-  ] },
-  { kind: 'new', text: [
-    'An environment opens with the one thing to do next, such as starting it or signing in to an agent.',
-    'Eine Umgebung zeigt zuerst, was als Nächstes zu tun ist, etwa sie zu starten oder einen Agenten anzumelden.',
-    'Окружение сразу показывает, что сделать дальше: запустить его или войти в агента.',
-  ] },
-  { kind: 'new', text: [
-    'Files opens every folder on its own screen and asks before unsaved edits are lost.',
-    'Dateien öffnet jeden Ordner auf einem eigenen Bildschirm und fragt, bevor ungespeicherte Änderungen verloren gehen.',
-    '«Файлы» открывают каждую папку на своём экране и спрашивают, прежде чем потерять несохранённые правки.',
-  ] },
-  { kind: 'fix', text: [
-    'Mission Control includes team decisions in Needs you and finds runs by branch or issue number.',
-    'Mission Control zeigt Entscheidungen des Teams unter „Braucht dich“ und findet Läufe nach Branch oder Issue-Nummer.',
-    'Mission Control показывает решения команды в разделе «Нужны вы» и находит запуски по ветке или номеру issue.',
-  ] },
-]
+export const UNRELEASED: readonly WhatsNewItem[] = []
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/
 
