@@ -199,7 +199,7 @@ async function logout() {
 
 <template>
   <footer class="sf">
-    <div class="m-row is-two sf__row">
+    <div class="m-row sf__row" :class="{ 'is-two': line }">
       <UiAgentIcon :agent="current" />
       <UiMenu :items="accountItems" placement="top-start" :width="288" :label="t('shell.foot.menu')" class="sf__menu">
         <template #default="{ toggle, open }">
@@ -238,7 +238,8 @@ async function logout() {
 
 <style scoped>
 .sf { flex: none; margin-top: 12px; }
-.sf__row { padding-block: 6px; }
+/* As tall without a second line (no plan or limit to show), so the list above stays put: the name is then centred. */
+.sf__row { min-height: var(--h-two); padding-block: 6px; }
 .sf__row:has(.sf__acct:is(:hover, [aria-expanded='true'])) { background: var(--bg-hover); }
 .sf__menu { min-width: 0; }
 /* The whole row up to its buttons opens the menu. */
