@@ -29,7 +29,7 @@ function view(id: string | null) {
         <h1 class="m-h1">{{ t('orchestrator.empty.title') }}</h1>
         <p class="m-second">{{ t('orchestrator.empty.body') }}</p>
         <div class="m-acts">
-          <UiButton variant="primary" @click="orch.enable(path)">{{ t('orchestrator.empty.setUp') }}</UiButton>
+          <UiButton variant="primary" :loading="!!orch.looking[path]" @click="orch.enable(path)">{{ t('orchestrator.empty.setUp') }}</UiButton>
           <UiButton v-if="earlier" variant="ghost" @click="history = true">{{ t('orchestrator.history.title') }}</UiButton>
         </div>
       </div>

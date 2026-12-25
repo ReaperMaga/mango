@@ -30,7 +30,8 @@ import {
 const DEBOUNCE_MS = 3000
 const MAX_WAIT_MS = 15000
 const RETRY_MS = 30000
-const FETCH_CHUNK = 20
+/** Reading runs stops for this look after so many failures in a row: the connection is gone, not one run too large for it. */
+const FETCH_FAILURES = 3
 const LS_KEY = 'mango.envRuns'
 const ME_KEY = 'mango.computerId'
 
@@ -367,17 +368,23 @@ export function syncRunsEnv(env: EnvRemote): Promise<void> {
       s.drop(drop)
     }
     let failed = false
-    for (let i = 0; i < fetch.length; i += FETCH_CHUNK) {
+    let failures = 0
+    // One at a time, the newest first: a record can be several MB, and one that does not make it over a slow connection
+    // must not keep the others away.
+    fetch.sort((a, b) => (there.get(b) ?? 0) - (there.get(a) ?? 0))
+    for (const wanted of fetch) {
       let texts: string[]
       try {
-        texts = await call('runs_remote_fetch', { ...env, ids: fetch.slice(i, i + FETCH_CHUNK) })
+        texts = await call('runs_remote_fetch', { ...env, ids: [wanted] })
+        failures = 0
       } catch (e) {
         failed = true
         report(env, 'read', e)
-        break
+        if (++failures >= FETCH_FAILURES) break
+        continue
       }
       const incoming: { run: Orchestration; elsewhere: boolean; driver: string | null }[] = []
-      const pending = new Set(fetch.slice(i, i + FETCH_CHUNK))
+      const pending = new Set([wanted])
       for (const text of texts) {
         const shared = unwrapRun(text, env)
         if (!shared) continue
