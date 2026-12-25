@@ -2,7 +2,7 @@ import type { PermissionMode } from '~/agents/types'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { AppState, Linking, View } from 'react-native'
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
-import { CirclePlay, ExternalLink, FileDiff, Files, GitBranch, Globe, Network, Plus, ShieldCheck, SquarePen, SquareTerminal, Tag, Terminal } from 'lucide-react-native'
+import { CirclePlay, ExternalLink, FileDiff, Files, GitBranch, Globe, History, Network, Plus, ShieldCheck, SquarePen, SquareTerminal, Tag, Terminal } from 'lucide-react-native'
 import { useT, type Translate } from '@/i18n'
 import { makeStyles, space, useTheme } from '@/theme'
 import { Banner, Button, DRAWN, EmptyState, icon, IconButton, ListRow, ListSection, Spinner, Text } from '@/ui'
@@ -225,14 +225,17 @@ export default function ProjectScreen() {
         {git && !git.repo
           ? null
           : (
-              <ListRow
-                title={tr('m.git.title')}
-                titleLines={2}
-                leading={<GitBranch {...gray} />}
-                trailing={git ? <End text={git.branch ?? tr('m.git.detached')} mono={!!git.branch} /> : undefined}
-                accessibilityHint={git ? git.branch ?? tr('m.git.detached') : undefined}
-                onPress={tool('git')}
-              />
+              <>
+                <ListRow
+                  title={tr('m.git.title')}
+                  titleLines={2}
+                  leading={<GitBranch {...gray} />}
+                  trailing={git ? <End text={git.branch ?? tr('m.git.detached')} mono={!!git.branch} /> : undefined}
+                  accessibilityHint={git ? git.branch ?? tr('m.git.detached') : undefined}
+                  onPress={tool('git')}
+                />
+                <ListRow title={tr('m.git.history')} leading={<History {...gray} />} onPress={() => router.push({ pathname: '/history', params: { path } })} />
+              </>
             )}
         <ListRow title={tr('shell.tools.files')} leading={<Files {...gray} />} onPress={tool('files')} />
       </ListSection>

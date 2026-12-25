@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parseShared } from './chatSyncCore'
 import { MOCK_ENVS, createMockBackend } from './mockBackend'
+import { deleteBranch, listBranches } from './gitBatch'
+import { commit } from './gitBatch/changes'
+import { readCommit, readGraph } from './gitBatch/graph'
 import { FAILURE, parseMockState, SLOW_MS } from './mockStates'
 import { validHostKey } from './shareLink'
 import { yesNoQuestion } from '~/utils/yesNo'
@@ -62,10 +65,15 @@ describe('mock backend', () => {
     const before = await b.gitState(path)
     expect(before.changes.length).toBeGreaterThan(0)
     expect(await b.gitDiff(path, 'src/orders/checkout.ts')).toContain('@@')
-    expect(await b.gitCommit(path, 'Orders', ['src/orders/checkout.ts'])).toMatch(/^[0-9a-f]+$/)
-    const after = await b.gitState(path)
-    expect(after.changes).toHaveLength(before.changes.length - 1)
+    const taking = before.changes.filter(c => c.staged).length
+    const id = await commit(b, path, 'Orders\n\nBy hand.')
+    expect((await b.gitState(path)).changes).toHaveLength(before.changes.length - taking)
+    // The history has it on top, and the remote's mark follows with the push.
+    const marks = async () => (await readGraph(b, path, { limit: 4 })).commits.map(c => c.refs.map(r => r.name))
+    expect(await readCommit(b, path, id)).toMatchObject({ subject: 'Orders', body: 'By hand.', author: 'You', files: expect.arrayContaining([expect.objectContaining({ status: 'M' })]) })
+    expect(await marks()).toEqual([['main'], [], [], ['origin/main']])
     expect(await b.gitPush(path)).toMatch(/^Pushed 3 commits/)
+    expect((await marks())[0]).toEqual(['main', 'origin/main'])
     expect((await b.gitState('env://mock-forge/dev/home/agent/work/shop-api')).changes).toEqual([])
   })
 
@@ -251,6 +259,30 @@ describe('mock backend: picking, files, power and states', () => {
     expect(await staged()).toBe(before + 1)
     await expect(settle(b.gitBatch(mango, [{ args: ['push'] }]))).rejects.toThrow(/can't run/)
     await expect(settle(b.gitBatch('env://mock-forge/dev/tmp', [{ args: ['status'] }]))).rejects.toThrow(/not inside/)
+  })
+
+  it('has branches with a story in shop-api, and stops where the address asks', async () => {
+    vi.useFakeTimers({ now: Date.now() })
+    const shop = 'env://mock-forge/dev/home/agent/work/shop-api'
+    const b = createMockBackend()
+    const list = await settle(listBranches(b, shop))
+    expect(list.local.find(x => x.name === 'fix/rounding')!.worktree!.path).toBe(`${shop}.worktrees/fix-rounding`)
+    expect((await settle(b.gitWorktrees(shop))).worktrees.map(w => w.branch)).toEqual(['feat/orders', 'fix/rounding'])
+    await expect(settle(b.gitWorktreeRemove(shop, shop))).rejects.toThrow(/main worktree can't be removed/)
+    expect(await settle(deleteBranch(b, shop, 'fix/rounding', true, true), 20_000)).toBe(`${shop}.worktrees/fix-rounding`)
+    expect((await settle(b.gitWorktrees(shop))).worktrees).toHaveLength(1)
+    // A new worktree's branch is there for the others too.
+    await settle(b.gitWorktreeAdd(shop, 'fix/rounding'))
+    expect((await settle(listBranches(b, shop))).local.find(x => x.name === 'fix/rounding')!.worktree).not.toBeNull()
+    expect([await settle(b.gitOperation(shop)), await settle(b.gitOperation(mango)), (await settle(b.gitState(shop))).changes]).toEqual([null, null, []])
+
+    const merging = createMockBackend(null, [], 'merge')
+    expect(await settle(merging.gitOperation(shop))).toMatchObject({ kind: 'merge', incoming: 'feat/pricing' })
+    expect((await settle(merging.gitState(shop))).changes.filter(c => c.kind === 'conflicted')).toHaveLength(2)
+    expect(await settle(merging.gitOperation(mango))).toBeNull()
+    expect(await settle(createMockBackend(null, [], 'rebase').gitOperation(shop))).toMatchObject({ kind: 'rebase', branch: 'feat/orders' })
+    expect(await settle(createMockBackend('empty', [], 'merge').gitOperation(shop))).toBeNull()
+    await expect(settle(createMockBackend('fail').gitOperation(shop))).rejects.toThrow(FAILURE)
   })
 
   it('reads its state from the address', () => {

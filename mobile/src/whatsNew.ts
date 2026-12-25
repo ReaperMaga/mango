@@ -176,6 +176,16 @@ export const UNRELEASED: readonly WhatsNewItem[] = [
     'Stelle ein Team mit bis zu acht Mitarbeitern und 11 Prüfern zusammen, jeder mit eigenem Modell, und lass es ohne dich weiterarbeiten.',
     'Соберите команду: до восьми исполнителей и 11 проверяющих, каждый со своей моделью, и пусть она работает без вас.',
   ] },
+  { kind: 'new', text: [
+    'Stage single files in Changes, amend the last commit, and resolve or abort a merge or rebase that stopped on conflicts.',
+    'Stage einzelne Dateien in den Änderungen, ergänze den letzten Commit und löse oder beende einen Merge oder Rebase, der an Konflikten hängt.',
+    'Добавляйте в индекс отдельные файлы, дополняйте последний коммит, решайте конфликты слияния и rebase или прерывайте их.',
+  ] },
+  { kind: 'new', text: [
+    'Merge, rebase, rename and delete branches, and read the history as a graph with branches and tags.',
+    'Merge, rebase, benenne und lösche Branches, und lies den Verlauf als Graph mit Branches und Tags.',
+    'Сливайте, перебазируйте, переименовывайте и удаляйте ветки, а историю смотрите как граф с ветками и тегами.',
+  ] },
   { kind: 'fix', text: [
     'Mission Control includes team decisions in Needs you and finds runs by branch or issue number.',
     'Mission Control zeigt Entscheidungen des Teams unter „Braucht dich“ und findet Läufe nach Branch oder Issue-Nummer.',

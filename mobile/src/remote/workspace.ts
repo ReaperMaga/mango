@@ -1,31 +1,4 @@
-import { cleanRel, GIT_OPTS, safeRef } from './git'
-
-export type GitTool =
-  | { kind: 'fetch' | 'pull' | 'history' }
-  | { kind: 'switch' | 'create' | 'afterMerge'; branch: string }
-  | { kind: 'commitFiles'; sha: string }
-  | { kind: 'show'; sha: string; file: string }
-  | { kind: 'remove'; path: string }
-
-export function gitToolArgs(tool: GitTool): string[][] {
-  const git = (...args: string[]) => ['git', ...GIT_OPTS, ...args]
-  switch (tool.kind) {
-    case 'history': return [git('log', '-100', '--format=%H%x09%as%x09%s')]
-    case 'commitFiles': case 'show':
-      if (!/^[\da-f]{40,64}$/.test(tool.sha)) throw new Error('Invalid commit')
-      if (tool.kind === 'commitFiles') return [git('diff-tree', '--root', '-m', '--no-commit-id', '-r', '-z', '--name-only', tool.sha, '--')]
-      return [git('show', '--first-parent', '--no-ext-diff', '--no-textconv', '--format=', tool.sha, '--', cleanRel(tool.file))]
-    case 'fetch': return [git('fetch')]
-    case 'pull': return [git('pull', '--ff-only')]
-    case 'switch': case 'create': case 'afterMerge': {
-      const branch = safeRef(tool.branch)
-      if (branch.includes('@{') || branch.includes('\0')) throw new Error('Invalid branch')
-      return [git('switch', ...(tool.kind === 'create' ? ['-c'] : []), branch),
-        ...(tool.kind === 'afterMerge' ? [git('pull', '--ff-only')] : [])]
-    }
-    case 'remove': return [git('worktree', 'remove', '--', tool.path)]
-  }
-}
+import { cleanRel } from './git'
 
 export type FileTool = { kind: 'list' | 'read' | 'media'; file: string } | { kind: 'save'; file: string; version: string; content: string }
 export interface FileResult { media?: string; entries?: { name: string; folder: boolean }[]; content?: string; version?: string }

@@ -54,7 +54,10 @@ src/remote/          the environment: auth.ts (agent sign-in status: the desktop
                      mockBackend.ts (its releases are the desktop preview's story, `~/composables/mockReleases`), mockStates.ts (the preview's `?mock=slow|empty|fail`),
                      mockRuns.ts (simulated Orchestrator runs, `?runs=<state>[,…]` or `all`: plan, approval, work, review, question, signoff, paused, failed, notmet, done, elsewhere, legacy),
                      chatSync*.ts (app/utils/remoteChats.ts), index.ts (`backend`)
-                     gitBatch/: several git commands in one round trip (`backend.gitBatch`): check.ts and refs.ts check every command and name first, as git.rs does
+                     gitBatch/: several git commands in one round trip (`backend.gitBatch`): check.ts and refs.ts check every command and name first, as git.rs does; changes.ts (stage, discard,
+                     commit), branches.ts (branches, merge, rebase, delete), operation.ts (what stopped half way: `STATE` of git/operation.rs byte for byte; sides, abort, continue) and
+                     graph.ts (the log) port the rest of git.rs and are proven on real repositories. The preview answers the same commands: *Preview.ts, all on the one history of
+                     previewHistory.ts, so what one screen does the others show (`shop-api` has branches with a story, `?git=merge|rebase` stops it half way)
 src/attachments/     picking (Photos, camera, Files), previews, pictures fitted for the model, upload into the
                      environment (`~/.local/share/mango/attachments/<id>/`); input.ts: what a run gets (pure)
 src/voice/           dictation: transcript.ts (merging, locales, messages: pure), engine.native.ts (the system's recognizer via
@@ -65,6 +68,7 @@ src/agents/          run.ts + turn.ts (app/agents/index.ts: drives the desktop's
                      usage.ts (plan limits through the adapters' `readUsage`), commands.ts
 src/state/           envs.ts, threads.ts, network.ts, prefs.ts (zustand), prefsModel.ts (Settings choices, pure),
                      chatHistory.ts + chatFiles*.ts (the phone's working copy of chats)
+                     commitDrafts.ts (commit messages per folder, over a restart), folderBusy.ts (nothing changes a folder while a chat works in it)
                      `threads.elsewhere`: a run another computer has going, read from the copy it saved (loading turns `running` into Working, so it is
                      noted in `_adoptRemote` before that; never saved). `screens/livePoll.ts` + `useLiveChats.ts`: an open chat / project list syncs its env every 4 / 8 s
 src/theme/           tokens.ts + schemes.generated.ts (every colour scheme of app/assets/css/tokens.css, dark and light: generated
@@ -93,7 +97,8 @@ src/screens/         shared screen code and the app lifecycle; ProjectTree.tsx +
                      NeedsYou.tsx: how much waits for the person, over them; ThreadSections.tsx: chats by status (a project's page, Home by status, search);
                      ChatListRows.tsx: the rows both are made of; settings/ holds the category list, the tab strip and what the pages are made of (AgentPage, ModelDefaults, CommandRules);
                      tools/: a project's tools (Files, the editor, Browser, Actions, Git) shown by app/workspace.tsx; envNext.ts (pure): the one thing to do next for an
-                     environment, drawn by EnvActions.tsx; useForge.ts: a project's forge, for "Merge request" and "Pipelines" on GitLab
+                     environment, drawn by EnvActions.tsx; changes/ (folder.ts: what a folder's git says and every action in its turn), branches/ and history/ are the desktop's Changes
+                     window, branch popup and Git log; MergeBanner.tsx + ConflictSheet.tsx: a stopped merge and its files, in Changes and Branches; useForge.ts: a project's forge, for "Merge request" and "Pipelines" on GitLab
 ```
 
 `~/…` imports resolve to the desktop's `../app/…` (tsconfig `paths`, `metro.config.js`, `vitest.config.mts`): the
@@ -125,8 +130,7 @@ agent adapters and chat types are shared, not copied. Only import types and plai
   A translucent color outside sRGB is resolved as it looks on its scheme's sheet (`translucent` in `scripts/oklch.ts`): on
   other grounds of the theme it is a step or two off what a browser paints.
 - **The kit** (`src/ui`) is `DESIGN.md` at a finger's size, and `src/design.test.ts` keeps it: raw controls, colors, sizes,
-  weights, corners, spacing and colored or off-size icons of a screen's own fail. `NOT_MOVED` there lists the files that still have the old look:
-  move a screen, take its line out, never add one.
+  weights, corners, spacing and colored or off-size icons of a screen's own fail. An exception goes into its `ALLOWED` list with a reason.
   - Home stands on the ground (`ScreenScroll ground="app"`), every other screen on the sheet, sheets and modals are raised.
   - `ScreenScroll` keeps the field being typed in above the keyboard by itself: never put it inside a `KeyboardAvoidingView`, which would make the room twice.
   - Groups are flat rows under a heading, parted by a hairline (`ListSection`, `ListRow`, `ToggleRow`): no box around them.

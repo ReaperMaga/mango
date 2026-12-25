@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { utf8Decode } from './bytes'
-import { BATCH, COMMIT, DIFF_CAP, UNTRACKED_DIFF, batchArgs, gitRead, parseBatch, parseNumstat, parseStatus, toChanges } from './git'
+import { BATCH, DIFF_CAP, UNTRACKED_DIFF, batchArgs, gitRead, parseBatch, parseNumstat, parseStatus, toChanges } from './git'
 import { ATTACH, FETCH, LIST, PROJECTS, PUT, REMOVE, parseFetch, parseList, parseProjects, validAttachmentName } from './sshBackend'
 import { readFileSync } from 'node:fs'
 import type { Env } from './types'
@@ -182,20 +182,6 @@ describe.skipIf(!haveGit)('git in a real repository', () => {
     expect(utf8Decode(o!.stdout)).toContain('+<template/>')
     const dir = run('bash', BATCH, batchArgs([{ argv: ['sh', '-c', UNTRACKED_DIFF, 'sh', 'pages'], cap: DIFF_CAP }]), { cwd: repo })
     expect(parseBatch(dir.stdout, [DIFF_CAP])![0]!.stdout.length).toBe(0)
-  })
-
-  it('stages and commits in one go', () => {
-    const some = run('sh', COMMIT, ['some', 'a.txt'], { cwd: repo, stdin: 'Change a\n' })
-    expect(some.code, some.stderr).toBe(0)
-    expect(some.stdout.trim()).toMatch(/^[0-9a-f]{7,}$/)
-    expect(git('log', '-1', '--format=%s').trim()).toBe('Change a')
-    // The untracked file was left out.
-    expect(git('status', '--porcelain')).toContain('?? pages/')
-    const all = run('sh', COMMIT, ['all'], { cwd: repo, stdin: 'Add page\n' })
-    expect(all.code, all.stderr).toBe(0)
-    expect(git('status', '--porcelain')).toBe('')
-    // Nothing left: the commit itself fails.
-    expect(run('sh', COMMIT, ['all'], { cwd: repo, stdin: 'Empty\n' }).code).toBe(4)
   })
 })
 

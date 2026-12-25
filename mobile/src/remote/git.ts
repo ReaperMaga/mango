@@ -224,6 +224,8 @@ export function explainSyncFailure(detail: string): string {
   return `${lead}\n\n${detail}`
 }
 
+export const NO_REMOTE = 'This repository has no remote yet. Add one first:\n  git remote add origin <url>'
+
 export const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 /* ---------- several commands, one round trip ---------- */
@@ -353,19 +355,6 @@ git ${GIT_OPTS.join(' ')} diff --no-color --no-ext-diff --no-index -- /dev/null 
 c=$?
 [ "$c" = 1 ] && exit 0
 exit "$c"`
-
-/**
- * `sh` script (login shell, in the work tree root) staging and committing in one round trip:
- * `$1` is `all` (stage everything) or `some` (stage the files that follow); the message is on
- * stdin. Exit 3: staging failed, 4: the commit failed (both with git's own words on stderr).
- * On success, prints the new commit's short hash.
- */
-export const COMMIT = `g() { git ${GIT_OPTS.join(' ')} "$@"; }
-what=$1
-shift
-if [ "$what" = all ]; then g add -A || exit 3; else g add -A -- "$@" || exit 3; fi
-g commit -q -F - || exit 4
-g rev-parse --short HEAD`
 
 /* ---------- worktrees ---------- */
 

@@ -38,8 +38,7 @@ const READS: { [K in keyof RemoteBackend]?: (...args: Parameters<Extract<RemoteB
   // Connecting a shell; an install or a sign-in is something a person starts.
   terminal: (_path, _handlers, setup) => !setup,
   gitState: always, gitDiff: always, gitWorktrees: always,
-  gitTool: (_path, tool) => tool.kind === 'history' || tool.kind === 'show' || tool.kind === 'commitFiles',
-  gitBatch: (_path, _commands, options) => !options?.write,
+  gitBatch: (_path, _commands, options) => !options?.write, gitOperation: always,
   ghDetail: always, ghResolve: always, ghOpenItems: always, ghRepo: always, ghRuns: always, ghReleases: always,
   ghTagRun: always, ghRun: always, ghJob: always,
 }
@@ -55,7 +54,6 @@ const EMPTY: { [K in keyof RemoteBackend]?: (answer: Awaited<ReturnType<Extract<
   coordinatorCheck: () => ({ node: null, nodeOk: false, clis: { claude: false, codex: false, opencode: false }, gh: 'missing' }),
   chatsList: () => [],
   projectFile: (result, _path, tool) => (tool.kind === 'list' ? { entries: [] } : result),
-  gitTool: (text, _path, tool) => (tool.kind === 'history' ? '' : text),
   ghOpenItems: list => ({ ...list, items: [] }),
   ghRuns: () => [],
   ghReleases: list => ({ ...list, releases: [], runs: [] }),

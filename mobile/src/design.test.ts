@@ -6,8 +6,7 @@ import { expect, test } from 'vitest'
 /**
  * The design system (DESIGN.md) on the phone, kept by a test as `tests/design.test.ts` keeps the desktop's: one set of
  * controls, two weights, one type scale, one set of corners, colours from the theme. A file that needs an exception is
- * named in `ALLOWED` with the reason, never by loosening a rule. `NOT_MOVED` lists the files that still have the old
- * look: a screen moved to the kit leaves it, and nothing is added.
+ * named in `ALLOWED` with the reason, never by loosening a rule.
  */
 const src = fileURLToPath(new URL('.', import.meta.url))
 
@@ -148,15 +147,8 @@ const ALLOWED: Partial<Record<Rule, Record<string, string>>> = {
   },
 }
 
-/** Files that still have the old look. Move a screen to the kit, then take its line out. */
-const NOT_MOVED: string[] = [
-  'app/changes.tsx',
-  'app/diff.tsx',
-  'chat/ChangeRow.tsx',
-]
-
 /** The kit works out what brings a control to 44pt (its line, its text's height); what is built from it takes the scale. */
-const excused = (rule: Rule, name: string) => !!ALLOWED[rule]?.[name] || NOT_MOVED.includes(name) || (rule === 'spacing' && name.startsWith('ui/'))
+const excused = (rule: Rule, name: string) => !!ALLOWED[rule]?.[name] || (rule === 'spacing' && name.startsWith('ui/'))
 
 for (const [rule, { find, say }] of Object.entries(RULES) as [Rule, (typeof RULES)[Rule]][]) {
   test(`${rule}: ${say}`, () => {
@@ -208,14 +200,4 @@ test('the rules find what they are for', () => {
   expect(finds('icons', '<AgentIcon agent="claude" size={20} />')).toBe(true)
   expect(finds('icons', '<AgentIcon agent="claude" size={icon.size} color={t.colors.brandClaude} />')).toBe(false)
   expect(finds('labels', 'textTransform: \'uppercase\'')).toBe(true)
-})
-
-test('the list of files not moved yet only gets shorter', () => {
-  const known = new Map(files.map(f => [f.name, f.text]))
-  const done = NOT_MOVED.filter((name) => {
-    const text = known.get(name)
-    return text === undefined || !(Object.keys(RULES) as Rule[]).some(r => !ALLOWED[r]?.[name] && RULES[r].find(text).length)
-  })
-  expect(done, 'These keep every rule now (or are gone): take them out of NOT_MOVED').toEqual([])
-  expect(NOT_MOVED.filter(n => n.startsWith('ui/') || n.startsWith('dev/')), 'The kit keeps its own rules').toEqual([])
 })

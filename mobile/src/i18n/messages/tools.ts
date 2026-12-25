@@ -97,6 +97,14 @@ export const tools = {
   noProjects: ['No projects here yet', 'Hier gibt es noch keine Projekte', 'Проектов здесь пока нет'],
   noProjectsHint: ['Mango lists the git repositories in the agent\'s home folder, and every folder a chat works in. New chat starts one in any folder.', 'Mango zeigt die Git-Repositorys im Home-Ordner des Agenten und jeden Ordner, in dem ein Chat arbeitet. Mit „Neuer Chat“ beginnst du in einem beliebigen Ordner.', 'Mango показывает репозитории git в домашней папке агента и каждую папку, где работает чат. «Новый чат» можно начать в любой папке.'],
 
+  /** The history. */
+  noCommitMatchHint: ['Search looks in commit messages. author:name finds one person\'s commits, and a hash opens its commit.', 'Die Suche durchsucht Commit-Nachrichten. author:name findet die Commits einer Person, ein Hash öffnet seinen Commit.', 'Поиск идёт по сообщениям коммитов. author:name находит коммиты одного человека, а хеш открывает свой коммит.'],
+  checkoutNamed: ['Check out {name}', '{name} auschecken', 'Перейти на {name}'],
+  branchName: ['Name', 'Name', 'Название'],
+  searchBranches: ['Search branches', 'Branches durchsuchen', 'Поиск веток'],
+  pickBranch: ['Shows one branch. Pick another branch or all of them.', 'Zeigt einen Branch. Wähle einen anderen oder alle.', 'Показана одна ветка. Выберите другую или все.'],
+  noDiffHere: ['Could not read this file\'s changes', 'Die Änderungen dieser Datei konnten nicht gelesen werden', 'Не удалось прочитать изменения этого файла'],
+
   /** What is new in this version. */
   seeAll: ['See all {n}', 'Alle {n} ansehen', 'Показать все: {n}'],
   seeDetails: ['See details', 'Details ansehen', 'Подробнее'],

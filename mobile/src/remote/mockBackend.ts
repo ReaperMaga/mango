@@ -22,6 +22,8 @@ import { checkedPicturePath } from './images'
 import { MOCK_SHOT_PATH, MOCK_SHOT_PNG } from './mockPictures'
 import { components } from './components'
 import { checkBatch } from './gitBatch/check'
+import { historyOf } from './gitBatch/previewHistory'
+import { pagePreviewGit, previewOperation, seedBranches, type PreviewGitState } from './gitBatch/branchesPreview'
 import { runPreview, type PreviewRepo } from './gitBatch/preview'
 import { createMockRuns, pageMockRuns, type MockRun } from './mockRuns'
 import { pageMockState, withMockState, type MockState } from './mockStates'
@@ -72,9 +74,12 @@ const INSTANCES: Record<string, Instance[]> = {
   'mock-shared': [{ name: 'shop', state: 'running', kind: null }],
 }
 
+/** The project whose branches have a story (`gitBatch/branchesPreview.ts`). */
+const SHOP_API = '/home/agent/work/shop-api'
+
 /** Project folders per `<envId>/<instance>`, with their branch. */
 const PROJECTS: Record<string, [dir: string, branch: string | null][]> = {
-  'mock-forge/dev': [['/home/agent/work/mango', 'main'], ['/home/agent/work/shop-api', 'feat/orders'], [`/home/agent/work/${LONG_NAMED_PROJECT}`, 'main']],
+  'mock-forge/dev': [['/home/agent/work/mango', 'main'], [SHOP_API, 'feat/orders'], [`/home/agent/work/${LONG_NAMED_PROJECT}`, 'main']],
   'mock-forge/sandbox': [['/home/agent/work/scratch', 'main']],
   'mock-shared/shop': [['/home/agent/work/shop', 'main'], ['/home/agent/work/shop-admin', null]],
 }
@@ -203,8 +208,13 @@ _Simulated: the preview cannot ask GitHub. In the app this is read with the GitH
 
 /* ---------- the backend ---------- */
 
-/** `state`: what its reads answer with, `runs`: the Orchestrator runs it starts with (`?mock=` and `?runs=` in the preview's address). */
-export function createMockBackend(state: MockState | null = pageMockState, runs: readonly MockRun[] = pageMockRuns): RemoteBackend {
+/**
+ * `state`: what its reads answer with, `runs`: the Orchestrator runs it starts with, `git`: what `shop-api` is in the
+ * middle of (`?mock=`, `?runs=` and `?git=` in the preview's address).
+ */
+export function createMockBackend(
+  state: MockState | null = pageMockState, runs: readonly MockRun[] = pageMockRuns, git: PreviewGitState | null = pagePreviewGit,
+): RemoteBackend {
   let lookup: (hostId: string) => Env | null = id => MOCK_ENVS.find(e => e.id === id) ?? null
   const repos = new Map<string, PreviewRepo>()
   /** Files saved here, by the project's path and theirs. */
@@ -212,7 +222,9 @@ export function createMockBackend(state: MockState | null = pageMockState, runs:
   /** Instances started or stopped here, by `<envId>/<instance>`. */
   const powered = new Map<string, InstanceState>()
   /** Linked worktrees added here, per repository key (`<envId>/<instance><dir>`): folder and branch. */
-  const worktrees = new Map<string, { dir: string; branch: string }[]>()
+  const worktrees = new Map<string, { dir: string; branch: string }[]>(state === 'empty' ? [] : [
+    [`mock-forge/dev${SHOP_API}`, [{ dir: worktreeFolder(SHOP_API, 'fix/rounding'), branch: 'fix/rounding' }]],
+  ])
   /** Chats "in the environment", per `<hostId>/<instance>`: revision and shared JSON, or a tombstone. */
   const kept = new Map<string, Map<string, { rev: number; json: string } | { rev: null }>>()
   /** Its GitHub: a merge or a new pull request stays for this backend's life. */
@@ -252,7 +264,8 @@ export function createMockBackend(state: MockState | null = pageMockState, runs:
       let repo = repos.get(k)
       if (!repo) {
         const { branches } = repoOf(envPath({ ...loc, dir: key.slice(`${env.id}/${loc.instance}`.length) }))!
-        repos.set(k, repo = { branch: wt.branch, branches, ahead: 0, behind: 0, upstream: false, changes: [], diffs: {}, empty: state === 'empty' })
+        repos.set(k, repo = { branch: wt.branch, branches, ahead: 0, behind: 0, upstream: false, changes: [], diffs: {}, empty: state === 'empty', dir: wt.dir, trees: () => treesOf(key) })
+        historyOf(repo)
       }
       return repo
     }
@@ -268,14 +281,25 @@ export function createMockBackend(state: MockState | null = pageMockState, runs:
         branches: [...new Set([...(project[1] ? [project[1]] : []), 'main'])],
         ahead: busy ? 2 : 0,
         behind: 0,
-        upstream: project[1] !== null,
+        upstream: project[1] !== null && state !== 'empty',
         changes: busy ? SAMPLE_CHANGES.map(c => ({ ...c })) : [],
         diffs: busy ? { ...SAMPLE_DIFFS } : {},
         empty: state === 'empty',
+        dir: project[0],
+        trees: () => treesOf(key),
       }
       repos.set(key, repo)
+      if (project[0] === SHOP_API && state !== 'empty') seedBranches(repo, git)
+      historyOf(repo)
     }
     return repo
+  }
+
+  /** The working trees of the repository `key`, as they are now, the main one first. */
+  function treesOf(key: string): { dir: string; repo: PreviewRepo }[] {
+    const [hostId, instance, ...dir] = key.split('/')
+    return [`/${dir.join('/')}`, ...(worktrees.get(key) ?? []).map(w => w.dir)]
+      .map(d => ({ dir: d, repo: repoOf(envPath({ hostId: hostId!, instance: instance!, dir: d }))! }))
   }
 
   /** The `scratch` project lives on gitlab.com (in a nested group), every other one on github.com/acme. */
@@ -479,23 +503,6 @@ export function createMockBackend(state: MockState | null = pageMockState, runs:
       const content = files.get(key) ?? current
       return { content, version: content }
     },
-    async gitTool(projectPath, tool) {
-      const repo = repoOf(projectPath)
-      if (!repo) throw new Error('Open a repository.')
-      if (tool.kind === 'history') return 'a'.repeat(40) + '\t2026-12-11\tUpdate README'
-      if (tool.kind === 'commitFiles') return 'README.md\0'
-      if (tool.kind === 'show') return 'diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1 +1,2 @@\n # Mango\n+Simulated project'
-      if (tool.kind === 'remove') {
-        const { key } = mainOf(projectPath)
-        worktrees.set(key, (worktrees.get(key) ?? []).filter(w => w.dir !== parseProjectPath(tool.path).dir))
-      }
-      if ('branch' in tool) {
-        repo.branch = safeRef(tool.branch)
-        if (!repo.branches.includes(repo.branch)) repo.branches.push(repo.branch)
-      }
-      return 'Simulated ' + tool.kind
-    },
-
     async gitBatch(projectPath, commands, options) {
       checkBatch(commands, options) // the same validation as the real one, before anything waits
       await (options?.write ? wait(300, 700) : wait(100, 260))
@@ -503,6 +510,12 @@ export function createMockBackend(state: MockState | null = pageMockState, runs:
       const { dir, instance } = parseProjectPath(projectPath)
       if (!repo) throw new Error(`${dir} in ${instance} is not inside a git repository`)
       return runPreview(repo, commands, options)
+    },
+
+    async gitOperation(projectPath) {
+      await wait()
+      const repo = repoOf(projectPath)
+      return repo && previewOperation(repo)
     },
 
     async gitState(projectPath): Promise<GitState> {
@@ -517,19 +530,6 @@ export function createMockBackend(state: MockState | null = pageMockState, runs:
       const repo = repoOf(projectPath)
       if (!repo) throw new Error('This folder is not inside a git repository')
       return repo.diffs[file] ?? ''
-    },
-
-    async gitCommit(projectPath, message, files) {
-      await wait(300, 700)
-      const repo = repoOf(projectPath)
-      if (!repo) throw new Error('This folder is not inside a git repository')
-      if (!message.trim()) throw new Error('Write a commit message first')
-      const taking = repo.changes.filter(c => !files || files.includes(c.path))
-      if (!taking.length) throw new Error('Nothing is staged. Stage the changes you want in this commit first.')
-      repo.changes = repo.changes.filter(c => !taking.includes(c))
-      for (const c of taking) delete repo.diffs[c.path]
-      repo.ahead += 1
-      return Math.random().toString(16).slice(2, 9)
     },
 
     async gitPush(projectPath) {
@@ -551,11 +551,10 @@ export function createMockBackend(state: MockState | null = pageMockState, runs:
       await wait(120, 300)
       const { key, loc, dir } = mainOf(projectPath)
       const repo = repoOf(envPath({ ...loc, dir }))!
-      const added = worktrees.get(key) ?? []
       const path = (d: string) => envPath({ hostId: loc.hostId, instance: loc.instance, dir: d })
       return {
-        worktrees: [{ path: path(dir), branch: repo.branch, isMain: true }, ...added.map(w => ({ path: path(w.dir), branch: w.branch, isMain: false }))],
-        branches: [...new Set([...(repo.branch ? [repo.branch] : []), ...repo.branches, ...added.map(w => w.branch)])],
+        worktrees: treesOf(key).map((t, i) => ({ path: path(t.dir), branch: t.repo.branch, isMain: i === 0 })),
+        branches: [...new Set([...(repo.branch ? [repo.branch] : []), ...repo.branches])],
       }
     },
 
@@ -566,13 +565,31 @@ export function createMockBackend(state: MockState | null = pageMockState, runs:
       const { key, loc, dir } = mainOf(projectPath)
       const repo = repoOf(envPath({ ...loc, dir }))!
       const added = worktrees.get(key) ?? []
-      if (repo.branch === name || added.some(w => w.branch === name)) throw new Error(`A branch named "${name}" already exists`)
+      if (repo.branches.includes(name)) throw new Error(`A branch named "${name}" already exists`)
       const folder = worktreeFolder(dir, name)
       validInstanceDir(folder)
       const shown = envPath({ hostId: loc.hostId, instance: loc.instance, dir: folder })
       if (added.some(w => w.dir === folder)) throw new Error(`${shown} already exists; pick another branch name`)
       worktrees.set(key, [...added, { dir: folder, branch: name }])
+      repo.branches.push(name)
       return { path: shown, branch: name, isMain: false }
+    },
+
+    async gitWorktreeRemove(projectPath, worktree) {
+      await wait(300, 700)
+      const repo = repoOf(projectPath)
+      if (!repo) throw new Error('This folder is not inside a git repository')
+      const { key } = mainOf(projectPath)
+      const { dir } = parseProjectPath(worktree)
+      const trees = treesOf(key)
+      const at = trees.findIndex(t => t.dir === dir)
+      if (at < 0) throw new Error(`${worktree} is not a worktree of this repository`)
+      if (at === 0) throw new Error("The main worktree can't be removed; it is the repository itself")
+      const tree = trees[at]!.repo
+      if (tree === repo) throw new Error('Choose a linked worktree other than the current one.')
+      if (tree.changes.length) throw new Error(`${tree.branch ?? 'This worktree'} has uncommitted changes; commit or discard them first`)
+      worktrees.set(key, (worktrees.get(key) ?? []).filter(w => w.dir !== dir))
+      repos.delete(key.slice(0, key.indexOf('/home')) + dir)
     },
 
     async chatImage(projectPath, path) {

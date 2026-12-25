@@ -7,14 +7,14 @@ import type { AgentId } from '~/types/chat'
 import type { Orchestration } from '~/types/orchestration'
 import type { AgentTransport, SpawnFn } from '~/agents/types'
 import { sessionArgs, tunnelArgs } from './sessions'
-import { fileArgs, gitToolArgs } from './workspace'
+import { fileArgs } from './workspace'
 import { envPath } from '~/utils/envPath'
 import { providerOf } from '~/utils/forge'
 import type { RunResult, SshApi } from '@/ssh/types'
 import { startRemoteRun, type RemoteRun } from './agentRun'
 import { fromBase64, splitNul, utf8Decode } from './bytes'
 import {
-  BATCH, COMMIT, DIFF_CAP, GIT_ENV, GIT_OPTS, UNTRACKED_DIFF,
+  BATCH, DIFF_CAP, GIT_ENV, GIT_OPTS, NO_REMOTE, UNTRACKED_DIFF,
   addNumstats, batchArgs, cleanRel, count, errorOf, explainSyncFailure, explainWorktreeAdd, finishDiff, gitRead,
   lineOf, ok, parseBatch, parseBranchRefs, parseNumstat, parseStatus, parseWorktrees, safeRef, text, tidyOutput, toChanges,
   worktreeAddArgs, worktreeFolder,
@@ -47,6 +47,7 @@ import {
 import * as glr from './gitlabReleases'
 import { atRoot, readArgv, writeArgv, WRITE_ENV } from './gitBatch/argv'
 import { checkBatch, DEFAULT_CAP } from './gitBatch/check'
+import { parseOperation, parseState, STATE_CAP, stateWords } from './gitBatch/operation'
 import type { GitResult } from './gitBatch/types'
 import type {
   Env, EnvRemote, GitState, GitWorktree, GitWorktreeList, Instance, InstanceState, RemoteBackend, RemoteChatEntry, RemoteProject, RemotePut,
@@ -677,8 +678,6 @@ function failure(r: RunResult, what: string): string {
   return r.code === null ? `${what} was interrupted` : `${what} failed (exit code ${r.code})`
 }
 
-const NO_REMOTE = 'This repository has no remote yet. Add one first:\n  git remote add origin <url>'
-
 export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
   const { ssh, newId } = deps
   const now = deps.now ?? Date.now
@@ -1029,6 +1028,59 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
   const worktreeOf = (p: Place, w: RawWorktree, isMain: boolean): GitWorktree =>
     ({ path: envPath({ hostId: p.env.id, instance: p.instance, dir: w.path }), branch: w.branch, isMain })
 
+  /**
+   * Remove the linked worktree whose `env://` folder is `worktree`; its branch stays (the desktop's
+   * `worktree_remove`, never forced). One whose folder is already gone is only pruned. The one `p` is in is
+   * refused too: the screen that asks would be left without its folder.
+   */
+  async function removeWorktree(p: Place, worktree: string): Promise<void> {
+    const loc = parseProjectPath(worktree)
+    const other = new Error(`${worktree} is not a worktree of this repository`)
+    if (loc.hostId !== p.env.id || loc.instance !== p.instance) throw other
+    const root = await rootOf(p)
+    const [listed] = await runAll(root, [worktreeListCmd(true)])
+    const list = await worktreesFrom(root, listed!)
+    const key = (dir: string) => dir.replace(/\/+$/, '') || '/'
+    const at = list.findIndex(w => key(w.path) === key(loc.dir))
+    const entry = list[at]
+    if (!entry) throw other
+    if (at === 0) throw new Error("The main worktree can't be removed; it is the repository itself")
+    if (key(entry.path) === key(root.dir)) throw new Error('Choose a linked worktree other than the current one.')
+    // From the main working tree: never from inside the folder being removed.
+    const main = { ...p, dir: list[0]!.path }
+    const git = (...args: string[]) => exec(main, true, GIT_ENV, ['git', ...GIT_OPTS, ...args], { timeoutMs: SLOW_TIMEOUT })
+    const done = (r: RunResult, what: string) => { if (r.code !== 0) throw new Error(failure(r, what)) }
+    try {
+      if (!entry.prunable) {
+        const name = entry.branch ?? 'This worktree'
+        const dirty = new Error(`${name} has uncommitted changes; commit or discard them first`)
+        // Its folder may be gone without git knowing yet (older git, or a lock): let git say. Untracked files count,
+        // also where the repository's settings hide them from git's own check.
+        const [status] = await runAll({ ...p, dir: entry.path }, [{ argv: gitRead(['status', '--porcelain', '-z', '--untracked-files=normal']), cap: 4096 }]).catch(() => [])
+        if (status && (ok(status) || status.truncated) && status.stdout.length) throw dirty
+        // Claude Code locks the worktrees it makes itself. Removing one was the person's choice: unlock it first.
+        if (entry.locked) done(await git('worktree', 'unlock', '--', entry.path), 'git worktree unlock')
+        const removed = await git('worktree', 'remove', '--', entry.path)
+        if (removed.code !== 0) {
+          // Left in place: lock it again, as it was.
+          if (entry.locked) await git('worktree', 'lock', '--', entry.path).catch(() => {})
+          const detail = failure(removed, 'git worktree remove')
+          if (detail.includes('contains modified or untracked files')) throw dirty
+          if (detail.includes('locked working tree')) throw new Error(`${name} is locked (\`git worktree lock\`); unlock it first with \`git worktree unlock\``)
+          if (detail.includes('failed to delete')) {
+            throw new Error(`Git could not finish removing ${worktree}. Close terminals, editors and running programs using that folder, then retry. Some files may already have been removed. ${detail}`)
+          }
+          throw new Error(detail)
+        }
+      }
+      done(await git('worktree', 'prune'), 'git worktree prune')
+    } finally {
+      // A folder made at the same place later is another one.
+      roots.delete(folderKey({ ...p, dir: loc.dir }))
+      lastFiles.delete(worktree)
+    }
+  }
+
   const backend: RemoteBackend = {
     real: true,
 
@@ -1255,28 +1307,6 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
       })
     },
 
-    async gitTool(path, tool) {
-      const p = placeOf(path)
-      if (tool.kind === 'remove') {
-        const { worktrees } = await this.gitWorktrees(path)
-        const removed = tool.path
-        const tree = worktrees.find(w => !w.isMain && w.path === removed && w.path !== path)
-        if (!tree) throw new Error('Choose a linked worktree other than the current one.')
-        tool = { kind: 'remove', path: placeOf(tree.path).dir }
-      }
-      if (['switch', 'pull', 'afterMerge', 'create'].includes(tool.kind) && (await this.gitState(path)).changes.length) {
-        throw new Error('Commit or put aside local changes first.')
-      }
-      const output: string[] = []
-      for (const argv of gitToolArgs(tool)) {
-        const r = await exec(p, true, GIT_ENV, argv, { timeoutMs: 120000, maxBytes: 2 * 1024 * 1024 })
-        if (r.code !== 0) throw new Error(r.stderr.trim() || 'Git could not finish this action.')
-        if (tool.kind === 'commitFiles') return r.stdout
-        output.push(r.stdout || r.stderr)
-      }
-      return output.join('\n').trim()
-    },
-
     async gitBatch(projectPath, commands, options = {}): Promise<GitResult[]> {
       checkBatch(commands, options)
       const p = placeOf(projectPath)
@@ -1311,6 +1341,21 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
         outs = rest
       }
       return outs.map(o => ({ code: o.code, out: text(o), err: utf8Decode(o.stderr), truncated: o.truncated }))
+    },
+
+    async gitOperation(projectPath) {
+      const p = placeOf(projectPath)
+      const [where, status, state] = await runAll(p, [
+        { argv: gitRead(['rev-parse', '--show-toplevel']), cap: 64 * 1024 },
+        statusCmd(false),
+        { argv: stateWords(), cap: STATE_CAP },
+      ])
+      const root = located(where!)
+      if (!root) return null
+      roots.set(folderKey(p), root)
+      if (!ok(status!)) throw new Error(errorOf(status!, 'git status'))
+      const { branch, upstream } = parseStatus(status!.stdout)
+      return parseOperation(parseState(state!.stdout), branch, upstream)
     },
 
     async gitState(projectPath): Promise<GitState> {
@@ -1379,43 +1424,6 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
       // Untracked, or no commit yet: the whole file is new.
       const [o] = await runAll(root, [untracked()])
       return diffText(o!, 'git diff')
-    },
-
-    async gitCommit(projectPath, message, files) {
-      const p = placeOf(projectPath)
-      const root = await rootOf(p)
-      const msg = message.trim()
-      if (!msg) throw new Error('Write a commit message first')
-      const list = files ?? []
-      list.forEach(cleanRel)
-      const argv = ['sh', '-c', COMMIT, 'mango-commit', files ? 'some' : 'all', ...list]
-      if (files && !list.length) throw new Error('Pick the files to commit first.')
-      const r = await exec(root, true, GIT_ENV, argv, { stdin: `${msg}\n`, timeoutMs: SLOW_TIMEOUT })
-      lastFiles.delete(projectPath)
-      if (r.code === 0) {
-        const last = r.stdout.split('\n').map(l => l.trim()).filter(Boolean).pop()
-        return last ?? ''
-      }
-      if (r.code === 3) throw new Error(failure(r, 'git add'))
-      // Work out why, without depending on the language of git's messages: one more round trip.
-      const [status, identity, merging] = await runAll(root, [
-        statusCmd(false),
-        { argv: gitRead(['var', 'GIT_AUTHOR_IDENT']), cap: 64 * 1024 },
-        { argv: gitRead(['rev-parse', '-q', '--verify', 'MERGE_HEAD']), cap: 1024 },
-      ])
-      const parsed = ok(status!) ? parseStatus(status!.stdout) : null
-      const conflicts = parsed?.files.filter(f => f.conflicted).length ?? 0
-      if (conflicts > 0) {
-        const one = conflicts === 1
-        throw new Error(`${conflicts} file${one ? '' : 's'} still ${one ? 'has' : 'have'} merge conflicts. Resolve and stage ${one ? 'it' : 'them'} before committing.`)
-      }
-      if (!ok(identity!)) {
-        throw new Error("Git doesn't know who you are yet. Set your name and email in the environment's terminal, then commit again:\n  git config --global user.name \"Your Name\"\n  git config --global user.email you@example.com")
-      }
-      if (!ok(merging!) && parsed && !parsed.files.some(f => f.index !== null)) {
-        throw new Error('Nothing is staged. Stage the changes you want in this commit first.')
-      }
-      throw new Error(failure(r, 'git commit'))
     },
 
     async gitPush(projectPath) {
@@ -1498,6 +1506,8 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
       if (r.code !== 0) throw new Error(explainWorktreeAdd(failure(r, 'git worktree add'), name, shown))
       return { path: shown, branch: name, isMain: false }
     },
+
+    gitWorktreeRemove: (projectPath, worktree) => removeWorktree(placeOf(projectPath), worktree),
 
     async chatImage(projectPath, path) {
       const file = checkedPicturePath(path)

@@ -30,7 +30,7 @@ export default function Workspace() {
   const provider = useForgeProvider(['git', 'terminal', 'browser', 'files'].includes(tool) ? null : path)
 
   const tools: Record<string, () => [title: string, body: ReactNode]> = {
-    git: () => [tr('m.git.title'), <ScreenScroll><GitTool path={path} base={base} /></ScreenScroll>],
+    git: () => [tr('m.git.title'), <GitTool key={path} path={path} base={base} />],
     terminal: () => [tr('shell.tools.terminal'), <Terminal key={path} path={path} />],
     browser: () => [tr('terminal.browser.label'), <BrowserTool key={path} path={path} port={port} ports={ports} />],
     actions: () => [

@@ -20,6 +20,12 @@ export interface PreviewRepo {
   diffs: Record<string, string>
   /** `?mock=empty`: a repository with nothing in it to show. */
   empty: boolean
+  /** Its folder. */
+  dir?: string
+  /** The commit it is on; a made-up one until something moves it. */
+  head?: string
+  /** All its working trees, the main one first, this one included. */
+  trees?: () => { dir: string; repo: PreviewRepo }[]
 }
 
 /** The answer of one command: its output, a result of its own (a failure), or null when another handler should answer. */
@@ -55,7 +61,8 @@ export function runPreview(repo: PreviewRepo, commands: readonly GitCommand[], o
 
 /* ---------- what every screen needs: the state of the files, and staging ---------- */
 
-const HEAD = '1f0c9a4be2d7536880a1c3e5f7092b4d6e8fa0b1'
+/** The commit a project of the preview is on at first. */
+export const HEAD = '1f0c9a4be2d7536880a1c3e5f7092b4d6e8fa0b1'
 const LETTER = { modified: 'M', added: 'A', deleted: 'D', renamed: 'R', untracked: '?', conflicted: 'U' } as const
 
 /** A change as a record of `git status --porcelain=v2 -z`. */
@@ -70,7 +77,7 @@ function record(c: GitChange): string {
 previewGit('status', (repo, args) => {
   if (!args.includes('--porcelain=v2') || !args.includes('-z')) return null
   const head = [
-    `# branch.oid ${HEAD}`, `# branch.head ${repo.branch ?? '(detached)'}`,
+    `# branch.oid ${repo.empty ? '(initial)' : repo.head ?? HEAD}`, `# branch.head ${repo.branch ?? '(detached)'}`,
     ...(repo.upstream && repo.branch ? [`# branch.upstream origin/${repo.branch}`, `# branch.ab +${repo.ahead} -${repo.behind}`] : []),
   ]
   return (args.includes('--branch') ? head.map(l => `${l}\0`).join('') : '') + repo.changes.map(record).join('')
@@ -78,7 +85,7 @@ previewGit('status', (repo, args) => {
 
 previewGit('rev-parse', (repo, args) => {
   if (args.at(-1) !== 'HEAD') return null
-  return `${args.includes('--abbrev-ref') ? repo.branch ?? 'HEAD' : HEAD}\n`
+  return `${args.includes('--abbrev-ref') ? repo.branch ?? 'HEAD' : repo.head ?? HEAD}\n`
 })
 
 /** The changes a command names after `--`; all of them when it names none and `everything` is set. Null for a file that has none. */

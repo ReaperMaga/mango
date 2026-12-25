@@ -3,6 +3,7 @@ import type { SpawnFn } from '~/agents/types'
 import type { SshEndpoint } from '@/ssh/types'
 import type { GhJob, GhMergeMethod, GhOpenItems, GhRepoLink, GhRunAction, GhRunDetail } from '~/types/ipc'
 import type { GhDetail, GhRef } from './github'
+import type { StoppedOperation } from './gitBatch/operation'
 import type { GitBatchOptions, GitCommand, GitResult } from './gitBatch/types'
 import type { ChatPicture } from './images'
 import type { Releases } from './releases'
@@ -161,7 +162,6 @@ export interface RemoteBackend {
   attachmentPut(at: EnvRemote, id: string, name: string, data: string): Promise<string>
 
   /* Git, in a project folder (`projectPath` is an env:// path). */
-  gitTool(projectPath: string, tool: import('./workspace').GitTool): Promise<string>
   /**
    * Git commands of a feature's own (`gitBatch/`), at the root of the project's repository. Reads: one
    * round trip, every result in order, a failed one too. With `write`: one after another, up to and with the
@@ -169,14 +169,17 @@ export interface RemoteBackend {
    * allowed, and when the environment can't be reached or the folder is no repository.
    */
   gitBatch(projectPath: string, commands: readonly GitCommand[], options?: GitBatchOptions): Promise<GitResult[]>
+  /**
+   * The merge, rebase, cherry-pick or revert that stopped half way in the project's repository, in one round
+   * trip; null when nothing is in progress or the folder is no repository. `gitBatch/operation.ts` has the ways out.
+   */
+  gitOperation(projectPath: string): Promise<StoppedOperation | null>
   projectFile(projectPath: string, tool: import('./workspace').FileTool): Promise<import('./workspace').FileResult>
   forward(projectPath: string, port: number, handlers: import('@/ssh/types').ExecHandlers): Promise<import('@/ssh/types').ExecProcess>
   terminal(projectPath: string, handlers: import('@/ssh/types').ExecHandlers, setup?: import('./sessions').Setup): Promise<import('@/ssh/types').ExecProcess>
   gitState(projectPath: string): Promise<GitState>
   /** Unified diff of one file (staged and unstaged together, against HEAD; untracked: the whole file). */
   gitDiff(projectPath: string, file: string): Promise<string>
-  /** Stage everything (or `files`) and commit; resolves with the new commit's short hash. */
-  gitCommit(projectPath: string, message: string, files?: string[]): Promise<string>
   /** Push the current branch (publishing it on the first push); resolves with what happened, in a sentence. */
   gitPush(projectPath: string): Promise<string>
   /** The repository's worktrees (main first) and local branches, in one round trip. */
@@ -187,6 +190,8 @@ export interface RemoteBackend {
    * Rejects with git's reason; a taken name says "already exists".
    */
   gitWorktreeAdd(projectPath: string, branch: string): Promise<GitWorktree>
+  /** Remove the linked worktree `worktree` (an `env://` path) and its files; its branch stays. Refused for the main one and with uncommitted changes. */
+  gitWorktreeRemove(projectPath: string, worktree: string): Promise<void>
 
   /*
    * The pull request screen: the desktop's `gh_item`, `gh_merge`, `gh_job` and `gh_pr_create`, with gh

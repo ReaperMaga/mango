@@ -65,7 +65,7 @@ const questions: AgentQuestion[] = [
 
 const changes: ChangeRowFile[] = [
   { path: 'src-tauri/src/pty.rs', kind: 'added', additions: 142, deletions: null },
-  { path: 'src-tauri/src/lib.rs', kind: 'modified', staged: true, additions: 6, deletions: 1 },
+  { path: 'src-tauri/src/lib.rs', kind: 'modified', partly: true, additions: 6, deletions: 1 },
   { path: 'app/components/terminal/TerminalPanel.vue', kind: 'modified', additions: 31, deletions: 12 },
   { path: 'app/components/terminal/OldTerminal.vue', kind: 'deleted', additions: null, deletions: 88 },
   { path: 'docs/notes/pty.md', kind: 'untracked', additions: null, deletions: null },
@@ -173,7 +173,7 @@ function ChatParts() {
 
       <Samples title="Changes">
         <ListSection title="feat/terminal" aside={<Badge label="↑2" tone="accent" />}>
-          {changes.map(c => <ChangeRow key={c.path} change={c} onPress={() => {}} />)}
+          {changes.map((c, i) => <ChangeRow key={c.path} change={c} staged={i < 2} onStage={() => {}} onPress={() => {}} />)}
         </ListSection>
         <ChatDiff text={gitDiff} />
         <ChatDiff text={null} />
