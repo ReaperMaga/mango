@@ -90,7 +90,7 @@ describe('a folder', () => {
     expect(await c.commit(P, { message: 'x', all: true }, done)).toBe(false)
     expect(sent).toEqual([])
     expect(done).not.toHaveBeenCalled()
-    expect(c.store.getState().folders[P]!.notice).toMatchObject({ tone: 'error', text: expect.stringContaining('A chat is still working in this folder') })
+    expect(c.store.getState().folders[P]!.notice!.text()).toContain('A chat is still working in this folder')
   })
 
   it('does not commit when a file pressed just before could not be staged', async () => {
@@ -102,7 +102,7 @@ describe('a folder', () => {
     expect(await c.commit(P, { message: 'x' }, done)).toBe(false)
     expect(await mark).toBe(false)
     expect(sent).toHaveLength(1)
-    expect(c.store.getState().folders[P]!.notice).toMatchObject({ tone: 'error', text: 'index.lock exists' })
+    expect(c.store.getState().folders[P]!.notice!.text()).toBe('index.lock exists')
   })
 
   it('runs a step of a merge after what was pressed, with nothing beside it, and reads before it is over', async () => {
@@ -138,7 +138,12 @@ describe('a folder', () => {
     expect(await c.commit(P, { message: 'x', push: true }, done)).toBe(true)
     expect(done).toHaveBeenCalledOnce()
     expect(repo.changes.map(x => x.path)).toEqual(['b', 'c'])
-    expect(c.store.getState().folders[P]!.notice!.text).toMatch(/^Committed [0-9a-f]{7}\. Pushed 1 commit to origin\/main\.$/)
+    const { text } = c.store.getState().folders[P]!.notice!
+    expect(text()).toMatch(/^Committed [0-9a-f]{7}\. Pushed 1 commit to origin\/main\.$/)
+    // It is still there when the language changes.
+    const { locale } = usePrefs.getState()
+    usePrefs.setState({ locale: 'de' })
+    try { expect(text()).toMatch(/[0-9a-f]{7}.*1 Commit nach origin\/main gepusht\.$/) } finally { usePrefs.setState({ locale }) }
   })
 })
 

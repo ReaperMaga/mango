@@ -3,17 +3,18 @@ import type { RemoteBackend } from './types'
 /**
  * The states a screen has besides its usual one, for the web preview: `?mock=slow` (every read takes long
  * enough to look at what shows meanwhile), `?mock=empty` (nothing there yet) and `?mock=fail` (every read
- * fails as an unreachable server does). Read once when the page loads: moving between screens keeps it.
+ * fails as an unreachable server does). `?mock=none` is a phone that has just been set up: no environment yet.
+ * Read once when the page loads: moving between screens keeps it.
  * Only reads change; what a person starts still works, but with `fail` what is read after it does not.
  */
-export type MockState = 'slow' | 'empty' | 'fail'
+export type MockState = 'slow' | 'empty' | 'fail' | 'none'
 
 export const SLOW_MS = 8000
 export const FAILURE = 'Could not reach forge at forge.example.net port 22. Check this phone\'s connection, and that the server is up.'
 
 export function parseMockState(search: string | undefined): MockState | null {
   const value = new URLSearchParams(search ?? '').get('mock')
-  return value === 'slow' || value === 'empty' || value === 'fail' ? value : null
+  return value === 'slow' || value === 'empty' || value === 'fail' || value === 'none' ? value : null
 }
 
 /** The page's own; null in the app and in tests, which have no address. */

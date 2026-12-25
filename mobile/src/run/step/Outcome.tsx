@@ -4,6 +4,7 @@ import { graphNote } from '~/utils/runGraph'
 import { phaseStepId } from '~/utils/runSteps'
 import { ListRow, ListSection } from '@/ui'
 import type { RunData } from '../data'
+import { problemText } from '../problem'
 import type { PhoneRunWords } from '../words'
 import { Count, Note } from './parts'
 
@@ -30,7 +31,8 @@ export function Outcome({ data, words, onStep }: { data: RunData; words: PhoneRu
     }
   }
   const helps = advice()
-  const detail = graphNote(view.detail)
+  // What kept it off GitHub gets its lead only here (`runOutcomeView`).
+  const detail = graphNote(view.detail && problemText(view.detail, t))
   const lists = [
     { id: 'outstanding', title: t('runUI.outstandingTitle'), items: view.outstanding, more: view.more.outstanding },
     { id: 'exceptions', title: t('runUI.exceptionsTitle'), items: view.exceptions, more: view.more.exceptions },

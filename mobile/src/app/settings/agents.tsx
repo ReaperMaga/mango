@@ -3,6 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router'
 import { AGENTS } from '~/types/chat'
 import { useNow } from '@/chat/time'
 import { useT } from '@/i18n'
+import { sayText } from '@/i18n/ofText'
 import { useTheme } from '@/theme'
 import { AgentIcon, Banner, icon, ListRow, ListSection } from '@/ui'
 import { backend } from '@/remote'
@@ -35,7 +36,7 @@ export default function AgentsSettings() {
     <SettingsPage id="agents" refreshing={refreshing} onRefresh={() => { void refresh() }}>
       <PlaceSelect at={at} />
       <Nowhere at={at} />
-      {place && known?.error ? <CheckFailed message={known.error} onRetry={() => { void at.again() }} /> : null}
+      {place && known?.error ? <CheckFailed message={sayText(known.error, tr)} onRetry={() => { void at.again() }} /> : null}
       {place && !known?.error
         ? (
             <ListSection>

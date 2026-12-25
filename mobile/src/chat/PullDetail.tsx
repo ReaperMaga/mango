@@ -5,6 +5,7 @@ import type { LinkedItem } from '~/types/chat'
 import type { GhCheck } from '~/types/ipc'
 import { forgeName, itemNumber, providerOf } from '~/utils/forge'
 import { useT } from '@/i18n'
+import { sayText } from '@/i18n/ofText'
 import type { LinkDetail } from '@/state/links'
 import { makeStyles, space, useTheme } from '@/theme'
 import { Banner, Button, DRAWN, edge, icon, ListRow, ListSection, Status, Text } from '@/ui'
@@ -74,7 +75,7 @@ export function PullDetail({ link, detail, onOpenCheck, onRetry }: PullDetailPro
         ? (
             <Banner
               tone="error"
-              message={item ? tr('links.couldNotRefresh', { error: detail.error }) : detail.error}
+              message={item ? tr('links.couldNotRefresh', { error: sayText(detail.error, tr) }) : sayText(detail.error, tr)}
               action={<Button label={tr('common.actions.retry')} size="sm" loading={detail.loading} onPress={onRetry} />}
             />
           )

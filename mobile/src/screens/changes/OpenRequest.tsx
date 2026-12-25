@@ -76,7 +76,7 @@ export function useOpenRequest(path: string, chatId: string, at: string | null) 
       setOpened({ link, chat: users[0]?.id ?? null, text: linked ? `${said}\n${linked}` : said })
     } catch (e) {
       haptic('warning')
-      changes.say(path, { tone: 'error', text: reasonOf(e) })
+      changes.say(path, { tone: 'error', text: () => reasonOf(e) })
     } finally {
       setOpening(false)
       void changes.refresh(path)

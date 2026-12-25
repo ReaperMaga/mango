@@ -5,6 +5,7 @@ import type { ForgeProvider, GhRun, GhRunJob } from '~/types/ipc'
 import { capital } from '~/utils/forge'
 import { entryState, firstFailure, groupAssets, isActive, jobSummary, sortJobs, totalDownloads, type ReleaseEntry, type Tone } from '~/utils/releaseRuns'
 import { useT } from '@/i18n'
+import { sayText } from '@/i18n/ofText'
 import { makeStyles, space, useTheme } from '@/theme'
 import { Banner, ListRow, ListSection, Status, Text, edge, icon, type StatusTone, type TextTone } from '@/ui'
 import { useTextGrowth } from '@/ui/metrics'
@@ -56,7 +57,7 @@ export function RunDetail({ run, read, runs, provider, onOpenJob }: {
         {took ? <Fact label={tr(active ? 'actions.fact.running' : 'actions.fact.took')} value={took} /> : null}
       </ListSection>
       <Outlook run={run} runs={runs} jobs={jobs} now={now} provider={provider} failed={run.state === 'failure'} />
-      {read?.error ? <Banner tone="error" message={tr('releases.runError', { error: read.error })} /> : null}
+      {read?.error ? <Banner tone="error" message={tr('releases.runError', { error: sayText(read.error, tr) })} /> : null}
       <ListSection title={tr('actions.jobs')} aside={jobs.length ? <Text variant="caption" tone="subtle" tabular>{jobs.length}</Text> : undefined}>
         {jobs.map(j => <JobRow key={j.id} job={j} now={now} onPress={() => onOpenJob(j, run.workflow)} />)}
         {!read?.detail && !read?.error
@@ -134,7 +135,7 @@ export function ReleaseDetail({ entry, read, runs, latest, onOpenJob, host, prov
             )
           : null}
       </ListSection>
-      {read?.error ? <Banner tone="error" message={tr('releases.runError', { error: read.error })} /> : null}
+      {read?.error ? <Banner tone="error" message={tr('releases.runError', { error: sayText(read.error, tr) })} /> : null}
       {run ? <Outlook run={run} runs={runs} jobs={jobs} now={now} provider={provider} failed={entryState(shown).tone === 'error'} draft={release?.draft} /> : null}
 
       {run

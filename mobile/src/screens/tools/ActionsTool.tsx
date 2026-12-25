@@ -6,6 +6,7 @@ import type { GhRun } from '~/types/ipc'
 import { groupRuns, workflowsOf } from '~/utils/actionRuns'
 import { forgeName } from '~/utils/forge'
 import { useT } from '@/i18n'
+import { sayText } from '@/i18n/ofText'
 import { makeStyles, space } from '@/theme'
 import { backend } from '@/remote'
 import { hasMoreRuns, runListKey, useNoForge, useReleases } from '@/state/releases'
@@ -102,12 +103,12 @@ export function ActionsTool({ path }: { path: string }) {
     if (!ready) return <Text variant="bodySm" tone="muted">{tr('actions.noBranch')}</Text>
     if (!runs) {
       return list?.error && !(list.loading && !list.quiet)
-        ? <Banner tone="error" title={tr('m.builds.runsFailed')} message={list.error} action={again(() => void load())} />
+        ? <Banner tone="error" title={tr('m.builds.runsFailed')} message={sayText(list.error, tr)} action={again(() => void load())} />
         : reading
     }
     return (
       <>
-        {list?.error ? <Banner tone="error" message={tr('links.couldNotRefresh', { error: list.error })} /> : null}
+        {list?.error ? <Banner tone="error" message={tr('links.couldNotRefresh', { error: sayText(list.error, tr) })} /> : null}
         {!runs.length
           ? <EmptyState title={name ? tr(`actions.noneBranch.${provider}`, { branch: name }) : tr(`actions.none.${provider}`)} body={tr(`actions.noneHint.${provider}`)} />
           : !active.length && !done.length

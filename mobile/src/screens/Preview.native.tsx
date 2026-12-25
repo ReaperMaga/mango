@@ -1,13 +1,13 @@
 import { useState, useCallback } from 'react'
 import { useFocusEffect } from 'expo-router'
-import { AppState, View } from 'react-native'
+import { AppState } from 'react-native'
 import Tcp from 'react-native-tcp-socket'
 import { WebView } from 'react-native-webview'
 import { backend } from '@/remote'
 import { useT, type Key } from '@/i18n'
 import { makeStyles } from '@/theme'
-import { Banner, Button, edge, Status } from '@/ui'
 import { messageOf } from './names'
+import { PreviewConnecting, PreviewEnded } from './PreviewNotes'
 
 /** Why there is no page: one of Mango's reasons, or what the system said. */
 type Failure = { key: Key } | { text: string }
@@ -67,19 +67,8 @@ export function Preview({ path, port }: { path: string; port: number }) {
     })
     return () => { sub.remove(); close() }
   }, [path, port, error]))
-  if (error) {
-    return (
-      <View style={s.note}>
-        <Banner
-          tone="error"
-          title={tr('m.tools.previewEnded')}
-          message={'key' in error ? tr(error.key) : error.text}
-          action={<Button label={tr('common.actions.retry')} size="sm" onPress={() => setError(null)} />}
-        />
-      </View>
-    )
-  }
-  if (!url) return <View style={s.note}><Status label={tr('m.tools.connecting')} tone="busy" /></View>
+  if (error) return <PreviewEnded message={'key' in error ? tr(error.key) : error.text} onRetry={() => setError(null)} />
+  if (!url) return <PreviewConnecting />
   return <WebView style={s.page} source={{ uri: url + '/' }} incognito
     originWhitelist={['*']} onShouldStartLoadWithRequest={req => req.url.startsWith(url + '/')}
     allowFileAccess={false} allowFileAccessFromFileURLs={false} allowUniversalAccessFromFileURLs={false}
@@ -87,6 +76,5 @@ export function Preview({ path, port }: { path: string; port: number }) {
 }
 
 const useStyles = makeStyles(() => ({
-  note: { padding: edge.start },
   page: { flex: 1 },
 }))

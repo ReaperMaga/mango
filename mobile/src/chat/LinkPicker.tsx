@@ -5,6 +5,7 @@ import type { LinkedItem } from '~/types/chat'
 import type { ForgeProvider, GhRepoLink } from '~/types/ipc'
 import { itemNumber, providerOf } from '~/utils/forge'
 import { useT } from '@/i18n'
+import { sayText } from '@/i18n/ofText'
 import { messageOf } from '@/screens/names'
 import { useLinkDetails } from '@/screens/useLinkDetails'
 import { useLinks } from '@/state/links'
@@ -131,7 +132,7 @@ export function LinkPicker({ visible, onClose, threadId, projectPath, links, hom
                 title={tr('links.panel.linked')}
                 line={!!rows.reference}
                 // The same failure is said once, by the open ones.
-                footer={read.error && read.error !== listError ? tr('links.couldNotRefresh', { error: read.error }) : undefined}
+                footer={read.error && read.error !== listError ? tr('links.couldNotRefresh', { error: sayText(read.error, tr) }) : undefined}
               >
                 {rows.linked.map(draw)}
               </ListSection>
@@ -149,7 +150,7 @@ export function LinkPicker({ visible, onClose, threadId, projectPath, links, hom
           ? (
               <Banner
                 tone="error"
-                message={`${tr('links.picker.listError', { error: listError })} ${tr('links.picker.linkWorks')}`}
+                message={`${tr('links.picker.listError', { error: sayText(listError, tr) })} ${tr('links.picker.linkWorks')}`}
                 action={<Button label={tr('common.actions.retry')} size="sm" loading={!!state?.loading} onPress={refresh} />}
                 style={s.inset}
               />

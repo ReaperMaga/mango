@@ -5,6 +5,7 @@ import { errors } from './messages/errors'
 import { problems } from './messages/problems'
 import { problemsForge } from './messages/problemsForge'
 import { problemsGit } from './messages/problemsGit'
+import { problemsRun } from './messages/problemsRun'
 import type { Area } from './messages/area'
 
 /**
@@ -27,31 +28,40 @@ for (const column of LANGUAGES) {
 export const keyOfText = (text: string): Key | undefined => exact.get(text)
 
 /** What Mango says about errors and results. Only these are also found by pattern: "{a} and {b}" of a button would match anything. */
-const SAID: Partial<Record<keyof typeof phone, Area>> = { problems, problemsForge, problemsGit, errors }
+const SAID: Partial<Record<keyof typeof phone, Area>> = { problems, problemsForge, problemsGit, problemsRun, errors }
 
-/** Values that are texts of their own: an error inside another, or several of them after commas. Every other value goes in as it is. */
+/** Values that are texts of their own: an error inside another, or several of them after one another. Every other value goes in as it is. */
 const NESTED = 'error'
-const LISTED = 'list'
+const LISTED: Record<string, string> = { list: ', ', holds: '; ' }
+/** These may be long, with sentences and lines of their own. */
+const isLong = (name: string) => name === NESTED || name === 'holds'
+/** These are one word. */
+const WORDS = new Set(['port', 'host'])
+/** Where a sentence or its lead ends: a value that runs over it is rarely one, but part of what follows was taken for it. */
+const OVER = /[.:] /
 
-interface Pattern { key: Key; names: string[]; test: RegExp; weight: number }
+/** `part`: its longest stretch without a value, looked for first since most texts have none of it. */
+interface Pattern { key: Key; names: string[]; test: RegExp; weight: number; part: string }
 
 const escaped = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&')
 
 function pattern(key: Key, form: string): Pattern {
   const names: string[] = []
   let weight = 0
-  const source = form.split(/(\{\s*(?:'[^']*'|\w+)\s*\})/).map((part, i) => {
-    const [, literal, name] = i % 2 ? /^\{\s*(?:'([^']*)'|(\w+))\s*\}$/.exec(part)! : [, part]
+  let part = ''
+  const source = form.split(/(\{\s*(?:'[^']*'|\w+)\s*\})/).map((piece, i) => {
+    const [, literal, name] = i % 2 ? /^\{\s*(?:'([^']*)'|(\w+))\s*\}$/.exec(piece)! : [, piece]
     if (name === undefined) {
+      if (literal!.length > part.length) part = literal!
       weight += literal!.replace(/[^\p{L}]/gu, '').length
       return escaped(literal!)
     }
     const at = names.indexOf(name)
     if (at >= 0) return `\\${at + 1}`
     names.push(name)
-    return name === 'n' ? '(\\d+)' : name === NESTED ? '([\\s\\S]+?)' : '(.+?)'
+    return name === 'n' ? '(\\d+)' : WORDS.has(name) ? '(\\S+)' : isLong(name) ? '([\\s\\S]+?)' : '(.+?)'
   }).join('')
-  return { key, names, test: new RegExp(`^${source}$`), weight }
+  return { key, names, test: new RegExp(`^${source}$`), weight, part }
 }
 
 /** Every pattern, the one with the most words of its own first. Put together the first time something went wrong. */
@@ -68,17 +78,17 @@ const SIGNED = /^Mango: /
 /** No message of Mango's has more: a long reply of a server's is told by its beginning. */
 const SENTENCES = 8
 
-/** `text` as one message of Mango's, word for word in its language. `loose` also takes a value that runs over the end of a sentence. */
+/** `text` as one message of Mango's, word for word in its language. `loose` also takes a value that runs over the end of a sentence or a lead. */
 function message(text: string, t: Translate, leave: (text: string) => string, loose: boolean): string | null {
-  for (const { key, names, test } of all()) {
-    const found = test.exec(text)
-    if (!found || !loose && names.some((name, i) => name !== NESTED && found[i + 1]!.includes('. '))) continue
+  for (const { key, names, test, part } of all()) {
+    const found = text.includes(part) ? test.exec(text) : null
+    if (!found || !loose && names.some((name, i) => !isLong(name) && OVER.test(found[i + 1]!))) continue
     const values: Record<string, string | number> = {}
     names.forEach((name, i) => {
       const value = found[i + 1]!
       values[name] = name === 'n' ? Number(value)
         : name === NESTED ? inside(value, t, leave)
-        : name === LISTED ? value.split(', ').map(part => own(part, t, leave) ?? leave(part)).join(', ')
+        : LISTED[name] ? value.split(LISTED[name]).map(part => own(part, t, leave) ?? leave(part)).join(LISTED[name])
         : leave(value)
     })
     return t(key, values satisfies Params)
@@ -127,7 +137,8 @@ export function sayText(text: string, t: Translate, leave: (text: string) => str
   let foreign: string[] = []
   const flush = () => { if (foreign.length) out.push(leave(foreign.join('\n'))); foreign = [] }
   for (const line of text.split('\n')) {
-    const [, indent, words, end] = /^(\s*)(.*?)(\s*)$/.exec(line)!
+    // "- ": one of several things after a lead ("Still missing:").
+    const [, indent, words, end] = /^(\s*(?:- )?)(.*?)(\s*)$/.exec(line)!
     const said = own(words!, t, leave)
     if (said === null) foreign.push(line)
     else {

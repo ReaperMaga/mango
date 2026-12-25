@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useRouter } from 'expo-router'
 import { ArchiveRestore, MessageSquare, Trash2 } from 'lucide-react-native'
 import { AGENTS, type Thread } from '~/types/chat'
+import { ChatMissing } from '@/chat/ChatMissing'
 import { chatTitle } from '@/chat/texts'
 import { shortAgo, useNow } from '@/chat/time'
 import { useT } from '@/i18n'
@@ -87,7 +88,7 @@ export default function ArchiveSettings() {
                 ))}
               </ListSection>
             )
-          : <EmptyState title={tr('settings.archive.emptyTitle')} body={tr('m.device.archivedHint')} />}
+          : <ChatMissing gone={<EmptyState title={tr('settings.archive.emptyTitle')} body={tr('m.device.archivedHint')} />} />}
 
       <Sheet visible={open} onClose={close} title={picked ? chatTitle(picked.title) : undefined}>
         {!picked

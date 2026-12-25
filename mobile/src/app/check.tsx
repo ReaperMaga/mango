@@ -11,6 +11,7 @@ import { JOB_POLL_MS, isJobUrl, jobRunning, jobWantsMore, tookMs } from '@/chat/
 import { runState } from '@/chat/runState'
 import { formatDuration, useNow } from '@/chat/time'
 import { formatLocale, useT } from '@/i18n'
+import { sayText } from '@/i18n/ofText'
 import { useLinks } from '@/state/links'
 import { useThreads } from '@/state/threads'
 import { makeStyles, space, useTheme, type Colors } from '@/theme'
@@ -114,7 +115,7 @@ export default function CheckScreen() {
 
   const state = job ? runState(job.state) : null
   const took = job ? tookMs(job.startedAt, job.completedAt, now) : null
-  const note = !job ? null : jobRunning(job.state) ? tr(provider === 'gitlab' ? 'm.github.logGrows' : 'links.log.running') : job.logError
+  const note = !job ? null : jobRunning(job.state) ? tr(provider === 'gitlab' ? 'm.github.logGrows' : 'links.log.running') : job.logError && sayText(job.logError, tr)
 
   const top = (
     <View style={s.top}>
@@ -134,7 +135,7 @@ export default function CheckScreen() {
         ? (
             <Banner
               tone="error"
-              message={job ? tr('links.couldNotRefresh', { error: detail.error }) : detail.error}
+              message={job ? tr('links.couldNotRefresh', { error: sayText(detail.error, tr) }) : sayText(detail.error, tr)}
               action={<Button label={tr('common.actions.retry')} size="sm" loading={detail.loading} onPress={load} />}
               style={s.banner}
             />

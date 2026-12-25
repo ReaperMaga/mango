@@ -59,7 +59,7 @@ export default function DiffScreen() {
           headerRight: row ? () => <IconButton icon={Ellipsis} label={tr('git.diff.actions')} onPress={() => setMenu(true)} /> : undefined,
         }}
       />
-      {side && notice?.tone === 'error' ? <Banner tone="error" title={notice.title} message={notice.text} onDismiss={() => changes.say(path, null)} style={s.banner} /> : null}
+      {side && notice?.tone === 'error' ? <Banner tone="error" title={notice.title?.()} message={notice.text()} onDismiss={() => changes.say(path, null)} style={s.banner} /> : null}
       {error
         ? (
             <Banner

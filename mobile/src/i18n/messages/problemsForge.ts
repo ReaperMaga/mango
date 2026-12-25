@@ -145,7 +145,7 @@ export const problemsForge = {
   mayNotPipeline: ['GitLab refused: the account glab is signed in with may not run pipelines in this project.', 'GitLab hat abgelehnt: Das bei glab angemeldete Konto darf in diesem Projekt keine Pipelines starten.', 'GitLab отказал: аккаунт, с которым вошёл glab, не может запускать пайплайны в этом проекте.'],
   alreadyRetrying: ['GitLab is already retrying this pipeline.', 'GitLab wiederholt diese Pipeline bereits.', 'GitLab уже повторяет этот пайплайн.'],
   noNewPipeline: ['GitLab could not start a new pipeline: {error}', 'GitLab konnte keine neue Pipeline starten: {error}', 'GitLab не смог запустить новый пайплайн: {error}'],
-  pipelineFinished: ['The pipeline has already finished.', 'Die Pipeline ist schon beendet.', 'Кайплайн уже завершён.'],
+  pipelineFinished: ['The pipeline has already finished.', 'Die Pipeline ist schon beendet.', 'Пайплайн уже завершён.'],
 
   /* What only a damaged request would bring up. */
   badMethod: ['"{method}" is not a merge method.', '„{method}“ ist keine Merge-Methode.', '«{method}» не является способом слияния.'],

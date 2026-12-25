@@ -1,10 +1,9 @@
 import { Linking, Pressable, View } from 'react-native'
 import { Pencil } from 'lucide-react-native'
 import { graphTitle } from '~/utils/runGraph'
-import { formatDuration } from '@/chat/time'
+import { formatDuration, shortAgo } from '@/chat/time'
 import { teamLink } from '@/remote/teamWorkflow'
 import { useModelNames } from '@/runSetup/useTeamWords'
-import { longAgo } from '@/screens/history/words'
 import { makeStyles, space } from '@/theme'
 import { AgentIcon, DRAWN, edge, icon, IconButton, ListRow, ListSection, RipenessDot, Text } from '@/ui'
 import { mayEdit } from './menu/entries'
@@ -84,7 +83,7 @@ export function TeamPage({ data, team }: RunPartProps) {
             )
           : <Note tone="subtle">{t(run.phases.some(p => p.status !== 'pending') ? 'teamUI.side.none' : 'teamUI.side.nothing')}</Note>}
       </ListSection>
-      <Numbers title={t('teamUI.side.numbers')} numbers={numbers(data, t, formatDuration)} note={t('runUI.updated', { time: longAgo(run.updatedAt, Date.now()) })} />
+      <Numbers title={t('teamUI.side.numbers')} numbers={numbers(data, t, formatDuration)} note={t('runUI.updated', { time: shortAgo(run.updatedAt, Date.now()) })} />
     </RunBody>
   )
 }

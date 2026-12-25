@@ -78,6 +78,8 @@ interface Shot {
   steps?: Step[]
   /** Saved settings the page starts with, by their storage key. */
   saved?: Record<string, unknown>
+  /** Nothing can be saved once the page is there, as on a phone without room. */
+  full?: true
   /** Take the picture this long after the first content, without waiting for the page to rest: what loading looks like. */
   after?: number
   /** Further pictures, one screen further down each. */
@@ -141,6 +143,7 @@ export const SCREENS: Screen[] = [
       { state: 'chat-delete', steps: [{ hold: { text: 'Checkout test fails' } }, { tap: 'shell.chat.delete' }] },
       { state: 'whats-new', saved: { 'mango.prefs': { seenVersion: '0.1.0' } } },
       { state: 'mission-control', saved: { 'mango.prefs': { plugins: ['mission-control'] } } },
+      { state: 'first-start', params: { mock: 'none' } },
       ...states(),
     ],
   },
@@ -274,12 +277,16 @@ export const SCREENS: Screen[] = [
     screen: 'terminal', route: 'workspace.tsx', shots: [
       { state: 'normal', params: { path: API, tool: 'terminal' }, steps: [{ type: 'pnpm test' }, { tap: 'chat.composer.send' }] },
       { state: 'saved', params: { path: API, tool: 'terminal' }, steps: [{ type: 'pnpm test --watch' }, { tap: 'm.tools.savedCommands' }] },
+      ...states({ path: API, tool: 'terminal' }).filter(s => s.state !== 'empty'),
     ],
   },
   {
     screen: 'browser', route: 'workspace.tsx', shots: [
       { state: 'normal', params: { path: API, tool: 'browser' } },
       { state: 'open', params: { path: API, tool: 'browser', port: '3000', ports: '3000,5173' } },
+      { state: 'wrong-port', params: { path: API, tool: 'browser' }, steps: [{ type: '70000', into: 'm.tools.port' }, { tap: 'm.tools.openPreview' }] },
+      { state: 'slow', params: { path: API, tool: 'browser', port: '3000', mock: 'slow' }, steps: [{ tap: 'm.tools.openPreview' }] },
+      { state: 'fail', params: { path: API, tool: 'browser', port: '3000', mock: 'fail' }, steps: [{ tap: 'm.tools.openPreview' }, { see: 'm.tools.previewEnded' }] },
     ],
   },
   {
@@ -344,6 +351,11 @@ export const SCREENS: Screen[] = [
       { state: 'normal' },
       { state: 'filled', steps: [{ type: 'ops@build-server.a-long-company-name.example.net', into: 'envs.host.ssh' }] },
       { state: 'trust', steps: [{ type: 'ops@build.example.net', into: 'envs.host.ssh' }, { tap: 'm.tools.continue' }, { wait: 600 }] },
+      { state: 'wrong', steps: [{ type: 'build server', into: 'envs.host.ssh' }, { type: '70000', into: 'envs.host.port' }, { tap: 'm.tools.continue' }] },
+      { state: 'slow', params: { mock: 'slow' }, steps: [{ type: 'ops@build.example.net', into: 'envs.host.ssh' }, { tap: 'm.tools.continue' }] },
+      { state: 'fail', params: { mock: 'fail' }, steps: [{ type: 'ops@build.example.net', into: 'envs.host.ssh' }, { tap: 'm.tools.continue' }, { wait: 300 }, { scroll: 'end' }] },
+      { state: 'other-key', steps: [{ type: 'ops@rsa.example.net', into: 'envs.host.ssh' }, { tap: 'm.tools.continue' }, { wait: 300 }, { scroll: 'end' }] },
+      { state: 'trust-fail', full: true, steps: [{ type: 'ops@build.example.net', into: 'envs.host.ssh' }, { tap: 'm.tools.continue' }, { wait: 600 }, { tap: 'm.envs.trust' }, { wait: 300 }, { scroll: 'end' }] },
     ],
   },
   {
@@ -412,7 +424,7 @@ export const SCREENS: Screen[] = [
   },
   {
     screen: 'settings-environments', route: 'settings/environments.tsx', shots: [
-      { state: 'normal' }, ...states().filter(s => s.state !== 'empty'),
+      { state: 'normal' }, { state: 'empty', params: { mock: 'none' } }, ...states().filter(s => s.state !== 'empty'),
     ],
   },
   {
@@ -420,7 +432,7 @@ export const SCREENS: Screen[] = [
       { state: 'normal' }, { state: 'on', saved: MISSION },
     ],
   },
-  { screen: 'settings-archive', route: 'settings/archive.tsx', shots: [{ state: 'normal' }, { state: 'empty', params: { mock: 'empty' } }] },
+  { screen: 'settings-archive', route: 'settings/archive.tsx', shots: [{ state: 'normal' }, ...states()] },
   { screen: 'settings-about', route: 'settings/about.tsx', shots: [{ state: 'normal', more: 1 }] },
   {
     screen: 'mission-control', route: 'plugins/mission-control.tsx', shots: [
@@ -879,6 +891,7 @@ async function visit({ page, heard }: Tab, v: Visit, o: Options, words: Words, t
       await until(page, () => page.evaluate<boolean>('window.__screens.rest().ready'), 20_000)
       if (shot.after !== undefined) await page.waitForTimeout(shot.after)
       else await settle(page)
+      if (shot.full) await page.evaluate("Storage.prototype.setItem = () => { throw new DOMException('The quota has been exceeded.', 'QuotaExceededError') }")
       for (const step of shot.steps ?? []) await take(page, step, say)
     } catch (e) {
       const offers = await page.evaluate<string[]>('window.__screens?.offers() ?? []').catch(() => [])

@@ -5,6 +5,7 @@ import Constants from 'expo-constants'
 import { ClipboardPaste, Plus, QrCode, Radar, Server, Settings, SquarePen } from 'lucide-react-native'
 import type { Orchestration } from '~/types/orchestration'
 import { useT } from '@/i18n'
+import { sayText } from '@/i18n/ofText'
 import { makeStyles, space } from '@/theme'
 import { Badge, Banner, Button, ButtonRow, EmptyState, IconButton, ListSection, MangoMark, SearchField, Status } from '@/ui'
 import { useNow } from '@/chat'
@@ -264,7 +265,7 @@ export default function Home() {
             <Banner
               tone="error"
               title={broken.length === 1 ? tr('m.home.cantReach', { name: broken[0]!.name }) : tr('m.home.cantReachSome', {}, broken.length)}
-              message={broken.length === 1 ? (status[broken[0]!.id]?.message ?? tr('m.home.noAnswer')) : broken.map(e => e.name).join(', ')}
+              message={broken.length === 1 ? (sayText(status[broken[0]!.id]?.message ?? '', tr) || tr('m.home.noAnswer')) : broken.map(e => e.name).join(', ')}
               action={(
                 <ButtonRow>
                   <Button label={tr('common.actions.retry')} size="sm" loading={refreshing} onPress={refresh} />

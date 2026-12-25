@@ -3,6 +3,7 @@ import { View } from 'react-native'
 import { useRouter } from 'expo-router'
 import type { Thread } from '~/types/chat'
 import { useT, type Translate } from '@/i18n'
+import { sayText } from '@/i18n/ofText'
 import { makeStyles, space } from '@/theme'
 import { Banner, Button, DRAWN, EmptyState, FolderIcon, ListRow, ListSection, Status, Text } from '@/ui'
 import { projectsKey, useEnvs } from '@/state/envs'
@@ -71,12 +72,12 @@ export function ProjectList({ envId, instance, title, quiet = false, onRetry }: 
 
   if (quiet && !projects?.length) return null
   if (error && !projects) {
-    return <Banner tone="error" title={tr('m.tools.projectsFailed')} message={error} action={onRetry ? <Button label={tr('common.actions.retry')} size="sm" onPress={onRetry} /> : undefined} />
+    return <Banner tone="error" title={tr('m.tools.projectsFailed')} message={sayText(error, tr)} action={onRetry ? <Button label={tr('common.actions.retry')} size="sm" onPress={onRetry} /> : undefined} />
   }
   if (!projects) return <View style={s.loading}><Status label={tr('m.tools.loadingProjects')} tone="busy" /></View>
   if (!projects.length) return <EmptyState title={tr('m.tools.noProjects')} body={tr('m.tools.noProjectsHint')} />
   return (
-    <ListSection title={title ?? tr('settings.nav.projects')} footer={error && !quiet ? tr('m.tools.projectsStale', { why: error }) : undefined}>
+    <ListSection title={title ?? tr('settings.nav.projects')} footer={error && !quiet ? tr('m.tools.projectsStale', { why: sayText(error, tr) }) : undefined}>
       {projects.map((p) => {
         const chats = byPath.get(p.path) ?? []
         const doing = activityOf(chats, elsewhere, tr)

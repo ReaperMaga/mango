@@ -7,6 +7,7 @@ import { refreshAgentModels } from '@/agents/models'
 import { hasUsage } from '@/agents/usage'
 import { useNow } from '@/chat/time'
 import { useT, type Translate } from '@/i18n'
+import { sayText } from '@/i18n/ofText'
 import { makeStyles, space } from '@/theme'
 import { backend } from '@/remote'
 import { AGENT_HOME } from '@/remote/shell'
@@ -60,7 +61,7 @@ export function Nowhere({ at }: { at: Shown }) {
         <Banner
           tone="error"
           title={`${where.env.name} · ${tr('m.tools.cantConnect')}`}
-          message={where.message}
+          message={sayText(where.message, tr)}
           action={<Button label={tr('common.actions.retry')} size="sm" onPress={() => { void at.again() }} />}
         />
       )
@@ -140,7 +141,7 @@ export function AgentPage({ agent, wanted }: { agent: CliAgentId; wanted: Wanted
       <PlaceSelect at={at} />
       <Nowhere at={at} />
 
-      {place && view === 'failed' ? <CheckFailed message={known!.error!} onRetry={() => { void at.again() }} /> : null}
+      {place && view === 'failed' ? <CheckFailed message={sayText(known!.error!, tr)} onRetry={() => { void at.again() }} /> : null}
       {place && view === 'checking' ? <Status label={tr('agents.cli.checkingSignIn')} tone="busy" style={s.alone} /> : null}
 
       {place && auth && view === 'out'
@@ -225,14 +226,14 @@ function Limits({ place, agent }: { place: Place; agent: AgentId }) {
     <ListSection
       title={tr('shell.usage.title')}
       aside={usage && loading ? <Badge label={tr('shell.usage.readingNow')} /> : undefined}
-      footer={error ? undefined : [usage?.windows.length ? usage.note : null, tr('agents.usage.free')].filter(Boolean).join(' ')}
+      footer={error ? undefined : [usage?.windows.length && usage.note ? sayText(usage.note, tr) : null, tr('agents.usage.free')].filter(Boolean).join(' ')}
     >
       {error
         ? (
             <Banner
               tone="error"
               title={tr('m.usage.limitsFailed')}
-              message={error}
+              message={sayText(error, tr)}
               action={<Button label={tr('common.actions.retry')} size="sm" onPress={() => { void readLimits(place, agent, true) }} />}
             />
           )
@@ -250,7 +251,7 @@ function Limits({ place, agent }: { place: Place; agent: AgentId }) {
                     />
                   )
                 })
-              : <Text variant="bodySm" tone="muted" style={s.inList}>{usage.note ?? tr('agents.usage.none')}</Text>}
+              : <Text variant="bodySm" tone="muted" style={s.inList}>{usage.note ? sayText(usage.note, tr) : tr('agents.usage.none')}</Text>}
     </ListSection>
   )
 }
@@ -288,7 +289,7 @@ function SetupSheet({ setup, place, onClose }: { setup: Setup; place: Place; onC
                 ? known?.loading
                   ? <Status label={tr('agents.page.checking')} tone="busy" />
                   : view === 'failed'
-                    ? <CheckFailed message={known?.error ?? ''} onRetry={() => { void checkAgents(place, true) }} />
+                    ? <CheckFailed message={sayText(known?.error ?? '', tr)} onRetry={() => { void checkAgents(place, true) }} />
                     : done
                       ? <Status label={tr(action === 'login' ? 'agents.cli.signedIn' : 'agents.cli.installed')} tone="good" />
                       : (

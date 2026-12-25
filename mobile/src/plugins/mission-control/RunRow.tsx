@@ -2,9 +2,9 @@ import { memo, useMemo, useState } from 'react'
 import { View } from 'react-native'
 import { Check, Ellipsis, Network, Undo2 } from 'lucide-react-native'
 import type { Orchestration } from '~/types/orchestration'
-import { redactCredentials } from '~/utils/runRedaction'
 import { useT } from '@/i18n'
 import { shortAgo } from '@/chat/time'
+import { saidNote } from '@/run/saidRun'
 import { runTitle } from '@/screens/ProjectTree'
 import { runText } from '@/screens/projectRows'
 import { useThreads } from '@/state/threads'
@@ -58,7 +58,8 @@ export const RunRow = memo(function RunRow({ run, counts, filter, project, place
     [tone === 'running' ? text : word, phases, size ? tr('m.mission.members', {}, size) : ''].filter(Boolean).join(' · '),
     countsText(counts, tr),
     phase?.title,
-    run.note ? redactCredentials(run.note) : '',
+    // Only while its details are open.
+    menu ? saidNote(run, tr) : '',
   ].filter(Boolean)
   const refs = [phase?.issue && `#${phase.issue.number}`, delivery?.pull && `PR #${delivery.pull.number}`].filter(Boolean).join(' · ')
   const gray = { size: icon.size, strokeWidth: icon.stroke, color: t.colors.fgSubtle }

@@ -166,6 +166,16 @@ export const UNRELEASED: readonly WhatsNewItem[] = [
     'Lege in Einstellungen > Chats für jeden Agenten fest, mit welchem Modell und Aufwand neue Chats starten.',
     'Выберите в «Настройки > Чаты», с какой моделью и каким усилием начинаются новые чаты каждого агента.',
   ] },
+  { kind: 'new', text: [
+    'An environment opens with the one thing to do next, such as starting it or signing in to an agent.',
+    'Eine Umgebung zeigt zuerst, was als Nächstes zu tun ist, etwa sie zu starten oder einen Agenten anzumelden.',
+    'Окружение сразу показывает, что сделать дальше: запустить его или войти в агента.',
+  ] },
+  { kind: 'new', text: [
+    'Files opens every folder on its own screen and asks before unsaved edits are lost.',
+    'Dateien öffnet jeden Ordner auf einem eigenen Bildschirm und fragt, bevor ungespeicherte Änderungen verloren gehen.',
+    '«Файлы» открывают каждую папку на своём экране и спрашивают, прежде чем потерять несохранённые правки.',
+  ] },
   { kind: 'fix', text: [
     'Mission Control includes team decisions in Needs you and finds runs by branch or issue number.',
     'Mission Control zeigt Entscheidungen des Teams unter „Braucht dich“ und findet Läufe nach Branch oder Issue-Nummer.',

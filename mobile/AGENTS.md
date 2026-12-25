@@ -56,7 +56,7 @@ src/remote/          the environment: auth.ts (agent sign-in status: the desktop
                      gitlab.ts + gitlabItems.ts + gitlabReleases.ts (glab inside the environment: forge detection, merge requests, CI job traces,
                      releases and pipelines; ports of gitlab.rs, gitlab_items.rs, gitlab_releases.rs), forge.ts (links on either forge),
                      mockGitlab.ts (the preview's `scratch` project is on gitlab.com); `state/forges.ts`: each project's forge, for words and `/create-pr`
-                     mockBackend.ts (its releases are the desktop preview's story, `~/composables/mockReleases`), mockStates.ts (the preview's `?mock=slow|empty|fail`),
+                     mockBackend.ts (its releases are the desktop preview's story, `~/composables/mockReleases`), mockStates.ts (the preview's `?mock=slow|empty|fail`, and `none`: no environment yet),
                      mockRuns.ts (simulated Orchestrator runs, `?runs=<state>[,…]` or `all`: plan, approval, work, review, question, signoff, paused, failed, notmet, done, elsewhere, legacy),
                      chatSync*.ts (app/utils/remoteChats.ts), index.ts (`backend`)
                      sessions.ts + workspace.ts: the terminal, the tunnel behind Browser and the Files tool (Python 3 in the environment); agents' installers and sign-in
@@ -87,7 +87,7 @@ src/theme/           tokens.ts + schemes.generated.ts (every colour scheme of ap
 src/i18n/            Mango's words in English, German and Russian: index.ts (`useT()` in components, `t()` elsewhere, `formatLocale()` for dates and
                      numbers), translate.ts (keys; plain Node), ofText.ts (finds Mango's English messages again), messages/desktop.ts (the parts of
                      `~/i18n/messages` the phone shares), messages/<area>.ts (the phone's own, `key: [en, de, ru]`, read as `m.<area>.key`;
-                     problems*.ts: errors and results), system*.ts (the phone's languages);
+                     problems*.ts: errors and results; problemsRun.ts: what the desktop's engine and coordinator write into a run), system*.ts (the phone's languages);
                      `lookup`: the same words for the desktop's shared factories (`chatTextRules`, `timeTexts`, `usageWords`)
 plugins/             withReleaseSigning.js: config plugin, Android release signing and versionCode (see Commands)
 scripts/             schemes.ts + oklch.ts: tokens.css -> schemes.generated.ts (`pnpm schemes`, `pnpm schemes:check`); screens.ts: every screen's web-preview picture (`pnpm screens`)
@@ -100,7 +100,8 @@ src/chat/            chat components (presentational), each naming the desktop c
                      rowText.ts: a chat row's second line
 src/run/             an Orchestrator run (`app/team.tsx`): RunPage.tsx (Graph, Timeline, Results, find), RunDock.tsx + dock/ (the one box: state, questions, messages, Pause),
                      StepPage.tsx + step/, TeamPage.tsx, RunList.tsx, RunMenu.tsx + menu/ (goal, settings), data.ts (a read run as the parts get it: `useRunData`), view.ts (what is
-                     open). What a run says and how it changes is the desktop's: `~/utils/run{Words,Dock,Draft,Notes,StepDetail,Timeline,Results,Steps,Find}`; never copy it
+                     open), problem.ts + saidRun.ts (a run's notes, questions and events in the phone's language: `data.run` is that copy, to show;
+                     `data.team` is the record, for everything that acts or saves). What a run says and how it changes is the desktop's: `~/utils/run{Words,Dock,Draft,Notes,StepDetail,Timeline,Results,Steps,Find}`; never copy it
 src/runSetup/        setting a run up (`app/team-setup.tsx`, `team-member.tsx`): draft.ts (the desktop's draft record, kept on the phone until Start), start.ts (pure: what stops a start, what it will do)
 src/dev/             the gallery: every control in every state, at /dev/gallery (`?part=lists|controls|messages|chat`, `?scheme=dark|light`, `?sheet=sheet|select|form|confirm`)
 src/app/             routes (expo-router); settings/ is one screen per category (SettingsPage: tab strip + page)
@@ -161,6 +162,8 @@ agent adapters and chat types are shared, not copied. Only import types and plai
   already knows by its English (an error, a question Mango wrote into a run) is found again with `keyOfText` or, with values
   and nested messages, `sayText` (`inside` for an error in a sentence) in `src/i18n/ofText.ts`; Mango's own errors and results
   live in `src/i18n/messages/problems*.ts` and are thrown in English for `messageOf` (`screens/names.ts`) or `problemText` (`run/problem.ts`) to show where they are read.
+  A store keeps an error as it was thrown (`src/state/`, `usePlanUsage`, `AgentPlaces`, `changes/folder.ts`) and the screen translates it with
+  `sayText`, so it follows a change of language. What is saved for later (a tag, a filter) is a key or the English, never the word on the screen.
   - `src/i18n/ofText.test.ts` reads the sentences Mango writes out of the sources and fails on one that is not found again: a new error needs its row in `problems*.ts`.
   - `src/literals.test.ts` fails on words written straight into a screen. What is no text of Mango's goes into its `ALLOWED` list with a reason.
   - The iOS permission texts live in `locales/*.json`. The English ones equal the plugins' texts in `app.json`; the same test keeps them in step.
@@ -171,7 +174,7 @@ agent adapters and chat types are shared, not copied. Only import types and plai
 
 ## Verifying a change
 
-Typecheck and tests always; the web preview for UI (both themes, a 390x844 viewport, and `?mock=slow`, `empty` and `fail` on the address for the
+Typecheck and tests always; the web preview for UI (both themes, a 390x844 viewport, and `?mock=slow`, `empty`, `fail` and `none` on the address for the
 states in between). `pnpm screens` takes them all: start `pnpm web` first, then `pnpm screens --url <address>`, with `--only <screen>`,
 `--scheme dark|light`, `--locale en|de|ru`, `--text large`. Its `report.json` lists errors, clipped and shortened text, small targets and untranslated words, and
 `--check` only compares its list with the routes. It needs Chromium and playwright-core (`MANGO_CHROMIUM`, `MANGO_PLAYWRIGHT`). A new route

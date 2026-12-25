@@ -7,6 +7,7 @@ import type { GhRunAction, GhRunJob } from '~/types/ipc'
 import { forgeName, siteName } from '~/utils/forge'
 import { isActive, latestRelease, sortReleases, type ReleaseEntry } from '~/utils/releaseRuns'
 import { useT } from '@/i18n'
+import { sayText } from '@/i18n/ofText'
 import { makeStyles, space } from '@/theme'
 import { Banner, Button, ButtonRow, EmptyState, IconButton, Sheet, Status, edge, haptic, line } from '@/ui'
 import { ReleaseDetail, RunDetail } from '@/chat/ReleaseDetail'
@@ -134,7 +135,7 @@ export default function ReleaseScreen() {
         <Banner
           tone="error"
           title={tr(key.startsWith('run:') ? 'm.builds.runFailed' : 'm.builds.releasesFailed')}
-          message={error}
+          message={sayText(error, tr)}
           action={<Button label={tr('common.actions.retry')} size="sm" loading={!!(read?.loading || list?.loading)} onPress={again} />}
         />
       )

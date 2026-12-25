@@ -8,6 +8,7 @@ import { AGENTS, awaitsUser, type BackgroundTask, type LinkedItem, type Message,
 import { parseEnvPath } from '~/utils/envPath'
 import { isHandoff } from '~/utils/handoff'
 import { useT } from '@/i18n'
+import { sayText } from '@/i18n/ofText'
 import { makeStyles, space, useTheme } from '@/theme'
 import { Badge, Banner, Button, EmptyState, IconButton, ListRow, ListSection, Sheet, Text, edge, haptic, height, icon } from '@/ui'
 import { ChatComposer, ChatContextSheet, ChatFind, ChatMessage, ChatMessageActions, ChatWorking } from '@/chat'
@@ -331,7 +332,7 @@ export default function ChatScreen() {
                     />
                   )
                 : conn?.state === 'error' && env
-                  ? <Banner tone="error" message={tr('m.composer.cantSend', { name: env.name, why: conn.message ?? '' }).trim()} />
+                  ? <Banner tone="error" message={tr('m.composer.cantSend', { name: env.name, why: sayText(conn.message ?? '', tr) }).trim()} />
                   // A running chat says it in its working row.
                   : conn?.state === 'reconnecting' && env && !live?.reconnecting
                     ? <Banner message={tr('m.errors.reconnecting', { names: env.name })} />

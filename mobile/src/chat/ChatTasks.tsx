@@ -6,6 +6,7 @@ import { useT } from '@/i18n'
 import { makeStyles, space, useTheme } from '@/theme'
 import { Button, DRAWN, edge, height, icon, IconButton, line, ListSection, Sheet, Status, Text } from '@/ui'
 import { useTextGrowth } from '@/ui/metrics'
+import { taskTitle } from './texts'
 import { useNow } from './time'
 import { plainOutput, taskDetail, taskElapsed, tasksLabel, taskState } from './tasks'
 
@@ -100,6 +101,7 @@ function TaskRow({ task, now, peeking, onPeek, onStop, readOutput, child, onOpen
   const state = taskState(task)
   const detail = taskDetail(task)
   const elapsed = taskElapsed(task, now)
+  const title = taskTitle(task.title)
   const hasOutput = task.kind !== 'agent'
   const open = hasOutput ? onPeek : child ? () => onOpenChild(child) : undefined
   const Mark = hasOutput && peeking ? ChevronDown : ChevronRight
@@ -112,7 +114,7 @@ function TaskRow({ task, now, peeking, onPeek, onStop, readOutput, child, onOpen
           onPress={open}
           disabled={!open}
           accessibilityRole={open ? 'button' : undefined}
-          accessibilityLabel={[task.title, state.word, elapsed, detail].filter(Boolean).join(', ')}
+          accessibilityLabel={[title, state.word, elapsed, detail].filter(Boolean).join(', ')}
           accessibilityHint={open ? tr(hasOutput ? (peeking ? 'chat.tasks.hideOutput' : 'chat.tasks.showOutput') : 'chat.tasks.openSub') : undefined}
           accessibilityState={hasOutput ? { expanded: peeking } : undefined}
           style={s.press}
@@ -122,7 +124,7 @@ function TaskRow({ task, now, peeking, onPeek, onStop, readOutput, child, onOpen
               {pressed ? <View style={s.fill} /> : null}
               <View style={[s.mark, { height: t.type.bodySm.lineHeight * grow }]}><Kind {...gray} /></View>
               <View style={s.text} {...DRAWN}>
-                <Text variant="bodySm" tone={running ? 'fg' : 'muted'} numberOfLines={2}>{task.title}</Text>
+                <Text variant="bodySm" tone={running ? 'fg' : 'muted'} numberOfLines={2}>{title}</Text>
                 <View style={s.second}>
                   <Status label={state.word} tone={state.tone} />
                   <Text variant="caption" tone="subtle" tabular>{elapsed}</Text>
@@ -133,7 +135,7 @@ function TaskRow({ task, now, peeking, onPeek, onStop, readOutput, child, onOpen
             </>
           )}
         </Pressable>
-        {running ? <IconButton icon={CircleStop} label={tr('m.usage.stopTask', { title: task.title })} haptic="warning" edge="end" onPress={onStop} style={s.stop} /> : null}
+        {running ? <IconButton icon={CircleStop} label={tr('m.usage.stopTask', { title })} haptic="warning" edge="end" onPress={onStop} style={s.stop} /> : null}
       </View>
       {peeking ? <TaskOutput taskId={task.id} running={running} readOutput={readOutput} /> : null}
     </View>

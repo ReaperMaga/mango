@@ -4,6 +4,7 @@ import { AppState, Linking, View } from 'react-native'
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { CirclePlay, ExternalLink, FileDiff, Files, GitBranch, Globe, History, Network, Plus, ShieldCheck, SquarePen, SquareTerminal, Tag, Terminal } from 'lucide-react-native'
 import { useT, type Translate } from '@/i18n'
+import { sayText } from '@/i18n/ofText'
 import { makeStyles, space, useTheme } from '@/theme'
 import { Banner, Button, DRAWN, EmptyState, icon, IconButton, ListRow, ListSection, Status, Text } from '@/ui'
 import { useNow } from '@/chat'
@@ -203,7 +204,7 @@ export default function ProjectScreen() {
                 <Banner
                   tone="error"
                   title={tr('envs.instance.unreachable', { name: env?.name ?? '' })}
-                  message={status.message ?? tr('m.tools.noAnswer')}
+                  message={sayText(status.message ?? '', tr) || tr('m.tools.noAnswer')}
                   action={<Button label={tr('common.actions.retry')} size="sm" loading={refreshing} onPress={retry} />}
                 />
               )

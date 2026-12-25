@@ -52,5 +52,28 @@ export const chat = {
   askNested: ['Only a top-level chat can ask another agent.', 'Nur ein Chat der obersten Ebene kann einen anderen Agenten fragen.', 'Спросить другого агента можно только из чата верхнего уровня.'],
   askUsage: ['Use /ask codex <question> with a plain text question and no attachments.', 'Schreibe /ask codex <Frage>, mit einer reinen Textfrage und ohne Anhänge.', 'Напишите /ask codex <вопрос>: только текст, без вложений.'],
   askFailed: ['The call failed.', 'Der Aufruf ist fehlgeschlagen.', 'Вызов не удался.'],
+  /** Work in the background that ended after the reply, and wakes the agent again. `title` is the agent's own. */
+  woke: ['A background task finished.', 'Eine Hintergrundaufgabe ist fertig.', 'Фоновая задача завершена.'],
+  subFinished: ['Sub-agent finished: {title}', 'Sub-Agent fertig: {title}', 'Субагент завершил работу: {title}'],
+  subFailed: ['Sub-agent failed: {title}', 'Sub-Agent fehlgeschlagen: {title}', 'Субагент завершился с ошибкой: {title}'],
+  subStopped: ['Sub-agent was stopped: {title}', 'Sub-Agent gestoppt: {title}', 'Субагент остановлен: {title}'],
+  commandFinished: ['Background command finished: {title}', 'Hintergrundbefehl fertig: {title}', 'Фоновая команда завершена: {title}'],
+  commandFailed: ['Background command failed: {title}', 'Hintergrundbefehl fehlgeschlagen: {title}', 'Фоновая команда завершилась с ошибкой: {title}'],
+  commandStopped: ['Background command was stopped: {title}', 'Hintergrundbefehl gestoppt: {title}', 'Фоновая команда остановлена: {title}'],
+  taskFinished: ['Background task finished: {title}', 'Hintergrundaufgabe fertig: {title}', 'Фоновая задача завершена: {title}'],
+  taskFailed: ['Background task failed: {title}', 'Hintergrundaufgabe fehlgeschlagen: {title}', 'Фоновая задача завершилась с ошибкой: {title}'],
+  taskStopped: ['Background task was stopped: {title}', 'Hintergrundaufgabe gestoppt: {title}', 'Фоновая задача остановлена: {title}'],
+
+  /** The names Mango gives a chat or a task nobody named. Files keep the English one (`chatTitle` and `taskTitle`). */
+  titlePr: ['Create a pull request', 'Pull Request erstellen', 'Создать pull request'],
+  titleMr: ['Create a merge request', 'Merge Request erstellen', 'Создать merge request'],
+  titleRelease: ['Create a release', 'Release erstellen', 'Создать релиз'],
+  titleSub: ['Sub-agent', 'Sub-Agent', 'Субагент'],
+  titleMember: ['Team member', 'Teammitglied', 'Участник команды'],
+  titleCommand: ['Background command', 'Hintergrundbefehl', 'Фоновая команда'],
+  titleTask: ['Background task', 'Hintergrundaufgabe', 'Фоновая задача'],
+  titleBranch: ['{title} (branch)', '{title} (Abzweigung)', '{title} (ответвление)'],
+  titleContinued: ['{title} (continued)', '{title} (Fortsetzung)', '{title} (продолжение)'],
+
   askedAgent: ['Asked {agent}', '{agent} wurde gefragt', 'Вопрос отправлен: {agent}'],
 } satisfies Area

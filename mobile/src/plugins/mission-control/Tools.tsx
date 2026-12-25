@@ -14,7 +14,7 @@ import { useThreads } from '@/state/threads'
 import { makeStyles, space, useTheme } from '@/theme'
 import { Button, Field, IconButton, ListRow, ListSection, Segmented, Sheet, Text, TextField, ToggleRow, haptic, icon } from '@/ui'
 import { usageText } from './board'
-import { tagKey, tagText, topics, usageReport, type Group, type Mark } from './organizer'
+import { keptTags, shownTags, tagKey, tagText, topics, usageReport, type Group, type Mark } from './organizer'
 import { useBoard, type BoardView } from './settings'
 
 const GROUPS: Record<Group, Key> = {
@@ -136,6 +136,9 @@ export function ChatTools({ chat, remote, where, pull, onPull, onTeam, onReview,
   const m = marks[chat.id] ?? {}
   const [asked, setAsked] = useState<Asked | null>(null)
   const [tasks, setTasks] = useState('')
+  const tags = m.tags ?? topics(chat).join(', ')
+  /** The tags field while it is typed in: a word half written may be a tag of Mango's in another language. */
+  const [typed, setTyped] = useState<string | null>(null)
   const { label: model } = useAgentModels(chat.agent, workdirOf(chat), chat.model)
   const store = useThreads.getState()
   const writable = !remote && !readOnlyChat(chat)
@@ -233,9 +236,9 @@ export function ChatTools({ chat, remote, where, pull, onPull, onTeam, onReview,
               options={(['Low', 'Normal', 'High'] as const).map(value => ({ value, label: tr(PRIORITIES[value]) }))}
             />
           </Field>
-          <TextField label={tr('m.mission.tags')} value={m.tags ?? topics(chat).map(tag => tagText(tag, tr)).join(', ')} onChangeText={value => mark(chat.id, { tags: value })} />
+          <TextField label={tr('m.mission.tags')} value={typed ?? shownTags(tags, tr)} onChangeText={(value) => { setTyped(value); mark(chat.id, { tags: keptTags(value) }) }} onBlur={() => setTyped(null)} />
         </View>
-        <ToggleRow title={tr('m.mission.autoTags')} value={m.tags === undefined} onChange={auto => mark(chat.id, { tags: auto ? undefined : topics(chat).map(tag => tagText(tag, tr)).join(', ') })} />
+        <ToggleRow title={tr('m.mission.autoTags')} value={m.tags === undefined} onChange={(auto) => { setTyped(null); mark(chat.id, { tags: auto ? undefined : tags }) }} />
         <View style={s.fields}>
           <TextField label={tr('m.mission.note')} multiline value={m.note ?? ''} onChangeText={note => mark(chat.id, { note })} />
         </View>

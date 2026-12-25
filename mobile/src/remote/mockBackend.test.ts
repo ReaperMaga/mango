@@ -286,7 +286,7 @@ describe('mock backend: picking, files, power and states', () => {
   })
 
   it('reads its state from the address', () => {
-    expect([undefined, '', '?mock=slow', '?tool=files&mock=empty', '?mock=fail', '?mock=else'].map(parseMockState)).toEqual([null, null, 'slow', 'empty', 'fail', null])
+    expect([undefined, '', '?mock=slow', '?tool=files&mock=empty', '?mock=fail', '?mock=none', '?mock=else'].map(parseMockState)).toEqual([null, null, 'slow', 'empty', 'fail', 'none', null])
   })
 
   it('fails, empties or slows down reads only', async () => {

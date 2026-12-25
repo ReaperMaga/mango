@@ -18,13 +18,15 @@ interface Pending extends Mark {
   done: (ok: boolean) => void
 }
 
-export interface Notice { tone: 'info' | 'error'; title?: string; text: string }
+/** Worded each time it is shown: a notice stays while the person changes the language. */
+export type Said = () => string
+export interface Notice { tone: 'info' | 'error'; title?: Said; text: Said }
 
 export interface FolderState {
   /** As git last said, with what was done since. Undefined: not read yet; null: there is no repository. */
   known: Changes | null | undefined
   /** Why the last read failed. */
-  error: string | null
+  error: Said | null
   pending: readonly Pending[]
   /** `step`: something of a merge under way (a side taken, resolved, continued, aborted). */
   busy: 'commit' | 'push' | 'step' | null
@@ -74,7 +76,7 @@ export function createChanges({ git, working }: { git: Git; working: (path: stri
   const store = create<{ folders: Readonly<Record<string, FolderState>> }>()(() => ({ folders: {} }))
   const of = (path: string) => store.getState().folders[path] ?? NEW
   const patch = (path: string, next: Partial<FolderState>) => store.setState(s => ({ folders: { ...s.folders, [path]: { ...(s.folders[path] ?? NEW), ...next } } }))
-  const fail = (path: string, e: unknown, title?: string) => patch(path, { notice: { tone: 'error', text: reasonOf(e), title } })
+  const fail = (path: string, e: unknown, title?: Said) => patch(path, { notice: { tone: 'error', text: () => reasonOf(e), title } })
   const refuseWhileWorking = (path: string) => { if (working(path)) throw new Error(t('m.git.folderBusy')) }
 
   async function refresh(path: string): Promise<void> {
@@ -84,7 +86,7 @@ export function createChanges({ git, working }: { git: Git; working: (path: stri
     try {
       next = { known: await readChanges(git, path), error: null }
     } catch (e) {
-      next = { error: reasonOf(e) }
+      next = { error: () => reasonOf(e) }
     }
     // Something was done since, which reads again itself; or a later read is shown already.
     if (at !== (epochs.get(path) ?? 0) || of(path).pending.length || nth < (shown.get(path) ?? 0)) return
@@ -131,17 +133,17 @@ export function createChanges({ git, working }: { git: Git; working: (path: stri
   }
 
   /** Push what `known` says; `done`: what happened before it, so a failure does not read as if nothing did. */
-  async function pushNow(path: string, known: Changes | null | undefined, done?: string): Promise<boolean> {
+  async function pushNow(path: string, known: Changes | null | undefined, done?: Said): Promise<boolean> {
     patch(path, { busy: 'push' })
     try {
       await git.gitPush(path)
       const branch = known?.branch ?? ''
-      const said = known && !known.upstream && branch ? t('m.gitChanges.published', { branch })
+      const said = () => known && !known.upstream && branch ? t('m.gitChanges.published', { branch })
         : known?.upstream && known.ahead ? t('m.gitChanges.pushed', { upstream: known.upstream }, known.ahead) : t('git.result.pushed')
-      patch(path, { notice: { tone: 'info', text: done ? `${done}. ${said}` : said } })
+      patch(path, { notice: { tone: 'info', text: () => done ? `${done()}. ${said()}` : said() } })
       return true
     } catch (e) {
-      fail(path, e, done && t('m.gitChanges.notPushed', { done }))
+      fail(path, e, done && (() => t('m.gitChanges.notPushed', { done: done() })))
       return false
     }
   }
@@ -191,7 +193,7 @@ export function createChanges({ git, working }: { git: Git; working: (path: stri
       if (all) await stageAll(git, path)
       const id = await commit(git, path, message, amend)
       onCommitted()
-      const done = t(amend ? 'git.result.amended' : 'git.result.committed', { id }).trim()
+      const done = () => t(amend ? 'git.result.amended' : 'git.result.committed', { id }).trim()
       patch(path, { notice: { tone: 'info', text: done } })
       return push ? pushNow(path, await readChanges(git, path).catch(() => null), done) : true
     })

@@ -26,6 +26,7 @@ import { Button, ButtonRow, IconButton, ListRow, RipenessDot, Text, dotStatus, e
 import { InList } from '@/ui/metrics'
 import { startedAt, type Section } from './board'
 import { missionControlChat } from './navigation'
+import { shownTags } from './organizer'
 import { finishReview } from './review'
 import { useBoard } from './settings'
 import { ChatTools } from './Tools'
@@ -53,7 +54,7 @@ function markWords(mark: ReturnType<typeof useBoard.getState>['marks'][string] |
     mark?.until && now >= mark.until ? tr('m.mission.reminderDue') : '',
     mark?.pin ? tr('m.mission.pinned') : '',
     mark?.priority === 'High' || mark?.priority === 'Low' ? tr('m.mission.priorityIs', { level: tr(mark.priority === 'High' ? 'runUI.high' : 'runUI.low') }) : '',
-    ...(mark?.tags ?? '').split(',').map(tag => tag.trim()),
+    ...shownTags(mark?.tags ?? '', tr).split(',').map(tag => tag.trim()),
     member,
   ].filter(Boolean)
 }

@@ -2,6 +2,7 @@ import { View } from 'react-native'
 import type { UsageWindow } from '~/agents/types'
 import { useNow } from '@/chat/time'
 import { useT } from '@/i18n'
+import { sayText } from '@/i18n/ofText'
 import { makeStyles, space } from '@/theme'
 import { backend } from '@/remote'
 import { Badge, Banner, Button, edge, height, Level, ListSection, Status, Text } from '@/ui'
@@ -21,20 +22,20 @@ export function PlanLimits({ state, agentName }: { state: PlanUsageState; agentN
   const { usage } = state
   const about = backend.real ? usage?.plan && tr('shell.usage.plan', { plan: usage.plan }) : tr('shell.usage.simulated')
   return (
-    <ListSection title={tr('shell.usage.title')} aside={about ? <Badge label={about} style={s.about} /> : undefined} footer={usage?.windows.length ? usage.note : undefined}>
+    <ListSection title={tr('shell.usage.title')} aside={about ? <Badge label={about} style={s.about} /> : undefined} footer={usage?.windows.length && usage.note ? sayText(usage.note, tr) : undefined}>
       {state.error
         ? (
             <Banner
               tone="error"
               title={tr('m.usage.limitsFailed')}
-              message={state.error}
+              message={sayText(state.error, tr)}
               action={<Button label={tr('common.actions.retry')} size="sm" onPress={state.reload} />}
             />
           )
         : usage
           ? usage.windows.length
             ? usage.windows.map(w => <Limit key={w.id} agentName={agentName} window={w} now={now} />)
-            : <Text variant="bodySm" tone="muted" style={s.line}>{usage.note ?? tr('agents.usage.none')}</Text>
+            : <Text variant="bodySm" tone="muted" style={s.line}>{usage.note ? sayText(usage.note, tr) : tr('agents.usage.none')}</Text>
           : <Status label={tr('shell.usage.readingNow')} tone="busy" style={s.line} />}
     </ListSection>
   )

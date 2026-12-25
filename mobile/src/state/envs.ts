@@ -5,11 +5,11 @@ import { ssh } from '@/ssh'
 import type { HostKeyInfo } from '@/ssh/types'
 import { backend } from '@/remote'
 import { MOCK_ENVS } from '@/remote/mockBackend'
+import { pageMockState } from '@/remote/mockStates'
 import { checkNotExpired, decode, envFromToken, pickName, preview, type JoinPreview } from '@/remote/shareLink'
 import { hasControl, validEnvId, validRemote, validSshDest } from '@/remote/shell'
 import type { Env, Instance, RemoteProject } from '@/remote/types'
 import { t as tr } from '@/i18n'
-import { sayText } from '@/i18n/ofText'
 
 /**
  * The environments saved on this phone (the desktop's `EnvHost` list): joined from a share link,
@@ -90,7 +90,6 @@ export const projectsKey = (envId: string, instance: string) => `${envId}/${inst
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
 /** The same as the screens show it. What is thrown on stays English. */
-const shown = (e: unknown) => sayText(messageOf(e), tr)
 
 /** A name a person typed: trimmed, short, printable. */
 function cleanName(name: string, fallback: string): string {
@@ -134,9 +133,16 @@ function normalize(raw: unknown): Env | null {
 const newKeyId = (envId: string) => `env-${envId}-${randomUUID().slice(0, 8)}`
 
 export const useEnvs = create<EnvsState>()((set, get) => {
+  /** Saves the list. When that fails it stays as it was: what is shown is what a restart finds. */
   async function save(envs: Env[]) {
+    const before = get().envs
     set({ envs })
-    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, envs }))
+    try {
+      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, envs }))
+    } catch (e) {
+      if (get().envs === envs) set({ envs: before })
+      throw new Error(`Could not save the environment: ${messageOf(e)}`)
+    }
   }
 
   const setStatus = (id: string, s: EnvStatus) => set(st => ({ status: { ...st.status, [id]: s } }))
@@ -165,7 +171,7 @@ export const useEnvs = create<EnvsState>()((set, get) => {
           const list: unknown[] = Array.isArray(raw?.envs) ? raw.envs : []
           envs = list.map(normalize).filter((e): e is Env => e !== null)
         } catch { /* unreadable: start empty */ }
-        if (!backend.real && !envs.length) envs = MOCK_ENVS.map(e => ({ ...e }))
+        if (!backend.real && !envs.length && pageMockState !== 'none') envs = MOCK_ENVS.map(e => ({ ...e }))
         set({ envs, loaded: true })
       })()
       return loading
@@ -194,7 +200,7 @@ export const useEnvs = create<EnvsState>()((set, get) => {
       } catch (e) {
         // Nothing was saved: don't leave a key behind for an entry that doesn't exist.
         await ssh.deleteKey(keyId).catch(() => {})
-        throw new Error(`Could not save the environment: ${messageOf(e)}`)
+        throw e
       }
       if (before) {
         // Joined again: the old key and its connection go.
@@ -284,7 +290,7 @@ export const useEnvs = create<EnvsState>()((set, get) => {
         await backend.check(env)
         setStatus(id, { state: 'ok', message: null })
       } catch (e) {
-        setStatus(id, { state: 'error', message: shown(e) })
+        setStatus(id, { state: 'error', message: messageOf(e) })
         throw e
       }
     },
@@ -296,7 +302,7 @@ export const useEnvs = create<EnvsState>()((set, get) => {
       try {
         instances = await backend.instances(env)
       } catch (e) {
-        setStatus(id, { state: 'error', message: shown(e) })
+        setStatus(id, { state: 'error', message: messageOf(e) })
         return
       }
       setStatus(id, { state: 'ok', message: null })
@@ -316,7 +322,7 @@ export const useEnvs = create<EnvsState>()((set, get) => {
         })
         return list
       } catch (e) {
-        set(st => ({ projectErrors: { ...st.projectErrors, [key]: shown(e) } }))
+        set(st => ({ projectErrors: { ...st.projectErrors, [key]: messageOf(e) } }))
         throw e
       }
     },

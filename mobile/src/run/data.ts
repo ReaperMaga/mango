@@ -8,15 +8,19 @@ import { projectRun, type RunProjection } from '~/utils/runGraph'
 import { placeShots, runSteps, type RunSteps } from '~/utils/runSteps'
 import { captureGroups, capturesOf, type Capture } from '~/utils/runWorkspace'
 import { writable, type TeamRun } from '@/remote/teams'
+import { useT, type Translate } from '@/i18n'
 import { shownChat } from '@/screens/projectRows'
 import type { ElsewhereRun } from '@/state/threadModel'
 import { useThreads } from '@/state/threads'
+import { saidRun } from './saidRun'
 import type { TeamState } from './useTeam'
 
 /** Everything a view of a run reads, worked out once: the desktop's `RunData` (`composables/runWorkspace.ts`) for the phone. */
 export interface RunData {
   path: string
+  /** The run as it is saved: what is changed, sent or compared comes from here. */
   team: TeamRun
+  /** The same run to look at, Mango's own words in it in the person's language (`saidRun`). */
   run: Orchestration
   projection: RunProjection
   steps: RunSteps
@@ -46,11 +50,13 @@ export interface RunDataOptions {
   prompt?: Prompt | null
   /** The run's last projection: an unchanged graph is kept. */
   previous?: RunProjection | null
+  /** The language it is read in; without one its texts are the record's. */
+  t?: Translate
 }
 
 /** What every view of a run gets: its projection, steps, pictures and numbers. Never changes the record. */
-export function runData(team: TeamRun, { now, freshness, observedAt, chats = {}, prompt = null, previous }: RunDataOptions): RunData {
-  const { run } = team
+export function runData(team: TeamRun, { now, freshness, observedAt, chats = {}, prompt = null, previous, t }: RunDataOptions): RunData {
+  const run = t ? saidRun(team.run, t) : team.run
   const projection = projectRun(run, { now, freshness, observedAt }, previous)
   const steps = runSteps(run, projection.graph, projection.live)
   const shots = capturesOf(run)
@@ -110,17 +116,19 @@ function useClock(on: boolean): number {
 /** `runData` of the run on screen; null while there is none. */
 export function useRunData(state: TeamState): RunData | null {
   const { team, observedAt } = state
+  const t = useT()
   const run = team?.run
   const freshness = freshnessOf(state)
   const tick = useClock(run?.status === 'running' && freshness === 'remote-current')
   // Never before the copy it is about.
   const now = run ? Math.max(tick, observedAt ?? 0, run.updatedAt) : 0
-  const last = useRef<RunProjection | null>(null)
+  // Its graph holds words too: another language starts it anew.
+  const last = useRef<{ t: Translate; projection: RunProjection } | null>(null)
   const base = useMemo(
-    () => (team ? runData(team, { now: team.run.archived ? null : now, freshness, observedAt, previous: last.current }) : null),
-    [team, now, freshness, observedAt],
+    () => (team ? runData(team, { now: team.run.archived ? null : now, freshness, observedAt, previous: last.current?.t === t ? last.current.projection : null, t }) : null),
+    [team, now, freshness, observedAt, t],
   )
-  useEffect(() => { last.current = base?.projection ?? null }, [base])
+  useEffect(() => { last.current = base && { t, projection: base.projection } }, [base, t])
   const { chats, prompt } = useRunChats(run)
   return useMemo(() => base && { ...base, chats, prompt, stats: statsOf(base.run, Object.values(chats), now) }, [base, chats, prompt, now])
 }

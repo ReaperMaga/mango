@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { create } from 'zustand'
 import type { GhRun, GhRunAction, GhRunDetail } from '~/types/ipc'
 import { t } from '@/i18n'
-import { sayText } from '@/i18n/ofText'
 import { backend } from '@/remote'
 import type { Releases } from '@/remote/releases'
 import { forgeOfProject, knownForge } from './forges'
@@ -52,8 +51,6 @@ const MAX = 100
 const FRESH_MS = 30_000
 
 const message = (e: unknown) => (typeof e === 'string' ? e : e instanceof Error ? e.message : String(e))
-/** The same as the screens show it. What is thrown on stays English. */
-const shown = (e: unknown) => sayText(message(e), t)
 /** Where a run read is kept: the project, then the entry (`tag:<tag>` or `run:<id>`). */
 export const readKey = (path: string, key: string) => `${path}\n${key}`
 
@@ -116,7 +113,7 @@ export const useReleases = create<ReleasesState>()((set, get) => {
         putList(path, { data, count, loading: false, quiet: false, error: null, fetchedAt: Date.now() })
       } catch (e) {
         if (!current()) return
-        putList(path, { ...keep, loading: false, quiet: false, error: shown(e) })
+        putList(path, { ...keep, loading: false, quiet: false, error: message(e) })
       }
     },
 
@@ -138,7 +135,7 @@ export const useReleases = create<ReleasesState>()((set, get) => {
         const runs = await backend.ghRuns(path, branch, count)
         if (current()) put({ runs, loading: false, quiet: false, error: null, count })
       } catch (e) {
-        if (current()) put({ runs: get().runLists[key]?.runs ?? null, loading: false, quiet: false, error: shown(e), count })
+        if (current()) put({ runs: get().runLists[key]?.runs ?? null, loading: false, quiet: false, error: message(e), count })
       }
     },
 
@@ -164,7 +161,7 @@ export const useReleases = create<ReleasesState>()((set, get) => {
         putRun(at, { detail, none: !detail, loading: false, error: null, fetchedAt: Date.now() })
       } catch (e) {
         if (!current()) return
-        putRun(at, { ...keep, loading: false, error: shown(e) })
+        putRun(at, { ...keep, loading: false, error: message(e) })
       }
     },
 

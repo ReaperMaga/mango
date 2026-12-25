@@ -58,7 +58,7 @@ export function ThreadActions({ threadId, visible, onClose, onDeleted, onLinks, 
   const back = () => setStep(null)
 
   const save = () => {
-    if (title.trim() && title.trim() !== thread.title) {
+    if (title.trim() && title.trim() !== name) {
       useThreads.getState().rename(threadId, title)
       haptic('success')
     }
@@ -144,7 +144,7 @@ export function ThreadActions({ threadId, visible, onClose, onDeleted, onLinks, 
           title={tr('common.actions.rename')}
           leading={<Pencil {...gray} />}
           accessory="none"
-          onPress={() => { setTitle(thread.title); setStep('rename') }}
+          onPress={() => { setTitle(name); setStep('rename') }}
         />
         {onFind
           ? <ListRow title={tr('shell.shortcuts.labels.find-chat')} detail={thread.messages.some(m => m.pinned) ? tr('chat.pane.pinned') : undefined} leading={<Search {...gray} />} onPress={onFind} />

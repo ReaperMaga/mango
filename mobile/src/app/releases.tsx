@@ -5,6 +5,7 @@ import { ExternalLink } from 'lucide-react-native'
 import { forgeName, siteName } from '~/utils/forge'
 import { entryState, isActive, latestRelease, sortReleases, stripeMark, type ReleaseEntry } from '~/utils/releaseRuns'
 import { useT } from '@/i18n'
+import { sayText } from '@/i18n/ofText'
 import { Banner, Button, EmptyState, IconButton, ListRow, ListSection, SearchField, Status, Text } from '@/ui'
 import { useNow } from '@/chat/time'
 import { releaseState } from '@/chat/runState'
@@ -85,12 +86,12 @@ export default function ReleasesScreen() {
     if (noForge) return <EmptyState title={tr('releases.noRemote')} />
     if (!data) {
       return list?.error
-        ? <Banner tone="error" title={tr('m.builds.releasesFailed')} message={list.error} action={<Button label={tr('common.actions.retry')} size="sm" onPress={() => load(true)} />} />
+        ? <Banner tone="error" title={tr('m.builds.releasesFailed')} message={sayText(list.error, tr)} action={<Button label={tr('common.actions.retry')} size="sm" onPress={() => load(true)} />} />
         : <Status label={tr('links.reading', { forge: forgeName(provider) })} tone="busy" />
     }
     return (
       <>
-        {list?.error ? <Banner tone="error" message={tr('links.couldNotRefresh', { error: list.error })} /> : null}
+        {list?.error ? <Banner tone="error" message={tr('links.couldNotRefresh', { error: sayText(list.error, tr) })} /> : null}
         {empty
           ? (
               <EmptyState

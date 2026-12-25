@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AgentUsage } from '~/agents/types'
 import type { AgentId } from '~/types/chat'
 import { readUsage } from '@/agents/usage'
-import { messageOf } from './names'
 import { freshUsage, planUsageKey, planUsageTarget } from './planUsage'
 
 export interface PlanUsageState {
@@ -10,6 +9,7 @@ export interface PlanUsageState {
   unavailable: boolean
   loading: boolean
   usage: AgentUsage | null
+  /** As it was thrown: put it in words (`sayText`) where it is shown. */
   error: string | null
   reload: () => void
 }
@@ -37,7 +37,7 @@ export function usePlanUsage(agent: AgentId, projectPath: string, active: boolea
         cache.set(key, { at: Date.now(), usage })
         if (run === latest.current) setState({ loading: false, usage, error: null })
       },
-      (e) => { if (run === latest.current) setState({ loading: false, usage: null, error: messageOf(e) }) },
+      (e) => { if (run === latest.current) setState({ loading: false, usage: null, error: e instanceof Error ? e.message : String(e) }) },
     )
     // `target` is derived from the agent and path, which are the real dependencies.
   }, [key, agent]) // eslint-disable-line react-hooks/exhaustive-deps

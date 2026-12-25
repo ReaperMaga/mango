@@ -5,7 +5,8 @@ import { useHeaderHeight } from 'expo-router/react-navigation'
 import { Ellipsis, Plus, Undo2 } from 'lucide-react-native'
 import { onFilesChanged } from '@/agents/run'
 import { ChangeRow, splitPath } from '@/chat/ChangeRow'
-import { useT } from '@/i18n'
+import { t as say, useT } from '@/i18n'
+import { sayText } from '@/i18n/ofText'
 import type { StoppedOperation } from '@/remote/gitBatch'
 import { ActionDock } from '@/screens/ActionDock'
 import { ConfirmBox } from '@/screens/ConfirmBox'
@@ -103,7 +104,7 @@ export function ChangesPage({ path, chat }: { path: string; chat: string }) {
         {known === null
           ? <EmptyState title={tr('git.panel.notRepo', { name: projectName(path) })} />
           : error
-            ? <Banner tone="error" title={tr('git.panel.couldNotRead')} message={error} action={<Button label={tr('common.actions.retry')} size="sm" loading={refreshing} onPress={() => void refresh()} />} />
+            ? <Banner tone="error" title={tr('git.panel.couldNotRead')} message={error()} action={<Button label={tr('common.actions.retry')} size="sm" loading={refreshing} onPress={() => void refresh()} />} />
             : <Status label={tr('git.panel.readingRepo')} tone="busy" />}
       </ScreenScroll>
     )
@@ -137,7 +138,7 @@ export function ChangesPage({ path, chat }: { path: string; chat: string }) {
         version={settled.current}
         runStep={runStep}
         onRead={setOperation}
-        onChanged={(text, failed) => { if (text) changes.say(path, { tone: failed ? 'error' : 'info', text }) }}
+        onChanged={(text, failed) => { if (text) changes.say(path, { tone: failed ? 'error' : 'info', text: () => sayText(text, say) }) }}
       />
       <View style={s.branch}>
         <View style={s.where}>
@@ -226,8 +227,8 @@ export function ChangesPage({ path, chat }: { path: string; chat: string }) {
       {error || notice || request.banner
         ? (
             <ActionDock last={!commits}>
-              {error ? <Banner tone="error" title={tr('git.panel.couldNotRefresh')} message={error} action={<Button label={tr('common.actions.retry')} size="sm" onPress={() => void refresh()} />} /> : null}
-              {notice ? <Banner tone={notice.tone} title={notice.title} message={notice.text} onDismiss={() => changes.say(path, null)} /> : null}
+              {error ? <Banner tone="error" title={tr('git.panel.couldNotRefresh')} message={error()} action={<Button label={tr('common.actions.retry')} size="sm" onPress={() => void refresh()} />} /> : null}
+              {notice ? <Banner tone={notice.tone} title={notice.title?.()} message={notice.text()} onDismiss={() => changes.say(path, null)} /> : null}
               {request.banner}
             </ActionDock>
           )

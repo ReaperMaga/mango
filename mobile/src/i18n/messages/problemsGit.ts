@@ -133,4 +133,7 @@ export const problemsGit = {
   readInput: ['A git read takes no input.', 'Beim Lesen nimmt git keine Eingabe an.', 'При чтении git не принимает ввод.'],
   badSize: ['That is not a size git output can be cut to.', 'Auf diese Größe lässt sich die Ausgabe von git nicht kürzen.', 'Вывод git нельзя сократить до такого размера.'],
   badSide: ['"{side}" is not a side of a conflict', '„{side}“ ist keine Seite eines Konflikts', '«{side}» не является стороной конфликта'],
+  notAsChange: ['git {what} can\'t run as a change here.', 'git {what} darf hier nicht als Änderung laufen.', 'git {what} здесь нельзя выполнить как изменение.'],
+  notAsRead: ['git {what} can\'t run as a read here.', 'git {what} darf hier nicht als Lesezugriff laufen.', 'git {what} здесь нельзя выполнить как чтение.'],
+  notWith: ['git {what} can\'t take {option} here.', 'git {what} darf hier {option} nicht bekommen.', 'git {what} здесь нельзя вызвать с {option}.'],
 } satisfies Area

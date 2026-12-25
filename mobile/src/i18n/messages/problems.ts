@@ -204,6 +204,8 @@ export const problems = {
   noUsage: ['{agent} cannot report its usage.', '{agent} kann seine Nutzung nicht angeben.', '{agent} не сообщает о своём использовании.'],
 
   /* The same in the words of the desktop's adapters (`~/agents`), which the phone runs. */
+  /** What stands in where an error said nothing. */
+  noReason: ['no reason given', 'ohne Angabe von Gründen', 'причина не указана'],
   turnFailed: ['The turn failed.', 'Die Antwort ist fehlgeschlagen.', 'Ход завершился с ошибкой.'],
   contextFull: ['The conversation no longer fits the model\'s context window. Start a new thread.', 'Das Gespräch passt nicht mehr ins Kontextfenster des Modells. Beginne einen neuen Chat.', 'Разговор больше не помещается в контекст модели. Начните новый чат.'],
   claudeSignIn: ['Claude Code is not signed in. Open Settings > Agents and sign in.', 'Claude Code ist nicht angemeldet. Öffne Einstellungen > Agenten und melde dich an.', 'Claude Code: вход не выполнен. Откройте «Настройки > Агенты» и войдите.'],

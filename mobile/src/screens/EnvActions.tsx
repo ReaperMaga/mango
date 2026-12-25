@@ -5,6 +5,7 @@ import * as Clipboard from 'expo-clipboard'
 import { Copy, KeyRound, LogOut, Pencil, RefreshCw, Trash2 } from 'lucide-react-native'
 import { AGENTS, type AgentId } from '~/types/chat'
 import { useT } from '@/i18n'
+import { sayText } from '@/i18n/ofText'
 import { ssh } from '@/ssh'
 import { makeStyles, space, useTheme } from '@/theme'
 import {
@@ -118,7 +119,7 @@ export function NextStrip({ env, instance, step, retrying, starting, onRetry, on
   })()
 
   // What failed is said in full and can be copied; a strip keeps to three lines.
-  const why = step.kind === 'unreachable' ? step.why : null
+  const why = step.kind === 'unreachable' && step.why ? sayText(step.why, tr) : null
   return (
     <View style={s.next}>
       <Strip {...say} leading={<RipenessDot status={DOT[step.kind]} size={14} />}>{button}</Strip>

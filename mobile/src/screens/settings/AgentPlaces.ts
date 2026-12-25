@@ -8,7 +8,6 @@ import { backend } from '@/remote'
 import type { AgentAuth } from '@/remote/auth'
 import { sessionArgs, type Setup } from '@/remote/sessions'
 import type { Env } from '@/remote/types'
-import { messageOf } from '@/screens/names'
 import { placesOf, type Place } from '@/screens/places'
 import { fullestLimit, planName } from '@/screens/usageText'
 import { useServersRead } from '@/screens/useServersRead'
@@ -109,6 +108,9 @@ const reusable = (known: AgentsAt | LimitsAt | undefined) => !!known && (known.l
 export const useAgentStates = create<{ agents: Record<string, AgentsAt | undefined>; limits: Record<string, LimitsAt | undefined> }>(() => ({ agents: {}, limits: {} }))
 export const limitsId = (p: Place, agent: AgentId) => `${placeId(p)}|${agent}`
 
+/** As it was thrown: whoever shows it puts it in words (`sayText`), in the language of that moment. */
+const thrown = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
 /** Only the latest question's answer counts. */
 const asked = new Map<string, number>()
 function ask(id: string) {
@@ -131,7 +133,7 @@ export async function checkAgents(place: Place, force = false): Promise<void> {
   try {
     agents = await backend.agentAuth(place.env, place.instance)
   } catch (e) {
-    if (latest()) setAgents(id, { agents: null, loading: false, error: messageOf(e), at: 0 })
+    if (latest()) setAgents(id, { agents: null, loading: false, error: thrown(e), at: 0 })
     return
   }
   if (!latest()) return
@@ -157,7 +159,7 @@ export async function readLimits(place: Place, agent: AgentId, force = false): P
     const usage = await readUsage(agent, place.env.id, place.instance)
     if (latest()) setLimits(id, { usage, loading: false, error: null, at: Date.now() })
   } catch (e) {
-    if (latest()) setLimits(id, { usage: null, loading: false, error: messageOf(e), at: 0 })
+    if (latest()) setLimits(id, { usage: null, loading: false, error: thrown(e), at: 0 })
   }
 }
 

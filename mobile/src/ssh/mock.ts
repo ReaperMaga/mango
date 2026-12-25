@@ -1,3 +1,4 @@
+import { answered, pageMockState, type MockState } from '@/remote/mockStates'
 import type { HostKeyInfo, SshApi } from './types'
 
 const NO_SSH = 'The browser preview has no SSH.'
@@ -18,9 +19,10 @@ export const MOCK_HOST_KEY: HostKeyInfo = {
 /**
  * The SSH of the browser preview (`real` false): keys live in memory with made-up public
  * halves, and nothing connects. The app runs its mock backend there instead, so only key
- * handling and host key probes are ever called.
+ * handling and host key probes are ever called. A probe is a read: `?mock=slow` and `fail` change
+ * it too, and a host named `rsa.…` offers a key Mango does not pin.
  */
-export function createMockSsh(): SshApi {
+export function createMockSsh(state: MockState | null = pageMockState): SshApi {
   const keys = new Map<string, string>()
   const line = (comment: string) => {
     const key = crypto.getRandomValues(new Uint8Array(32))
@@ -42,8 +44,9 @@ export function createMockSsh(): SshApi {
     async deleteKey(keyId) {
       keys.delete(keyId)
     },
-    async probeHostKey() {
-      return { ...MOCK_HOST_KEY }
+    async probeHostKey(host, port) {
+      if (state === 'fail') throw new Error(`Connection refused by ${host} port ${port}: the server may be down, or SSH is not running on that port.`)
+      return answered(state, () => ({ ...MOCK_HOST_KEY, ...(host.startsWith('rsa.') ? { type: 'ssh-rsa' } : {}) }))
     },
     async run() {
       throw new Error(NO_SSH)

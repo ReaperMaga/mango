@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Locale } from '~/i18n/locales'
 import { usePrefs } from '@/state/prefs'
-import { approvalReason, askTitle, chatTitle, contextPart, noticeText, toolLabel, toolSummary } from './texts'
+import { approvalReason, askTitle, chatTitle, contextPart, noticeText, taskTitle, toolLabel, toolSummary } from './texts'
 
 /** A text in English, German and Russian, one after the other: the language may change at any time. */
 const each = (show: () => string) => (['en', 'de', 'ru'] as Locale[]).map((locale) => {
@@ -15,6 +15,41 @@ describe('the texts Mango keeps in a chat', () => {
   it('names a chat that has no title of its own yet', () => {
     expect(each(() => chatTitle('New chat'))).toEqual(['New chat', 'Neuer Chat', 'Новый чат'])
     expect(each(() => chatTitle('Fix the build'))).toEqual(Array(3).fill('Fix the build'))
+  })
+
+  it('names the chats Mango titled itself, copies of them too', () => {
+    for (const title of ['Create a pull request', 'Create a merge request', 'Create a release', 'Sub-agent', 'Team member', 'New chat (branch)', 'Fix the cart (branch) (continued)', 'Worker 3']) {
+      const said = each(() => chatTitle(title))
+      expect(said[0]).toBe(title)
+      expect(said[2], title).not.toMatch(/Create|request$(?<!pull request|merge request)|release|agent|member|branch|continued|Worker/)
+      if (title !== 'Worker 3') expect(said[1], title).not.toBe(title)
+    }
+    expect(each(() => chatTitle('Fix the cart (branch) (continued)'))).toEqual([
+      'Fix the cart (branch) (continued)', 'Fix the cart (Abzweigung) (Fortsetzung)', 'Fix the cart (ответвление) (продолжение)'])
+    for (const own of ['Fix the (branch) picker', '(branch)', 'Create a release note', 'Workers 3', 'background task']) expect(each(() => chatTitle(own))).toEqual([own, own, own])
+    expect(each(() => taskTitle('Background command'))).toEqual(['Background command', 'Hintergrundbefehl', 'Фоновая команда'])
+    expect(each(() => taskTitle('pnpm dev'))).toEqual(['pnpm dev', 'pnpm dev', 'pnpm dev'])
+  })
+
+  it('says what woke the agent, and leaves the names of its tasks', () => {
+    expect(each(() => noticeText('A background task finished.'))).toEqual(['A background task finished.', 'Eine Hintergrundaufgabe ist fertig.', 'Фоновая задача завершена.'])
+    const title = 'Run the tests: all of them'
+    for (const who of ['Sub-agent', 'Background command', 'Background task']) {
+      for (const how of ['finished', 'failed', 'was stopped']) {
+        const [en, de, ru] = each(() => noticeText(`${who} ${how}: ${title}`))
+        expect(en).toBe(`${who} ${how}: ${title}`)
+        expect(new Set([en, de, ru]).size, en).toBe(3)
+        for (const said of [de, ru]) {
+          expect(said!.endsWith(`: ${title}`)).toBe(true)
+          expect(said).not.toMatch(/finished|failed|stopped|agent finished|Background/)
+        }
+      }
+    }
+    // Several at once, one of them a command of two lines, one nobody named.
+    const several = 'Sub-agent finished: Look at the cart\nBackground command failed: pnpm build &&\n  pnpm test\nBackground task was stopped: Background task'
+    expect(each(() => noticeText(several))[1]).toBe('Sub-Agent fertig: Look at the cart\nHintergrundbefehl fehlgeschlagen: pnpm build &&\n  pnpm test\nHintergrundaufgabe gestoppt: Hintergrundaufgabe')
+    const agent = 'The background task finished: all tests pass'
+    expect(each(() => noticeText(agent))).toEqual([agent, agent, agent])
   })
 
   it('words tool rows', () => {
@@ -81,7 +116,7 @@ describe('the texts Mango keeps in a chat', () => {
       expect(new Set([en, de, ru]).size).toBe(3)
     }
     expect(each(() => noticeText(texts[4]!))[1]).toContain('„Fix “cart”. Then ship“ fort. Claude Code erhält')
-    expect(each(() => noticeText('Continued in a new chat: “Fix the cart (continued)”.'))[2]).toBe('Продолжено в новом чате: «Fix the cart (continued)».')
+    expect(each(() => noticeText('Continued in a new chat: “Fix the cart (continued)”.'))[2]).toBe('Продолжено в новом чате: «Fix the cart (продолжение)».')
   })
 
   it('shows a text it does not know as it was written', () => {

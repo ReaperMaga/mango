@@ -23,6 +23,12 @@ export const tagKey = (tag: string) => (Object.keys(TAGS) as Array<keyof typeof 
 /** A tag as it is shown. */
 export const tagText = (tag: string, tr: Translate) => (isOwn(tag) ? tr(`m.mission.${TAGS[tag]}`) : tag)
 
+const eachTag = (tags: string, to: (tag: string) => string) => tags.replace(/[^,\s](?:[^,]*[^,\s])?/g, to)
+/** Tags as they are typed, and as they are kept: the same in every language, with the commas and spaces where they were put. */
+export const keptTags = (typed: string) => eachTag(typed, tagKey)
+/** Kept tags as they are shown, those an earlier version kept in another language too. */
+export const shownTags = (kept: string, tr: Translate) => eachTag(kept, tag => tagText(tagKey(tag), tr))
+
 export function topics(chat: Thread, mark: Mark = {}) {
   if (mark.tags !== undefined) return mark.tags.split(',').map(s => tagKey(s.trim())).filter(Boolean)
   const text = chat.title + ' ' + chat.messages.filter(m => m.role === 'user').slice(-3).map(plainText).join(' ')

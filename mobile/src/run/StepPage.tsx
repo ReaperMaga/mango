@@ -13,7 +13,7 @@ import { formatLocale, type Key } from '@/i18n'
 import { makeStyles, space } from '@/theme'
 import { AgentIcon, Banner, Button, ButtonRow, edge, EmptyState, icon, ListRow, ListSection, Text } from '@/ui'
 import { useRunNav, type RunPartProps } from './nav'
-import { problemText } from './problem'
+import { problemText, questionText } from './problem'
 import { RunBody } from './RunBody'
 import { StepRow } from './StepRow'
 import { Checks, type Confirming } from './step/Checks'
@@ -174,7 +174,7 @@ function StepParts({ data, words, confirming, nav, onTask, comment, onAnswer, st
       {step.id === 'end' ? <Outcome data={data} words={words} onStep={nav.step} /> : null}
       <Pictures shots={facts.shots} path={path} title={t('teamUI.made.pictures')} side={sideOf(data, t)} />
       {phase ? <Findings findings={facts.findings} phase={phase} words={words} unfold={isReview} onTask={onTask} /> : null}
-      <Words title={t(goal ? 'orchestrator.overview.goal' : 'runUI.task')} text={facts.brief} />
+      <Words title={t(goal ? 'orchestrator.overview.goal' : 'runUI.task')} text={task || goal ? facts.brief : questionText(facts.brief, t)} />
       <Report title={t(goal ? 'orchestrator.overview.summary' : 'orchestrator.overview.report')} text={facts.report} path={path} />
       <Decided decisions={facts.decided} path={path} />
       {phase && facts.checks ? <Checks data={data} phase={phase} only={facts.checks.only} words={words} confirming={confirming} onStep={nav.step} /> : null}

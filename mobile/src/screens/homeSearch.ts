@@ -1,5 +1,6 @@
 import { AGENTS, type Message, type Thread } from '~/types/chat'
 import { plainLine } from '@/chat/preview'
+import { chatTitle } from '@/chat/texts'
 import { projectName } from './names'
 
 /** How much of a chat's own words a search reads: the most recent ones, so a huge chat stays quick. */
@@ -35,7 +36,7 @@ export const searchTerms = (query: string): string[] => query.toLowerCase().spli
 /** Whether a chat has every term in its title, its project, its agent's name or what was said in it. */
 export function matchesChat(t: Thread, terms: readonly string[]): boolean {
   if (!terms.length) return true
-  const hay = `${t.title} ${projectName(t.projectPath)} ${AGENTS[t.agent].name} ${bodyOf(t.messages)}`.toLowerCase()
+  const hay = `${t.title} ${chatTitle(t.title)} ${projectName(t.projectPath)} ${AGENTS[t.agent].name} ${bodyOf(t.messages)}`.toLowerCase()
   return terms.every(term => hay.includes(term))
 }
 
