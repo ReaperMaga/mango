@@ -390,6 +390,7 @@ export const chat = {
     stopToSwitch: 'Stop {agent} to switch this chat to {other}.',
     newConversation: 'Starts a new conversation',
     noMatch: 'No models match',
+    search: 'Search models',
     agentsChoice: '{agent}\'s choice',
     via: 'Runs through {agent}',
     settings: 'Agents and providers…',

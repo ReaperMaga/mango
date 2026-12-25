@@ -392,6 +392,7 @@ export const chat: Messages['chat'] = {
     stopToSwitch: 'Остановите {agent}, чтобы переключить чат на {other}.',
     newConversation: 'Начнёт новый разговор',
     noMatch: 'Нет подходящих моделей',
+    search: 'Поиск моделей',
     agentsChoice: 'Выбор {agent}',
     via: 'Работает через {agent}',
     settings: 'Агенты и провайдеры…',

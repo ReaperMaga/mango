@@ -23,6 +23,7 @@ import { useAgentCalls } from '~/stores/agentCalls'
 import { useOverlay } from '~/composables/useOverlay'
 import { isEnvPath } from '~/utils/envPath'
 import { contextPart } from '~/utils/chatTexts'
+import { listedModels, manyModels, type ListedModel } from '~/utils/modelGroups'
 import { contextLevel, contextPercent, formatTokens } from '~/agents/context'
 import { AGENTS, EFFORT_LABELS, cliOf, isProvider, type AgentId, type AgentModel, type ContextUsage } from '~/types/chat'
 
@@ -31,8 +32,8 @@ import { AGENTS, EFFORT_LABELS, cliOf, isProvider, type AgentId, type AgentModel
  * agents (each a step to its own models) and "Ask another agent"; Effort is a slider; Permissions four choices;
  * Context the reading, what takes the room, and Compact.
  *
- * Typing in the model menu searches every agent's models; Backspace edits the search. Escape clears it, then
- * goes back a step, then closes. Arrows move, Right or Enter steps in, Left steps back.
+ * Typing in the model menu searches every agent's models (a long list shows the field for it from the start);
+ * Backspace edits the search. Escape clears it, then goes back a step, then closes. Arrows move, Right or Enter steps in, Left steps back.
  *
  * Teleported to <body> with fixed coordinates, over the button that asked for it: left edges together (right
  * edges for Context, which sits at the composer's right).
@@ -125,30 +126,30 @@ interface Row {
   run: () => void
 }
 
-function modelRow(id: AgentId, m: AgentModel, sep = false): Row {
+function modelRow(id: AgentId, { model: m, name, provider, head }: ListedModel, sep = false): Row {
   const hint = m.hint ?? (m.id === 'default' ? t('chat.run.agentsChoice', { agent: AGENTS[id].name }) : undefined)
   return {
     key: `m:${id}:${m.id}`,
-    label: m.label,
-    title: hint,
+    label: name,
+    title: hint ?? (provider ? m.id : undefined),
     checked: id === props.agent && props.model === m.id,
     // Another agent can't be picked while this chat's agent runs.
     disabled: id !== props.agent && !!props.busy,
     sep,
+    head,
     run: () => { if (id !== props.agent || m.id !== props.model) emit('pick', id, m.id); close(true) },
   }
 }
-/** An agent's models; Claude Code's pinned versions and OpenCode's other providers are set apart. */
+/** An agent's models; Claude Code's pinned versions are set apart, OpenCode's stand under their providers. */
 function modelRows(id: AgentId): Row[] {
-  let list = models.list(id, where.value)
-  let firstApart = id === 'claude' ? list.findIndex(m => m.id.startsWith('claude-')) : -1
-  if (id === 'opencode') {
-    const go = list.filter(m => m.id.startsWith('opencode-go/'))
-    const rest = list.filter(m => m.id !== 'default' && !m.id.startsWith('opencode-go/'))
-    list = [...list.filter(m => m.id === 'default'), ...go, ...rest]
-    firstApart = go.length && rest.length ? list.length - rest.length : -1
-  }
+  const list = listedModels(id, models.list(id, where.value))
+  const firstApart = id === 'claude' ? list.findIndex(m => m.model.id.startsWith('claude-')) : -1
   return list.map((m, i) => modelRow(id, m, i > 0 && i === firstApart))
+}
+/** Whose model a search result is, where the row does not say it: another agent, and OpenCode's provider. */
+function ownerOf(id: AgentId, provider?: string): string | undefined {
+  const agent = id === props.agent ? '' : AGENTS[id].name
+  return provider?.startsWith(agent) ? provider : [agent, provider].filter(Boolean).join(' · ') || undefined
 }
 const levelName = (level: string) => (EFFORT_LABELS[level] ? t(`chat.effort.levels.${level}`) : level)
 
@@ -182,9 +183,9 @@ const rows = computed<Row[]>(() => {
   }
   // The model menu.
   if (q.value) {
-    return [props.agent, ...others.value].flatMap(id => models.list(id, where.value)
-      .filter(m => [m.label, m.id, AGENTS[id].name].some(s => s.toLowerCase().includes(q.value)))
-      .map(m => ({ ...modelRow(id, m), aside: id === props.agent ? undefined : AGENTS[id].name })))
+    return [props.agent, ...others.value].flatMap(id => listedModels(id, models.list(id, where.value))
+      .filter(m => [m.name, m.model.id, m.provider, AGENTS[id].name].some(s => s?.toLowerCase().includes(q.value)))
+      .map(m => ({ ...modelRow(id, m), aside: ownerOf(id, m.provider) })))
   }
   if (step.value === 'ask') {
     return calls.callable(where.value).map(a => ({
@@ -219,6 +220,10 @@ const rows = computed<Row[]>(() => {
     { key: 'settings', label: t('chat.run.settings'), title: t('chat.run.settingsHint'), run: () => { close(); ws.openSettings('agents') } },
   ]
 })
+
+/** The search field shows once something is typed, and from the start over a list too long to read through. */
+const searching = computed(() => !!query.value
+  || (from.value === 'model' && step.value !== 'ask' && manyModels(models.list(step.value ?? props.agent, where.value).length)))
 
 const title = computed(() => ({
   model: !step.value ? AGENTS[props.agent].name : step.value === 'ask' ? t('chat.run.askWhom') : AGENTS[step.value].name,
@@ -275,9 +280,13 @@ const menu = ref<HTMLElement | null>(null)
 let anchor: HTMLElement | null = null
 const GAP = 4
 const MARGIN = 8
-const WIDTHS: Record<RunMenuFrom, number> = { model: 264, effort: 264, mode: 304, context: 304 }
+/** Taller than this a list is searched, not looked through. */
+const MAX_HEIGHT = 420
+const WIDTHS: Record<RunMenuFrom, number> = { model: 304, effort: 264, mode: 304, context: 304 }
 const pos = ref<Record<string, string>>({})
 const up = ref(true)
+/** While a search leaves fewer rows, a menu that opens upwards keeps its height, so the field stays where it is. */
+const held = ref(0)
 
 /** Over its button (the composer sits low), held by the edge next to it, so a step of another size grows away from it. */
 function place() {
@@ -293,7 +302,7 @@ function place() {
   pos.value = {
     width: `${width}px`,
     left: `${Math.max(MARGIN, Math.min(left, vw - width - MARGIN))}px`,
-    maxHeight: `${Math.min(560, up.value ? above : below)}px`,
+    maxHeight: `${Math.min(MAX_HEIGHT, up.value ? above : below)}px`,
     ...(up.value ? { bottom: `${vh - r.top + GAP}px` } : { top: `${r.bottom + GAP}px` }),
   }
 }
@@ -341,6 +350,9 @@ function toggle(at: RunMenuFrom, button: HTMLElement) {
 }
 
 watch(query, (now, before) => {
+  // Read before the rows change.
+  if (!now) held.value = 0
+  else if (!before && up.value) held.value = menu.value?.offsetHeight ?? 0
   if (!from.value || moving) return
   // The first search of an opening asks each other agent for its models, once.
   if (now && !before) for (const id of others.value) void models.refresh(id, where.value)
@@ -417,16 +429,19 @@ defineExpose({ toggle, close })
       :role="from === 'effort' || from === 'context' ? 'dialog' : 'menu'"
       :aria-label="title"
       tabindex="-1"
-      :style="pos"
+      :style="{ ...pos, minHeight: held ? `${held}px` : undefined }"
       @keydown="onKey"
     >
-      <!-- What was typed: shown only once something is. -->
-      <div v-if="query" class="m-box pop-search" aria-live="polite"><Search aria-hidden="true" /><span class="m-box__v rm__typed">{{ query }}</span></div>
-      <button v-else-if="step" type="button" class="pop-head pop-head--fold" tabindex="-1" :title="t('chat.run.back')" @click="goBack"><ArrowLeft aria-hidden="true" />{{ title }}</button>
-      <div v-else-if="from !== 'mode'" class="pop-head">
+      <button v-if="step && !query" type="button" class="pop-head pop-head--fold" tabindex="-1" :title="t('chat.run.back')" @click="goBack"><ArrowLeft aria-hidden="true" />{{ title }}</button>
+      <div v-else-if="from !== 'mode' && !query" class="pop-head">
         <span class="m-grow">{{ title }}</span>
         <span v-if="from === 'effort'" class="rm__now">{{ levelText }}</span>
         <span v-else-if="from === 'context'" class="rm__now tabular" :class="tone">{{ contextTotal }}</span>
+      </div>
+
+      <!-- What is typed: the rows have the keyboard, and every letter goes here. -->
+      <div v-if="searching" class="m-box pop-search" aria-live="polite">
+        <Search aria-hidden="true" /><span class="m-box__v" :class="query ? 'rm__typed' : 'is-empty'">{{ query || t('chat.run.search') }}</span>
       </div>
 
       <div class="rm__body">
@@ -496,6 +511,8 @@ defineExpose({ toggle, close })
 
 <style scoped>
 .rm { position: fixed; z-index: 80; display: flex; flex-direction: column; max-width: calc(100vw - 16px); overflow: hidden; cursor: default; }
+/* The heading and the search keep their height; only the rows scroll. */
+.rm > :is(.pop-head, .pop-search) { flex: none; }
 .rm__body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .rm .pop-row:focus { background: var(--bg-active); outline: 0; }
 .rm .pop-row:focus :is(.rm__hint, .pop-aside, .pop-ic) { color: var(--fg-muted); }

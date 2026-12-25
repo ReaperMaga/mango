@@ -7,6 +7,7 @@ import { useThreads } from '~/stores/threads'
 import { useProviders } from '~/stores/providers'
 import { useModels } from '~/stores/models'
 import { isEnvPath } from '~/utils/envPath'
+import { listedModels, manyModels } from '~/utils/modelGroups'
 import { THRESHOLDS, type IdleCompaction } from '~/utils/idleCompaction'
 import { formatTokens } from '~/agents/context'
 import SettingsSection from './SettingsSection.vue'
@@ -38,7 +39,8 @@ function setDefault(agent: AgentId) {
 /** The default agent's model and effort, kept per agent. The lists are this computer's: environments choose on their own page. */
 const own = computed(() => ws.chatDefaults[threads.defaultAgent] ?? {})
 const modelOptions = computed(() => {
-  const list = models.list(threads.defaultAgent, null).filter(m => m.id !== 'default').map(m => ({ value: m.id, label: m.label }))
+  const list: Array<{ value: string; label: string; group?: string; find?: string }> = listedModels(threads.defaultAgent, models.list(threads.defaultAgent, null).filter(m => m.id !== 'default'))
+    .map(({ model: m, name, provider, head }) => ({ value: m.id, label: name, group: head, find: provider && `${m.id} ${provider}` }))
   const saved = own.value.model
   // A saved model the CLI no longer lists still shows as what it is.
   if (saved && !list.some(m => m.value === saved)) list.push({ value: saved, label: models.label(threads.defaultAgent, saved, null) })
@@ -166,7 +168,7 @@ function persist<K extends 'sendKey' | 'toolCalls' | 'idleCompaction' | 'idleTok
       </SettingsRow>
       <SettingsRow :label="t('settings.projects.model')" :hint="t('behavior.model.hint', { agent: AGENTS[threads.defaultAgent].name })">
         <template #default="{ labelId }">
-          <UiSelect :model-value="own.model ?? ''" :options="modelOptions" :labelledby="labelId" :label="t('settings.projects.model')" @update:model-value="setModel" />
+          <UiSelect :model-value="own.model ?? ''" :options="modelOptions" :text="own.model ? models.label(threads.defaultAgent, own.model, null) : undefined" :search="manyModels(modelOptions.length) && t('chat.run.search')" :labelledby="labelId" :label="t('settings.projects.model')" @update:model-value="setModel" />
         </template>
       </SettingsRow>
       <SettingsRow v-if="effortOptions.length > 1" :label="t('settings.projects.effort')">

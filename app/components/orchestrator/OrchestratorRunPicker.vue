@@ -4,6 +4,7 @@ import { useModels } from '~/stores/models'
 import { useProviders } from '~/stores/providers'
 import { useWorkspace } from '~/stores/workspace'
 import { isEnvPath } from '~/utils/envPath'
+import { listedModels, manyModels } from '~/utils/modelGroups'
 import { useOrchestratorWords } from '~/composables/orchestratorWords'
 
 /**
@@ -46,9 +47,11 @@ const agentItems = computed(() => agentIds.value.map(value => ({
   value, label: AGENTS[value].name, aside: isProvider(value) ? AGENTS.claude.name : undefined,
   hint: missing(value) ? t('orchestrator.picker.notInstalled') : undefined,
 })))
-const modelItems = computed(() => models.list(props.agent, props.projectPath).map(m => ({
+const modelItems = computed(() => listedModels(props.agent, models.list(props.agent, props.projectPath)).map(({ model: m, name, provider, head }) => ({
   value: m.id,
-  label: m.id === 'default' ? t('orchestrator.picker.defaultModel') : modelText(props.agent, m.id, props.projectPath),
+  label: m.id === 'default' ? t('orchestrator.picker.defaultModel') : provider ? name : modelText(props.agent, m.id, props.projectPath),
+  group: head,
+  find: provider && `${m.id} ${provider}`,
   hint: m.hint ?? (m.id === 'default' ? t('chat.run.agentsChoice', { agent: AGENTS[props.agent].name }) : undefined),
 })))
 const effortItems = computed(() => [
@@ -63,7 +66,7 @@ const effortItems = computed(() => [
       <UiSelect :label="t('orchestrator.picker.agent')" :model-value="agent" :options="agentItems" :disabled="disabled" @update:model-value="pickAgent"><template #lead><UiAgentIcon :agent="agent" /></template></UiSelect>
     </UiField>
     <UiField :label="t('orchestrator.picker.model')">
-      <UiSelect :label="t('orchestrator.picker.model')" :model-value="model" :options="modelItems" :text="modelText(agent, model, projectPath)" :disabled="disabled" @update:model-value="pickModel" />
+      <UiSelect :label="t('orchestrator.picker.model')" :model-value="model" :options="modelItems" :text="modelText(agent, model, projectPath)" :search="manyModels(modelItems.length) && t('chat.run.search')" :disabled="disabled" @update:model-value="pickModel" />
     </UiField>
     <UiField v-if="efforts.length" :label="t('orchestrator.picker.effort')">
       <UiSelect :label="t('orchestrator.picker.effort')" :model-value="effort ?? ''" :options="effortItems" :placeholder="effort ? levelName(effort) : undefined" :disabled="disabled" @update:model-value="value => emit('change', { agent, model, effort: value || null })" />
