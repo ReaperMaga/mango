@@ -6,6 +6,7 @@ import type { WorkerGroup, Phase, PhaseTask, FeedbackItem, DecisionAction } from
 import type { RunSource } from '~/types/orchestrationSource'
 import { cleanExcerpt, normalizeSource } from '~/utils/orchestrationSource'
 import { canRecheck, nextJob, parseReviewers, requestRecheck, reviewerPrompt, waitingMessages } from '~/utils/orchestration'
+import { blankDraft, currentRun } from '~/utils/currentRun'
 import { resumable } from '~/utils/orchestratorView'
 import { setWorkerGroups, convertDraft, validateWorkflow } from '~/utils/runWorkflow'
 import { enforcesReadOnly } from '~/utils/runCapabilities'
@@ -141,6 +142,8 @@ const importedCopies = new Map<string, string>()
 const saveErrors = new Set<string>()
 /** Runs deleted in this window: only those rows are deleted. */
 const removed = new Set<string>()
+/** How long opening the Orchestrator waits for the environment's runs before it makes a draft. */
+const LOOK_MS = 8000
 let sweep = false
 let timer: ReturnType<typeof setTimeout> | null = null
 let queue: Promise<void> = Promise.resolve()
@@ -166,6 +169,8 @@ export const useOrchestrator = defineStore('orchestrator', {
     runs: [] as Orchestration[],
     /** Run ids whose team is being generated (`generateTeam`). */
     generating: {} as Record<string, boolean>,
+    /** Projects whose environment is asked for runs before a draft is made (`enable`), by path. */
+    looking: {} as Record<string, boolean>,
     /** Run ids asked to pause: no new job starts, and the run is paused once the turns still going have ended. */
     pausing: {} as Record<string, boolean>,
     /** Why the last `generateTeam` of a run failed, in the person's language; cleared when another starts. */
@@ -216,9 +221,9 @@ export const useOrchestrator = defineStore('orchestrator', {
     /** A project's runs that are not archived, newest first. */
     forProject: s => (path: string): Orchestration[] =>
       s.runs.filter(o => o.projectPath === path && !o.archived).sort((a, b) => b.createdAt - a.createdAt),
-    /** The run a project shows: its newest that is not archived. */
+    /** The run a project shows, of those not archived (`currentRun`). */
     current(): (path: string) => Orchestration | null {
-      return path => this.forProject(path)[0] ?? null
+      return path => currentRun(this.forProject(path))
     },
     archivedFor: s => (path: string): Orchestration[] =>
       s.runs.filter(o => o.projectPath === path && o.archived).sort((a, b) => b.createdAt - a.createdAt),
@@ -448,9 +453,23 @@ export const useOrchestrator = defineStore('orchestrator', {
       return this.byId(run.id)!
     },
 
-    /** Turns the Orchestrator on for a project: its current run, or a new draft. */
-    enable(projectPath: string): Orchestration {
-      return this.current(projectPath) ?? this.newRun(projectPath)
+    /**
+     * Turns the Orchestrator on for a project: its current run, or a new draft. A remote project's environment is asked
+     * first (for `LOOK_MS` at most): it may hold a run another computer made that was not read here yet.
+     */
+    async enable(projectPath: string): Promise<void> {
+      if (this.looking[projectPath] || this.current(projectPath)) return
+      if (envOf(projectPath)) {
+        this.looking[projectPath] = true
+        let timeout: ReturnType<typeof setTimeout> | undefined
+        try {
+          await Promise.race([syncRunsOf(projectPath).catch(() => {}), new Promise<void>((done) => { timeout = setTimeout(done, LOOK_MS) })])
+        } finally {
+          clearTimeout(timeout)
+          delete this.looking[projectPath]
+        }
+      }
+      if (!this.current(projectPath)) this.newRun(projectPath)
     },
 
     /**
@@ -462,7 +481,7 @@ export const useOrchestrator = defineStore('orchestrator', {
       const working = open.find(o => o.status === 'running' || drivenRuns.has(o.id) || this.generating[o.id])
       if (working) return working
       for (const o of open) {
-        if (o.status === 'draft' && !o.goal.trim() && !o.goalAttachments?.length && !o.title.trim() && !Object.keys(o.chats).length) this.remove(o.id)
+        if (blankDraft(o)) this.remove(o.id)
         else this.archive(o.id)
       }
       return null

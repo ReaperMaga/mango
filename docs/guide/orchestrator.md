@@ -370,7 +370,7 @@ In focus mode the rail has an Orchestrator button with the run's state in its co
 
 Everything works in a remote project too: the team, **Plan on GitHub**, making the repository, and asking other agents. A provider can be on the team, or be asked, only when **Use in remote environments** is on for it (Settings > Agents, on the provider's page; off by default). Its key then goes over the SSH connection each time an agent starts in the environment and is never stored there, but anyone who shares that environment can read it from the running process: turn it on only for servers of your own.
 
-The run's record travels with the environment, like the chats, so another computer that opens the project sees the run and its progress.
+The run's record travels with the environment, like the chats, so another computer that opens the project sees the run and its progress. Opening the Orchestrator there looks in the environment first, and sets up a new run only when there is none. An empty setup never takes the place of a run.
 
 ### Where a run runs
 

@@ -43,7 +43,7 @@ export function openOrchestrator(projectPath?: string | null, opts: { enable?: b
   const ws = useWorkspace()
   const path = projectPath ?? ws.activeProjectPath
   if (!path) return
-  if (opts.enable) useOrchestrator().enable(path)
+  if (opts.enable) void useOrchestrator().enable(path)
   if (ws.activeProjectPath !== path) ws.setActiveProject(path)
   useThreads().show(orchestratorTabId(path))
 }
