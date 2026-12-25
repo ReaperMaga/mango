@@ -135,6 +135,10 @@ describe('agent runs', () => {
     expect(hint(h, 'dev', 'claude', null, '', true)).toBeNull()
     expect(hint(h, 'dev', 'claude', 1, 'some CLI error', true)).toBeNull()
     expect(hint(h, 'dev', 'claude', 0, '', false)).toBeNull()
+    m = hint(h, 'dev', 'claude', 1, "mv: cannot overwrite 'x/alive': No space left on device\nMango: the run could not be set up.", false)!
+    expect(m).toContain('dev has no storage left')
+    expect(hint(h, 'dev', 'claude', 1, 'sh: 1: cannot create x: Disk quota exceeded', false)).not.toBeNull()
+    expect(hint(h, 'dev', 'claude', 1, 'some CLI error', false)).toBeNull()
   })
 })
 

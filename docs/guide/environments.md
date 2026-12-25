@@ -149,6 +149,8 @@ It shows the same rows as the environment's page, smaller: what is next, the age
 
 A run keeps going in the environment when the network or the server goes away. The chat says **Reconnecting to *environment*** and stays Working. Mango attaches to the run again as soon as the server answers: it checks every few seconds, and at once when your computer is back online or the window comes to the front. Nothing the agent wrote meanwhile is lost, and messages you sent meanwhile go out once it is back.
 
+When an environment has no storage left, a run does not start there and the chat says so. A btrfs storage pool can be full while `df` still shows free space: on the server, `btrfs filesystem usage` on the pool shows whether anything is left unallocated.
+
 A run nobody is attached to for 30 minutes stops itself.
 
 A remote terminal whose connection drops says so and starts a fresh shell in the same tab when the server is back. The Changes and Files views, the shared chats and the agents' browser tools reconnect on their own too.

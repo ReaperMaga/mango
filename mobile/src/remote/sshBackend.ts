@@ -269,11 +269,16 @@ start)
   umask 077
   mkdir -p "$base" || exit 1
   find "$base" -mindepth 1 -maxdepth 1 -type d -mmin +1440 -exec rm -rf {} + 2>/dev/null
-  mkdir "$dir" && mkfifo "$dir/in" && : >"$dir/out" && : >"$dir/err" && touch "$dir/alive" || exit 1
+  mkdir "$dir" || exit 1
+  # A full disk can still take new files but refuse a rename (btrfs): tried here, before anything runs.
+  mkfifo "$dir/in" && : >"$dir/out" && : >"$dir/err" && echo 1 >"$dir/alive.tmp" && mv "$dir/alive.tmp" "$dir/alive" ||
+    { rm -rf "$dir" 2>/dev/null; echo "Mango: the run could not be set up." >&2; exit 1; }
   umask "$login_umask"
   setsid sh -c '
     dir=$1; shift
-    echo $$ >"$dir/pid.tmp" && mv "$dir/pid.tmp" "$dir/pid"
+    # Without its pid file nobody could attach to the run: then it must not run at all.
+    echo $$ >"$dir/pid.tmp" && mv "$dir/pid.tmp" "$dir/pid" || exit 1
+    exec 2>/dev/null
     exec 3<>"$dir/in"
     "$@" <"$dir/in" >>"$dir/out" 2>>"$dir/err" 3>&- &
     pid=$! stopped=
@@ -286,9 +291,17 @@ start)
       fi
     done
     wait $pid; echo $? >"$dir/code.tmp" && mv "$dir/code.tmp" "$dir/code"
-  ' mango-runner "$dir" "$@" </dev/null >/dev/null 2>&1 &
+  ' mango-runner "$dir" "$@" </dev/null >/dev/null &
+  runner=$!
   i=0
   while [ ! -e "$dir/pid" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+  if [ ! -e "$dir/pid" ]; then
+    # Reported as failed, so it must not go on unseen: its whole process group ends.
+    kill -TERM "-$runner" 2>/dev/null
+    rm -rf "$dir" 2>/dev/null
+    echo "Mango: the run did not start." >&2
+    exit 1
+  fi
   set -- 0 0
   ;;
 attach) ;;
@@ -396,6 +409,9 @@ export function hint(env: Env, instance: string, program: string, code: number |
   }
   if (code === 127 && lower.includes(`${program}: not found`)) {
     return `Mango: ${program} is not installed in the environment ${instance}. Install it from the environment's components, then try again.`
+  }
+  if (code !== 0 && (lower.includes('no space left on device') || lower.includes('disk quota exceeded'))) {
+    return `Mango: the environment ${instance} has no storage left. Free some space there or enlarge its storage pool, then try again. A btrfs pool can be full while df still shows free space.`
   }
   return null
 }

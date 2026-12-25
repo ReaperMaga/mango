@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -346,6 +346,28 @@ describe('RUN_SCRIPT', () => {
 
   const haveTools = process.platform === 'linux'
     && ['setsid', 'mkfifo', 'tail'].every(t => spawnSync('sh', ['-c', `command -v ${t}`]).status === 0)
+
+  it.runIf(haveTools).each(['alive', 'pid'])('starts nothing when the disk refuses to rename its %s file', { timeout: 30_000 }, (refused) => {
+    vi.useRealTimers()
+    const home = mkdtempSync(join(tmpdir(), 'mango-full-'))
+    try {
+      // A btrfs pool with its metadata full takes new files and refuses renames.
+      mkdirSync(join(home, 'bin'))
+      writeFileSync(join(home, 'bin/mv'), `#!/bin/sh\ncase $2 in */${refused}) echo "mv: $2: No space left on device" >&2; exit 1 ;; esac\nexec /bin/mv "$@"\n`, { mode: 0o755 })
+      const ran = join(home, 'ran')
+      const r = spawnSync('sh', ['-c', RUN_SCRIPT, 'mango-run', 'start', 'r-1', 'touch', ran], {
+        env: { ...process.env, HOME: home, PATH: `${join(home, 'bin')}:${process.env.PATH}` }, encoding: 'utf8', timeout: 20_000,
+      })
+      expect(r.status).toBe(1)
+      expect(r.stderr).toContain('No space left on device')
+      expect(r.stderr).not.toContain('mango-run:')
+      spawnSync('sleep', ['1.5'])
+      expect(existsSync(ran)).toBe(false)
+      expect(existsSync(join(home, '.cache/mango/runs/r-1'))).toBe(false)
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
 
   it.runIf(haveTools)('starts, reattaches from offsets and reports the end (this computer\'s sh)', { timeout: 30_000 }, () => {
     vi.useRealTimers()

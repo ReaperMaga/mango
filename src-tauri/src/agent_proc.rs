@@ -468,11 +468,16 @@ start)
   umask 077
   mkdir -p "$base" || exit 1
   find "$base" -mindepth 1 -maxdepth 1 -type d -mmin +1440 -exec rm -rf {} + 2>/dev/null
-  mkdir "$dir" && mkfifo "$dir/in" && : >"$dir/out" && : >"$dir/err" && touch "$dir/alive" || exit 1
+  mkdir "$dir" || exit 1
+  # A full disk can still take new files but refuse a rename (btrfs): tried here, before anything runs.
+  mkfifo "$dir/in" && : >"$dir/out" && : >"$dir/err" && echo 1 >"$dir/alive.tmp" && mv "$dir/alive.tmp" "$dir/alive" ||
+    { rm -rf "$dir" 2>/dev/null; echo "Mango: the run could not be set up." >&2; exit 1; }
   umask "$login_umask"
   setsid sh -c '
     dir=$1; shift
-    echo $$ >"$dir/pid.tmp" && mv "$dir/pid.tmp" "$dir/pid"
+    # Without its pid file nobody could attach to the run: then it must not run at all.
+    echo $$ >"$dir/pid.tmp" && mv "$dir/pid.tmp" "$dir/pid" || exit 1
+    exec 2>/dev/null
     exec 3<>"$dir/in"
     "$@" <"$dir/in" >>"$dir/out" 2>>"$dir/err" 3>&- &
     pid=$! stopped=
@@ -485,9 +490,17 @@ start)
       fi
     done
     wait $pid; echo $? >"$dir/code.tmp" && mv "$dir/code.tmp" "$dir/code"
-  ' mango-runner "$dir" "$@" </dev/null >/dev/null 2>&1 &
+  ' mango-runner "$dir" "$@" </dev/null >/dev/null &
+  runner=$!
   i=0
   while [ ! -e "$dir/pid" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+  if [ ! -e "$dir/pid" ]; then
+    # Reported as failed, so it must not go on unseen: its whole process group ends.
+    kill -TERM "-$runner" 2>/dev/null
+    rm -rf "$dir" 2>/dev/null
+    echo "Mango: the run did not start." >&2
+    exit 1
+  fi
   set -- 0 0
   ;;
 attach) ;;
@@ -1310,6 +1323,11 @@ exit 0"#;
                 "Mango: {program} is not installed in the environment {instance}. Install it from the environment's components, then try again."
             ));
         }
+        if code != Some(0) && (lower.contains("no space left on device") || lower.contains("disk quota exceeded")) {
+            return Some(format!(
+                "Mango: the environment {instance} has no storage left. Free some space there or enlarge its storage pool, then try again. A btrfs pool can be full while df still shows free space."
+            ));
+        }
         None
     }
 
@@ -1337,7 +1355,7 @@ exit 0"#;
             // The phone app embeds the same bytes (mobile/src/remote/sshBackend.ts): keep them in step.
             use sha2::{Digest, Sha256};
             let hex: String = Sha256::digest(RUN_SCRIPT.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
-            assert_eq!(hex, "a4fec8b7fecfdbe1e0b69ce6b08ccd071fdc684d2dcb27f36d26dc4a8a267760");
+            assert_eq!(hex, "93ea35d10f6bc9a30ce7d7978f1742886fe7ab82753ab3e0cf45c0bd463e0683");
         }
 
         /// OpenCode's per-run permission rules travel as one JSON environment variable: through the ssh command
@@ -1480,6 +1498,9 @@ exit 0"#;
             assert!(m.contains("dev is not running"), "{m}");
             let m = hint(&h, "dev", "claude", Some(127), "sh: 1: claude: not found").unwrap();
             assert!(m.contains("claude is not installed"), "{m}");
+            let m = hint(&h, "dev", "claude", Some(1), "mv: cannot overwrite 'x/alive': No space left on device\nMango: the run could not be set up.").unwrap();
+            assert!(m.contains("dev has no storage left"), "{m}");
+            assert!(hint(&h, "dev", "claude", Some(1), "sh: 1: cannot create x: Disk quota exceeded").is_some());
             assert_eq!(hint(&h, "dev", "claude", Some(1), "some CLI error"), None);
             assert_eq!(hint(&h, "dev", "claude", Some(0), ""), None);
         }
@@ -1499,6 +1520,39 @@ exit 0"#;
             assert_eq!(st.take(b"\n"), Seen::Run(None));
             assert_eq!(st.take(b"mango-run:attached\n"), Seen::Run(Some(ATTACHED.into())));
             assert!(RUN_SCRIPT.contains(&format!("echo \"{ATTACHED}\"\necho \"{ATTACHED}\" >&2\n")));
+        }
+
+        /// A disk that takes new files but refuses renames (a btrfs pool with its metadata full): the start
+        /// says why and fails, and the program never runs, whichever of the two renames is refused.
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn run_script_starts_nothing_it_cannot_follow() {
+            use std::os::unix::fs::PermissionsExt;
+            for refused in ["alive", "pid"] {
+                let home = std::env::temp_dir().join(format!("mango-run-full-{}", uuid::Uuid::new_v4()));
+                std::fs::create_dir_all(home.join("bin")).unwrap();
+                let mv = home.join("bin/mv");
+                std::fs::write(&mv, format!("#!/bin/sh\ncase $2 in */{refused}) echo \"mv: $2: No space left on device\" >&2; exit 1 ;; esac\nexec /bin/mv \"$@\"\n")).unwrap();
+                std::fs::set_permissions(&mv, std::fs::Permissions::from_mode(0o755)).unwrap();
+                let ran = home.join("ran");
+                let path = format!("{}:{}", home.join("bin").display(), std::env::var("PATH").unwrap());
+                let out = Command::new("sh")
+                    .args(["-c", RUN_SCRIPT, "mango-run", "start", "t-1", "touch", ran.to_str().unwrap()])
+                    .env("HOME", &home)
+                    .env("PATH", path)
+                    .stdin(Stdio::null())
+                    .output()
+                    .unwrap();
+                let err = String::from_utf8_lossy(&out.stderr);
+                assert_eq!(out.status.code(), Some(1), "{refused}: {err}");
+                assert!(err.contains("No space left on device") && !err.contains("mango-run:"), "{refused}: {err}");
+                assert_eq!(classify(Phase::Start, None, out.status.code(), false, false, env_gone(&err)), Outcome::Failed);
+                assert!(hint(&host(), "dev", "touch", out.status.code(), &err).unwrap().contains("no storage left"));
+                std::thread::sleep(Duration::from_millis(1500));
+                assert!(!ran.exists(), "{refused}: the program ran");
+                assert!(!home.join(".cache/mango/runs/t-1").exists(), "{refused}: its folder is left");
+                let _ = std::fs::remove_dir_all(&home);
+            }
         }
 
         /// The script itself, on this computer: start behind a noisy login, a dropped attach,

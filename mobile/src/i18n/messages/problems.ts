@@ -195,6 +195,9 @@ export const problems = {
 
   /* How a turn ended, as Mango says it (the scripts and `hint` in `sshBackend.ts`, after "Mango: "). */
   runGone: ['this run is no longer in the environment {name}.', 'Dieser Lauf ist nicht mehr in der Umgebung {name}.', 'Этого запуска больше нет в окружении {name}.'],
+  runNotSetUp: ['the run could not be set up.', 'Der Lauf konnte nicht eingerichtet werden.', 'Не удалось подготовить запуск.'],
+  runDidNotStart: ['the run did not start.', 'Der Lauf ist nicht gestartet.', 'Запуск не начался.'],
+  envFull: ['the environment {name} has no storage left. Free some space there or enlarge its storage pool, then try again. A btrfs pool can be full while df still shows free space.', 'In der Umgebung {name} ist kein Speicherplatz mehr frei. Gib dort Platz frei oder vergrößere ihren Speicherpool und versuche es dann erneut. Ein btrfs-Pool kann voll sein, obwohl df noch freien Platz anzeigt.', 'В окружении {name} закончилось место. Освободите его там или увеличьте пул хранения и попробуйте снова. Пул btrfs может быть заполнен, даже если df ещё показывает свободное место.'],
   runAbandoned: ['nothing was connected to this run for 30 minutes, so it was stopped.', '30 Minuten lang war nichts mit diesem Lauf verbunden, deshalb wurde er gestoppt.', 'К этому запуску 30 минут никто не был подключён, поэтому он остановлен.'],
   envStopped: ['the environment {name} is not running. Start it under Environments, then try again.', 'Die Umgebung {name} läuft nicht. Starte sie unter Umgebungen und versuche es dann erneut.', 'Окружение {name} не запущено. Запустите его в разделе «Окружения» и попробуйте снова.'],
   envMissing: ['there is no environment named {name} on {host} any more.', 'Auf {host} gibt es keine Umgebung namens {name} mehr.', 'На {host} больше нет окружения с именем {name}.'],
