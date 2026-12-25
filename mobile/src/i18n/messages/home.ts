@@ -24,6 +24,10 @@ export const home = {
 
   /** A project's row. */
   openProject: ['Open project', 'Projekt öffnen', 'Открыть проект'],
+  closeHint: ['Takes it off this list. Its files and chats stay.', 'Nimmt es aus dieser Liste. Dateien und Chats bleiben.', 'Убирает проект из списка. Файлы и чаты останутся.'],
+  closeWaits: ['Something in it needs you. Answer that first.', 'Etwas darin braucht dich. Antworte zuerst darauf.', 'В нём что-то ждёт вас. Сначала ответьте.'],
+  didClose: ['Closed “{name}”', '„{name}“ geschlossen', 'Закрыт: «{name}»'],
+  allClosed: ['Every project is closed. Start a chat in one to bring it back, or open it from its environment in Settings > Environments.', 'Alle Projekte sind geschlossen. Starte in einem einen Chat, um es zurückzuholen, oder öffne es über seine Umgebung unter Einstellungen > Umgebungen.', 'Все проекты закрыты. Чтобы вернуть проект, начните в нём чат или откройте его через окружение: «Настройки > Окружения».'],
 
   /** A chat's second line, where the desktop has no words for it. */
   worksElsewhere: ['Working on another computer', 'Arbeitet auf einem anderen Computer', 'Работает на другом компьютере'],

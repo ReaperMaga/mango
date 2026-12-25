@@ -187,6 +187,10 @@ export function homeProjects(threads: readonly Thread[], kids: Kids, runs: reado
   return projects.sort((a, b) => made.get(b.path)! - made.get(a.path)! || a.name.localeCompare(b.name))
 }
 
+/** Whether a project closed at `closedAt` is back on Home: something in it needs the person, or a chat or a run was started there since. */
+export const comesBack = (p: Pick<HomeProject, 'live' | 'run' | 'activity'>, closedAt: number): boolean =>
+  p.activity.waiting > 0 || p.live.some(c => c.createdAt > closedAt) || (p.run?.createdAt ?? 0) > closedAt
+
 const placeKey = (path: string) => {
   const at = parseEnvPath(path)
   return at ? `${at.hostId}/${at.instance}` : ''

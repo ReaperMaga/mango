@@ -14,13 +14,17 @@ interface PrefsState extends AppPrefs {
   /** What `agent`'s new chats start with; empty values leave it to the agent. */
   setChatDefaults: (agent: AgentId, model: string, effort: string) => void
   setNotify: <K extends keyof NotifyPrefs>(key: K, value: NotifyPrefs[K]) => void
+  /** Takes a project off Home, on this device only. */
+  closeProject: (path: string) => void
+  /** Puts closed projects back on Home. */
+  reopenProjects: (paths: readonly string[]) => void
 }
 
 let loading: Promise<void> | null = null
 
 export const usePrefs = create<PrefsState>()((set, get) => {
   const save = () => {
-    const { loaded: _l, load: _a, set: _b, setChatDefaults: _d, setNotify: _c, ...prefs } = get()
+    const { loaded: _l, load: _a, set: _b, setChatDefaults: _d, setNotify: _c, closeProject: _e, reopenProjects: _f, ...prefs } = get()
     AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(prefs)).catch(() => { /* kept for this session only */ })
   }
   return {
@@ -47,6 +51,16 @@ export const usePrefs = create<PrefsState>()((set, get) => {
     },
     setNotify(key, value) {
       set({ notify: { ...get().notify, [key]: value } })
+      save()
+    },
+    closeProject(path) {
+      set({ closedProjects: { ...get().closedProjects, [path]: Date.now() } })
+      save()
+    },
+    reopenProjects(paths) {
+      const closed = get().closedProjects
+      if (!paths.some(p => p in closed)) return
+      set({ closedProjects: Object.fromEntries(Object.entries(closed).filter(([path]) => !paths.includes(path))) })
       save()
     },
   }
