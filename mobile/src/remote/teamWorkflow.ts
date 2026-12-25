@@ -21,8 +21,8 @@ export function teamOptions(goal: string, commit: boolean, pulls: boolean, revie
   }
 }
 
-/** Resolve the repository before writing the draft. The coordinator verifies origin again before publishing. */
-export async function prepareTeam(run: Orchestration, pulls: boolean, lookup: (path: string) => Promise<GhRepoLink | null>) {
+/** Writes what the goal and the pull request switch ask for into the run, as the coordinator reads it back. */
+export function bindPolicy(run: Orchestration, pulls: boolean) {
   // The coordinator normalizes line endings and blank lines on read. Bind the
   // switch to exactly that text so pasted goals keep their PR requirement.
   run.goal = run.goal.replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
@@ -31,6 +31,11 @@ export async function prepareTeam(run: Orchestration, pulls: boolean, lookup: (p
     run.policy!.pullRequests = true
     preparePolicy(run)
   }
+}
+
+/** Resolve the repository before writing the draft. The coordinator verifies origin again before publishing. */
+export async function prepareTeam(run: Orchestration, pulls: boolean, lookup: (path: string) => Promise<GhRepoLink | null>) {
+  bindPolicy(run, pulls)
   if (!needsRepository(run)) return
   const link = await lookup(run.projectPath)
   if (!link || link.provider !== 'github' || !repoWebUrl(link)) throw new Error('Connect this project to GitHub first.')

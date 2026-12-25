@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest'
 import type { Forge } from './gitlab'
 import {
   BAD_REFERENCE, MR_DETAILS, NO_PROJECT, createdMr, glDetailArgv, glDetailFromJson, glJobArgvs, glJobFromJson, glMergeArgv, glMergeFailure,
-  glMrDetailsArgv, glMrPostArgv, glQuery, glRunState, glStateArgv, glTargetOfRef, isoFromEpoch, mergeStatus, mrPostFailure, parseGlJobUrl,
-  parseGlState, parseMrDetails, postedIid, prText, route, schemaLacksField, splitTrace, type GlKind, type GlTarget,
+  glMrDetailsArgv, glMrPostArgv, glQuery, glRunState, glTargetOfRef, isoFromEpoch, mergeStatus, mrPostFailure, parseGlJobUrl,
+  parseMrDetails, postedIid, prText, route, schemaLacksField, splitTrace, type GlKind, type GlTarget,
+  glOpenArgvs, parseGlOpenItems,
 } from './gitlabItems'
 import { STEP_LINES, epochSeconds } from './github'
 import { line } from './shell'
@@ -209,18 +210,6 @@ describe('reading one item', () => {
     expect(() => glDetailFromJson({ data: { project: null } }, target('issue'))).toThrow('no project team/sub/app')
     expect(() => glDetailFromJson({ data: null, errors: [{ message: 'boom' }] }, target('issue'))).toThrow('GitLab: boom')
   })
-
-  it('reads the list\'s title and state with a small query', () => {
-    const argv = glStateArgv(target('mr'))
-    expect(line(argv)).toContain('mergeRequest(iid: $iid) { title state draft }')
-    expect(parseGlState(JSON.stringify({ data: { project: { mergeRequest: { title: 'A', state: 'opened', draft: true } } } }), target('mr')))
-      .toEqual({ kind: 'pr', title: 'A', state: 'draft', stateReason: null })
-    expect(parseGlState(JSON.stringify({ data: { project: { mergeRequest: { title: 'A', state: 'merged' } } } }), target('mr'))?.state).toBe('merged')
-    expect(parseGlState(JSON.stringify({ data: { project: { issue: { title: 'B', state: 'closed' } } } }), target('issue')))
-      .toEqual({ kind: 'issue', title: 'B', state: 'closed', stateReason: 'completed' })
-    expect(parseGlState('nope', target('mr'))).toBeNull()
-    expect(parseGlState(JSON.stringify({ data: { project: null } }), target('mr'))).toBeNull()
-  })
 })
 
 describe('merging', () => {
@@ -386,5 +375,29 @@ describe('jobs', () => {
     const steps = splitTrace(log, 'success')
     expect([steps[0]!.omitted, steps[0]!.lines.length]).toEqual([3, STEP_LINES])
     expect(steps[0]!.lines[0]).toBe('line 3')
+  })
+})
+
+describe('the open ones', () => {
+  const f = { provider: 'gitlab' as const, host: 'gitlab.com', owner: 'g/sub', repo: 'p' }
+  const mrs = JSON.stringify([
+    { iid: 75, title: 'feat: a', web_url: 'https://gitlab.com/g/p/-/merge_requests/75', draft: false, source_branch: 'feat/a', updated_at: '2026-11-20T10:00:00.000Z', author: { username: 'ann' } },
+    { iid: 76, title: 'fix: b', web_url: 'https://gitlab.com/g/p/-/merge_requests/76', work_in_progress: true, source_branch: 'fix/b', updated_at: '2026-11-21T09:00:00.000Z', author: null },
+    { iid: 77, title: 'no link', web_url: 'javascript:alert(1)', updated_at: '2026-11-21T11:00:00.000Z' },
+  ])
+  const issues = JSON.stringify([{ iid: 70, title: 'Crash', web_url: 'https://gitlab.com/g/p/-/issues/70', source_branch: 'x', updated_at: '2026-11-20T12:00:00.000Z', author: { username: 'bo' } }])
+
+  it('asks for 30 of each', () => {
+    const query = '?state=opened&per_page=30&order_by=updated_at&sort=desc'
+    expect(glOpenArgvs(f)).toEqual(['merge_requests', 'issues'].map(what => ['glab', 'api', '--hostname', 'gitlab.com', `projects/g%2Fsub%2Fp/${what}${query}`]))
+    expect(() => glOpenArgvs({ ...f, host: '-x' })).toThrow()
+  })
+
+  it('lists them newest first, the merge requests alone when issues are refused', () => {
+    const list = parseGlOpenItems(f, mrs, issues, 'dev')
+    expect(list).toMatchObject({ provider: 'gitlab', host: 'gitlab.com', owner: 'g/sub', repo: 'p' })
+    expect(list.items.map(i => [i.number, i.kind, i.state, i.headRef, i.author])).toEqual([[76, 'pr', 'draft', 'fix/b', null], [70, 'issue', 'open', null, 'bo'], [75, 'pr', 'open', 'feat/a', 'ann']])
+    for (const refused of [null, '{"message":"403 Forbidden"}', 'nonsense']) expect(parseGlOpenItems(f, mrs, refused, 'dev').items.map(i => i.number)).toEqual([76, 75])
+    expect(() => parseGlOpenItems(f, 'nonsense', issues, 'dev')).toThrow(/unexpected/)
   })
 })

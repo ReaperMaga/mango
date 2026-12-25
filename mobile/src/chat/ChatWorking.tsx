@@ -1,10 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
-import { Animated, View } from 'react-native'
-import { AGENTS, waitingFor, type Thread } from '~/types/chat'
-import { easeInOut, makeStyles, space, touch, useReducedMotion } from '@/theme'
+import { useEffect, useState, type ReactNode } from 'react'
+import { View } from 'react-native'
+import { AGENTS, cliOf, waitingFor, type Message, type Thread } from '~/types/chat'
+import { baseName } from '~/utils/paths'
+import { stripCd } from '~/utils/toolRows'
+import { parseEnvPath } from '~/utils/envPath'
+import { t as say, useT } from '@/i18n'
+import { makeStyles, space } from '@/theme'
 import type { ElsewhereRun } from '@/state/threadModel'
-import { RipenessDot, Text } from '@/ui'
+import { Button, RipenessDot, Text } from '@/ui'
+import { ComposerRow } from './ComposerRow'
 import { elsewhereCaption } from './elsewhere'
+import { toolLabel } from './texts'
 import { formatDuration } from './time'
 
 export interface ChatWorkingProps {
@@ -21,42 +27,84 @@ export interface ChatWorkingProps {
    * thread's own status is Working either way, so the run says what it is.
    */
   elsewhere?: ElsewhereRun | null
+  /** The background tasks' button. */
+  tasks?: ReactNode
+  /** Ends the turn. Left out where nothing here can. */
+  onStop?: () => void
+  /** Goes to what it waits for, while it waits for the person. */
+  onShow?: () => void
+  /** Nothing follows in the box. */
+  last?: boolean
 }
 
-/** What the agent is doing right now, in words (the desktop's `ChatWorking.vue`). */
+/** Where a turn steered on its way began: a steer puts your message and an empty reply behind the one still going on. */
+function turnStart(messages: readonly Message[]): { at: number; steered: boolean } {
+  const asked = (from: number) => { let i = from; while (i >= 0 && messages[i]!.role !== 'user') i--; return i }
+  let at = asked(messages.length - 1)
+  let steered = false
+  while (at > 0) {
+    const before = messages[at - 1]!
+    if (before.role !== 'agent' || before.outcome || before.idle || messages.at(-1)?.role !== 'agent') break
+    const earlier = asked(at - 1)
+    if (earlier < 0) break
+    at = earlier
+    steered = true
+  }
+  return { at, steered }
+}
+
+/** Only the conversation is being compacted: asked for with `/compact`, or by the desktop in a break. */
+function compacting(t: Thread): boolean {
+  const last = t.messages.at(-1)
+  if (last?.role !== 'agent' || last.parts.length) return false
+  if (last.idle) return true
+  const asked = t.messages.at(-2)
+  return cliOf(t.agent) === 'claude' && asked?.role === 'user' && asked.parts.some(p => p.type === 'text' && /^\/compact(\s|$)/.test(p.text))
+}
+
+/** What the agent is doing right now, in words (the desktop's `ChatWorking.vue`), in the language shown now. */
 export function workingActivity(t: Thread, waitingOnTasks = 0, reconnectingTo: string | null = null): string {
   const agent = AGENTS[t.agent].name
-  if (t.status === 'queued' && t.awaitingWorktree) return 'Making a worktree'
-  if (t.status === 'queued') return `Starting ${agent}`
-  if (t.status === 'waiting') return `Waiting for your ${waitingFor(t)}`
-  if (reconnectingTo) return `Reconnecting to ${reconnectingTo}…`
-  if (waitingOnTasks) return `Waiting for ${waitingOnTasks} background task${waitingOnTasks === 1 ? '' : 's'}`
+  if (t.status === 'queued' && t.awaitingWorktree) return say('chat.working.making', { term: say('chat.terms.worktree') })
+  if (t.status === 'queued') return say('chat.working.starting', { agent })
+  if (t.status === 'waiting') return say(`chat.working.waitingFor.${waitingFor(t)}`)
+  if (reconnectingTo) return say('chat.working.reconnecting', { name: reconnectingTo })
+  if (waitingOnTasks) return say('shell.sidebar.waitingOnTasks', {}, waitingOnTasks)
+  if (compacting(t)) return say('chat.working.compacting')
   const last = t.messages[t.messages.length - 1]
   const part = last?.role === 'agent' ? last.parts[last.parts.length - 1] : undefined
-  if (!part) return `${agent} is starting up`
-  if (part.type === 'thinking' && part.seconds === 0) return 'Thinking'
-  if (part.type === 'text') return 'Writing'
-  if (part.type === 'tool' && part.status === 'running') {
-    switch (part.tool) {
-      case 'read': return 'Reading files'
-      case 'edit': return 'Editing a file'
-      case 'write': return 'Creating a file'
-      case 'bash': return 'Running a command'
-      case 'search': return 'Searching the project'
-      case 'web': return 'Looking something up online'
-      default: return part.label ? `${part.label} ${part.target}`.trim() : 'Using a tool'
+  if (!part) return turnStart(t.messages).steered ? say('chat.working.working') : say('chat.working.startingUp', { agent })
+  if (part.type === 'thinking' && part.seconds === 0) return say('chat.working.thinking')
+  if (part.type === 'text') return say('chat.working.writing')
+  if (part.type !== 'tool' || part.status !== 'running') return say('chat.working.working')
+  // The step in its own words, else what kind of thing it does and to what.
+  if (part.description) return part.description
+  const target = (part.target || '').split('\n')[0]!.trim()
+  switch (part.tool) {
+    case 'read':
+    case 'edit':
+    case 'write':
+      return target ? `${say(`chat.tool.doing.${part.tool}`)} ${baseName(target)}` : say(`chat.working.${part.tool}`)
+    case 'bash': {
+      const command = stripCd(target, [t.worktree, t.projectPath].map(f => (f ? parseEnvPath(f)?.dir ?? f : null)))
+      return command ? `${say('chat.tool.doing.bash')} ${command}` : say('chat.working.bash')
     }
+    case 'search':
+    case 'web':
+      return target ? `${say(`chat.tool.doing.${part.tool}`)} ${target}` : say(`chat.working.${part.tool}`)
+    default:
+      return part.label ? `${toolLabel(part.label)} ${target}`.trim() : say('chat.working.other')
   }
-  return 'Working'
 }
 
 /**
- * The live "the agent is at work" row under the conversation: the thread's ripeness dot, what it
- * is doing, three dots taking turns, and how long the turn has run. Present from the moment a
- * message is sent until the turn ends, so the chat never looks idle while something runs.
+ * The first line of the composer's box while the agent works: the thread's ripeness dot, what it is doing, for how long,
+ * its background tasks and the button that stops it. Present from the moment a message is sent until the turn ends, so
+ * the chat never looks idle while something runs.
  */
-export function ChatWorking({ thread: saved, waitingOnTasks = 0, reconnectingTo = null, elsewhere = null }: ChatWorkingProps) {
+export function ChatWorking({ thread: saved, waitingOnTasks = 0, reconnectingTo = null, elsewhere = null, tasks, onStop, onShow, last }: ChatWorkingProps) {
   const s = useStyles()
+  const tr = useT()
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000)
@@ -64,66 +112,39 @@ export function ChatWorking({ thread: saved, waitingOnTasks = 0, reconnectingTo 
   }, [])
 
   const thread = elsewhere ? { ...saved, status: elsewhere.status } : saved
-  // The turn started when the person's message was sent.
-  let startedAt = thread.updatedAt
-  for (let i = thread.messages.length - 1; i >= 0; i--) {
-    if (thread.messages[i]!.role === 'user') { startedAt = thread.messages[i]!.createdAt; break }
-  }
+  const startedAt = thread.messages[turnStart(thread.messages).at]?.createdAt ?? thread.updatedAt
   const waiting = thread.status === 'waiting'
   // The open approval or question is on the other computer's screen, so the words are not "your approval".
-  const activity = elsewhere && waiting ? 'Waiting for you' : workingActivity(thread, waitingOnTasks, reconnectingTo)
+  const activity = elsewhere && waiting ? tr('m.composer.waitsForYou') : workingActivity(thread, waitingOnTasks, reconnectingTo)
   const caption = elsewhere ? elsewhereCaption(elsewhere, now) : null
   const elapsed = formatDuration(Math.max(0, now - startedAt))
+  const show = waiting && !elsewhere ? onShow : undefined
+  /** Beside the tasks' button there is no room for both: what it waits for has to be read whole. */
+  const under = waiting && !!tasks
 
   return (
-    <View style={s.row} accessibilityRole="progressbar" accessibilityLiveRegion="polite" accessibilityLabel={`${activity}${caption ? `, ${caption}` : ''}, ${elapsed}`}>
-      <RipenessDot status={thread.status} size={14} />
-      <View style={s.words}>
-        <Text variant="bodySm" tone={waiting ? 'waiting' : reconnectingTo ? 'muted' : 'fg'} style={s.label} numberOfLines={1}>{activity}</Text>
-        {caption ? <Text variant="caption" tone="subtle" numberOfLines={1}>{caption}</Text> : null}
+    <ComposerRow
+      leading={<RipenessDot status={thread.status} />}
+      onPress={show}
+      label={`${activity}, ${elapsed}`}
+      hint={tr('m.composer.showWaiting')}
+      last={last}
+      end={tasks || (onStop && !elsewhere)
+        ? <>{tasks}{onStop && !elsewhere ? <View><Button label={tr('chat.stop')} size="sm" haptic="medium" onPress={onStop} /></View> : null}</>
+        : undefined}
+    >
+      <View style={s.line}>
+        <Text variant="bodySm" tone={waiting ? 'waiting' : 'fg'} numberOfLines={under ? 3 : waiting ? 2 : 1} style={s.activity} accessibilityLiveRegion="polite">{activity}</Text>
+        {under ? null : <Text variant="bodySm" tone="subtle" tabular numberOfLines={1} style={s.elapsed}>{elapsed}</Text>}
       </View>
-      {waiting ? null : <Dots />}
-      <Text variant="bodySm" tone="subtle" tabular numberOfLines={1} style={s.elapsed}>{elapsed}</Text>
-    </View>
+      {under ? <Text variant="caption" tone="subtle" tabular>{elapsed}</Text> : null}
+      {caption ? <Text variant="caption" tone="subtle" numberOfLines={2}>{caption}</Text> : null}
+    </ComposerRow>
   )
 }
 
-/** Three dots that take turns: unmistakably "in progress" without shouting. */
-function Dots() {
-  const s = useStyles()
-  const reduced = useReducedMotion()
-  const dots = useRef([0, 1, 2].map(() => new Animated.Value(0))).current
-  useEffect(() => {
-    if (reduced) return
-    const loops = dots.map((v, i) => Animated.loop(Animated.sequence([
-      Animated.delay(i * 150),
-      Animated.timing(v, { toValue: 1, duration: 360, easing: easeInOut, useNativeDriver: true }),
-      Animated.timing(v, { toValue: 0, duration: 360, easing: easeInOut, useNativeDriver: true }),
-      Animated.delay(480 - i * 150),
-    ])))
-    loops.forEach(l => l.start())
-    return () => loops.forEach(l => l.stop())
-  }, [reduced, dots])
-  return (
-    <View style={s.dots} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      {dots.map((v, i) => (
-        <Animated.View
-          key={i}
-          style={[s.dot, {
-            opacity: v.interpolate({ inputRange: [0, 1], outputRange: [0.25, 1] }),
-            transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [0, -2] }) }],
-          }]}
-        />
-      ))}
-    </View>
-  )
-}
-
-const useStyles = makeStyles(t => ({
-  row: { flexDirection: 'row', alignItems: 'center', gap: space[2], minHeight: touch.min - 8 },
-  words: { flexShrink: 1 },
+const useStyles = makeStyles(() => ({
+  line: { flexDirection: 'row', alignItems: 'baseline', gap: space[2] },
+  activity: { flexShrink: 1 },
   elapsed: { flexShrink: 0 },
-  label: t.fonts.medium,
-  dots: { flexDirection: 'row', gap: 3, marginLeft: -3, marginRight: space[1] },
-  dot: { width: 3.5, height: 3.5, borderRadius: 2, backgroundColor: t.colors.fg },
 }))

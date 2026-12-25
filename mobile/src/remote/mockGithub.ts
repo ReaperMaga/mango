@@ -1,7 +1,7 @@
-import type { GhJob } from '~/types/ipc'
+import type { GhJob, GhOpenItems } from '~/types/ipc'
 import {
-  GITHUB_HOST, checkedTarget, jobFromJson, mergeFailure, parseJobUrl, splitLog,
-  type GhDetail, type GhState, type GhTarget,
+  GITHUB_HOST, checkedTarget, jobFromJson, mergeFailure, newestFirst, parseJobUrl, splitLog,
+  type GhDetail, type GhTarget,
 } from './github'
 
 /**
@@ -165,8 +165,45 @@ ${SIMULATED}`,
   ]
 }
 
-/** What the list shows of an item. */
-export const stateOf = (d: GhDetail): GhState => ({ kind: d.kind, title: d.title, state: d.state, stateReason: d.stateReason })
+/** Open in every mock repository beside its own story, so there is something to pick from: number, title, hours since, branch, draft. */
+const OPEN: [number: number, title: string, hours: number, branch?: string, draft?: boolean][] = [
+  [120, 'Bump the Node image to 24', 26, 'chore/node-24'],
+  [121, 'Order export times out for shops with many orders', 6],
+  [122, 'Draft: move the price rules out of the checkout', 9, 'refactor/price-rules', true],
+  [123, 'Document the webhook signatures', 74],
+  [124, 'Retry failed webhooks with a growing delay', 2, 'feat/webhook-retry'],
+  [125, 'Dates in the invoice are off by one day west of Greenwich', 49],
+  [126, 'Keep the reservation, the payment and the order in one transaction so a crash between any two of them can never leave stock held for an order that nobody placed', 14, 'fix/one-transaction-for-reservation-payment-and-order-so-stock-is-never-held'],
+  [127, 'Search ignores accents', 120],
+]
+
+function openItems(owner: string, repo: string): GhDetail[] {
+  return OPEN.map(([number, title, hours, branch, draft]) => ({
+    ...BASE,
+    kind: branch ? 'pr' : 'issue', owner, repo, number, url: `https://github.com/${owner}/${repo}/${branch ? 'pull' : 'issues'}/${number}`,
+    title, state: draft ? 'draft' : 'open', createdAt: ago(hours + 20), updatedAt: ago(hours), body: SIMULATED,
+    ...(branch ? {
+      headRef: branch, baseRef: 'main', additions: 24, deletions: 6, changedFiles: 3, reviewDecision: 'review_required' as const,
+      headSha: number.toString(16).padStart(40, '0'), mergeable: 'mergeable' as const, mergeState: draft ? 'draft' as const : 'clean' as const,
+      mergeMethods: ['merge', 'squash', 'rebase'] as GhDetail['mergeMethods'], defaultMergeMethod: 'squash' as const, canMerge: true,
+    } : {}),
+  }))
+}
+
+/** The one the desktop's demo chats link (`~/utils/demoThreads`), in the repository they name. */
+const demoPull = (owner: string, repo: string): GhDetail => ({
+  ...BASE,
+  kind: 'pr', owner, repo, number: 178, url: `https://github.com/${owner}/${repo}/pull/178`,
+  title: 'ci: install linux build packages when the apt cache comes back empty',
+  state: 'open', author: { login: 'you', avatarUrl: null }, createdAt: ago(1), updatedAt: ago(0.5),
+  body: `The cached package set can restore empty, and the Linux build then fails at link time. CI now installs the packages the cache missed.\n\n${SIMULATED}`,
+  labels: [{ name: 'ci', color: 'c5def5' }],
+  headRef: 'ci/apt-cache-fallback', baseRef: 'main', additions: 9, deletions: 1, changedFiles: 1,
+  reviewDecision: 'review_required', checks: 'success',
+  checkRuns: [{ name: 'Build (Linux)', workflow: 'CI', state: 'success', url: null, description: null, required: true }],
+  headSha: '1780'.padStart(40, '0'), mergeable: 'mergeable', mergeState: 'clean',
+  mergeMethods: ['merge', 'squash', 'rebase'], defaultMergeMethod: 'squash', canMerge: true,
+})
 
 const keyOf = (t: Pick<GhTarget, 'owner' | 'repo' | 'number'>) => `github.com/${t.owner}/${t.repo}#${t.number}`.toLowerCase()
 
@@ -175,9 +212,6 @@ const keyOf = (t: Pick<GhTarget, 'owner' | 'repo' | 'number'>) => `github.com/${
  * state (the shop-admin draft).
  */
 export const MOCK_SIGNED_OUT = new Set(['github.com/acme/shop-admin#42'])
-
-/** The linked items by key, as the list reads them (`ghItem`). */
-export const MOCK_GITHUB_ITEMS: Record<string, GhState> = Object.fromEntries(items().map(d => [keyOf(d), stateOf(d)]))
 
 /* ---------- GitHub Actions jobs ---------- */
 
@@ -328,6 +362,8 @@ function jobAnswer(plan: JobPlan): { json: object; log: string | null } {
 export const mockRepoOf = (folder: string): { owner: string; repo: string } => ({ owner: 'acme', repo: folder })
 
 export interface MockGithub {
+  /** The open pull requests and issues of a repository; each can then be read in full. */
+  open(repo: { owner: string; repo: string }): GhOpenItems
   /** An item in full; throws the real messages (signed out, no such item, no such repository). */
   detail(t: GhTarget, instance: string): GhDetail
   merge(t: GhTarget, method: string, headSha: string, instance: string): void
@@ -344,8 +380,15 @@ export function createMockGithub(): MockGithub {
 
   const signedOut = (instance: string) => `The GitHub CLI in ${instance} is not signed in. Run gh auth login in its terminal, then try again.`
 
+  /** Every repository of the preview's account has some; what changed one here stays. */
+  function seed(repo: { owner: string; repo: string }) {
+    const has = repo.owner === 'acme' ? openItems(repo.owner, repo.repo) : repo.owner === 'you' ? [demoPull(repo.owner, repo.repo)] : []
+    for (const d of has) if (!known.has(keyOf(d))) known.set(keyOf(d), d)
+  }
+
   function detail(t: GhTarget, instance: string): GhDetail {
     const c = checkedTarget(t)
+    seed(c)
     const key = keyOf(c)
     if (MOCK_SIGNED_OUT.has(key)) throw new Error(signedOut(instance))
     const found = known.get(key)
@@ -358,6 +401,13 @@ export function createMockGithub(): MockGithub {
 
   return {
     detail,
+
+    open(repo) {
+      seed(repo)
+      const items = [...known.values()].filter(d => d.owner === repo.owner && d.repo === repo.repo).flatMap(({ kind, url, number, title, state, headRef, author, updatedAt }) =>
+        state === 'open' || state === 'draft' ? [{ kind, url, number, title, state, headRef, author: author?.login ?? null, updatedAt }] : [])
+      return { provider: 'github', host: GITHUB_HOST, ...repo, items: newestFirst(items) }
+    },
 
     merge(t, method, headSha, instance) {
       const d = known.get(keyOf(detail(t, instance)))!

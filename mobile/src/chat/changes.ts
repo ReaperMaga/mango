@@ -1,9 +1,10 @@
 import type { DiffLine, Message, Part } from '~/types/chat'
 import { changeTree, folderPaths, turnChanges, type ChangedFile, type ChangeNode } from '~/utils/turnChanges'
+import { t } from '@/i18n'
 
 /**
  * The files an agent reply changed, for `ChatChanges.tsx`. The derivation itself is the desktop's
- * (`app/utils/turnChanges.ts`, shared); this adds what the phone's list needs around it. Pure.
+ * (`app/utils/turnChanges.ts`, shared); this adds what the phone's list needs around it. No React.
  */
 export { changeTree, folderPaths, turnChanges, type ChangedFile, type ChangeNode }
 
@@ -35,16 +36,16 @@ export function initiallyClosed(files: ChangedFile[], tree: ChangeNode[]): Set<s
 }
 
 export function totals(files: ChangedFile[]): { add: number; del: number } {
-  return files.reduce((t, f) => ({ add: t.add + f.add, del: t.del + f.del }), { add: 0, del: 0 })
+  return files.reduce((sum, f) => ({ add: sum.add + f.add, del: sum.del + f.del }), { add: 0, del: 0 })
 }
 
 /**
  * What the chat's latest reply changed, for its row in a list: how many files and the lines added
  * and removed, or null when the reply (or the chat) changed none through the agent's edit tools.
  */
-export function replyFootprint(t: { messages: readonly Message[] }): { files: number; add: number; del: number } | null {
-  for (let i = t.messages.length - 1; i >= 0; i--) {
-    const m = t.messages[i]!
+export function replyFootprint(chat: { messages: readonly Message[] }): { files: number; add: number; del: number } | null {
+  for (let i = chat.messages.length - 1; i >= 0; i--) {
+    const m = chat.messages[i]!
     if (m.role !== 'agent') continue
     const files = turnChanges(m.parts)
     if (!files.length) return null
@@ -55,9 +56,9 @@ export function replyFootprint(t: { messages: readonly Message[] }): { files: nu
 
 /** "3 files · +42 −7": a footprint in a line. */
 export const footprintLabel = (f: { files: number; add: number; del: number }) =>
-  `${f.files} ${f.files === 1 ? 'file' : 'files'} · +${f.add} −${f.del}`
+  `${t('m.chat.files', undefined, f.files)} · +${f.add} −${f.del}`
 
-export const changedFilesLabel = (n: number) => `${n} changed file${n === 1 ? '' : 's'}`
+export const changedFilesLabel = (n: number) => t('chat.changes.count', undefined, n)
 
 /**
  * The git change for a file the reply changed, or null when it has none left (committed since, or
@@ -96,5 +97,5 @@ export function editsOf(parts: Part[], file: string, childMessages: (id: string)
   }
   visit(parts, 0)
   if (edits.length < 2) return edits[0] ?? []
-  return edits.flatMap((lines, i) => (lines[0]?.kind === 'hunk' ? lines : [{ kind: 'hunk' as const, text: `Edit ${i + 1} of ${edits.length}` }, ...lines]))
+  return edits.flatMap((lines, i) => (lines[0]?.kind === 'hunk' ? lines : [{ kind: 'hunk' as const, text: t('m.chat.editOf', { at: i + 1, total: edits.length }) }, ...lines]))
 }

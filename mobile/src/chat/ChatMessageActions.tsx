@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { View } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
-import { Copy, GitBranch, Pencil, Pin, PinOff, RefreshCw } from 'lucide-react-native'
+import { Copy, GitFork, Pencil, Pin, PinOff, RefreshCw, Reply } from 'lucide-react-native'
+import { formatLocale, useT } from '@/i18n'
 import { makeStyles, space, useTheme } from '@/theme'
-import { Button, ButtonRow, ListRow, ListSection, Sheet, Text, TextField, haptic } from '@/ui'
+import { Button, icon, ListRow, ListSection, Sheet, TextField, haptic } from '@/ui'
 import { ConfirmBox } from '@/screens/ConfirmBox'
 import { isBusy, useThreads } from '@/state/threads'
 import { readOnlyChat } from '@/state/threadModel'
@@ -23,6 +24,7 @@ export function ChatMessageActions({ threadId, messageId, onClose, onBranched }:
   onBranched: (id: string) => void
 }) {
   const t = useTheme()
+  const tr = useT()
   const s = useStyles()
   const thread = useThreads(st => st.threads[threadId] ?? null)
   const message = thread?.messages.find(m => m.id === messageId) ?? null
@@ -39,7 +41,7 @@ export function ChatMessageActions({ threadId, messageId, onClose, onBranched }:
   const cuts = store.cutCount(threadId, message.id)
   const text = plainText(message)
   const user = message.role === 'user'
-  const icon = (Icon: typeof Copy) => <Icon size={20} strokeWidth={1.75} color={t.colors.fgSubtle} />
+  const gray = (Icon: typeof Copy) => <Icon size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />
 
   const saveEdit = () => {
     if (!draft.trim() && !message.attachments?.length) return
@@ -53,33 +55,52 @@ export function ChatMessageActions({ threadId, messageId, onClose, onBranched }:
     void store.regenerate(threadId, message.id)
   }
 
+  const canReply = writable && !!(text.trim() || (user && message.attachments?.length))
+  const sent = new Date(message.createdAt).toLocaleString(formatLocale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+
   return (
-    <Sheet visible onClose={onClose} title={mode === 'edit' ? 'Edit message' : 'Message'}>
+    <Sheet visible onClose={onClose} title={mode === 'edit' ? tr('chat.message.edit') : `${tr(user ? 'chat.message.you' : 'chat.message.agent')} · ${sent}`}>
       {mode === 'edit'
         ? (
             <View style={s.body}>
-              <TextField label="Message" value={draft} onChangeText={setDraft} multiline autoFocus style={s.field} />
-              <Text variant="caption" tone="subtle">
-                {cuts > 1 ? `Sending replaces this message and the ${cuts - 1} after it.` : 'Sending runs it again.'}
-              </Text>
-              <ButtonRow>
-                <Button label="Cancel" variant="ghost" onPress={() => setMode('menu')} />
-                <Button label="Send again" disabled={!draft.trim() && !message.attachments?.length} onPress={saveEdit} />
-              </ButtonRow>
+              <TextField value={draft} onChangeText={setDraft} accessibilityLabel={tr('chat.message.edit')} multiline autoFocus hint={cuts > 1 ? tr('chat.message.replaces', { n: cuts - 1 }) : undefined} />
+              <View style={s.acts}>
+                <Button label={tr('common.actions.cancel')} variant="ghost" onPress={() => setMode('menu')} />
+                <Button label={tr('chat.message.sendAgain')} variant="primary" disabled={!draft.trim() && !message.attachments?.length} onPress={saveEdit} />
+              </View>
             </View>
           )
-        : (
-            <View style={s.body}>
-              <ListSection>
-                {writable ? <ListRow title="Reply" accessory="none" onPress={() => {
-                  useThreads.setState(s => ({ replying: { ...s.replying, [threadId]: message.id } }))
-                  onClose()
-                }} /> : null}
+        : mode === 'again'
+          ? (
+              <ConfirmBox
+                title={tr('m.chat.againTitle')}
+                message={tr('m.chat.againBody', undefined, cuts - 1)}
+                keepLabel={tr('m.chat.againKeep')}
+                actionLabel={tr('chat.message.again')}
+                onKeep={() => setMode('menu')}
+                onConfirm={again}
+              />
+            )
+          : (
+              <ListSection footer={busy && writable ? tr('m.chat.actionsWait') : undefined}>
+                {canReply
+                  ? (
+                      <ListRow
+                        title={tr('chat.message.reply')}
+                        leading={gray(Reply)}
+                        accessory="none"
+                        onPress={() => {
+                          useThreads.setState(st => ({ replying: { ...st.replying, [threadId]: message.id } }))
+                          onClose()
+                        }}
+                      />
+                    )
+                  : null}
                 {text
                   ? (
                       <ListRow
-                        title="Copy"
-                        leading={icon(Copy)}
+                        title={tr('chat.message.copy')}
+                        leading={gray(Copy)}
                         accessory="none"
                         onPress={() => { void Clipboard.setStringAsync(text).then(() => haptic('success')); onClose() }}
                       />
@@ -88,23 +109,22 @@ export function ChatMessageActions({ threadId, messageId, onClose, onBranched }:
                 {writable
                   ? (
                       <ListRow
-                        title={message.pinned ? 'Unpin' : 'Pin'}
-                        subtitle="Pinned messages are listed first when you search the chat"
-                        leading={icon(message.pinned ? PinOff : Pin)}
+                        title={tr(message.pinned ? 'chat.message.unpin' : 'chat.message.pin')}
+                        leading={gray(message.pinned ? PinOff : Pin)}
                         accessory="none"
                         onPress={() => { haptic('select'); store.togglePin(threadId, message.id); onClose() }}
                       />
                     )
                   : null}
                 {writable && user
-                  ? <ListRow title="Edit and send again" leading={icon(Pencil)} accessory="none" disabled={busy} onPress={() => setMode('edit')} />
+                  ? <ListRow title={tr('chat.message.editAgain')} leading={gray(Pencil)} accessory="none" disabled={busy} onPress={() => setMode('edit')} />
                   : null}
-                {writable && !user
+                {writable && !user && !message.idle
                   ? (
                       <ListRow
-                        title="Ask again"
-                        subtitle={cuts > 1 ? `Removes ${cuts - 1} later message${cuts - 1 === 1 ? '' : 's'}` : undefined}
-                        leading={icon(RefreshCw)}
+                        title={tr('chat.message.again')}
+                        subtitle={cuts > 1 ? tr('m.chat.againRemoves', undefined, cuts - 1) : undefined}
+                        leading={gray(RefreshCw)}
                         accessory="none"
                         disabled={busy}
                         onPress={() => { if (cuts > 2) { haptic('warning'); setMode('again') } else again() }}
@@ -114,8 +134,9 @@ export function ChatMessageActions({ threadId, messageId, onClose, onBranched }:
                 {writable
                   ? (
                       <ListRow
-                        title="Branch into a new chat from here"
-                        leading={icon(GitBranch)}
+                        title={tr('chat.message.branch')}
+                        titleLines={2}
+                        leading={gray(GitFork)}
                         accessory="none"
                         onPress={() => {
                           const made = store.branchFrom(threadId, message.id)
@@ -128,26 +149,12 @@ export function ChatMessageActions({ threadId, messageId, onClose, onBranched }:
                     )
                   : null}
               </ListSection>
-              {busy && writable ? <Text variant="caption" tone="subtle">Editing and asking again wait until the agent has stopped.</Text> : null}
-              {mode === 'again'
-                ? (
-                    <ConfirmBox
-                      title="Ask again?"
-                      message={`The answer and the ${cuts - 1} message${cuts - 1 === 1 ? '' : 's'} after it are removed, and the question before it runs once more.`}
-                      keepLabel="Not now"
-                      actionLabel="Ask again"
-                      onKeep={() => setMode('menu')}
-                      onConfirm={again}
-                    />
-                  )
-                : null}
-            </View>
-          )}
+            )}
     </Sheet>
   )
 }
 
 const useStyles = makeStyles(() => ({
   body: { gap: space[4] },
-  field: { minHeight: 96 },
+  acts: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: space[2] },
 }))

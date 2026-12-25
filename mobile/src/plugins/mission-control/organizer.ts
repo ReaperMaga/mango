@@ -2,8 +2,9 @@ import { AGENTS, type Thread } from '~/types/chat'
 import { workdirOf } from '~/utils/worktrees'
 import { turnChanges } from '@/chat/changes'
 import { plainText } from '@/chat/find'
+import type { Translate } from '@/i18n'
+import { mission } from '@/i18n/messages/mission'
 import { projectName } from '@/screens/names'
-import { usageLabel } from './board'
 
 export interface Mark {
   pin?: boolean
@@ -14,8 +15,22 @@ export interface Mark {
   note?: string
 }
 
+/** The tags Mango finds by itself that are words, not names. A filter and a saved view keep the key, whatever the language. */
+const TAGS = { Bug: 'tagBug', Tests: 'tagTests' } as const
+const isOwn = (tag: string): tag is keyof typeof TAGS => Object.hasOwn(TAGS, tag)
+/** A tag as it is filtered by: Mango's own is the same one in every language it was written down in. */
+export const tagKey = (tag: string) => (Object.keys(TAGS) as Array<keyof typeof TAGS>).find(key => (mission[TAGS[key]] as readonly string[]).includes(tag)) ?? tag
+/** A tag as it is shown. */
+export const tagText = (tag: string, tr: Translate) => (isOwn(tag) ? tr(`m.mission.${TAGS[tag]}`) : tag)
+
+const eachTag = (tags: string, to: (tag: string) => string) => tags.replace(/[^,\s](?:[^,]*[^,\s])?/g, to)
+/** Tags as they are typed, and as they are kept: the same in every language, with the commas and spaces where they were put. */
+export const keptTags = (typed: string) => eachTag(typed, tagKey)
+/** Kept tags as they are shown, those an earlier version kept in another language too. */
+export const shownTags = (kept: string, tr: Translate) => eachTag(kept, tag => tagText(tagKey(tag), tr))
+
 export function topics(chat: Thread, mark: Mark = {}) {
-  if (mark.tags !== undefined) return mark.tags.split(',').map(s => s.trim()).filter(Boolean)
+  if (mark.tags !== undefined) return mark.tags.split(',').map(s => tagKey(s.trim())).filter(Boolean)
   const text = chat.title + ' ' + chat.messages.filter(m => m.role === 'user').slice(-3).map(plainText).join(' ')
   const hints = [
     ['Unity', /\b(unity|prefab|gameplay|shader)\b/i],
@@ -52,26 +67,29 @@ export function sharedFiles(active: Thread[]) {
 }
 
 export type Group = 'Status' | 'Project' | 'Agent' | 'Model' | 'Team'
-export function groupName(c: Thread, group: Group) {
+/** The group of chats no run made. */
+export const NO_RUN = 'none'
+/** What a chat is gathered under: a name that is one in every language (an agent, a model, a project), or a run's id. */
+export function groupKey(c: Thread, group: Group) {
   switch (group) {
     case 'Agent': return AGENTS[c.agent].name
     case 'Model': return AGENTS[c.agent].name + ' · ' + c.model
     case 'Project': return projectName(c.projectPath)
-    case 'Team': return c.team?.run ?? 'Independent chats'
-    default: return 'All chats'
+    case 'Team': return c.team?.run ?? NO_RUN
+    default: return ''
   }
 }
 
-export function usageReport(chats: Thread[], days: number, group: Group, now: number) {
+export function usageReport(chats: Thread[], days: number, group: Group, now: number, label: (chat: Pick<Thread, 'messages'>) => string) {
   const since = new Date(now)
   since.setHours(0, 0, 0, 0)
   since.setDate(since.getDate() - days + 1)
   const buckets = new Map<string, Thread['messages']>()
   for (const chat of chats) {
-    const name = group === 'Project' ? chat.projectPath : groupName(chat, group)
+    const name = group === 'Project' ? chat.projectPath : groupKey(chat, group)
     const messages = buckets.get(name) ?? []
     for (const m of chat.messages) if (m.createdAt >= +since && m.createdAt <= now && m.usage) messages.push(m)
     buckets.set(name, messages)
   }
-  return Array.from(buckets, ([name, messages]) => [name, usageLabel({ messages })] as const).filter(([, label]) => label)
+  return Array.from(buckets, ([name, messages]) => [name, label({ messages })] as const).filter(([, text]) => text)
 }

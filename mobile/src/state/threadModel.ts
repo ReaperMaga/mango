@@ -1,5 +1,5 @@
 import type { AgentId, Part, Thread } from '~/types/chat'
-import { AGENTS, isProvider } from '~/types/chat'
+import { AGENTS, isProvider, waitingFor } from '~/types/chat'
 import { normalizeCache, normalizeContext } from '~/agents/context'
 import { savedWorktree } from '~/agents/workdir'
 
@@ -34,14 +34,16 @@ export const stillMarked = (t: Pick<Thread, 'status' | 'archived'>, mark: Pick<S
  */
 export interface ElsewhereRun {
   status: 'queued' | 'running' | 'waiting'
+  /** What a waiting one asks for: loading the chat ends its open questions, so it is read before that too. */
+  asks?: 'approval' | 'answer'
   /** When that computer last saved the chat (ms): a run that stopped saving long ago may be gone. */
   at: number
 }
 
 /** The run another computer has going in this copy of a chat, if it has one. */
-export function runElsewhere(raw: Pick<Thread, 'status' | 'updatedAt'>): ElsewhereRun | null {
+export function runElsewhere(raw: Pick<Thread, 'status' | 'updatedAt' | 'messages'>): ElsewhereRun | null {
   if (raw.status !== 'running' && raw.status !== 'queued' && raw.status !== 'waiting') return null
-  return { status: raw.status, at: typeof raw.updatedAt === 'number' ? raw.updatedAt : 0 }
+  return { status: raw.status, at: typeof raw.updatedAt === 'number' ? raw.updatedAt : 0, ...(raw.status === 'waiting' ? { asks: waitingFor(raw) } : {}) }
 }
 
 /** A saving run writes at least every 15 s; a long tool call may go quiet, so only this long a silence is called out. */

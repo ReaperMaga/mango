@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import type { Translate } from '@/i18n'
+import { translate } from '@/i18n/translate'
 import { swipeActions, undoMessage } from './swipeActions'
 
-const ids = (status: Parameters<typeof swipeActions>[0]['status'], archived = false, elsewhere = false) => swipeActions({ status, archived }, elsewhere).map(a => a.id)
+const ids = (status: Parameters<typeof swipeActions>[0]['status'], archived = false, elsewhere = false) => swipeActions({ status, archived }, elsewhere)
 
 describe('swipeActions', () => {
   it('settles a chat that is in progress or failed, first, and offers to archive it', () => {
@@ -26,13 +28,16 @@ describe('swipeActions', () => {
 })
 
 describe('undoMessage', () => {
+  const en: Translate = (key, params, count) => translate('en', key, params, count)
+
   it('names the chat and what happened to it', () => {
-    expect(undoMessage('settle', 'Add dark mode')).toBe('Settled “Add dark mode”')
-    expect(undoMessage('unsettle', 'Add dark mode')).toBe('Moved “Add dark mode” back')
-    expect(undoMessage('archive', 'Add dark mode')).toBe('Archived “Add dark mode”')
+    expect(undoMessage('settle', 'Add dark mode', en)).toBe('Settled “Add dark mode”')
+    expect(undoMessage('unsettle', 'Add dark mode', en)).toBe('Reopened “Add dark mode”')
+    expect(undoMessage('archive', 'Add dark mode', en)).toBe('Archived “Add dark mode”')
+    expect(undoMessage('settle', 'Add dark mode', (key, params) => translate('de', key, params))).toBe('„Add dark mode“ erledigt')
   })
 
   it('has a word for a chat with no title', () => {
-    expect(undoMessage('settle', '  ')).toBe('Settled “Chat”')
+    expect(undoMessage('settle', '  ', en)).toBe('Settled “Chat”')
   })
 })

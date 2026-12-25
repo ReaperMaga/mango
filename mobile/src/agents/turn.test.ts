@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '~/agents/types'
 import type { Thread } from '~/types/chat'
+import { projectChats } from '@/screens/projectRows'
 
 vi.mock('@/remote', () => ({ backend: { real: true, spawnFor: () => { throw new Error('no spawning here') }, gitState: async () => ({ branch: 'feature/x' }) } }))
 vi.mock('@/remote/chatSync', () => ({ attachRemoteChats: vi.fn(), noteSaved: vi.fn() }))
@@ -90,7 +91,7 @@ describe('applying agent events (desktop parity)', () => {
     expect(child!.messages[0]).toMatchObject({ role: 'user', fromAgent: true, parts: [{ type: 'text', text: 'Find the store.' }] })
     expect(child!.messages[1]!.parts).toEqual([{ type: 'text', id: 'sub:1', text: 'Found it.' }])
     expect(done.parts[6]).toMatchObject({ childId: child!.id })
-    expect(store().byProject(PROJECT).map(x => x.id)).toEqual([id])
+    expect(projectChats(Object.values(store().threads), []).live.map(x => x.id)).toEqual([id])
   })
 
   it('ends an empty turn with an error notice and forgets a lost session', async () => {

@@ -1,9 +1,10 @@
-import { useState } from 'react'
-import { Pressable, TextInput, View } from 'react-native'
-import { Ban, Check, MessageCircleQuestionMark } from 'lucide-react-native'
+import { useRef, useState } from 'react'
+import { View, type TextInputInstance } from 'react-native'
 import type { AgentQuestion, Part, QuestionAnswers } from '~/types/chat'
-import { makeStyles, space, touch, useTheme } from '@/theme'
-import { Button, ButtonRow, Text, haptic } from '@/ui'
+import { useT } from '@/i18n'
+import { makeStyles, space } from '@/theme'
+import { Button, Checkbox, Radio, Text, TextField, edge, haptic, line } from '@/ui'
+import { askTitle } from './texts'
 
 export type QuestionPart = Extract<Part, { type: 'question' }>
 
@@ -22,36 +23,38 @@ const isOption = (q: AgentQuestion, v: string) => q.options.some(o => o.label ==
 /**
  * Questions for the person (the desktop's `ChatQuestion.vue`): Claude Code's AskUserQuestion,
  * Codex's request_user_input, an MCP server's form. While pending: each question with its options
- * (one, or several when it allows), an "Other" field where an answer may be typed (or only a field,
- * without options); then Answer or Dismiss. Secret answers are hidden as typed and never kept.
- * Settled: what was answered, in one quiet block.
+ * (one, or several when it allows), an answer in one's own words where it may be typed (its field is the
+ * last option, and typing picks it; without options there is only the field); then Dismiss or Answer. Secret
+ * answers are hidden as typed and never kept. Settled: what was answered, in a few quiet lines.
  */
 export function ChatQuestion({ part, agentName, onAnswer }: ChatQuestionProps) {
-  const t = useTheme()
+  const tr = useT()
   const s = useStyles()
   const [picked, setPicked] = useState<Picked[]>(() => part.questions.map((q) => {
     const preset = q.preset ?? []
     const text = preset.find(v => !isOption(q, v)) ?? ''
     return { labels: preset.filter(v => isOption(q, v)), other: !!text && q.options.length > 0, text }
   }))
+  /** The fields for one's own answer: picking it takes the keyboard there. */
+  const fields = useRef<Array<TextInputInstance | null>>([])
 
   const update = (qi: number, f: (p: Picked) => Picked) => setPicked(all => all.map((p, i) => (i === qi ? f(p) : p)))
   const toggle = (qi: number, label: string) => {
     const q = part.questions[qi]!
-    haptic('select')
     update(qi, p => q.multiSelect
       ? { ...p, labels: p.labels.includes(label) ? p.labels.filter(l => l !== label) : [...p.labels, label] }
       : { ...p, labels: [label], other: false })
   }
   const pickOther = (qi: number, on: boolean) => {
     const q = part.questions[qi]!
+    if (on) fields.current[qi]?.focus()
     update(qi, p => ({ ...p, other: on, labels: on && !q.multiSelect ? [] : p.labels }))
   }
-  const typeOther = (qi: number, text: string) => {
+  /** Something written picks the option it belongs to, as on the desktop. */
+  const type = (qi: number, text: string) => {
     const q = part.questions[qi]!
-    update(qi, p => (text.trim() && q.options.length
-      ? { ...p, text, other: true, labels: q.multiSelect ? p.labels : [] }
-      : { ...p, text }))
+    const own = !!text.trim() && q.options.length > 0
+    update(qi, p => ({ ...p, text, other: p.other || own, labels: own && !q.multiSelect ? [] : p.labels }))
   }
 
   const answerOf = (qi: number): string[] => {
@@ -66,8 +69,8 @@ export function ChatQuestion({ part, agentName, onAnswer }: ChatQuestionProps) {
     const own = (picked[qi]!.other || !q.options.length) ? picked[qi]!.text.trim() : ''
     if (own && q.format) {
       const n = Number(own)
-      if (!Number.isFinite(n)) return 'Enter a number.'
-      if (q.format === 'integer' && !Number.isInteger(n)) return 'Enter a whole number.'
+      if (!Number.isFinite(n)) return tr('chat.question.number')
+      if (q.format === 'integer' && !Number.isInteger(n)) return tr('chat.question.integer')
     }
     return ''
   }
@@ -78,237 +81,110 @@ export function ChatQuestion({ part, agentName, onAnswer }: ChatQuestionProps) {
     onAnswer(part.questions.map((_, i) => answerOf(i)))
   }
 
-  const title = part.title ?? (part.questions.length === 1 ? `${agentName} has a question` : `${agentName} has ${part.questions.length} questions`)
+  const title = part.title ? askTitle(part.title) : tr('chat.question.has', { agent: agentName }, part.questions.length)
 
   if (part.state === 'answered' && part.answers) {
     return (
-      <View style={s.done} accessibilityLabel="Your answers">
-        <View style={s.doneHead}>
-          <Check size={13} strokeWidth={2} color={t.colors.ripeQueuedFg} />
-          <Text variant="caption" tone="faint">{part.title ? `You answered ${part.title.replace(/ asks$/, '')}` : 'You answered'}</Text>
-        </View>
-        <View style={s.doneList}>
-          {part.questions.map((q, qi) => {
-            const a = part.answers?.[qi] ?? []
-            return (
-              <View key={qi} style={s.doneRow}>
-                <Text variant="caption" tone="subtle" style={s.doneQ}>{q.header || q.question}</Text>
-                <Text variant="caption" tone="muted" selectable style={s.doneA}>{a.length ? a.join(', ') : 'No answer'}</Text>
-              </View>
-            )
-          })}
-        </View>
+      <View style={s.done} role="group" accessibilityLabel={tr('chat.question.answers')}>
+        <Text variant="caption" tone="subtle">
+          {part.title ? tr('chat.question.answeredWho', { name: part.title.replace(/ asks$/, '') }) : tr('chat.question.answered')}
+        </Text>
+        {part.questions.map((q, qi) => (
+          <View key={qi} style={s.answered}>
+            <Text variant="caption" tone="subtle" style={s.asked}>{q.header || q.question}</Text>
+            <Text variant="caption" tone="muted" selectable style={s.answer}>{part.answers?.[qi]?.join(', ') || tr('chat.question.noAnswer')}</Text>
+          </View>
+        ))}
       </View>
     )
   }
   if (part.state !== 'pending') {
-    return (
-      <View style={[s.done, s.doneHead]}>
-        <Ban size={13} strokeWidth={2} color={t.colors.fgFaint} />
-        <Text variant="caption" tone="faint">{part.state === 'dismissed' ? 'You dismissed the question' : 'Not answered'}</Text>
-      </View>
-    )
+    return <Text variant="caption" tone="subtle" style={s.done}>{tr(part.state === 'dismissed' ? 'chat.question.dismissed' : 'chat.notAnswered')}</Text>
   }
 
   return (
-    <View style={s.card} accessibilityLabel={title}>
-      <View style={s.head}>
-        <MessageCircleQuestionMark size={17} strokeWidth={1.85} color={t.colors.ripeWaiting} />
-        <Text variant="bodySm" style={s.title}>{title}</Text>
-      </View>
-      {part.message ? <Text variant="bodySm" tone="muted" selectable style={s.message}>{part.message}</Text> : null}
+    <View style={s.card} role="group" accessibilityLabel={title}>
+      <Text variant="label">{title}</Text>
+      {part.message ? <Text variant="bodySm" tone="muted" selectable>{part.message}</Text> : null}
 
       {part.questions.map((q, qi) => {
         const p = picked[qi]!
         const problem = p.text.trim() ? problemOf(qi) : ''
+        const other = q.placeholder ?? tr('chat.question.other')
+        const field = (
+          <TextField
+            ref={(el) => { fields.current[qi] = el }}
+            style={s.answer}
+            value={p.text}
+            onChangeText={v => type(qi, v)}
+            placeholder={q.placeholder ?? tr(q.options.length ? 'chat.question.other' : q.format ? 'chat.question.aNumber' : 'chat.question.yourAnswer')}
+            accessibilityLabel={q.options.length ? tr('chat.question.ownAnswer', { question: q.question }) : q.question}
+            keyboardType={q.format ? (q.format === 'integer' ? 'number-pad' : 'decimal-pad') : 'default'}
+            secureTextEntry={q.secret}
+            autoCapitalize="none"
+            autoCorrect={!q.secret}
+            returnKeyType="done"
+            onSubmitEditing={submit}
+            error={problem && problem !== 'needed' ? problem : null}
+            hint={q.secret ? tr('chat.question.secret') : undefined}
+          />
+        )
         return (
-          <View key={qi} style={s.q}>
-            <View style={s.legend}>
-              {q.header ? <View style={s.tag}><Text variant="micro" tone="muted" style={s.tagText}>{q.header}</Text></View> : null}
-              <Text variant="bodySm" selectable style={s.qText}>{q.question}</Text>
-              {q.multiSelect ? <Text variant="caption" tone="faint">Pick any</Text> : q.optional ? <Text variant="caption" tone="faint">Optional</Text> : null}
-            </View>
-            {q.detail ? <Text variant="caption" tone="subtle" selectable style={s.detail}>{q.detail}</Text> : null}
-
-            <View style={s.options} accessibilityRole={q.multiSelect ? undefined : 'radiogroup'}>
-              {q.options.map((o, oi) => {
-                const on = p.labels.includes(o.label)
-                return (
-                  <Pressable
-                    key={oi}
-                    onPress={() => toggle(qi, o.label)}
-                    accessibilityRole={q.multiSelect ? 'checkbox' : 'radio'}
-                    accessibilityState={{ checked: on }}
-                    accessibilityLabel={o.description ? `${o.label}, ${o.description}` : o.label}
-                    style={({ pressed }) => [s.opt, on && s.optOn, pressed && !on && s.optPressed]}
-                  >
-                    <Mark multi={!!q.multiSelect} on={on} />
-                    <View style={s.copy}>
-                      <Text variant="bodySm" style={s.label}>{o.label}</Text>
-                      {o.description ? <Text variant="caption" tone="subtle">{o.description}</Text> : null}
-                    </View>
-                  </Pressable>
+          <View key={qi} style={s.question}>
+            <Text variant="bodySm" selectable>
+              {q.question}
+              {q.multiSelect || q.optional ? <Text variant="bodySm" tone="subtle"> · {tr(q.multiSelect ? 'chat.question.pickAny' : 'chat.question.optional')}</Text> : null}
+            </Text>
+            {q.detail ? <Text variant="caption" tone="subtle" selectable>{q.detail}</Text> : null}
+            {q.options.length
+              ? (
+                  <View accessibilityRole={q.multiSelect ? undefined : 'radiogroup'} accessibilityLabel={q.question}>
+                    {q.options.map((o, oi) => q.multiSelect
+                      ? <Checkbox key={oi} label={o.label} hint={o.description} value={p.labels.includes(o.label)} onChange={() => toggle(qi, o.label)} />
+                      : <Radio key={oi} label={o.label} hint={o.description} option={o.label} value={p.labels[0] ?? null} onChange={() => toggle(qi, o.label)} />)}
+                    {typed(q)
+                      ? (
+                          <View style={s.own}>
+                            {q.multiSelect
+                              ? <Checkbox bare label={other} value={p.other} onChange={on => pickOther(qi, on)} />
+                              : <Radio bare label={other} option="other" value={p.other ? 'other' : null} onChange={() => pickOther(qi, true)} />}
+                            {field}
+                          </View>
+                        )
+                      : null}
+                  </View>
                 )
-              })}
-              {typed(q) && q.options.length
-                ? (
-                    <View style={[s.opt, s.otherRow, p.other && s.optOn]}>
-                      <Pressable
-                        onPress={() => pickOther(qi, q.multiSelect ? !p.other : true)}
-                        hitSlop={12}
-                        accessibilityRole={q.multiSelect ? 'checkbox' : 'radio'}
-                        accessibilityState={{ checked: p.other }}
-                        accessibilityLabel="Other"
-                      >
-                        <Mark multi={!!q.multiSelect} on={p.other} />
-                      </Pressable>
-                      <TextInput
-                        value={p.text}
-                        onChangeText={v => typeOther(qi, v)}
-                        onFocus={() => { if (p.text.trim()) pickOther(qi, true) }}
-                        placeholder={q.placeholder ?? 'Other: answer in your own words'}
-                        placeholderTextColor={t.colors.fgFaint}
-                        selectionColor={t.colors.accent}
-                        cursorColor={t.colors.accent}
-                        keyboardAppearance={t.dark ? 'dark' : 'light'}
-                        secureTextEntry={q.secret}
-                        autoCapitalize="none"
-                        autoCorrect={!q.secret}
-                        accessibilityLabel={`Your own answer to: ${q.question}`}
-                        returnKeyType="done"
-                        onSubmitEditing={submit}
-                        style={s.otherField}
-                      />
-                    </View>
-                  )
-                : typed(q)
-                  ? (
-                      <TextInput
-                        value={p.text}
-                        onChangeText={v => typeOther(qi, v)}
-                        placeholder={q.placeholder ?? (q.format ? 'A number' : 'Your answer')}
-                        placeholderTextColor={t.colors.fgFaint}
-                        selectionColor={t.colors.accent}
-                        cursorColor={t.colors.accent}
-                        keyboardAppearance={t.dark ? 'dark' : 'light'}
-                        keyboardType={q.format ? (q.format === 'integer' ? 'number-pad' : 'decimal-pad') : 'default'}
-                        secureTextEntry={q.secret}
-                        autoCapitalize="none"
-                        autoCorrect={!q.secret}
-                        accessibilityLabel={q.question}
-                        returnKeyType="done"
-                        onSubmitEditing={submit}
-                        style={[s.field, !!problem && s.fieldBad]}
-                      />
-                    )
-                  : null}
-            </View>
-            {problem && problem !== 'needed' ? <Text variant="caption" tone="error" accessibilityRole="alert" style={s.note}>{problem}</Text> : null}
-            {q.secret ? <Text variant="caption" tone="faint" style={s.note}>Hidden as you type, and not kept in the chat.</Text> : null}
+              : field}
           </View>
         )
       })}
 
-      <ButtonRow style={s.actions}>
-        <Button label="Answer" variant="primary" disabled={!ready} onPress={submit} />
-        <Button label="Dismiss" variant="ghost" haptic="light" onPress={() => onAnswer(null)} />
-      </ButtonRow>
-    </View>
-  )
-}
-
-/** The radio dot or checkbox: Inset Well at rest, Ripe Mango filled when picked. */
-function Mark({ multi, on }: { multi: boolean; on: boolean }) {
-  const t = useTheme()
-  const s = useStyles()
-  return (
-    <View style={[s.mark, multi ? s.box : s.dot, on && s.markOn]}>
-      {on && multi ? <Check size={12} strokeWidth={3} color={t.colors.accentFg} /> : null}
-      {on && !multi ? <View style={s.dotCore} /> : null}
+      <View style={s.acts}>
+        <Button label={tr('chat.question.dismiss')} haptic="light" onPress={() => onAnswer(null)} />
+        <Button label={tr('chat.question.answer')} variant="primary" disabled={!ready} onPress={submit} />
+      </View>
     </View>
   )
 }
 
 const useStyles = makeStyles(t => ({
+  // From 8 to 8, its text on the text edge.
   card: {
-    marginVertical: 6,
-    padding: space[3],
-    borderRadius: t.radius.md,
+    gap: space[2],
+    marginVertical: space[2],
+    marginHorizontal: -edge.fill,
+    paddingVertical: space[3],
+    paddingHorizontal: edge.fill - line.box,
+    borderRadius: t.radius.lg,
     borderCurve: 'continuous',
-    borderWidth: 1,
-    borderColor: t.colors.waitingLine,
-    backgroundColor: t.colors.waitingWash,
-    boxShadow: t.shadow.soft,
-  },
-  head: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
-  title: { flex: 1, ...t.fonts.semibold },
-  message: { marginTop: space[2] },
-  q: { marginTop: space[4] },
-  legend: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginBottom: space[2] },
-  tag: {
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: t.radius.xs,
-    backgroundColor: t.colors.bgHover,
-    borderWidth: 1,
-    borderColor: t.colors.lineSoft,
-  },
-  tagText: { ...t.fonts.medium },
-  qText: { ...t.fonts.medium, color: t.colors.fg, flexShrink: 1 },
-  detail: { marginTop: -4, marginBottom: space[2] },
-  options: { gap: 6 },
-  opt: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: space[3],
-    minHeight: touch.min,
-    paddingVertical: 11,
-    paddingHorizontal: space[3],
-    borderRadius: t.radius.sm,
-    borderCurve: 'continuous',
-    borderWidth: 1,
-    borderColor: t.colors.lineSoft,
-    backgroundColor: t.colors.bgPanel,
-  },
-  optOn: { borderColor: t.colors.accentLine, backgroundColor: t.colors.accentWash },
-  optPressed: { backgroundColor: t.colors.bgRaised, borderColor: t.colors.lineStrong },
-  copy: { flex: 1, minWidth: 0, gap: 1 },
-  label: { ...t.fonts.medium, color: t.colors.fg },
-  mark: {
-    width: 18,
-    height: 18,
-    marginTop: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1.5,
-    borderColor: t.colors.lineStrong,
-    backgroundColor: t.colors.bgInset,
-  },
-  dot: { borderRadius: t.radius.pill },
-  box: { borderRadius: t.radius.xs },
-  markOn: { borderColor: t.colors.accent, backgroundColor: t.colors.accent },
-  dotCore: { width: 6, height: 6, borderRadius: t.radius.pill, backgroundColor: t.colors.accentFg },
-  otherRow: { alignItems: 'center', paddingVertical: 0 },
-  otherField: { flex: 1, minHeight: touch.min - 2, paddingVertical: 0, color: t.colors.fg, ...t.fonts.regular, fontSize: t.fontSize.bodySm },
-  field: {
-    minHeight: touch.min,
-    paddingHorizontal: space[3],
-    borderRadius: t.radius.sm,
-    borderCurve: 'continuous',
-    borderWidth: 1,
+    borderWidth: line.box,
     borderColor: t.colors.line,
-    backgroundColor: t.colors.bgInset,
-    color: t.colors.fg,
-    ...t.fonts.regular,
-    fontSize: t.fontSize.body,
   },
-  fieldBad: { borderColor: t.colors.errorLineStrong },
-  note: { marginTop: space[1] },
-  actions: { marginTop: space[4] },
-  done: { marginLeft: 26, marginBottom: space[1] },
-  doneHead: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 24 },
-  doneList: { marginLeft: 19, marginTop: 2, gap: 2 },
-  doneRow: { flexDirection: 'row', gap: space[3] },
-  doneQ: { flexShrink: 0, maxWidth: '45%' },
-  doneA: { flex: 1 },
+  question: { gap: space[1], marginTop: space[1] },
+  acts: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: space[2], marginTop: space[1] },
+  own: { flexDirection: 'row' },
+  done: { gap: space[1], paddingVertical: space[1] },
+  answered: { flexDirection: 'row', gap: space[3] },
+  asked: { flexShrink: 0, maxWidth: '45%' },
+  answer: { flex: 1 },
 }))

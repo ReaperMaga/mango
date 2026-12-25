@@ -7,37 +7,42 @@ import type { MonoFont, UiFont } from './look'
  */
 export interface FontFace {
   fontFamily?: string
-  fontWeight?: '400' | '500' | '600' | '700'
+  fontWeight?: '400' | '500'
   fontStyle?: 'italic'
 }
 
 export interface Fonts {
   regular: FontFace
+  /** The second of the two weights (DESIGN.md): names and headings. */
+  strong: FontFace
+  /** `strong` under its older names. */
   medium: FontFace
   semibold: FontFace
   bold: FontFace
   /** Emphasis in agent prose. */
   italic: FontFace
   mono: FontFace
+  monoStrong: FontFace
+  /** `monoStrong` under its older names. */
   monoMedium: FontFace
   monoSemibold: FontFace
 }
 
 /** The family names the .ttf files are registered under (`@expo-google-fonts/*` calls them these). */
-interface Family { regular: string; medium: string; semibold: string; bold: string; italic: string | null }
+interface Family { regular: string; strong: string; italic: string | null }
 
 const SANS: Record<Exclude<UiFont, 'system'>, Family> = {
-  inter: { regular: 'Inter_400Regular', medium: 'Inter_500Medium', semibold: 'Inter_600SemiBold', bold: 'Inter_700Bold', italic: 'Inter_400Regular_Italic' },
-  geist: { regular: 'Geist_400Regular', medium: 'Geist_500Medium', semibold: 'Geist_600SemiBold', bold: 'Geist_700Bold', italic: 'Geist_400Regular_Italic' },
-  'dm-sans': { regular: 'DMSans_400Regular', medium: 'DMSans_500Medium', semibold: 'DMSans_600SemiBold', bold: 'DMSans_700Bold', italic: 'DMSans_400Regular_Italic' },
-  manrope: { regular: 'Manrope_400Regular', medium: 'Manrope_500Medium', semibold: 'Manrope_600SemiBold', bold: 'Manrope_700Bold', italic: null },
+  inter: { regular: 'Inter_400Regular', strong: 'Inter_500Medium', italic: 'Inter_400Regular_Italic' },
+  geist: { regular: 'Geist_400Regular', strong: 'Geist_500Medium', italic: 'Geist_400Regular_Italic' },
+  'dm-sans': { regular: 'DMSans_400Regular', strong: 'DMSans_500Medium', italic: 'DMSans_400Regular_Italic' },
+  manrope: { regular: 'Manrope_400Regular', strong: 'Manrope_500Medium', italic: null },
 }
 
-const MONO: Record<Exclude<MonoFont, 'system'>, { regular: string; medium: string; semibold: string }> = {
-  'jetbrains-mono': { regular: 'JetBrainsMono_400Regular', medium: 'JetBrainsMono_500Medium', semibold: 'JetBrainsMono_600SemiBold' },
-  'fira-code': { regular: 'FiraCode_400Regular', medium: 'FiraCode_500Medium', semibold: 'FiraCode_600SemiBold' },
-  'source-code-pro': { regular: 'SourceCodePro_400Regular', medium: 'SourceCodePro_500Medium', semibold: 'SourceCodePro_600SemiBold' },
-  'geist-mono': { regular: 'GeistMono_400Regular', medium: 'GeistMono_500Medium', semibold: 'GeistMono_600SemiBold' },
+const MONO: Record<Exclude<MonoFont, 'system'>, { regular: string; strong: string }> = {
+  'jetbrains-mono': { regular: 'JetBrainsMono_400Regular', strong: 'JetBrainsMono_500Medium' },
+  'fira-code': { regular: 'FiraCode_400Regular', strong: 'FiraCode_500Medium' },
+  'source-code-pro': { regular: 'SourceCodePro_400Regular', strong: 'SourceCodePro_500Medium' },
+  'geist-mono': { regular: 'GeistMono_400Regular', strong: 'GeistMono_500Medium' },
 }
 
 /** The phone's own monospace: Menlo on iOS (a browser falls back to its own). */
@@ -48,7 +53,7 @@ export function familiesFor(ui: UiFont, mono: MonoFont): string[] {
   const out: string[] = []
   if (ui !== 'system') {
     const f = SANS[ui]
-    out.push(f.regular, f.medium, f.semibold, f.bold)
+    out.push(f.regular, f.strong)
     if (f.italic) out.push(f.italic)
   }
   if (mono !== 'system') out.push(...Object.values(MONO[mono]))
@@ -56,34 +61,21 @@ export function familiesFor(ui: UiFont, mono: MonoFont): string[] {
 }
 
 export function buildFonts(ui: UiFont, mono: MonoFont): Fonts {
-  const sans: Pick<Fonts, 'regular' | 'medium' | 'semibold' | 'bold' | 'italic'> = ui === 'system'
-    ? {
-        regular: { fontWeight: '400' },
-        medium: { fontWeight: '500' },
-        semibold: { fontWeight: '600' },
-        bold: { fontWeight: '700' },
-        italic: { fontWeight: '400', fontStyle: 'italic' },
-      }
-    : (() => {
-        const f = SANS[ui]
-        return {
-          regular: { fontFamily: f.regular },
-          medium: { fontFamily: f.medium },
-          semibold: { fontFamily: f.semibold },
-          bold: { fontFamily: f.bold },
-          // A font without an italic keeps its regular face; the style asks the system to slant it where it can.
-          italic: f.italic ? { fontFamily: f.italic } : { fontFamily: f.regular, fontStyle: 'italic' as const },
-        }
-      })()
-  const code: Pick<Fonts, 'mono' | 'monoMedium' | 'monoSemibold'> = mono === 'system'
-    ? {
-        mono: { fontFamily: SYSTEM_MONO, fontWeight: '400' },
-        monoMedium: { fontFamily: SYSTEM_MONO, fontWeight: '500' },
-        monoSemibold: { fontFamily: SYSTEM_MONO, fontWeight: '600' },
-      }
-    : (() => {
-        const f = MONO[mono]
-        return { mono: { fontFamily: f.regular }, monoMedium: { fontFamily: f.medium }, monoSemibold: { fontFamily: f.semibold } }
-      })()
-  return { ...sans, ...code }
+  const sans = ui === 'system' ? null : SANS[ui]
+  const code = mono === 'system' ? null : MONO[mono]
+  const strong: FontFace = sans ? { fontFamily: sans.strong } : { fontWeight: '500' }
+  const monoStrong: FontFace = code ? { fontFamily: code.strong } : { fontFamily: SYSTEM_MONO, fontWeight: '500' }
+  return {
+    regular: sans ? { fontFamily: sans.regular } : { fontWeight: '400' },
+    strong,
+    medium: strong,
+    semibold: strong,
+    bold: strong,
+    // A font without an italic keeps its regular face; the style asks the system to slant it where it can.
+    italic: sans ? (sans.italic ? { fontFamily: sans.italic } : { fontFamily: sans.regular, fontStyle: 'italic' }) : { fontWeight: '400', fontStyle: 'italic' },
+    mono: code ? { fontFamily: code.regular } : { fontFamily: SYSTEM_MONO, fontWeight: '400' },
+    monoStrong,
+    monoMedium: monoStrong,
+    monoSemibold: monoStrong,
+  }
 }

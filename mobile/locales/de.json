@@ -1,0 +1,8 @@
+{
+  "ios": {
+    "NSCameraUsageDescription": "Mango verwendet die Kamera, um den Freigabecode einer Umgebung zu scannen und Fotos an eine Nachricht anzuhängen.",
+    "NSPhotoLibraryUsageDescription": "Mango hängt die Fotos, die du auswählst, an eine Nachricht für deinen Coding-Agenten an.",
+    "NSMicrophoneUsageDescription": "Mango verwendet das Mikrofon, während du eine Nachricht diktierst.",
+    "NSSpeechRecognitionUsageDescription": "Mango wandelt dein Diktat in Text um, und zwar auf diesem iPhone, wo iOS das unterstützt."
+  }
+}

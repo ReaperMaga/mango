@@ -1,14 +1,13 @@
 <script setup lang="ts">
 import { ChevronDown, ChevronRight, Copy, Ellipsis, GitPullRequest, ListChecks, MessageSquare, MessageSquareText, Target } from 'lucide-vue-next'
 import type { MenuItem } from '~/types/ui'
-import type { TeamMessage } from '~/types/orchestration'
 import { useRunWires, isListed, type Wire } from '~/composables/runWires'
 import type { RunData } from '~/composables/runWorkspace'
 import { stepDot, useStepWords } from '~/composables/runStepWords'
 import { openExternal } from '~/composables/useBackend'
-import { phaseAt, phaseStepId, stepBeside, stepOrder, type PhaseSteps, type Step, type StepState } from '~/utils/runSteps'
+import { longGoal, messageNotes, phaseOpen, planNote, planWaits, type RunNote } from '~/utils/runNotes'
+import { phaseStepId, stepBeside, stepOrder, type PhaseSteps, type Step, type StepState } from '~/utils/runSteps'
 import { graphTitle } from '~/utils/runGraph'
-import { leadOf } from '~/utils/orchestration'
 import { formatCost } from '~/utils/orchestratorView'
 import { redactCredentials } from '~/utils/runRedaction'
 import { copyText } from '~/utils/clipboard'
@@ -24,65 +23,26 @@ const orch = useOrchestrator()
 const run = computed(() => props.data.run)
 const steps = computed(() => props.data.steps)
 const ui = runView(run.value)
-const { t, personaName, who, agent, doer, title, says, phaseName, phaseSays, endSays } = useStepWords(() => props.data)
+const { t, lookup, personaName, who, agent, doer, title, says, phaseName, phaseSays, endSays } = useStepWords(() => props.data)
 
-const planning = computed(() => run.value.decisions?.some(d => d.kind === 'plan' && d.status === 'pending') ?? false)
-/** The phase the work is in is open; while a plan waits, its first ones are. */
-function isOpen(p: PhaseSteps) {
-  if (!p.layers.length) return false
-  return ui.folds[p.id] ?? (planning.value ? p.index < 2 : !['done', 'plan', 'skip'].includes(p.state))
-}
-const open = computed(() => new Set(steps.value.phases.filter(isOpen).map(p => p.id)))
+const planning = computed(() => planWaits(run.value))
+const open = computed(() => new Set(steps.value.phases.filter(p => phaseOpen(p, ui.folds, planning.value)).map(p => p.id)))
 function foldAll(value: boolean) {
   for (const p of steps.value.phases) ui.folds[p.id] = value
 }
 defineExpose({ foldAll })
 
 /* ---------- what was said ---------- */
-interface Note { id: string; icon: typeof Target; text: string; under: string; state: StepState; act?: () => void; step?: string; files: NonNullable<TeamMessage['attachments']> }
-const lead = computed(() => personaName(leadOf(run.value)))
-const plan = computed<Note | null>(() => {
-  const step = steps.value.before.find(s => s.kind === 'plan')
-  if (!run.value.phases.length || step && step.state !== 'done') return null
-  const d = run.value.decisions?.findLast(x => x.kind === 'plan')
-  if (d?.status === 'pending') return null
-  const tasks = steps.value.phases.reduce((n, p) => n + p.tasks, 0)
-  const phases = run.value.phases.length
-  return {
-    id: 'plan', icon: ListChecks, state: 'done', files: [],
-    text: d?.status === 'answered' ? t(d.auto ? 'teamUI.mangoApproved' : 'teamUI.youApproved') : t('teamUI.leadPlanned', { lead: lead.value }),
-    under: [t('teamUI.phases', { n: phases }, phases), tasks ? t('teamUI.tasks', { n: tasks }, tasks) : ''].filter(Boolean).join(', '),
-    act: step ? () => selectStep(run.value, step.id) : undefined, step: step?.id,
-  }
-})
-const notes = computed(() => {
-  const out = new Map<string | null, Note[]>()
-  const said = [...(run.value.messages ?? []).map(m => ({ m, sending: false })),
-    ...orch.outboxOf(run.value.id).map(m => ({ m: m as TeamMessage, sending: true }))]
-  for (const { m, sending } of said) {
-    const at = phaseAt(run.value.phases, m.at)
-    const from = m.sender ? personaName(run.value.personas.find(p => p.id === m.sender)) : t('orchestrator.messages.you')
-    const to = m.recipient === 'team' ? t('runUI.announcement') : m.recipient ? personaName(run.value.personas.find(p => p.id === m.recipient)) : lead.value
-    const text = m.goal ? t('teamUI.youChangedGoal') : m.batch ? t('teamUI.yourReview') : redactCredentials(`${m.recipient || m.sender ? `${from} → ${to}` : from}: ${m.text}`)
-    const under = m.answer ? redactCredentials(`${to}: ${m.answer}`)
-      : m.delivered?.length ? `${t('runUI.delivered')} · ${m.delivered.map(id => personaName(run.value.personas.find(p => p.id === id))).join(', ')}`
-        : sending ? t('orchestrator.messages.state.sending')
-          : m.recipient ? t('runUI.direct')
-            : m.steered && m.answered === undefined ? t('teamUI.readingNow', { lead: lead.value })
-              : m.answered !== undefined ? t('orchestrator.messages.state.answered', { lead: lead.value })
-                : run.value.status === 'running' ? t('teamUI.readsAfter', { lead: lead.value }) : t('orchestrator.messages.hintPaused', { lead: lead.value })
-    const note: Note = {
-      id: m.id, icon: m.goal ? Target : m.batch ? MessageSquareText : MessageSquare, text, under, state: 'done', files: m.attachments ?? [],
-      act: m.batch ? () => { ui.dialog = 'review' } : m.goal ? () => { ui.dialog = 'goal' } : undefined,
-    }
-    if (!out.has(at)) out.set(at, [])
-    out.get(at)!.push(note)
-  }
-  return out
-})
+const icons = { plan: ListChecks, goal: Target, review: MessageSquareText, message: MessageSquare } satisfies Record<RunNote['kind'], unknown>
+const noteWords = { t: lookup, personaName }
+const plan = computed(() => planNote(run.value, steps.value, noteWords))
+const notes = computed(() => new Map([...messageNotes(run.value, orch.outboxOf(run.value.id), noteWords)].map(([at, said]) => [at, said.map(n => ({
+  ...n, icon: icons[n.kind],
+  act: n.kind === 'review' ? () => { ui.dialog = 'review' } : n.kind === 'goal' ? () => { ui.dialog = 'goal' } : undefined,
+}))])))
 const unfolded = reactive(new Set<string>())
 const toggle = (id: string) => { if (!unfolded.delete(id)) unfolded.add(id) }
-const longGoal = computed(() => run.value.goal.length > 600 || run.value.goal.split('\n').length > 8)
+const long = computed(() => longGoal(run.value.goal))
 
 /* ---------- lines ---------- */
 const root = ref<HTMLElement | null>(null)
@@ -210,13 +170,13 @@ const openIssue = (url: string) => { if (/^https:\/\//i.test(url)) openExternal(
     <svg class="g__w" aria-hidden="true"><path v-for="(w, i) in drawn" :key="i" class="w" :class="['w--' + w.kind, { on: w.on }]" :d="w.d" /></svg>
 
     <div class="m-me g__goal" data-main="goal" data-n="goal">
-      <p class="g__goaltext selectable" :class="{ 'is-short': longGoal && !unfolded.has('goal') }">{{ redactCredentials(run.goal) }}</p>
-      <button v-if="longGoal" type="button" class="g__more m-small" :aria-expanded="unfolded.has('goal')" @click.stop="toggle('goal')">{{ t(unfolded.has('goal') ? 'orchestrator.messages.showLess' : 'orchestrator.messages.showAll') }}</button>
+      <p class="g__goaltext selectable" :class="{ 'is-short': long && !unfolded.has('goal') }">{{ redactCredentials(run.goal) }}</p>
+      <button v-if="long" type="button" class="g__more m-small" :aria-expanded="unfolded.has('goal')" @click.stop="toggle('goal')">{{ t(unfolded.has('goal') ? 'orchestrator.messages.showLess' : 'orchestrator.messages.showAll') }}</button>
       <ChatAttachmentList v-if="run.goalAttachments?.length" class="g__files" :attachments="run.goalAttachments" />
       <OrchestratorSource v-if="run.source" class="g__files" :source="run.source" />
     </div>
 
-    <component :is="plan.act ? 'button' : 'div'" v-if="plan" :type="plan.act ? 'button' : undefined" class="sp sp--two" :class="{ on: plan.step && ui.selected === plan.step }" data-main="done" :data-step="plan.step" @click="plan.act?.()">
+    <component :is="plan.step ? 'button' : 'div'" v-if="plan" :type="plan.step ? 'button' : undefined" class="sp sp--two" :class="{ on: plan.step && ui.selected === plan.step }" data-main="done" :data-step="plan.step" @click="plan.step && selectStep(run, plan.step)">
       <span class="sp__i"><ListChecks /></span>
       <span class="sp__m"><span class="sp__t">{{ plan.text }}</span><span class="m-row__s">{{ plan.under }}</span></span>
     </component>

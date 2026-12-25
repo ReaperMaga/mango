@@ -4,11 +4,13 @@ import type { AgentId } from '~/types/chat'
 import { claudeAdapter } from '~/agents/claude'
 import { codexAdapter } from '~/agents/codex'
 import { opencodeAdapter } from '~/agents/opencode'
+import { handoffPrompt, handoffHistory } from '~/utils/handoff'
+import { yesNoQuestion } from '~/utils/yesNo'
 import { simulatedSpawn } from '@/agents/simulated'
 
 const PROJECT = 'env://h1/dev/home/agent/shop'
 
-interface Drive { allow?: boolean; interruptAfter?: AgentEvent['type']; steer?: string }
+interface Drive { allow?: boolean; interruptAfter?: AgentEvent['type']; steer?: string; prompt?: string; answers?: string[][] | null }
 
 /** Run one turn of the real adapter against the simulated CLI; resolves with every event, turn-end last. */
 function drive(adapter: AgentAdapter, agent: AgentId, mode: PermissionMode, opts: Drive = {}): Promise<AgentEvent[]> {
@@ -20,7 +22,7 @@ function drive(adapter: AgentAdapter, agent: AgentId, mode: PermissionMode, opts
     const run = adapter.run({
       cwd: '/home/agent/shop',
       remote: true,
-      prompt: 'Fix the greeting',
+      prompt: opts.prompt ?? 'Fix the greeting',
       images: [],
       readDirs: [],
       model: 'default',
@@ -31,6 +33,7 @@ function drive(adapter: AgentAdapter, agent: AgentId, mode: PermissionMode, opts
       emit(e) {
         events.push(e)
         if (e.type === 'approval' && !opts.interruptAfter) setTimeout(() => run.respondApproval(e.id, opts.allow ?? true), 0)
+        if (e.type === 'question' && !opts.interruptAfter) setTimeout(() => run.answerQuestion?.(e.id, opts.answers ?? null), 0)
         if (opts.interruptAfter === e.type && !interrupted) { interrupted = true; setTimeout(() => run.interrupt(), 0) }
         if (opts.steer && !steered && e.type === 'tool-end') { steered = true; void run.steer?.({ prompt: opts.steer, images: [], readDirs: [] }) }
         if (e.type === 'turn-end') {
@@ -184,5 +187,55 @@ describe('simulated OpenCode', () => {
     expect(events.map(e => e.type)).toContain('session')
     expect(events.some(e => e.type === 'text-delta')).toBe(true)
     expect(events.at(-1)).toMatchObject({ type: 'turn-end', status: 'done' })
+  })
+})
+
+describe('states a message can ask for', () => {
+  const all = [['claude', claudeAdapter], ['codex', codexAdapter], ['opencode', opencodeAdapter]] as const
+  /** The streamed text only (without the whole blocks that repeat it). */
+  const streamed = (events: AgentEvent[]) => events.map(e => (e.type === 'text-delta' ? e.text : '')).join('')
+
+  for (const [agent, adapter] of all) {
+    it(`${agent}: writes a handoff under its headings, without tools`, async () => {
+      // A handoff's instructions may come behind what the chat carries along.
+      for (const prompt of [handoffPrompt('/handoff')!, `${handoffHistory('Old', '## Goal')}\n\n${handoffPrompt('/handoff')}`]) {
+        const events = await drive(adapter, agent, 'ask', { prompt })
+        expect(streamed(events).match(/^## .+$/gm)).toEqual(['## Goal', '## State', '## Decisions', '## Next', '## Files'])
+        expect(events.some(e => e.type === 'tool-start' || e.type === 'approval')).toBe(false)
+        expect(events.at(-1)).toEqual({ type: 'turn-end', status: 'done' })
+      }
+    })
+
+    it(`${agent}: ends in a yes/no question, and gives a long reply`, async () => {
+      const asked = streamed(await drive(adapter, agent, 'auto', { prompt: 'Ask me yes or no' }))
+      expect(asked).toMatch(/\n\nShould I run the tests\?$/)
+      expect(yesNoQuestion(asked)?.language).toBe('en')
+      const long = streamed(await drive(adapter, agent, 'auto', { prompt: 'A long one' }))
+      for (const part of [/^## /m, /^- /m, /^\| --- /m, /^```ts$/m]) expect(long).toMatch(part)
+    })
+  }
+
+  it('claude: asks one question with two options and goes on with the answer', async () => {
+    const events = await drive(claudeAdapter, 'claude', 'plan', { prompt: 'Ask me a question', answers: [['Welcome back']] })
+    const asked = events.filter(e => e.type === 'question')
+    expect(asked).toHaveLength(1)
+    expect(asked[0]!.questions).toHaveLength(1)
+    expect(asked[0]!.questions[0]!.options.map(o => o.label)).toEqual(['Hello from Mango', 'Welcome back'])
+    expect(streamed(events)).toContain('You picked “Welcome back”.')
+    expect(events.at(-1)).toEqual({ type: 'turn-end', status: 'done' })
+  })
+
+  it('claude: goes on when the question is dismissed, and stops while it is open', async () => {
+    const dismissed = await drive(claudeAdapter, 'claude', 'plan', { prompt: 'Ask me a question', answers: null })
+    expect(streamed(dismissed)).toContain('You left the question open.')
+    const stopped = await drive(claudeAdapter, 'claude', 'plan', { prompt: 'Ask me a question', interruptAfter: 'question' })
+    expect(stopped.at(-1)).toEqual({ type: 'turn-end', status: 'stopped' })
+  })
+
+  it('reads only what the person wrote now, not the title or conversation ahead of it', async () => {
+    const events = await drive(claudeAdapter, 'claude', 'plan', { prompt: `${handoffHistory('A long question', 'yes or no')}\n\nGo on` })
+    expect(events.some(e => e.type === 'question')).toBe(false)
+    expect(streamed(events)).not.toContain('Should I run')
+    expect(streamed(events)).not.toContain('## What changed')
   })
 })

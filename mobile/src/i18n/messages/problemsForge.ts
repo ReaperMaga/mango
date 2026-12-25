@@ -1,0 +1,156 @@
+import type { Area } from './area'
+
+/**
+ * What Mango says when GitHub, GitLab or their CLIs refuse something. Found by its English, as `problems` explains.
+ * `{error}` holds what the forge or its CLI said: that stays as it is.
+ */
+export const problemsForge = {
+  /* References and links. */
+  ghReference: [
+    'Paste a pull request or issue link (https://github.com/owner/repo/pull/12) or its number (#12).',
+    'Füge den Link eines Pull Requests oder Issues ein (https://github.com/owner/repo/pull/12) oder die Nummer (#12).',
+    'Вставьте ссылку на pull request или issue (https://github.com/owner/repo/pull/12) или номер (#12).',
+  ],
+  glReference: [
+    'Paste a merge request or issue link (https://gitlab.com/group/project/-/merge_requests/12), or its reference (!12 for a merge request, #12 for an issue).',
+    'Füge den Link eines Merge Requests oder Issues ein (https://gitlab.com/group/project/-/merge_requests/12) oder die Referenz (!12 für einen Merge Request, #12 für ein Issue).',
+    'Вставьте ссылку на merge request или issue (https://gitlab.com/group/project/-/merge_requests/12) или обозначение (!12 для merge request, #12 для issue).',
+  ],
+  onlyGithub: ['Only pull requests and issues on github.com can be read here.', 'Hier lassen sich nur Pull Requests und Issues auf github.com lesen.', 'Здесь можно прочитать только pull request и issue на github.com.'],
+  notGithub: ['{host} is not github.com.', '{host} ist nicht github.com.', '{host} — это не github.com.'],
+  noGhRepo: ['Could not tell which GitHub repository this project belongs to; paste the full link instead.', 'Es ist unklar, zu welchem GitHub-Repository dieses Projekt gehört. Füge stattdessen den ganzen Link ein.', 'Не удалось определить репозиторий GitHub этого проекта. Вставьте полную ссылку.'],
+  noGhRepoWhy: ['Could not tell which GitHub repository this project belongs to; paste the full link instead. ({error})', 'Es ist unklar, zu welchem GitHub-Repository dieses Projekt gehört. Füge stattdessen den ganzen Link ein. ({error})', 'Не удалось определить репозиторий GitHub этого проекта. Вставьте полную ссылку. ({error})'],
+  noForge: [
+    'Could not tell which GitHub repository or GitLab project this project belongs to; paste the full link instead.',
+    'Es ist unklar, zu welchem GitHub-Repository oder GitLab-Projekt dieses Projekt gehört. Füge stattdessen den ganzen Link ein.',
+    'Не удалось определить, к какому репозиторию GitHub или проекту GitLab относится этот проект. Вставьте полную ссылку.',
+  ],
+  noForgeWhy: [
+    'Could not tell which GitHub repository or GitLab project this project belongs to; paste the full link instead. ({error})',
+    'Es ist unklar, zu welchem GitHub-Repository oder GitLab-Projekt dieses Projekt gehört. Füge stattdessen den ganzen Link ein. ({error})',
+    'Не удалось определить, к какому репозиторию GitHub или проекту GitLab относится этот проект. Вставьте полную ссылку. ({error})',
+  ],
+  noGlProject: ['Could not tell which GitLab project this project belongs to; paste the full link instead.', 'Es ist unklar, zu welchem GitLab-Projekt dieses Projekt gehört. Füge stattdessen den ganzen Link ein.', 'Не удалось определить проект GitLab этого проекта. Вставьте полную ссылку.'],
+  notRepo: ['The project folder is not a git repository.', 'Der Projektordner ist kein Git-Repository.', 'Папка проекта не является репозиторием git.'],
+  notRepoIn: ['The project folder in {name} is not a git repository.', 'Der Projektordner in {name} ist kein Git-Repository.', 'Папка проекта в {name} не является репозиторием git.'],
+  noGhRemote: ['None of the project\'s git remotes points at a GitHub repository.', 'Keines der Git-Remotes des Projekts zeigt auf ein GitHub-Repository.', 'Ни один удалённый репозиторий проекта не ведёт на GitHub.'],
+  noForgeRemote: ['None of the project\'s git remotes points at GitHub or a GitLab server.', 'Keines der Git-Remotes des Projekts zeigt auf GitHub oder einen GitLab-Server.', 'Ни один удалённый репозиторий проекта не ведёт на GitHub или сервер GitLab.'],
+  isGitlab: ['The project is on GitLab.', 'Das Projekt ist auf GitLab.', 'Проект находится на GitLab.'],
+  otherHost: ['This project\'s repository is on {host}, and the phone reads only github.com. Paste a github.com link instead.', 'Das Repository dieses Projekts ist auf {host}, und das Telefon liest nur github.com. Füge stattdessen einen Link von github.com ein.', 'Репозиторий этого проекта находится на {host}, а телефон читает только github.com. Вставьте ссылку на github.com.'],
+  notServer: ['"{host}" is not a server name.', '„{host}“ ist kein Servername.', '«{host}» не является именем сервера.'],
+  unknownGitlab: [
+    '{host} is not a GitLab server the GitLab CLI in {name} is signed in to. Sign in to it from Mango on your computer (the environment\'s page > Sign in > GitLab CLI), then try again.',
+    '{host} ist kein GitLab-Server, bei dem die GitLab CLI in {name} angemeldet ist. Melde dich dort mit Mango auf deinem Computer an (Seite der Umgebung > Anmelden > GitLab CLI) und versuche es dann erneut.',
+    '{host} не относится к серверам GitLab, на которых GitLab CLI в {name} выполнил вход. Войдите на него через Mango на компьютере (страница окружения > Вход > GitLab CLI) и попробуйте снова.',
+  ],
+
+  /* The CLIs. */
+  ghMissing: ['The GitHub CLI (gh) is not installed in {name}. Install it there (https://cli.github.com), then sign in with gh auth login in its terminal.', 'Die GitHub CLI (gh) ist in {name} nicht installiert. Installiere sie dort (https://cli.github.com) und melde dich dann im Terminal mit gh auth login an.', 'GitHub CLI (gh) не установлен в {name}. Установите его там (https://cli.github.com), затем войдите в терминале командой gh auth login.'],
+  ghSignedOut: ['The GitHub CLI in {name} is not signed in. Run gh auth login in its terminal, then try again.', 'Die GitHub CLI in {name} ist nicht angemeldet. Führe im Terminal gh auth login aus und versuche es dann erneut.', 'GitHub CLI в {name} не выполнил вход. Запустите в терминале gh auth login и попробуйте снова.'],
+  ghInterrupted: ['The GitHub CLI was interrupted before it answered. Try again.', 'Die GitHub CLI wurde unterbrochen, bevor sie geantwortet hat. Versuche es erneut.', 'GitHub CLI прервали до ответа. Попробуйте снова.'],
+  ghFailed: ['The GitHub CLI failed: {error}', 'Fehler der GitHub CLI: {error}', 'Ошибка GitHub CLI: {error}'],
+  ghFailedCode: ['The GitHub CLI failed without saying why (exit code {code}).', 'Die GitHub CLI ist ohne Begründung fehlgeschlagen (Exit-Code {code}).', 'GitHub CLI завершился с ошибкой без объяснения (код {code}).'],
+  ghOddAnswer: ['The GitHub CLI in {name} answered with something unexpected.', 'Die GitHub CLI in {name} hat unerwartet geantwortet.', 'GitHub CLI в {name} дал неожиданный ответ.'],
+  glMissing: [
+    'The GitLab CLI (glab) is not installed in {name}. Install the GitLab CLI component in the environment from Mango on your computer, then sign in to GitLab there.',
+    'Die GitLab CLI (glab) ist in {name} nicht installiert. Installiere die Komponente GitLab CLI mit Mango auf deinem Computer in der Umgebung und melde dich dann dort bei GitLab an.',
+    'GitLab CLI (glab) не установлен в {name}. Установите компонент GitLab CLI в окружении через Mango на компьютере, затем войдите там в GitLab.',
+  ],
+  glSignedOut: [
+    'The GitLab CLI in {name} is not signed in to {host}. Sign in from Mango on your computer (the environment\'s page > Sign in > GitLab CLI), or run glab auth login in its terminal.',
+    'Die GitLab CLI in {name} ist nicht bei {host} angemeldet. Melde dich mit Mango auf deinem Computer an (Seite der Umgebung > Anmelden > GitLab CLI) oder führe im Terminal glab auth login aus.',
+    'GitLab CLI в {name} не выполнил вход на {host}. Войдите через Mango на компьютере (страница окружения > Вход > GitLab CLI) или запустите в терминале glab auth login.',
+  ],
+  glInterrupted: ['The GitLab CLI was interrupted before it answered. Try again.', 'Die GitLab CLI wurde unterbrochen, bevor sie geantwortet hat. Versuche es erneut.', 'GitLab CLI прервали до ответа. Попробуйте снова.'],
+  glFailed: ['The GitLab CLI failed: {error}', 'Fehler der GitLab CLI: {error}', 'Ошибка GitLab CLI: {error}'],
+  glFailedCode: ['The GitLab CLI failed without saying why (exit code {code}).', 'Die GitLab CLI ist ohne Begründung fehlgeschlagen (Exit-Code {code}).', 'GitLab CLI завершился с ошибкой без объяснения (код {code}).'],
+  glOddAnswer: ['The GitLab CLI in {name} answered with something unexpected.', 'Die GitLab CLI in {name} hat unerwartet geantwortet.', 'GitLab CLI в {name} дал неожиданный ответ.'],
+  ghSaid: ['GitHub: {error}', 'GitHub: {error}', 'GitHub: {error}'],
+  glSaid: ['GitLab: {error}', 'GitLab: {error}', 'GitLab: {error}'],
+  ghSays: ['GitHub says: {error}', 'GitHub sagt: {error}', 'Ответ GitHub: {error}'],
+  glSays: ['GitLab says: {error}', 'GitLab sagt: {error}', 'Ответ GitLab: {error}'],
+
+  /* What is not there, or not for this account. */
+  noItem: ['There is no pull request or issue #{number} in {repo}.', 'In {repo} gibt es keinen Pull Request und kein Issue #{number}.', 'В {repo} нет pull request или issue #{number}.'],
+  noIssue: ['There is no issue #{number} in {repo}.', 'In {repo} gibt es kein Issue #{number}.', 'В {repo} нет issue #{number}.'],
+  noMr: ['There is no merge request !{number} in {repo}.', 'In {repo} gibt es keinen Merge Request !{number}.', 'В {repo} нет merge request !{number}.'],
+  noMrOrIssue: ['There is no merge request or issue {number} in {repo}.', 'In {repo} gibt es weder Merge Request noch Issue {number}.', 'В {repo} нет merge request или issue {number}.'],
+  noRepo: ['GitHub has no repository {repo}, or the account gh is signed in with cannot see it.', 'Auf GitHub gibt es kein Repository {repo}, oder das bei gh angemeldete Konto sieht es nicht.', 'На GitHub нет репозитория {repo}, или он не виден аккаунту, с которым вошёл gh.'],
+  noRepoIn: ['GitHub has no repository {repo}, or the account gh is signed in with in {name} cannot see it.', 'Auf GitHub gibt es kein Repository {repo}, oder das in {name} bei gh angemeldete Konto sieht es nicht.', 'На GitHub нет репозитория {repo}, или он не виден аккаунту, с которым gh вошёл в {name}.'],
+  noProject: ['GitLab has no project {repo}, or the account glab is signed in with cannot see it.', 'Auf GitLab gibt es kein Projekt {repo}, oder das bei glab angemeldete Konto sieht es nicht.', 'На GitLab нет проекта {repo}, или он не виден аккаунту, с которым вошёл glab.'],
+  noProjectIn: ['GitLab has no project {repo}, or the account glab is signed in with in {name} cannot see it.', 'Auf GitLab gibt es kein Projekt {repo}, oder das in {name} bei glab angemeldete Konto sieht es nicht.', 'На GitLab нет проекта {repo}, или он не виден аккаунту, с которым glab вошёл в {name}.'],
+  noProjectOrItem: ['GitLab has no such project or item, or the account glab is signed in with in {name} cannot see it.', 'Auf GitLab gibt es dieses Projekt oder diesen Eintrag nicht, oder das in {name} bei glab angemeldete Konto sieht es nicht.', 'На GitLab нет такого проекта или объекта, или он не виден аккаунту, с которым glab вошёл в {name}.'],
+  noGhJob: ['GitHub has no job {job} in {repo}, or the account gh is signed in with cannot see it.', 'Auf GitHub gibt es in {repo} keinen Job {job}, oder das bei gh angemeldete Konto sieht ihn nicht.', 'На GitHub в {repo} нет задания {job}, или оно не видно аккаунту, с которым вошёл gh.'],
+  noGhJobIn: ['GitHub has no job {job} in {repo}, or the account gh is signed in with in {name} cannot see it.', 'Auf GitHub gibt es in {repo} keinen Job {job}, oder das in {name} bei gh angemeldete Konto sieht ihn nicht.', 'На GitHub в {repo} нет задания {job}, или оно не видно аккаунту, с которым gh вошёл в {name}.'],
+  noGlJob: ['GitLab has no job {job} there, or the account glab is signed in with cannot see it.', 'Auf GitLab gibt es dort keinen Job {job}, oder das bei glab angemeldete Konto sieht ihn nicht.', 'На GitLab там нет задания {job}, или оно не видно аккаунту, с которым вошёл glab.'],
+  noGlJobIn: ['GitLab has no job {job} there, or the account glab is signed in with in {name} cannot see it.', 'Auf GitLab gibt es dort keinen Job {job}, oder das in {name} bei glab angemeldete Konto sieht ihn nicht.', 'На GitLab там нет задания {job}, или оно не видно аккаунту, с которым glab вошёл в {name}.'],
+  noWorkflowRun: ['GitHub has no workflow run {id}, or the account gh is signed in with in {name} cannot see it.', 'Auf GitHub gibt es keinen Workflow-Lauf {id}, oder das in {name} bei gh angemeldete Konto sieht ihn nicht.', 'На GitHub нет запуска workflow {id}, или он не виден аккаунту, с которым gh вошёл в {name}.'],
+  noWorkflowRuns: ['GitHub has no workflow runs, or the account gh is signed in with in {name} cannot see it.', 'Auf GitHub gibt es keine Workflow-Läufe, oder das in {name} bei gh angemeldete Konto sieht sie nicht.', 'На GitHub нет запусков workflow, или они не видны аккаунту, с которым gh вошёл в {name}.'],
+  noTagRun: ['GitHub has no {what}, or the account gh is signed in with in {name} cannot see it.', 'GitHub zeigt {what} nicht, oder das in {name} bei gh angemeldete Konto sieht es nicht.', 'GitHub не показывает {what}, или это не видно аккаунту, с которым gh вошёл в {name}.'],
+  noPipeline: ['GitLab has no pipeline {id}, or the account glab is signed in with cannot see it.', 'Auf GitLab gibt es keine Pipeline {id}, oder das bei glab angemeldete Konto sieht sie nicht.', 'На GitLab нет пайплайна {id}, или он не виден аккаунту, с которым вошёл glab.'],
+  noPipelineIn: ['GitLab has no pipeline {id}, or the account glab is signed in with in {name} cannot see it.', 'Auf GitLab gibt es keine Pipeline {id}, oder das in {name} bei glab angemeldete Konto sieht sie nicht.', 'На GitLab нет пайплайна {id}, или он не виден аккаунту, с которым glab вошёл в {name}.'],
+  noPipelines: ['GitLab has no pipelines, or the account glab is signed in with in {name} cannot see it.', 'Auf GitLab gibt es keine Pipelines, oder das in {name} bei glab angemeldete Konto sieht sie nicht.', 'На GitLab нет пайплайнов, или они не видны аккаунту, с которым glab вошёл в {name}.'],
+  noGlThing: ['GitLab has no {what}, or the account glab is signed in with in {name} cannot see it.', 'GitLab zeigt {what} nicht, oder das in {name} bei glab angemeldete Konto sieht es nicht.', 'GitLab не показывает {what}, или это не видно аккаунту, с которым glab вошёл в {name}.'],
+  noRun: ['There is no run {id}.', 'Es gibt keinen Lauf {id}.', 'Запуска {id} нет.'],
+  noReleasesGh: ['This project has no GitHub remote, so it has no releases to show.', 'Dieses Projekt hat kein GitHub-Remote und deshalb keine Releases.', 'У этого проекта нет удалённого репозитория на GitHub, поэтому релизов нет.'],
+  noReleasesGl: ['This project has no GitLab remote, so it has no releases to show.', 'Dieses Projekt hat kein GitLab-Remote und deshalb keine Releases.', 'У этого проекта нет удалённого репозитория на GitLab, поэтому релизов нет.'],
+  badTag: ['"{tag}" is not a valid tag', '„{tag}“ ist kein gültiger Tag', '«{tag}» не подходит как тег'],
+
+  /* Merging. */
+  readPrAgain: ['Read the pull request again before merging it.', 'Lies den Pull Request neu, bevor du ihn mergst.', 'Прочитайте pull request ещё раз, прежде чем сливать его.'],
+  readMrAgain: ['Read the merge request again before merging it.', 'Lies den Merge Request neu, bevor du ihn mergst.', 'Прочитайте merge request ещё раз, прежде чем сливать его.'],
+  newCommits: ['The branch got new commits since this was read. Look at them, then merge again.', 'Der Branch hat seit dem Lesen neue Commits bekommen. Sieh sie dir an und merge dann erneut.', 'С момента чтения в ветке появились новые коммиты. Посмотрите их и выполните слияние снова.'],
+  mayNotMerge: ['The account gh is signed in with may not merge pull requests in {repo}.', 'Das bei gh angemeldete Konto darf in {repo} keine Pull Requests mergen.', 'Аккаунт, с которым вошёл gh, не может сливать pull request в {repo}.'],
+  mergeRefused: ['GitHub refused the merge: {error}', 'GitHub hat den Merge abgelehnt: {error}', 'GitHub отклонил слияние: {error}'],
+  mergeRefusedNow: ['GitHub refused the merge: it cannot be merged right now.', 'GitHub hat den Merge abgelehnt: Gerade lässt er sich nicht mergen.', 'GitHub отклонил слияние: сейчас слить нельзя.'],
+  onlyPr: ['Only a pull request can be merged.', 'Nur ein Pull Request lässt sich mergen.', 'Слить можно только pull request.'],
+  onlyMr: ['Only merge requests can be merged; that is an issue.', 'Nur Merge Requests lassen sich mergen, und das ist ein Issue.', 'Слить можно только merge request, а это issue.'],
+  glNoRebase: ['GitLab merges with a merge commit or squashes; rebasing is set per project on GitLab.', 'GitLab mergt mit einem Merge-Commit oder als Squash. Rebase wird auf GitLab pro Projekt eingestellt.', 'GitLab сливает с коммитом слияния или через squash. Rebase настраивается на GitLab для каждого проекта.'],
+  glConflicts: ['GitLab cannot merge it: the branch has conflicts or must be rebased first.', 'GitLab kann ihn nicht mergen: Der Branch hat Konflikte oder braucht zuerst einen Rebase.', 'GitLab не может выполнить слияние: в ветке есть конфликты или сначала нужен rebase.'],
+  glNotYet: ['GitLab will not merge it yet: it may be a draft, closed, blocked by its pipeline, approvals or open threads.', 'GitLab mergt ihn noch nicht: Er ist vielleicht ein Entwurf, geschlossen oder durch Pipeline, Freigaben oder offene Threads blockiert.', 'GitLab пока не сливает его: возможно, это черновик, он закрыт или его блокируют пайплайн, одобрения или открытые обсуждения.'],
+  glRefusedMerge: ['GitLab refused the merge.', 'GitLab hat den Merge abgelehnt.', 'GitLab отклонил слияние.'],
+  glMayNotMerge: ['The account glab is signed in with may not merge in {repo}.', 'Das bei glab angemeldete Konto darf in {repo} nicht mergen.', 'Аккаунт, с которым вошёл glab, не может выполнять слияние в {repo}.'],
+
+  /* A job's log. */
+  notGhJob: ['That check is not a GitHub Actions job, so Mango cannot show its log. Open it on GitHub instead.', 'Diese Prüfung ist kein Job von GitHub Actions, deshalb kann Mango ihr Log nicht zeigen. Öffne sie stattdessen auf GitHub.', 'Эта проверка не является заданием GitHub Actions, поэтому Mango не может показать её лог. Откройте её на GitHub.'],
+  notGlJob: ['That check is not a GitLab CI job, so Mango cannot show its log. Open it on GitLab instead.', 'Diese Prüfung ist kein Job von GitLab CI, deshalb kann Mango ihr Log nicht zeigen. Öffne sie stattdessen auf GitLab.', 'Эта проверка не является заданием GitLab CI, поэтому Mango не может показать её лог. Откройте её на GitLab.'],
+  jobElsewhere: ['That job is on {host}, and the phone reads only github.com. Open it there instead.', 'Dieser Job ist auf {host}, und das Telefon liest nur github.com. Öffne ihn stattdessen dort.', 'Это задание находится на {host}, а телефон читает только github.com. Откройте его там.'],
+  logExpired: ['GitHub no longer keeps this log: it expired.', 'GitHub hat dieses Log nicht mehr: Es ist abgelaufen.', 'GitHub больше не хранит этот лог: его срок истёк.'],
+  noLog: ['GitHub has no log for this job.', 'GitHub hat kein Log für diesen Job.', 'На GitHub нет лога этого задания.'],
+  logLater: ['The log is not ready yet. Try again in a moment.', 'Das Log ist noch nicht fertig. Versuche es gleich noch einmal.', 'Лог ещё не готов. Попробуйте через минуту.'],
+
+  /* Opening a pull request or merge request. */
+  detachedPr: ['HEAD is detached, so there is no branch to open a pull request from. Switch to a branch first.', 'HEAD ist losgelöst, es gibt also keinen Branch für einen Pull Request. Wechsle zuerst zu einem Branch.', 'HEAD отсоединён, поэтому открыть pull request не из чего. Сначала перейдите на ветку.'],
+  detachedMr: ['HEAD is detached, so there is no branch to open a merge request from. Switch to a branch first.', 'HEAD ist losgelöst, es gibt also keinen Branch für einen Merge Request. Wechsle zuerst zu einem Branch.', 'HEAD отсоединён, поэтому открыть merge request не из чего. Сначала перейдите на ветку.'],
+  pushForPr: ['{branch} is not on GitHub yet. Push it first, then open the pull request.', '{branch} ist noch nicht auf GitHub. Pushe ihn zuerst und öffne dann den Pull Request.', 'Ветки {branch} ещё нет на GitHub. Сначала отправьте её, затем откройте pull request.'],
+  pushForMr: ['{branch} is not on GitLab yet. Push it first, then open the merge request.', '{branch} ist noch nicht auf GitLab. Pushe ihn zuerst und öffne dann den Merge Request.', 'Ветки {branch} ещё нет на GitLab. Сначала отправьте её, затем откройте merge request.'],
+  emptyPrDefault: ['{branch} has no commits that the default branch doesn\'t have, so there is nothing to open a pull request for.', '{branch} hat keine Commits, die dem Standardbranch fehlen. Für einen Pull Request gibt es also nichts.', 'В {branch} нет коммитов, которых нет в основной ветке, поэтому открывать pull request не для чего.'],
+  emptyPr: ['{branch} has no commits that {base} doesn\'t have, so there is nothing to open a pull request for.', '{branch} hat keine Commits, die {base} fehlen. Für einen Pull Request gibt es also nichts.', 'В {branch} нет коммитов, которых нет в {base}, поэтому открывать pull request не для чего.'],
+  emptyMr: ['{branch} has no commits that {base} doesn\'t have, so there is nothing to open a merge request for.', '{branch} hat keine Commits, die {base} fehlen. Für einen Merge Request gibt es also nichts.', 'В {branch} нет коммитов, которых нет в {base}, поэтому открывать merge request не для чего.'],
+  noDefault: ['Could not tell the project\'s default branch. Pick the branch to merge into, then try again.', 'Der Standardbranch des Projekts ist unklar. Wähle den Zielbranch und versuche es dann erneut.', 'Не удалось определить основную ветку проекта. Выберите целевую ветку и попробуйте снова.'],
+  baseMissing: ['The branch to merge into is not in this checkout. Fetch it first, then open the merge request.', 'Der Zielbranch fehlt in diesem Checkout. Rufe ihn zuerst ab und öffne dann den Merge Request.', 'Целевой ветки нет в этой копии. Сначала получите её, затем откройте merge request.'],
+  mayNotOpen: ['The account glab is signed in with may not open merge requests there.', 'Das bei glab angemeldete Konto darf dort keine Merge Requests öffnen.', 'Аккаунт, с которым вошёл glab, не может открывать там merge request.'],
+  glRefusedMr: ['GitLab refused the merge request.', 'GitLab hat den Merge Request abgelehnt.', 'GitLab отклонил merge request.'],
+  noPrLink: ['The GitHub CLI did not say where the pull request is.', 'Die GitHub CLI hat nicht gesagt, wo der Pull Request ist.', 'GitHub CLI не сообщил, где находится pull request.'],
+  noMrLink: ['The GitLab CLI did not say where the merge request is.', 'Die GitLab CLI hat nicht gesagt, wo der Merge Request ist.', 'GitLab CLI не сообщил, где находится merge request.'],
+  openedUnread: ['Opened {link}, but could not read it back: {error}', '{link} geöffnet, konnte aber nicht gelesen werden: {error}', '{link}: открыто, но прочитать не удалось: {error}'],
+  openedElsewhere: ['Opened {link}, but the phone reads only github.com. Open it there.', '{link} geöffnet, aber das Telefon liest nur github.com. Öffne ihn dort.', '{link}: открыто, но телефон читает только github.com. Откройте его там.'],
+
+  /* Runs and pipelines. */
+  mayNotRun: ['GitHub refused: the account gh is signed in with may not run workflows in this repository.', 'GitHub hat abgelehnt: Das bei gh angemeldete Konto darf in diesem Repository keine Workflows starten.', 'GitHub отказал: аккаунт, с которым вошёл gh, не может запускать workflow в этом репозитории.'],
+  runFinished: ['The run has already finished.', 'Der Lauf ist schon beendet.', 'Запуск уже завершён.'],
+  noRerun: ['GitHub can\'t re-run it yet: the run is still going, or it is too old to re-run.', 'GitHub kann ihn noch nicht erneut ausführen: Der Lauf ist noch aktiv oder schon zu alt.', 'GitHub пока не может перезапустить его: запуск ещё идёт или он слишком старый.'],
+  pipelineRef: ['GitLab can only start a new pipeline for a branch or a tag, not for this one. Run it again from its merge request.', 'GitLab kann neue Pipelines nur für Branches und Tags starten, nicht für diese. Starte sie aus ihrem Merge Request erneut.', 'GitLab запускает новые пайплайны только для веток и тегов, но не для этого. Запустите его снова из merge request.'],
+  readPipelineAgain: ['Read the pipeline again before running it again.', 'Lies die Pipeline neu, bevor du sie erneut startest.', 'Прочитайте пайплайн ещё раз, прежде чем запускать его снова.'],
+  mayNotPipeline: ['GitLab refused: the account glab is signed in with may not run pipelines in this project.', 'GitLab hat abgelehnt: Das bei glab angemeldete Konto darf in diesem Projekt keine Pipelines starten.', 'GitLab отказал: аккаунт, с которым вошёл glab, не может запускать пайплайны в этом проекте.'],
+  alreadyRetrying: ['GitLab is already retrying this pipeline.', 'GitLab wiederholt diese Pipeline bereits.', 'GitLab уже повторяет этот пайплайн.'],
+  noNewPipeline: ['GitLab could not start a new pipeline: {error}', 'GitLab konnte keine neue Pipeline starten: {error}', 'GitLab не смог запустить новый пайплайн: {error}'],
+  pipelineFinished: ['The pipeline has already finished.', 'Die Pipeline ist schon beendet.', 'Пайплайн уже завершён.'],
+
+  /* What only a damaged request would bring up. */
+  badMethod: ['"{method}" is not a merge method.', '„{method}“ ist keine Merge-Methode.', '«{method}» не является способом слияния.'],
+  notPipeline: ['That is not a pipeline.', 'Das ist keine Pipeline.', 'Это не пайплайн.'],
+  notRun: ['That is not a workflow run.', 'Das ist kein Workflow-Lauf.', 'Это не запуск workflow.'],
+  pipelineAction: ['Unknown action on a pipeline: {action}', 'Unbekannte Aktion für eine Pipeline: {action}', 'Неизвестное действие с пайплайном: {action}'],
+  runAction: ['Unknown action on a workflow run: {action}', 'Unbekannte Aktion für einen Workflow-Lauf: {action}', 'Неизвестное действие с запуском workflow: {action}'],
+} satisfies Area

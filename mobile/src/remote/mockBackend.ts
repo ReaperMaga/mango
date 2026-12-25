@@ -1,14 +1,11 @@
 import type { AgentId, Thread } from '~/types/chat'
-import { addMessage, applyPlan } from '~/utils/orchestration'
-import { pausedRecheck } from './teams'
-import { applyInboxAction } from '~/utils/runInbox'
 import type { SpawnFn } from '~/agents/types'
 import type { AgentAuth } from './auth'
-import { mockChats } from './mockChats'
+import { LONG_NAMED_PROJECT, mockChats } from './mockChats'
 import {
-  ghDetailArgv, ghFailure, ghItemArgv, ghMergeArgv, ghPrCreateArgv, parseJobUrl, parseReference, targetOf, targetOfRef,
+  ghDetailArgv, ghMergeArgv, ghPrCreateArgv, parseJobUrl, parseReference, targetOf, targetOfRef,
 } from './github'
-import { createMockGithub, mockRepoOf, stateOf } from './mockGithub'
+import { createMockGithub, mockRepoOf } from './mockGithub'
 import { MOCK_GITLAB, createMockGitlab } from './mockGitlab'
 import { NO_FORGE } from './gitlab'
 import { glMergeArgv, glTargetOfRef, isGlJobUrl, parseGlJobUrl, route } from './gitlabItems'
@@ -23,11 +20,18 @@ import { simulatedSpawn } from '@/agents/simulated'
 import { toShared } from './chatSyncCore'
 import { checkedPicturePath } from './images'
 import { MOCK_SHOT_PATH, MOCK_SHOT_PNG } from './mockPictures'
+import { components } from './components'
+import { checkBatch } from './gitBatch/check'
+import { historyOf } from './gitBatch/previewHistory'
+import { pagePreviewGit, previewOperation, seedBranches, type PreviewGitState } from './gitBatch/branchesPreview'
+import { runPreview, type PreviewRepo } from './gitBatch/preview'
+import { createMockRuns, pageMockRuns, type MockRun } from './mockRuns'
+import { pageMockState, withMockState, type MockState } from './mockStates'
 import { parseProjectPath } from './sshBackend'
 import { validInstance, validInstanceDir } from './shell'
 import { safeRef, worktreeFolder } from './git'
 import type {
-  Env, EnvRemote, GitChange, GitState, GitWorktree, Instance, RemoteBackend, RemoteChatEntry, RemoteProject, RemotePut,
+  Env, EnvRemote, GitChange, GitState, GitWorktree, Instance, InstanceState, RemoteBackend, RemoteChatEntry, RemoteProject, RemotePut,
 } from './types'
 
 /**
@@ -70,23 +74,32 @@ const INSTANCES: Record<string, Instance[]> = {
   'mock-shared': [{ name: 'shop', state: 'running', kind: null }],
 }
 
+/** The project whose branches have a story (`gitBatch/branchesPreview.ts`). */
+const SHOP_API = '/home/agent/work/shop-api'
+
 /** Project folders per `<envId>/<instance>`, with their branch. */
 const PROJECTS: Record<string, [dir: string, branch: string | null][]> = {
-  'mock-forge/dev': [['/home/agent/work/mango', 'main'], ['/home/agent/work/shop-api', 'feat/orders']],
+  'mock-forge/dev': [['/home/agent/work/mango', 'main'], [SHOP_API, 'feat/orders'], [`/home/agent/work/${LONG_NAMED_PROJECT}`, 'main']],
   'mock-forge/sandbox': [['/home/agent/work/scratch', 'main']],
   'mock-shared/shop': [['/home/agent/work/shop', 'main'], ['/home/agent/work/shop-admin', null]],
 }
 
-/* ---------- git ---------- */
+/* ---------- files ---------- */
 
-interface MockRepo {
-  branch: string | null
-  ahead: number
-  behind: number
-  upstream: boolean
-  changes: GitChange[]
-  diffs: Record<string, string>
+/** What every project's folder holds: its files by path, and its folders (one of them empty). */
+const LONG_FILE = 'a-file-with-a-name-that-is-much-longer-than-a-phone-is-wide-and-has-to-be-cut-somewhere.test.ts'
+const FOLDERS = ['logs', 'src', 'src/orders']
+const FILES: Record<string, string> = {
+  'README.md': '# Mango\n\nSimulated project.',
+  '.env': 'PORT=3000',
+  'src/main.ts': 'export const ready = true',
+  'src/orders/checkout.ts': 'export const checkout = () => \'simulated\'\n',
+  [`src/orders/${LONG_FILE}`]: '// Simulated.\n',
 }
+/** A picture in every project: read as text it is refused, `chatImage` shows it. */
+const PICTURE = 'product-page.png'
+
+/* ---------- git ---------- */
 
 const SAMPLE_CHANGES: GitChange[] = [
   { path: 'src/orders/checkout.ts', kind: 'modified', staged: false, additions: 14, deletions: 3 },
@@ -195,13 +208,23 @@ _Simulated: the preview cannot ask GitHub. In the app this is read with the GitH
 
 /* ---------- the backend ---------- */
 
-export function createMockBackend(): RemoteBackend {
+/**
+ * `state`: what its reads answer with, `runs`: the Orchestrator runs it starts with, `git`: what `shop-api` is in the
+ * middle of (`?mock=`, `?runs=` and `?git=` in the preview's address).
+ */
+export function createMockBackend(
+  state: MockState | null = pageMockState, runs: readonly MockRun[] = pageMockRuns, git: PreviewGitState | null = pagePreviewGit,
+): RemoteBackend {
   let lookup: (hostId: string) => Env | null = id => MOCK_ENVS.find(e => e.id === id) ?? null
-  const repos = new Map<string, MockRepo>()
+  const repos = new Map<string, PreviewRepo>()
+  /** Files saved here, by the project's path and theirs. */
+  const files = new Map<string, string>()
+  /** Instances started or stopped here, by `<envId>/<instance>`. */
+  const powered = new Map<string, InstanceState>()
   /** Linked worktrees added here, per repository key (`<envId>/<instance><dir>`): folder and branch. */
-  const files = new Map([['README.md', '# Mango\n\nSimulated project.'], ['src/main.ts', 'export const ready = true'], ['.env', 'PORT=3000']])
-  const teams = new Map<string, import('./teams').TeamRun>()
-  const worktrees = new Map<string, { dir: string; branch: string }[]>()
+  const worktrees = new Map<string, { dir: string; branch: string }[]>(state === 'empty' ? [] : [
+    [`mock-forge/dev${SHOP_API}`, [{ dir: worktreeFolder(SHOP_API, 'fix/rounding'), branch: 'fix/rounding' }]],
+  ])
   /** Chats "in the environment", per `<hostId>/<instance>`: revision and shared JSON, or a tombstone. */
   const kept = new Map<string, Map<string, { rev: number; json: string } | { rev: null }>>()
   /** Its GitHub: a merge or a new pull request stays for this backend's life. */
@@ -216,7 +239,8 @@ export function createMockBackend(): RemoteBackend {
   }
 
   const instancesOf = (env: Env): Instance[] =>
-    INSTANCES[env.id] ?? (env.joined ? [{ name: env.joined.instance, state: 'running', kind: null }] : [{ name: 'dev', state: 'running', kind: 'container' }])
+    (INSTANCES[env.id] ?? (env.joined ? [{ name: env.joined.instance, state: 'running', kind: null }] : [{ name: 'dev', state: 'running', kind: 'container' }] as Instance[]))
+      .map(i => ({ ...i, state: powered.get(`${env.id}/${i.name}`) ?? i.state }))
 
   const projectsOf = (env: Env, instance: string): [string, string | null][] =>
     PROJECTS[`${env.id}/${instance}`] ?? [[`/home/agent/work/${instance}`, 'main']]
@@ -227,7 +251,7 @@ export function createMockBackend(): RemoteBackend {
     if (inst.state !== 'running') throw new Error(`The environment ${instance} is not running. Start it on the computer that owns it, then try again.`)
   }
 
-  function repoOf(projectPath: string): MockRepo | null {
+  function repoOf(projectPath: string): PreviewRepo | null {
     const loc = parseProjectPath(projectPath)
     const env = envOf(loc.hostId)
     running(env, loc.instance)
@@ -238,7 +262,11 @@ export function createMockBackend(): RemoteBackend {
       if (!wt) continue
       const k = `${env.id}/${loc.instance}${wt.dir}`
       let repo = repos.get(k)
-      if (!repo) repos.set(k, repo = { branch: wt.branch, ahead: 0, behind: 0, upstream: false, changes: [], diffs: {} })
+      if (!repo) {
+        const { branches } = repoOf(envPath({ ...loc, dir: key.slice(`${env.id}/${loc.instance}`.length) }))!
+        repos.set(k, repo = { branch: wt.branch, branches, ahead: 0, behind: 0, upstream: false, changes: [], diffs: {}, empty: state === 'empty', dir: wt.dir, trees: () => treesOf(key) })
+        historyOf(repo)
+      }
       return repo
     }
     const project = projectsOf(env, loc.instance).find(([dir]) => loc.dir === dir || loc.dir.startsWith(`${dir}/`))
@@ -247,18 +275,31 @@ export function createMockBackend(): RemoteBackend {
     let repo = repos.get(key)
     if (!repo) {
       // The first project of each instance has work in progress; the others are clean.
-      const busy = projectsOf(env, loc.instance)[0]?.[0] === project[0]
+      const busy = state !== 'empty' && projectsOf(env, loc.instance)[0]?.[0] === project[0]
       repo = {
         branch: project[1],
+        branches: [...new Set([...(project[1] ? [project[1]] : []), 'main'])],
         ahead: busy ? 2 : 0,
         behind: 0,
-        upstream: project[1] !== null,
+        upstream: project[1] !== null && state !== 'empty',
         changes: busy ? SAMPLE_CHANGES.map(c => ({ ...c })) : [],
         diffs: busy ? { ...SAMPLE_DIFFS } : {},
+        empty: state === 'empty',
+        dir: project[0],
+        trees: () => treesOf(key),
       }
       repos.set(key, repo)
+      if (project[0] === SHOP_API && state !== 'empty') seedBranches(repo, git)
+      historyOf(repo)
     }
     return repo
+  }
+
+  /** The working trees of the repository `key`, as they are now, the main one first. */
+  function treesOf(key: string): { dir: string; repo: PreviewRepo }[] {
+    const [hostId, instance, ...dir] = key.split('/')
+    return [`/${dir.join('/')}`, ...(worktrees.get(key) ?? []).map(w => w.dir)]
+      .map(d => ({ dir: d, repo: repoOf(envPath({ hostId: hostId!, instance: instance!, dir: d }))! }))
   }
 
   /** The `scratch` project lives on gitlab.com (in a nested group), every other one on github.com/acme. */
@@ -310,6 +351,17 @@ export function createMockBackend(): RemoteBackend {
     return m
   }
 
+  const teams = createMockRuns(runs, {
+    chat(t, rev) {
+      const at = parseProjectPath(t.projectPath)
+      const m = store(at)
+      const have = m.get(t.id)
+      if (have?.rev === null) return
+      m.set(t.id, { rev: Math.max(rev, (have?.rev ?? 0) + 1), json: toShared(JSON.stringify(t), at) })
+    },
+    pull: (branch, base) => github.prCreate(mockRepoOf('shop-api'), branch, base, 'dev').number,
+  })
+
   const backend: RemoteBackend = {
     real: false,
 
@@ -324,29 +376,29 @@ export function createMockBackend(): RemoteBackend {
       }
     },
 
-    async installComponent() { throw new Error('Installation requires an Incus server.') },
-    async power() { throw new Error('Instance control requires an Incus server.') },
-    async teamRuns(path) { return [...teams.values()].filter(t => typeof path === 'string' ? t.run.projectPath === path : t.run.projectPath.startsWith('env://' + path.hostId + '/' + path.instance + '/')) },
+    async installComponent(envId, instance, id) {
+      const env = envOf(envId)
+      if (!env.server || env.joined) throw new Error('Only the server owner can install components.')
+      if (!Object.hasOwn(components, id)) throw new Error('Unsupported component')
+      running(env, instance)
+      await wait(2000, 3000)
+    },
+    async power(env, instance, action) {
+      if (env.joined || !env.server) throw new Error('Only the server owner can manage instances.')
+      if (!instancesOf(env).some(i => i.name === instance)) throw new Error(`There is no environment named ${instance} on ${env.name}.`)
+      await wait(800, 1400)
+      powered.set(`${env.id}/${instance}`, action === 'start' ? 'running' : 'stopped')
+    },
+    async teamRuns(path) { return teams.list(path) },
+    async coordinatorCheck(path) {
+      await wait(200, 500)
+      const at = parseProjectPath(path)
+      running(envOf(at.hostId), at.instance)
+      return { node: 'v22.11.0', nodeOk: true, clis: { claude: true, codex: true, opencode: true }, gh: 'ready' }
+    },
     async teamAction(path, action) {
-      let run = action.kind === 'start' ? action.run : action.team.run
-      if (action.kind === 'resume' && action.recheck) {
-        const latest = teams.get(run.id)
-        const updated = latest && pausedRecheck(latest, action)
-        if (!updated) throw new Error('Refresh the run before resuming.')
-        run = updated
-      }
-      const status = action.kind === 'pause' || action.kind === 'stop' || action.kind === 'steer' && run.status === 'paused' ? 'paused' : 'running'
-      if (action.kind === 'start') {
-        applyPlan(run, { phases: [{ title: 'Implementation', goal: run.goal, checks: ['Verify the requested change'] }] })
-        if (run.settings.planFirst) run.waiting = true
-      }
-      if (action.kind === 'steer') {
-        const payload = action.payload
-        if (!payload || payload.kind === 'message') addMessage(run, action.text ?? '', payload)
-        else if (!applyInboxAction(run, payload, 'mobile-' + Date.now())) throw new Error('Refresh the question and try again.')
-        else if (payload.kind === 'answer') delete run.waiting
-      }
-      teams.set(run.id, { driver: status === 'running' ? 'environment' : null, rev: Date.now(), run: { ...run, status, note: 'Simulated team' } })
+      await wait()
+      await teams.act(path, action, () => Math.random().toString(36).slice(2, 10))
     },
 
     async instances(env) {
@@ -374,16 +426,18 @@ export function createMockBackend(): RemoteBackend {
     async agentAuth(env, instance): Promise<AgentAuth[]> {
       await wait(200, 500)
       running(env, instance)
-      const blank = { installed: true, loggedIn: false, account: null, plan: null, organization: null, method: null, detail: null }
+      const blank = { installed: true, version: null, loggedIn: false, account: null, plan: null, organization: null, method: null, detail: null }
       return [
-        { ...blank, agent: 'claude', loggedIn: true, account: 'you@example.com', plan: 'max', method: 'claude.ai' },
-        { ...blank, agent: 'codex', detail: 'Not logged in' },
-        { ...blank, agent: 'opencode', loggedIn: true, account: 'OpenCode Go', method: 'opencode', opencodeGo: true, detail: 'OpenCode Go' },
+        { ...blank, agent: 'claude', version: '2.1.3', loggedIn: true, account: 'you@example.com', plan: 'max', method: 'claude.ai' },
+        { ...blank, agent: 'codex', version: '0.104.0', detail: 'Not logged in' },
+        { ...blank, agent: 'opencode', version: '2.0.4', loggedIn: true, account: 'OpenCode Go', method: 'opencode', opencodeGo: true, detail: 'OpenCode Go' },
       ]
     },
 
     async chatsList(at): Promise<RemoteChatEntry[]> {
       await wait(80, 200)
+      // The runs bring their team's chats.
+      await teams.ready()
       return [...store(at)].map(([id, c]) => ({ id, rev: c.rev }))
     },
 
@@ -425,10 +479,23 @@ export function createMockBackend(): RemoteBackend {
       return { write: async data => handlers.onLine('$ ' + data.trim() + '\n'), kill: async () => handlers.onExit?.(0), closeStdin: async () => handlers.onExit?.(0) }
     },
     async projectFile(path, tool) {
+      await wait(80, 220)
       const key = path + '/' + tool.file
-      if (tool.kind === 'list') return { entries: tool.file ? [{ name: 'main.ts', folder: false }]
-        : [{ name: 'src', folder: true }, { name: 'README.md', folder: false }, { name: '.env', folder: false }] }
-      const current = files.get(key) ?? files.get(tool.file) ?? ''
+      const missing = () => new Error(`No such file or directory: '${tool.file}'`)
+      if (tool.kind === 'list') {
+        if (tool.file && !FOLDERS.includes(tool.file)) throw missing()
+        const inside = tool.file ? `${tool.file}/` : ''
+        const here = (paths: string[], folder: boolean) => paths.flatMap((p) => {
+          const name = p.startsWith(inside) ? p.slice(inside.length) : ''
+          return name && !name.includes('/') ? [{ name, folder }] : []
+        })
+        // By code point, as the real one's Python sorts them.
+        return { entries: [...here(FOLDERS, true), ...here([...Object.keys(FILES), PICTURE], false)].sort((a, b) => (a.name < b.name ? -1 : 1)) }
+      }
+      if (tool.kind === 'media') throw new Error('Unsupported media file')
+      if (tool.file === PICTURE) throw new Error('Unsupported file')
+      const current = files.get(key) ?? FILES[tool.file]
+      if (current === undefined) throw missing()
       if (tool.kind === 'save') {
         if (tool.version !== current) throw new Error('File changed on disk.')
         files.set(key, tool.content)
@@ -436,18 +503,19 @@ export function createMockBackend(): RemoteBackend {
       const content = files.get(key) ?? current
       return { content, version: content }
     },
-    async gitTool(projectPath, tool) {
+    async gitBatch(projectPath, commands, options) {
+      checkBatch(commands, options) // the same validation as the real one, before anything waits
+      await (options?.write ? wait(300, 700) : wait(100, 260))
       const repo = repoOf(projectPath)
-      if (!repo) throw new Error('Open a repository.')
-      if (tool.kind === 'history') return 'a'.repeat(40) + '\t2026-12-11\tUpdate README'
-      if (tool.kind === 'commitFiles') return 'README.md\0'
-      if (tool.kind === 'show') return 'diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1 +1,2 @@\n # Mango\n+Simulated project'
-      if (tool.kind === 'remove') {
-        const { key } = mainOf(projectPath)
-        worktrees.set(key, (worktrees.get(key) ?? []).filter(w => w.dir !== parseProjectPath(tool.path).dir))
-      }
-      if ('branch' in tool) repo.branch = safeRef(tool.branch)
-      return 'Simulated ' + tool.kind
+      const { dir, instance } = parseProjectPath(projectPath)
+      if (!repo) throw new Error(`${dir} in ${instance} is not inside a git repository`)
+      return runPreview(repo, commands, options)
+    },
+
+    async gitOperation(projectPath) {
+      await wait()
+      const repo = repoOf(projectPath)
+      return repo && previewOperation(repo)
     },
 
     async gitState(projectPath): Promise<GitState> {
@@ -462,19 +530,6 @@ export function createMockBackend(): RemoteBackend {
       const repo = repoOf(projectPath)
       if (!repo) throw new Error('This folder is not inside a git repository')
       return repo.diffs[file] ?? ''
-    },
-
-    async gitCommit(projectPath, message, files) {
-      await wait(300, 700)
-      const repo = repoOf(projectPath)
-      if (!repo) throw new Error('This folder is not inside a git repository')
-      if (!message.trim()) throw new Error('Write a commit message first')
-      const taking = repo.changes.filter(c => !files || files.includes(c.path))
-      if (!taking.length) throw new Error('Nothing is staged. Stage the changes you want in this commit first.')
-      repo.changes = repo.changes.filter(c => !taking.includes(c))
-      for (const c of taking) delete repo.diffs[c.path]
-      repo.ahead += 1
-      return Math.random().toString(16).slice(2, 9)
     },
 
     async gitPush(projectPath) {
@@ -496,11 +551,10 @@ export function createMockBackend(): RemoteBackend {
       await wait(120, 300)
       const { key, loc, dir } = mainOf(projectPath)
       const repo = repoOf(envPath({ ...loc, dir }))!
-      const added = worktrees.get(key) ?? []
       const path = (d: string) => envPath({ hostId: loc.hostId, instance: loc.instance, dir: d })
       return {
-        worktrees: [{ path: path(dir), branch: repo.branch, isMain: true }, ...added.map(w => ({ path: path(w.dir), branch: w.branch, isMain: false }))],
-        branches: [...new Set([...(repo.branch ? [repo.branch] : []), 'main', ...added.map(w => w.branch)])],
+        worktrees: treesOf(key).map((t, i) => ({ path: path(t.dir), branch: t.repo.branch, isMain: i === 0 })),
+        branches: [...new Set([...(repo.branch ? [repo.branch] : []), ...repo.branches])],
       }
     },
 
@@ -511,38 +565,39 @@ export function createMockBackend(): RemoteBackend {
       const { key, loc, dir } = mainOf(projectPath)
       const repo = repoOf(envPath({ ...loc, dir }))!
       const added = worktrees.get(key) ?? []
-      if (repo.branch === name || added.some(w => w.branch === name)) throw new Error(`A branch named "${name}" already exists`)
+      if (repo.branches.includes(name)) throw new Error(`A branch named "${name}" already exists`)
       const folder = worktreeFolder(dir, name)
       validInstanceDir(folder)
       const shown = envPath({ hostId: loc.hostId, instance: loc.instance, dir: folder })
       if (added.some(w => w.dir === folder)) throw new Error(`${shown} already exists; pick another branch name`)
       worktrees.set(key, [...added, { dir: folder, branch: name }])
+      repo.branches.push(name)
       return { path: shown, branch: name, isMain: false }
+    },
+
+    async gitWorktreeRemove(projectPath, worktree) {
+      await wait(300, 700)
+      const repo = repoOf(projectPath)
+      if (!repo) throw new Error('This folder is not inside a git repository')
+      const { key } = mainOf(projectPath)
+      const { dir } = parseProjectPath(worktree)
+      const trees = treesOf(key)
+      const at = trees.findIndex(t => t.dir === dir)
+      if (at < 0) throw new Error(`${worktree} is not a worktree of this repository`)
+      if (at === 0) throw new Error("The main worktree can't be removed; it is the repository itself")
+      const tree = trees[at]!.repo
+      if (tree === repo) throw new Error('Choose a linked worktree other than the current one.')
+      if (tree.changes.length) throw new Error(`${tree.branch ?? 'This worktree'} has uncommitted changes; commit or discard them first`)
+      worktrees.set(key, (worktrees.get(key) ?? []).filter(w => w.dir !== dir))
+      repos.delete(key.slice(0, key.indexOf('/home')) + dir)
     },
 
     async chatImage(projectPath, path) {
       parseProjectPath(projectPath)
       checkedPicturePath(path)
       await wait(200, 500)
-      if (path !== MOCK_SHOT_PATH) throw new Error(`Could not read ${path}: it does not exist in the environment`)
+      if (path !== MOCK_SHOT_PATH && path !== PICTURE && !path.endsWith(`/${PICTURE}`)) throw new Error(`Could not read ${path}: it does not exist in the environment`)
       return { data: MOCK_SHOT_PNG, mime: 'image/png', size: Math.floor(MOCK_SHOT_PNG.length * 3 / 4) }
-    },
-
-    async ghItem(projectPath, ref) {
-      const { instance } = parseProjectPath(projectPath)
-      if (providerOf(ref) === 'gitlab') {
-        const t = glTargetOfRef(ref)
-        await wait(300, 700)
-        return gitlab.state(t, instance)
-      }
-      ghItemArgv(ref) // the same validation as the real one
-      await wait(300, 700)
-      // What the pull request screen changed (a merge, a new one) shows in the list too.
-      try {
-        return stateOf(github.detail(targetOfRef(ref), instance))
-      } catch {
-        throw new Error(ghFailure(instance, ref, 4, 'To get started with GitHub CLI, please run:  gh auth login'))
-      }
     },
 
     async ghDetail(projectPath, ref) {
@@ -574,6 +629,13 @@ export function createMockBackend(): RemoteBackend {
       const t = targetOf(parsed, repo)
       ghDetailArgv(t)
       return github.detail(t, instance)
+    },
+
+    async ghOpenItems(projectPath) {
+      await wait(300, 800)
+      const repo = forgeOfMock(projectPath)
+      if (!repo) throw new Error(`${NO_FORGE} (The project folder is not a git repository.)`)
+      return repo.provider === 'gitlab' ? gitlab.open() : github.open({ owner: repo.owner, repo: repo.repo })
     },
 
     async ghRepo(projectPath) {
@@ -616,8 +678,8 @@ export function createMockBackend(): RemoteBackend {
     },
 
     // The desktop preview's releases story (`~/composables/mockReleases`), the same for every GitHub repository.
-    async ghRuns(path, branch) {
-      return (await this.ghReleases(path, 10)).runs.filter(run => !branch || run.headBranch === branch)
+    async ghRuns(path, branch, count) {
+      return (await this.ghReleases(path, 10)).runs.filter(run => !branch || run.headBranch === branch).slice(0, count)
     },
 
     async ghReleases(projectPath, count) {
@@ -687,5 +749,5 @@ export function createMockBackend(): RemoteBackend {
     reconnectNow() {},
     watchConnections() { return () => {} },
   }
-  return backend
+  return withMockState(backend, state)
 }

@@ -5,8 +5,8 @@ import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { applyPlan, newOrchestration } from '~/utils/orchestration'
 import { wrapRun } from '~/utils/sharedRuns'
-import { pausedAnswer, readTeam, teamId, LAUNCH, CONTROL_TEAM, type TeamAction } from './teams'
-import { fileArgs, gitToolArgs, type FileTool } from './workspace'
+import { REFUSED, heldSteer, readTeam, teamId, LAUNCH, CONTROL_TEAM, type TeamAction } from './teams'
+import { fileArgs, type FileTool } from './workspace'
 import { RUN_SCRIPT } from './sshBackend'
 
 const scratch = () => mkdtempSync(join(tmpdir(), 'mobile-workspace-'))
@@ -22,40 +22,17 @@ describe('project tools', () => {
     const d = run.decisions![0]!
     const team = { run, driver: null, rev: 9 }
     const action: TeamAction = { kind: 'steer', team, payload: { kind: 'answer', id: d.id, revision: d.revision, answer: '', action: 'approve' } }
-    const answer = pausedAnswer(team, action, 'answer-1')!
+    const answer = heldSteer(team, action, 'answer-1')
     expect(answer.status).toBe('paused')
     expect(answer.plan?.approved).toBe(d.revision)
     expect(d.status).toBe('pending')
-    expect(pausedAnswer({ ...team, rev: 10 }, action, 'late')).toBeNull()
-    expect(pausedAnswer({ ...team, run: answer }, action, 'second')).toBeNull()
+    expect(() => heldSteer({ ...team, rev: 10 }, action, 'late')).toThrow(REFUSED.changed)
+    expect(() => heldSteer({ ...team, run: answer }, action, 'second')).toThrow(REFUSED.answer)
   })
 
-  it('refuses traversal, option injection and non-commit arguments', () => {
+  it('refuses paths and ids that lead elsewhere', () => {
     expect(() => fileArgs({ kind: 'read', file: '../outside' })).toThrow()
-    expect(() => gitToolArgs({ kind: 'switch', branch: '-C' })).toThrow()
-    expect(() => gitToolArgs({ kind: 'show', sha: 'HEAD~', file: 'a' })).toThrow()
     expect(() => teamId('../id')).toThrow()
-    expect(gitToolArgs({ kind: 'afterMerge', branch: 'develop' }).map(a => a.slice(-2))).toEqual([['switch', 'develop'], ['pull', '--ff-only']])
-  })
-
-  it('switches real git branches and reads history in a disposable repository', () => {
-    const cwd = scratch()
-    const git = (...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' })
-    try {
-      git('init', '-q', '-b', 'main')
-      git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgSign=false', 'commit', '--allow-empty', '-m', 'Initial')
-      git(...gitToolArgs({ kind: 'create', branch: 'topic' })[0]!.slice(1))
-      expect(git('branch', '--show-current').trim()).toBe('topic')
-      const log = git(...gitToolArgs({ kind: 'history' })[0]!.slice(1))
-      expect(log).toContain('Initial')
-      const file = 'folder [1].md'
-      writeFileSync(join(cwd, file), 'new line')
-      git('add', '--', file)
-      git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgSign=false', 'commit', '-m', 'File')
-      const sha = git('rev-parse', 'HEAD').trim()
-      expect(git(...gitToolArgs({ kind: 'commitFiles', sha })[0]!.slice(1))).toBe(file + '\0')
-      expect(git(...gitToolArgs({ kind: 'show', sha, file })[0]!.slice(1))).toContain('+new line')
-    } finally { rmSync(cwd, { recursive: true }) }
   })
 
   it.runIf(process.platform === 'linux')('edits UTF-8 files using stdin, rejects stale saves and symlinks', () => {

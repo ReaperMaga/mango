@@ -1,0 +1,8 @@
+{
+  "ios": {
+    "NSCameraUsageDescription": "Mango использует камеру, чтобы сканировать код доступа к окружению и прикреплять фото к сообщению.",
+    "NSPhotoLibraryUsageDescription": "Mango прикрепляет выбранные вами фото к сообщению для вашего агента.",
+    "NSMicrophoneUsageDescription": "Mango использует микрофон, пока вы диктуете сообщение.",
+    "NSSpeechRecognitionUsageDescription": "Mango превращает вашу диктовку в текст прямо на этом iPhone, если iOS это поддерживает."
+  }
+}

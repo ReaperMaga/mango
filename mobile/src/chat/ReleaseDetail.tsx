@@ -1,34 +1,72 @@
-import { useState, type ComponentType, type ReactNode } from 'react'
-import { Linking, Pressable, StyleSheet, View } from 'react-native'
-import { ChevronDown, ChevronUp, CircleCheck, CircleDashed, CircleSlash, CircleX, Download, ExternalLink, FileSignature, Tag, type LucideProps } from 'lucide-react-native'
+import { useState, type ReactNode } from 'react'
+import { Linking, View } from 'react-native'
+import { Download } from 'lucide-react-native'
 import type { ForgeProvider, GhRun, GhRunJob } from '~/types/ipc'
-import {
-  entryState, firstFailure, formatSize, groupAssets, isActive, jobSummary, sortJobs, totalDownloads,
-  type EntryMark, type ReleaseEntry, type Tone,
-} from '~/utils/releaseRuns'
-import type { Colors } from '@/theme'
-import { makeStyles, space, touch, useTheme } from '@/theme'
-import { Badge, Banner, ListRow, ListSection, Text } from '@/ui'
+import { capital } from '~/utils/forge'
+import { entryState, firstFailure, groupAssets, isActive, jobSummary, sortJobs, totalDownloads, type ReleaseEntry, type Tone } from '~/utils/releaseRuns'
+import { useT } from '@/i18n'
+import { sayText } from '@/i18n/ofText'
+import { makeStyles, space, useTheme } from '@/theme'
+import { Banner, ListRow, ListSection, Status, Text, edge, icon, type StatusTone, type TextTone } from '@/ui'
+import { useTextGrowth } from '@/ui/metrics'
 import type { Release } from '@/remote/releases'
 import type { RunRead } from '@/state/releases'
+import { Fact, StateEnd } from '@/screens/EnvActions'
 import { ChatMarkdown } from './ChatMarkdown'
-import { RUN_ICONS, RUN_MARK } from './PullDetail'
-import { CHECK_WORD } from './pulls'
-import { byline, entryTitle, githubLink, jobTook, runEta, runTook } from './releases'
+import {
+  agoWords, byline, downloadsText, entryTitle, eventWord, githubLink, jobTook, jobsLine, platformText, releaseMarks, runEta, runTitle, runTook, sizeText,
+} from './releases'
+import { releaseState, runState } from './runState'
 import { useNow } from './time'
 
-/** An entry's mark (the desktop's `STATE_ICON`), in the mark grade of its state. */
-export const ENTRY_ICONS: Record<EntryMark, ComponentType<LucideProps>> = {
-  running: CircleDashed, failed: CircleX, cancelled: CircleSlash, passed: CircleCheck, tag: Tag,
+type OpenJob = (job: GhRunJob, workflow: string) => void
+
+const SUMMARY_TONE: Record<Tone, TextTone> = { running: 'running', done: 'subtle', error: 'error', idle: 'subtle' }
+
+/**
+ * One workflow run or pipeline (the desktop's `ActionsRun.vue`): its state, branch and commit, what started it and how
+ * long it took, then its jobs.
+ */
+export function RunDetail({ run, read, runs, provider, onOpenJob }: {
+  run: GhRun
+  /** Its jobs, as last read. */
+  read: RunRead | undefined
+  /** The runs listed, to tell how long a run of this workflow usually takes. */
+  runs: GhRun[]
+  provider: ForgeProvider
+  onOpenJob: OpenJob
+}) {
+  const s = useStyles()
+  const tr = useT()
+  const now = useNow(1000)
+  const jobs = sortJobs(read?.detail?.jobs ?? [])
+  const active = isActive(run.state)
+  const took = runTook(run, now)
+  const state = runState(run.state)
+  return (
+    <>
+      <Head
+        title={runTitle(run, provider)}
+        state={state}
+        more={run.attempt > 1 ? tr('actions.attempt', { n: run.attempt }) : undefined}
+      />
+      <ListSection line={false}>
+        {run.headBranch ? <Fact label={tr('releases.fact.branch')} value={run.headBranch} mono /> : null}
+        {run.headSha ? <Fact label={tr('releases.fact.commit')} value={run.headSha.slice(0, 7)} mono /> : null}
+        <Fact label={tr('actions.fact.started')} value={[agoWords(run.createdAt, now), eventWord(run.event)].filter(Boolean).join(', ')} />
+        {took ? <Fact label={tr(active ? 'actions.fact.running' : 'actions.fact.took')} value={took} /> : null}
+      </ListSection>
+      <Outlook run={run} runs={runs} jobs={jobs} now={now} provider={provider} failed={run.state === 'failure'} />
+      {read?.error ? <Banner tone="error" message={tr('releases.runError', { error: sayText(read.error, tr) })} /> : null}
+      <ListSection title={tr('actions.jobs')} aside={jobs.length ? <Text variant="caption" tone="subtle" tabular>{jobs.length}</Text> : undefined}>
+        {jobs.map(j => <JobRow key={j.id} job={j} now={now} onPress={() => onOpenJob(j, run.workflow)} />)}
+        {!read?.detail && !read?.error
+          ? <View style={s.line}><Status label={tr('actions.reading')} tone="busy" /></View>
+          : !jobs.length && !read?.error ? <Text variant="bodySm" tone="subtle" style={s.line}>{tr('actions.noJobs')}</Text> : null}
+      </ListSection>
+    </>
+  )
 }
-export const ENTRY_MARK: Record<EntryMark, keyof Colors> = {
-  running: 'ripeRunning', failed: 'ripeError', cancelled: 'fgFaint', passed: 'ripeDone', tag: 'fgSubtle',
-}
-const TONE_TEXT: Record<Tone | 'queued', 'running' | 'done' | 'error' | 'subtle' | 'queued'> = {
-  running: 'running', done: 'done', error: 'error', idle: 'subtle', queued: 'queued',
-}
-const SUMMARY_ICON: Record<Tone, ComponentType<LucideProps>> = { running: CircleDashed, done: CircleCheck, error: CircleX, idle: CircleSlash }
-const SUMMARY_MARK: Record<Tone, keyof Colors> = { running: 'ripeRunning', done: 'ripeDone', error: 'ripeError', idle: 'fgFaint' }
 
 export interface ReleaseDetailProps {
   entry: ReleaseEntry
@@ -37,10 +75,10 @@ export interface ReleaseDetailProps {
   /** The repository's recent runs, to tell how long a build usually takes. */
   runs: GhRun[]
   latest: boolean
-  onOpenJob: (job: GhRunJob, workflow: string) => void
-  /** The project's server (files open only from it) and forge (GitLab knows no file sizes). */
+  onOpenJob: OpenJob
+  /** The project's server: files open only from it. */
   host?: string
-  provider?: ForgeProvider
+  provider: ForgeProvider
 }
 
 /**
@@ -53,248 +91,170 @@ export interface ReleaseDetailProps {
 export function ReleaseDetail({ entry, read, runs, latest, onOpenJob, host, provider }: ReleaseDetailProps) {
   const t = useTheme()
   const s = useStyles()
+  const tr = useT()
   const now = useNow(1000)
   const release: Release | null = entry.kind === 'release' ? entry.release as Release : null
   const run = read?.detail?.run ?? entry.run
   const jobs = sortJobs(read?.detail?.jobs ?? [])
-  const state = entryState({ ...entry, run } as ReleaseEntry)
-  const StateIcon = ENTRY_ICONS[state.mark]
-  const summary = jobs.length ? jobSummary(jobs) : null
+  const shown = { ...entry, run } as ReleaseEntry
+  const state = releaseState(shown)
   const active = !!run && isActive(run.state)
   const took = run ? runTook(run, now) : null
-  const eta = run ? runEta(run, runs, now) : null
-  const failed = active ? null : firstFailure(jobs)
-  const who = byline(entry, now)
   const downloads = release ? totalDownloads(release.assets) : 0
   const assets = release ? groupAssets(release.assets) : null
+  const flow = tr(provider === 'gitlab' ? 'releases.fact.pipeline' : 'releases.fact.workflow')
 
+  const tone = jobs.length ? jobSummary(jobs).tone : null
+  // GitLab's pipelines have no name of their own; the heading says "Pipeline" already.
+  const summary = tone ? (run && !(provider === 'gitlab' && run.workflow === 'Pipeline') ? `${run.workflow} · ${jobsLine(jobs)}` : capital(jobsLine(jobs))) : null
   // The jobs open by themselves while anything is not green; the person's own choice sticks.
-  const [listChoice, setListChoice] = useState<boolean | null>(null)
-  const listOpen = listChoice ?? (!!summary && summary.tone !== 'done')
-
-  const refName = release ? release.tag : run?.headBranch ?? null
-  const refLabel = release || !(entry.kind === 'run' && entry.why === 'trial') ? 'Tag' : 'Branch'
+  const [choice, setChoice] = useState<boolean | null>(null)
+  const open = choice ?? (tone !== null && tone !== 'done')
 
   return (
-    <View style={s.root}>
-      <View style={s.head}>
-        <View style={s.state}>
-          <StateIcon size={16} strokeWidth={1.85} color={t.colors[ENTRY_MARK[state.mark]]} />
-          <Text variant="captionStrong" tone={TONE_TEXT[state.tone]}>{state.word}</Text>
-          {latest ? <Badge label="Latest" tone="done" /> : null}
-          {release?.prerelease && state.word !== 'Pre-release' ? <Badge label="Pre-release" tone="queued" /> : null}
-          {release?.draft && state.word !== 'Draft' ? <Badge label="Draft" /> : null}
-        </View>
-        <Text variant="headline" selectable accessibilityRole="header">{entryTitle(entry)}</Text>
-        <View style={s.meta}>
-          <Text variant="caption" tone="subtle" style={s.flex}>
-            <Text variant="captionStrong" tone="muted">{who.who}</Text>
-            {' '}{who.what}
-          </Text>
-          {downloads
-            ? (
-                <View style={s.downloads} accessibilityLabel={`${downloads} download${downloads === 1 ? '' : 's'}`}>
-                  <Download size={14} strokeWidth={1.85} color={t.colors.fgFaint} />
-                  <Text variant="caption" tone="subtle" tabular>{downloads}</Text>
-                </View>
-              )
-            : null}
-        </View>
-      </View>
-
-      {read?.error ? <Banner tone="error" message={`${read.detail ? 'Could not refresh the build: ' : ''}${read.error}`} /> : null}
-
-      {refName || run
-        ? (
-            <View style={s.facts}>
-              {refName
-                ? (
-                    <Fact label={refLabel} first>
-                      <View style={s.line}>
-                        <Text variant="mono" numberOfLines={1} ellipsizeMode="middle" style={s.chip} selectable>{refName}</Text>
-                        {release?.target ? <Text variant="caption" tone="faint" numberOfLines={1} style={s.flex}>from {release.target}</Text> : null}
-                      </View>
-                    </Fact>
-                  )
-                : null}
-              {run?.headSha
-                ? (
-                    <Fact label="Commit" first={!refName}>
-                      <View style={s.line}>
-                        <Text variant="mono" style={s.chip} selectable>{run.headSha.slice(0, 7)}</Text>
-                        {run.title ? <Text variant="caption" tone="faint" numberOfLines={1} style={s.flex}>{run.title}</Text> : null}
-                      </View>
-                    </Fact>
-                  )
-                : null}
-            </View>
-          )
-        : null}
+    <>
+      <Head
+        title={entryTitle(entry)}
+        state={state}
+        more={release ? releaseMarks(release, latest).filter(w => w !== state.word).join(' · ') : undefined}
+        by={byline(shown, now)}
+      />
+      <ListSection line={false}>
+        {release
+          ? <Fact label={tr('releases.fact.tag')} value={release.tag} mono />
+          : run?.headBranch ? <Fact label={tr(entry.kind === 'run' && entry.why === 'trial' ? 'releases.fact.branch' : 'releases.fact.tag')} value={run.headBranch} mono /> : null}
+        {release?.target ? <Fact label={tr('m.builds.from')} value={release.target} mono /> : null}
+        {run?.headSha
+          ? (
+              <ListRow
+                title={tr('releases.fact.commit')}
+                subtitle={run.title || undefined}
+                subtitleLines={2}
+                trailing={<Text variant="mono" tone="muted" selectable>{run.headSha.slice(0, 7)}</Text>}
+              />
+            )
+          : null}
+      </ListSection>
+      {read?.error ? <Banner tone="error" message={tr('releases.runError', { error: sayText(read.error, tr) })} /> : null}
+      {run ? <Outlook run={run} runs={runs} jobs={jobs} now={now} provider={provider} failed={entryState(shown).tone === 'error'} draft={release?.draft} /> : null}
 
       {run
         ? (
-            <View style={s.block}>
-              <ListSection title={run.workflow || 'Build'} aside={took ? <Text variant="caption" tone="faint" tabular>{active ? took : `took ${took}`}</Text> : undefined}>
-                {summary
-                  ? (
-                      <Pressable
-                        key="summary"
-                        onPress={() => setListChoice(!listOpen)}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Jobs: ${capital(summary.text)}`}
-                        accessibilityState={{ expanded: listOpen }}
-                        style={({ pressed }) => [s.summary, pressed && s.pressed]}
-                      >
-                        <View style={s.icon}>
-                          {(() => { const I = SUMMARY_ICON[summary.tone]; return <I size={18} strokeWidth={1.9} color={t.colors[SUMMARY_MARK[summary.tone]]} /> })()}
-                        </View>
-                        <Text variant="label" tone={TONE_TEXT[summary.tone]} style={s.flex} numberOfLines={2}>{capital(summary.text)}</Text>
-                        {listOpen
-                          ? <ChevronUp size={18} strokeWidth={2} color={t.colors.fgFaint} />
-                          : <ChevronDown size={18} strokeWidth={2} color={t.colors.fgFaint} />}
-                      </Pressable>
-                    )
-                  : (
-                      <View key="summary" style={s.summary}>
-                        <View style={s.icon}>{(() => { const I = RUN_ICONS[run.state]; return <I size={18} strokeWidth={1.9} color={t.colors[RUN_MARK[run.state]]} /> })()}</View>
-                        <Text variant="label" tone="subtle" style={s.flex}>
-                          {read?.loading && !read.detail ? 'Reading the jobs…' : CHECK_WORD[run.state]}
-                        </Text>
-                      </View>
-                    )}
-                {listOpen
-                  ? jobs.map((j) => {
-                      const Icon = RUN_ICONS[j.state]
-                      // A waiting or skipped job's word already says it.
-                      const time = j.state === 'queued' || j.state === 'skipped' ? null : jobTook(j, now)
-                      return (
-                        <ListRow
-                          key={j.id}
-                          title={j.name}
-                          subtitle={time ? `${CHECK_WORD[j.state]} · ${time}` : CHECK_WORD[j.state]}
-                          subtitleTone={j.state === 'pending' ? 'running' : j.state === 'failure' ? 'error' : 'subtle'}
-                          leading={<Icon size={18} strokeWidth={1.9} color={t.colors[RUN_MARK[j.state]]} />}
-                          accessibilityHint="Shows its log"
-                          onPress={() => onOpenJob(j, run.workflow || 'Release')}
-                        />
-                      )
-                    })
-                  : null}
-              </ListSection>
-              {eta ? <Text variant="caption" tone="subtle" style={s.aside}>{eta}</Text> : null}
-            </View>
+            <ListSection
+              title={flow}
+              aside={(
+                <Text variant="caption" tone={tone ? SUMMARY_TONE[tone] : 'subtle'} numberOfLines={1} tabular style={s.summary}>
+                  {summary
+                    ? took && !active ? tr('releases.summary.took', { summary, took }) : summary
+                    : read?.loading ? tr('releases.reading', { workflow: run.workflow }) : run.workflow}
+                </Text>
+              )}
+              folded={!!summary && !open}
+              onToggleFold={summary ? () => setChoice(!open) : undefined}
+            >
+              {jobs.map(j => <JobRow key={j.id} job={j} now={now} onPress={() => onOpenJob(j, run.workflow || tr('releases.workflow'))} />)}
+            </ListSection>
           )
         : read?.none
-          ? <Text variant="bodySm" tone="faint" style={s.aside}>No workflow ran for this tag.</Text>
+          ? <Text variant="bodySm" tone="subtle">{tr(provider === 'gitlab' ? 'm.builds.noRunGitlab' : 'm.builds.noRunGithub')}</Text>
           : null}
 
-      {failed ? <Banner tone="error" title={`${failed.name} failed`} message="Open the job to read its log, or re-run the failed jobs." /> : null}
-
-      {assets && release
+      {release && assets
         ? (
-            <View style={s.block}>
-              <Text variant="captionStrong" tone="subtle" accessibilityRole="header" style={s.aside}>
-                {`Files ${assets.files ? assets.files : ''}`.trim()}
-              </Text>
-              {assets.groups.length
-                ? assets.groups.map(g => (
-                    <ListSection key={g.platform} title={g.platform}>
-                      {g.rows.map(({ asset, signature }) => {
-                        const link = githubLink(asset.url, host)
-                        const uploading = asset.state !== 'uploaded'
-                        return (
-                          <ListRow
-                            key={asset.name}
-                            title={asset.name}
-                            mono
-                            subtitle={[uploading ? 'Uploading' : provider === 'gitlab' && !asset.size ? null : formatSize(asset.size),
- asset.downloads ? `${asset.downloads} download${asset.downloads === 1 ? '' : 's'}` : null, signature ? 'signed' : null].filter(Boolean).join(' · ')}
-                            leading={signature ? <FileSignature size={18} strokeWidth={1.75} color={t.colors.fgFaint} /> : <Download size={18} strokeWidth={1.75} color={t.colors.fgFaint} />}
-                            trailing={link && !uploading ? <ExternalLink size={16} strokeWidth={1.75} color={t.colors.fgFaint} /> : undefined}
-                            accessory="none"
-                            accessibilityHint={link && !uploading ? 'Downloads it in your browser' : undefined}
-                            onPress={link && !uploading ? () => Linking.openURL(link).catch(() => {}) : undefined}
-                          />
-                        )
-                      })}
-                    </ListSection>
-                  ))
-                : <Text variant="bodySm" tone="faint" style={s.aside}>{release.draft ? 'No files uploaded yet.' : 'No files.'}</Text>}
-            </View>
+            <>
+              <ListSection
+                title={tr('releases.filesTitle')}
+                aside={assets.files ? <Text variant="caption" tone="subtle" tabular>{[assets.files, downloads ? downloadsText(downloads) : null].filter(Boolean).join(' · ')}</Text> : undefined}
+              >
+                {assets.groups.flatMap(g => g.rows.map(({ asset }) => {
+                  const link = asset.state === 'uploaded' ? githubLink(asset.url, host) : null
+                  // GitLab does not say how big a file is.
+                  const size = asset.state !== 'uploaded' ? tr('releases.uploading') : asset.size ? sizeText(asset.size) : null
+                  const facts = [platformText(g.platform), size].filter(Boolean).join(' · ')
+                  return (
+                    <ListRow
+                      key={asset.name}
+                      title={asset.name}
+                      mono
+                      subtitle={facts}
+                      leading={<Download size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />}
+                      accessory="none"
+                      accessibilityLabel={[asset.name, facts, asset.downloads ? downloadsText(asset.downloads) : null].filter(Boolean).join(', ')}
+                      accessibilityHint={link ? tr('m.builds.opensFile') : undefined}
+                      onPress={link ? () => { Linking.openURL(link).catch(() => {}) } : undefined}
+                    />
+                  )
+                }))}
+                {assets.groups.length ? null : <Text variant="bodySm" tone="subtle" style={s.line}>{tr(active ? 'releases.filesComing' : 'releases.noFiles')}</Text>}
+              </ListSection>
+              <ListSection title={tr('releases.notes')}>
+                {release.body.trim()
+                  ? <View style={s.notes}><ChatMarkdown text={release.body} /></View>
+                  : <Text variant="bodySm" tone="subtle" style={s.line}>{tr(release.draft ? 'releases.noNotesYet' : 'releases.noNotes')}</Text>}
+              </ListSection>
+            </>
           )
-        : null}
-
-      {release
-        ? (
-            <View style={s.block}>
-              <Text variant="captionStrong" tone="subtle" accessibilityRole="header" style={s.aside}>Notes</Text>
-              {release.body.trim()
-                ? <View style={s.body}><ChatMarkdown text={release.body} /></View>
-                : <Text variant="bodySm" tone="faint" style={s.aside}>No notes.</Text>}
-            </View>
-          )
-        : null}
-    </View>
+        : <Text variant="caption" tone="subtle">{tr(entry.kind === 'run' && entry.why === 'trial' ? 'releases.trialNote' : `releases.soonNote.${provider}`)}</Text>}
+    </>
   )
 }
 
-/** The desktop's summaries continue a line ("Release · passed"); here they stand alone. */
-const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
-
-/** One fact: its name at the left, the value beside it. */
-function Fact({ label, first, children }: { label: string; first?: boolean; children: ReactNode }) {
+/** What it is, how it stands (a dot and a word) and what else there is to know about it in a word. */
+function Head({ title, state, more, by }: { title: string; state: { word: string; tone: StatusTone }; more?: string; by?: ReactNode }) {
   const s = useStyles()
   return (
-    <View style={[s.fact, !first && s.rule]} accessible accessibilityRole="text">
-      <Text variant="bodySm" tone="subtle" style={s.factLabel}>{label}</Text>
-      <View style={s.factValue}>{children}</View>
+    <View style={s.head}>
+      <Text variant="headline" selectable accessibilityRole="header">{title}</Text>
+      <View style={s.state}>
+        <Status label={state.word} tone={state.tone} />
+        {more ? <Text variant="caption" tone="subtle">{more}</Text> : null}
+      </View>
+      {by ? <Text variant="caption" tone="subtle">{by}</Text> : null}
     </View>
   )
 }
 
-const useStyles = makeStyles(t => ({
-  root: { gap: space[5] },
-  flex: { flex: 1, minWidth: 0 },
-  head: { gap: space[2] },
-  state: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
-  meta: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
-  downloads: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  block: { gap: space[2] },
-  aside: { paddingHorizontal: space[4] },
+/** About when a running build ends; or which job broke a failed one, and what running it again does. */
+function Outlook({ run, runs, jobs, now, provider, failed, draft }: {
+  run: GhRun; runs: GhRun[]; jobs: GhRunJob[]; now: number; provider: ForgeProvider; failed: boolean; draft?: boolean
+}) {
+  const tr = useT()
+  const eta = runEta(run, runs, now)
+  if (eta) return <Text variant="caption" tone="subtle">{eta}</Text>
+  const job = failed ? firstFailure(jobs) : null
+  if (!job) return null
+  return (
+    <Text variant="bodySm" tone="muted" selectable>
+      {[tr('releases.jobFailed', { job: job.name }), draft ? tr('releases.stillDraft') : null, tr(`releases.rerunHint.${provider}`)].filter(Boolean).join(' ')}
+    </Text>
+  )
+}
 
-  facts: {
-    backgroundColor: t.colors.bgPanel,
-    borderRadius: t.radius.lg,
-    borderCurve: 'continuous',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: t.colors.lineSoft,
-    paddingLeft: space[4],
-  },
-  fact: { flexDirection: 'row', alignItems: 'center', minHeight: touch.min, paddingVertical: space[2], paddingRight: space[3], gap: space[3] },
-  rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.colors.line },
-  factLabel: { width: 72 },
-  factValue: { flex: 1, minWidth: 0 },
-  line: { flexDirection: 'row', alignItems: 'center', gap: space[2], minWidth: 0 },
-  chip: {
-    flexShrink: 1,
-    maxWidth: '60%',
-    color: t.colors.fgMuted,
-    paddingHorizontal: 5,
-    borderRadius: t.radius.xs,
-    backgroundColor: t.colors.bgHover,
-    overflow: 'hidden',
-  },
+/** One job: its name, state and time. With large text the time goes below, so the name keeps its room. */
+function JobRow({ job, now, onPress }: { job: GhRunJob; now: number; onPress: () => void }) {
+  const tr = useT()
+  const large = useTextGrowth() > 1.2
+  const state = runState(job.state)
+  const took = jobTook(job, now) ?? undefined
+  return (
+    <ListRow
+      title={job.name}
+      titleLines={2}
+      subtitle={large ? took : undefined}
+      detail={large ? undefined : took}
+      trailing={<StateEnd label={state.word} tone={state.tone} />}
+      accessibilityLabel={[job.name, state.word, took].filter(Boolean).join(', ')}
+      accessibilityHint={tr('releases.showLog')}
+      onPress={onPress}
+    />
+  )
+}
 
-  summary: { flexDirection: 'row', alignItems: 'center', gap: space[3], minHeight: touch.row, paddingLeft: space[4], paddingRight: space[3], paddingVertical: space[2] },
-  icon: { width: 28, alignItems: 'center' },
-  pressed: { backgroundColor: t.colors.bgActive },
-
-  body: {
-    padding: space[4],
-    backgroundColor: t.colors.bgPanel,
-    borderRadius: t.radius.lg,
-    borderCurve: 'continuous',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: t.colors.lineSoft,
-  },
+const useStyles = makeStyles(() => ({
+  head: { gap: space[1] },
+  state: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: space[3] },
+  // The heading keeps its word; the line about the jobs gives way.
+  summary: { flexShrink: 1, maxWidth: '72%' },
+  line: { paddingHorizontal: edge.start, paddingVertical: space[2] },
+  notes: { paddingHorizontal: edge.start, paddingBottom: space[2] },
 }))

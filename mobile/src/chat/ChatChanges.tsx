@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react'
 import { Pressable, View } from 'react-native'
 import { useRouter } from 'expo-router'
-import { ChevronRight, ChevronsDownUp, ChevronsUpDown, FileText, Folder, FolderOpen, GitCompareArrows } from 'lucide-react-native'
+import { ChevronRight, ChevronsDownUp, ChevronsUpDown, FileText } from 'lucide-react-native'
 import type { Message, Thread } from '~/types/chat'
 import { baseName } from '~/utils/paths'
-import { makeStyles, space, touch, useTheme } from '@/theme'
-import { Banner, Button, IconButton, Sheet, Spinner, Text } from '@/ui'
+import { treeLines } from '~/utils/treeLines'
+import { useT } from '@/i18n'
+import { makeStyles, space, useTheme } from '@/theme'
+import { Banner, Button, FolderIcon, IconButton, ListRow, Sheet, Spinner, Text, edge, height, icon } from '@/ui'
 import { backend } from '@/remote'
 import { useThreads } from '@/state/threads'
 import { messageOf } from '@/screens/names'
@@ -16,6 +18,7 @@ import {
 } from './changes'
 
 export interface ChatChangesProps {
+  /** Before a file's diff is pushed: a sheet that shows the changes closes itself here. It shows them opened. */
   onNavigate?: () => void
   message: Message
   thread: Thread
@@ -24,17 +27,15 @@ export interface ChatChangesProps {
 /** A file git has no change left for: what the reply's own edits recorded instead, and why. */
 interface Recorded { file: ChangedFile; why: 'committed' | 'untracked-folder' | 'error'; error?: string }
 
-/** Each folder level steps in by this much. */
-const INDENT = 14
-
 /**
- * The files an agent reply changed, under the reply, as the desktop's `ChatChanges.vue`: a small
- * tree with +/− per file and folder. A tap opens the file's diff on the Diff screen while git still
- * has a change for it; once it is committed (or changed back) a sheet shows what the reply's own
- * edits recorded, where the desktop opens the file. "Review" opens Changes for the chat's folder.
+ * The files an agent reply changed, as the desktop's `ChatChanges.vue`: one line under the reply that opens to a small
+ * tree with counts per file and folder. A tap opens the file's diff on the Diff screen while git still has a change for
+ * it; once it is committed (or changed back) a sheet shows what the reply's own edits recorded, where the desktop opens
+ * the file. "Review" opens Changes for the chat's folder.
  */
 export function ChatChanges({ message, thread, onNavigate }: ChatChangesProps) {
   const t = useTheme()
+  const tr = useT()
   const s = useStyles()
   const router = useRouter()
 
@@ -45,6 +46,7 @@ export function ChatChanges({ message, thread, onNavigate }: ChatChangesProps) {
   const folders = useMemo(() => folderPaths(tree), [tree])
   const total = useMemo(() => totals(files), [files])
 
+  const [open, setOpen] = useState(!!onNavigate)
   const [closed, setClosed] = useState(() => initiallyClosed(files, tree))
   const [opening, setOpening] = useState<string | null>(null)
   const [recorded, setRecorded] = useState<Recorded | null>(null)
@@ -52,8 +54,10 @@ export function ChatChanges({ message, thread, onNavigate }: ChatChangesProps) {
   if (!files.length) return null
 
   const workdir = useThreads.getState().workdirFor(thread.id) ?? thread.worktree ?? thread.projectPath
-  const rows = visibleRows(tree, closed)
+  const rows = open ? visibleRows(tree, closed) : []
+  const lines = treeLines(rows.map(r => r.depth))
   const allOpen = closed.size === 0
+  const label = changedFilesLabel(files.length)
 
   const toggle = (path: string) => setClosed((now) => {
     const next = new Set(now)
@@ -61,7 +65,7 @@ export function ChatChanges({ message, thread, onNavigate }: ChatChangesProps) {
     return next
   })
 
-  const open = async (f: ChangedFile) => {
+  const openFile = async (f: ChangedFile) => {
     if (opening) return
     setOpening(f.path)
     try {
@@ -81,73 +85,63 @@ export function ChatChanges({ message, thread, onNavigate }: ChatChangesProps) {
   }
 
   return (
-    <View style={s.box} accessibilityLabel={changedFilesLabel(files.length)}>
+    <View role="group" accessibilityLabel={label}>
       <View style={s.head}>
-        <View style={s.headText}>
-          <Text variant="captionStrong" numberOfLines={1} style={s.title}>{changedFilesLabel(files.length)}</Text>
-          <Counts add={total.add} del={total.del} />
-        </View>
-        {folders.length
+        <Pressable
+          onPress={() => setOpen(o => !o)}
+          accessibilityRole="button"
+          accessibilityLabel={`${label}, +${total.add} −${total.del}`}
+          accessibilityState={{ expanded: open }}
+          style={({ pressed }) => [s.sum, pressed && s.pressed]}
+        >
+          <Text variant="bodySm" tone="muted" numberOfLines={2} style={s.label}>{label}</Text>
+          <Text variant="bodySm" tone="subtle" tabular numberOfLines={1} style={s.counts}>+{total.add} −{total.del}</Text>
+          <ChevronRight size={icon.small} strokeWidth={icon.stroke} color={t.colors.fgSubtle} style={[s.chevron, open && s.turned]} />
+        </Pressable>
+        {open && folders.length
           ? (
               <IconButton
                 icon={allOpen ? ChevronsDownUp : ChevronsUpDown}
-                label={allOpen ? 'Collapse all folders' : 'Expand all folders'}
-                size="sm"
+                label={tr(allOpen ? 'chat.changes.collapse' : 'chat.changes.expand')}
+                style={s.last}
                 onPress={() => setClosed(allOpen ? new Set(folders) : new Set())}
               />
             )
           : null}
         <Button
-          label="Review"
-          icon={GitCompareArrows}
+          label={tr('chat.changes.review')}
           variant="ghost"
           size="sm"
-          accessibilityHint="Opens Changes for this chat's folder"
+          edge="end"
+          style={[s.middle, !(open && folders.length) && s.last]}
           onPress={() => router.push({ pathname: '/changes', params: { path: workdir, chat: thread.id } })}
-          style={s.review}
         />
       </View>
 
       <View style={s.list}>
-        {rows.map(({ node, depth, open: isOpen }) => {
+        {rows.map(({ node, depth, open: isOpen }, i) => {
           const f = node.file
           const outside = !!f && !f.inside
-          const busy = !!f && opening === f.path
-          const Icon = f ? FileText : isOpen ? FolderOpen : Folder
           return (
-            <Pressable
+            <ListRow
               key={node.path}
-              onPress={() => (f ? void open(f) : toggle(node.path))}
-              disabled={outside}
-              accessibilityRole="button"
-              accessibilityLabel={`${node.path}, ${node.add} added, ${node.del} removed${outside ? ", outside the chat's folder" : ''}`}
-              accessibilityHint={f ? (outside ? undefined : 'Opens the diff') : isOpen ? 'Collapses the folder' : 'Expands the folder'}
-              accessibilityState={{ disabled: outside, busy, expanded: f ? undefined : isOpen }}
-              style={({ pressed }) => [s.row, { paddingLeft: space[2] + depth * INDENT }, pressed && s.pressed]}
-            >
-              <View style={s.caret}>
-                {f ? null : <ChevronRight size={14} strokeWidth={2} color={t.colors.fgFaint} style={isOpen ? s.turned : undefined} />}
-              </View>
-              <Icon size={16} strokeWidth={1.75} color={outside ? t.colors.fgFaint : t.colors.fgSubtle} />
-              <Text
-                variant="mono"
-                numberOfLines={1}
-                ellipsizeMode={outside ? 'head' : 'middle'}
-                style={[s.name, f ? s.fileName : s.folderName, outside && s.outside]}
-              >
-                {node.name}
-              </Text>
-              {busy ? <Spinner size={14} label="Reading git" /> : <Counts add={node.add} del={node.del} />}
-            </Pressable>
+              title={node.name}
+              titleTone={outside ? 'subtle' : 'fg'}
+              level={depth}
+              lines={lines[i]}
+              leading={f ? <FileText size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} /> : <FolderIcon />}
+              detail={`+${node.add} −${node.del}`}
+              trailing={f && opening === f.path ? <Spinner size={14} label={tr('git.diff.reading')} /> : undefined}
+              accessory="none"
+              expanded={f ? undefined : isOpen}
+              accessibilityHint={f ? tr('chat.changes.open', { path: node.path }) : undefined}
+              onPress={outside ? undefined : () => (f ? void openFile(f) : toggle(node.path))}
+            />
           )
         })}
       </View>
 
-      <Sheet
-        visible={!!recorded}
-        onClose={() => setRecorded(null)}
-        title={recorded ? baseName(recorded.file.path) : ''}
-      >
+      <Sheet visible={!!recorded} onClose={() => setRecorded(null)} title={recorded ? baseName(recorded.file.path) : ''}>
         {recorded ? <RecordedEdits recorded={recorded} parts={message.parts} childMessages={childMessages} /> : null}
       </Sheet>
     </View>
@@ -155,76 +149,46 @@ export function ChatChanges({ message, thread, onNavigate }: ChatChangesProps) {
 }
 
 function RecordedEdits({ recorded, parts, childMessages }: { recorded: Recorded; parts: Message['parts']; childMessages: (id: string) => Message[] }) {
+  const tr = useT()
   const s = useStyles()
   const lines = useMemo(() => editsOf(parts, recorded.file.path, childMessages), [parts, recorded.file.path])
-  const why = recorded.why === 'committed'
-    ? 'Git has no change left for this file: it was committed since, or changed back.'
-    : recorded.why === 'untracked-folder'
-      ? "This folder isn't a git repository, so there is no diff to read."
-      : ''
-  const then = lines.length ? 'Here is what this reply changed.' : "The agent's tools recorded no lines for this file, only that it changed."
+  const why = recorded.why === 'committed' ? tr('m.chat.noChangeLeft') : recorded.why === 'untracked-folder' ? tr('m.chat.noRepository') : ''
+  const then = tr(lines.length ? 'm.chat.recorded' : 'm.chat.notRecorded')
   return (
     <View style={s.sheet}>
-      {recorded.error ? <Banner tone="error" title="Could not read git" message={recorded.error} /> : null}
-      <Text variant="monoSm" tone="subtle" selectable>{recorded.file.path}</Text>
+      {recorded.error ? <Banner tone="error" title={tr('m.chat.gitFailed')} message={recorded.error} /> : null}
+      <Text variant="mono" tone="subtle" selectable>{recorded.file.path}</Text>
       <Text variant="bodySm" tone="muted">{why ? `${why} ${then}` : then}</Text>
-      {lines.length ? <ChatDiff lines={lines} /> : null}
-    </View>
-  )
-}
-
-/** As the Changes list: a side with nothing in it is left out. */
-function Counts({ add, del }: { add: number; del: number }) {
-  const s = useStyles()
-  return (
-    <View style={s.counts}>
-      {add || !del ? <Text variant="caption" tabular style={s.add}>+{add}</Text> : null}
-      {del ? <Text variant="caption" tabular style={s.del}>−{del}</Text> : null}
+      {lines.length ? <ChatDiff lines={lines} style={s.diff} /> : null}
     </View>
   )
 }
 
 const useStyles = makeStyles(t => ({
-  box: {
-    marginTop: space[3],
-    marginBottom: space[1],
-    borderWidth: 1,
-    borderColor: t.colors.lineSoft,
-    borderRadius: t.radius.md,
-    borderCurve: 'continuous',
-    backgroundColor: t.colors.bgPanel,
-    overflow: 'hidden',
-  },
-  head: {
+  // Where both do not fit on one line, Review goes under what changed.
+  head: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: space[1] },
+  /** The first of the buttons at the end. */
+  last: { marginLeft: 'auto' },
+  sum: {
+    flexShrink: 1,
+    maxWidth: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: space[1],
-    minHeight: touch.min,
-    paddingLeft: space[3],
-    paddingRight: space[1],
-    borderBottomWidth: 1,
-    borderBottomColor: t.colors.lineSoft,
+    minHeight: height.row,
+    marginLeft: -edge.fill,
+    paddingHorizontal: edge.fill,
+    borderRadius: t.radius.sm,
+    borderCurve: 'continuous',
   },
-  headText: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: space[2] },
-  title: { flexShrink: 1, color: t.colors.fg },
-  list: { paddingVertical: space[1] },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    minHeight: touch.min,
-    paddingRight: space[3],
-  },
-  pressed: { backgroundColor: t.colors.bgActive },
-  caret: { width: 14, alignItems: 'center' },
+  pressed: { backgroundColor: t.colors.bgHover },
+  counts: { flexShrink: 0 },
+  chevron: { flexShrink: 0 },
   turned: { transform: [{ rotate: '90deg' }] },
-  name: { flex: 1, minWidth: 0 },
-  fileName: { color: t.colors.fgMuted },
-  folderName: { color: t.colors.fgSubtle },
-  outside: { color: t.colors.fgFaint },
-  counts: { flexDirection: 'row', gap: 6 },
-  add: { color: t.colors.diffAddFg },
-  del: { color: t.colors.diffDelFg },
-  review: { alignSelf: 'center' },
+  label: { flexShrink: 1 },
+  middle: { alignSelf: 'center' },
+  // The kit's rows keep the edges themselves.
+  list: { marginHorizontal: -edge.start },
   sheet: { gap: space[3] },
+  diff: { marginHorizontal: -edge.fill },
 }))

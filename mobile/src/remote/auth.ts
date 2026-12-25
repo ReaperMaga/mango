@@ -1,4 +1,5 @@
 import type { AgentId } from '~/types/chat'
+import { shortVersion } from '~/utils/agentCli'
 
 /**
  * Whether the agent CLIs in an environment are signed in: the desktop's `auth.rs` (`claude auth
@@ -8,6 +9,8 @@ import type { AgentId } from '~/types/chat'
 export interface AgentAuth {
   agent: AgentId
   installed: boolean
+  /** What its CLI says its version is, the number alone. */
+  version: string | null
   loggedIn: boolean
   /** The account email, when the CLI says one. */
   account: string | null
@@ -27,21 +30,21 @@ const AGENTS_WITH_STATUS: AgentId[] = ['claude', 'codex', 'opencode']
 
 /**
  * Runs in the instance (`sh -c`): for each CLI that is installed, its status command between
- * markers. `timeout` stops a CLI that waits on something; the exit code follows its output.
+ * markers, its version first. `timeout` stops a CLI that waits on something; the exit code follows its output.
  */
 export const AUTH_SCRIPT = [
-  'if command -v timeout >/dev/null 2>&1; then T="timeout 10"; else T=""; fi',
-  'if command -v claude >/dev/null 2>&1; then echo "@@claude"; $T claude auth status 2>/dev/null </dev/null; echo "@@exit $?"; fi',
-  'if command -v codex >/dev/null 2>&1; then echo "@@codex"; $T codex login status 2>&1 </dev/null; echo "@@exit $?"; fi',
+  'if command -v timeout >/dev/null 2>&1; then T="timeout 10"; V="timeout 3"; else T=""; V=""; fi',
+  'if command -v claude >/dev/null 2>&1; then echo "@@claude"; echo "@@version $($V claude --version 2>/dev/null </dev/null | head -n 1)"; $T claude auth status 2>/dev/null </dev/null; echo "@@exit $?"; fi',
+  'if command -v codex >/dev/null 2>&1; then echo "@@codex"; echo "@@version $($V codex --version 2>/dev/null </dev/null | head -n 1)"; $T codex login status 2>&1 </dev/null; echo "@@exit $?"; fi',
   // OpenCode 2.x reads its sign-ins as JSON and alone (no background service); 1.x prints text. Same switch as the login.
-  'if command -v opencode >/dev/null 2>&1; then echo "@@opencode"; v=$(opencode --version 2>/dev/null </dev/null); case "$v" in 0.*|1.*) $T opencode auth list 2>&1 </dev/null ;; *) $T opencode auth list --standalone --format json 2>/dev/null </dev/null ;; esac; echo "@@exit $?"; fi',
+  'if command -v opencode >/dev/null 2>&1; then echo "@@opencode"; v=$($T opencode --version 2>/dev/null </dev/null | head -n 1); echo "@@version $v"; case "$v" in 0.*|1.*) $T opencode auth list 2>&1 </dev/null ;; *) $T opencode auth list --standalone --format json 2>/dev/null </dev/null ;; esac; echo "@@exit $?"; fi',
   'exit 0',
 ].join('\n')
 
 const firstLine = (s: string): string | null => s.split('\n').map(l => l.trim()).find(Boolean) ?? null
 
 const blank = (agent: AgentId): AgentAuth => ({
-  agent, installed: false, loggedIn: false, account: null, plan: null, organization: null, method: null, detail: null,
+  agent, installed: false, version: null, loggedIn: false, account: null, plan: null, organization: null, method: null, detail: null,
 })
 
 const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null)
@@ -142,6 +145,8 @@ export function parseAuthOutput(stdout: string): AgentAuth[] {
       else parseCodex(mark[2] === '0', output, current)
       if (!current.loggedIn && !current.detail) current.detail = firstLine(output)
       current = null
+    } else if (current && !body.length && line.startsWith('@@version ')) {
+      current.version = shortVersion(line.slice(10).trim() || null)
     } else if (current) {
       body.push(line)
     }

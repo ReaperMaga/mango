@@ -28,9 +28,15 @@ export function reviewContent(chat: Thread) {
 
 type ReviewStore = Pick<ThreadsState, 'byId' | 'elsewhere' | 'queue' | 'drafts' | 'setDraft' | 'send' | 'markRead' | 'setStatus'>
 
-/** Store snapshots are immutable. Recheck at tap time in case sync replaced the result under the sheet. */
+/** Sync hands over new copies of chats nobody changed: the result is another one only when what was read is. */
+const sameResult = (now: Thread, shown: Thread) => now === shown
+  || (now.updatedAt === shown.updatedAt && now.status === shown.status
+    && now.messages.length === shown.messages.length && now.messages.at(-1)?.id === shown.messages.at(-1)?.id)
+
+/** Recheck at tap time: the chat may have gone on, or been read elsewhere, under the sheet. */
 export function canReview(store: ReviewStore, chat: Thread) {
-  return store.byId(chat.id) === chat && !readOnlyChat(chat) && !store.elsewhere[chat.id] && hasUnreadResult(chat)
+  const now = store.byId(chat.id)
+  return !!now && sameResult(now, chat) && !readOnlyChat(now) && !store.elsewhere[chat.id] && hasUnreadResult(now)
 }
 
 export function finishReview(store: ReviewStore, chat: Thread, action: 'read' | 'settle' | 'reply') {

@@ -1,6 +1,6 @@
-import type { GhCheck, GhJob, GhJobStep, GhRunState } from '~/types/ipc'
+import type { GhCheck, GhJob, GhJobStep, GhListItem, GhOpenItems, GhRunState } from '~/types/ipc'
 import { safeRef } from './git'
-import { STEP_LINES, epochSeconds, isSha, type GhDetail, type GhRef, type GhState } from './github'
+import { OPEN_LIMIT, STEP_LINES, epochSeconds, isSha, newestFirst, type GhDetail, type GhRef } from './github'
 import {
   GITLAB_COM, absoluteUrl, apiProject, fullPath, glabApi, glabError, glabGraphql, isGlabSetupError, isGitlabHostIn, isHost,
   isNamespace, isSegment, type Forge,
@@ -156,29 +156,6 @@ export const targetUrl = (t: GlTarget, kind: 'mr' | 'issue' = t.kind === 'issue'
   `https://${t.forge.host}/${fullPath(t.forge)}/-/${kind === 'mr' ? 'merge_requests' : 'issues'}/${t.iid}`
 
 /* ---------- one item's state, for the list ---------- */
-
-const STATE_QUERY = {
-  mr: 'query($fullPath: ID!, $iid: String!) { project(fullPath: $fullPath) { mergeRequest(iid: $iid) { title state draft } } }',
-  issue: 'query($fullPath: ID!, $iid: String!) { project(fullPath: $fullPath) { issue(iid: $iid) { title state } } }',
-} as const
-
-/** `glab api graphql` for a linked item's title and state only. */
-export function glStateArgv(t: GlTarget): string[] {
-  const kind = t.kind === 'issue' ? 'issue' : 'mr'
-  return glabGraphql(t.forge.host, STATE_QUERY[kind], [['fullPath', fullPath(t.forge)], ['iid', String(t.iid)]])
-}
-
-/** What `glStateArgv` printed, or null when it is not the expected answer. */
-export function parseGlState(stdout: string, t: GlTarget): GhState | null {
-  let v: any
-  try { v = JSON.parse(stdout.trim()) } catch { return null }
-  const pr = t.kind !== 'issue'
-  const node = obj(obj(obj(v).data).project)[pr ? 'mergeRequest' : 'issue']
-  if (!node || typeof node !== 'object' || typeof node.title !== 'string') return null
-  const s = upper(node.state)
-  const state: GhState['state'] = s === 'MERGED' ? 'merged' : s === 'CLOSED' || s === 'LOCKED' ? 'closed' : pr && node.draft === true ? 'draft' : 'open'
-  return { kind: pr ? 'pr' : 'issue', title: node.title, state, stateReason: !pr && state === 'closed' ? 'completed' : null }
-}
 
 /* ---------- one item in full (GraphQL; the desktop's query, item_from_json) ---------- */
 
@@ -410,6 +387,40 @@ export function glGraphqlAnswer(instance: string, host: string, code: number | n
   } catch { /* not JSON */ }
   if (code !== 0) throw new Error(glabError(instance, host, code, stderr, stdout))
   throw new Error(`The GitLab CLI in ${instance} answered with something unexpected.`)
+}
+
+/* ---------- the open ones, to pick one to link (REST; the desktop's open_items) ---------- */
+
+/** `glab api` for a project's open merge requests, then its open issues. */
+export function glOpenArgvs(f: Forge): [string[], string[]] {
+  const list = (what: string) => glabApi(f.host, `${apiProject(f)}/${what}?state=opened&per_page=${OPEN_LIMIT}&order_by=updated_at&sort=desc`)
+  return [list('merge_requests'), list('issues')]
+}
+
+function openItem(n: any, kind: GhListItem['kind']): GhListItem | null {
+  n = obj(n)
+  const number = iidOf(n.iid)
+  if (!number || !/^https?:\/\//.test(str(n.web_url))) return null
+  const draft = n.draft === true || n.work_in_progress === true
+  return {
+    kind, url: n.web_url, number, title: str(n.title), state: kind === 'pr' && draft ? 'draft' : 'open',
+    headRef: kind === 'pr' ? someStr(n.source_branch) : null, author: someStr(obj(n.author).username), updatedAt: str(n.updated_at),
+  }
+}
+
+/**
+ * The two lists as one (the desktop's `open_items_from_json`). `issues` null: they were refused, as a project
+ * with issues turned off does (403/404), and its merge requests still list. Throws when the merge requests are not readable.
+ */
+export function parseGlOpenItems(f: Forge, mrs: string, issues: string | null, instance: string): GhOpenItems {
+  const read = (text: string, kind: GhListItem['kind']) => {
+    const v: unknown = JSON.parse(text)
+    return Array.isArray(v) ? v.flatMap(n => openItem(n, kind) ?? []) : []
+  }
+  let items: GhListItem[]
+  try { items = read(mrs, 'pr') } catch { throw new Error(`The GitLab CLI in ${instance} answered with something unexpected.`) }
+  try { if (issues !== null) items.push(...read(issues, 'issue')) } catch { /* the merge requests still list */ }
+  return { provider: 'gitlab', host: f.host, owner: f.owner, repo: f.repo, items: newestFirst(items) }
 }
 
 /* ---------- merging (the desktop's merge, merge_error) ---------- */

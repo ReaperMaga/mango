@@ -1,20 +1,23 @@
-import { useStrings } from '@/state/strings'
 import { useCallback, useEffect, useState } from 'react'
-import { AppState, Linking, StyleSheet, View } from 'react-native'
+import { AppState, Linking, View } from 'react-native'
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { Ellipsis, ExternalLink, GitPullRequest, RefreshCw, Unlink } from 'lucide-react-native'
+import { Ellipsis, ExternalLink, RefreshCw, Unlink } from 'lucide-react-native'
 import type { GhCheck } from '~/types/ipc'
-import { makeStyles, space, useTheme } from '@/theme'
-import { Button, ButtonRow, EmptyState, IconButton, ListRow, ListSection, Sheet, Text, haptic } from '@/ui'
+import { forgeName, itemNumber, providerOf, siteName } from '~/utils/forge'
+import { ChatMissing } from '@/chat/ChatMissing'
+import { linkState } from '@/chat/linkState'
 import { PullDetail } from '@/chat/PullDetail'
 import { PullMerge } from '@/chat/PullMerge'
 import { pollDelay, pollWait } from '@/chat/pulls'
+import { useT } from '@/i18n'
 import { validRef, webUrl } from '@/remote/forge'
-import { capital, forgeName, itemNoun, itemNumber, providerOf, siteName } from '~/utils/forge'
+import { ConfirmBox } from '@/screens/ConfirmBox'
+import { ScreenScroll } from '@/screens/Screen'
 import { useLinks } from '@/state/links'
 import { useThreads } from '@/state/threads'
-import { ScreenScroll } from '@/screens/Screen'
+import { makeStyles, space, useTheme } from '@/theme'
+import { Button, edge, EmptyState, haptic, icon, IconButton, line, ListRow, ListSection, Sheet, Text } from '@/ui'
 
 /**
  * A pull request (GitLab: merge request) or issue linked to a chat (the desktop's Pull requests tool
@@ -25,7 +28,7 @@ import { ScreenScroll } from '@/screens/Screen'
  * or closed.
  */
 export default function PullScreen() {
-  const tr = useStrings()
+  const tr = useT()
   const t = useTheme()
   const s = useStyles()
   const router = useRouter()
@@ -37,7 +40,7 @@ export default function PullScreen() {
   const [focused, setFocused] = useState(true)
   const [inFront, setInFront] = useState(AppState.currentState === 'active')
   const [menu, setMenu] = useState(false)
-  const [armed, setArmed] = useState(false)
+  const [asking, setAsking] = useState(false)
 
   const readable = !!link && validRef(link)
   const projectPath = chat?.projectPath ?? null
@@ -72,7 +75,7 @@ export default function PullScreen() {
   const item = detail?.item ?? null
   const web = link ? webUrl(link) : null
   const provider = providerOf(link)
-  const noun = capital(itemNoun(item?.kind ?? link?.kind ?? 'pr', provider))
+  const noun = linkState(item?.kind ?? link?.kind ?? 'pr', undefined, null, provider).noun
   const num = link ? itemNumber({ kind: item?.kind ?? link.kind, number: link.number, provider }) : ''
   const forge = forgeName(provider)
   const site = siteName(provider, link?.host)
@@ -92,20 +95,23 @@ export default function PullScreen() {
     router.back()
   }
 
+  const gray = { size: icon.size, strokeWidth: icon.stroke, color: t.colors.fgSubtle }
+
   const header = (
     <Stack.Screen
       options={{
+        title: link ? tr('links.item.label', { noun, number: num }) : noun,
         headerTitle: () => (
           <View style={s.title} accessibilityRole="header">
-            <Text variant="label" numberOfLines={1} tabular>{link ? `${noun} ${num}` : noun}</Text>
-            {link ? <Text variant="micro" tone="subtle" numberOfLines={1}>{link.owner}/{link.repo}</Text> : null}
+            <Text variant="label" numberOfLines={1} tabular>{link ? tr('links.item.label', { noun, number: num }) : noun}</Text>
+            {link ? <Text variant="caption" tone="subtle" numberOfLines={1} ellipsizeMode="middle">{link.owner}/{link.repo}</Text> : null}
           </View>
         ),
         headerRight: link
           ? () => (
               <View style={s.headerButtons}>
-                {web ? <IconButton icon={ExternalLink} label={`Open on ${site}`} onPress={openWeb} /> : null}
-                <IconButton icon={Ellipsis} label="More actions" onPress={() => { setArmed(false); setMenu(true) }} />
+                {web ? <IconButton icon={ExternalLink} label={tr('links.openOn', { site })} onPress={openWeb} /> : null}
+                <IconButton icon={Ellipsis} label={tr('common.actions.more')} onPress={() => { setAsking(false); setMenu(true) }} />
               </View>
             )
           : undefined,
@@ -117,21 +123,15 @@ export default function PullScreen() {
     return (
       <View style={s.screen}>
         {header}
-        <EmptyState
-          icon={GitPullRequest}
-          title="Not linked any more"
-          body={chat ? 'It was unlinked from this chat, here or on another computer.' : 'Its chat was deleted, here or on another computer.'}
-          action={<Button label="Go back" onPress={() => router.back()} />}
-        />
-      </View>
-    )
-  }
-
-  if (!readable) {
-    return (
-      <View style={s.screen}>
-        {header}
-        <EmptyState icon={GitPullRequest} title="Not readable here" body="Only pull requests, merge requests and issues on github.com or a GitLab server can be read here." />
+        {chat
+          ? (
+              <EmptyState
+                title={tr('m.github.unlinked')}
+                body={tr('m.github.unlinkedHint')}
+                action={<Button label={tr('m.composer.goBack')} onPress={() => router.back()} />}
+              />
+            )
+          : <ChatMissing onBack={() => router.back()} />}
       </View>
     )
   }
@@ -139,10 +139,25 @@ export default function PullScreen() {
   return (
     <View style={s.screen}>
       {header}
-      <ScreenScroll refreshing={refreshing} onRefresh={() => load(true)}>
-        <PullDetail link={link} detail={detail} onOpenCheck={openCheck} />
-        {projectPath && item?.state === "merged" && item.baseRef ? <ListRow title={tr('Update target branch')} subtitle={item.baseRef} onPress={() => router.push({ pathname: "/workspace", params: { path: projectPath, tool: "git", base: item.baseRef! } })} /> : null}
-      </ScreenScroll>
+      {readable
+        ? (
+            <ScreenScroll refreshing={refreshing} onRefresh={() => load(true)}>
+              <PullDetail link={link} detail={detail} onOpenCheck={openCheck} onRetry={() => load(true)} />
+              {projectPath && item?.state === 'merged' && item.baseRef
+                ? (
+                    <ListSection>
+                      <ListRow
+                        title={tr('m.github.updateTarget')}
+                        subtitle={item.baseRef}
+                        subtitleMono
+                        onPress={() => router.push({ pathname: '/workspace', params: { path: projectPath, tool: 'git', base: item.baseRef! } })}
+                      />
+                    </ListSection>
+                  )
+                : null}
+            </ScreenScroll>
+          )
+        : <EmptyState title={tr('m.github.notReadable')} body={tr('m.github.readable')} />}
 
       {mergeable && projectPath
         ? (
@@ -152,53 +167,36 @@ export default function PullScreen() {
           )
         : null}
 
-      <Sheet visible={menu} onClose={() => setMenu(false)} title={`${noun} ${num}`}>
-        <View style={s.menu}>
-          <ListSection>
-            {web
-              ? <ListRow title={`Open on ${site}`} leading={<ExternalLink size={20} strokeWidth={1.75} color={t.colors.fgSubtle} />} accessory="none" onPress={() => { setMenu(false); openWeb() }} />
-              : null}
-            <ListRow title="Refresh" leading={<RefreshCw size={20} strokeWidth={1.75} color={t.colors.fgSubtle} />} accessory="none" onPress={() => { setMenu(false); load(true) }} />
-          </ListSection>
-          <ListSection footer={`Removes it from this chat; nothing changes on ${forge}.`}>
-            <ListRow
-              title="Unlink"
-              destructive
-              leading={<Unlink size={20} strokeWidth={1.75} color={t.colors.ripeErrorFg} />}
-              accessory="none"
-              onPress={() => { haptic('select'); setArmed(true) }}
-            />
-          </ListSection>
-          {armed
-            ? (
-                <View style={s.confirm} accessibilityLiveRegion="polite">
-                  <Text variant="label" tone="error">Unlink {num} from this chat?</Text>
-                  <Text variant="bodySm" tone="muted">It leaves this chat's list on every computer. The {noun.toLowerCase()} stays as it is on {forge}, and can be linked again.</Text>
-
-                  <ButtonRow>
-                    <Button label="Keep it" variant="ghost" size="sm" onPress={() => setArmed(false)} />
-                    <Button label="Unlink" variant="danger" size="sm" onPress={unlink} />
-                  </ButtonRow>
-                </View>
-              )
-            : null}
-        </View>
+      <Sheet visible={menu} onClose={() => setMenu(false)} title={tr('links.item.label', { noun, number: num })}>
+        {asking
+          ? (
+              <ConfirmBox
+                title={tr('m.github.unlinkAsk', { number: num })}
+                message={tr('m.github.unlinkBody', { forge })}
+                keepLabel={tr('m.github.keepLinked')}
+                actionLabel={tr('links.panel.unlink')}
+                danger={false}
+                onKeep={() => setAsking(false)}
+                onConfirm={unlink}
+              />
+            )
+          : (
+              <ListSection>
+                {web
+                  ? <ListRow title={tr('links.openOn', { site })} leading={<ExternalLink {...gray} />} accessory="none" onPress={() => { setMenu(false); openWeb() }} />
+                  : null}
+                {readable ? <ListRow title={tr('common.actions.refresh')} leading={<RefreshCw {...gray} />} accessory="none" onPress={() => { setMenu(false); load(true) }} /> : null}
+                <ListRow title={tr('links.panel.unlink')} leading={<Unlink {...gray} />} accessory="none" onPress={() => { haptic('select'); setAsking(true) }} />
+              </ListSection>
+            )}
       </Sheet>
     </View>
   )
 }
 
 const useStyles = makeStyles(t => ({
-  screen: { flex: 1, backgroundColor: t.colors.bgCanvas, backgroundImage: t.paint.app },
-  title: { alignItems: 'center', maxWidth: 220 },
+  screen: { flex: 1, backgroundColor: t.colors.bgCanvas, backgroundImage: t.paint.sheet },
+  title: { alignItems: 'center', maxWidth: 200 },
   headerButtons: { flexDirection: 'row', alignItems: 'center' },
-  bar: {
-    paddingHorizontal: space[4],
-    paddingTop: space[3],
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: t.colors.line,
-    backgroundColor: t.colors.bgCanvas,
-  },
-  menu: { gap: space[5] },
-  confirm: { gap: space[2], padding: space[3], borderRadius: t.radius.md, borderWidth: 1, borderColor: t.colors.errorLine, backgroundColor: t.colors.errorWash },
+  bar: { paddingHorizontal: edge.start, paddingTop: space[3], borderTopWidth: line.hair, borderTopColor: t.colors.line, backgroundColor: t.colors.bgCanvas },
 }))

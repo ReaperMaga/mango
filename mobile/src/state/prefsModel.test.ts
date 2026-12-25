@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_PREFS, modeForProject, modeLabel, normalizePrefs } from './prefsModel'
+import { AGENTS } from '~/types/chat'
+import { DEFAULT_PREFS, missingModel, modeForProject, modelsAcross, newChatDefaults, normalizePrefs, PHONE_AGENTS, withChatDefaults } from './prefsModel'
 
 describe('normalizePrefs', () => {
   it('gives the defaults for nothing, junk or a first run', () => {
@@ -22,14 +23,10 @@ describe('normalizePrefs', () => {
   })
 
   it('keeps valid choices and drops invalid ones', () => {
-    const p = normalizePrefs({ homeView: 'latest', toolCalls: 'zen', defaultMode: 'auto', defaultAgent: 'codex', followUp: 'steer', confirmArchive: true, confirmDelete: false })
-    expect(p).toMatchObject({ homeView: 'latest', toolCalls: 'zen', defaultMode: 'auto', defaultAgent: 'codex', followUp: 'steer', confirmArchive: true, confirmDelete: false })
+    const p = normalizePrefs({ homeView: 'status', toolCalls: 'zen', defaultMode: 'auto', defaultAgent: 'codex', followUp: 'steer', confirmArchive: true, confirmDelete: false })
+    expect(p).toMatchObject({ homeView: 'status', toolCalls: 'zen', defaultMode: 'auto', defaultAgent: 'codex', followUp: 'steer', confirmArchive: true, confirmDelete: false })
     const bad = normalizePrefs({ homeView: 'grid', toolCalls: 'loud', defaultMode: 'yolo', defaultAgent: 'gpt', followUp: 3, confirmDelete: 'no' })
     expect(bad).toEqual(DEFAULT_PREFS)
-  })
-
-  it('names the modes', () => {
-    expect(modeLabel('edits')).toBe('Accept edits')
   })
 
   it('lets a project override the default mode', () => {
@@ -41,14 +38,95 @@ describe('normalizePrefs', () => {
   })
 })
 
+describe('chatDefaults', () => {
+  const own = (raw: unknown) => normalizePrefs({ chatDefaults: raw }).chatDefaults
+
+  it('is empty for settings saved before it, and for junk', () => {
+    expect(own(undefined)).toEqual({})
+    for (const junk of [null, 'x', 3, [], [{ model: 'opus' }], { claude: 'opus' }, { claude: null }, { codex: { model: 3, effort: {} } }]) expect(own(junk)).toEqual({})
+  })
+
+  it('keeps each agent\'s in the desktop\'s shape, and drops providers and unknown agents', () => {
+    expect(own({
+      claude: { model: ' opus ', effort: 'high', extra: 1 },
+      codex: { effort: 'low' },
+      opencode: { model: 'default', effort: '' },
+      deepseek: { model: 'deepseek-flash[1m]' },
+      custom: { model: 'x' },
+      gemini: { model: 'pro' },
+    })).toEqual({ claude: { model: 'opus', effort: 'high' }, codex: { effort: 'low' } })
+    expect(PHONE_AGENTS).toEqual(['claude', 'codex', 'opencode'])
+  })
+
+  it('leaves an agent out once nothing is chosen for it', () => {
+    const all = withChatDefaults(withChatDefaults({}, 'claude', 'opus', ''), 'codex', 'gpt-5.5', 'high')
+    expect(all).toEqual({ claude: { model: 'opus' }, codex: { model: 'gpt-5.5', effort: 'high' } })
+    expect(withChatDefaults(all, 'codex', '', '')).toEqual({ claude: { model: 'opus' } })
+  })
+})
+
+describe('newChatDefaults', () => {
+  const models = [{ id: 'default' }, { id: 'a', efforts: ['low', 'high'] }, { id: 'b', efforts: ['low'] }]
+  const start = (codex: { model?: string; effort?: string }) => newChatDefaults({ chatDefaults: { codex, claude: { model: 'opus', effort: 'max' } } }, 'codex', models)
+
+  it('takes the agent\'s own model and effort, never another agent\'s', () => {
+    expect(start({ model: 'a', effort: 'high' })).toEqual({ agent: 'codex', model: 'a', effort: 'high' })
+    expect(start({})).toEqual({ agent: 'codex', model: 'default', effort: null })
+    expect(start({ effort: 'low' })).toEqual({ agent: 'codex', model: 'default', effort: 'low' })
+  })
+
+  it('drops an effort the model does not take', () => {
+    expect(start({ model: 'b', effort: 'high' })).toEqual({ agent: 'codex', model: 'b', effort: null })
+  })
+
+  it('starts with the agent\'s model where the chosen one is not offered, without its effort', () => {
+    expect(start({ model: 'gone', effort: 'low' })).toEqual({ agent: 'codex', model: 'default', effort: null })
+    expect(missingModel({ chatDefaults: { codex: { model: 'gone' } } }, 'codex', models)).toBe('gone')
+    expect(missingModel({ chatDefaults: { codex: { model: 'a' } } }, 'codex', models)).toBeNull()
+    expect(missingModel({ chatDefaults: {} }, 'codex', models)).toBeNull()
+  })
+})
+
+describe('modelsAcross', () => {
+  it('offers each model of every environment once, with the ones Mango knows', () => {
+    const known = AGENTS.codex.models
+    expect(modelsAcross([], known)).toBe(known)
+    const list = modelsAcross([
+      [{ id: 'default', label: 'Default' }, { id: 'gpt-5.5', label: 'GPT-5.5 here' }],
+      [{ id: 'default', label: 'Default' }, { id: 'gpt-5.5', label: 'GPT-5.5 there' }, { id: 'x', label: 'X' }],
+    ], known)
+    expect(list.filter(m => m.id === 'gpt-5.5')).toEqual([{ id: 'gpt-5.5', label: 'GPT-5.5 here' }])
+    expect(list.map(m => m.id)).toEqual(expect.arrayContaining(['x', 'gpt-6.3-astra']))
+    expect(list[0]!.id).toBe('default')
+  })
+})
+
 describe('foldedSections', () => {
   it('starts with settled folded', () => {
     expect(normalizePrefs({}).foldedSections).toEqual({ settled: true })
     expect(normalizePrefs({ foldedSections: 'x' }).foldedSections).toEqual({ settled: true })
   })
 
-  it('keeps what was chosen, and drops what is not a known yes or no', () => {
-    expect(normalizePrefs({ foldedSections: { settled: false, working: true, needs: 'yes', other: true } }).foldedSections).toEqual({ settled: false, working: true })
+  it('keeps what was chosen, and drops the groups older builds folded', () => {
+    expect(normalizePrefs({ foldedSections: { settled: false, working: true, needs: 'yes' } }).foldedSections).toEqual({ settled: false })
+    expect(normalizePrefs({ foldedSections: { settled: 'no' } }).foldedSections).toEqual({ settled: true })
+  })
+})
+
+describe('Home', () => {
+  it('shows the projects, also to someone who had the older list of every chat', () => {
+    expect(normalizePrefs({}).homeView).toBe('projects')
+    expect(normalizePrefs({ homeView: 'latest' }).homeView).toBe('projects')
+    expect(normalizePrefs({ homeView: 'status' }).homeView).toBe('status')
+  })
+
+  it('keeps which projects are folded, and only that', () => {
+    const path = 'env://h1/dev/home/agent/work/mango'
+    expect(normalizePrefs({ folds: { [path]: { open: false, settled: true, archived: 'yes', other: true }, x: 3 } }).folds).toEqual({ [path]: { open: false, settled: true } })
+    expect(normalizePrefs({ folds: 'x' }).folds).toEqual({})
+    // As saved and read again.
+    const folds = normalizePrefs({ folds: { [path]: { open: false } } }).folds
+    expect(normalizePrefs(JSON.parse(JSON.stringify({ folds }))).folds).toEqual(folds)
   })
 })
 

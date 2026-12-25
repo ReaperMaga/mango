@@ -72,7 +72,9 @@ describe('command lines', () => {
   it('asks only github.com, with the fields it shows', () => {
     expect(releasesArgv(repo, 30).slice(0, 5)).toEqual(['gh', 'api', '--hostname', 'github.com', 'repos/acme/mango/releases?per_page=30'])
     expect(releasesArgv(repo, 1000)[4]).toBe('repos/acme/mango/releases?per_page=100')
-    expect(runsArgv(repo)[4]).toBe('repos/acme/mango/actions/runs?per_page=50')
+    expect(runsArgv(repo, 30)[4]).toBe('repos/acme/mango/actions/runs?per_page=30')
+    expect(runsArgv(repo, 500)[4]).toBe('repos/acme/mango/actions/runs?per_page=100')
+    expect(runsArgv(repo, Number.NaN)[4]).toBe('repos/acme/mango/actions/runs?per_page=1')
     expect(() => releasesArgv({ owner: 'a;rm', repo: 'b' }, 1)).toThrow(/no GitHub remote/)
   })
 
@@ -109,6 +111,6 @@ describe('failures', () => {
 })
 
 it('filters workflow runs on the server before limiting the list', () => {
-  expect(runsArgv(repo, 'feat/a&b').join(' ')).toContain('&branch=feat%2Fa%26b')
-  expect(() => runsArgv(repo, '-all')).toThrow()
+  expect(runsArgv(repo, 30, 'feat/a&b').join(' ')).toContain('&branch=feat%2Fa%26b')
+  expect(() => runsArgv(repo, 30, '-all')).toThrow()
 })

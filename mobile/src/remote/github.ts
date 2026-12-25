@@ -1,5 +1,5 @@
 import type { LinkedItem } from '~/types/chat'
-import type { GhItem, GhJob, GhJobStep, GhRunState } from '~/types/ipc'
+import type { GhItem, GhJob, GhJobStep, GhListItem, GhOpenItems, GhRunState } from '~/types/ipc'
 import { safeRef, tidyOutput } from './git'
 
 /**
@@ -48,68 +48,10 @@ export function ghWebUrl(ref: GhRef): string | null {
  */
 export type GhDetail = Omit<GhItem, 'bodyHtml'> & { body: string }
 
-/** What the phone shows of an item in the list, read from GitHub. */
-export interface GhState {
-  kind: 'pr' | 'issue'
-  title: string
-  state: NonNullable<LinkedItem['state']>
-  /** An issue closed as "completed", "not_planned" or "duplicate". */
-  stateReason: string | null
-}
-
-/**
- * The issues endpoint answers for pull requests too (with `pull_request` set), so one call reads
- * either. Only the fields the list needs leave gh: a description can be large.
- */
-const JQ = '{title, state, state_reason, draft, merged_at: .pull_request.merged_at, pr: (.pull_request != null)}'
-
 /** Environment for gh: never wait on a prompt nobody sees, no colour, spinner or update notice in what it prints. */
 export const GH_ENV: [string, string][] = [
   ['GH_PROMPT_DISABLED', '1'], ['GH_NO_UPDATE_NOTIFIER', '1'], ['GH_SPINNER_DISABLED', '1'], ['NO_COLOR', '1'], ['CLICOLOR', '0'],
 ]
-
-/** The command that reads one item. Throws for a reference that is not a valid github.com item. */
-export function ghItemArgv(ref: GhRef): string[] {
-  if (!validGhRef(ref)) throw new Error('Only pull requests and issues on github.com can be read here.')
-  return ['gh', 'api', '--hostname', GITHUB_HOST, `repos/${ref.owner}/${ref.repo}/issues/${ref.number}`, '--jq', JQ]
-}
-
-/** What `ghItemArgv` printed, or null when it is not the expected answer. */
-export function parseGhItem(stdout: string): GhState | null {
-  let v: any
-  try { v = JSON.parse(stdout.trim()) } catch { return null }
-  if (!v || typeof v !== 'object' || typeof v.title !== 'string') return null
-  const pr = v.pr === true
-  const open = v.state === 'open'
-  if (!open && v.state !== 'closed') return null
-  const state: GhState['state'] = pr
-    ? (open ? (v.draft === true ? 'draft' : 'open') : (typeof v.merged_at === 'string' && v.merged_at ? 'merged' : 'closed'))
-    : (open ? 'open' : 'closed')
-  return {
-    kind: pr ? 'pr' : 'issue',
-    title: v.title,
-    state,
-    stateReason: !pr && typeof v.state_reason === 'string' && v.state_reason ? v.state_reason.toLowerCase() : null,
-  }
-}
-
-/** Why reading failed, in words a person can act on (the desktop's `MISSING` / `SIGNED_OUT`). */
-export function ghFailure(instance: string, ref: GhRef, code: number | null, stderr: string): string {
-  const lower = stderr.toLowerCase()
-  // `sh: 1: gh: not found` and `bash: gh: command not found`; gh's own `gh: Not Found (HTTP 404)` goes on.
-  if (code === 127 || /\bgh: (?:command )?not found\s*$/m.test(lower)) {
-    return `The GitHub CLI (gh) is not installed in ${instance}, so the latest state can't be read. Install it there, then sign in with gh auth login.`
-  }
-  if (code === 4 || lower.includes('gh auth login') || lower.includes('not logged in') || lower.includes('http 401') || lower.includes('bad credentials')) {
-    return `The GitHub CLI in ${instance} is not signed in. Run gh auth login in its terminal, then try again.`
-  }
-  if (lower.includes('http 404') || lower.includes('not found')) {
-    return `GitHub doesn't show ${ref.owner}/${ref.repo}#${ref.number} to the account gh uses in ${instance}.`
-  }
-  if (code === null) return 'Reading from GitHub was interrupted.'
-  const detail = tidyOutput(stderr).split('\n')[0]
-  return detail ? `Could not read from GitHub: ${detail}` : `Could not read from GitHub (exit code ${code}).`
-}
 
 /* ======================================================================================
  * The pull request screen: ports of `src-tauri/src/github.rs` (`gh_item`, `gh_merge`, `gh_job`,
@@ -260,18 +202,23 @@ export function repoFromUrl(input: string): [string, string, string] | null {
  * (the desktop's `choose_remote`).
  */
 export function chooseRemote(remotes: readonly (readonly [string, string])[]): [string, string, string] | null {
+  return chosenRemote(remotes)?.repo ?? null
+}
+
+/** The same with the remote's name. */
+export function chosenRemote(remotes: readonly (readonly [string, string])[]): { name: string; repo: [string, string, string] } | null {
   const onGithub = (h: string) => h === 'github.com' || h.endsWith('.ghe.com')
   const rank = (name: string) => { const i = ['upstream', 'github', 'origin'].indexOf(name); return i < 0 ? 3 : i }
-  let best: { key: [number, number, number]; repo: [string, string, string] } | null = null
+  let best: { key: [number, number, number]; name: string; repo: [string, string, string] } | null = null
   remotes.forEach(([name, url], i) => {
     const repo = repoFromUrl(url)
     if (!repo) return
     const key: [number, number, number] = [onGithub(repo[0]) ? 0 : 1, rank(name), i]
     if (!best || key[0] < best.key[0] || (key[0] === best.key[0] && (key[1] < best.key[1] || (key[1] === best.key[1] && key[2] < best.key[2])))) {
-      best = { key, repo }
+      best = { key, name, repo }
     }
   })
-  return (best as { repo: [string, string, string] } | null)?.repo ?? null
+  return best as { name: string; repo: [string, string, string] } | null
 }
 
 /**
@@ -499,6 +446,60 @@ export function detailFailure(instance: string, t: GhTarget, code: number | null
     } catch { /* not JSON after all */ }
   }
   return ghError(instance, code, stderr, stdout, t)
+}
+
+/* ---------- the open ones, to pick one to link (the desktop's OPEN_QUERY, open_items) ---------- */
+
+/** How many of each kind are read, most recently updated first. */
+export const OPEN_LIMIT = 30
+
+export const OPEN_QUERY = `query($owner: String!, $name: String!, $first: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(states: OPEN, first: $first, orderBy: {field: UPDATED_AT, direction: DESC}) {
+      nodes { number title url isDraft headRefName updatedAt author { login } }
+    }
+    issues(states: OPEN, first: $first, orderBy: {field: UPDATED_AT, direction: DESC}) {
+      nodes { number title url updatedAt author { login } }
+    }
+  }
+}`
+
+/** The command that lists a repository's open pull requests and issues. Throws for a name GitHub does not allow. */
+export function ghOpenArgv(repo: { owner: string; repo: string }): string[] {
+  if (!validGhOwner(repo.owner) || !validGhRepo(repo.repo)) throw new Error(NO_REPO)
+  return [
+    'gh', 'api', 'graphql', '--hostname', GITHUB_HOST,
+    '-f', `owner=${repo.owner}`, '-f', `name=${repo.repo}`, '-F', `first=${OPEN_LIMIT}`, '-f', `query=${OPEN_QUERY}`,
+  ]
+}
+
+/** Most recently updated first: ISO 8601 stamps from one server sort as text. */
+export const newestFirst = (items: GhListItem[]): GhListItem[] =>
+  items.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
+
+function openItem(n: any, kind: GhListItem['kind']): GhListItem | null {
+  n = obj(n)
+  if (!Number.isSafeInteger(n.number) || n.number <= 0 || !str(n.url).startsWith('https://')) return null
+  return {
+    kind, url: n.url, number: n.number, title: str(n.title), state: kind === 'pr' && n.isDraft === true ? 'draft' : 'open',
+    headRef: someStr(n.headRefName), author: someStr(obj(n.author).login), updatedAt: str(n.updatedAt),
+  }
+}
+
+/** What `ghOpenArgv` printed (the desktop's `open_items_from_json`). Throws a message. */
+export function parseOpenItems(stdout: string, repo: { owner: string; repo: string }, instance: string): GhOpenItems {
+  let v: any
+  try { v = obj(JSON.parse(stdout)) } catch { throw new Error(`The GitHub CLI in ${instance} answered with something unexpected.`) }
+  const node = obj(v.data).repository
+  if (!node || typeof node !== 'object') {
+    const said = Array.isArray(v.errors) ? someStr(obj(v.errors[0]).message) : null
+    throw new Error(said ? `GitHub: ${said}` : `GitHub has no repository ${repo.owner}/${repo.repo}, or the account gh is signed in with cannot see it.`)
+  }
+  const list = (field: string, kind: GhListItem['kind']) => {
+    const nodes = obj(node[field]).nodes
+    return Array.isArray(nodes) ? nodes.flatMap(n => openItem(n, kind) ?? []) : []
+  }
+  return { provider: 'github', host: GITHUB_HOST, owner: repo.owner, repo: repo.repo, items: newestFirst([...list('pullRequests', 'pr'), ...list('issues', 'issue')]) }
 }
 
 /* ---------- merging (the desktop's merge, merge_error) ---------- */

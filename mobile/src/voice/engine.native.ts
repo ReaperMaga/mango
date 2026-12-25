@@ -1,6 +1,8 @@
 import { requireOptionalNativeModule, type EventSubscription } from 'expo'
 import { Platform } from 'react-native'
 import type { ExpoSpeechRecognitionModuleType } from 'expo-speech-recognition/build/ExpoSpeechRecognitionModule.types'
+import { t } from '@/i18n'
+import { messageOf } from '@/screens/names'
 import { CONTEXT_WORDS, type VoiceEngine, type VoiceHandlers, type VoicePermission } from './types'
 
 /**
@@ -66,7 +68,7 @@ export const engine: VoiceEngine = {
   deviceLocales,
 
   start(locale: string, h: VoiceHandlers) {
-    if (!mod) throw new Error('No speech recognition module in this build.')
+    if (!mod) throw new Error(t('m.composer.voiceNoModule'))
     const subs: EventSubscription[] = []
     let ended = false
     const end = () => {
@@ -100,7 +102,7 @@ export const engine: VoiceEngine = {
         volumeChangeEventOptions: { enabled: true, intervalMillis: 100 },
       })
     } catch (e) {
-      h.onError('other', e instanceof Error ? e.message : String(e))
+      h.onError('other', messageOf(e))
       end()
     }
     return {

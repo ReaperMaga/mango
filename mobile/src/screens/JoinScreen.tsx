@@ -4,14 +4,16 @@ import { Stack, useRouter } from 'expo-router'
 import { CameraView, useCameraPermissions } from 'expo-camera'
 import * as Clipboard from 'expo-clipboard'
 import { ClipboardPaste, QrCode, ScanLine } from 'lucide-react-native'
+import { useT } from '@/i18n'
 import { makeStyles, space, useTheme } from '@/theme'
-import { Banner, Button, ListRow, ListSection, Spinner, Text, TextField, haptic } from '@/ui'
+import { Banner, Button, haptic, icon, line, ListSection, Spinner, Text, TextField } from '@/ui'
 import { ListGround } from '@/ui/List'
 import { joinLinkOf } from '@/remote/shareLink'
 import { syncEnv } from '@/remote/chatSync'
 import { useEnvs } from '@/state/envs'
+import { Fact } from './EnvActions'
 import { HeaderButton, ScreenScroll } from './Screen'
-import { expiryText, messageOf } from './names'
+import { expiryText, linkProblem, messageOf } from './names'
 
 /**
  * Joining an environment someone shared: scan the QR code Mango shows on the computer, or paste
@@ -21,6 +23,7 @@ import { expiryText, messageOf } from './names'
  */
 export function JoinScreen({ initialLink, scan = false }: { initialLink?: string; scan?: boolean }) {
   const s = useStyles()
+  const tr = useT()
   const router = useRouter()
   const envs = useEnvs(st => st.envs)
   const [link, setLink] = useState(initialLink ?? '')
@@ -36,9 +39,9 @@ export function JoinScreen({ initialLink, scan = false }: { initialLink?: string
     try {
       return { preview: useEnvs.getState().previewLink(link), error: null }
     } catch (e) {
-      return { preview: null, error: messageOf(e) }
+      return { preview: null, error: linkProblem(link, messageOf(e)) }
     }
-  }, [link, envs]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [link, envs, tr]) // eslint-disable-line react-hooks/exhaustive-deps
   const preview = read?.preview ?? null
   const expired = preview?.expiresAt != null && preview.expiresAt <= Date.now()
 
@@ -47,9 +50,9 @@ export function JoinScreen({ initialLink, scan = false }: { initialLink?: string
       const text = (await Clipboard.getStringAsync()).trim()
       const found = joinLinkOf(text)
       if (found) { setLink(found); setPasteNote(null); setCamera(false) }
-      else if (!quiet) setPasteNote("The clipboard doesn't hold a Mango share link. Copy the whole line that starts with mango://join/.")
+      else if (!quiet) setPasteNote(tr('m.envs.noLinkCopied'))
     } catch {
-      if (!quiet) setPasteNote("Mango couldn't read the clipboard. Paste the link into the field instead.")
+      if (!quiet) setPasteNote(tr('m.envs.clipboardFailed'))
     }
   }
 
@@ -60,6 +63,7 @@ export function JoinScreen({ initialLink, scan = false }: { initialLink?: string
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const join = async () => {
+    if (joining) return
     setJoining(true)
     setJoinError(null)
     try {
@@ -71,7 +75,7 @@ export function JoinScreen({ initialLink, scan = false }: { initialLink?: string
       router.back()
       router.push({ pathname: '/env/[id]', params: { id: env.id } })
     } catch (e) {
-      setJoinError(messageOf(e))
+      setJoinError(messageOf(e).replace(/\.$/, ''))
       haptic('warning')
     } finally {
       setJoining(false)
@@ -80,36 +84,38 @@ export function JoinScreen({ initialLink, scan = false }: { initialLink?: string
 
   return (
     <ListGround.Provider value="raised">
-      <Stack.Screen options={{ headerLeft: () => <HeaderButton label="Cancel" onPress={() => router.back()} /> }} />
+      <Stack.Screen options={{ headerLeft: () => <HeaderButton label={tr('common.actions.cancel')} onPress={() => router.back()} /> }} />
       <ScreenScroll raised>
         {preview
           ? (
               <>
-                <ListSection title="You're joining">
-                  <ListRow title="Environment" trailing={<Value text={preview.instance} />} />
-                  <ListRow title="Shared from" trailing={<Value text={preview.sharedFrom || 'Not named'} />} />
-                  <ListRow title="Address" trailing={<Value text={preview.endpoint} mono />} />
-                  <ListRow title="Access" trailing={<Value text={expiryText(preview.expiresAt)} tone={expired ? 'error' : 'muted'} />} />
+                <ListSection>
+                  <Fact label={tr('envs.tool.title')} value={preview.instance} />
+                  {preview.sharedFrom ? <Fact label={tr('envs.join.sharedFrom')} value={preview.sharedFrom} /> : null}
+                  <Fact label={tr('envs.common.connectsTo')} value={preview.endpoint} mono />
+                  <Fact label={tr('envs.common.accessEnds')} value={expiryText(preview.expiresAt)} tone={expired ? 'waiting' : 'muted'} />
                 </ListSection>
                 {expired
-                  ? <Banner tone="error" message={`This link has expired. Ask ${preview.sharedFrom || 'whoever shared it'} for a new one.`} />
-                  : preview.alreadyJoined
-                    ? <Banner message="This phone joined this share before. Joining again refreshes its access." />
-                    : null}
-                <TextField
-                  label="Name on this phone"
-                  value={name}
-                  onChangeText={setName}
-                  placeholder={preview.instance}
-                  hint="Leave it empty to use the environment's own name."
-                  autoCorrect={false}
-                  returnKeyType="join"
-                  onSubmitEditing={() => { if (!expired) void join() }}
-                />
-                {joinError ? <Banner tone="error" title="Could not join" message={joinError} /> : null}
+                  ? <Text variant="bodySm" tone="muted" accessibilityRole="alert">{tr('envs.join.expiredNote')}</Text>
+                  : (
+                      <>
+                        {preview.alreadyJoined ? <Text variant="bodySm" tone="muted">{tr('envs.join.already')}</Text> : null}
+                        <TextField
+                          label={tr('envs.common.name')}
+                          note={tr('envs.join.optional')}
+                          value={name}
+                          onChangeText={setName}
+                          placeholder={preview.instance}
+                          autoCorrect={false}
+                          returnKeyType="join"
+                          onSubmitEditing={() => { void join() }}
+                        />
+                      </>
+                    )}
+                {joinError ? <Banner tone="error" message={tr('envs.join.failed', { error: joinError })} /> : null}
                 <View style={s.buttons}>
-                  <Button label="Join" variant="primary" size="lg" block loading={joining} disabled={expired} onPress={join} />
-                  <Button label="Use a different link" variant="ghost" block onPress={() => { setLink(''); setJoinError(null) }} />
+                  {expired ? null : <Button label={tr('envs.join.submit')} variant="primary" block loading={joining} onPress={join} />}
+                  <Button label={tr('m.envs.otherLink')} variant={expired ? 'primary' : 'ghost'} block disabled={joining} onPress={() => { setLink(''); setJoinError(null) }} />
                 </View>
               </>
             )
@@ -122,7 +128,7 @@ export function JoinScreen({ initialLink, scan = false }: { initialLink?: string
                 />
                 <View style={s.paste}>
                   <TextField
-                    label="Or paste the share link"
+                    label={tr('m.envs.orPaste')}
                     value={link}
                     onChangeText={(v) => { setLink(v); setPasteNote(null) }}
                     placeholder="mango://join/…"
@@ -132,20 +138,14 @@ export function JoinScreen({ initialLink, scan = false }: { initialLink?: string
                     autoCorrect={false}
                     spellCheck={false}
                     error={read?.error ?? pasteNote}
-                    hint="Mango on your computer gives you this link when you share an environment."
                   />
-                  <Button label="Paste" icon={ClipboardPaste} size="sm" onPress={() => paste(false)} />
+                  <Button label={tr('m.envs.paste')} icon={ClipboardPaste} onPress={() => paste(false)} />
                 </View>
               </>
             )}
       </ScreenScroll>
     </ListGround.Provider>
   )
-}
-
-function Value({ text, mono, tone = 'muted' }: { text: string; mono?: boolean; tone?: 'muted' | 'error' }) {
-  const s = useStyles()
-  return <Text variant={mono ? 'mono' : 'bodySm'} tone={tone} numberOfLines={1} ellipsizeMode="middle" selectable style={s.value}>{text}</Text>
 }
 
 /**
@@ -156,6 +156,7 @@ function Value({ text, mono, tone = 'muted' }: { text: string; mono?: boolean; t
 function Scanner({ active, onStart, onScanned }: { active: boolean; onStart: () => void; onScanned: (link: string) => void }) {
   const t = useTheme()
   const s = useStyles()
+  const tr = useT()
   const [permission, request] = useCameraPermissions()
   const [note, setNote] = useState<string | null>(null)
   const busy = useRef(false)
@@ -167,27 +168,25 @@ function Scanner({ active, onStart, onScanned }: { active: boolean; onStart: () 
   if (!active) {
     return (
       <View style={[s.frame, s.idle]}>
-        <QrCode size={32} strokeWidth={1.5} color={t.colors.fgFaint} />
-        <Text variant="bodySm" tone="subtle" style={s.center}>Scan the code Mango shows when you share an environment.</Text>
-        <Button label="Scan share code" variant="primary" icon={ScanLine} onPress={onStart} style={s.centered} />
+        <QrCode size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />
+        <Text variant="bodySm" tone="muted" style={s.center}>{tr('m.envs.scanHint')}</Text>
+        <Button label={tr('m.home.scan')} variant="primary" icon={ScanLine} onPress={onStart} style={s.centered} />
       </View>
     )
   }
 
   if (!permission) {
-    return <View style={[s.frame, s.idle]}><Spinner size={18} label="Starting the camera" /></View>
+    return <View style={[s.frame, s.idle]}><Spinner size={18} label={tr('m.envs.startingCamera')} /></View>
   }
 
   if (!permission.granted) {
     return (
       <View style={[s.frame, s.idle]}>
-        <Text variant="label" style={s.center}>Mango needs the camera to scan a code</Text>
-        <Text variant="bodySm" tone="subtle" style={s.center}>
-          {permission.canAskAgain ? 'It is used only while this screen is open.' : 'Camera access is off for Mango. Turn it on in Settings, or paste the link below.'}
-        </Text>
+        <Text variant="label" style={s.center}>{tr('m.envs.needsCamera')}</Text>
+        <Text variant="bodySm" tone="muted" style={s.center}>{tr(permission.canAskAgain ? 'm.envs.cameraUse' : 'm.envs.cameraOff')}</Text>
         {permission.canAskAgain || Platform.OS === 'web'
-          ? <Button label="Allow camera" variant="primary" onPress={() => { void request() }} style={s.centered} />
-          : <Button label="Open Settings" onPress={() => { void Linking.openSettings() }} style={s.centered} />}
+          ? <Button label={tr('m.envs.allowCamera')} variant="primary" onPress={() => { void request() }} style={s.centered} />
+          : <Button label={tr('m.envs.openSettings')} onPress={() => { void Linking.openSettings() }} style={s.centered} />}
       </View>
     )
   }
@@ -203,13 +202,13 @@ function Scanner({ active, onStart, onScanned }: { active: boolean; onStart: () 
             if (busy.current) return
             const found = joinLinkOf(data)
             if (found) { busy.current = true; onScanned(found); return }
-            setNote("That code isn't a Mango share code. Scan the one Mango shows when you share an environment.")
+            setNote(tr('m.envs.notACode'))
           }}
-          onMountError={e => setNote(`The camera could not start: ${e.message}`)}
+          onMountError={e => setNote(tr('m.envs.cameraFailed', { why: e.message }))}
         />
       </View>
       <Text variant="caption" tone={note ? 'error' : 'subtle'} style={s.center} accessibilityLiveRegion="polite">
-        {note ?? 'Point the camera at the code on your computer.'}
+        {note ?? tr('m.envs.pointCamera')}
       </Text>
     </View>
   )
@@ -217,8 +216,7 @@ function Scanner({ active, onStart, onScanned }: { active: boolean; onStart: () 
 
 const useStyles = makeStyles(t => ({
   buttons: { gap: space[2] },
-  paste: { gap: space[2], alignItems: 'flex-start' },
-  value: { flexShrink: 1, maxWidth: 210, textAlign: 'right' },
+  paste: { gap: space[2] },
   cameraWrap: { gap: space[2] },
   frame: {
     width: '100%',
@@ -226,7 +224,7 @@ const useStyles = makeStyles(t => ({
     borderCurve: 'continuous',
     overflow: 'hidden',
     backgroundColor: t.colors.bgInset,
-    borderWidth: 1,
+    borderWidth: line.box,
     borderColor: t.colors.line,
   },
   /** The live camera: a square viewfinder. */

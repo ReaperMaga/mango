@@ -1,3 +1,5 @@
+import { t } from '@/i18n'
+import { messageOf } from '@/screens/names'
 import { simulatedEngine } from './simulated'
 import type { VoiceEngine, VoiceHandlers } from './types'
 
@@ -47,7 +49,7 @@ const browserEngine: VoiceEngine = {
   deviceLocales: browserLocales,
   start(locale: string, h: VoiceHandlers) {
     const Rec = webClass()
-    if (!Rec) throw new Error('This browser has no speech recognition.')
+    if (!Rec) throw new Error(t('m.composer.voiceNoBrowser'))
     const r = new Rec()
     r.lang = locale
     r.continuous = true
@@ -73,7 +75,7 @@ const browserEngine: VoiceEngine = {
     try {
       r.start()
     } catch (e) {
-      h.onError('other', e instanceof Error ? e.message : String(e))
+      h.onError('other', messageOf(e))
       ended = true
       h.onEnd()
     }

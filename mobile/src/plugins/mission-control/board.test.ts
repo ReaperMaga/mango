@@ -1,7 +1,16 @@
 import { applyPlan, newOrchestration } from '~/utils/orchestration'
 import { describe, expect, it } from 'vitest'
 import type { Thread } from '~/types/chat'
-import { addCounts, countsLabel, groupChats, projectLabels, runCounts, teamChats, teamSection, usageLabel } from './board'
+import type { SharedOutcome } from '~/utils/sharedRuns'
+import type { Key, Params } from '@/i18n'
+import { translate } from '@/i18n/translate'
+import {
+  addCounts, countsText, groupChats, outcomeKeys, outcomeNoteKeys, projectLabels, runCounts,
+  sectionKeys, sections, teamChats, teamSection, usageText,
+} from './board'
+import { usageReport } from './organizer'
+
+const tr = (locale: 'en' | 'de' | 'ru') => (key: Key, params?: Params, count?: number) => translate(locale, key, params, count)
 
 const chat = (id: string, over: Partial<Thread> = {}): Thread => ({
   id, title: id, projectPath: 'env://h/dev/app', status: 'working', agent: 'claude', mode: 'ask',
@@ -40,12 +49,12 @@ describe('Mission Control', () => {
 
   it('shows reported usage without inventing costs', () => {
     const c = chat('a')
-    expect(usageLabel(c)).toBe('')
+    expect(usageText(c, tr('en'))).toBe('')
     c.messages.push({ id: 'm', createdAt: 2, role: 'agent', parts: [], usage: { input: 12, output: 4 } })
-    expect(usageLabel(c)).toBe('16 tokens')
+    expect(usageText(c, tr('en'))).toBe('16 tokens')
     c.context = { used: 50, max: 200, at: 3 }
     c.messages.push({ id: 'm2', createdAt: 3, role: 'agent', parts: [], usage: { input: 21, output: 5, costUsd: 0 } })
-    expect(usageLabel(c)).toBe('42 tokens · $0.00 · 25% context')
+    expect(usageText(c, tr('en'))).toBe('42 tokens · $0.00 · 25% context')
   })
 })
 
@@ -87,7 +96,43 @@ it('keeps member chats on their orchestrator and counts what they hold', () => {
   expect([...teamChats([run], threads)].sort()).toEqual(['a', 'b', 'c', 'd', 'lead', 'sub'])
   const counts = runCounts(run, threads, { d: { status: 'running', at: 1 } })
   expect(counts).toEqual({ waiting: 2, finished: 2, running: 1, error: 1 })
-  expect(countsLabel(counts, k => k)).toBe('2 waiting · 1 error · 2 finished')
-  expect(countsLabel(addCounts([counts, { waiting: 0, finished: 1, running: 0, error: 1 }]), k => k)).toBe('2 waiting · 2 errors · 3 finished')
-  expect(countsLabel(addCounts([]), k => k)).toBe('')
+  expect(addCounts([counts, { waiting: 0, finished: 1, running: 0, error: 1 }])).toEqual({ waiting: 2, finished: 3, running: 1, error: 2 })
+})
+
+describe('the words on the board', () => {
+  it('names every group and every result', () => {
+    expect(sections.map(key => tr('en')(sectionKeys[key]))).toEqual(['Needs you', 'Finished', 'Running', 'Failed', 'Last used', 'Idle', 'Settled'])
+    const results = Object.keys(outcomeKeys) as Array<keyof typeof outcomeKeys>
+    for (const locale of ['en', 'de', 'ru'] as const) expect(new Set(results.map(key => tr(locale)(outcomeKeys[key]))).size).toBe(results.length)
+  })
+
+  it('explains a result in the same sentences, translated', () => {
+    const o: SharedOutcome = { result: 'incomplete', reason: 'checkLimit', detail: 'as written', remote: false, partial: true }
+    expect(outcomeNoteKeys(o).map(key => tr('en')(key))).toEqual([
+      'The goal is not met. Nothing restarts by itself.',
+      'The last check added work. Delivery and any remaining phases are on hold until you revise the goal or request a new phase.',
+      'Some saved observations were unreadable. Timings may be missing.',
+    ])
+    expect(tr('de')(outcomeNoteKeys(o)[0]!)).toBe('Das Ziel ist nicht erreicht. Nichts startet von selbst neu.')
+    expect(outcomeNoteKeys({ result: 'complete', remote: false, partial: false })).toEqual([])
+  })
+
+  it('counts with plurals and leaves out what is not there', () => {
+    const counts = { waiting: 1, error: 2, finished: 5, running: 3 }
+    expect(countsText(counts, tr('en'))).toBe('1 waiting · 2 errors · 5 finished')
+    expect(countsText(counts, tr('de'))).toBe('1 wartet · 2 Fehler · 5 fertig')
+    expect(countsText(counts, tr('ru'))).toBe('1 ожидает · 2 ошибки · 5 готовы')
+    expect(countsText({ waiting: 0, error: 0, finished: 0, running: 1 }, tr('en'))).toBe('')
+  })
+
+  it('says the usage in the language shown, per group too', () => {
+    const c = chat('a', { context: { used: 50, max: 200, at: 3 } })
+    c.messages.push({ id: 'm', createdAt: 2, role: 'agent', parts: [], usage: { input: 2000, output: 500, costUsd: 0.5 } })
+    expect(usageText(c, tr('en'))).toBe('2.5k tokens · $0.50 · 25% context')
+    expect(usageText(c, tr('de'))).toContain(tr('de')('chat.context.tokens', { used: '2.5k' }))
+    const now = 1_000_000
+    c.messages[0]!.createdAt = now
+    expect(usageReport([c], 7, 'Agent', now, x => usageText(x, tr('en')))).toEqual([['Claude Code', '2.5k tokens · $0.50']])
+    expect(usageReport([c], 7, 'Agent', now, x => usageText(x, tr('ru')))[0]![1]).toBe(usageText({ messages: c.messages }, tr('ru')))
+  })
 })

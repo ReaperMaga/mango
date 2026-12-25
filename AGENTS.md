@@ -40,8 +40,8 @@ pnpm tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc
 # Drive an agent adapter against the real CLI, outside the app
 node scripts/try-agent.ts claude /path/to/scratch-project "say hi" --mode ask --raw
 
-# The iOS app (its own package; see mobile/AGENTS.md)
-cd mobile && pnpm install && pnpm typecheck && pnpm test   # must be clean
+# The phone app, iOS and Android (its own package; see mobile/AGENTS.md)
+cd mobile && pnpm install && pnpm typecheck && pnpm test && pnpm schemes:check   # must be clean
 cd mobile && pnpm web                                      # UI in a browser, simulated environment
 cd mobile && pnpm ios                                      # development build (needs Xcode 16.3+)
 ```
@@ -99,7 +99,7 @@ app/
   plugin-host/       the plugin runtime: types.ts (the public plugin API, the contract), runtime.ts (loading, activating, safe mode), api.ts (the `mango` object),
                      registry.ts (everything plugins registered), fileHooks.ts (what plugins add to project files, as the app reads it), scope.ts, hooks.ts, ids.ts, semver.ts, data.ts (`mango.data`, saved documents) (plain-Node testable), ui/ (icons, toasts and dialogs, tool windows, tabs, status items)
   types/             ipc.ts (the frontend <-> Rust contract), chat.ts (threads, messages, statuses), orchestration.ts (an Orchestrator run: personas, phases, reviews, findings)
-  utils/             mockAgent.ts, demoThreads.ts, diffTabs.ts, commitDiffTabs.ts, gitLog.ts (lane layout, search; plain-Node testable), builtIns.ts (built-in panel tabs, plugins that became part of Mango), fileTabs.ts, decompiledTabs.ts (decompiled source tabs, the server's answer checked; plain-Node testable), browserTabs.ts (tab ids, address normalising), imageFiles.ts, editorModels.ts, autoSave.ts (when open files save themselves; plain-Node testable), reloadEdits.ts, time.ts, paths.ts,
+  utils/             chatTextRules.ts + timeText.ts + usageWords.ts (words made from any `t`, for the desktop's chatTexts.ts, time.ts and usageSummary.ts and for the phone), mockAgent.ts, demoThreads.ts, diffTabs.ts, commitDiffTabs.ts, gitLog.ts (lane layout, search; plain-Node testable), builtIns.ts (built-in panel tabs, plugins that became part of Mango), fileTabs.ts, decompiledTabs.ts (decompiled source tabs, the server's answer checked; plain-Node testable), browserTabs.ts (tab ids, address normalising), imageFiles.ts, editorModels.ts, autoSave.ts (when open files save themselves; plain-Node testable), reloadEdits.ts, time.ts, paths.ts,
                      shortcuts.ts (keyboard shortcuts as data: defaults, matching, conflicts), notifications.ts (what a notification says),
                      githubLinks.ts (find created PRs/issues), linkState.ts, linkPicker.ts (filtering the open ones to link), safeHtml.ts (sanitise outside HTML),
                      chatImages.ts (pictures in agent replies), chatHistory.ts (saving chats: debounced, incremental), chatLoad.ts (reading them in batches; plain-Node testable), idleCompaction.ts (when a large chat after a break is asked about or compacted; plain-Node testable), remoteChats.ts (remote projects' chats mirrored into their environment), actionsLog.ts (GitHub Actions log lines: groups, markers, ANSI),
@@ -112,6 +112,8 @@ app/
                      runStageNames.ts (a phase named only after its workflow stage, in the stage's own words; views name phases with `phaseName`; plain-Node testable),
                      orchestrationTracker.ts (planning on GitHub: issue bodies and comments, reading an issue back, whose comments count; plain-Node testable),
                      runSteps.ts (a run as steps, layer by layer: what the graph, the timeline and the Run tool window draw), runFind.ts (finding a step in it),
+                     runWords.ts, runDock.ts, runNotes.ts, runStepDetail.ts, runTimeline.ts, runResults.ts, runBriefText.ts (what a run says and shows, words made from any `t`) and runDraft.ts
+                     (every edit of a draft or a resting run): shared by the desktop's components and the phone's `mobile/src/run/`, plain-Node testable,
                      treeLines.ts (the lines of a tree of flat rows), fileFind.ts (finding a file by part of its name), forgeState.ts (icon and tone of a workflow run's state),
                      envProgress.ts + envSignIn.ts (how far an install in an environment is, what a CLI signing in there asks for; plain-Node testable),
                      sharedRuns.ts + remoteRuns.ts (a remote project's runs mirrored into its environment, and who may drive one), envShared.ts (`env://@` in shared files),
@@ -177,7 +179,7 @@ src-tauri/src/
 scripts/try-agent.ts run an adapter against the real CLI
 plugins/             the official plugins (one folder each) and catalog.json, the catalog Settings > Plugins > Browse shows (also compiled in as the offline copy); planner/ is built from its src/,
                      and planner/server/ is the planner server people host themselves (Go, its own module: `go vet ./... && go test ./...` there)
-mobile/              the iOS app (Expo SDK 58, React Native, expo-router): its own package, see mobile/AGENTS.md
+mobile/              the phone app for iOS and Android (Expo SDK 58, React Native, expo-router): its own package, see mobile/AGENTS.md
 ```
 
 ## Rules that keep the app working
@@ -425,8 +427,8 @@ mobile/              the iOS app (Expo SDK 58, React Native, expo-router): its o
   desktop (ported in `mobile/src/remote/`) and syncs chats through the same files (`chats_remote.rs`). Change one
   side's scripts, chat JSON or revision rules and the other must follow; the desktop's `app/agents/` adapters and
   `app/types/chat.ts` are shared with it directly (`~/…`), so keep them free of Vue, Pinia and Tauri.
-- The phone speaks SSH itself (`mobile/modules/mango-ssh`, SwiftNIO SSH): Ed25519 keys stay in the Keychain, every
-  connection pins the host key. Values from the UI, a link or a chat file reach the remote shell only through
+- The phone speaks SSH itself (`mobile/modules/mango-ssh`, SwiftNIO SSH; sshj on Android): Ed25519 keys stay in the Keychain
+  (on Android sealed by the Keystore), every connection pins the host key. Values from the UI, a link or a chat file reach the remote shell only through
   `quote` (`mobile/src/remote/shell.ts`), after the same validators as `envs/mod.rs`.
 
 ### Interface languages

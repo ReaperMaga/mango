@@ -14,7 +14,7 @@ test('a recorded goal never signals successful completion', () => {
 
 test('the goal check says what it is, never "Unknown"', async () => {
   const { readFileSync } = await import('node:fs')
-  const words = readFileSync(new URL('../app/composables/runStepWords.ts', import.meta.url), 'utf8')
+  const words = readFileSync(new URL('../app/utils/runWords.ts', import.meta.url), 'utf8')
   assert.match(words, /case 'goal':[\s\S]{0,240}teamUI\.goalNotMet' : 'teamUI\.goalCheck'/)
   assert.doesNotMatch(words, /status\.unknown/)
 })
@@ -22,6 +22,7 @@ test('the goal check says what it is, never "Unknown"', async () => {
 test('a step tried again keeps room for its title: how often is in the panel', async () => {
   const { readFileSync } = await import('node:fs')
   const read = (name: string) => readFileSync(new URL('../app/components/orchestrator/' + name + '.vue', import.meta.url), 'utf8')
-  assert.match(read('OrchestratorStepPanel'), /t\('graphUI\.attempts'\), s\.earlier/)
+  assert.match(read('OrchestratorStepPanel'), /stepNumbers\(/)
+  assert.match(readFileSync(new URL('../app/utils/runStepDetail.ts', import.meta.url), 'utf8'), /t\('graphUI\.attempts'\), s\.earlier/)
   assert.doesNotMatch(read('OrchestratorStep'), /earlier/)
 })

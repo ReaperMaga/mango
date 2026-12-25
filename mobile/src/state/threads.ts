@@ -3,19 +3,23 @@ import type { AgentId, Attachment, BackgroundTask, LinkedItem, Message, Part, Pe
 import { AGENTS, awaitsUser } from '~/types/chat'
 import { createdBy, linkFromRef } from '~/utils/githubLinks'
 import { replyPrompt } from '~/utils/replies'
-import { parseAsk, calledHistory, finalReply, failureOf, addCarry, carryEntry, carryLead } from '~/utils/callAgent'
+import { isAsk, parseAsk, calledHistory, callLabel, finalReply, failureOf, addCarry, carryEntry, carryLead } from '~/utils/callAgent'
 import { transcript, transcriptBody } from '~/utils/transcript'
 import { createPrPrompt } from '~/utils/createPr'
 import { createReleasePrompt } from '~/utils/createRelease'
+import { continuedTitle, handoffHistory, handoffPrompt, handoffReply, isHandoff } from '~/utils/handoff'
 import { branchFromMessage, untakenName, workdirOf, worktreeName } from '~/utils/worktrees'
+import { t as tr } from '@/i18n'
 import { backend } from '@/remote'
 import { forgeOfProject, knownProvider } from '@/state/forges'
 import { attachRemoteChats, noteSaved } from '@/remote/chatSync'
+import { cachedCatalog, modelLabel, refreshAgentModels } from '@/agents/models'
 import { answerQuestion as answerRun, interruptRun, isRunning, readAgentContext, respondApproval, runAgentTurn, steerRun, stopTask } from '@/agents/run'
 import { type ChatFiles, ChatHistory } from '@/state/chatHistory'
 import { chatFiles } from '@/state/chatFiles'
-import type { FollowUp } from '@/state/prefsModel'
-import { readOnlyChat, byListOrder, errorText, isBusy, isClear, isCommand, isSafeId, normalizeLoaded, runElsewhere, stillMarked, titleFrom, uid, type ElsewhereRun, type StatusMark } from '@/state/threadModel'
+import { usePrefs } from '@/state/prefs'
+import { missingModel, newChatDefaults, type FollowUp } from '@/state/prefsModel'
+import { readOnlyChat, errorText, isBusy, isClear, isCommand, isSafeId, normalizeLoaded, runElsewhere, stillMarked, titleFrom, uid, type ElsewhereRun, type StatusMark } from '@/state/threadModel'
 
 /**
  * The phone's chats: a zustand port of the desktop's `app/stores/threads.ts`, without what only a
@@ -25,8 +29,8 @@ import { readOnlyChat, byListOrder, errorText, isBusy, isClear, isCommand, isSaf
  *
  * Chats are immutable snapshots: change one only through `edit` (or the actions), which replaces
  * it with a changed copy, so a component that selects a chat or a message re-renders when it
- * changes. Selectors that build a list (`byProject`) return a new array each time: use them with
- * `useShallow` (`zustand/react/shallow`).
+ * changes. A selector that builds a list returns a new array each time: use it with `useShallow`
+ * (`zustand/react/shallow`).
  *
  * Saving: every change marks the chat for the debounced save (`persist`), which writes the phone's
  * own copy (`chatHistory.ts`) and hands remote projects' chats to `chatSync` for their environment.
@@ -64,6 +68,7 @@ export type { FollowUp }
 export interface NewChat {
   projectPath: string
   agent: AgentId
+  /** Left out, like the effort: what the agent's new chats start with (Settings > Chats). */
   model?: string
   mode?: PermissionMode
   effort?: string | null
@@ -96,13 +101,15 @@ export interface ThreadsState {
    * only what the phone last saw, and it goes when a newer copy says the run ended.
    */
   elsewhere: Record<string, ElsewhereRun>
+  /**
+   * Per chat id: the new chat its `/handoff` just started, for the screen showing the old one to go there.
+   * Not saved, and the store never navigates: whoever acted on it calls `clearContinued`.
+   */
+  continued: Record<string, string>
   followUp: FollowUp
 
   /* ---- reading ---- */
   byId(id: string | null | undefined): Thread | null
-  /** A project's chats in list order, without archived ones and sub-agents (those sit under their parent). */
-  byProject(path: string): Thread[]
-  archivedFor(path: string): Thread[]
   /** The sub-agent chats a chat (or a sub-agent) started, oldest first. */
   childrenOf(id: string): Thread[]
   /** The top-level chat a sub-agent chat belongs to (a top-level chat is its own). */
@@ -191,6 +198,9 @@ export interface ThreadsState {
   /** Stop one background task or sub-agent of the chat's run. */
   stopTask(threadId: string, taskOrToolId: string): void
 
+  /** The screen went to the chat that continues `id` (or need not): forget it. */
+  clearContinued(id: string): void
+
   /* ---- low level: the agent driver (`agents/turn.ts`) and chat sync ---- */
   /**
    * Change chat `id`: `fn` gets a copy of it (with the messages in `msgIds` copied too, and their
@@ -208,6 +218,8 @@ export interface ThreadsState {
   _appendUser(id: string, text: string, attachments: Attachment[], writtenAt?: number, replyTo?: string): void
   _runTurn(id: string, text: string, attachments: Attachment[]): Promise<void>
   _sendFollowUps(id: string): Promise<void>
+  /** `/handoff` answered: the new chat that goes on from it. Null when the reply is no handoff. */
+  _continueIn(id: string): Thread | null
   _createSubagent(parentId: string, opts: { toolId: string; title: string; agentType?: string; prompt?: string }): Thread | null
   _linkCreated(id: string, part: Extract<Part, { type: 'tool' }>): void
   _taskStart(id: string, task: Omit<BackgroundTask, 'status' | 'startedAt'>): void
@@ -244,8 +256,61 @@ let history: ChatHistory | null = null
 /** Chats whose queue waits for the user: the run was stopped, so nothing goes out by itself. */
 const calls = new Map<string, string>()
 const held = new Set<string>()
+/** Chats whose `/handoff` runs: messages written meanwhile wait for the chat that follows. */
+const handingOff = new Set<string>()
 /** Chats whose context window was already read from the CLI while the app runs (`readContext`). */
 const contextTried = new Set<string>()
+
+/** The agents a chat here can ask. Providers run on the desktop only. */
+const CALLABLE = (['claude', 'codex', 'opencode'] as const).map(id => ({ id, name: AGENTS[id].name }))
+
+type Ask = { ok: true; agent: AgentId; model: string | null; question: string } | { ok: false; problem: string }
+
+/** An `/ask` message as the chat can act on it, or the problem to say (the desktop's `_parseAsk`, in the user's language). */
+function askOf(t: Thread, text: string): Ask {
+  if (t.callOf) return { ok: false, problem: tr('chat.ask.noChains') }
+  const list = CALLABLE.map(a => a.id).join(', ')
+  const parsed = parseAsk(text, CALLABLE)!
+  if (!parsed.ok) {
+    const word = parsed.word ?? ''
+    switch (parsed.problem) {
+      case 'noAgent': return { ok: false, problem: tr('chat.ask.noAgent', { list }) }
+      case 'noQuestion': return { ok: false, problem: tr('chat.ask.noQuestion', { word }) }
+      case 'ambiguous': return { ok: false, problem: tr('chat.ask.ambiguous', { word, list: (parsed.matches ?? []).join(', ') }) }
+      case 'unknown': return { ok: false, problem: tr('chat.ask.unknown', { word, list }) }
+    }
+  }
+  if (!parsed.model) return parsed
+  const want = parsed.model.toLowerCase()
+  const { models, fetchedAt } = cachedCatalog(parsed.agent, t.projectPath)
+  const known = models.find(m => m.id.toLowerCase() === want) ?? models.find(m => m.label.toLowerCase() === want)
+  // Until the environment's own list was read, a model that only looks like one is the CLI's to judge.
+  if (known || (!fetchedAt && MODEL_ID.test(parsed.model))) return { ...parsed, model: known?.id ?? parsed.model }
+  return { ok: false, problem: tr('chat.ask.noModel', { model: parsed.model, agent: AGENTS[parsed.agent].name, list: models.map(m => m.id).join(', ') }) }
+}
+const MODEL_ID = /^[a-zA-Z0-9][a-zA-Z0-9_./:+-]{0,127}$/
+
+/** What an `/ask` that went nowhere asked, for a message that takes it along to the chat's own agent. */
+function withoutAsk(text: string): string {
+  const ask = isAsk(text) ? parseAsk(text, CALLABLE) : null
+  return ask ? (ask.ok ? ask.question : '') : text
+}
+
+/** What a chat made without a model starts with: Settings > Chats, by the models its environment offers. */
+const defaultsFor = (projectPath: string, agent: AgentId) =>
+  newChatDefaults(usePrefs.getState(), agent, cachedCatalog(agent, projectPath).models)
+
+/** How long a new chat waits for an environment's model list. Without an answer it starts with the agent's own model. */
+export const MODELS_WAIT_MS = 15_000
+
+/** Read an environment's models before a chat is made there, when only that list can tell whether the chosen default runs. */
+async function readDefaultModel(projectPath: string, agent: AgentId): Promise<void> {
+  const { models, fetchedAt } = cachedCatalog(agent, projectPath)
+  if (fetchedAt || !missingModel(usePrefs.getState(), agent, models)) return
+  let timer: ReturnType<typeof setTimeout> | undefined
+  await Promise.race([refreshAgentModels(agent, projectPath), new Promise<void>((done) => { timer = setTimeout(done, MODELS_WAIT_MS) })])
+  clearTimeout(timer)
+}
 
 export const useThreads = create<ThreadsState>()((set, get) => ({
   threads: {},
@@ -257,11 +322,10 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
   contextReading: {},
   viewing: null,
   elsewhere: {},
+  continued: {},
   followUp: 'queue',
 
   byId: id => (id ? get().threads[id] ?? null : null),
-  byProject: path => Object.values(get().threads).filter(t => (t.projectPath === path || t.worktree === path) && !t.archived && !t.parentId).sort(byListOrder),
-  archivedFor: path => Object.values(get().threads).filter(t => (t.projectPath === path || t.worktree === path) && t.archived && !t.parentId).sort((a, b) => b.updatedAt - a.updatedAt),
   childrenOf: id => Object.values(get().threads).filter(t => t.parentId === id).sort((a, b) => a.createdAt - b.createdAt),
   rootOf(id) {
     let t = get().byId(id)
@@ -291,7 +355,7 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
       try { threads[t.id] = normalizeLoaded(t) } catch { /* a chat that cannot be read is left out */ }
     }
     held.clear()
-    set({ threads, loaded: true, live: {}, queue: {}, elsewhere: {} })
+    set({ threads, loaded: true, live: {}, queue: {}, elsewhere: {}, continued: {} })
     h.attach({ threads: () => Object.values(get().threads), byId: id => get().byId(id) })
     // Remote projects' chats are kept in their environment too (see `remote/chatSync.ts`).
     attachRemoteChats(get().remoteSource())
@@ -341,7 +405,10 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
   },
 
   create({ projectPath, agent, model, mode, effort, branch, fresh, inWorktree = false }) {
-    const pick = model ?? AGENTS[agent].models[0]!.id
+    const own = defaultsFor(projectPath, agent)
+    const pick = model ?? own.model
+    // The chosen effort belongs to the chosen model.
+    const level = effort !== undefined ? effort : pick === own.model ? own.effort : null
     // Reuse an untouched empty chat of the project (waiting for a worktree or not, as asked) instead of piling up "New chat" rows.
     const blank = Object.values(get().threads).find(x => x.projectPath === projectPath && !x.worktree && !!x.awaitingWorktree === inWorktree
       && x.messages.length === 0 && x.title === 'New chat' && !x.archived && !readOnlyChat(x) && !get().elsewhere[x.id])
@@ -349,7 +416,7 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
       get().edit(blank.id, (d) => {
         d.agent = agent
         d.model = pick
-        d.effort = effort ?? null
+        d.effort = level
         if (mode) d.mode = mode
         d.seen = true
       })
@@ -364,7 +431,7 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
       agent,
       model: pick,
       mode: mode ?? 'ask',
-      effort: effort ?? null,
+      effort: level,
       status: 'working',
       messages: [],
       createdAt: now,
@@ -416,6 +483,7 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
       queue: without(s.queue),
       drafts: without(s.drafts),
       elsewhere: without(s.elsewhere),
+      continued: Object.fromEntries(Object.entries(s.continued).filter(([from, to]) => !doomed.has(from) && !doomed.has(to))),
       viewing: s.viewing && doomed.has(s.viewing) ? null : s.viewing,
     }))
     // At once, not at the next sweep: a poll must not adopt the copy the environment still holds.
@@ -439,9 +507,10 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
   setAgent(id, agent) {
     get().edit(id, (d) => {
       if (d.agent === agent) return
+      const own = defaultsFor(d.projectPath, agent)
       d.agent = agent
-      d.model = AGENTS[agent].models[0]!.id
-      d.effort = null
+      d.model = own.model
+      d.effort = own.effort
       // Each CLI keeps its own conversation; the other agent starts fresh.
       d.sessionId = null
       d.context = undefined
@@ -571,8 +640,8 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
     const list = get().queue[id]
     const q = list?.find(x => x.id === queuedId)
     if (!t || readOnlyChat(t) || !list || !q) return
-    // No run to hand it to (between turns): it stays queued.
-    if (!isRunning(id)) return
+    // No run to hand it to (between turns): it stays queued. A handoff being written takes none: it goes to the chat that follows.
+    if (!isRunning(id) || handingOff.has(id)) return
     const rest = list.filter(x => x.id !== queuedId)
     set(s => {
       const queue = { ...s.queue }
@@ -704,21 +773,39 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
     if (attachments.length) msg.attachments = attachments.map(a => ({ ...a }))
     get().edit(id, (d) => {
       d.messages.push(msg)
-      if (d.title === 'New chat' && !isClear(text)) d.title = createPrPrompt(text) ? (knownProvider(d.projectPath) === 'gitlab' ? 'Create a merge request' : 'Create a pull request') : createReleasePrompt(text) ? 'Create a release' : titleFrom(text.trim() || attachments[0]!.name)
+      const asked = isAsk(text) ? parseAsk(text, CALLABLE) : null
+      if (asked?.ok && d.title === 'New chat') d.title = titleFrom(asked.question)
+      else if (d.title === 'New chat' && !isClear(text) && !isHandoff(text) && !isAsk(text)) d.title = createPrPrompt(text) ? (knownProvider(d.projectPath) === 'gitlab' ? 'Create a merge request' : 'Create a pull request') : createReleasePrompt(text) ? 'Create a release' : titleFrom(text.trim() || attachments[0]!.name)
       d.updatedAt = Date.now()
     })
     get().persist(id)
   },
 
-  /** One turn for a message already in the chat, or Mango's own `/clear`, `/create-pr` and `/create-release`. */
+  /** One turn for a message already in the chat, or Mango's own `/clear`, `/create-pr`, `/create-release` and `/handoff`. */
   async _runTurn(id, text, attachments) {
     const t = get().byId(id)
     if (!t || readOnlyChat(t)) return
     if (isClear(text) && !attachments.length) {
       // The CLI's conversation is left behind; the next message starts a fresh one.
-      get().edit(id, (d) => { d.sessionId = null; d.context = undefined })
+      get().edit(id, (d) => { d.sessionId = null; d.context = undefined; delete d.carry })
       const m = get()._pushAgentMessage(id)
       if (m) get()._pushPart(id, m.id, { type: 'notice', level: 'info', text: `New conversation. ${AGENTS[t.agent].name} no longer sees the messages above.` })
+      get().persist(id)
+      return
+    }
+    // Mango's own `/ask`: a problem with it is said at once, and nothing runs.
+    const ask = isAsk(text) && !attachments.length ? askOf(t, text) : null
+    if (ask && !ask.ok) {
+      const m = get()._pushAgentMessage(id)
+      if (m) get()._pushPart(id, m.id, { type: 'notice', level: 'info', text: ask.problem })
+      get().persist(id)
+      return
+    }
+    const handoff = isHandoff(text)
+    // Nothing said in this chat yet (the `/handoff` itself aside): nothing to hand on.
+    if (handoff && !t.sessionId && !t.history && t.messages.filter(m => m.role === 'user').length < 2) {
+      const m = get()._pushAgentMessage(id)
+      if (m) get()._pushPart(id, m.id, { type: 'notice', level: 'info', text: 'Nothing to hand off yet: /handoff starts a new chat from a conversation that has gone on for a while.' })
       get().persist(id)
       return
     }
@@ -728,7 +815,7 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
       // Nothing has run in this chat yet: a message kept from a failed try goes along with this one.
       const asked = t.messages.filter(m => m.role === 'user')
       if (asked.length > 1) {
-        text = asked.map(m => m.parts.map(p => (p.type === 'text' ? p.text : '')).join('')).filter(Boolean).join('\n\n')
+        text = asked.map(m => withoutAsk(m.parts.map(p => (p.type === 'text' ? p.text : '')).join(''))).filter(Boolean).join('\n\n')
         attachments = asked.flatMap(m => m.attachments ?? [])
       }
       try {
@@ -748,18 +835,14 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
       // Stopped while the worktree was being made: the chat is ready there, the turn does not start.
       if (get().byId(id)?.status !== 'queued') return
     }
-    const ask = parseAsk(text, (['claude', 'codex', 'opencode'] as const).map(id => ({ id, name: AGENTS[id].name })))
-    if (ask) {
+    if (ask?.ok) {
+      if (!ask.model) {
+        await readDefaultModel(t.projectPath, ask.agent)
+        // Stopped meanwhile, or deleted: nobody is asked.
+        if (get().byId(id)?.status !== 'queued') return
+      }
       const row = get()._pushAgentMessage(id)
       if (!row) return
-      const fail = (why: string) => {
-        get()._pushPart(id, row.id, { type: 'notice', level: 'error', text: why })
-        get()._setStatus(id, 'error', 'error')
-      }
-      if (t.callOf || t.parentId) return fail('Only a top-level chat can ask another agent.')
-      if (!ask.ok || attachments.length || /^\//.test(ask.question) || (ask.model && !/^[a-zA-Z0-9][a-zA-Z0-9_./:+-]{0,127}$/.test(ask.model))) {
-        return fail('Use /ask codex <question> with a plain text question and no attachments.')
-      }
       const child = get().create({ fresh: true, projectPath: t.projectPath, mode: t.mode, agent: ask.agent, model: ask.model ?? undefined, branch: t.branch })
       get().edit(child.id, d => {
         d.worktree = get().byId(id)?.worktree
@@ -768,36 +851,115 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
       })
       calls.set(id, child.id)
       get()._setStatus(id, 'running')
-      const who = AGENTS[ask.agent].name
-      get()._pushPart(id, row.id, { type: 'notice', level: 'info', text: 'Asked ' + who })
+      const known = AGENTS[ask.agent]
+      const who = callLabel(known.name, cachedCatalog(ask.agent, t.projectPath).models.find(m => m.id === child.model)?.label ?? modelLabel(child.model))
+      // The desktop's `_askTurn`: an "Asked" row that opens the called chat, then the reply under it.
+      const step = uid('ask')
+      get()._pushPart(id, row.id, { type: 'tool', id: step, tool: 'other', label: 'Asked', target: who, status: 'running', childId: child.id })
+      get().persist(id)
+      const end = (status: 'done' | 'error' | 'stopped', text: string) => {
+        if (!get().byId(id)) return
+        get().edit(id, (d) => {
+          const part = d.messages.find(m => m.id === row.id)?.parts.find(p => p.type === 'tool' && p.id === step)
+          if (part?.type === 'tool') {
+            part.status = status === 'done' ? 'ok' : 'error'
+            if (status !== 'done') part.summary = status === 'stopped' ? 'stopped' : 'failed'
+          }
+          // The caller's own agent did not see this: it goes ahead of the next message there.
+          d.carry = addCarry(d.carry, carryEntry(who, ask.question, text, status))
+        }, [row.id])
+        get()._pushPart(id, row.id, status === 'done'
+          ? { type: 'text', text: text || tr('chat.ask.empty', { agent: who }) }
+          : status === 'error' ? { type: 'notice', level: 'error', text } : { type: 'notice', level: 'info', text: 'Stopped.' })
+        get()._setStatus(id, status === 'error' ? 'error' : 'working', status)
+      }
       try {
         await get().send(child.id, ask.question)
         const answer = get().byId(child.id)
-        if (!get().byId(id)) return
-        if (!answer || answer.status === 'error') return fail(failureOf(answer?.messages ?? [], 0) ?? 'The call failed.')
-        if (held.has(id) || answer.messages.at(-1)?.outcome === 'stopped') return get()._setStatus(id, 'working', 'stopped')
-        const reply = finalReply(answer.messages, 0)
-        get()._pushPart(id, row.id, { type: 'text', text: reply || 'No text returned.' })
-        get().edit(id, d => { d.carry = addCarry(d.carry, carryEntry(who, ask.question, reply, 'done')) })
-        get()._setStatus(id, 'working', 'done')
-      } catch (error) { fail(errorText(error)) }
+        const outcome = answer?.messages.findLast(m => m.role === 'agent' && m.outcome)?.outcome
+        if (!answer) end('error', tr('chat.ask.deleted'))
+        else if (answer.status === 'error' || outcome === 'error') end('error', failureOf(answer.messages, 0) ?? tr('chat.ask.failed', { agent: who }))
+        else if (held.has(id) || outcome !== 'done') end('stopped', '')
+        else end('done', finalReply(answer.messages, 0))
+      } catch (error) { end('error', errorText(error)) }
       finally { calls.delete(id) }
       return
     }
-    // Mango's own `/create-pr` and `/create-release`: the chat keeps the command, the agent gets the instructions.
+    // Mango's own `/create-pr`, `/create-release` and `/handoff`: the chat keeps the command, the agent gets the instructions.
     // On GitLab the instructions are GitLab's (`glab`, merge requests, pipelines), as on the desktop.
     const own = createPrPrompt(text) !== null || createReleasePrompt(text) !== null
     const forge = own ? (await forgeOfProject(t.projectPath))?.provider ?? 'github' : 'github'
-    let prompt = createPrPrompt(text, forge) ?? createReleasePrompt(text, forge) ?? text
+    let prompt = createPrPrompt(text, forge) ?? createReleasePrompt(text, forge) ?? handoffPrompt(text) ?? text
     // A chat cut back or branched: the agent has no session to remember it by, so the earlier part goes along as text.
     const handOver = t.history && !t.sessionId
     if (t.carry) {
       prompt = carryLead(t.carry) + '\n\n' + prompt
       get().edit(id, d => { delete d.carry })
     }
+    if (handoff) handingOff.add(id)
     await runAgentTurn(id, handOver ? `${t.history}\n\n${prompt}` : prompt, attachments)
+      .finally(() => { if (handoff) handingOff.delete(id) })
     const after = get().byId(id)
     if (after?.history && (after.sessionId || after.status !== 'error')) get().edit(id, (d) => { delete d.history })
+    if (handoff) get()._continueIn(id)
+  },
+
+  /**
+   * `/handoff` answered: a new chat in the same folder, with the same agent and settings, that holds the
+   * handoff and gives it to its agent with the first message written there. The old chat stays as it is;
+   * messages written while the handoff ran go out in the new one. The notices are the desktop's to the
+   * letter: they are part of the chat, which both apps share.
+   */
+  _continueIn(id) {
+    const src = get().byId(id)
+    const handoff = src && !readOnlyChat(src) ? handoffReply(src.messages) : null
+    if (!src || !handoff) return null
+    const now = Date.now()
+    const t: Thread = {
+      id: uid('t'),
+      projectPath: src.projectPath,
+      title: continuedTitle(src.title),
+      agent: src.agent,
+      model: src.model,
+      mode: src.mode,
+      effort: src.effort ?? null,
+      status: 'working',
+      messages: [{
+        id: uid('m'),
+        role: 'agent',
+        parts: [
+          { type: 'notice', level: 'info', text: `Continues “${src.title}”. ${AGENTS[src.agent].name} gets this handoff with your first message, not the conversation before it.` },
+          { type: 'text', text: handoff },
+        ],
+        createdAt: now,
+        outcome: 'done',
+      }],
+      createdAt: now,
+      updatedAt: now,
+      seen: true,
+      branch: src.branch ?? null,
+      continues: src.id,
+      history: handoffHistory(src.title, handoff),
+      ...(src.worktree ? { worktree: src.worktree } : {}),
+    }
+    // Written while the handoff ran: meant for what comes next. The new chat has no original to jump to,
+    // so a quoted text goes along in the message itself.
+    const waiting = (get().queue[id] ?? []).map((q): QueuedMessage => ({ ...q, text: replyPrompt(src.messages, q.text, q.replyTo), replyTo: undefined, shown: false }))
+    set((s) => {
+      const queue = { ...s.queue }
+      delete queue[id]
+      if (waiting.length) queue[t.id] = waiting
+      return { threads: { ...s.threads, [t.id]: t }, queue, continued: { ...s.continued, [id]: t.id } }
+    })
+    const last = src.messages.findLast(m => m.role === 'agent')
+    if (last) get()._pushPart(id, last.id, { type: 'notice', level: 'info', text: `Continued in a new chat: “${t.title}”.` })
+    get().persist([id, t.id])
+    if (waiting.length) void get()._sendFollowUps(t.id)
+    return get().byId(t.id)
+  },
+
+  clearContinued(id) {
+    set(s => (id in s.continued ? { continued: Object.fromEntries(Object.entries(s.continued).filter(([k]) => k !== id)) } : {}))
   },
 
   /** Messages written while the last turn ran: one turn answers all the plain ones in a row. */

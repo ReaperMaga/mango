@@ -1,9 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Message, Part } from '~/types/chat'
-import { changeTree, editsOf, footprintLabel, gitChangeFor, initiallyClosed, replyFootprint, SHORT, totals, turnChanges, visibleRows } from './changes'
+import { usePrefs } from '@/state/prefs'
+import { changedFilesLabel, changeTree, editsOf, footprintLabel, gitChangeFor, initiallyClosed, replyFootprint, SHORT, totals, turnChanges, visibleRows } from './changes'
 
 const edit = (target: string, extra: Partial<Extract<Part, { type: 'tool' }>> = {}): Part =>
   ({ type: 'tool', tool: 'edit', target, status: 'ok', ...extra })
+
+beforeEach(() => usePrefs.setState({ locale: 'en' }))
+afterEach(() => usePrefs.setState({ locale: 'system' }))
 
 describe('turnChanges (shared with the desktop)', () => {
   it('sums every edit to a file and reads counts from the summary or the diff', () => {
@@ -106,5 +110,10 @@ describe('replyFootprint', () => {
   it('has nothing for a chat the agent has not answered, and says "file" for one', () => {
     expect(replyFootprint({ messages: [ask] })).toBeNull()
     expect(footprintLabel({ files: 1, add: 1, del: 0 })).toBe('1 file · +1 −0')
+  })
+  it('says it in the language shown', () => {
+    usePrefs.setState({ locale: 'ru' })
+    expect(footprintLabel({ files: 3, add: 1, del: 0 })).toBe('3 файла · +1 −0')
+    expect(changedFilesLabel(1)).toBe('1 изменённый файл')
   })
 })

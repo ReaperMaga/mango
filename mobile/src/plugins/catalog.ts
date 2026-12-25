@@ -1,11 +1,17 @@
+import type { Key } from '@/i18n'
+
+/** What the switch says about it, and where else it opens once it is on. */
+interface Words { about: Key; whenOn: Key }
+
 /** Bundled mobile plugins. Only known IDs are saved, and each requires an explicit opt-in. */
 export const plugins = [
   {
     id: 'mission-control',
     name: 'Mission Control',
-    description: 'Track agents and review results across projects.',
+    about: 'm.device.missionControl',
+    whenOn: 'm.device.missionControlOn',
   },
-] as const
+] as const satisfies ReadonlyArray<{ id: string; name: string } & Words>
 
 export type PluginId = typeof plugins[number]['id']
 

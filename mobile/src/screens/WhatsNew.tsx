@@ -1,67 +1,69 @@
 import { View } from 'react-native'
 import { Sparkles, Wrench } from 'lucide-react-native'
+import { useLocale, useT } from '@/i18n'
 import { makeStyles, space, useTheme } from '@/theme'
-import { Button, Text } from '@/ui'
-import { groupItems, type PhoneRelease, type WhatsNewItem } from '@/whatsNew'
+import { Button, ButtonRow, edge, icon, line, Text } from '@/ui'
+import { groupItems, noteText, type PhoneRelease, type WhatsNewItem } from '@/whatsNew'
 
-/** How many items the card on Home lists before "and N more". */
+/** How many items the card on Home lists before "See all". */
 export const CARD_ITEMS = 3
 
-function Item({ item, compact = false }: { item: WhatsNewItem; compact?: boolean }) {
+/** A change: a gray mark for new or fixed, then its sentence. */
+function Item({ item }: { item: WhatsNewItem }) {
   const t = useTheme()
   const s = useStyles()
+  const locale = useLocale()
   const Icon = item.kind === 'new' ? Sparkles : Wrench
   return (
-    <View style={[s.item, compact && s.itemCompact]}>
-      <Icon size={16} strokeWidth={1.85} color={t.colors.accentInk} style={s.icon} />
-      <Text variant="bodySm" style={s.text}>{item.text}</Text>
+    <View style={s.item}>
+      <View style={s.icon}><Icon size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} /></View>
+      <Text variant="bodySm" style={s.text}>{noteText(item, locale)}</Text>
     </View>
   )
 }
 
-/** Every item of a release, what is new first and then what is fixed, as rows for a `ListSection` to put on its panel. */
+/** Every item of a release, what is new first and then what is fixed, as rows for a `ListSection`. */
 export function WhatsNewList({ release }: { release: PhoneRelease }) {
   const s = useStyles()
   const g = groupItems(release.items)
-  return (
-    <>
-      {[...g.new, ...g.fix].map((item, i) => (
-        <View key={item.text} style={[s.row, i > 0 && s.line]}><Item item={item} /></View>
-      ))}
-    </>
-  )
+  return <View style={s.list}>{[...g.new, ...g.fix].map(item => <Item key={noteText(item, 'en')} item={item} />)}</View>
 }
 
 /**
  * Home's card after an update: the first few changes of the release, a way to the rest (Settings >
- * About) and a way to put it away. It is the accent's wash, not a banner: nothing is wrong.
+ * About) and a way to put it away. The inset box of a strip: nothing is wrong, nothing has to be done.
  */
 export function WhatsNewCard({ release, onMore, onDismiss }: { release: PhoneRelease; onMore: () => void; onDismiss: () => void }) {
   const s = useStyles()
+  const tr = useT()
   const g = groupItems(release.items)
   const items = [...g.new, ...g.fix]
-  const shown = items.slice(0, CARD_ITEMS)
-  const rest = items.length - shown.length
+  const title = tr('shell.foot.newIn', { version: release.version })
   return (
-    <View style={s.card} accessibilityRole="summary" accessibilityLabel={`New in ${release.version}`}>
-      <Text variant="label" accessibilityRole="header">{`New in ${release.version}`}</Text>
-      <View style={s.items}>{shown.map(item => <Item key={item.text} item={item} compact />)}</View>
-      <View style={s.actions}>
-        <Button label={rest > 0 ? `See all ${items.length}` : 'See details'} size="sm" onPress={onMore} />
-        <Button label="Dismiss" size="sm" variant="ghost" onPress={onDismiss} />
-      </View>
+    <View style={s.card} accessibilityRole="summary" accessibilityLabel={title}>
+      <Text variant="label" accessibilityRole="header">{title}</Text>
+      {items.slice(0, CARD_ITEMS).map(item => <Item key={noteText(item, 'en')} item={item} />)}
+      <ButtonRow style={s.actions}>
+        <Button label={items.length > CARD_ITEMS ? tr('m.tools.seeAll', { n: items.length }) : tr('m.tools.seeDetails')} size="sm" onPress={onMore} />
+        <Button label={tr('m.kit.dismiss')} size="sm" variant="ghost" onPress={onDismiss} />
+      </ButtonRow>
     </View>
   )
 }
 
 const useStyles = makeStyles(t => ({
-  row: { paddingHorizontal: space[4] },
-  line: { borderTopWidth: 1, borderTopColor: t.colors.lineSoft },
-  item: { flexDirection: 'row', alignItems: 'flex-start', gap: space[3], paddingVertical: space[3] },
-  itemCompact: { paddingVertical: space[1] + 1 },
-  icon: { marginTop: 2 },
+  list: { paddingHorizontal: edge.start },
+  item: { flexDirection: 'row', alignItems: 'flex-start', gap: edge.text - edge.start - icon.size, paddingVertical: space[2] },
+  icon: { height: t.type.bodySm.lineHeight, justifyContent: 'center' },
   text: { flex: 1 },
-  card: { backgroundColor: t.colors.accentWash, borderRadius: t.radius.lg, borderCurve: 'continuous', borderWidth: 1, borderColor: t.colors.lineSoft, padding: space[4], gap: space[2] },
-  items: { marginVertical: space[1] },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: space[2], marginTop: space[1] },
+  card: {
+    paddingVertical: space[3],
+    paddingHorizontal: edge.start - line.box,
+    borderRadius: t.radius.lg,
+    borderCurve: 'continuous',
+    borderWidth: line.box,
+    borderColor: t.colors.line,
+    backgroundColor: t.colors.bgInset,
+  },
+  actions: { marginTop: space[2] },
 }))

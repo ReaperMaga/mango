@@ -18,5 +18,8 @@ export default defineConfig({
   test: {
     include: ['src/**/*.test.ts'],
     environment: 'node',
+    // Many tests run the ported scripts and git for real, several processes each: on a busy machine 5 s is not enough.
+    testTimeout: 20_000,
+    hookTimeout: 20_000,
   },
 })

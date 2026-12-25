@@ -5,12 +5,19 @@
  * not a place to browse history, GitHub's releases are. Plain data and functions, so it runs in Node.
  */
 
+import type { Locale } from '~/i18n/locales'
+import type { Row } from '@/i18n/messages/area'
+import { COLUMN } from '@/i18n/translate'
+
 export interface WhatsNewItem {
   /** `new`: something you can do now. `fix`: something that did not work and does. */
   kind: 'new' | 'fix'
-  /** One sentence, as the person would say it: no commit words, ends with a full stop. */
-  text: string
+  /** One sentence, as the person would say it: no commit words, ends with a full stop. English, German, Russian; releases before 0.7 have English only. */
+  text: Row | string
 }
+
+/** An item's sentence in the language shown. */
+export const noteText = ({ text }: WhatsNewItem, locale: Locale): string => (typeof text === 'string' ? text : text[COLUMN[locale]])
 
 export interface PhoneRelease {
   /** `expo.version` it shipped as: `major.minor.patch`. */
@@ -20,13 +27,41 @@ export interface PhoneRelease {
 
 // 0.7.1 fixes Android packaging only. Both builds have the same changes on the phone.
 const changes070: readonly WhatsNewItem[] = [
-  { kind: 'new', text: 'Start and steer CLI teams in the Orchestrator and follow their progress in Mission Control.' },
-  { kind: 'new', text: 'Open a project to browse files, branches, worktrees, history, workflow runs, a terminal and a development server preview.' },
-  { kind: 'new', text: 'Quote a message, jump to an earlier prompt, ask another agent with /ask and save command rules.' },
-  { kind: 'fix', text: 'Chats from other providers keep their model and team chats remain read-only during review.' },
-  { kind: 'new', text: 'Choose models and effort levels from Claude Code, Codex or OpenCode in each environment and see the Opus version Claude Code reports.' },
-  { kind: 'new', text: 'Choose from nine desktop gradients in Settings > Appearance > Color scheme, in light or dark mode.' },
-  { kind: 'new', text: 'Turn on Mission Control in Settings > Plugins to follow agents across projects, review results and reply from Home.' },
+  { kind: 'new', text: [
+    'Start and steer CLI teams in the Orchestrator and follow their progress in Mission Control.',
+    'Starte und lenke CLI-Teams im Orchestrator und verfolge ihren Fortschritt in Mission Control.',
+    'Запускайте команды агентов CLI в Orchestrator, направляйте их и следите за ходом работы в Mission Control.',
+  ] },
+  { kind: 'new', text: [
+    'Open a project to browse files, branches, worktrees, history, workflow runs, a terminal and a development server preview.',
+    'Öffne ein Projekt mit Dateien, Branches, Worktrees, Verlauf, Workflow-Läufen, Terminal und einer Vorschau des Entwicklungsservers.',
+    'Откройте проект: файлы, ветки, worktree, история, запуски workflow, терминал и предпросмотр сервера разработки.',
+  ] },
+  { kind: 'new', text: [
+    'Quote a message, jump to an earlier prompt, ask another agent with /ask and save command rules.',
+    'Zitiere eine Nachricht, springe zu einer früheren Eingabe, frag mit /ask einen anderen Agenten und speichere Befehlsregeln.',
+    'Цитируйте сообщения, возвращайтесь к прежним запросам, спрашивайте другого агента через /ask и сохраняйте правила команд.',
+  ] },
+  { kind: 'fix', text: [
+    'Chats from other providers keep their model and team chats remain read-only during review.',
+    'Chats mit anderen Anbietern behalten ihr Modell, und Team-Chats bleiben während der Prüfung schreibgeschützt.',
+    'Чаты других провайдеров сохраняют свою модель, а чаты команды во время проверки остаются только для чтения.',
+  ] },
+  { kind: 'new', text: [
+    'Choose models and effort levels from Claude Code, Codex or OpenCode in each environment and see the Opus version Claude Code reports.',
+    'Wähle in jeder Umgebung Modell und Aufwand von Claude Code, Codex oder OpenCode und sieh, welche Opus-Version Claude Code meldet.',
+    'Выбирайте в каждом окружении модель и усилие Claude Code, Codex или OpenCode и смотрите, какую версию Opus сообщает Claude Code.',
+  ] },
+  { kind: 'new', text: [
+    'Choose from nine desktop gradients in Settings > Appearance > Color scheme, in light or dark mode.',
+    'Wähle in den Einstellungen unter Darstellung > Farbschema aus neun Verläufen des Desktops, hell oder dunkel.',
+    'Выбирайте один из девяти градиентов с компьютера в «Настройки > Внешний вид > Цветовая схема», в светлой или тёмной теме.',
+  ] },
+  { kind: 'new', text: [
+    'Turn on Mission Control in Settings > Plugins to follow agents across projects, review results and reply from Home.',
+    'Schalte Mission Control in Einstellungen > Plugins ein, um Agenten in allen Projekten zu verfolgen, Ergebnisse zu prüfen und zu antworten.',
+    'Включите Mission Control в «Настройки > Плагины», чтобы следить за агентами во всех проектах, проверять результаты и отвечать.',
+  ] },
 ]
 
 /** Newest first. Add the entry when `expo.version` goes up: a test fails until the current version has one. */
@@ -86,8 +121,66 @@ export const RELEASES: readonly PhoneRelease[] = [
  * the new version (and empty this). Never shown to anyone from here.
  */
 export const UNRELEASED: readonly WhatsNewItem[] = [
-  { kind: 'new', text: 'Choose automatic commits and a pull request per phase on your phone, then open the team’s GitHub issues and pull requests.' },
-  { kind: 'fix', text: 'Mission Control includes team decisions in Needs you and finds runs by branch or issue number.' },
+  { kind: 'new', text: [
+    'Mango on your phone looks like the desktop: projects as folders on Home, and one message box that says what the agent is doing.',
+    'Mango auf dem Telefon sieht aus wie am Desktop: Projekte als Ordner und ein Eingabefeld, das zeigt, was der Agent gerade tut.',
+    'Mango на телефоне выглядит как на компьютере: проекты в виде папок и одно поле ввода, где видно, чем занят агент.',
+  ] },
+  { kind: 'new', text: [
+    'The whole app is in English, German and Russian, with its error messages and what iOS asks when Mango needs a permission.',
+    'Die ganze App gibt es auf Deutsch, Englisch und Russisch, samt Fehlermeldungen und den Fragen von iOS nach Berechtigungen.',
+    'Всё приложение доступно на русском, английском и немецком, включая сообщения об ошибках и запросы разрешений в iOS.',
+  ] },
+  { kind: 'new', text: [
+    'An Orchestrator run reads as on the desktop, with a timeline, search, and one box for questions, messages and Pause.',
+    'Ein Orchestrator-Lauf liest sich wie am Desktop, mit Zeitachse, Suche und einem Feld für Fragen, Nachrichten und Pause.',
+    'Запуск Оркестратора читается как на компьютере: со шкалой времени, поиском и одним полем для вопросов, сообщений и паузы.',
+  ] },
+  { kind: 'new', text: [
+    'Set up a team with up to eight workers and 11 reviewers, each with its own model, and let it keep going without you.',
+    'Stelle ein Team mit bis zu acht Mitarbeitern und 11 Prüfern zusammen, jeder mit eigenem Modell, und lass es ohne dich weiterarbeiten.',
+    'Соберите команду: до восьми исполнителей и 11 проверяющих, каждый со своей моделью, и пусть она работает без вас.',
+  ] },
+  { kind: 'new', text: [
+    'Stage single files in Changes, amend the last commit, and resolve or abort a merge or rebase that stopped on conflicts.',
+    'Stage einzelne Dateien in den Änderungen, ergänze den letzten Commit und löse oder beende einen Merge oder Rebase, der an Konflikten hängt.',
+    'Добавляйте в индекс отдельные файлы, дополняйте последний коммит, решайте конфликты слияния и rebase или прерывайте их.',
+  ] },
+  { kind: 'new', text: [
+    'Merge, rebase, rename and delete branches, and read the Git log as a graph with branches and tags.',
+    'Merge, rebase, benenne und lösche Branches, und lies das Git-Log als Graph mit Branches und Tags.',
+    'Сливайте, перебазируйте, переименовывайте и удаляйте ветки, а Git-лог смотрите как граф с ветками и тегами.',
+  ] },
+  { kind: 'new', text: [
+    'Continue a long chat in a new one with /handoff, and open the chat of an agent you asked with /ask from its row.',
+    'Setze einen langen Chat mit /handoff in einem neuen fort, und öffne den Chat eines mit /ask gefragten Agenten über seine Zeile.',
+    'Продолжайте длинный чат в новом через /handoff и открывайте чат агента, спрошенного через /ask, касанием его строки.',
+  ] },
+  { kind: 'new', text: [
+    'Answer a yes/no question with one tap, and pick the pull request or issue to link to a chat from a list.',
+    'Beantworte Ja/Nein-Fragen mit einem Tippen, und wähle den Pull Request oder das Issue für einen Chat aus einer Liste.',
+    'Отвечайте на вопросы «да или нет» одним касанием и выбирайте pull request или issue для чата из списка.',
+  ] },
+  { kind: 'new', text: [
+    'Choose the model and effort new chats start with, for each agent, in Settings > Chats.',
+    'Lege in Einstellungen > Chats für jeden Agenten fest, mit welchem Modell und Aufwand neue Chats starten.',
+    'Выберите в «Настройки > Чаты», с какой моделью и каким усилием начинаются новые чаты каждого агента.',
+  ] },
+  { kind: 'new', text: [
+    'An environment opens with the one thing to do next, such as starting it or signing in to an agent.',
+    'Eine Umgebung zeigt zuerst, was als Nächstes zu tun ist, etwa sie zu starten oder einen Agenten anzumelden.',
+    'Окружение сразу показывает, что сделать дальше: запустить его или войти в агента.',
+  ] },
+  { kind: 'new', text: [
+    'Files opens every folder on its own screen and asks before unsaved edits are lost.',
+    'Dateien öffnet jeden Ordner auf einem eigenen Bildschirm und fragt, bevor ungespeicherte Änderungen verloren gehen.',
+    '«Файлы» открывают каждую папку на своём экране и спрашивают, прежде чем потерять несохранённые правки.',
+  ] },
+  { kind: 'fix', text: [
+    'Mission Control includes team decisions in Needs you and finds runs by branch or issue number.',
+    'Mission Control zeigt Entscheidungen des Teams unter „Braucht dich“ und findet Läufe nach Branch oder Issue-Nummer.',
+    'Mission Control показывает решения команды в разделе «Нужны вы» и находит запуски по ветке или номеру issue.',
+  ] },
 ]
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/

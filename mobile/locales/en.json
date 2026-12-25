@@ -1,0 +1,8 @@
+{
+  "ios": {
+    "NSCameraUsageDescription": "Mango uses the camera to scan an environment share code and to attach photos to a message.",
+    "NSPhotoLibraryUsageDescription": "Mango attaches the photos you pick to a message for your coding agent.",
+    "NSMicrophoneUsageDescription": "Mango uses the microphone while you dictate a message.",
+    "NSSpeechRecognitionUsageDescription": "Mango turns what you dictate into text, on this iPhone where iOS supports it."
+  }
+}

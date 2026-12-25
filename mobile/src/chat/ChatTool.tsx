@@ -1,27 +1,29 @@
-import { useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useState } from 'react'
 import { Image, Pressable, ScrollView, View, type LayoutChangeEvent } from 'react-native'
-import { ArrowUpRight, ChevronRight, CircleAlert, FilePen, FilePlus, FileText, Globe, Search, SquareTerminal, Wrench, type LucideProps } from 'lucide-react-native'
-import type { ComponentType } from 'react'
-import type { Attachment, Part, ToolKind } from '~/types/chat'
-import { makeStyles, space, touch, useTheme } from '@/theme'
-import { Spinner, Text } from '@/ui'
+import { useRouter } from 'expo-router'
+import type { Attachment, Part } from '~/types/chat'
+import { itemNumber } from '~/utils/forge'
+import { createdBy } from '~/utils/githubLinks'
+import { lineCounts, stripCd } from '~/utils/toolRows'
+import { useLocale, useT } from '@/i18n'
+import { useThreads } from '@/state/threads'
+import { makeStyles, space } from '@/theme'
+import { Button, Text, edge, height, line } from '@/ui'
+import { useTextGrowth } from '@/ui/metrics'
 import { ChatDiff } from './ChatDiff'
 import { PictureViewer } from './ChatPicture'
+import { toolLabel, toolSummary } from './texts'
 
 export type ToolPart = Extract<Part, { type: 'tool' }>
 
-const meta: Record<ToolKind, { icon: ComponentType<LucideProps>; done: string; doing: string }> = {
-  read: { icon: FileText, done: 'Read', doing: 'Reading' },
-  edit: { icon: FilePen, done: 'Edited', doing: 'Editing' },
-  write: { icon: FilePlus, done: 'Created', doing: 'Creating' },
-  search: { icon: Search, done: 'Searched', doing: 'Searching' },
-  bash: { icon: SquareTerminal, done: 'Ran', doing: 'Running' },
-  web: { icon: Globe, done: 'Fetched', doing: 'Fetching' },
-  other: { icon: Wrench, done: 'Used', doing: 'Using' },
-}
+/**
+ * What the rows need from the chat they are in: the folders its agent works in (a command's `cd` into one is left out
+ * of its row), and the chat itself, for the pull request or issue a call opened.
+ */
+export const ChatRows = createContext<{ folders: string[]; chatId: string | null }>({ folders: [], chatId: null })
 
-/** Output lines shown before "Show all": a chat stays scrollable past a long log. */
-const OUTPUT_LINES = 40
+/** Output lines shown before the rest is asked for: a chat stays scrollable past a long log. */
+const OUTPUT_LINES = 12
 
 export interface ChatToolProps {
   part: ToolPart
@@ -29,105 +31,132 @@ export interface ChatToolProps {
   onOpenChild?: (childId: string) => void
 }
 
-/**
- * One tool call, ported from the desktop's `ChatTool.vue`: kind icon (a ring spinner while it
- * runs, an alert when it failed), verb, mono target, a quiet summary at the right. Rows with a
- * diff or output expand into an Inset Well below; failed ones start open.
- */
+/** One thing the agent did (the desktop's `ChatTool.vue`): what, on what, and how it ended. The row opens its output or its diff. */
 export function ChatTool({ part, onOpenChild }: ChatToolProps) {
-  const t = useTheme()
+  const tr = useT()
   const s = useStyles()
-  const m = meta[part.tool]
+  const router = useRouter()
+  const { folders, chatId } = useContext(ChatRows)
+  const links = useThreads(st => (chatId && st.threads[chatId] ? st.rootOf(chatId)?.links : undefined))
+  /** The sub-agent's or called chat, unless it was deleted since. */
+  const child = useThreads(st => (part.childId && st.threads[part.childId] ? part.childId : null))
   const expandable = !!(part.output || part.diff?.length)
-  const [open, setOpen] = useState(part.status === 'error')
-  const [all, setAll] = useState(false)
-  const verb = part.label ?? (part.status === 'running' ? m.doing : m.done)
-  const Icon = m.icon
   const failed = part.status === 'error'
+  const [open, setOpen] = useState(failed)
+  const [all, setAll] = useState(false)
 
+  const command = part.tool === 'bash' ? stripCd(part.target, folders) : part.target
+  const counts = lineCounts(part.summary)
+  const end = counts
+    ? `+${counts.add}${counts.del !== null ? ` −${counts.del}` : ''}`
+    : part.summary ? toolSummary(part.summary) : failed ? tr('chat.tool.summary.failed') : ''
   // Previews only: a data URL in the chat, never fetched (the desktop's stored copy is on that computer).
   const pictures = (part.images ?? []).filter(a => a.thumb?.startsWith('data:image/'))
-  const outLines = part.output ? part.output.replace(/\n+$/, '').split('\n') : []
-  const outShown = all ? outLines : outLines.slice(0, OUTPUT_LINES)
-
-  const row = (pressed: boolean) => (
-    <>
-      <View style={s.icon}>
-        {part.status === 'running'
-          ? <Spinner size={12} color={t.colors.ripeRunning} />
-          : failed
-            ? <CircleAlert size={16} strokeWidth={1.75} color={t.colors.ripeError} />
-            : <Icon size={16} strokeWidth={1.75} color={pressed ? t.colors.fgMuted : t.colors.fgSubtle} />}
-      </View>
-      <Text variant="bodySm" style={[s.verb, part.status === 'running' && s.verbLive, failed && s.verbError]} numberOfLines={1}>{verb}</Text>
-      <Text style={s.target} numberOfLines={1} ellipsizeMode="middle">{part.target}</Text>
-      {part.summary ? <Text variant="caption" tone={failed ? 'error' : 'faint'} tabular numberOfLines={1} style={s.sum}>{part.summary}</Text> : <View style={s.grow} />}
-      {expandable
-        ? <View style={open ? s.caretOpen : undefined}><ChevronRight size={15} strokeWidth={2} color={t.colors.fgFaint} /></View>
-        : null}
-    </>
-  )
+  const lines = open && part.output && !part.diff?.length ? part.output.replace(/\n+$/, '').split('\n') : []
+  // What the call opened, once the chat is linked to it.
+  const made = createdBy(part).filter(it => links?.some(l => l.key === it.key))
 
   return (
     <View>
-      <View style={s.line}>
-        {expandable
-          ? (
-              <Pressable
-                onPress={() => setOpen(o => !o)}
-                accessibilityRole="button"
-                accessibilityState={{ expanded: open }}
-                accessibilityLabel={`${verb} ${part.target}${part.summary ? `, ${part.summary}` : ''}`}
-                style={({ pressed }) => [s.row, pressed && s.pressed]}
-              >
-                {({ pressed }) => row(pressed)}
-              </Pressable>
-            )
-          : <View style={s.row} accessible accessibilityLabel={`${verb} ${part.target}${part.summary ? `, ${part.summary}` : ''}`}>{row(false)}</View>}
-        {part.childId && onOpenChild
-          ? (
-              <Pressable
-                onPress={() => onOpenChild(part.childId!)}
-                hitSlop={8}
-                accessibilityRole="link"
-                accessibilityLabel="Open the sub-agent's chat"
-                style={({ pressed }) => [s.open, pressed && s.pressed]}
-              >
-                <Text variant="captionStrong" tone="accent">Open</Text>
-                <ArrowUpRight size={14} strokeWidth={1.85} color={t.colors.accentInk} />
-              </Pressable>
-            )
+      <View style={s.row}>
+        <StepRow
+          verb={part.label ? toolLabel(part.label) : tr(`chat.tool.${part.status === 'running' ? 'doing' : 'done'}.${part.tool}`)}
+          target={command || part.description || ''}
+          // An 'other' tool's subject (a sub-agent's task, a plan's step) is prose; the rest is machine text.
+          mono={part.tool !== 'other' && !!command}
+          path={part.tool === 'read' || part.tool === 'edit' || part.tool === 'write'}
+          end={end}
+          failed={failed && !counts}
+          hint={command ? part.description : undefined}
+          open={open}
+          onPress={expandable ? () => setOpen(o => !o) : undefined}
+        />
+        {made.map(it => (
+          <Button
+            key={it.key}
+            variant="ghost"
+            size="sm"
+            edge="end"
+            style={s.middle}
+            label={itemNumber(it)}
+            accessibilityHint={tr('m.chat.openItem', { number: itemNumber(it) })}
+            onPress={() => router.push({ pathname: '/pull', params: { chat: useThreads.getState().rootOf(chatId!)?.id ?? chatId!, key: it.key } })}
+          />
+        ))}
+        {child && onOpenChild
+          ? <Button variant="ghost" size="sm" edge="end" style={s.middle} label={tr('common.actions.open')} accessibilityHint={tr('chat.tasks.openSub')} onPress={() => onOpenChild(child)} />
           : null}
       </View>
 
       {pictures.length
+        ? <View style={s.pictures} accessibilityLabel={tr('chat.tool.images')}>{pictures.map(a => <ToolPicture key={a.id} picture={a} />)}</View>
+        : null}
+
+      {open && part.diff?.length ? <ChatDiff lines={part.diff} style={s.detail} /> : null}
+      {lines.length
         ? (
-            <View style={s.pictures} accessibilityLabel="Pictures">
-              {pictures.map(a => <ToolPicture key={a.id} picture={a} />)}
+            <View style={[s.detail, s.out]}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} bounces={false} contentContainerStyle={s.outText}>
+                <Text variant="mono" tone="muted" selectable style={s.plain}>{(all ? lines : lines.slice(0, OUTPUT_LINES)).join('\n')}</Text>
+              </ScrollView>
+              {lines.length > OUTPUT_LINES && !all
+                ? (
+                    <Pressable onPress={() => setAll(true)} accessibilityRole="button" style={({ pressed }) => [s.more, pressed && s.pressed]}>
+                      <Text variant="caption" tone="muted" tabular>{tr('chat.pane.showAll', { n: lines.length })}</Text>
+                    </Pressable>
+                  )
+                : null}
             </View>
           )
         : null}
-
-      {open && expandable
-        ? part.diff?.length
-          ? <ChatDiff lines={part.diff} style={s.detail} />
-          : (
-              <View style={[s.detail, s.outBox]}>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} bounces={false} contentContainerStyle={s.outScroll}>
-                  <Text selectable style={s.out}>{outShown.join('\n')}</Text>
-                </ScrollView>
-                {outLines.length > OUTPUT_LINES && !all
-                  ? (
-                      <Pressable onPress={() => setAll(true)} accessibilityRole="button" style={({ pressed }) => [s.more, pressed && s.pressed]}>
-                        <Text variant="caption" tone="subtle" tabular>Show all {outLines.length} lines</Text>
-                      </Pressable>
-                    )
-                  : null}
-              </View>
-            )
-        : null}
     </View>
   )
+}
+
+/** The words of the first column need more room in German and Russian, as on the desktop. */
+const VERB = { en: 60, de: 78, ru: 92 }
+
+/** The one row of a step, also a thought's: what was done, on what, how it ended. No icon; color only for a failure's word. */
+export function StepRow({ verb, target, mono, path, quiet, end, failed, hint, open, onPress }: {
+  verb: string
+  target: string
+  mono?: boolean
+  /** A path: cut in its middle, so the file's name stays. */
+  path?: boolean
+  /** The target only starts something longer. */
+  quiet?: boolean
+  end?: string
+  failed?: boolean
+  hint?: string
+  open?: boolean
+  /** Opens its detail; a row without any is only read. */
+  onPress?: () => void
+}) {
+  const s = useStyles()
+  const locale = useLocale()
+  const grow = useTextGrowth()
+  const label = [`${verb} ${target}`.trim(), end].filter(Boolean).join(', ')
+  const content = (
+    <>
+      <Text variant="caption" tone="subtle" style={{ minWidth: VERB[locale] * grow }}>{verb}</Text>
+      <Text variant={mono ? 'mono' : 'bodySm'} tone={quiet ? 'muted' : 'fg'} numberOfLines={1} ellipsizeMode={path ? 'middle' : 'tail'} style={s.target}>{target}</Text>
+      {end ? <Text variant="caption" tone={failed ? 'error' : 'subtle'} tabular numberOfLines={1} style={s.end}>{end}</Text> : null}
+    </>
+  )
+  return onPress
+    ? (
+        <Pressable
+          onPress={onPress}
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          accessibilityHint={hint}
+          accessibilityState={{ expanded: !!open }}
+          style={({ pressed }) => [s.step, pressed && s.pressed]}
+        >
+          {content}
+        </Pressable>
+      )
+    : <View accessible accessibilityLabel={label} accessibilityHint={hint} style={s.step}>{content}</View>
 }
 
 /** Tallest a tool's picture stands in the chat; tap it for the whole thing. */
@@ -138,6 +167,7 @@ const PICTURE_HEIGHT = 240
  * the column allows (never wider than the preview), capped in height, and full screen on tap.
  */
 function ToolPicture({ picture }: { picture: Attachment }) {
+  const tr = useT()
   const s = useStyles()
   const uri = picture.thumb!
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null)
@@ -161,7 +191,7 @@ function ToolPicture({ picture }: { picture: Attachment }) {
       <Pressable
         onPress={() => setOpen(true)}
         accessibilityRole="imagebutton"
-        accessibilityLabel={`Open picture: ${picture.name}`}
+        accessibilityLabel={tr('chat.view', { name: picture.name })}
         style={({ pressed }) => [s.frame, pressed && s.framePressed]}
       >
         <Image source={{ uri }} accessibilityIgnoresInvertColors resizeMode="contain" style={size ?? s.sizing} />
@@ -172,52 +202,48 @@ function ToolPicture({ picture }: { picture: Attachment }) {
 }
 
 const useStyles = makeStyles(t => ({
-  line: { flexDirection: 'row', alignItems: 'center', gap: space[1] },
-  row: {
+  row: { flexDirection: 'row', alignItems: 'center', gap: space[4] },
+  step: {
     flex: 1,
     minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: space[2],
-    minHeight: touch.min - 4,
-    paddingHorizontal: space[2],
-    marginLeft: -space[2],
+    minHeight: height.row,
+    marginHorizontal: -edge.fill,
+    paddingHorizontal: edge.fill,
     borderRadius: t.radius.sm,
     borderCurve: 'continuous',
   },
   pressed: { backgroundColor: t.colors.bgHover },
-  icon: { width: 18, height: 18, alignItems: 'center', justifyContent: 'center' },
-  verb: { ...t.fonts.medium, color: t.colors.fgMuted, flexShrink: 0 },
-  verbLive: { color: t.colors.fg },
-  verbError: { color: t.colors.ripeErrorFg },
-  target: { flexShrink: 1, minWidth: 0, ...t.fonts.mono, fontSize: t.fontSize.mono, color: t.colors.fgMuted },
-  sum: { marginLeft: 'auto', flexShrink: 0, paddingLeft: space[1] },
-  grow: { flex: 1 },
-  caretOpen: { transform: [{ rotate: '90deg' }] },
-  open: { flexDirection: 'row', alignItems: 'center', gap: 3, minHeight: 32, paddingHorizontal: space[2], borderRadius: t.radius.xs },
-  detail: { marginTop: 2, marginBottom: 6, marginLeft: 26 },
-  outBox: {
-    borderWidth: 1,
+  middle: { alignSelf: 'center' },
+  target: { flex: 1, minWidth: 0 },
+  end: { flexShrink: 0, maxWidth: '45%' },
+  // A box from 8 to 8, its text on the text edge.
+  detail: { marginHorizontal: -edge.fill, marginBottom: space[2] },
+  out: {
+    borderWidth: line.box,
     borderColor: t.colors.lineSoft,
-    borderRadius: t.radius.md,
+    borderRadius: t.radius.sm,
     borderCurve: 'continuous',
     backgroundColor: t.colors.bgInset,
     overflow: 'hidden',
   },
-  outScroll: { padding: space[3] },
-  out: { ...t.fonts.mono, fontSize: t.fontSize.mono - 1, lineHeight: Math.round((t.fontSize.mono - 1) * 1.6), color: t.colors.fgMuted, fontVariant: ['no-common-ligatures', 'no-contextual'] },
-  pictures: { marginTop: 2, marginBottom: 6, marginLeft: 26, gap: space[2] },
+  outText: { paddingVertical: space[2], paddingHorizontal: edge.fill - line.box },
+  plain: { fontVariant: ['no-common-ligatures', 'no-contextual'] },
+  more: { minHeight: height.row, justifyContent: 'center', paddingHorizontal: edge.fill - line.box, borderTopWidth: line.hair, borderTopColor: t.colors.line },
+  pictures: { marginBottom: space[2], gap: space[2] },
   frame: {
     alignSelf: 'flex-start',
+    minWidth: height.row,
+    minHeight: height.row,
     overflow: 'hidden',
-    backgroundColor: t.colors.bgInset,
-    borderWidth: 1,
-    borderColor: t.colors.lineSoft,
-    borderRadius: t.radius.md,
+    borderWidth: line.box,
+    borderColor: t.colors.line,
+    borderRadius: t.radius.sm,
     borderCurve: 'continuous',
   },
   framePressed: { borderColor: t.colors.lineStrong, opacity: 0.9 },
   // Before the preview has told its size: a common screenshot shape.
   sizing: { width: 240, height: 135 },
-  more: { minHeight: 44, alignItems: 'center', justifyContent: 'center', borderTopWidth: 1, borderTopColor: t.colors.lineSoft },
 }))

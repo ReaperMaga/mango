@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Attachment } from '~/types/chat'
 import { MAX_ATTACHMENTS, pickFiles, pickPhotos, prepare, takePhoto, type Pending, type Picked } from '@/attachments'
+import { t } from '@/i18n'
 import { envOf } from '@/remote/chatSync'
 import { uid } from '@/state/threadModel'
 import { haptic } from '@/ui'
@@ -28,7 +29,7 @@ export function useAttachments(projectPath: string | null) {
     if (!at) return
     setError(null)
     const room = MAX_ATTACHMENTS - files.filter(f => f.state !== 'error').length
-    if (room <= 0) { setError(`A message can carry up to ${MAX_ATTACHMENTS} files.`); return }
+    if (room <= 0) { setError(t('chat.composer.tooMany', { n: MAX_ATTACHMENTS })); return }
     let picked: Picked[]
     try {
       picked = source === 'photos' ? await pickPhotos(room) : source === 'camera' ? await takePhoto() : await pickFiles()
@@ -37,7 +38,7 @@ export function useAttachments(projectPath: string | null) {
       return
     }
     if (picked.length > room) {
-      setError(`Only the first ${room} went along: a message can carry up to ${MAX_ATTACHMENTS} files.`)
+      setError(t('m.composer.onlyFirst', { max: MAX_ATTACHMENTS }, room))
       picked = picked.slice(0, room)
     }
     const added = picked.map(p => ({ p, pending: { key: uid('att'), name: p.name, mime: p.mime, state: 'uploading' as const } }))

@@ -1,47 +1,92 @@
-import { useStrings } from '@/state/strings'
-import { useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { View } from 'react-native'
-import { Stack, useRouter } from 'expo-router'
+import { Stack, useFocusEffect, useRouter } from 'expo-router'
 import Constants from 'expo-constants'
-import { useShallow } from 'zustand/react/shallow'
-import { ClipboardPaste, Folder, Folders, MessagesSquare, Plus, QrCode, Radar, SearchX, Server, Settings, SquarePen } from 'lucide-react-native'
-import { makeStyles, space, useTheme } from '@/theme'
-import { hasUnreadResult } from '~/types/chat'
-import { Badge, Banner, Button, EmptyState, IconButton, ListRow, ListSection, MangoMark, RipenessDot, SearchField, Segmented, Spinner, dotStatus } from '@/ui'
+import { ClipboardPaste, Plus, QrCode, Radar, Server, Settings, SquarePen } from 'lucide-react-native'
+import type { Orchestration } from '~/types/orchestration'
+import { useT } from '@/i18n'
+import { sayText } from '@/i18n/ofText'
+import { makeStyles, space } from '@/theme'
+import { Badge, Banner, Button, ButtonRow, EmptyState, IconButton, ListSection, MangoMark, SearchField, Status } from '@/ui'
 import { useNow } from '@/chat'
-import { shortAgo } from '@/chat/time'
 import { backend } from '@/remote'
-import { envOf } from '@/remote/chatSync'
+import { envOf, useFirstRead } from '@/remote/chatSync'
+import type { TeamRun } from '@/remote/teams'
 import { useEnvs } from '@/state/envs'
 import { useNetwork } from '@/state/network'
 import { usePrefs } from '@/state/prefs'
+import { useTeamRuns } from '@/state/teamRuns'
 import { useThreads } from '@/state/threads'
 import { NewChatSheet } from '@/screens/NewChat'
 import { ScreenScroll } from '@/screens/Screen'
-import { refreshAll } from '@/screens/lifecycle'
-import { EnvironmentsGlance, StartChats } from '@/screens/HomeStart'
+import { refreshAll, useCaughtUp } from '@/screens/lifecycle'
 import { WhatsNewCard } from '@/screens/WhatsNew'
 import { notesFor, shouldAnnounce } from '@/whatsNew'
 import { ThreadSections } from '@/screens/ThreadSections'
 import { ThreadActions } from '@/screens/ThreadActions'
+import { NeedsYou } from '@/screens/NeedsYou'
+import { ProjectTree, RunRow } from '@/screens/ProjectTree'
 import { filterChats } from '@/screens/homeSearch'
-import { groupByProject, groupSummary, needsYou } from '@/screens/homeGroups'
-import { OFFLINE, placeOf, reconnectingText } from '@/screens/names'
+import { chatSections } from '@/screens/homeGroups'
+import { askingRuns, homeProjects, kidsOf, knownRuns, outsideRuns } from '@/screens/projectRows'
+import { knownProjects, placesOf } from '@/screens/places'
+import { OFFLINE, projectName, reconnectingText } from '@/screens/names'
 
+/** Coming back to Home reads the runs again, but not more often than this. */
+const RUNS_FRESH_MS = 10_000
 
 /**
- * Home: chats by what to do about them (Needs you, Working, Settled, across every environment), or
- * a folder per project to open: a switch under the header picks, and Settings > Chats sets which
- * one opens first. Chats that need the person stay on top of the project folders too. New chat is in the header. The environments themselves are
- * in Settings; an unreachable one still shows here, as a banner. With nothing saved yet it teaches
- * the way in: scan the share code Mango shows on the computer, or paste its link.
+ * The Orchestrator runs of every environment, read when Home comes into view (once per environment, as Mission Control
+ * does it). Until one answers, its runs are the copies saved last.
+ */
+function useRuns() {
+  const envs = useEnvs(st => st.envs)
+  const instances = useEnvs(st => st.instances)
+  const saved = useTeamRuns(st => st.runs)
+  const [read, setRead] = useState<Record<string, TeamRun[]>>({})
+  const at = useRef(new Map<string, number>())
+  const places = placesOf(envs, instances).map(p => `${p.env.id}/${p.instance}`).join('\n')
+
+  const load = useCallback(async (force: boolean) => {
+    const now = Date.now()
+    const { envs, instances } = useEnvs.getState()
+    await Promise.all(placesOf(envs, instances).map(async ({ env, instance }) => {
+      const key = `${env.id}/${instance}`
+      if (!force && now - (at.current.get(key) ?? 0) < RUNS_FRESH_MS) return
+      at.current.set(key, now)
+      try {
+        const list = await backend.teamRuns({ hostId: env.id, instance })
+        useTeamRuns.getState().save(list)
+        setRead(all => ({ ...all, [key]: list }))
+      } catch {
+        // Out of reach: what was read or saved before stays, and the next look tries again.
+        at.current.delete(key)
+      }
+    }))
+  }, [])
+  // `places` grows as the environments answer.
+  useFocusEffect(useCallback(() => { void load(false) }, [load, places]))
+
+  const runs = useMemo(() => {
+    const ids = new Set(envs.map(e => e.id))
+    return knownRuns(read, saved).filter(r => ids.has(envOf(r.projectPath)?.hostId ?? ''))
+  }, [read, saved, envs])
+  return { runs, reload: useCallback(() => load(true), [load]) }
+}
+
+/**
+ * Home, the desktop's sidebar on a phone: how much needs you across every project, then the projects as folders with
+ * their run and their chats under them, each once. Settings > Chats turns it into one list by status. New chat is in the header. The
+ * environments themselves are in Settings; one that is out of reach still shows here, as a banner and on its projects.
+ * With nothing saved yet it teaches the way in: scan the share code Mango shows on the computer, or paste its link.
  */
 export default function Home() {
   const s = useStyles()
-  const tr = useStrings()
-  const t = useTheme()
+  const tr = useT()
   const router = useRouter()
   const now = useNow()
+  const threads = useThreads(st => st.threads)
+  const chatsLoaded = useThreads(st => st.loaded)
   const elsewhere = useThreads(st => st.elsewhere)
   const missionControl = usePrefs(st => st.plugins.includes('mission-control'))
   const homeView = usePrefs(st => st.homeView)
@@ -50,27 +95,39 @@ export default function Home() {
   const loaded = useEnvs(st => st.loaded)
   const envs = useEnvs(st => st.envs)
   const status = useEnvs(st => st.status)
+  const instances = useEnvs(st => st.instances)
+  const scanned = useEnvs(st => st.projects)
+  const offline = useNetwork(st => st.online === false)
+  const caughtUp = useCaughtUp(st => st.once)
+  const firstRead = useFirstRead()
+  const { runs, reload } = useRuns()
   const [refreshing, setRefreshing] = useState(false)
-  const [newChat, setNewChat] = useState(false)
-  /** A project chip was tapped: the new chat starts there. */
-  const [startIn, setStartIn] = useState<string | null>(null)
+  /** New chat: in a project, or anywhere. The path stays while the sheet slides away. */
+  const [newChat, setNewChat] = useState<{ open: boolean; path?: string }>({ open: false })
   const [query, setQuery] = useState('')
   /** A row was long-pressed (or a swipe asks first): that chat's sheet. */
   const [actionsFor, setActionsFor] = useState<string | null>(null)
 
-  // Chats of saved environments only: top-level and not put away, latest first.
-  const all = useThreads(useShallow(st => Object.values(st.threads).filter(th => !th.archived && !th.parentId)))
-  const ids = new Set(envs.map(e => e.id))
-  const chats = all.filter(th => ids.has(envOf(th.projectPath)?.hostId ?? '')).sort((a, b) => b.updatedAt - a.updatedAt)
-  const needs = chats.filter(needsYou)
-  const offline = useNetwork(st => st.online === false)
+  // Chats of saved environments only.
+  const here = useMemo(() => {
+    const ids = new Set(envs.map(e => e.id))
+    return Object.values(threads).filter(th => ids.has(envOf(th.projectPath)?.hostId ?? ''))
+  }, [threads, envs])
+  const kids = useMemo(() => kidsOf(here), [here])
+  const places = useMemo(() => placesOf(envs, instances), [envs, instances])
+  const found = useMemo(() => knownProjects(places, scanned, threads).map(p => p.path), [places, scanned, threads])
+  const projects = useMemo(() => homeProjects(here, kids, runs, elsewhere, found), [here, kids, runs, elsewhere, found])
+  /** Top-level and not put away. A team's chats belong to their run; a search still finds them. */
+  const every = here.filter(th => !th.archived && !th.parentId)
+  const chats = outsideRuns(every, runs)
+
   // Offline, every environment is out of reach: one banner says why, not one per environment.
   const broken = offline ? [] : envs.filter(e => status[e.id]?.state === 'error')
   const reconnecting = offline ? [] : envs.filter(e => status[e.id]?.state === 'reconnecting')
   const searching = query.trim() !== ''
-  const results = searching ? filterChats(chats, query) : chats
-  const projects = groupByProject(chats)
-  const folders = homeView === 'projects' ? projects : []
+  const results = searching ? filterChats(every, query) : []
+  /** No chat and no run that this phone knows of. The projects found in the environments may still be listed. */
+  const nothing = projects.every(p => !p.live.length && !p.archived.length && !p.run)
 
   // The notes of the version this app is, once after an update (not on a first run, nor before the saved choice is read).
   const version = Constants.expoConfig?.version ?? '–'
@@ -79,10 +136,13 @@ export default function Home() {
 
   const refresh = async () => {
     setRefreshing(true)
-    try { await refreshAll() } finally { setRefreshing(false) }
+    try { await Promise.all([refreshAll(), reload()]) } finally { setRefreshing(false) }
   }
 
   const open = (id: string) => router.push({ pathname: '/chat/[id]', params: { id } })
+  const openProject = (path: string) => router.push({ pathname: '/project', params: { path } })
+  const openRun = (run: Orchestration) => router.push({ pathname: '/team', params: { path: run.projectPath, id: run.id } })
+  const start = (path?: string) => setNewChat({ open: true, path })
 
   const header = (
     <Stack.Screen
@@ -92,32 +152,32 @@ export default function Home() {
           : null,
         headerRight: () => (
           <View style={s.headerButtons}>
-            {envs.length ? <IconButton icon={SquarePen} label={tr('New chat')} onPress={() => setNewChat(true)} /> : null}
-            <IconButton icon={Settings} label={tr('Settings')} onPress={() => router.push('/settings')} />
+            {envs.length ? <IconButton icon={SquarePen} label={tr('shell.chat.new')} onPress={() => start()} /> : null}
+            <IconButton icon={Settings} label={tr('settings.title')} onPress={() => router.push('/settings')} />
           </View>
         ),
       }}
     />
   )
 
-  if (!loaded) {
-    return <View style={s.center}>{header}<Spinner size={18} label="Loading" /></View>
+  if (!loaded || !chatsLoaded) {
+    return <View style={s.center}>{header}<Status label={tr('shell.sidebar.loading')} tone="busy" /></View>
   }
 
   if (!envs.length) {
     return (
-      <ScreenScroll>
+      <ScreenScroll ground="app">
         {header}
         <EmptyState
           mark={<MangoMark size={44} />}
-          title="Open an environment"
-          body="In Mango on your computer, share an environment and scan its code here, or paste the link it gives you. Chats then sync both ways."
+          title={tr('m.home.joinTitle')}
+          body={tr('m.home.joinHint')}
           style={s.empty}
           action={(
             <View style={s.actions}>
-              <Button label="Scan share code" variant="primary" icon={QrCode} block onPress={() => router.push({ pathname: '/join', params: { scan: '1' } })} />
-              <Button label="Paste link" icon={ClipboardPaste} block onPress={() => router.push('/join')} />
-              <Button label="Add a server" variant="ghost" icon={Server} block onPress={() => router.push('/add-server')} />
+              <Button label={tr('m.home.scan')} variant="primary" icon={QrCode} block onPress={() => router.push({ pathname: '/join', params: { scan: '1' } })} />
+              <Button label={tr('m.home.paste')} icon={ClipboardPaste} block onPress={() => router.push('/join')} />
+              <Button label={tr('m.home.addServer')} variant="ghost" icon={Server} block onPress={() => router.push('/add-server')} />
             </View>
           )}
         />
@@ -125,8 +185,77 @@ export default function Home() {
     )
   }
 
+  const current = projects.flatMap(p => (p.run && !p.runSettled ? [p.run] : []))
+  const asking = searching ? [] : askingRuns(runs, here, elsewhere, tr)
+  const runRow = (run: Orchestration, needsYou: boolean) =>
+    <RunRow key={run.id} run={run} now={now} needsYou={needsYou} projectName={projectName(run.projectPath)} onPress={() => openRun(run)} />
+  const others = current.filter(run => !asking.includes(run))
+  const list = { elsewhere, now, withProject: true, onOpen: open, onLongPress: setActionsFor }
+  const reads = places.map(p => firstRead[`${p.env.id}/${p.instance}`])
+  const simulated = !backend.real
+  const tree = projects.length
+    ? (
+        <ProjectTree
+          projects={projects}
+          kids={kids}
+          now={now}
+          simulated={simulated}
+          onOpen={open}
+          onLongPress={setActionsFor}
+          onProject={openProject}
+          onRun={openRun}
+          onNewChat={start}
+        />
+      )
+    : null
+
+  /** What to say while no chat is known: that there are none only once every environment has said so. */
+  const none = () => {
+    // The banner says why nothing can be known.
+    if (offline || broken.length || reconnecting.length) return null
+    if (!caughtUp || reads.includes('reading') || envs.some(e => status[e.id]?.state === 'checking')) {
+      return <View style={s.wait}><Status label={tr('shell.sidebar.loading')} tone="busy" /></View>
+    }
+    if (!places.length) return <EmptyState title={tr('m.tools.nowhere')} body={tr('m.tools.nothingRuns')} />
+    if (reads.some(r => r !== 'read')) {
+      return <EmptyState title={tr('m.home.unread')} body={tr('m.tools.noAnswer')} action={<Button label={tr('common.actions.retry')} loading={refreshing} onPress={refresh} />} />
+    }
+    return (
+      <EmptyState
+        title={tr('m.home.empty')}
+        body={tr('m.home.emptyHint')}
+        action={<Button label={tr('shell.chat.new')} variant="primary" icon={Plus} onPress={() => start()} />}
+      />
+    )
+  }
+
+  const body = () => {
+    if (searching) {
+      return results.length
+        ? <ThreadSections {...list} chats={results} searching />
+        : <EmptyState title={tr('m.home.noMatch')} body={tr('m.home.noMatchHint', { query: query.trim() })} />
+    }
+    if (nothing) return <>{none()}{tree}</>
+    // By status there is nothing to show while every chat is archived: the folders lead to them.
+    if (homeView === 'status' && (chats.length || current.length)) {
+      return (
+        <>
+          <ThreadSections {...list} chats={chats} needsToo={asking.map(run => runRow(run, true))} />
+          {others.length ? <ListSection title={tr('shell.sidebar.runs')}>{others.map(run => runRow(run, false))}</ListSection> : null}
+          {simulated ? <Badge label={tr('shell.usage.simulated')} dashed /> : null}
+        </>
+      )
+    }
+    return (
+      <>
+        <NeedsYou chats={chatSections(chats, id => elsewhere[id], true).needs} runs={asking} now={now} onOpen={open} onRun={openRun} />
+        {tree}
+      </>
+    )
+  }
+
   return (
-    <ScreenScroll refreshing={refreshing} onRefresh={refresh}>
+    <ScreenScroll ground="app" refreshing={refreshing} onRefresh={refresh}>
       {header}
       {offline ? <Banner title={OFFLINE.title} message={OFFLINE.message} /> : null}
       {reconnecting.length ? <Banner message={reconnectingText(reconnecting.map(e => e.name))} /> : null}
@@ -135,9 +264,14 @@ export default function Home() {
         ? (
             <Banner
               tone="error"
-              title={broken.length === 1 ? `Can't reach ${broken[0]!.name}` : `Can't reach ${broken.length} environments`}
-              message={broken.length === 1 ? (status[broken[0]!.id]?.message ?? 'It did not answer.') : broken.map(e => e.name).join(', ')}
-              action={<Button label={tr('Settings')} size="sm" onPress={() => router.push('/settings')} />}
+              title={broken.length === 1 ? tr('m.home.cantReach', { name: broken[0]!.name }) : tr('m.home.cantReachSome', {}, broken.length)}
+              message={broken.length === 1 ? (sayText(status[broken[0]!.id]?.message ?? '', tr) || tr('m.home.noAnswer')) : broken.map(e => e.name).join(', ')}
+              action={(
+                <ButtonRow>
+                  <Button label={tr('common.actions.retry')} size="sm" loading={refreshing} onPress={refresh} />
+                  <Button label={tr('settings.nav.environments')} size="sm" variant="ghost" onPress={() => router.push('/settings/environments')} />
+                </ButtonRow>
+              )}
             />
           )
         : null}
@@ -152,84 +286,24 @@ export default function Home() {
           )
         : null}
 
-      {envs.length > 0
-        ? (
-            <Segmented
-              label="Home list"
-              style={s.switch}
-              options={[{ value: 'latest', label: tr('Chats'), icon: MessagesSquare }, { value: 'projects', label: tr('Projects'), icon: Folders }]}
-              value={homeView}
-              onChange={v => usePrefs.getState().set('homeView', v)}
-            />
-          )
-        : null}
+      {every.length ? <SearchField label={tr('m.home.search')} value={query} onChangeText={setQuery} /> : null}
+      {body()}
 
-      {envs.length > 0 && chats.length > 0
-        ? <SearchField label={tr('Search chats')} value={query} onChangeText={setQuery} />
-        : null}
-
-      {searching
-        ? (results.length
-            ? <ThreadSections chats={results} elsewhere={elsewhere} now={now} withProject searching onOpen={open} onLongPress={setActionsFor} />
-            : <EmptyState icon={SearchX} title={tr('No chats match')} body={`Nothing in your chats has “${query.trim()}”. Search reads titles, projects and what was said.`} />)
-        : null}
-
-      {!searching && homeView === 'projects' && needs.length
-        ? <ThreadSections chats={needs} elsewhere={elsewhere} now={now} withProject onOpen={open} onLongPress={setActionsFor} />
-        : null}
-
-      {!searching && homeView === 'projects' && folders.length
-        ? (
-            <ListSection title={tr('Projects')} aside={backend.real ? undefined : <Badge label={tr('Simulated')} dashed />}>
-              {folders.map((g) => {
-                const env = envs.find(e => e.id === envOf(g.path)?.hostId) ?? null
-                const unseen = !!g.top && (hasUnreadResult(g.top) || g.top.status === 'waiting')
-                return (
-                  <ListRow
-                    key={g.path}
-                    title={g.name}
-                    subtitle={`${placeOf(g.path, env)} · ${groupSummary(g)}`}
-                    detail={shortAgo(g.latest, now)}
-                    leading={g.top
-                      ? <RipenessDot status={dotStatus(g.top)} unseen={unseen} size={14} />
-                      : <Folder size={20} strokeWidth={1.75} color={t.colors.fgFaint} />}
-                    onPress={() => router.push({ pathname: '/project', params: { path: g.path } })}
-                  />
-                )
-              })}
-            </ListSection>
-          )
-        : null}
-
-      {!searching && homeView === 'latest' && chats.length
-        ? <ThreadSections chats={chats} elsewhere={elsewhere} now={now} withProject firstAside={backend.real ? undefined : <Badge label={tr('Simulated')} dashed />} onOpen={open} onLongPress={setActionsFor} />
-        : null}
-
-      {!chats.length
-        ? (
-            <EmptyState
-              icon={MessagesSquare}
-              title={tr('No chats yet')}
-              body="Start one in any project of your environments. Chats started on your computer show up here too."
-              action={<Button label={tr('New chat')} variant="primary" icon={Plus} onPress={() => setNewChat(true)} />}
-            />
-          )
-        : null}
-
-      {searching ? null : <StartChats projects={projects} onStart={setStartIn} />}
-      {searching ? null : <EnvironmentsGlance envs={envs} status={status} onOpen={() => router.push('/settings/environments')} />}
-
-      <NewChatSheet visible={startIn !== null} path={startIn ?? undefined} onClose={() => setStartIn(null)} onCreated={(id) => { setStartIn(null); open(id) }} />
       {actionsFor ? <ThreadActions threadId={actionsFor} visible onClose={() => setActionsFor(null)} /> : null}
-      <NewChatSheet visible={newChat} onClose={() => setNewChat(false)} onCreated={(id) => { setNewChat(false); open(id) }} />
+      <NewChatSheet
+        visible={newChat.open}
+        path={newChat.path}
+        onClose={() => setNewChat(n => ({ ...n, open: false }))}
+        onCreated={(id) => { setNewChat(n => ({ ...n, open: false })); open(id) }}
+      />
     </ScreenScroll>
   )
 }
 
 const useStyles = makeStyles(t => ({
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: t.colors.bgCanvas },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: t.colors.bgApp },
+  wait: { alignItems: 'center', paddingVertical: space[8] },
   empty: { paddingTop: space[12] },
   actions: { alignSelf: 'stretch', width: 280, gap: space[2] },
   headerButtons: { flexDirection: 'row', alignItems: 'center' },
-  switch: { alignSelf: 'stretch' },
 }))

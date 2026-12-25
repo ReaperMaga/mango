@@ -1,14 +1,15 @@
-import { useStrings } from '@/state/strings'
-import { useCallback, useState, useEffect, useRef } from 'react'
-import { AppState, Pressable, View } from 'react-native'
-import { titleOf } from '~/utils/orchestration'
-import type { TeamRun } from '@/remote/teams'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { AppState, View } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
-import { ChevronDown, Folder, Radar, SearchX } from 'lucide-react-native'
+import { ClipboardPaste, QrCode } from 'lucide-react-native'
+import { titleOf } from '~/utils/orchestration'
 import type { Thread } from '~/types/chat'
+import type { Orchestration } from '~/types/orchestration'
 import { useNow } from '@/chat/time'
+import { useT, type Key } from '@/i18n'
 import { backend } from '@/remote'
 import { envOf, syncEnv } from '@/remote/chatSync'
+import type { TeamRun } from '@/remote/teams'
 import { groupByProject } from '@/screens/homeGroups'
 import { filterChats } from '@/screens/homeSearch'
 import { refreshAll } from '@/screens/lifecycle'
@@ -18,27 +19,25 @@ import { placesOf } from '@/screens/places'
 import { ScreenScroll } from '@/screens/Screen'
 import { useEnvs } from '@/state/envs'
 import { useNetwork } from '@/state/network'
-import { useThreads } from '@/state/threads'
-import { makeStyles, space, touch, useTheme } from '@/theme'
-import { Badge, Banner, Button, EmptyState, ListRow, ListSection, SearchField, Sheet, Text, haptic, type BadgeTone } from '@/ui'
-import { readOnlyChat } from '@/state/threadModel'
-import { addCounts, countsLabel, groupChats, outcomeLabels, primary, projectLabels, runCounts, sections, teamChats, teamSection, titles, type Section } from './board'
-import type { Orchestration } from '~/types/orchestration'
 import { useTeamRuns } from '@/state/teamRuns'
+import { readOnlyChat } from '@/state/threadModel'
+import { useThreads } from '@/state/threads'
 import { useUndo } from '@/state/undo'
-import { sharedOutcome } from '~/utils/sharedRuns'
-import { useBoard } from './settings'
-import { BoardTools } from './Tools'
-import { groupName, topics, weight, sharedFiles } from './organizer'
-import { SlidersHorizontal } from 'lucide-react-native'
-import { IconButton } from '@/ui'
+import { makeStyles, space } from '@/theme'
+import { Badge, Banner, Button, EmptyState, ListRow, ListSection, RipenessDot, Sheet, Status, Text, haptic, type DotStatus } from '@/ui'
+import { addCounts, countsText, groupChats, primary, projectLabels, runCounts, sectionKeys, sections, teamChats, teamSection, type Section } from './board'
+import { BoardHead, type Filter } from './BoardHead'
 import { ChatRow } from './ChatRow'
+import { groupKey, NO_RUN, sharedFiles, tagKey, tagText, topics, weight, type Group } from './organizer'
 import { reviewOrder } from './review'
 import { ReviewSheet } from './ReviewSheet'
+import { RunRow } from './RunRow'
+import { useBoard } from './settings'
+import { BoardTools } from './Tools'
 
-type Filter = typeof primary[number]
-const tones = { waiting: 'waiting', finished: 'done', running: 'running', error: 'error' } as const
-const badges: Record<Section, BadgeTone> = { ...tones, recent: 'neutral', idle: 'neutral', settled: 'neutral' }
+/** What an empty tab says. */
+const NONE: Record<Filter, Key> = { waiting: 'm.mission.noneWaiting', finished: 'm.mission.noneFinished', running: 'm.mission.noneRunning', error: 'm.mission.noneFailed' }
+const DOTS: Record<Filter, DotStatus> = { waiting: 'waiting', finished: 'working', running: 'running', error: 'error' }
 
 // Poll running instances even before their first chat appears. Each pass reads revisions first.
 // A place that cannot be read keeps its last known runs, so their chats stay on the orchestrator.
@@ -56,23 +55,48 @@ async function syncBoard() {
   return { teams: [...fresh, ...kept], incomplete: runs.some(r => !r.teams) }
 }
 
+/**
+ * Every chat and run of the connected environments by what they need: waiting ones first, answered in place, then the
+ * finished ones to go through, what runs and what failed. Laid out as Home is; the counts are its tabs.
+ */
 export function MissionControl() {
-  const tr = useStrings()
-  const router = useRouter()
-  const [board, setBoard] = useState<{ teams: TeamRun[]; incomplete: boolean }>(() => ({ teams: Object.values(useTeamRuns.getState().runs), incomplete: false }))
-  const load = useCallback(async () => setBoard(await syncBoard()), [])
+  const tr = useT()
   const s = useStyles()
-  const t = useTheme()
+  const router = useRouter()
   const now = useNow()
+  const [board, setBoard] = useState<{ teams: TeamRun[]; incomplete: boolean }>(() => ({ teams: Object.values(useTeamRuns.getState().runs), incomplete: false }))
+  /** The environments were asked at least once: only then does an empty board mean that there is nothing. */
+  const [read, setRead] = useState(false)
+  /** A pass that asked fewer places can end after a newer one: only the newest counts. */
+  const pass = useRef(0)
+  const load = useCallback(async () => {
+    const mine = ++pass.current
+    const next = await syncBoard()
+    if (mine !== pass.current) return
+    setBoard(next)
+    setRead(true)
+  }, [])
   const threads = useThreads(st => st.threads)
   const elsewhere = useThreads(st => st.elsewhere)
+  const chatsLoaded = useThreads(st => st.loaded)
   const envs = useEnvs(st => st.envs)
+  const envsLoaded = useEnvs(st => st.loaded)
+  const instances = useEnvs(st => st.instances)
   const status = useEnvs(st => st.status)
   const offline = useNetwork(st => st.online === false)
-  const [tools, showTools] = useState(false)
+  const { group, marks, visited, mark, settledRuns, settleRun } = useBoard()
+
   const [focus, setFocus] = useState(false)
   const [tag, setTag] = useState('')
-  const { group, marks, visited, mark, settledRuns, settleRun } = useBoard()
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState<Filter | null>(null)
+  const [project, setProject] = useState<string | null>(null)
+  const [folds, setFolds] = useState<Partial<Record<Section | 'orchestrators' | 'settledRuns', boolean>>>({ idle: true, settled: true, settledRuns: true })
+  const [tools, showTools] = useState(false)
+  const [sinceOpen, setSinceOpen] = useState(false)
+  const [review, setReview] = useState<{ chat: Thread; pending: string[] } | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
+
   const previous = useRef(threads)
   useEffect(() => {
     for (const c of Object.values(threads)) {
@@ -81,19 +105,14 @@ export function MissionControl() {
     previous.current = threads
   }, [threads, marks])
   useEffect(() => () => { useBoard.setState({ visited: Date.now() }) }, [])
-  const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState<Filter | null>(null)
-  const [project, setProject] = useState<string | null>(null)
-  const [picking, setPicking] = useState(false)
-  const [folds, setFolds] = useState<Partial<Record<Section | 'orchestrators' | 'settledRuns', boolean>>>({ idle: true, settled: true, settledRuns: true })
-  const [review, setReview] = useState<{ chat: Thread; pending: string[] } | null>(null)
-  const [refreshing, setRefreshing] = useState(false)
-
+  // Opened before the instances are known, the first pass asks nobody: look again as soon as there are places, not one wait later.
+  const reachable = placesOf(envs, instances).map(p => `${p.env.id}/${p.instance}`).join('\n')
   useFocusEffect(useCallback(() => startPolling(load, LIVE_LIST_MS, {
     immediate: true,
     canRun: () => AppState.currentState === 'active' && useNetwork.getState().online !== false,
-  }), []))
+  }), [load, reachable]))
 
+  const searching = !!query.trim()
   const hosts = new Map(envs.map(env => [env.id, env]))
   const host = (path: string) => hosts.get(envOf(path)?.hostId ?? '')
   const place = (path: string) => placeOf(path, host(path) ?? null)
@@ -115,8 +134,15 @@ export function MissionControl() {
     projects.push({ path, name: projectName(path), chats: [] })
   }
   const labels = projectLabels(projects, place)
+  const labelOf = (path: string) => labels.get(path) ?? projectName(path)
+  /** Where it runs is worth a word only when that differs. */
+  const places = new Set(projects.map(p => place(p.path)))
+  const rowPlace = (path: string) => (places.size > 1 && !project ? place(path) : '')
+  const rowProject = (path: string) => (project ? '' : labelOf(path))
+
   const scoped = filterChats(project ? chats.filter(c => c.projectPath === project) : chats, query)
-  const matches = scoped.filter(c => !tag || topics(c, marks[c.id]).includes(tag))
+  const chosen = tag ? tagKey(tag) : ''
+  const matches = scoped.filter(c => !chosen || topics(c, marks[c.id]).includes(chosen))
   const groups = groupChats(matches, elsewhere)
   const shared = sharedFiles([...groups.running, ...groups.waiting])
   const pinned = groups.idle.filter(c => marks[c.id]?.pin || (marks[c.id]?.until ?? Infinity) <= now)
@@ -124,8 +150,9 @@ export function MissionControl() {
   groups.idle = groups.idle.filter(c => !pinned.includes(c))
   const rank = (a: Thread, b: Thread) => weight(marks[b.id]) - weight(marks[a.id])
   for (const key of sections) if (key !== 'running') groups[key].sort(rank)
+
   const since = primary.map(key => ({ key, count: groups[key].filter(c => c.updatedAt > visited).length })).filter(v => v.count)
-  const visibleSince = visited && now - visited > 60000 && since.length
+  const visibleSince = !!visited && now - visited > 60000 && since.length > 0 && !filter && !searching
   const startReview = (chat: Thread) => setReview({ chat, pending: reviewOrder(groups.finished.filter(c => !readOnlyChat(c)), chat.id).slice(1) })
   const finished = new Map(groups.finished.map(c => [c.id, c]))
   const pending = review?.pending.filter(id => finished.has(id)) ?? []
@@ -133,15 +160,24 @@ export function MissionControl() {
     const chat = pending.length ? finished.get(pending[0]!) : null
     setReview(chat ? { chat, pending: pending.slice(1) } : null)
   }
+
   const visible = sections.filter(key => (!filter || filter === key) && (!focus || primary.some(k => k === key)) && groups[key].length)
+  /** What a group other than by status is called, from what it is gathered by. */
+  const nameOf = (key: string, by: Group) => {
+    if (by === 'Project') return [labelOf(key), places.size > 1 ? place(key) : ''].filter(Boolean).join(' · ')
+    if (by === 'Status') return tr('m.mission.allChats')
+    if (by !== 'Team') return key
+    const run = useTeamRuns.getState().runs[key]?.run
+    return run ? titleOf(run) : tr(key === NO_RUN ? 'm.mission.independent' : 'orchestrator.name')
+  }
   const blocks = new Map<string, { title: string; key: Section; chats: Thread[] }>()
   for (const key of visible) for (const chat of groups[key]) {
-    const title = group === 'Status' ? tr(titles[key]) : group === 'Project' ? labels.get(chat.projectPath)! + ' · ' + place(chat.projectPath) : groupName(chat, group)
-    const id = group === 'Project' ? chat.projectPath : title
-    const block = blocks.get(id) ?? { title, key, chats: [] }
+    const id = group === 'Status' ? key : group === 'Project' ? chat.projectPath : groupKey(chat, group)
+    const block = blocks.get(id) ?? { title: group === 'Status' ? tr(sectionKeys[key]) : nameOf(id, group), key, chats: [] }
     block.chats.push(chat)
     blocks.set(id, block)
   }
+
   const search = query.trim().toLowerCase()
   const matchingTeams = available.filter(({ run }) => !tag && (!project || project === run.projectPath) &&
     [titleOf(run), projectName(run.projectPath), ...run.phases.flatMap(p => [p.title, p.delivery?.branch,
@@ -149,132 +185,208 @@ export function MissionControl() {
       .some(value => value?.toLowerCase().includes(search)))
   const teams = matchingTeams.filter(({ section, counts }) => filter ? section === filter || counts[filter] > 0
     : !focus || section !== 'idle' || primary.some(key => counts[key] > 0))
-  const teamCount = (key: Filter) => matchingTeams.reduce((n, t) => n + t.counts[key], 0)
-  const settle = (run: Orchestration) => {
+  // A run counts for what its team holds, and at least once where it is listed for its own state.
+  const counts = Object.fromEntries(primary.map(key =>
+    [key, groups[key].length + matchingTeams.reduce((n, t) => n + Math.max(t.counts[key], t.section === key ? 1 : 0), 0)])) as Record<Filter, number>
+  const settle = (run: Orchestration, on: boolean) => {
     haptic('select')
-    settleRun(run.id, true)
-    useUndo.getState().offer(tr('Orchestrator settled'), () => settleRun(run.id, false))
+    settleRun(run.id, on)
+    if (on) useUndo.getState().offer(tr('m.mission.runSettled'), () => settleRun(run.id, false))
   }
-  const teamsFolded = !filter && !query.trim() && !!folds.orchestrators
+  const openRun = (run: Orchestration) => router.push({ pathname: '/team', params: { path: run.projectPath, id: run.id } })
+
+  const foldable = !filter && !searching
+  const teamsFolded = foldable && !!folds.orchestrators
   const settledFolded = !!folds.settledRuns
   const stale = envs.filter(e => ['error', 'reconnecting'].includes(status[e.id]?.state ?? ''))
   const clear = () => { setProject(null); setFilter(null); setQuery(''); setTag(''); setFocus(false) }
-  const pick = (path: string | null) => { setProject(path); setPicking(false) }
+  const refresh = async () => {
+    setRefreshing(true)
+    try { await refreshAll(); await load() } finally { setRefreshing(false) }
+  }
+
+  if (!envsLoaded || !chatsLoaded) return <View style={s.center}><Status label={tr('shell.sidebar.loading')} tone="busy" /></View>
+
+  if (!envs.length) {
+    return (
+      <ScreenScroll>
+        <EmptyState
+          title={tr('m.home.joinTitle')}
+          body={tr('m.home.joinHint')}
+          action={(
+            <View style={s.ways}>
+              <Button label={tr('m.home.scan')} variant="primary" icon={QrCode} block onPress={() => router.push({ pathname: '/join', params: { scan: '1' } })} />
+              <Button label={tr('m.home.paste')} icon={ClipboardPaste} block onPress={() => router.push('/join')} />
+            </View>
+          )}
+        />
+      </ScreenScroll>
+    )
+  }
+
+  /** Nothing to list: why, and the way on. */
+  const none = () => {
+    if (project || tag || focus || searching) return <EmptyState title={tr('m.home.noMatch')} action={<Button label={tr('git.log.clearFilters')} onPress={clear} />} />
+    // The banner over the board says why nothing can be known.
+    if (offline || (!filter && settledTeams.length)) return null
+    if (!read) return <View style={s.wait}><Status label={tr('shell.sidebar.loading')} tone="busy" /></View>
+    if (stale.length || board.incomplete) {
+      return <EmptyState title={tr('m.home.unread')} body={tr('m.tools.noAnswer')} action={<Button label={tr('common.actions.retry')} loading={refreshing} onPress={() => void refresh()} />} />
+    }
+    if (filter) return <EmptyState title={tr(NONE[filter])} />
+    if (!placesOf(envs, instances).length) return <EmptyState title={tr('m.tools.nowhere')} body={tr('m.tools.nothingRuns')} />
+    return <EmptyState title={tr('m.home.empty')} body={tr('m.mission.emptyHint')} />
+  }
+  const empty = !visible.length && !teams.length
+  /** Something of an earlier visit is here to show; without it the empty board says why itself. */
+  const saved = chats.length > 0 || runsHere.length > 0
+  const count = (n: number) => <Badge label={String(n)} />
 
   return (
-    <ScreenScroll style={s.screen} refreshing={refreshing} onRefresh={async () => {
-      setRefreshing(true)
-      try { await refreshAll(); await load() } finally { setRefreshing(false) }
-    }}>
+    <ScreenScroll refreshing={refreshing} onRefresh={() => void refresh()}>
       {offline ? <Banner title={OFFLINE.title} message={OFFLINE.message} />
-        : stale.length ? <Banner message={`Showing saved chats for ${stale.map(e => e.name).join(', ')}. Pull down to retry.`} /> : null}
-      <View style={s.controls}>
-        <View style={s.line}>
-          <Pressable onPress={() => setPicking(true)} accessibilityRole="button" accessibilityHint="Filter by project"
-            style={({ pressed }) => [s.picker, pressed && s.active]}>
-            <Folder size={17} color={t.colors.fgSubtle} />
-            <Text variant="label" numberOfLines={2} style={s.project}>{project ? `${labels.get(project) ?? projectName(project)} · ${place(project)}` : tr('All projects')}</Text>
-            <ChevronDown size={16} color={t.colors.fgSubtle} />
-          </Pressable>
-          <Button size="sm" variant={focus ? 'primary' : 'ghost'} label={tr('Focus')} onPress={() => setFocus(!focus)} />
-          <IconButton icon={SlidersHorizontal} label={tr('Board settings')} onPress={() => showTools(true)} />
-          {!backend.real ? <Badge label={tr('Simulated')} style={s.simulated} dashed /> : null}
-        </View>
-        {tools ? <BoardTools current={{ group, project, query, filter, focus, tag }} apply={view => {
-          useBoard.setState({ group: view.group })
-          setProject(view.project)
-          setQuery(view.query)
-          setFilter(view.filter)
-          setFocus(view.focus)
-          setTag(view.tag)
-        }} chats={scoped} tag={tag} select={setTag} close={() => showTools(false)} /> : null}
-        {tag ? <Button label={tr('Clear tag') + ' · ' + tag} onPress={() => setTag('')} /> : null}
-        {visibleSince ? <ListSection title={tr('Since your last visit')}>
-          {since.map(({ key, count }) => <ListRow key={key} title={tr(titles[key])} detail={String(count)} onPress={() => setFilter(key)} />)}
-        </ListSection> : null}
-        <SearchField value={query} onChangeText={setQuery} label={tr('Search chats')} />
-        <View style={s.filters}>
-          {primary.map(key => {
-            const total = groups[key].length + teamCount(key)
-            const selected = filter === key
-            return (
-              <Pressable key={key} accessibilityRole="button" accessibilityState={{ selected }}
-                accessibilityLabel={`${tr(titles[key])}, ${total}`}
-                onPress={() => { haptic('select'); setFilter(selected ? null : key) }}
-                style={({ pressed }) => [s.filter, (pressed || selected) && s.active, selected && s.selected]}>
-                <Text variant="headline" tone={total ? tones[key] : 'subtle'} tabular>{total}</Text>
-                <Text variant="caption" tone={selected ? 'fg' : 'subtle'} style={s.center}>{tr(titles[key])}</Text>
-              </Pressable>
-            )
-          })}
-        </View>
-      </View>
-      {board.incomplete && !offline && !stale.length ? <Banner message={tr('Some teams could not be loaded.')} /> : null}
-      {teams.length ? <ListSection title={tr('Orchestrators')} folded={teamsFolded}
-        onToggleFold={filter || query.trim() ? undefined : () => setFolds({ ...folds, orchestrators: !teamsFolded })}
-        aside={<>
-          {teamsFolded ? <Text variant="caption" tone="subtle" numberOfLines={1} style={s.counts}>{countsLabel(addCounts(teams.map(t => t.counts)), tr)}</Text> : null}
-          <Badge tone="neutral" label={String(teams.length)} />
-        </>}>
-        {teamsFolded ? null : teams.map(({ run, counts }) => {
-          const path = run.projectPath
-          const phase = run.phases.find(p => p.status !== 'done' && !p.skipped) ?? run.phases.at(-1)
-          const delivery = phase?.delivery
-          const refs = [phase?.issue && '#' + phase.issue.number, delivery?.pull && 'PR #' + delivery.pull.number,
-            delivery?.branch].filter(Boolean).join(' · ')
-          const questions = run.decisions?.filter(d => d.status === 'pending') ?? []
-          const result = sharedOutcome(run).result
-          const done = run.phases.filter(p => p.status === 'done' || p.skipped).length
-          const size = run.personas.length || Object.keys(run.chats).length
-          return <ListRow key={path + run.id} title={titleOf(run)}
-            subtitle={[
-              countsLabel(counts, tr),
-              [labels.get(path) ?? projectName(path), place(path)].join(' · '),
-              [size + ' ' + tr(size === 1 ? 'member' : 'members'), run.phases.length ? done + '/' + run.phases.length + ' ' + tr('Phases complete') : '', refs].filter(Boolean).join(' · '),
-              run.note || phase?.title,
-            ].filter(Boolean).join('\n')}
-            subtitleLines={4} subtitleTone={result === 'failed' ? 'error' : result === 'incomplete' ? 'waiting' : 'subtle'}
-            detail={questions.length ? tr('Needs you') + ' · ' + questions.length : tr(outcomeLabels[result])}
-            accessibilityHint={tr('Long press to settle')}
-            onLongPress={() => settle(run)}
-            onPress={() => router.push({ pathname: '/team', params: { path, id: run.id } })} />
-        })}
-      </ListSection> : null}
+        : stale.length && saved ? <Banner message={tr('m.mission.savedOnly', { names: stale.map(e => e.name).join(', ') })} /> : null}
+
+      <BoardHead
+        projects={projects.map(({ path, chats }) => ({ path, label: labelOf(path), place: place(path), count: chats.length + available.filter(t => t.run.projectPath === path).length }))}
+        project={project}
+        onProject={setProject}
+        query={query}
+        onQuery={setQuery}
+        filter={filter}
+        counts={counts}
+        onFilter={setFilter}
+        narrowed={[focus ? tr('m.mission.focus') : '', tagText(chosen, tr)].filter(Boolean)}
+        onWiden={() => { setFocus(false); setTag('') }}
+        simulated={!backend.real}
+        onSettings={() => showTools(true)}
+      />
+
+      {board.incomplete && saved && !offline && !stale.length ? <Banner message={tr('m.mission.runsUnread')} /> : null}
+
+      {visibleSince
+        ? (
+            <ListSection>
+              <ListRow
+                title={tr('m.mission.sinceVisit')}
+                subtitle={since.map(({ key, count }) => `${tr(sectionKeys[key])} ${count}`).join(' · ')}
+                onPress={() => { haptic('select'); if (since.length === 1) setFilter(since[0]!.key); else setSinceOpen(true) }}
+              />
+            </ListSection>
+          )
+        : null}
+
+      {teams.length
+        ? (
+            <ListSection
+              title={tr('m.mission.runs')}
+              folded={teamsFolded}
+              onToggleFold={foldable ? () => setFolds({ ...folds, orchestrators: !teamsFolded }) : undefined}
+              aside={(
+                <>
+                  {teamsFolded ? <Text variant="caption" tone="subtle" numberOfLines={1} style={s.held}>{countsText(addCounts(teams.map(t => t.counts)), tr)}</Text> : null}
+                  {count(teams.length)}
+                </>
+              )}
+            >
+              {teams.map(({ run, counts }) => (
+                <RunRow key={run.projectPath + run.id} run={run} counts={counts} filter={filter} now={now} project={rowProject(run.projectPath)} place={rowPlace(run.projectPath)} onOpen={openRun} onSettle={settle} />
+              ))}
+            </ListSection>
+          )
+        : null}
+
       {Array.from(blocks, ([id, { key, title, chats: list }]) => {
-        const fixed = group !== 'Status' || !!filter || !!query.trim()
+        const fixed = group !== 'Status' || !foldable
         const folded = !fixed && !!folds[key]
         return (
-          <ListSection key={id} title={title} folded={folded}
+          <ListSection
+            key={id}
+            title={title}
+            tint={group === 'Status' && key === 'waiting'}
+            folded={folded}
             onToggleFold={fixed ? undefined : () => setFolds({ ...folds, [key]: !folded })}
-            aside={<Badge tone={group === 'Status' ? badges[key] : 'neutral'} label={String(list.length)} />}>
-            {folded ? null : list.map((chat, i) => (
-              <ChatRow key={chat.id} chat={chat} project={labels.get(chat.projectPath)!} place={place(chat.projectPath)} now={now} shared={shared.get(chat.id)} section={group === 'Status' ? key : visible.find(k => groups[k].includes(chat))!} first={i === 0}
-                onReview={groups.finished.includes(chat) && !readOnlyChat(chat) ? startReview : undefined} />
+            aside={count(list.length)}
+          >
+            {list.map(chat => (
+              <ChatRow
+                key={chat.id}
+                chat={chat}
+                project={group === 'Project' ? '' : rowProject(chat.projectPath)}
+                place={group === 'Project' ? '' : rowPlace(chat.projectPath)}
+                now={now}
+                shared={shared.get(chat.id)}
+                section={group === 'Status' ? key : visible.find(k => groups[k].includes(chat))!}
+                onReview={finished.has(chat.id) && !readOnlyChat(chat) ? startReview : undefined}
+              />
             ))}
           </ListSection>
         )
       })}
-      {!visible.length && !teams.length ? (project || tag || focus || filter || query.trim()
-        ? <EmptyState icon={SearchX} title={tr('No chats match')} action={<Button label={tr('Clear filters')} onPress={clear} />} />
-        : <EmptyState icon={Radar} title={tr('No chats yet')} body="Start a chat from Home or pull down to refresh your environments." />) : null}
-      {settledTeams.length && !filter && !focus && !query.trim() ? <ListSection title={tr('Settled orchestrators')} folded={settledFolded}
-        onToggleFold={() => setFolds({ ...folds, settledRuns: !settledFolded })}
-        aside={<Badge tone="neutral" label={String(settledTeams.length)} />}>
-        {settledFolded ? null : settledTeams.map(({ run }) => <ListRow key={run.id} title={titleOf(run)}
-          subtitle={[labels.get(run.projectPath) ?? projectName(run.projectPath), place(run.projectPath)].join(' · ')}
-          detail={tr('Restore')} onPress={() => { haptic('select'); settleRun(run.id, false) }} />)}
-      </ListSection> : null}
-      {review ? (
-        <ReviewSheet chat={review.chat} remaining={pending.length} onNext={next} onClose={() => setReview(null)}
-          project={labels.get(review.chat.projectPath) ?? projectName(review.chat.projectPath)} place={place(review.chat.projectPath)}
-          offline={offline || stale.some(e => e.id === host(review.chat.projectPath)?.id)} />
-      ) : null}
-      <Sheet title={tr('Project')} visible={picking} onClose={() => setPicking(false)}>
+
+      {empty ? none() : null}
+
+      {settledTeams.length && !filter && !focus && !searching
+        ? (
+            <ListSection
+              title={tr('m.mission.settledRuns')}
+              folded={settledFolded}
+              onToggleFold={() => setFolds({ ...folds, settledRuns: !settledFolded })}
+              aside={count(settledTeams.length)}
+            >
+              {settledTeams.map(({ run }) => (
+                <RunRow key={run.id} settled run={run} counts={runCounts(run, threads, elsewhere)} filter={null} now={now} project={labelOf(run.projectPath)} place={places.size > 1 ? place(run.projectPath) : ''} onOpen={openRun} onSettle={settle} />
+              ))}
+            </ListSection>
+          )
+        : null}
+
+      {tools
+        ? (
+            <BoardTools
+              chats={scoped}
+              current={{ group, project, query, filter, focus, tag }}
+              nameOf={nameOf}
+              onChange={(change) => {
+                if (change.focus !== undefined) setFocus(change.focus)
+                if (change.tag !== undefined) setTag(change.tag)
+              }}
+              apply={(view) => {
+                useBoard.setState({ group: view.group })
+                setProject(view.project)
+                setQuery(view.query)
+                setFilter(view.filter)
+                setFocus(view.focus)
+                setTag(view.tag)
+              }}
+              onClose={() => showTools(false)}
+            />
+          )
+        : null}
+      {review
+        ? (
+            <ReviewSheet
+              chat={review.chat}
+              remaining={pending.length}
+              onNext={next}
+              onClose={() => setReview(null)}
+              project={labelOf(review.chat.projectPath)}
+              place={place(review.chat.projectPath)}
+              offline={offline || stale.some(e => e.id === host(review.chat.projectPath)?.id)}
+            />
+          )
+        : null}
+      <Sheet visible={sinceOpen} onClose={() => setSinceOpen(false)} title={tr('m.mission.sinceVisit')}>
         <ListSection>
-          <ListRow title={tr('All projects')} accessory={project === null ? 'check' : 'none'} onPress={() => pick(null)} />
-          {projects.map(({ path, chats }) => (
-            <ListRow key={path} title={labels.get(path)!} subtitle={place(path)} detail={String(chats.length + available.filter(t => t.run.projectPath === path).length)}
-              accessory={project === path ? 'check' : 'none'} onPress={() => pick(path)} />
+          {since.map(({ key, count }) => (
+            <ListRow
+              key={key}
+              title={tr(sectionKeys[key])}
+              detail={String(count)}
+              leading={<RipenessDot status={DOTS[key]} />}
+              accessory="none"
+              onPress={() => { setSinceOpen(false); setFilter(key) }}
+            />
           ))}
         </ListSection>
       </Sheet>
@@ -283,16 +395,8 @@ export function MissionControl() {
 }
 
 const useStyles = makeStyles(t => ({
-  screen: { gap: space[4], paddingTop: 0 },
-  controls: { gap: space[2] },
-  line: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space[2] },
-  picker: { minHeight: touch.min, flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: space[2], borderRadius: t.radius.sm },
-  simulated: { alignSelf: 'center' },
-  project: { flexShrink: 1 },
-  filters: { flexDirection: 'row', gap: space[1] },
-  filter: { flex: 1, alignItems: 'center', paddingVertical: space[2], borderWidth: 1, borderColor: 'transparent', borderRadius: t.radius.md },
-  center: { textAlign: 'center' },
-  counts: { flexShrink: 1 },
-  active: { backgroundColor: t.colors.bgActive },
-  selected: { borderColor: t.colors.lineStrong },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: t.colors.bgCanvas },
+  wait: { alignItems: 'center', paddingVertical: space[8] },
+  ways: { alignSelf: 'stretch', width: 280, gap: space[2] },
+  held: { flexShrink: 1 },
 }))

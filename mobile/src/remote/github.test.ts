@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest'
 import type { GhJobStep } from '~/types/ipc'
 import {
   GH_QUERY, JOB_LOG, NOT_A_JOB, PR_CREATE, STEP_LINES,
-  checkedTarget, chooseRemote, createdTarget, detailFailure, detailFromJson, epochSeconds, ghDetailArgv, ghError, ghFailure, ghItemArgv,
+  checkedTarget, chooseRemote, createdTarget, detailFailure, detailFromJson, epochSeconds, ghDetailArgv, ghError,
   ghJobArgv, ghJobLogArgv, ghMergeArgv, ghPrCreateArgv, ghWebUrl, isSha, jobFailure, jobFromJson, jobLogFailure, mergeFailure, parseGhDetail,
-  parseGhItem, parseJobUrl, parseReference, parseRemotes, prCreateFailure, projectRepo, repoFromUrl, runState, splitLog, splitStamp, targetOf,
+  parseJobUrl, parseReference, parseRemotes, prCreateFailure, projectRepo, repoFromUrl, runState, splitLog, splitStamp, targetOf,
   targetOfRef, validGhOwner, validGhRepo, type GhRef, type GhTarget,
+  ghOpenArgv, parseOpenItems,
 } from './github'
 import { line } from './shell'
 
@@ -34,45 +35,6 @@ describe('github references', () => {
     expect(ghWebUrl(ref({ number: 1.5 }))).toBeNull()
   })
 
-  it('reads one item with gh api, every value quoted', () => {
-    const argv = ghItemArgv(ref())
-    expect(argv.slice(0, 5)).toEqual(['gh', 'api', '--hostname', 'github.com', 'repos/acme/shop-api/issues/128'])
-    expect(line(argv)).toContain("'{title, state, state_reason, draft, merged_at: .pull_request.merged_at, pr: (.pull_request != null)}'")
-    expect(() => ghItemArgv(ref({ repo: 'x;reboot' }))).toThrow(/github.com/)
-    expect(() => ghItemArgv(ref({ host: 'gitlab.com' }))).toThrow()
-  })
-})
-
-describe('parseGhItem', () => {
-  const out = (v: object) => `${JSON.stringify(v)}\n`
-  it('tells pull request states apart', () => {
-    expect(parseGhItem(out({ title: 'A', state: 'open', draft: false, merged_at: null, pr: true }))).toEqual({ kind: 'pr', title: 'A', state: 'open', stateReason: null })
-    expect(parseGhItem(out({ title: 'A', state: 'open', draft: true, merged_at: null, pr: true }))?.state).toBe('draft')
-    expect(parseGhItem(out({ title: 'A', state: 'closed', draft: false, merged_at: '2026-11-01T10:00:00Z', pr: true }))?.state).toBe('merged')
-    expect(parseGhItem(out({ title: 'A', state: 'closed', draft: false, merged_at: null, pr: true }))?.state).toBe('closed')
-  })
-  it('reads issues with their reason', () => {
-    expect(parseGhItem(out({ title: 'B', state: 'closed', state_reason: 'NOT_PLANNED', draft: null, merged_at: null, pr: false })))
-      .toEqual({ kind: 'issue', title: 'B', state: 'closed', stateReason: 'not_planned' })
-  })
-  it('refuses anything else', () => {
-    expect(parseGhItem('')).toBeNull()
-    expect(parseGhItem('not json')).toBeNull()
-    expect(parseGhItem(out({ state: 'open' }))).toBeNull()
-    expect(parseGhItem(out({ title: 'C', state: 'weird' }))).toBeNull()
-  })
-})
-
-describe('ghFailure', () => {
-  it('says what to do when gh is missing or signed out', () => {
-    expect(ghFailure('dev', ref(), 127, 'bash: line 1: gh: command not found')).toMatch(/not installed in dev/)
-    expect(ghFailure('dev', ref(), 2, 'sh: 1: gh: not found\n')).toMatch(/not installed in dev/)
-    expect(ghFailure('dev', ref(), 4, 'To get started with GitHub CLI, please run:  gh auth login')).toMatch(/not signed in/)
-    expect(ghFailure('dev', ref(), 1, 'gh: Bad credentials (HTTP 401)')).toMatch(/not signed in/)
-    expect(ghFailure('dev', ref(), 1, 'gh: Not Found (HTTP 404)')).toMatch(/acme\/shop-api#128/)
-    expect(ghFailure('dev', ref(), 1, 'error connecting to api.github.com\n')).toBe('Could not read from GitHub: error connecting to api.github.com')
-    expect(ghFailure('dev', ref(), null, '')).toMatch(/interrupted/)
-  })
 })
 
 /* ---------- ported from the tests of src-tauri/src/github.rs ---------- */
@@ -413,5 +375,31 @@ describe('opening a pull request', () => {
     expect(prCreateFailure('dev', 'main', 1, 'MANGO-BRANCH:feat/x\npull request create failed: GraphQL: No commits between main and feat/x (createPullRequest)')).toMatch(/^feat\/x has no commits that main doesn't have/)
     expect(prCreateFailure('dev', null, 4, 'MANGO-BRANCH:feat/x\nTo get started with GitHub CLI, please run:  gh auth login')).toMatch(/not signed in/)
     expect(prCreateFailure('dev', null, 1, 'MANGO-BRANCH:feat/x\nboom')).toBe('The GitHub CLI failed: boom')
+  })
+})
+
+describe('the open ones', () => {
+  const repo = { owner: 'acme', repo: 'app' }
+  const nodes = { data: { repository: {
+    pullRequests: { nodes: [
+      { number: 75, title: 'feat: a', url: 'https://github.com/acme/app/pull/75', isDraft: false, headRefName: 'feat/a', updatedAt: '2026-11-20T10:00:00Z', author: { login: 'ann' } },
+      { number: 76, title: 'fix: b', url: 'https://github.com/acme/app/pull/76', isDraft: true, headRefName: 'fix/b', updatedAt: '2026-11-21T09:00:00Z', author: null },
+      { number: 77, title: 'no link', url: 'javascript:alert(1)', updatedAt: '2026-11-21T11:00:00Z' }, null,
+    ] },
+    issues: { nodes: [{ number: 70, title: 'Crash', url: 'https://github.com/acme/app/issues/70', updatedAt: '2026-11-20T12:00:00Z', author: { login: 'bo' } }] },
+  } } }
+
+  it('asks for 30 of each, only for names GitHub allows', () => {
+    expect(ghOpenArgv(repo).slice(0, 11)).toEqual(['gh', 'api', 'graphql', '--hostname', 'github.com', '-f', 'owner=acme', '-f', 'name=app', '-F', 'first=30'])
+    for (const bad of [{ owner: 'a;b', repo: 'app' }, { owner: 'acme', repo: '..' }]) expect(() => ghOpenArgv(bad)).toThrow()
+  })
+
+  it('lists them newest first, and words a repository that is not there', () => {
+    const list = parseOpenItems(JSON.stringify(nodes), repo, 'dev')
+    expect(list.items.map(i => [i.number, i.kind, i.state])).toEqual([[76, 'pr', 'draft'], [70, 'issue', 'open'], [75, 'pr', 'open']])
+    expect(list.items.map(i => [i.headRef, i.author])).toEqual([['fix/b', null], [null, 'bo'], ['feat/a', 'ann']])
+    expect(() => parseOpenItems('{"data":{"repository":null},"errors":[{"message":"Could not resolve"}]}', repo, 'dev')).toThrow('GitHub: Could not resolve')
+    expect(() => parseOpenItems('{"data":{"repository":null}}', repo, 'dev')).toThrow(/no repository acme\/app/)
+    expect(() => parseOpenItems('<html>', repo, 'dev')).toThrow(/unexpected/)
   })
 })

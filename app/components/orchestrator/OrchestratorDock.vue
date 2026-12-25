@@ -1,20 +1,17 @@
 <script setup lang="ts">
 import { ArrowUp, ChevronDown, Ellipsis, FileText, X } from 'lucide-vue-next'
 import type { MenuItem } from '~/types/ui'
-import type { Decision, DecisionAction, FeedbackItem } from '~/types/orchestration'
-import type { ThreadStatus } from '~/types/chat'
+import type { DecisionAction, FeedbackItem } from '~/types/orchestration'
 import { useRunAsk } from '~/composables/runAsk'
 import { runView, selectStep, TO_MANGO, TO_TEAM, type RunData, type RunLook } from '~/composables/runWorkspace'
 import { useStepWords } from '~/composables/runStepWords'
-import { firstQuestion, phaseStepId, type Step } from '~/utils/runSteps'
-import { canRecheck, leadOf } from '~/utils/orchestration'
+import { leadOf } from '~/utils/orchestration'
 import { askTarget } from '~/utils/runWorkspace'
-import { closureHolds } from '~/utils/runDecisions'
+import { resumable, runState } from '~/utils/orchestratorView'
 import {
-  closureWait, followUpNeeded, followUpQueued, formatCost, resumable, reviewCap, reviewLimitPhase, reviewRequired, runOutcomeView, runRipeness, runState, runTone,
-} from '~/utils/orchestratorView'
-import { redactCredentials } from '~/utils/runRedaction'
-import { formatDuration } from '~/utils/time'
+  canSteerNow, dockActions, dockPlaceholder, dockQuestion, dockRecipients, dockRetry, dockStale, dockStep, dockStrip, goalNotMet, messageHint,
+  planUnstarted, questionRules, resumeHint as resumeWords,
+} from '~/utils/runDock'
 import { formatLocale } from '~/i18n'
 import { comboLabel } from '~/utils/shortcuts'
 import { useOrchestrator } from '~/stores/orchestrator'
@@ -29,7 +26,8 @@ const props = defineProps<{ data: RunData; archived: boolean; note: string | nul
 const emit = defineEmits<{ back: []; newRun: [] }>()
 const orch = useOrchestrator()
 const threads = useThreads()
-const { t, personaName, who, title, stateText } = useStepWords(() => props.data)
+const { t, lookup, personaName, who, stateText } = useStepWords(() => props.data)
+const words = { t: lookup, personaName, who, stateText }
 const run = computed(() => props.data.run)
 const ui = runView(run.value)
 const asking = useRunAsk(() => props.data)
@@ -49,77 +47,32 @@ const looks = computed(() => [
   { value: 'made' as const, label: t('teamUI.look.made') },
 ])
 /** A first plan to approve: there is nothing to look at but the plan. */
-const unstarted = computed(() => question.value?.kind === 'plan' && run.value.phases.every(p => p.status === 'pending'))
+const unstarted = computed(() => planUnstarted(run.value))
 const lookItems = computed<MenuItem[]>(() => looks.value.map(l => ({ label: l.label, check: 'radio', checked: l.value === ui.look, onSelect: () => { ui.look = l.value } })))
-const question = computed(() => (run.value.archived ? null : firstQuestion(run.value)))
+const question = computed(() => dockQuestion(run.value))
 const prompts = computed(() => (props.archived ? [] : teamPrompts(run.value)))
-const time = computed(() => stats.value && stats.value.activeMs >= 1000 ? formatDuration(stats.value.activeMs) : '')
 
-const phaseOf = (d: Decision) => run.value.phases.find(p => p.id === d.phase)
-const cap = computed(() => question.value?.kind === 'closure' && phaseOf(question.value) ? reviewCap(run.value, phaseOf(question.value)!) : null)
-const canSign = computed(() => {
-  const d = question.value
-  const p = d?.kind === 'closure' ? phaseOf(d) : undefined
-  return !!p && !reviewRequired(run.value, p) && !closureHolds(run.value, p, true).length
-})
+const rules = computed(() => questionRules(run.value, question.value))
 const next = computed(() => stats.value?.job ?? null)
 const canResume = computed(() => resumable(run.value, next.value))
-/** A raised review limit gave a run that waited only on closure decisions work again: it can go on instead of an answer. */
-const canGoOn = computed(() => closureWait(run.value) && canResume.value)
-const notMet = computed(() => !question.value && run.value.status !== 'running' && run.value.outcome?.kind === 'incomplete' && !followUpQueued(run.value))
+const notMet = computed(() => goalNotMet(run.value))
 /** What Resume does and spends, before it is pressed. */
-const resumeHint = computed(() => {
-  if (followUpNeeded(run.value)) return canRecheck(run.value) ? t('runUI.recheckHint') : t('runUI.reviseHint')
-  if (!canResume.value) return reviewLimitPhase(run.value) ? t('runUI.reviewLimitHint') : t('runUI.resumeHeld')
-  if (followUpQueued(run.value)) return t('runUI.followUpQueued')
-  return runOutcomeView(run.value, next.value)?.checkOnResume ? t('runUI.checkQuota', { lead: lead.value }) : t('orchestrator.overview.resume')
-})
+const resumeHint = computed(() => resumeWords(run.value, next.value, words))
+const actions = computed(() => new Set(dockActions({
+  run: run.value, next: next.value, archived: props.archived, mine: mine.value, sent: !!waiting.value, prompted: !!prompts.value.length,
+})))
 
-/** `short` is what it says where the whole line does not fit. */
-interface Strip { dot: ThreadStatus | 'idle'; text: string; short?: string; more: string; tone?: string; wrap?: boolean }
-const strip = computed<Strip>(() => {
-  const o = run.value
-  if (props.archived) return { dot: runRipeness(state.value), text: t('orchestrator.history.viewing'), more: stateText(state.value) }
-  const d = question.value
-  if (d?.kind === 'plan') {
-    const tasks = o.phases.reduce((n, p) => n + (p.tasks?.length ?? 0), 0)
-    return { dot: 'waiting', text: t('teamUI.planReady'), more: [t('teamUI.phases', { n: o.phases.length }, o.phases.length), tasks ? t('teamUI.tasks', { n: tasks }, tasks) : ''].filter(Boolean).join(', ') }
-  }
-  if (d) return { dot: 'waiting', text: redactCredentials(d.persona ? `${who(d.persona)}: ${d.question}` : d.question), more: '', wrap: true }
-  if (prompts.value.length) return { dot: 'waiting', text: t(prompts.value[0]!.kind === 'approval' ? 'teamUI.asksPermission' : 'teamUI.asks', { name: personaName(prompts.value[0]!.person) }), more: '' }
-  if (notMet.value) return { dot: 'error', text: t('teamUI.notMet'), more: '' }
-  if (o.status === 'done') return { dot: runRipeness(state.value), text: stateText(state.value), more: [time.value, stats.value && formatCost(stats.value.costUsd)].filter(Boolean).join(' · ') }
-  const p = props.data.steps.phases.find(x => ['run', 'rest', 'wait', 'fail'].includes(x.state))
-  if (o.status === 'paused' && p) return { dot: 'idle', text: t('teamUI.pausedAt', { n: p.index + 1, total: o.phases.length }), short: stateText(state.value), more: time.value }
-  const at = p && state.value.key === 'phase' ? t('shell.sidebar.phase', { n: p.index + 1, total: o.phases.length }) : undefined
-  const fix = p?.layers.flat().find(s => s.kind === 'fix' && s.state === 'run')
-  if (p && fix?.findings.length) return { dot: 'running', text: t('teamUI.phaseDoing', { n: p.index + 1, total: o.phases.length, doing: t('teamUI.fixingLow', { n: fix.findings.length }, fix.findings.length) }), short: at, more: time.value }
-  const tasks = p?.layers.flat().filter(s => s.kind === 'task' && s.state === 'run').length
-  if (p && tasks) return { dot: 'running', text: t('teamUI.phaseDoing', { n: p.index + 1, total: o.phases.length, doing: t('teamUI.tasksRunning', { n: tasks, total: p.tasks }) }), short: at, more: time.value }
-  return { dot: runRipeness(state.value), text: stateText(state.value), short: at, more: time.value, tone: runTone(state.value) === 'error' ? 'is-fail' : undefined }
-})
-const retryAt = computed(() => run.value.status === 'running' && run.value.unattended?.retryAt
-  ? t('runUI.retryAt', { time: new Date(run.value.unattended.retryAt).toLocaleTimeString(formatLocale(), { hour: '2-digit', minute: '2-digit' }) }) : '')
-/** Why it waits: the agent's, git's or GitHub's own words. */
-const waitingFor = computed(() => retryAt.value ? redactCredentials(run.value.unattended?.waiting ?? '').split('\n')[0]!.slice(0, 200) : '')
+const strip = computed(() => dockStrip({
+  run: run.value, steps: props.data.steps, stats: stats.value, state: state.value, archived: props.archived, prompt: prompts.value[0],
+}, words))
 /** A run driven elsewhere shows its last saved copy: say so once that copy may lag behind. */
-const stale = computed(() => {
-  const live = props.data.projection.live
-  if (props.archived || live.freshness !== 'remote-stale') return ''
-  return live.observedAt ? t('graphUI.inspect.stale', { at: new Date(live.observedAt).toLocaleString(formatLocale(), { dateStyle: 'short', timeStyle: 'short' }) }) : t('graphUI.inspect.staleUnknown')
-})
-const under = computed(() => [props.note, retryAt.value, waitingFor.value, elsewhere.value ? t(inEnvironment.value ? 'orchestrator.overview.inEnvironment' : 'orchestrator.overview.elsewhere') : '', stale.value].filter(Boolean).join(' · '))
+const stale = computed(() => (props.archived ? '' : dockStale(props.data.projection.live, lookup, formatLocale())))
+const under = computed(() => [props.note, ...dockRetry(run.value, lookup, formatLocale()), elsewhere.value ? t(inEnvironment.value ? 'orchestrator.overview.inEnvironment' : 'orchestrator.overview.elsewhere') : '', stale.value].filter(Boolean).join(' · '))
 
 /** Show what the strip talks about: the step under way, the question, or the end. */
 function showNow() {
-  const steps = props.data.steps
-  const all = [...steps.all.values()]
-  const d = question.value
-  const at = (d && (all.find(s => s.decision === d.id) ?? all.find(s => s.kind === 'plan' && d.kind === 'plan')))
-    || all.find(s => s.state === 'wait') || all.find(s => s.state === 'run')
-    || (notMet.value || run.value.status === 'done' ? steps.end : all.find(s => s.state === 'fail' || s.state === 'rest')) || steps.end
-  const phase = d?.phase && !(at as Step | undefined)?.decision ? phaseStepId(d.phase) : at?.id
-  if (phase) selectStep(run.value, phase, { reveal: true })
+  const step = dockStep(run.value, props.data.steps)
+  if (step) selectStep(run.value, step, { reveal: true })
 }
 
 /* ---------- acting on it ---------- */
@@ -159,14 +112,9 @@ const isPrivate = computed(() => ui.to === TO_MANGO)
 const canSay = computed(() => mine.value && orch.canMessage(run.value.id))
 /** An answer in the person's own words: whatever is written while a question is in the strip. */
 const answers = computed(() => !isPrivate.value && !!question.value && mine.value && run.value.format === 2 &&
-  !(question.value.kind === 'closure' && cap.value === 'mandatoryCap') && !waiting.value)
-const people = computed(() => (run.value.format === 2 ? run.value.personas.filter(p => p.role !== 'lead') : []))
+  !(question.value.kind === 'closure' && rules.value.cap === 'mandatoryCap') && !waiting.value)
 const toItems = computed<MenuItem[]>(() => [
-  ...(canSay.value ? [
-    { label: lead.value, hint: t('teamUI.to.leadHint'), checked: !ui.to, onSelect: () => to('') },
-    ...people.value.map(p => ({ label: personaName(p), hint: t(p.role === 'worker' ? 'teamUI.to.workerHint' : 'teamUI.to.reviewerHint'), checked: ui.to === p.id, onSelect: () => to(p.id) })),
-    ...(people.value.length ? [{ label: t('runUI.announcement'), hint: t('teamUI.to.teamHint'), checked: ui.to === TO_TEAM, onSelect: () => to(TO_TEAM) }] : []),
-  ] : []),
+  ...(canSay.value ? dockRecipients(run.value, words).map(r => ({ label: r.label, hint: r.hint, checked: ui.to === r.value, onSelect: () => to(r.value) })) : []),
   { label: t('runUI.ask'), hint: t('teamUI.to.mangoHint'), checked: isPrivate.value, divider: canSay.value, onSelect: () => to(TO_MANGO) },
 ].map((i): MenuItem => ({ ...i, check: 'radio' })))
 function to(id: string) {
@@ -179,31 +127,18 @@ function useRunTool() { selectStep(run.value, null); useWorkspaceTool() }
 watch(canSay, ok => { if (!ok && ui.to !== TO_MANGO) ui.to = TO_MANGO; else if (ok && ui.to === TO_MANGO && !ui.transcript.length && !ui.text) ui.to = '' }, { immediate: true })
 const toLabel = computed(() => isPrivate.value ? t('runUI.ask')
   : t('teamUI.to.label', { name: ui.to === TO_TEAM ? t('runUI.announcement') : ui.to ? who(ui.to) : answers.value && question.value?.persona ? who(question.value.persona) : t('teamUI.to.lead') }))
-const canSteer = computed(() => run.value.status === 'running' && !ui.to && canSay.value)
+const canSteer = computed(() => canSay.value && canSteerNow(run.value, ui.to))
 const whenItems = computed<MenuItem[]>(() => [
   { label: t('teamUI.when.after'), hint: t('teamUI.when.afterHint'), check: 'radio', checked: !ui.now, onSelect: () => { ui.now = false } },
   { label: t('teamUI.when.now'), hint: t('teamUI.when.nowHint'), check: 'radio', checked: ui.now, onSelect: () => { ui.now = true } },
 ])
 const about = computed(() => run.value.phases.flatMap(p => p.tasks ?? []).find(x => x.id === ui.about))
-const placeholder = computed(() => {
-  if (isPrivate.value) return t('teamUI.say.ask')
-  const d = question.value
-  if (d?.kind === 'plan') return t('teamUI.say.plan')
-  if (answers.value) return t('teamUI.say.answer')
-  if (notMet.value) return t('teamUI.say.instead')
-  if (run.value.status === 'done') return t('teamUI.say.done')
-  return t('teamUI.say.team')
-})
+const placeholder = computed(() => (isPrivate.value ? t('teamUI.say.ask') : dockPlaceholder(run.value, answers.value, lookup)))
 /** What happens to it, once something is written. */
 const hint = computed(() => {
   if (!ui.text.trim() && !ui.files.length) return ''
   if (isPrivate.value) return t(askTarget(asking.model.value).agent === 'opencode' ? 'runUI.quotaOpenCode' : 'runUI.quota') + (ui.transcript.length ? ' ' + t('runUI.modelHistory') : '')
-  if (answers.value) return ''
-  if (ui.files.length && canSteer.value && ui.now) return t('runUI.filesLater')
-  if (ui.to) return t('runUI.direct')
-  if (run.value.status === 'done') return t('orchestrator.messages.hintDone', { lead: lead.value })
-  if (run.value.status !== 'running') return t('orchestrator.messages.hintPaused', { lead: lead.value })
-  return ''
+  return answers.value ? '' : messageHint(run.value, { to: ui.to, now: ui.now, files: ui.files }, words)
 })
 
 /** Marks on the attached pictures become review notes, each about its place on the picture. */
@@ -289,27 +224,27 @@ const line = computed(() => error.value || ui.askError || said.value || waiting.
             <template #default="{ toggle, open }"><UiButton size="sm" aria-haspopup="menu" :aria-expanded="open" @click="toggle">{{ looks.find(l => l.value === ui.look)?.label }}<ChevronDown class="btn__chev" aria-hidden="true" /></UiButton></template>
           </UiMenu>
         </template>
-        <UiButton v-if="archived" @click="emit('back')">{{ t('orchestrator.history.back') }}</UiButton>
+        <UiButton v-if="actions.has('back')" @click="emit('back')">{{ t('orchestrator.history.back') }}</UiButton>
         <template v-else-if="question && mine && !waiting">
-          <UiButton v-if="question.kind === 'plan'" variant="primary" :loading="acting" :title="t('runUI.approve')" @click="respond('approve')">{{ t('teamUI.approve') }}</UiButton>
+          <UiButton v-if="actions.has('approve')" variant="primary" :loading="acting" :title="t('runUI.approve')" @click="respond('approve')">{{ t('teamUI.approve') }}</UiButton>
           <template v-else-if="question.kind === 'closure'">
-            <UiButton v-if="canGoOn" :title="resumeHint" :loading="acting" @click="act(() => orch.resume(run.id))">{{ t('orchestrator.overview.resume') }}</UiButton>
+            <UiButton v-if="actions.has('resume')" :title="resumeHint" :loading="acting" @click="act(() => orch.resume(run.id))">{{ t('orchestrator.overview.resume') }}</UiButton>
             <UiButton @click="showNow">{{ t('teamUI.look.at') }}</UiButton>
-            <UiButton v-if="canSign" variant="primary" :loading="acting" @click="respond('approve')">{{ t('runUI.sign') }}</UiButton>
+            <UiButton v-if="actions.has('sign')" variant="primary" :loading="acting" @click="respond('approve')">{{ t('runUI.sign') }}</UiButton>
           </template>
-          <template v-else-if="question.options?.length && question.options.length <= 3">
-            <UiButton v-for="(o, i) in question.options" :key="o" class="dk__opt" :variant="i === question.options.length - 1 ? 'primary' : 'secondary'" :disabled="acting" :title="o" @click="respond('answer', o)"><span class="m-cut">{{ o }}</span></UiButton>
+          <template v-else-if="actions.has('options')">
+            <UiButton v-for="(o, i) in question.options ?? []" :key="o" class="dk__opt" :variant="i === question.options!.length - 1 ? 'primary' : 'secondary'" :disabled="acting" :title="o" @click="respond('answer', o)"><span class="m-cut">{{ o }}</span></UiButton>
           </template>
           <UiButton v-else @click="showNow">{{ t('runUI.answer') }}</UiButton>
         </template>
-        <UiButton v-else-if="prompts.length" @click="threads.show(prompts[0]!.id)">{{ t('runUI.chat') }}</UiButton>
-        <template v-else-if="notMet && mine">
-          <UiButton v-if="canRecheck(run)" :title="resumeHint" :loading="acting" @click="act(() => orch.resume(run.id, true))">{{ t('teamUI.checkAgain') }}</UiButton>
+        <UiButton v-else-if="actions.has('chat')" @click="threads.show(prompts[0]!.id)">{{ t('runUI.chat') }}</UiButton>
+        <template v-else-if="actions.has('addPhase')">
+          <UiButton v-if="actions.has('recheck')" :title="resumeHint" :loading="acting" @click="act(() => orch.resume(run.id, true))">{{ t('teamUI.checkAgain') }}</UiButton>
           <UiButton variant="primary" :title="t('runUI.reviseHint')" @click="addPhase">{{ t('teamUI.addPhase') }}</UiButton>
         </template>
-        <UiButton v-else-if="run.status === 'done'" :title="t('orchestrator.overview.newRunHint')" @click="emit('newRun')">{{ t('orchestrator.overview.newRun') }}</UiButton>
-        <UiButton v-else-if="run.status === 'running' && mine" :loading="!!orch.pausing[run.id]" :title="t('orchestrator.overview.pauseHint')" @click="act(() => orch.pause(run.id))">{{ orch.pausing[run.id] ? t('orchestrator.overview.pausing') : t('orchestrator.overview.pause') }}</UiButton>
-        <UiButton v-else-if="mine" variant="primary" :disabled="!canResume" :loading="acting" :title="resumeHint" @click="act(() => orch.resume(run.id))">{{ t('orchestrator.overview.resume') }}</UiButton>
+        <UiButton v-else-if="actions.has('newRun')" :title="t('orchestrator.overview.newRunHint')" @click="emit('newRun')">{{ t('orchestrator.overview.newRun') }}</UiButton>
+        <UiButton v-else-if="actions.has('pause')" :loading="!!orch.pausing[run.id]" :title="t('orchestrator.overview.pauseHint')" @click="act(() => orch.pause(run.id))">{{ orch.pausing[run.id] ? t('orchestrator.overview.pausing') : t('orchestrator.overview.pause') }}</UiButton>
+        <UiButton v-else-if="actions.has('resume')" variant="primary" :disabled="!canResume" :loading="acting" :title="resumeHint" @click="act(() => orch.resume(run.id))">{{ t('orchestrator.overview.resume') }}</UiButton>
         <UiMenu class="dk__menu" :items="menu" :width="264" placement="top-end" :label="t('teamUI.more')">
           <template #default="{ toggle, open }"><UiIconButton :label="t('teamUI.more')" :active="open" aria-haspopup="menu" :aria-expanded="open" @click="toggle"><Ellipsis /></UiIconButton></template>
         </UiMenu>

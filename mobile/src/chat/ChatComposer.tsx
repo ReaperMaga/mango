@@ -1,39 +1,49 @@
-import { AskPicker } from './AskPicker'
-import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Animated, Image, Linking, Platform, Pressable, ScrollView, TextInput, View, type TextInputInstance } from 'react-native'
-import { settingsHref } from '@/screens/settings/sections'
 import { useRouter } from 'expo-router'
-import { ArrowUp, ChevronDown, CircleAlert, FilePen, FileText, Info, Map as MapIcon, Mic, Paperclip, RefreshCw, ShieldCheck, Square, X, Zap, type LucideProps } from 'lucide-react-native'
-import { AGENTS, effortLabel, type AgentId, type ContextUsage, type PermissionMode } from '~/types/chat'
-import { easeInOut, makeStyles, space, useReducedMotion, useTheme } from '@/theme'
-import { AgentIcon, Badge, IconButton, ListRow, ListSection, Sheet, Spinner, Text, haptic } from '@/ui'
-import { clock, useDictation } from '@/voice'
-import { useAgentModels } from '@/agents/models'
+import { ArrowUp, ChevronDown, FileText, Mic, Paperclip, Square, X } from 'lucide-react-native'
+import { AGENTS, EFFORT_LABELS, type AgentId, type ContextUsage, type PermissionMode } from '~/types/chat'
+import { isCommand } from '~/utils/replies'
+import { contextLevel } from '~/agents/context'
 import { useAgentCommands } from '@/agents/commands'
+import { useAgentModels } from '@/agents/models'
+import { useT, type Key } from '@/i18n'
+import { settingsHref } from '@/screens/settings/sections'
+import { easeInOut, makeStyles, space, useReducedMotion, useTheme } from '@/theme'
+import { Badge, Button, haptic, height, icon, IconButton, line, SHEET_GONE, Spinner, Text } from '@/ui'
+import { clock, useDictation } from '@/voice'
+import { AskPicker } from './AskPicker'
 import { ChatCommandMenu } from './ChatCommandMenu'
 import { ContextButton } from './ChatContext'
 import { commandsFor, matchCommands, pickedText, slashQuery, type CommandMatch } from './commands'
+import { COMPOSER_PAD, ComposerBox, ComposerNotice } from './ComposerRow'
+import { ModeSheet, modelName, PERMISSION_MODES, RunSheet } from './RunSheet'
 
-/** The four permission modes, as the desktop's composer names them. */
-export const PERMISSION_MODES: Record<PermissionMode, { label: string; hint: string; icon: ComponentType<LucideProps> }> = {
-  plan: { label: 'Plan', hint: 'Read-only: explores and proposes a plan', icon: MapIcon },
-  ask: { label: 'Ask first', hint: 'Asks before edits and commands', icon: ShieldCheck },
-  edits: { label: 'Accept edits', hint: 'Edits files freely, asks before commands', icon: FilePen },
-  auto: { label: 'Full auto', hint: 'Never asks. Use with care.', icon: Zap },
-}
+export { PERMISSION_MODES }
 
 export interface ChatComposerProps {
   /** Orchestrator fields have their own explicit action below the composer. */
   draftOnly?: boolean
+  /** What stands in the bar instead of the model and the permissions (who reads it, and when). Commands are the chat's: `/` lists none here, and a message needs words. */
+  controls?: ReactNode
+  /** Nothing can be sent now, but one can go on writing. */
+  blocked?: boolean
+  /** Counted up to put the caret in the field. */
+  focus?: number
   onRecording?: (busy: boolean) => void
   /** The draft. The composer never clears it itself: the parent does after `onSend`. */
   value: string
   onChangeText: (text: string) => void
   onSend: (text: string) => void
-  /** Stop the run. Shown while `running`. */
+  /** What the chat waits for, a `ComposerRow` each, in the box above the text. */
+  status?: ReactNode
+  /** Stop the run, where no row in `status` offers it. Shown while `running`. */
   onStop?: () => void
-  /** The agent is at work: the send button becomes stop (a message typed meanwhile can still be sent: it queues). */
+  /** The agent is at work: a message goes into the queue, or into the turn when `steers`. */
   running?: boolean
+  steers?: boolean
+  /** The chat has messages already: the next one is a reply. */
+  started?: boolean
   agent: AgentId
   model: string
   mode: PermissionMode
@@ -43,7 +53,7 @@ export interface ChatComposerProps {
   onModeChange?: (mode: PermissionMode) => void
   onEffortChange?: (effort: string | null) => void
   placeholder?: string
-  /** Nothing can be sent (no connection, a read-only sub-agent chat). */
+  /** Nothing can be sent (an Orchestrator field while its action runs). */
   disabled?: boolean
   autoFocus?: boolean
   /** Files going with the next message, shown over the input. */
@@ -56,11 +66,11 @@ export interface ChatComposerProps {
    * agent's CLI there for its commands; without, the list is Mango's and the built-in stand-ins.
    */
   workdir?: string | null
-  /** The chat's context window at its last reading (null: none yet, an empty ring). Left out: no ring. */
+  /** The chat's context window at its last reading (null: none yet). Left out: not offered. */
   context?: ContextUsage | null
   /** The context window is being read from the CLI. */
   contextPending?: boolean
-  /** Open the context window's details (the ring). */
+  /** Open the context window's details (from the model's sheet, and from the bar once the window runs short). */
   onContext?: () => void
 }
 
@@ -74,50 +84,69 @@ export interface ComposerAttachment {
 }
 
 /**
- * The message composer (the desktop's `ChatComposer.vue`, for a thumb): a Panel Lift box with the
- * Soft shadow and 12pt corners, the input growing with the text, and a bar of quiet chips (model,
- * permissions) that open sheets, with the send button at the right. Ripe Mango when there is
- * something to send; while the agent works it becomes stop, in inverted ink.
+ * The one box at the bottom of a chat (the desktop's `ChatComposer.vue`): what the chat waits for, the files, the text,
+ * and a row of controls. The model and the permissions are words that open sheets; send is the only filled button. While
+ * the agent works a message is queued or steers, and stopping is the working row's.
  *
  * The microphone dictates into the draft (`@/voice`): the words appear as they are heard, at the
- * caret or after the text. While it listens the chips give way to the recording state (a pulsing
+ * caret or after the text. While it listens the model and permissions give way to the recording state (a pulsing
  * dot, the clock, a level meter) and a discard button, as on the desktop.
  */
 export function ChatComposer(props: ChatComposerProps) {
-  const { value, onChangeText, onSend, onStop, running = false, agent, model, mode, effort = null, onModelChange, onModeChange, onEffortChange, disabled = false, autoFocus } = props
+  const { value, onChangeText, onSend, onStop, running = false, steers = false, agent, model, mode, effort = null, onModelChange, onModeChange, onEffortChange, disabled = false, autoFocus } = props
   const t = useTheme()
+  const tr = useT()
   const s = useStyles()
   const [focused, setFocused] = useState(false)
   const [sheet, setSheet] = useState<'model' | 'mode' | 'ask' | null>(null)
-  const [narrow, setNarrow] = useState(false)
   const router = useRouter()
   const selection = useRef<{ start: number; end: number } | null>(null)
   const dictation = useDictation({ value, onChangeText, onSend: props.draftOnly ? () => {} : onSend, selection: () => selection.current })
   useEffect(() => { props.onRecording?.(dictation.busy) }, [dictation.busy, props.onRecording])
+  const own = props.controls !== undefined
   const listening = dictation.phase === 'listening' || dictation.phase === 'starting'
   const input = useRef<TextInputInstance>(null)
+  const focusAt = useRef(props.focus)
+  useEffect(() => {
+    if (props.focus === focusAt.current) return
+    focusAt.current = props.focus
+    input.current?.focus()
+  }, [props.focus])
 
   // Slash commands: `/` at the start of the draft lists the agent's commands until a space ends the name.
-  const query = props.draftOnly || disabled || dictation.busy ? null : slashQuery(value)
+  const query = props.draftOnly || own || disabled || dictation.busy ? null : slashQuery(value)
   const live = useAgentCommands(agent, props.workdir, query !== null)
-  const matches = useMemo(() => (query === null ? [] : matchCommands(commandsFor(agent, live), query)), [agent, live, query])
+  const matches = useMemo(() => (query === null ? [] : matchCommands(commandsFor(agent, live), query)), [agent, live, query, tr])
   const pickCommand = (m: CommandMatch) => {
     haptic('select')
     if (m.command.name === 'ask' && props.workdir) { setSheet('ask'); return }
     onChangeText(pickedText(m.command))
     input.current?.focus()
   }
+  /** `/ask codex ` goes in front of what is written; a command half typed makes way for it. */
+  const ask = (lead: string) => {
+    onChangeText(lead + (slashQuery(value) === null ? value.replace(/^\/ask\s+\S*\s*/i, '') : ''))
+    setSheet(null)
+    input.current?.focus()
+  }
 
   const name = AGENTS[agent].name
   const catalog = useAgentModels(agent, props.workdir, model, sheet === 'model')
-  const { current, label } = catalog
-  const efforts = current?.efforts ?? []
+  const shownModel = modelName(catalog.label, tr)
   const files = props.attachments ?? []
   const uploading = files.some(f => f.state === 'uploading')
-  const canSend = !disabled && !uploading && (!!value.trim() || files.some(f => f.state === 'ready'))
-  const placeholder = dictation.busy ? 'Listening…' : props.placeholder ?? (running ? `Write the next message: it is sent when ${name} is done…` : `Ask ${name} to build, fix or explain, or type / for commands…`)
-  const ModeIcon = PERMISSION_MODES[mode].icon
-  const effortText = effort ? effortLabel(effort) : null
+  const canSend = !disabled && !props.blocked && !uploading && (!!value.trim() || !own && files.some(f => f.state === 'ready'))
+  // A command always waits for the turn to end and runs on its own.
+  const steer = running && steers && !isCommand(value)
+  const placeholder = dictation.busy
+    ? tr('m.composer.listening')
+    : props.placeholder ?? (running
+      ? tr(steer ? 'chat.composer.steerPlaceholder' : 'chat.composer.queuePlaceholder')
+      : props.started ? tr('chat.composer.replyPlaceholder') : tr('chat.composer.placeholder', { agent: name }))
+  const effortText = effort ? (effort in EFFORT_LABELS ? tr(`chat.effort.levels.${effort}` as Key) : effort) : null
+  /** The context window, once it runs short: only then does it take room in the bar. */
+  const short = props.context && props.onContext && contextLevel(props.context) !== 'ok' ? props.context : null
+  const sendInk = canSend ? t.colors.accentFg : t.colors.fgSubtle
 
   const send = () => {
     if (!canSend) return
@@ -127,7 +156,7 @@ export function ChatComposer(props: ChatComposerProps) {
     onSend(value)
   }
 
-  const micLabel = dictation.phase === 'stopping' ? 'Finishing dictation' : listening ? 'Stop dictation' : 'Dictate'
+  const micLabel = tr(dictation.phase === 'stopping' ? 'm.composer.finishing' : listening ? 'm.composer.stopDictation' : 'chat.composer.dictate')
   const notice = dictation.notice
   const openFix = () => {
     dictation.clearNotice()
@@ -137,281 +166,182 @@ export function ChatComposer(props: ChatComposerProps) {
 
   return (
     <>
-      {sheet === 'ask' && props.workdir ? <AskPicker path={props.workdir} close={() => setSheet(null)} choose={v => { onChangeText(v); setSheet(null); input.current?.focus() }} /> : null}
-      {query !== null ? <ChatCommandMenu matches={matches} query={query} agentName={AGENTS[agent].name} onPick={pickCommand} /> : null}
-      <View style={[s.box, focused && s.focused]} onLayout={e => setNarrow(e.nativeEvent.layout.width < NARROW)}>
-      {files.length
-        ? (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.tray} keyboardShouldPersistTaps="handled">
-              {files.map(f => <FileChip key={f.key} file={f} onRemove={props.onRemoveAttachment} />)}
-            </ScrollView>
-          )
-        : null}
-      <TextInput
-        ref={input}
-        value={value}
-        onChangeText={onChangeText}
-        placeholder={placeholder}
-        placeholderTextColor={t.colors.fgFaint}
-        selectionColor={t.colors.accent}
-        cursorColor={t.colors.accent}
-        keyboardAppearance={t.dark ? 'dark' : 'light'}
-        multiline
-        editable={!disabled && !dictation.busy}
-        autoFocus={autoFocus}
-        maxFontSizeMultiplier={1.4}
-        accessibilityLabel={placeholder}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        onSelectionChange={(e) => { selection.current = e.nativeEvent.selection }}
-        style={[s.input, Platform.OS === 'web' && s.web]}
-      />
-      {notice
-        ? (
-            <View style={s.notice} accessibilityRole={notice.tone === 'error' ? 'alert' : undefined} accessibilityLiveRegion="polite">
-              {notice.tone === 'error'
-                ? <CircleAlert size={14} strokeWidth={2} color={t.colors.ripeError} style={s.noticeIcon} />
-                : <Info size={14} strokeWidth={2} color={t.colors.fgSubtle} style={s.noticeIcon} />}
-              <Text variant="caption" tone={notice.tone === 'error' ? 'error' : 'subtle'} style={s.noticeText} maxFontSizeMultiplier={1.3}>
-                {notice.text}
-              </Text>
-              {notice.settings
-                ? (
-                    <Pressable onPress={openFix} hitSlop={{ top: 12, bottom: 12, left: 6, right: 6 }} accessibilityRole="button" style={({ pressed }) => [s.noticeAction, pressed && s.chipPressed]}>
-                      <Text variant="captionStrong" tone="accent" maxFontSizeMultiplier={1.3}>{notice.settings === 'system' ? 'Open Settings' : 'Voice settings'}</Text>
-                    </Pressable>
-                  )
-                : null}
-              <Pressable onPress={dictation.clearNotice} hitSlop={11} accessibilityRole="button" accessibilityLabel="Dismiss" style={({ pressed }) => [s.fileRemove, pressed && s.chipPressed]}>
-                <X size={13} strokeWidth={2.25} color={t.colors.fgSubtle} />
-              </Pressable>
-            </View>
-          )
-        : null}
-      <View style={s.bar}>
-        {dictation.busy
+      {query !== null ? <ChatCommandMenu matches={matches} query={query} agentName={name} onPick={pickCommand} /> : null}
+      <ComposerBox focused={focused}>
+        {props.status}
+        {notice
           ? (
-              <>
-                <Pressable
-                  onPress={dictation.discard}
-                  hitSlop={{ top: 6, bottom: 6 }}
-                  accessibilityRole="button"
-                  accessibilityLabel="Discard dictation"
-                  accessibilityHint="Puts the message back as it was"
-                  style={({ pressed }) => [s.attach, pressed && s.chipPressed]}
-                >
-                  <X size={17} strokeWidth={1.85} color={t.colors.fgSubtle} />
-                </Pressable>
-                <Recording phase={dictation.phase} seconds={dictation.seconds} level={dictation.levels ? dictation.level : null} simulated={dictation.kind === 'simulated'} />
-              </>
-            )
-          : null}
-        {!dictation.busy && props.onAttach
-          ? (
-              <Pressable
-                onPress={props.onAttach}
-                disabled={disabled}
-                hitSlop={{ top: 6, bottom: 6 }}
-                accessibilityRole="button"
-                accessibilityLabel="Attach files"
-                style={({ pressed }) => [s.attach, pressed && s.chipPressed]}
-              >
-                <Paperclip size={17} strokeWidth={1.85} color={disabled ? t.colors.fgFaint : t.colors.fgSubtle} />
-              </Pressable>
-            )
-          : null}
-        {dictation.busy || props.draftOnly
-          ? null
-          : (
-              <>
-                <Chip
-                  label={`${label}${effortText ? ` · ${effortText}` : ''}`}
-                  lead={<AgentIcon agent={agent} size={13} />}
-                  a11y={`Model: ${label}${effortText ? `, effort ${effortText}` : ''}`}
-                  onPress={() => setSheet('model')}
-                  disabled={!onModelChange && !onEffortChange}
-                />
-                <Chip
-                  label={narrow ? null : PERMISSION_MODES[mode].label}
-                  lead={<ModeIcon size={14} strokeWidth={1.85} color={mode === 'auto' ? t.colors.accentInk : t.colors.fgSubtle} />}
-                  a11y={`Permissions: ${PERMISSION_MODES[mode].label}`}
-                  onPress={() => setSheet('mode')}
-                  disabled={!onModeChange}
-                />
-              </>
-            )}
-        <View style={s.spacer} />
-        {props.context !== undefined && props.onContext && !dictation.busy
-          ? <ContextButton usage={props.context} pending={props.contextPending} agentName={name} onPress={props.onContext} />
-          : null}
-        {disabled
-          ? null
-          : (
-              <Pressable
-                onPress={dictation.toggle}
-                disabled={dictation.phase === 'stopping' || dictation.phase === 'starting'}
-                hitSlop={6}
-                accessibilityRole="button"
-                accessibilityLabel={micLabel}
-                accessibilityHint={dictation.busy ? undefined : 'Speak to add to the message'}
-                accessibilityState={{ selected: listening, busy: dictation.phase === 'stopping' }}
-                style={({ pressed }) => [s.mic, (listening || pressed) && s.micOn]}
-              >
-                {dictation.phase === 'stopping'
-                  ? <Spinner size={14} />
-                  : listening
-                    ? <Square size={10} fill={t.colors.fg} color={t.colors.fg} />
-                    : <Mic size={18} strokeWidth={1.85} color={t.colors.fgSubtle} />}
-              </Pressable>
-            )}
-        {running
-          ? (
-              <Pressable
-                onPress={() => { haptic('medium'); onStop?.() }}
-                hitSlop={4}
-                accessibilityRole="button"
-                accessibilityLabel="Stop"
-                style={({ pressed }) => [s.send, s.stop, pressed && s.stopPressed]}
-              >
-                <Square size={12} fill={t.colors.bgCanvas} color={t.colors.bgCanvas} />
-              </Pressable>
-            )
-          : null}
-        {!props.draftOnly && (!running || canSend)
-          ? (
-              <Pressable
-                onPress={send}
-                disabled={!canSend}
-                hitSlop={4}
-                accessibilityRole="button"
-                accessibilityLabel={running ? 'Add to the queue' : 'Send'}
-                accessibilityState={{ disabled: !canSend }}
-                style={({ pressed }) => [s.send, canSend ? s.sendOn : s.sendOff, pressed && canSend && s.sendPressed]}
-              >
-                <ArrowUp size={19} strokeWidth={2.25} color={canSend ? t.colors.accentFg : t.colors.fgFaint} />
-              </Pressable>
-            )
-          : null}
-      </View>
-
-      <Sheet visible={sheet === 'model'} onClose={() => setSheet(null)} title="Model"
-        action={catalog.loading
-          ? <Spinner label="Refreshing models" />
-          : catalog.refresh && <IconButton icon={RefreshCw} size="sm" label="Refresh models" onPress={catalog.refresh} />}>
-        {catalog.failed ? <Text variant="caption" tone="subtle" style={s.modelWarning}>Couldn’t refresh models. Some choices may be missing.</Text> : null}
-        <ListSection>
-          {!current ? <ListRow title={label} subtitle="Current model" accessory="check" /> : null}
-          {sheet === 'model' && catalog.models.map(m => (
-            <ListRow
-              key={m.id}
-              title={m.label}
-              subtitle={m.hint}
-              subtitleLines={2}
-              accessory={m.id === model ? 'check' : 'none'}
-              onPress={() => {
-                haptic('select')
-                onModelChange?.(m.id, m.efforts ?? [])
-              }}
-            />
-          ))}
-        </ListSection>
-        {efforts.length && onEffortChange
-          ? (
-              <ListSection title="Effort" footer={`How hard ${name} thinks before it answers. Default leaves it to ${name}.`} style={s.gap}>
-                {[null, ...efforts].map(e => (
-                  <ListRow
-                    key={e ?? 'default'}
-                    title={e ? effortLabel(e) : 'Default'}
-                    subtitle={!e && current?.defaultEffort ? effortLabel(current.defaultEffort) : undefined}
-                    accessory={e === effort ? 'check' : 'none'}
-                    onPress={() => { haptic('select'); onEffortChange(e) }}
-                  />
-                ))}
-              </ListSection>
-            )
-          : null}
-      </Sheet>
-
-      <Sheet visible={sheet === 'mode'} onClose={() => setSheet(null)} title="Permissions">
-        <ListSection footer="Applies from the next message.">
-          {(Object.keys(PERMISSION_MODES) as PermissionMode[]).map((k) => {
-            const m = PERMISSION_MODES[k]
-            const Icon = m.icon
-            return (
-              <ListRow
-                key={k}
-                title={m.label}
-                subtitle={m.hint}
-                leading={<Icon size={20} strokeWidth={1.75} color={k === 'auto' ? t.colors.accentInk : t.colors.fgSubtle} />}
-                accessory={k === mode ? 'check' : 'none'}
-                onPress={() => {
-                  haptic('select')
-                  onModeChange?.(k)
-                  setSheet(null)
-                }}
+              <ComposerNotice
+                text={notice.text}
+                error={notice.tone === 'error'}
+                onDismiss={dictation.clearNotice}
+                action={notice.settings
+                  ? <Button label={tr(notice.settings === 'system' ? 'm.composer.openSettings' : 'm.composer.voiceSettings')} size="sm" onPress={openFix} />
+                  : undefined}
               />
             )
-          })}
-        </ListSection>
-      </Sheet>
-      </View>
+          : null}
+        {files.length
+          ? (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.trayBox} contentContainerStyle={s.tray} keyboardShouldPersistTaps="handled">
+                {files.map(f => <FileChip key={f.key} file={f} onRemove={props.onRemoveAttachment} />)}
+              </ScrollView>
+            )
+          : null}
+        <TextInput
+          ref={input}
+          value={value}
+          onChangeText={onChangeText}
+          placeholder={placeholder}
+          placeholderTextColor={t.colors.fgSubtle}
+          selectionColor={t.colors.accent}
+          cursorColor={t.colors.accent}
+          keyboardAppearance={t.dark ? 'dark' : 'light'}
+          multiline
+          editable={!disabled && !dictation.busy}
+          autoFocus={autoFocus}
+          maxFontSizeMultiplier={1.4}
+          accessibilityLabel={placeholder}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          onSelectionChange={(e) => { selection.current = e.nativeEvent.selection }}
+          style={[s.input, Platform.OS === 'web' && s.web]}
+        />
+        <View style={s.bar}>
+          {dictation.busy
+            ? (
+                <>
+                  <IconButton icon={X} edge="start" label={tr('chat.composer.discard')} onPress={dictation.discard} />
+                  <Recording phase={dictation.phase} seconds={dictation.seconds} level={dictation.levels ? dictation.level : null} simulated={dictation.kind === 'simulated'} />
+                </>
+              )
+            : props.draftOnly
+              ? null
+              : own
+                ? <View style={s.words}>{props.controls}</View>
+              : (
+                  <View style={s.words}>
+                    <TextButton
+                      label={shownModel}
+                      a11y={`${name}: ${shownModel}${effortText ? `, ${tr('chat.effort.is', { level: effortText })}` : ''}`}
+                      onPress={() => setSheet('model')}
+                      disabled={!onModelChange && !onEffortChange}
+                    />
+                    <TextButton
+                      label={PERMISSION_MODES[mode].label}
+                      a11y={tr('chat.composer.permissions', { mode: PERMISSION_MODES[mode].label })}
+                      onPress={() => setSheet('mode')}
+                      disabled={!onModeChange}
+                    />
+                  </View>
+                )}
+          <View style={s.tools}>
+            {short && !dictation.busy ? <ContextButton usage={short} agentName={name} onPress={props.onContext!} /> : null}
+            {!dictation.busy && props.onAttach
+              ? <IconButton icon={Paperclip} label={tr('m.composer.attachFiles')} disabled={disabled} onPress={props.onAttach} />
+              : null}
+            {disabled
+              ? null
+              : dictation.phase === 'stopping'
+                ? <View style={s.target}><Spinner label={micLabel} /></View>
+                : (
+                    <IconButton
+                      icon={listening ? Square : Mic}
+                      label={micLabel}
+                      active={listening}
+                      edge={props.draftOnly ? 'end' : undefined}
+                      disabled={dictation.phase === 'starting'}
+                      onPress={dictation.toggle}
+                    />
+                  )}
+            {running && onStop ? <Button label={tr('chat.stop')} size="sm" haptic="medium" onPress={onStop} /> : null}
+            {props.draftOnly
+              ? null
+              : (
+                  <Pressable
+                    onPress={send}
+                    disabled={!canSend}
+                    accessibilityRole="button"
+                    accessibilityLabel={tr(steer ? 'chat.queue.steer' : running ? 'chat.composer.queue' : 'chat.composer.send')}
+                    accessibilityState={{ disabled: !canSend }}
+                    style={s.target}
+                  >
+                    {({ pressed }) => (
+                      <View style={[s.send, canSend && s.sendOn, canSend && pressed && s.sendPressed]}>
+                        <ArrowUp size={icon.size} strokeWidth={icon.stroke} color={sendInk} />
+                      </View>
+                    )}
+                  </Pressable>
+                )}
+          </View>
+        </View>
+      </ComposerBox>
+
+      {props.draftOnly || own
+        ? null
+        : (
+            <>
+              <RunSheet
+                visible={sheet === 'model'}
+                onClose={() => setSheet(null)}
+                agent={agent}
+                model={model}
+                effort={effort}
+                catalog={catalog}
+                onModel={onModelChange}
+                onEffort={onEffortChange}
+                context={props.context}
+                contextPending={props.contextPending}
+                onContext={props.onContext && (() => { setTimeout(props.onContext!, SHEET_GONE) })}
+                onAsk={props.workdir ? () => { setTimeout(() => setSheet('ask'), SHEET_GONE) } : undefined}
+              />
+              <ModeSheet visible={sheet === 'mode'} onClose={() => setSheet(null)} value={mode} onChange={onModeChange} />
+              {sheet === 'ask' && props.workdir ? <AskPicker path={props.workdir} close={() => setSheet(null)} choose={ask} /> : null}
+            </>
+          )}
     </>
   )
 }
 
-/**
- * One attached file over the input: its preview (or a file icon), its name, and a remove button.
- * Uploading dims it under a spinner; a failed one shows why in error ink until removed.
- */
+/** One attached file over the input: its preview (or a file icon), its name, what went wrong, and a cross. */
 function FileChip({ file, onRemove }: { file: ComposerAttachment; onRemove?: (key: string) => void }) {
   const t = useTheme()
+  const tr = useT()
   const s = useStyles()
   const failed = file.state === 'error'
+  const why = file.error ?? tr('m.composer.notAttached')
+  const said = failed ? `${file.name}, ${why}` : file.state === 'uploading' ? tr('chat.composer.attachingName', { name: file.name }) : file.name
   return (
-    <View style={[s.file, failed && s.fileFailed]} accessibilityLabel={`${file.name}${failed ? `, not attached: ${file.error ?? ''}` : file.state === 'uploading' ? ', uploading' : ''}`}>
-      <View style={s.fileThumb}>
-        {file.thumb
-          ? <Image source={{ uri: file.thumb }} style={[s.fileImage, file.state === 'uploading' && s.dim]} />
-          : <FileText size={18} strokeWidth={1.75} color={t.colors.fgSubtle} />}
-        {file.state === 'uploading' ? <View style={s.fileBusy}><Spinner size={14} /></View> : null}
+    <View style={s.file}>
+      <View style={s.fileWhat} accessible accessibilityLabel={said}>
+        <View style={s.fileThumb}>
+          {file.state === 'uploading'
+            ? <Spinner size={14} />
+            : file.thumb
+              ? <Image source={{ uri: file.thumb }} style={s.fileImage} />
+              : <FileText size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />}
+        </View>
+        <View style={s.fileText}>
+          <Text variant="caption" numberOfLines={1} maxFontSizeMultiplier={1.3}>{file.name}</Text>
+          {failed ? <Text variant="caption" tone="error" numberOfLines={1} maxFontSizeMultiplier={1.3}>{why}</Text> : null}
+        </View>
       </View>
-      <View style={s.fileText}>
-        <Text variant="caption" numberOfLines={1} maxFontSizeMultiplier={1.2}>{file.name}</Text>
-        {failed
-          ? (
-              <View style={s.fileError}>
-                <CircleAlert size={11} strokeWidth={2} color={t.colors.ripeErrorFg} />
-                <Text variant="micro" tone="error" numberOfLines={1} maxFontSizeMultiplier={1.2} style={{ flexShrink: 1 }}>{file.error ?? 'Not attached'}</Text>
-              </View>
-            )
-          : null}
-      </View>
-      {onRemove
-        ? (
-            <Pressable
-              onPress={() => onRemove(file.key)}
-              hitSlop={10}
-              accessibilityRole="button"
-              accessibilityLabel={`Remove ${file.name}`}
-              style={({ pressed }) => [s.fileRemove, pressed && s.chipPressed]}
-            >
-              <X size={13} strokeWidth={2.25} color={t.colors.fgSubtle} />
-            </Pressable>
-          )
-        : null}
+      {onRemove ? <IconButton icon={X} size="sm" label={tr('chat.composer.remove', { name: file.name })} onPress={() => onRemove(file.key)} /> : null}
     </View>
   )
 }
 
 /** Five bars, each lit once the level passes its step (the desktop's meter). */
 const STEPS = [0.08, 0.2, 0.35, 0.55, 0.75]
+const DOT = 8
 
 /**
- * The recording state in the bar, where the chips were: a dot in Bruise Red pulsing slowly (still
- * under Reduce Motion), the clock, and the input level; "Finishing…" while the last words come in.
+ * The recording state in the bar, where the model was: a red dot pulsing slowly (still under Reduce Motion), the clock,
+ * and the input level; "Finishing" while the last words come in.
  */
 function Recording({ phase, seconds, level, simulated }: { phase: string; seconds: number; level: number | null; simulated: boolean }) {
   const t = useTheme()
+  const tr = useT()
   const s = useStyles()
   const reduced = useReducedMotion()
   const pulse = useRef(new Animated.Value(1)).current
@@ -428,14 +358,14 @@ function Recording({ phase, seconds, level, simulated }: { phase: string; second
   if (phase === 'stopping') {
     return (
       <View style={s.rec} accessibilityLiveRegion="polite">
-        <Text variant="caption" tone="subtle" maxFontSizeMultiplier={1.3}>Finishing…</Text>
+        <Text variant="bodySm" tone="subtle" numberOfLines={1} maxFontSizeMultiplier={1.3}>{tr('m.composer.finishing')}</Text>
       </View>
     )
   }
   return (
-    <View style={s.rec} accessible accessibilityLabel={phase === 'starting' ? 'Starting dictation' : `Listening, ${seconds} seconds`}>
+    <View style={s.rec} accessible accessibilityLabel={`${tr('chat.composer.recording')}, ${clock(seconds)}`}>
       <Animated.View style={[s.recDot, { opacity: pulse }]} />
-      <Text variant="caption" tone="muted" tabular maxFontSizeMultiplier={1.3}>{clock(seconds)}</Text>
+      <Text variant="bodySm" tone="muted" tabular maxFontSizeMultiplier={1.3}>{clock(seconds)}</Text>
       {level !== null
         ? (
             <View style={s.meter}>
@@ -445,161 +375,100 @@ function Recording({ phase, seconds, level, simulated }: { phase: string; second
             </View>
           )
         : null}
-      {simulated ? <Badge label="Simulated" dashed /> : null}
+      {simulated ? <Badge label={tr('shell.usage.simulated')} style={s.shrink} /> : null}
     </View>
   )
 }
 
-/**
- * Under this width the permissions chip shows its icon only, so the model keeps its name: the
- * desktop composer's container rule (under 400px), for a phone with the microphone in the bar.
- */
-const NARROW = 400
-
-/** A picker chip: no fill at rest, subtle ink, a small chevron; pressed adds the Hover Wash. */
-function Chip({ label, lead, a11y, onPress, disabled }: { label: string | null; lead?: ReactNode; a11y: string; onPress: () => void; disabled?: boolean }) {
+/** The model or the permissions: a word that opens its sheet, always whole. */
+export function TextButton({ label, a11y, onPress, disabled }: { label: string; a11y: string; onPress: () => void; disabled?: boolean }) {
   const t = useTheme()
   const s = useStyles()
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled}
-      hitSlop={{ top: 6, bottom: 6 }}
+      hitSlop={{ top: SLOP, bottom: SLOP }}
       accessibilityRole="button"
       accessibilityLabel={a11y}
-      style={({ pressed }) => [s.chip, pressed && s.chipPressed]}
+      accessibilityState={{ disabled: !!disabled }}
+      style={({ pressed }) => [s.word, pressed && s.wordPressed]}
     >
-      {lead}
-      {label === null ? null : <Text variant="caption" tone="subtle" numberOfLines={1} maxFontSizeMultiplier={1.3} style={s.chipText}>{label}</Text>}
-      {disabled ? null : <ChevronDown size={13} strokeWidth={2} color={t.colors.fgFaint} />}
+      <Text variant="bodySm" tone="muted" numberOfLines={2} maxFontSizeMultiplier={1.3} style={s.shrink}>{label}</Text>
+      {disabled ? null : <View style={s.chevron}><ChevronDown size={icon.small} strokeWidth={icon.stroke} color={t.colors.fgSubtle} /></View>}
     </Pressable>
   )
 }
 
+/** Around a word, so its pressed fill has room; the word itself keeps the edge. */
+const WORD_PAD = space[1]
+/** Above and below a word: its target is 44pt high. */
+const SLOP = (height.row - height.small) / 2
+
 const useStyles = makeStyles(t => ({
-  box: {
-    gap: space[1],
-    paddingTop: space[3],
-    paddingBottom: space[2],
-    paddingLeft: space[3],
-    paddingRight: space[2],
-    backgroundColor: t.colors.bgPanel,
-    backgroundImage: t.paint.island,
-    borderWidth: 1,
-    borderColor: t.colors.line,
-    borderRadius: t.radius.lg,
-    borderCurve: 'continuous',
-    boxShadow: t.shadow.soft,
-  },
-  focused: { borderColor: t.colors.lineStrong, boxShadow: `${t.shadow.soft}, 0px 0px 0px 3px ${t.colors.accentSoft}` },
   input: {
-    minHeight: 24,
-    maxHeight: 160,
-    paddingHorizontal: space[1],
-    paddingTop: 0,
+    minHeight: 2 * t.type.chat.lineHeight + space[3],
+    maxHeight: 6 * t.type.chat.lineHeight + space[3],
+    paddingHorizontal: COMPOSER_PAD,
+    paddingTop: space[2],
     paddingBottom: space[1],
-    ...t.fonts.regular,
-    fontSize: t.fontSize.body,
-    lineHeight: Math.round(t.fontSize.body * 1.45),
+    ...t.type.chat,
     color: t.colors.fg,
     textAlignVertical: 'top',
   },
-  /** The browser's own focus outline: the box's border and halo already show focus. */
-  web: { outlineStyle: 'solid', outlineWidth: 0 },
-  bar: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  spacer: { flex: 1 },
-  chip: {
+  /** The browser's own focus outline: the box's line already shows focus. There the field has to be told to grow with its text. */
+  web: { outlineStyle: 'solid', outlineWidth: 0, ...({ fieldSizing: 'content' } as object) },
+  // The words lead and stay whole. Where they and the buttons do not fit on one line, the buttons go under them.
+  bar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', minHeight: height.row, paddingHorizontal: COMPOSER_PAD },
+  words: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: space[2], rowGap: SLOP * 2, paddingVertical: SLOP, maxWidth: '100%', marginHorizontal: -WORD_PAD },
+  tools: { flexDirection: 'row', alignItems: 'center', marginLeft: 'auto' },
+  shrink: { flexShrink: 1 },
+  chevron: { flexShrink: 0 },
+  word: {
+    flexShrink: 1,
+    minWidth: height.row,
+    minHeight: height.small,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    minHeight: 32,
-    paddingLeft: space[2],
-    paddingRight: 6,
+    gap: 2,
+    paddingHorizontal: WORD_PAD,
     borderRadius: t.radius.sm,
     borderCurve: 'continuous',
-    flexShrink: 1,
-    minWidth: 0,
   },
-  chipPressed: { backgroundColor: t.colors.bgHover },
-  chipText: { ...t.fonts.medium, flexShrink: 1 },
+  wordPressed: { backgroundColor: t.colors.bgHover },
+  target: { width: height.row, height: height.row, alignItems: 'center', justifyContent: 'center', marginRight: -(height.row - height.small) / 2 },
   send: {
-    width: 36,
-    height: 36,
-    marginLeft: space[1],
+    width: height.small,
+    height: height.small,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: t.radius.md,
+    borderRadius: t.radius.sm,
     borderCurve: 'continuous',
+    backgroundColor: t.colors.bgActive,
   },
   sendOn: { backgroundColor: t.colors.accent, backgroundImage: t.paint.accent },
-  sendPressed: { backgroundColor: t.colors.accentStrong, backgroundImage: t.paint.accentHover, transform: [{ scale: 0.94 }] },
-  sendOff: { backgroundColor: t.colors.bgActive },
-  stop: { backgroundColor: t.colors.fg },
-  /** The microphone: quiet at rest like the chips, Active Wash while it listens (the desktop's). */
-  /** 32pt like the paperclip, 44 with its hit slop. */
-  mic: {
-    width: 32,
-    height: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: t.radius.md,
-    borderCurve: 'continuous',
-  },
-  micOn: { backgroundColor: t.colors.bgActive },
-  rec: { flexDirection: 'row', alignItems: 'center', gap: space[2], paddingLeft: space[1], flexShrink: 1, minWidth: 0 },
-  recDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: t.colors.ripeError },
+  sendPressed: { backgroundColor: t.colors.accentStrong, backgroundImage: t.paint.accentHover },
+  rec: { flexDirection: 'row', alignItems: 'center', gap: space[2], flexShrink: 1, minWidth: 0 },
+  recDot: { width: DOT, height: DOT, borderRadius: DOT / 2, backgroundColor: t.colors.ripeError },
   meter: { flexDirection: 'row', alignItems: 'center', gap: 2, height: 12 },
-  level: { width: 2, borderRadius: t.radius.pill },
-  notice: { flexDirection: 'row', alignItems: 'flex-start', gap: space[2], paddingHorizontal: space[1], paddingBottom: space[1] },
-  noticeIcon: { marginTop: 2 },
-  noticeText: { flex: 1 },
-  noticeAction: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: t.radius.xs, marginTop: -2 },
-  stopPressed: { backgroundColor: t.colors.fgMuted, transform: [{ scale: 0.94 }] },
-  modelWarning: { marginBottom: space[2] },
-  gap: { marginTop: space[5] },
-  attach: {
-    width: 32,
-    height: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: t.radius.sm,
-    borderCurve: 'continuous',
-  },
-  tray: { gap: space[2], paddingBottom: space[2], paddingRight: space[1] },
+  level: { width: 2, borderRadius: 1 },
+  trayBox: { flexGrow: 0 },
+  tray: { gap: space[2], paddingTop: COMPOSER_PAD, paddingHorizontal: COMPOSER_PAD },
   file: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space[2],
-    maxWidth: 220,
-    padding: 4,
-    paddingRight: space[2],
-    backgroundColor: t.colors.bgInset,
-    borderWidth: 1,
-    borderColor: t.colors.lineSoft,
-    borderRadius: t.radius.md,
-    borderCurve: 'continuous',
-  },
-  fileFailed: { borderColor: t.colors.errorLine, backgroundColor: t.colors.errorWash },
-  fileThumb: {
-    width: 36,
-    height: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-    backgroundColor: t.colors.bgActive,
+    maxWidth: 240,
+    minHeight: height.row,
+    paddingLeft: space[1],
+    paddingRight: space[1],
+    backgroundColor: t.colors.bgRaised,
+    borderWidth: line.box,
+    borderColor: t.colors.line,
     borderRadius: t.radius.sm,
     borderCurve: 'continuous',
   },
-  fileImage: { width: 36, height: 36 },
-  dim: { opacity: 0.45 },
-  fileBusy: { position: 'absolute', inset: 0, alignItems: 'center', justifyContent: 'center' },
-  fileText: { flexShrink: 1, minWidth: 0, gap: 1 },
-  fileError: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  fileRemove: {
-    width: 22,
-    height: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 11,
-  },
+  fileWhat: { flexShrink: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: space[2] },
+  fileThumb: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', borderRadius: t.radius.xs },
+  fileImage: { width: 34, height: 34 },
+  fileText: { flexShrink: 1, minWidth: 0 },
 }))

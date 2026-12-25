@@ -6,19 +6,21 @@
  *
  * A scheme in tokens.css is a few custom properties (`--hue-ground`, `--ground-tint`, the accent
  * family) that the theme blocks turn into colours. This reads those blocks the way a browser does
- * for the root element (matching rules, the cascade by specificity then source order, `var()` and
- * `calc()`), resolves every `oklch()` to sRGB (`oklch.ts`), and adds the few `color-mix()` values
- * the desktop computes in components. Plain TypeScript (runs in Node, no dependencies).
+ * for the root element (matching rules, the cascade by specificity then source order, aliases through
+ * `var()`, `calc()`), resolves hex, `rgb()`, `oklch()` and `color-mix()` to sRGB (`oklch.ts`), and adds a
+ * few washes the phone needs as colours. Anything it does not know stops it with the token's name.
+ * Plain TypeScript (runs in Node, no dependencies).
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { hex, mixOklch, oklchToRgb, type Oklch } from './oklch.ts'
+import { hex, mixOklab, mixOklch, oklchToRgb, rgbToOklch, translucent, type Oklch, type Rgb } from './oklch.ts'
 
 const CSS = fileURLToPath(new URL('../../app/assets/css/tokens.css', import.meta.url))
 const OUT = fileURLToPath(new URL('../src/theme/schemes.generated.ts', import.meta.url))
 
+/** The desktop's schemes in the order its settings show them (`SettingsAppearance.vue`): solid ones, then gradients. */
 export const SCHEMES = [
-  'mango', 'blue', 'teal', 'green', 'purple', 'pink', 'red', 'slate', 'uchiha', 'graphite',
+  'mango', 'slate', 'blue', 'teal', 'green', 'purple', 'pink', 'red', 'uchiha', 'ink', 'cocoa', 'neon', 'solar',
   'dusk', 'fjord', 'midnight', 'iris', 'ember', 'fern', 'ripen', 'blush', 'grove',
 ] as const
 export type Scheme = typeof SCHEMES[number]
@@ -51,8 +53,10 @@ function matches(selector: string, theme: Theme, scheme: Scheme): number | null 
   let best: number | null = null
   for (const sel of selector.split(',').map(s => s.trim())) {
     if (/\s/.test(sel)) continue
-    const t = /\[data-theme='(\w+)'\]/.exec(sel)
-    const s = /\[data-scheme='(\w+)'\]/.exec(sel)
+    // Text size, corners, motion and fonts have attributes of their own; the phone scales those itself (`look.ts`).
+    if (/\[data-(?!theme\b|scheme\b)/.test(sel)) continue
+    const t = /\[data-theme='([\w-]+)'\]/.exec(sel)
+    const s = /\[data-scheme='([\w-]+)'\]/.exec(sel)
     if (t && t[1] !== theme) continue
     if (s && s[1] !== scheme) continue
     best = Math.max(best ?? 0, specificity(sel))
@@ -75,116 +79,185 @@ function cascade(rules: Rule[], theme: Theme, scheme: Scheme): Map<string, strin
 
 /* ---------- evaluating values ---------- */
 
-const num = (s: string, vars: Map<string, string>): number => {
-  const t = s.trim()
-  const v = /^var\(--([\w-]+)\)$/.exec(t)
-  if (v) return num(vars.get(`--${v[1]}`) ?? '', vars)
-  const calc = /^calc\((.*)\)$/.exec(t)
-  if (calc) return calc[1]!.split('*').reduce((p, f) => p * num(f, vars), 1)
-  const n = Number(t)
-  if (Number.isNaN(n)) throw new Error(`not a number: ${s}`)
-  return n
-}
+type Vars = Map<string, string>
 
-/** `oklch(L C H / A)` with `var()` and `calc()` inside. */
-function oklchOf(value: string, vars: Map<string, string>): { color: Oklch; alpha: number } {
-  const m = /^oklch\((.*)\)$/.exec(value.trim())
-  if (!m) throw new Error(`not oklch: ${value}`)
-  const [parts, alpha] = m[1]!.split('/')
-  // Split on spaces that are not inside parentheses.
-  const words: string[] = []
-  let depth = 0
-  let cur = ''
-  for (const ch of parts!.trim()) {
-    if (ch === '(') depth++
-    if (ch === ')') depth--
-    if (ch === ' ' && depth === 0) { if (cur) words.push(cur); cur = '' } else cur += ch
-  }
-  if (cur) words.push(cur)
-  const [l, c, h] = words.map(w => num(w, vars))
-  return { color: { l: l!, c: c!, h: h! }, alpha: alpha === undefined ? 1 : num(alpha, vars) }
-}
-
-const alphaText = (a: number) => String(Math.round(a * 1000) / 1000)
-const rgba = (rgb: number[], a: number) => `rgba(${rgb.join(', ')}, ${alphaText(a)})`
-
-/** A colour token as the string React Native takes: `#rrggbb`, or `rgba()` when translucent. */
-function colorToken(value: string, vars: Map<string, string>): string {
-  if (value.startsWith('#')) return value
-  const { color, alpha } = oklchOf(value, vars)
-  const rgb = oklchToRgb(color)
-  return alpha >= 1 ? hex(rgb) : rgba(rgb, alpha)
-}
-
-/** Keep the desktop angle and resolve both stops to sRGB for React Native's backgroundImage. */
-function gradient(value: string, vars: Map<string, string>) {
-  const m = /^linear-gradient\((\d+deg) in oklab, (oklch\(.+?\)) 0%, (oklch\(.+?\)) 100%\)$/.exec(value)
-  if (!m) throw new Error(`Unsupported gradient: ${value}`)
-  return `linear-gradient(${m[1]}, ${colorToken(m[2]!, vars)}, ${colorToken(m[3]!, vars)})`
-}
-
-/** A box-shadow made of oklch colours: each layer as `x y blur spread rgba()` (React Native's `boxShadow`). */
-function shadowToken(value: string, vars: Map<string, string>): string {
-  const layers: string[] = []
+/** Splits on a separator that is not inside parentheses. */
+function split(value: string, sep: ',' | ' ' | '/'): string[] {
+  const out: string[] = []
   let depth = 0
   let cur = ''
   for (const ch of value) {
     if (ch === '(') depth++
     if (ch === ')') depth--
-    if (ch === ',' && depth === 0) { layers.push(cur.trim()); cur = '' } else cur += ch
+    if (ch === sep && depth === 0) { out.push(cur.trim()); cur = '' } else cur += ch
   }
-  layers.push(cur.trim())
-  return layers.map((layer) => {
-    const at = layer.indexOf('oklch(')
-    const lengths = layer.slice(0, at).trim().split(/\s+/).map(v => (v === '0' ? '0px' : v))
+  out.push(cur.trim())
+  return out.filter(Boolean)
+}
+
+/** Every `var(--x)` replaced by what it stands for: aliases, hues and scales, however deep. */
+function resolve(value: string, vars: Vars, seen: string[] = []): string {
+  return value.replace(/var\(\s*(--[\w-]+)\s*\)/g, (_, name: string) => {
+    if (seen.includes(name)) throw new Error(`${name} refers to itself`)
+    const v = vars.get(name)
+    if (v === undefined) throw new Error(`${name} is not set`)
+    return resolve(v, vars, [...seen, name])
+  }).replace(/\s+/g, ' ').trim()
+}
+
+function num(s: string): number {
+  const calc = /^calc\((.*)\)$/.exec(s)
+  if (calc) return calc[1]!.split('*').reduce((p, f) => p * num(f.trim()), 1)
+  const n = s.endsWith('%') ? Number(s.slice(0, -1)) / 100 : Number(s)
+  if (!s || Number.isNaN(n)) throw new Error(`not a number: "${s}"`)
+  return n
+}
+
+interface Color { color: Oklch; alpha: number }
+
+/** A colour with no `var()` left in it: hex, `rgb(r g b / a)`, `oklch(l c h / a)`, `transparent`, or a `color-mix()` of two. */
+function parseColor(value: string): Color {
+  const h = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(value)
+  if (h) return { color: rgbToOklch([1, 2, 3].map(i => parseInt(h[i]!, 16)) as Rgb), alpha: 1 }
+  if (value === 'transparent') return { color: { l: 0, c: 0, h: 0 }, alpha: 0 }
+  const fn = /^(oklch|rgb|color-mix)\((.*)\)$/.exec(value)
+  if (!fn) throw new Error(`not a colour: "${value}"`)
+  if (fn[1] === 'color-mix') return parseMix(fn[2]!)
+  const [channels, alpha, more] = split(fn[2]!, '/')
+  const c = split(channels ?? '', ' ').map(num)
+  if (c.length !== 3 || more !== undefined) throw new Error(`not a colour: "${value}"`)
+  return {
+    color: fn[1] === 'rgb' ? rgbToOklch(c as Rgb) : { l: c[0]!, c: c[1]!, h: c[2]! },
+    alpha: alpha === undefined ? 1 : num(alpha),
+  }
+}
+
+function parseMix(args: string): Color {
+  const [space, ...sides] = split(args, ',')
+  const mix = space === 'in oklab' ? mixOklab : space === 'in oklch' ? mixOklch : null
+  if (!mix || sides.length !== 2) throw new Error(`not a color-mix() this script knows: "${args}"`)
+  const [a, b] = sides.map((side) => {
+    const m = /^(.*?)(?:\s+([\d.]+)%)?$/.exec(side)!
+    return { ...parseColor(m[1]!), pct: m[2] === undefined ? null : Number(m[2]) / 100 }
+  }) as [Color & { pct: number | null }, Color & { pct: number | null }]
+  const w = a.pct ?? (b.pct === null ? 0.5 : 1 - b.pct)
+  if (a.pct !== null && b.pct !== null && Math.abs(a.pct + b.pct - 1) > 1e-6) throw new Error(`the shares of a color-mix() must add up to 100%: "${args}"`)
+  // Mixed with nothing, a colour only gets more transparent.
+  if (b.alpha === 0) return { color: a.color, alpha: a.alpha * w }
+  if (a.alpha === 0) return { color: b.color, alpha: b.alpha * (1 - w) }
+  if (a.alpha !== 1 || b.alpha !== 1) throw new Error(`a color-mix() of translucent colours: "${args}"`)
+  return { color: mix(a.color, b.color, w), alpha: 1 }
+}
+
+const alphaText = (a: number) => String(Math.round(a * 1000) / 1000)
+const rgba = (rgb: number[], a: number) => `rgba(${rgb.join(', ')}, ${alphaText(a)})`
+
+/** A colour as the string React Native takes: `#rrggbb`, or `rgba()` when translucent (as it comes out on `ground`). */
+function text({ color, alpha }: Color, ground: Rgb): string {
+  if (alpha >= 1) return hex(oklchToRgb(color))
+  const seen = translucent(color, alpha, ground)
+  return rgba(seen.rgb, seen.alpha)
+}
+
+/**
+ * `linear-gradient(<angle> in oklab, <colour> <n>%, …)` for React Native's `backgroundImage`, which blends in sRGB:
+ * where that would drift from oklab by more than a step, stops in between hold the colour.
+ */
+function gradient(value: string): string {
+  const m = /^linear-gradient\((.*)\)$/.exec(value)
+  const [head, ...rest] = m ? split(m[1]!, ',') : []
+  const angle = /^(\d+deg) in oklab$/.exec(head ?? '')?.[1]
+  if (!angle || rest.length < 2) throw new Error(`not a gradient this script knows: "${value}"`)
+  const stops = rest.map((s) => {
+    const at = /^(.*) ([\d.]+)%$/.exec(s)
+    if (!at) throw new Error(`a gradient stop without a place: "${s}"`)
+    const c = parseColor(at[1]!)
+    if (c.alpha !== 1) throw new Error(`a translucent gradient stop: "${s}"`)
+    return { color: c.color, at: Number(at[2]) }
+  })
+  type Stop = typeof stops[number]
+  const between = (a: Stop, b: Stop, depth: number): Stop[] => {
+    const mid: Stop = { color: mixOklab(a.color, b.color, 0.5), at: (a.at + b.at) / 2 }
+    const [x, y, z] = [a, b, mid].map(s => oklchToRgb(s.color)) as [Rgb, Rgb, Rgb]
+    if (depth === 0 || z.every((v, i) => Math.abs(v - (x[i]! + y[i]!) / 2) <= 1)) return []
+    return [...between(a, mid, depth - 1), mid, ...between(mid, b, depth - 1)]
+  }
+  const all = stops.flatMap((s, i) => (i === 0 ? [s] : [...between(stops[i - 1]!, s, 3), s]))
+  return `linear-gradient(${angle}, ${all.map(s => `${hex(oklchToRgb(s.color))} ${s.at}%`).join(', ')})`
+}
+
+/** A box-shadow, each layer as `x y blur spread colour` (React Native's `boxShadow`). */
+function shadow(value: string, ground: Rgb): string {
+  return split(value, ',').map((layer) => {
+    const words = split(layer, ' ')
+    const lengths = words.slice(0, -1).map(v => (v === '0' ? '0px' : v))
+    if (lengths.length < 3 || lengths.length > 4 || lengths.some(v => !/^-?[\d.]+px$/.test(v))) throw new Error(`not a shadow: "${layer}"`)
     if (lengths.length === 3) lengths.push('0px')
-    return `${lengths.join(' ')} ${colorToken(layer.slice(at), vars)}`
+    return `${lengths.join(' ')} ${text(parseColor(words.at(-1)!), ground)}`
   }).join(', ')
 }
 
 /* ---------- the palette ---------- */
 
-const camel = (name: string) => name.replace(/^--/, '').replace(/-(\w)/g, (_, c: string) => c.toUpperCase())
+const camel = (name: string) => name.replace(/-(\w)/g, (_, c: string) => c.toUpperCase())
 
-const COLOR_TOKENS = [
-  'bg-app', 'bg-canvas', 'bg-panel', 'bg-raised', 'bg-inset', 'bg-hover', 'bg-active',
+export const COLOR_TOKENS = [
+  'bg-app', 'bg-canvas', 'bg-panel', 'bg-raised', 'bg-inset', 'bg-quote', 'bg-code', 'bg-hover', 'bg-active',
   'line', 'line-soft', 'line-strong',
   'fg', 'fg-muted', 'fg-subtle', 'fg-faint',
   'accent', 'accent-strong', 'accent-fg', 'accent-ink', 'accent-soft', 'accent-line',
-  'ripe-idle', 'ripe-queued', 'ripe-running', 'ripe-waiting', 'ripe-done', 'ripe-error',
+  'leaf', 'ripe-idle', 'ripe-queued', 'ripe-running', 'ripe-waiting', 'ripe-done', 'ripe-error',
   'ripe-queued-fg', 'ripe-running-fg', 'ripe-waiting-fg', 'ripe-done-fg', 'ripe-error-fg',
   'diff-add-bg', 'diff-add-fg', 'diff-del-bg', 'diff-del-fg',
-  'scrim', 'selection', 'focus-ring',
+  'scrim', 'selection', 'focus-ring', 'brand-claude',
   'file-blue', 'file-yellow', 'file-orange', 'file-green', 'file-purple', 'file-red',
-  'term-red', 'term-green', 'term-yellow', 'term-blue', 'term-magenta', 'term-cyan', 'term-bright-black',
-]
+  'term-bg', 'term-fg', 'term-black', 'term-red', 'term-green', 'term-yellow', 'term-blue', 'term-magenta', 'term-cyan',
+  'term-white', 'term-bright-black',
+] as const
+
+/** The painted surfaces: the paint's name here and its token. */
+export const PAINT_TOKENS = {
+  app: 'paint-app',
+  ground: 'paint-ground',
+  sheet: 'paint-sheet',
+  accent: 'paint-accent',
+  accentHover: 'paint-accent-hover',
+  swatchApp: 'swatch-app',
+  swatchSheet: 'swatch-sheet',
+} as const
 
 export type Palette = Record<string, string>
 
 export function palette(rules: Rule[], theme: Theme, scheme: Scheme) {
   const vars = cascade(rules, theme, scheme)
-  const get = (n: string) => {
-    const v = vars.get(`--${n}`)
-    if (v === undefined) throw new Error(`--${n} is not set for ${scheme} ${theme}`)
-    return v
+  /** Reads a token with `parse`; whatever is wrong with it is told with its name. */
+  const read = <T>(name: string, parse: (value: string) => T): T => {
+    try {
+      const v = vars.get(`--${name}`)
+      if (v === undefined) throw new Error('not set')
+      return parse(resolve(v, vars, [`--${name}`]))
+    } catch (e) {
+      throw new Error(`--${name} (${scheme}, ${theme}): ${(e as Error).message}`)
+    }
   }
-  const colors: Palette = {}
-  for (const t of COLOR_TOKENS) colors[camel(t)] = colorToken(get(t), vars)
+  const col = (name: string) => read(name, parseColor)
+  /** The sheet: where the washes, the selection and the focus ring are seen. */
+  const sheet = oklchToRgb(col('bg-canvas').color)
 
-  // The few color-mix() values components compute on the desktop, resolved the same way.
-  const col = (n: string) => oklchOf(get(n), vars)
-  const mix = (a: string, pct: number, b: string) => {
-    const m = mixOklch(col(a).color, col(b).color, pct / 100)
-    return hex(oklchToRgb(m))
-  }
-  const withAlpha = (n: string, a: number) => rgba(oklchToRgb(col(n).color), a)
-  colors.waitingWash = mix('ripe-waiting', 7, 'bg-panel')
+  const colors: Palette = {}
+  for (const name of COLOR_TOKENS) colors[camel(name)] = text(col(name), sheet)
+
+  // Washes and tinted lines the phone's components need as colours of their own.
+  const mix = (a: string, share: number, b: string) => text({ color: mixOklch(col(a).color, col(b).color, share), alpha: 1 }, sheet)
+  const withAlpha = (name: string, alpha: number) => text({ color: col(name).color, alpha }, sheet)
+  colors.waitingWash = mix('ripe-waiting', 0.07, 'bg-panel')
   colors.waitingLine = withAlpha('ripe-waiting', 0.55)
-  colors.accentWash = mix('accent', 9, 'bg-panel')
-  // The app mark's lighter half (`ui/MangoMark.vue`): the accent lighter and turned towards gold,
-  // `oklch(from var(--accent) calc(l + 0.07) calc(c * 0.85) calc(h + 20))`.
+  colors.accentWash = mix('accent', 0.09, 'bg-panel')
+  // The app mark's lighter half: the accent lighter and turned towards gold.
   const accent = col('accent').color
-  colors.markLight = hex(oklchToRgb({ l: Math.min(1, accent.l + 0.07), c: accent.c * 0.85, h: (accent.h + 20) % 360 }))
+  colors.markLight = text({ color: { l: Math.min(1, accent.l + 0.07), c: accent.c * 0.85, h: (accent.h + 20) % 360 }, alpha: 1 }, sheet)
+  // A filled danger button while it is pressed (`UiButton.vue`).
+  colors.ripeErrorStrong = text({ color: mixOklab(col('ripe-error').color, col('fg').color, 0.88), alpha: 1 }, sheet)
   colors.errorWash = withAlpha('ripe-error', 0.12)
   colors.errorLine = withAlpha('ripe-error', 0.4)
   colors.errorLineStrong = withAlpha('ripe-error', 0.6)
@@ -193,24 +266,24 @@ export function palette(rules: Rule[], theme: Theme, scheme: Scheme) {
   colors.chipDel = withAlpha('diff-del-fg', 0.14)
   colors.chipQueued = withAlpha('ripe-queued-fg', 0.14)
   colors.chipError = withAlpha('ripe-error-fg', 0.14)
-  colors.brandClaude = get('brand-claude')
-  // A warning line in a GitHub Actions log: `color-mix(in oklch, var(--term-yellow) 9%, transparent)`.
-  // The terminal colours are plain hex in tokens.css, so the mix is the colour at 9% alpha.
-  const term = get('term-yellow')
-  if (!/^#[0-9a-f]{6}$/i.test(term)) throw new Error(`--term-yellow is not #rrggbb: ${term}`)
-  colors.termYellowWash = rgba([1, 3, 5].map(i => parseInt(term.slice(i, i + 2), 16)), 0.09)
+  // A warning line in a GitHub Actions log.
+  colors.termYellowWash = withAlpha('term-yellow', 0.09)
 
+  // A solid scheme's paints are its flat grounds: it has none here, and its swatch is painted with the same grounds.
   const paint: Palette = {}
-  if (get('paint-app').startsWith('linear-gradient')) {
-    for (const surface of ['app', 'ground', 'island', 'accent', 'accent-hover']) {
-      paint[camel(surface)] = gradient(get(`paint-${surface}`), vars)
-    }
+  if (read('paint-app', v => v.startsWith('linear-gradient'))) {
+    for (const [key, name] of Object.entries(PAINT_TOKENS)) paint[key] = read(name, gradient)
+  } else {
+    for (const name of ['paint-app', 'paint-ground', 'paint-sheet', 'paint-accent', 'paint-accent-hover']) col(name)
   }
-  return { colors, paint, shadow: { pop: shadowToken(get('shadow-pop'), vars), soft: shadowToken(get('shadow-soft'), vars) } }
+  return { colors, paint, shadow: { pop: read('shadow-pop', v => shadow(v, sheet)), soft: read('shadow-soft', v => shadow(v, sheet)) } }
 }
 
 export function build(css: string) {
   const rules = parseRules(css)
+  const named = new Set([...css.matchAll(/\[data-scheme='([\w-]+)'\]/g)].map(m => m[1]!))
+  const off = [...[...named].filter(n => !(SCHEMES as readonly string[]).includes(n)), ...SCHEMES.filter(n => !named.has(n))]
+  if (off.length) throw new Error(`SCHEMES and tokens.css name different colour schemes: ${off.join(', ')}`)
   const out: Record<string, Record<string, ReturnType<typeof palette>>> = {}
   for (const s of SCHEMES) {
     out[s] = {}

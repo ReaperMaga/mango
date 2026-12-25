@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { AUTH_SCRIPT, parseAuthOutput, parseClaude, parseCodex, parseOpencode } from './auth'
 import type { AgentAuth } from './auth'
 
-const empty = (agent: 'claude' | 'codex' | 'opencode'): AgentAuth => ({ agent, installed: true, loggedIn: false, account: null, plan: null, organization: null, method: null, detail: null })
+const empty = (agent: 'claude' | 'codex' | 'opencode'): AgentAuth => ({ agent, installed: true, version: null, loggedIn: false, account: null, plan: null, organization: null, method: null, detail: null })
 
 describe('parseClaude', () => {
   it('reads the JSON the CLI prints', () => {
@@ -45,12 +45,12 @@ describe('parseCodex', () => {
 describe('parseAuthOutput', () => {
   it('lists both agents, with what each said', () => {
     const out = [
-      '@@claude', '{"loggedIn":true,"email":"a@b.c","subscriptionType":"pro"}', '@@exit 0',
-      '@@codex', 'Not logged in', '@@exit 1', '',
+      '@@claude', '@@version 2.1.3 (Claude Code)', '{"loggedIn":true,"email":"a@b.c","subscriptionType":"pro"}', '@@exit 0',
+      '@@codex', '@@version ', 'Not logged in', '@@exit 1', '',
     ].join('\n')
     const [claude, codex] = parseAuthOutput(out)
-    expect(claude).toMatchObject({ agent: "claude", installed: true, loggedIn: true, plan: "pro" })
-    expect(codex).toMatchObject({ agent: 'codex', installed: true, loggedIn: false, detail: 'Not logged in' })
+    expect(claude).toMatchObject({ agent: "claude", installed: true, version: "2.1.3", loggedIn: true, plan: "pro" })
+    expect(codex).toMatchObject({ agent: 'codex', installed: true, version: null, loggedIn: false, detail: 'Not logged in' })
   })
 
   it('marks an agent that printed nothing as not installed', () => {

@@ -1,18 +1,19 @@
-import { useMemo, useState, type ReactNode } from 'react'
-import { ScrollView, View } from 'react-native'
+import { useMemo, useState } from 'react'
+import { View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { FolderGit2, Inbox, Moon, Plus, RefreshCw, Server, Settings, Smartphone, Sun } from 'lucide-react-native'
+import { Settings } from 'lucide-react-native'
 import type { AgentQuestion, Message, PermissionMode, Thread } from '~/types/chat'
 import { demoThreads } from '~/utils/demoThreads'
-import { makeStyles, space, useAppearance, useTheme, type Appearance } from '@/theme'
-import { OFFLINE, reconnectingText } from '@/screens/names'
-import { Badge, Banner, Button, ButtonRow, EmptyState, IconButton, ListRow, ListSection, MangoMark, RipenessDot, Segmented, Sheet, Spinner, Text, TextField, type DotStatus } from '@/ui'
+import { makeStyles, space } from '@/theme'
+import { ScreenScroll } from '@/screens/Screen'
+import { Badge, Bar, IconButton, ListSection, Tabs } from '@/ui'
+import { KitControls, KitLists, KitMessages, KitType, Samples } from './KitGallery'
 import { ChangeRow, ChatComposer, ChatDiff, ChatMessage, ChatWorking, ThreadRow, useNow, type ChangeRowFile } from '@/chat'
 import { CALCULATOR_SHOT } from './screenshot'
 
 /**
  * Every component of the phone UI with realistic data, for the web preview and the simulator.
- * Not part of the app: the integrator points the index route back at the real screens.
+ * Only in development builds, at /dev/gallery.
  */
 
 const PROJECT = 'env://demo/dev/home/you/mango'
@@ -64,7 +65,7 @@ const questions: AgentQuestion[] = [
 
 const changes: ChangeRowFile[] = [
   { path: 'src-tauri/src/pty.rs', kind: 'added', additions: 142, deletions: null },
-  { path: 'src-tauri/src/lib.rs', kind: 'modified', staged: true, additions: 6, deletions: 1 },
+  { path: 'src-tauri/src/lib.rs', kind: 'modified', partly: true, additions: 6, deletions: 1 },
   { path: 'app/components/terminal/TerminalPanel.vue', kind: 'modified', additions: 31, deletions: 12 },
   { path: 'app/components/terminal/OldTerminal.vue', kind: 'deleted', additions: null, deletions: 88 },
   { path: 'docs/notes/pty.md', kind: 'untracked', additions: null, deletions: null },
@@ -92,13 +93,38 @@ index 3f2a1c4..9b0e7d2 100644
  }
 `
 
-const STATUSES: DotStatus[] = ['archived', 'queued', 'running', 'working', 'waiting', 'done', 'error']
+type Part = 'lists' | 'controls' | 'messages' | 'chat'
+export type GallerySheet = 'sheet' | 'select' | 'form' | 'confirm'
+const PARTS: { value: Part; label: string }[] = [
+  { value: 'lists', label: 'Lists' },
+  { value: 'controls', label: 'Controls' },
+  { value: 'messages', label: 'Messages' },
+  { value: 'chat', label: 'Chat' },
+]
+export const isPart = (v: unknown): v is Part => PARTS.some(p => p.value === v)
 
-export function Gallery({ sheetOpen = false }: { sheetOpen?: boolean }) {
-  const t = useTheme()
+export function Gallery({ part: first = 'lists', sheet }: { part?: Part; sheet?: GallerySheet }) {
   const s = useStyles()
   const insets = useSafeAreaInsets()
-  const { appearance, setAppearance } = useAppearance()
+  const [part, setPart] = useState<Part>(first)
+  return (
+    <View style={[s.screen, { paddingTop: insets.top }]}>
+      <Bar end={<IconButton icon={Settings} label="Settings" />}>
+        <Tabs label="Parts of the kit" tabs={PARTS} value={part} onChange={setPart} />
+      </Bar>
+      <ScreenScroll key={part}>
+        {part === 'lists' ? <KitLists /> : null}
+        {part === 'controls' ? <KitControls sheetOpen={sheet} /> : null}
+        {part === 'messages' ? <><KitMessages /><KitType /></> : null}
+        {part === 'chat' ? <ChatParts /> : null}
+      </ScreenScroll>
+    </View>
+  )
+}
+
+/** The chat's own components, which are built on the kit. */
+function ChatParts() {
+  const s = useStyles()
   const now = useNow()
 
   const threads = useMemo<Thread[]>(() => demoThreads(PROJECT), [])
@@ -134,77 +160,27 @@ export function Gallery({ sheetOpen = false }: { sheetOpen?: boolean }) {
   const [model, setModel] = useState('opus')
   const [effort, setEffort] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [sheet, setSheet] = useState(sheetOpen)
-  const [host, setHost] = useState('forge.example.com')
-  const [loading, setLoading] = useState(false)
 
   return (
-    <ScrollView
-      style={s.screen}
-      contentContainerStyle={[s.content, { paddingTop: insets.top + space[4], paddingBottom: insets.bottom + space[12] }]}
-      keyboardShouldPersistTaps="handled"
-    >
-      <View style={s.top}>
-        <MangoMark size={28} />
-        <Text variant="display" style={s.flex}>Mango</Text>
-        <IconButton icon={Settings} label="Settings" onPress={() => setSheet(true)} />
-      </View>
-      <Segmented<Appearance>
-        label="Appearance"
-        value={appearance}
-        onChange={setAppearance}
-        options={[
-          { value: 'system', label: 'System', icon: Smartphone },
-          { value: 'dark', label: 'Dark', icon: Moon },
-          { value: 'light', label: 'Light', icon: Sun },
-        ]}
-      />
-
-      <Section title="Ripeness">
-        <View style={s.dots}>
-          {STATUSES.map(st => (
-            <View key={st} style={s.dotCell}>
-              <RipenessDot status={st} size={18} />
-              <Text variant="micro" tone="subtle">{st}</Text>
-            </View>
-          ))}
-        </View>
-        <View style={s.dots}>
-          <RipenessDot status="done" size={14} unseen />
-          <RipenessDot status="waiting" size={14} unseen />
-          <RipenessDot status="running" size={24} />
-          <RipenessDot status="waiting" size={32} />
-          <MangoMark size={32} />
-          <Spinner size={16} color={t.colors.ripeRunning} label="Loading" />
-        </View>
-      </Section>
-
-      <Section title="Chats">
+    <>
+      <Samples title="Chats">
         <ListSection title="mango" aside={<Badge label="5" />}>
           {threads.map(th => <ThreadRow key={th.id} thread={th} now={now} onPress={() => {}} />)}
           <ThreadRow thread={{ ...done, id: 'pc-1', status: 'working', title: 'Run on the desktop' }} elsewhere={{ status: 'running', at: now }} now={now} onPress={() => {}} />
           <ThreadRow thread={{ ...done, id: 'pc-2', status: 'working', title: 'Asking on the desktop' }} elsewhere={{ status: 'waiting', at: now }} now={now} onPress={() => {}} />
         </ListSection>
-      </Section>
+      </Samples>
 
-      <Section title="Environments">
-        <ListSection title="Servers" footer="Mango reaches them over SSH with this phone's own key.">
-          <ListRow title="forge" subtitle="3 instances · 2 running" leading={<Server size={20} strokeWidth={1.75} color={t.colors.fgSubtle} />} detail="2" onPress={() => {}} />
-          <ListRow title="/home/you/mango" mono subtitle="feat/terminal" leading={<FolderGit2 size={20} strokeWidth={1.75} color={t.colors.fgSubtle} />} onPress={() => {}} />
-          <ListRow title="Remove this server" destructive onPress={() => {}} accessory="none" />
-        </ListSection>
-      </Section>
-
-      <Section title="Changes">
-        <ListSection title="feat/terminal" aside={<ButtonRow><Badge label="↑2" tone="accent" /></ButtonRow>}>
-          {changes.map(c => <ChangeRow key={c.path} change={c} onPress={() => {}} />)}
+      <Samples title="Changes">
+        <ListSection title="feat/terminal" aside={<Badge label="↑2" tone="accent" />}>
+          {changes.map((c, i) => <ChangeRow key={c.path} change={c} staged={i < 2} onStage={() => {}} onPress={() => {}} />)}
         </ListSection>
         <ChatDiff text={gitDiff} />
         <ChatDiff text={null} />
         <ChatDiff text="Binary files a/icon.png and b/icon.png differ" />
-      </Section>
+      </Samples>
 
-      <Section title="Conversation">
+      <Samples title="Conversation">
         <View style={s.chat}>
           {done.messages.map((m, i) => <ChatMessage key={m.id} message={m} thread={done} last={i === done.messages.length - 1} />)}
           {extra.map(m => <ChatMessage key={m.id} message={m} thread={done} onAnswerQuestion={() => {}} />)}
@@ -240,83 +216,12 @@ export function Gallery({ sheetOpen = false }: { sheetOpen?: boolean }) {
           onModeChange={setMode}
           onEffortChange={setEffort}
         />
-      </Section>
-
-      <Section title="Buttons">
-        <ButtonRow>
-          <Button label="Allow once" variant="primary" />
-          <Button label="Connect" icon={Plus} />
-          <Button label="Cancel" variant="ghost" />
-          <Button label="Discard" variant="danger" />
-        </ButtonRow>
-        <ButtonRow>
-          <Button label="Refresh" size="sm" icon={RefreshCw} loading={loading} onPress={() => { setLoading(true); setTimeout(() => setLoading(false), 1500) }} />
-          <Button label="Disabled" size="sm" disabled />
-          <IconButton icon={RefreshCw} label="Refresh" />
-          <IconButton icon={Settings} label="Settings" active />
-          <IconButton icon={Plus} label="New chat" size="sm" />
-        </ButtonRow>
-        <Button label="Commit 6 files" variant="primary" size="lg" block />
-        <View style={s.dots}>
-          <Badge label="Simulated" dashed />
-          <Badge label="Working" tone="running" />
-          <Badge label="Needs you" tone="waiting" />
-          <Badge label="Settled" tone="done" />
-          <Badge label="Failed" tone="error" />
-          <Badge label="12" tone="accent" />
-        </View>
-      </Section>
-
-      <Section title="Fields and messages">
-        <TextField label="Host" value={host} onChangeText={setHost} mono autoCapitalize="none" hint="A name from ~/.ssh/config, or user@host:port." />
-        <TextField label="Name" placeholder="forge" error="That name is taken by another server." />
-        <Banner tone="error" title="Could not connect" message="ssh: connect to host forge.example.com port 22: Operation timed out. Check the host and that the server is up, then try again." action={<Button label="Try again" size="sm" />} onDismiss={() => {}} />
-        <Banner tone="waiting" message="2 chats need you: an approval and a question." />
-        <Banner message="Replies here are simulated: there is no server behind the web preview." />
-        <Banner title={OFFLINE.title} message={OFFLINE.message} />
-        <Banner message={reconnectingText(['forge'])} />
-      </Section>
-
-      <Section title="Empty">
-        <View style={s.panel}>
-          <EmptyState
-            icon={Inbox}
-            title="No chats in this project yet"
-            body="Start one here, or on the desktop: chats in an environment show up on every computer that opens it."
-            action={<Button label="New chat" variant="primary" icon={Plus} />}
-          />
-        </View>
-      </Section>
-
-      <Sheet visible={sheet} onClose={() => setSheet(false)} title="Settings">
-        <ListSection title="Appearance">
-          {(['system', 'dark', 'light'] as const).map(a => (
-            <ListRow key={a} title={a === 'system' ? 'Match the phone' : a === 'dark' ? 'Dark' : 'Light'} accessory={appearance === a ? 'check' : 'none'} onPress={() => setAppearance(a)} />
-          ))}
-        </ListSection>
-      </Sheet>
-    </ScrollView>
-  )
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  const s = useStyles()
-  return (
-    <View style={s.section}>
-      <Text variant="headline" accessibilityRole="header">{title}</Text>
-      {children}
-    </View>
+      </Samples>
+    </>
   )
 }
 
 const useStyles = makeStyles(t => ({
   screen: { flex: 1, backgroundColor: t.colors.bgCanvas },
-  content: { paddingHorizontal: space[4], gap: space[4] },
-  top: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
-  flex: { flex: 1 },
-  section: { gap: space[4], marginTop: space[6] },
-  dots: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space[3] },
-  dotCell: { alignItems: 'center', gap: space[1], minWidth: 40 },
   chat: { gap: space[5] },
-  panel: { backgroundColor: t.colors.bgPanel, borderRadius: t.radius.lg, borderWidth: 1, borderColor: t.colors.lineSoft },
 }))

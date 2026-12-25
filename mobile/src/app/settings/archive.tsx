@@ -1,117 +1,130 @@
 import { useMemo, useState } from 'react'
-import { View } from 'react-native'
 import { useRouter } from 'expo-router'
-import { Archive, ArchiveRestore, MessageSquare, Trash2 } from 'lucide-react-native'
-import type { Thread } from '~/types/chat'
-import { space, useTheme } from '@/theme'
-import { EmptyState, ListRow, ListSection, Sheet, haptic } from '@/ui'
+import { ArchiveRestore, MessageSquare, Trash2 } from 'lucide-react-native'
+import { AGENTS, type Thread } from '~/types/chat'
+import { ChatMissing } from '@/chat/ChatMissing'
+import { chatTitle } from '@/chat/texts'
+import { shortAgo, useNow } from '@/chat/time'
+import { useT } from '@/i18n'
+import { useTheme } from '@/theme'
+import { EmptyState, haptic, icon, ListRow, ListSection, Select, Sheet, Status } from '@/ui'
+import { ConfirmBox } from '@/screens/ConfirmBox'
+import { placeOf, projectName } from '@/screens/names'
+import { SettingsPage } from '@/screens/settings/SettingsPage'
 import { useEnvs } from '@/state/envs'
 import { usePrefs } from '@/state/prefs'
+import { isBusy } from '@/state/threadModel'
 import { useThreads } from '@/state/threads'
-import { ConfirmBox } from '@/screens/ConfirmBox'
-import { SettingsPage } from '@/screens/settings/SettingsPage'
-import { placeOf, projectName } from '@/screens/names'
-import { shortAgo } from '@/chat/time'
 
-/**
- * Archive: the chats put away, newest first. A chat leaves the list when archived and nothing is
- * deleted; here it can be restored (back to Working), opened, or deleted for good.
- */
-export default function ArchiveScreen() {
+/** Settings > Archive (the desktop's `SettingsArchive`): every archived chat, newest first, to bring back, read or delete. */
+export default function ArchiveSettings() {
   const t = useTheme()
+  const tr = useT()
   const router = useRouter()
+  const now = useNow()
   const threads = useThreads(st => st.threads)
+  const loaded = useThreads(st => st.loaded)
   const envs = useEnvs(st => st.envs)
-  const [picked, setPicked] = useState<string | null>(null)
-  const [armed, setArmed] = useState(false)
+  /** '' is every project. */
+  const [project, setProject] = useState('')
+  /** The chat its sheet is about; it stays while the sheet slides away. */
+  const [picked, setPicked] = useState<Thread | null>(null)
+  const [open, setOpen] = useState(false)
+  const [asking, setAsking] = useState(false)
 
   const archived = useMemo(
     () => Object.values(threads).filter(c => c.archived && !c.parentId).sort((a, b) => b.updatedAt - a.updatedAt),
     [threads],
   )
-  const chat = picked ? threads[picked] ?? null : null
-  const envFor = (c: Thread) => envs.find(e => c.projectPath.startsWith(`env://${e.id}/`)) ?? null
+  const projects = useMemo(
+    () => [...new Set(archived.map(c => c.projectPath))].sort((a, b) => projectName(a).localeCompare(projectName(b))),
+    [archived],
+  )
+  // A filter whose last chat was restored or deleted falls back to every project.
+  const from = projects.includes(project) ? project : ''
+  const shown = from ? archived.filter(c => c.projectPath === from) : archived
+  const placeIn = (path: string) => placeOf(path, envs.find(e => path.startsWith(`env://${e.id}/`)) ?? null)
 
-  const close = () => { setPicked(null); setArmed(false) }
-  const restore = (c: Thread) => {
-    useThreads.getState().unarchive(c.id)
+  const gray = { size: icon.size, strokeWidth: icon.stroke, color: t.colors.fgSubtle }
+  const close = () => setOpen(false)
+  const restore = (id: string) => {
+    useThreads.getState().unarchive(id)
     haptic('success')
     close()
   }
-  const remove = (c: Thread) => {
+  const remove = (id: string) => {
     close()
-    useThreads.getState().remove(c.id)
+    useThreads.getState().remove(id)
   }
+  const busy = !!picked && isBusy(threads[picked.id] ?? picked)
 
   return (
     <SettingsPage id="archive">
-      {archived.length
+      {projects.length > 1
         ? (
-            <ListSection footer="Tap a chat to restore, open or delete it. A restored chat goes back in the list.">
-              {archived.map(c => (
-                <ListRow
-                  key={c.id}
-                  title={c.title}
-                  subtitle={`${projectName(c.projectPath)} · ${placeOf(c.projectPath, envFor(c))}`}
-                  detail={shortAgo(c.updatedAt)}
-                  leading={<MessageSquare size={20} strokeWidth={1.75} color={t.colors.fgSubtle} />}
-                  onPress={() => setPicked(c.id)}
-                />
-              ))}
-            </ListSection>
-          )
-        : (
-            <EmptyState
-              icon={Archive}
-              title="Nothing archived"
-              body="Archive a chat from its menu to clear it from the list without deleting it. It waits here until you want it back."
+            <Select
+              label={tr('settings.archive.showFrom')}
+              options={[{ value: '', label: tr('settings.archive.allProjects') }, ...projects.map(path => ({ value: path, label: projectName(path), hint: placeIn(path) }))]}
+              value={from}
+              onChange={setProject}
             />
-          )}
+          )
+        : null}
 
-      <Sheet visible={!!chat} onClose={close} title="Archived chat">
-        {chat
+      {!loaded
+        ? <Status label={tr('common.actions.loading')} tone="busy" />
+        : shown.length
           ? (
-              <View style={{ gap: space[4] }}>
-                <ListSection footer={chat.title}>
+              <ListSection>
+                {shown.map(c => (
                   <ListRow
-                    title="Restore"
-                    subtitle="Back in the list"
-                    leading={<ArchiveRestore size={20} strokeWidth={1.75} color={t.colors.accentInk} />}
-                    accessory="none"
-                    onPress={() => restore(chat)}
+                    key={c.id}
+                    title={chatTitle(c.title)}
+                    subtitle={`${projectName(c.projectPath)} · ${AGENTS[c.agent].name}`}
+                    subtitleLines={2}
+                    detail={shortAgo(c.updatedAt, now)}
+                    onPress={() => { setPicked(c); setAsking(false); setOpen(true) }}
+                  />
+                ))}
+              </ListSection>
+            )
+          : <ChatMissing gone={<EmptyState title={tr('settings.archive.emptyTitle')} body={tr('m.device.archivedHint')} />} />}
+
+      <Sheet visible={open} onClose={close} title={picked ? chatTitle(picked.title) : undefined}>
+        {!picked
+          ? null
+          : asking
+            ? (
+                <ConfirmBox
+                  title={tr('settings.archive.deleteTitle')}
+                  message={`${tr('settings.archive.deleteBody', { title: chatTitle(picked.title) })} ${tr('m.tools.deleteEverywhere')}`}
+                  actionLabel={tr('settings.archive.delete')}
+                  onKeep={() => setAsking(false)}
+                  onConfirm={() => remove(picked.id)}
+                />
+              )
+            : (
+                <ListSection footer={busy ? tr('m.tools.deleteBusy') : undefined}>
+                  <ListRow title={tr('settings.archive.restore')} leading={<ArchiveRestore {...gray} />} accessory="none" onPress={() => restore(picked.id)} />
+                  <ListRow
+                    title={tr('common.actions.open')}
+                    leading={<MessageSquare {...gray} />}
+                    onPress={() => { close(); router.push({ pathname: '/chat/[id]', params: { id: picked.id } }) }}
                   />
                   <ListRow
-                    title="Open"
-                    subtitle="Read it without restoring"
-                    leading={<MessageSquare size={20} strokeWidth={1.75} color={t.colors.fgSubtle} />}
-                    onPress={() => { const id = chat.id; close(); router.push({ pathname: '/chat/[id]', params: { id } }) }}
-                  />
-                  <ListRow
-                    title="Delete"
+                    title={tr('settings.archive.delete')}
                     destructive
-                    leading={<Trash2 size={20} strokeWidth={1.75} color={t.colors.ripeErrorFg} />}
+                    disabled={busy}
+                    leading={<Trash2 {...gray} />}
                     accessory="none"
                     onPress={() => {
-                      if (!usePrefs.getState().confirmDelete) return remove(chat)
+                      if (!usePrefs.getState().confirmDelete) return remove(picked.id)
                       haptic('warning')
-                      setArmed(true)
+                      setAsking(true)
                     }}
                   />
                 </ListSection>
-                {armed
-                  ? (
-                      <ConfirmBox
-                        title={`Delete “${chat.title}”?`}
-                        message="It is deleted on this phone and in the environment, so every computer loses it. This can't be undone."
-                        actionLabel="Delete"
-                        onKeep={() => setArmed(false)}
-                        onConfirm={() => remove(chat)}
-                      />
-                    )
-                  : null}
-              </View>
-            )
-          : null}
+              )}
       </Sheet>
     </SettingsPage>
   )

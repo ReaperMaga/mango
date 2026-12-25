@@ -1,14 +1,16 @@
 # AGENTS.md (mobile)
 
-Mango's iOS app: Expo SDK 58, React Native 0.88, expo-router, TypeScript. Read the root `AGENTS.md` first; its
+Mango's phone app for iOS and Android: Expo SDK 58, React Native 0.88, expo-router, TypeScript. Read the root `AGENTS.md` first; its
 rules (remote environments, agents, git safety, design, Conventional Commits) apply here too.
 
 ## What it is
 
 The phone is one more computer opening a Mango remote environment. It joins one from a share link
 (`mango://join/…`, scanned as a QR code) or reaches a server the user added (the phone's key in its
-`authorized_keys`), then lists projects, reads, continues and starts chats, and reviews, commits and pushes changes.
-Nothing of Mango's runs on the server: every action is a command over SSH, the same one the desktop runs.
+`authorized_keys`), then lists projects, reads, continues and starts chats, reviews, commits and pushes changes, starts and follows Orchestrator runs,
+and opens a project's files, terminal, web previews, builds and releases.
+Every action is a command over SSH, the same one the desktop runs. Nothing of Mango's runs on the server but the coordinator of an
+Orchestrator run (`coordinator.rs`), which the phone starts as the desktop does.
 
 ## Commands
 
@@ -18,6 +20,8 @@ pnpm web          # the UI in a browser at :8081 with the in-memory mock backend
 pnpm ios          # expo run:ios: prebuild + development build on the simulator or a device (Xcode 16.3+)
 pnpm typecheck    # tsc --noEmit (must be clean)
 pnpm test         # vitest (must pass)
+pnpm schemes      # after a change of the desktop's tokens.css: the color schemes again (`pnpm schemes:check` must pass, CI runs it)
+pnpm screens      # every screen of a running preview as a 390x844 picture plus report.json (see Verifying a change)
 CI=1 npx expo export --platform ios --output-dir /tmp/mango-ios   # proves the Hermes bundle builds without Xcode
 npx eas-cli@latest build --profile development --platform ios     # a development build in the cloud (eas.json)
 pnpm android      # expo run:android: prebuild + debug build on an emulator or a device (JDK 17, Android SDK)
@@ -40,15 +44,27 @@ with the upload keystore (`MANGO_ANDROID_*`, else the debug key) and sets `versi
 ```
 modules/mango-ssh/   local Expo module: SSH in Swift (SwiftNIO SSH via spm_dependency), keys in the Keychain; Android: the same in Kotlin
                      (sshj + BouncyCastle, keys sealed by an Android Keystore key in no_backup; connects on Android 8.0+, R8 rules in proguard-rules.pro)
+locales/             en, de, ru.json: what iOS asks when Mango needs the camera, photos, microphone or speech recognition (`expo.locales` in app.json)
+patches/             pnpm patches of dependencies (react-native-tcp-socket)
 src/ssh/             types.ts (the contract), native.ts (wrapper), mock.ts, index.ts (`ssh`)
 src/remote/          the environment: auth.ts (agent sign-in status: the desktop's `auth.rs`, read-only), shell.ts (quoting, command lines, validators: ports of envs/ssh.rs and envs/mod.rs),
                      shareLink.ts (envs/token.rs, join.rs), git.ts, sshBackend.ts (chats_remote.rs, git.rs, agent_proc.rs),
                      agentRun.ts (a run that reattaches after a dropped connection),
+                     teams.ts (runs: what the phone reads, sends and saves; `writable` says which runs it may change at all) + coordinatorCheck.ts (Node, CLIs and gh
+                     before a start: `CHECK` of coordinator.rs byte for byte),
                      github.ts + releases.ts (gh inside the environment: pull requests, jobs, releases; ports of github.rs, releases.rs),
                      gitlab.ts + gitlabItems.ts + gitlabReleases.ts (glab inside the environment: forge detection, merge requests, CI job traces,
                      releases and pipelines; ports of gitlab.rs, gitlab_items.rs, gitlab_releases.rs), forge.ts (links on either forge),
                      mockGitlab.ts (the preview's `scratch` project is on gitlab.com); `state/forges.ts`: each project's forge, for words and `/create-pr`
-                     mockBackend.ts (its releases are the desktop preview's story, `~/composables/mockReleases`), chatSync*.ts (app/utils/remoteChats.ts), index.ts (`backend`)
+                     mockBackend.ts (its releases are the desktop preview's story, `~/composables/mockReleases`), mockStates.ts (the preview's `?mock=slow|empty|fail`, and `none`: no environment yet),
+                     mockRuns.ts (simulated Orchestrator runs, `?runs=<state>[,…]` or `all`: plan, approval, work, review, question, signoff, paused, failed, notmet, done, elsewhere, legacy),
+                     chatSync*.ts (app/utils/remoteChats.ts), index.ts (`backend`)
+                     sessions.ts + workspace.ts: the terminal, the tunnel behind Browser and the Files tool (Python 3 in the environment); agents' installers and sign-in
+                     components.ts: Node.js, Java, gh and glab in an owner's instance, with the desktop's scripts (`scripts/components.cjs` reads them out of recipes.rs)
+                     gitBatch/: several git commands in one round trip (`backend.gitBatch`): check.ts and refs.ts check every command and name first, as git.rs does; changes.ts (stage, discard,
+                     commit), branches.ts (branches, merge, rebase, delete), operation.ts (what stopped half way: `STATE` of git/operation.rs byte for byte; sides, abort, continue) and
+                     graph.ts (the log) port the rest of git.rs and are proven on real repositories. The preview answers the same commands: *Preview.ts, all on the one history of
+                     previewHistory.ts, so what one screen does the others show (`shop-api` has branches with a story, `?git=merge|rebase` stops it half way)
 src/attachments/     picking (Photos, camera, Files), previews, pictures fitted for the model, upload into the
                      environment (`~/.local/share/mango/attachments/<id>/`); input.ts: what a run gets (pure)
 src/voice/           dictation: transcript.ts (merging, locales, messages: pure), engine.native.ts (the system's recognizer via
@@ -59,17 +75,43 @@ src/agents/          run.ts + turn.ts (app/agents/index.ts: drives the desktop's
                      usage.ts (plan limits through the adapters' `readUsage`), commands.ts
 src/state/           envs.ts, threads.ts, network.ts, prefs.ts (zustand), prefsModel.ts (Settings choices, pure),
                      chatHistory.ts + chatFiles*.ts (the phone's working copy of chats)
+                     links.ts, releases.ts, teamRuns.ts: linked pull requests, a project's releases and its runs, as last read; undo.ts (the bar's offer)
+                     commitDrafts.ts (commit messages per folder, over a restart), folderBusy.ts (nothing changes a folder while a chat works in it)
                      `threads.elsewhere`: a run another computer has going, read from the copy it saved (loading turns `running` into Working, so it is
                      noted in `_adoptRemote` before that; never saved). `screens/livePoll.ts` + `useLiveChats.ts`: an open chat / project list syncs its env every 4 / 8 s
+src/plugins/         catalog.ts (the bundled plugins, each off until switched on) and mission-control/ (the board, its review and its tools)
+src/device.ts        how Mango names the device it runs on (an iPhone or a phone), as whole sentences
 src/theme/           tokens.ts + schemes.generated.ts (every colour scheme of app/assets/css/tokens.css, dark and light: generated
                      by scripts/schemes.ts, do not edit), look.ts (Settings > Appearance as data), fonts.ts + fontAssets.ts,
                      ThemeProvider (the `Theme` a component reads: colours, fonts, sizes, radii, all per look)
+src/i18n/            Mango's words in English, German and Russian: index.ts (`useT()` in components, `t()` elsewhere, `formatLocale()` for dates and
+                     numbers), translate.ts (keys; plain Node), ofText.ts (finds Mango's English messages again), messages/desktop.ts (the parts of
+                     `~/i18n/messages` the phone shares), messages/<area>.ts (the phone's own, `key: [en, de, ru]`, read as `m.<area>.key`;
+                     problems*.ts: errors and results; problemsRun.ts: what the desktop's engine and coordinator write into a run), system*.ts (the phone's languages);
+                     `lookup`: the same words for the desktop's shared factories (`chatTextRules`, `timeTexts`, `usageWords`)
 plugins/             withReleaseSigning.js: config plugin, Android release signing and versionCode (see Commands)
-scripts/             schemes.ts + oklch.ts: tokens.css -> schemes.generated.ts (`pnpm schemes`, `pnpm schemes:check`)
-src/whatsNew.ts     the phone's own release notes (`RELEASES`, hand-written, one entry per `expo.version`; `UNRELEASED` waits for the next one): Settings > About and Home's card after an update (`screens/WhatsNew.tsx`)
-src/ui/, src/chat/   the component kit and chat components (presentational)
+scripts/             schemes.ts + oklch.ts: tokens.css -> schemes.generated.ts (`pnpm schemes`, `pnpm schemes:check`); screens.ts: every screen's web-preview picture (`pnpm screens`)
+src/whatsNew.ts     the phone's own release notes in every language (`RELEASES`, hand-written, one entry per `expo.version`; `UNRELEASED` waits for the next one): Settings > About and Home's card after an update (`screens/WhatsNew.tsx`)
+src/ui/              the one set of controls, after the desktop's `components/ui/` and `parts.css`; metrics.ts has its edges and heights
+src/chat/            chat components (presentational), each naming the desktop component it follows. LinkPicker.tsx + linkRows.ts (pure): what is linked to a chat and
+                     the project's open ones; runState.ts: a workflow run's, job's or release's state as a dot and a word. segments.ts: what a reply folds to one line;
+                     ChatMissing.tsx + missing.ts: a chat this phone does not have; ComposerRow.tsx: the composer's box and the rows above its input (ChatWorking, ChatQueue, ChatReplyTo, ChatAnswer);
+                     RunSheet.tsx: model, effort, context and mode; texts.ts + time.ts: texts a chat file keeps in English, in the phone's language;
+                     rowText.ts: a chat row's second line
+src/run/             an Orchestrator run (`app/team.tsx`): RunPage.tsx (Graph, Timeline, Results, find), RunDock.tsx + dock/ (the one box: state, questions, messages, Pause),
+                     StepPage.tsx + step/, TeamPage.tsx, RunList.tsx, RunMenu.tsx + menu/ (goal, settings), data.ts (a read run as the parts get it: `useRunData`), view.ts (what is
+                     open), problem.ts + saidRun.ts (a run's notes, questions and events in the phone's language: `data.run` is that copy, to show;
+                     `data.team` is the record, for everything that acts or saves). What a run says and how it changes is the desktop's: `~/utils/run{Words,Dock,Draft,Notes,StepDetail,Timeline,Results,Steps,Find}`; never copy it
+src/runSetup/        setting a run up (`app/team-setup.tsx`, `team-member.tsx`): draft.ts (the desktop's draft record, kept on the phone until Start), start.ts (pure: what stops a start, what it will do)
+src/dev/             the gallery: every control in every state, at /dev/gallery (`?part=lists|controls|messages|chat`, `?scheme=dark|light`, `?sheet=sheet|select|form|confirm`)
 src/app/             routes (expo-router); settings/ is one screen per category (SettingsPage: tab strip + page)
-src/screens/         shared screen code and the app lifecycle; settings/ holds the category list and the tab strip
+src/screens/         shared screen code and the app lifecycle; ProjectTree.tsx + projectRows.ts (pure): Home's folders with their run and chats;
+                     NeedsYou.tsx: how much waits for the person, over them; ThreadSections.tsx: chats by status (a project's page, Home by status, search);
+                     ChatListRows.tsx: the rows both are made of; settings/ holds the category list, the tab strip and what the pages are made of (AgentPage, ModelDefaults, CommandRules);
+                     tools/: a project's tools (Files, the editor, Browser, Actions, Git) shown by app/workspace.tsx; envNext.ts (pure): the one thing to do next for an
+                     environment, drawn by EnvActions.tsx; changes/ (folder.ts: what a folder's git says and every action in its turn), branches/ and history/ are the desktop's Changes
+                     window, branch popup and Git log; MergeBanner.tsx + ConflictSheet.tsx: a stopped merge and its files, in Changes and Branches;
+                     ActionDock.tsx: what an action said, at the foot of its screen (never in a list's header, which scrolls away); useForge.ts: a project's forge, for "Merge request" and "Pipelines" on GitLab
 ```
 
 `~/…` imports resolve to the desktop's `../app/…` (tsconfig `paths`, `metro.config.js`, `vitest.config.mts`): the
@@ -96,8 +138,35 @@ agent adapters and chat types are shared, not copied. Only import types and plai
 - **Design:** tokens only (`src/theme/tokens.ts`, kept in step with `tokens.css`), the impeccable process from the
   root `AGENTS.md`, iOS idioms (44pt targets, safe areas, sheets, back swipe). Check both themes.
   Colours, fonts, sizes and radii come from the theme (`t.colors`, `t.fonts`, `t.fontSize`, `t.type`, `t.radius`), never
-  from constants, because Settings > Appearance changes them: spread a font face (`...t.fonts.semibold`), do not name a
+  from constants, because Settings > Appearance changes them: spread a font face (`...t.fonts.strong`), do not name a
   family. Change `tokens.css`, then run `pnpm schemes` (`pnpm schemes:check` must pass: a test also pins the Mango palette).
+  A translucent color outside sRGB is resolved as it looks on its scheme's sheet (`translucent` in `scripts/oklch.ts`): on
+  other grounds of the theme it is a step or two off what a browser paints.
+- **The kit** (`src/ui`) is `DESIGN.md` at a finger's size, and `src/design.test.ts` keeps it: raw controls, colors, sizes,
+  weights, corners, spacing and colored or off-size icons of a screen's own fail. An exception goes into its `ALLOWED` list with a reason.
+  - Home stands on the ground (`ScreenScroll ground="app"`), every other screen on the sheet, sheets and modals are raised.
+  - `ScreenScroll` keeps the field being typed in above the keyboard by itself: never put it inside a `KeyboardAvoidingView`, which would make the room twice.
+  - Groups are flat rows under a heading, parted by a hairline (`ListSection`, `ListRow`, `ToggleRow`): no box around them.
+  - Edges (`edge`): pressed fills start at 8, icons, headings and boxes at 16, text after an icon at 44, each tree level 16
+    further. What ends a row ends 16 from the other side. Rows and controls are 44pt high, a row with a second line 60.
+  - Type: `headline` 22/28 (a title), `chat` 16/24 (reading), `bodySm` 15/22 (rows, fields, buttons), `label` the same in strong,
+    `caption` 13/18 (second lines, ages), `code` and `mono`. Two weights; strong is the Medium face. Corners 4, 6, 10.
+  - A row that is off says why in its second line: `ListRow` dims the rest of it and leaves that line readable.
+  - Icons are Lucide at `icon.size` and `icon.stroke`, gray, a destructive row's too. Color is the accent on the next step, or a
+    status: a dot and a word (`Status`), never a colored icon.
+  - A question ("Delete this chat?") takes the place of a sheet's rows (`ConfirmBox`), never a box among them. The button that
+    then does it is `danger-solid`; `danger` is the one that asks.
+- **Words:** new text goes into `src/i18n/messages/` in all three languages and is read with `useT()`; use the desktop's key where
+  it has one. Never for chat, agent, git or terminal output. Mango's own notices stay English
+  in a chat's file, as the desktop writes them, and are translated where they show (`src/chat/texts.ts`). What the code
+  already knows by its English (an error, a question Mango wrote into a run) is found again with `keyOfText` or, with values
+  and nested messages, `sayText` (`inside` for an error in a sentence) in `src/i18n/ofText.ts`; Mango's own errors and results
+  live in `src/i18n/messages/problems*.ts` and are thrown in English for `messageOf` (`screens/names.ts`) or `problemText` (`run/problem.ts`) to show where they are read.
+  A store keeps an error as it was thrown (`src/state/`, `usePlanUsage`, `AgentPlaces`, `changes/folder.ts`) and the screen translates it with
+  `sayText`, so it follows a change of language. What is saved for later (a tag, a filter) is a key or the English, never the word on the screen.
+  - `src/i18n/ofText.test.ts` reads the sentences Mango writes out of the sources and fails on one that is not found again: a new error needs its row in `problems*.ts`.
+  - `src/literals.test.ts` fails on words written straight into a screen. What is no text of Mango's goes into its `ALLOWED` list with a reason.
+  - The iOS permission texts live in `locales/*.json`. The English ones equal the plugins' texts in `app.json`; the same test keeps them in step.
 - Never create or edit `ios/` or `android/` by hand (Continuous Native Generation): configure through `app.json`,
   config plugins and the module's podspec.
 - Expo changes every SDK: read the versioned docs (https://docs.expo.dev/versions/v58.0.0/,
@@ -105,6 +174,10 @@ agent adapters and chat types are shared, not copied. Only import types and plai
 
 ## Verifying a change
 
-Typecheck and tests always; the web preview for UI (both themes, a 390x844 viewport). Native behaviour (SSH, camera,
+Typecheck and tests always; the web preview for UI (both themes, a 390x844 viewport, and `?mock=slow`, `empty`, `fail` and `none` on the address for the
+states in between). `pnpm screens` takes them all: start `pnpm web` first, then `pnpm screens --url <address>`, with `--only <screen>`,
+`--scheme dark|light`, `--locale en|de|ru`, `--text large`. Its `report.json` lists errors, clipped and shortened text, small targets and untranslated words, and
+`--check` only compares its list with the routes. It needs Chromium and playwright-core (`MANGO_CHROMIUM`, `MANGO_PLAYWRIGHT`). A new route
+gets an entry in `SCREENS` (`src/dev/screens.test.ts` checks it). Native behaviour (SSH, camera,
 Keychain, deep links, backgrounding) needs a development build on a simulator or iPhone, against a throwaway
 environment. Say what was and was not run on iOS.

@@ -6,6 +6,7 @@ import { ImageManipulator, SaveFormat } from 'expo-image-manipulator'
 import type { Attachment } from '~/types/chat'
 import type { ToolImage } from '~/agents/types'
 import { MAX_ATTACHMENT_BYTES, attachmentKind, formatSize, mimeFromName } from '~/utils/attachments'
+import { t } from '@/i18n'
 import { backend } from '@/remote'
 import { fromBase64, toBase64 } from '@/remote/bytes'
 import type { EnvRemote } from '@/remote/types'
@@ -64,8 +65,8 @@ export async function takePhoto(): Promise<Picked[]> {
   const p = await ImagePicker.requestCameraPermissionsAsync()
   if (!p.granted) {
     throw new Error(Platform.OS === 'android'
-      ? 'Mango may not use the camera. Allow it in Settings > Apps > Mango > Permissions.'
-      : 'Mango may not use the camera. Allow it in Settings > Mango > Camera.')
+      ? t('m.composer.cameraDeniedAndroid')
+      : t('m.composer.cameraDenied'))
   }
   const r = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.9 })
   if (r.canceled) return []
@@ -150,7 +151,8 @@ async function fitForModel(uri: string, mime: string, bytes: Uint8Array): Promis
 export async function prepare(p: Picked, at: EnvRemote, id: string, onThumb: (thumb: string) => void): Promise<Attachment> {
   const bytes = await readBytes(p.uri)
   if (bytes.length > MAX_ATTACHMENT_BYTES) {
-    throw new Error(`${p.name} is ${formatSize(bytes.length)}; attachments can be up to ${formatSize(MAX_ATTACHMENT_BYTES)}.`)
+    const error = t('chat.composer.tooBig', { size: formatSize(bytes.length), limit: formatSize(MAX_ATTACHMENT_BYTES) })
+    throw new Error(t('chat.composer.attachFailed', { name: p.name, error }))
   }
   const name = safeName(p.name, `file-${stamp()}`)
   const kind = attachmentKind(p.mime)

@@ -167,10 +167,12 @@ it('stays Working while its connection is lost, and says it is reconnecting', as
 
 it('/clear starts a fresh conversation without running the agent', async () => {
   const t = store().create({ projectPath: PROJECT, agent: 'claude' })
-  store().edit(t.id, (d) => { d.sessionId = 'abc' })
+  store().edit(t.id, (d) => { d.sessionId = 'abc'; d.carry = 'In this chat I asked Codex:\nWhy?\nIt replied:\nBecause.' })
   await store().send(t.id, '/clear')
   const done = store().byId(t.id)!
   expect(done.sessionId).toBeNull()
+  // What another agent answered belongs to the conversation left behind.
+  expect('carry' in done).toBe(false)
   expect(done.title).toBe('New chat')
   expect(done.messages[1]!.parts[0]).toMatchObject({ type: 'notice', level: 'info' })
 })

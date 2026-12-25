@@ -1,19 +1,20 @@
-import { isProvider } from '~/types/chat'
 import { coordinatorGone, wrapRun } from '~/utils/sharedRuns'
 import { componentScripts, coordinatorCode } from './coordinatorCode'
 import { componentCommand } from './components'
-import { ACTIVE_TEAMS, LAUNCH, CONTROL_TEAM, pausedAnswer, pausedRecheck, readTeam, teamId, type TeamRun } from './teams'
+import { ACTIVE_TEAMS, LAUNCH, CONTROL_TEAM, REFUSED, drivenThere, heldChange, heldSteer, inboxFile, pausedRecheck, readTeam, teamId, usesProvider, type TeamRun } from './teams'
+import { COORDINATOR_CHECK, parseCheck } from './coordinatorCheck'
 import type { AgentId } from '~/types/chat'
+import type { Orchestration } from '~/types/orchestration'
 import type { AgentTransport, SpawnFn } from '~/agents/types'
 import { sessionArgs, tunnelArgs } from './sessions'
-import { fileArgs, gitToolArgs } from './workspace'
+import { fileArgs } from './workspace'
 import { envPath } from '~/utils/envPath'
 import { providerOf } from '~/utils/forge'
 import type { RunResult, SshApi } from '@/ssh/types'
 import { startRemoteRun, type RemoteRun } from './agentRun'
 import { fromBase64, splitNul, utf8Decode } from './bytes'
 import {
-  BATCH, COMMIT, DIFF_CAP, GIT_ENV, GIT_OPTS, UNTRACKED_DIFF,
+  BATCH, DIFF_CAP, GIT_ENV, GIT_OPTS, NO_REMOTE, UNTRACKED_DIFF,
   addNumstats, batchArgs, cleanRel, count, errorOf, explainSyncFailure, explainWorktreeAdd, finishDiff, gitRead,
   lineOf, ok, parseBatch, parseBranchRefs, parseNumstat, parseStatus, parseWorktrees, safeRef, text, tidyOutput, toChanges,
   worktreeAddArgs, worktreeFolder,
@@ -27,23 +28,27 @@ import { AUTH_SCRIPT, parseAuthOutput } from './auth'
 import { IMAGE_READ, MAX_IMAGE_BYTES, checkedPicturePath, parsePicture } from './images'
 import {
   GH_ENV, GITHUB_HOST, JOB_RUNNING, LOG_CAP,
-  createdTarget, detailFailure, ghDetailArgv, ghFailure, ghItemArgv, ghJobArgv, ghJobLogArgv, ghMergeArgv, ghPrCreateArgv,
-  jobFailure, jobFromJson, jobLogFailure, mergeFailure, parseGhDetail, parseGhItem, parseJobUrl, parseReference, prCreateFailure,
-  splitLog, targetOf, targetOfRef, unknownFlag,
+  createdTarget, detailFailure, ghDetailArgv, ghJobArgv, ghJobLogArgv, ghMergeArgv, ghPrCreateArgv,
+  ghOpenArgv, jobFailure, jobFromJson, jobLogFailure, mergeFailure, parseGhDetail, parseJobUrl, parseOpenItems, parseReference, prCreateFailure,
+  ghError, splitLog, targetOf, targetOfRef, unknownFlag,
   type GhDetail, type GhTarget,
 } from './github'
 import {
-  MAX_RELEASES, NO_GITHUB, actionFailure, parseReleases, parseRunRead, parseRuns, readFailure, releasesArgv, runActionArgv, runReadArgv, runsArgv,
+  MAX_RELEASES, NO_GITHUB, RECENT_RUNS, actionFailure, parseReleases, parseRunRead, parseRuns, readFailure, releasesArgv, runActionArgv, runReadArgv, runsArgv,
   type GhRepo,
 } from './releases'
 import { GITLAB_COM, GLAB_ENV, GLAB_HOSTS, NO_FORGE, fullPath, glabError, isGitlabHostIn, parseGlabHosts, pickForge, type Forge } from './gitlab'
 import {
   createdMr, glDetailArgv, glDetailFromJson, glGraphqlAnswer, glJobArgvs, glJobFailure, glJobFromJson, glMergeArgv, glMergeFailure,
-  glMrDetailsArgv, glMrPostArgv, glStateArgv, glTargetOfRef, isGlJobUrl, mrDetailsFailure, mrPostFailure, parseGlJobUrl, parseGlState,
+  glMrDetailsArgv, glMrPostArgv, glOpenArgvs, glTargetOfRef, isGlJobUrl, mrDetailsFailure, mrPostFailure, parseGlJobUrl, parseGlOpenItems,
   parseMrDetails, postedIid, route, schemaLacksField, splitTrace, targetUrl, unknownServer, type GlTarget,
 
 } from './gitlabItems'
 import * as glr from './gitlabReleases'
+import { atRoot, readArgv, writeArgv, WRITE_ENV } from './gitBatch/argv'
+import { checkBatch, DEFAULT_CAP } from './gitBatch/check'
+import { parseOperation, parseState, STATE_CAP, stateWords } from './gitBatch/operation'
+import type { GitResult } from './gitBatch/types'
 import type {
   Env, EnvRemote, GitState, GitWorktree, GitWorktreeList, Instance, InstanceState, RemoteBackend, RemoteChatEntry, RemoteProject, RemotePut,
 } from './types'
@@ -474,6 +479,46 @@ cat > ".$1.tmp" && mv -f ".$1.tmp" "$1.json" && printf '%s\\n' "$3" > ".$1.at.tm
 echo ok
 `
 
+/**
+ * A run's `PUT`, the desktop's `RUN_PUT` byte for byte: under the run's lock, refused (`busy`) while its coordinator is
+ * alive, and keeping the copy it replaces in `<id>.history/`.
+ */
+export const RUN_PUT = `
+d="$HOME/.local/share/mango/runs"
+c="$HOME/.local/share/mango/coordinator"
+mkdir -p "$d" && chmod 700 "$d" && cd "$d" || exit 1
+l=".$1.lock"
+i=0
+until mkdir "$l" 2>/dev/null; do
+  if [ $i -ge 50 ]; then
+    if [ -n "$(find "$l" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then rmdir "$l" 2>/dev/null; i=0; continue; fi
+    cat >/dev/null; echo busy; exit 0
+  fi
+  sleep 0.1; i=$((i + 1))
+done
+trap 'rmdir "$l" 2>/dev/null' EXIT
+if [ -f "$1.gone" ]; then cat >/dev/null; echo gone; exit 0; fi
+for p in "$c/$1.owner" "$HOME/.cache/mango/runs/coord-$1/pid"; do
+  if [ -f "$p" ] && kill -0 "$(head -n 1 -- "$p")" 2>/dev/null; then cat >/dev/null; echo busy; exit 0; fi
+done
+if [ -f "$c/$1.alive" ] && [ $(( $(date +%s) - $(stat -c %Y "$c/$1.alive") )) -lt 90 ]; then cat >/dev/null; echo busy; exit 0; fi
+have=
+[ -f "$1.at" ] && have=$(head -n 1 -- "$1.at")
+case "$have" in ''|*[!0-9]*) have= ;; esac
+if [ -n "$have" ] && [ "$have" -gt "$2" ]; then cat >/dev/null; echo stale; exit 0; fi
+if [ -n "$have" ] && [ -f "$1.json" ]; then
+  h="$1.history"
+  mkdir -p "$h" || exit 1
+  last=$(ls "$h" | sed -n 's/^\\([0-9][0-9]*\\)\\.json$/\\1/p' | sort -n | tail -n 1)
+  if [ -z "$last" ] || [ $((have - last)) -ge 600000 ] || head -c 200 "$1.json" | grep -q '"driver":"environment"'; then
+    cp -f "$1.json" "$h/.$have.tmp" && mv -f "$h/.$have.tmp" "$h/$have.json" || exit 1
+    ls "$h" | sed -n 's/^\\([0-9][0-9]*\\)\\.json$/\\1/p' | sort -rn | awk 'NR > 40' | while read -r r; do rm -f "$h/$r.json"; done
+  fi
+fi
+cat > ".$1.tmp" && mv -f ".$1.tmp" "$1.json" && printf '%s\\n' "$3" > ".$1.at.tmp" && mv -f ".$1.at.tmp" "$1.at" || exit 1
+echo ok
+`
+
 /** Attachments: `$1` the attachment id, `$2` its file name; the bytes come base64 on stdin. */
 export const ATTACH = `
 d="$HOME/.local/share/mango/attachments"
@@ -632,8 +677,6 @@ function failure(r: RunResult, what: string): string {
   if (detail) return detail
   return r.code === null ? `${what} was interrupted` : `${what} failed (exit code ${r.code})`
 }
-
-const NO_REMOTE = 'This repository has no remote yet. Add one first:\n  git remote add origin <url>'
 
 export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
   const { ssh, newId } = deps
@@ -949,6 +992,15 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
     }
   }
 
+  /** Saves a run over revision `base` with no driver; the new revision. Refused when it changed or its team is at work. */
+  async function putRun(at: EnvRemote, run: Orchestration, base: number): Promise<number> {
+    const rev = Math.max(now(), base + 1)
+    const answer = (await chatScript(at, RUN_PUT, [teamId(run.id), String(base), String(rev)], wrapRun(JSON.stringify(run), null, at))).trim()
+    if (answer === 'busy') throw new Error(REFUSED.driven)
+    if (answer !== 'ok') throw new Error(REFUSED.changed)
+    return rev
+  }
+
   const statusCmd = (untracked: boolean): BatchCmd => ({
     argv: gitRead(['status', '--porcelain=v2', '--branch', '-z', untracked ? '--untracked-files=all' : '--untracked-files=no']),
     cap: 64 * 1024 * 1024,
@@ -975,6 +1027,59 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
   /** A worktree folder inside the instance as the `env://` path the chats use. */
   const worktreeOf = (p: Place, w: RawWorktree, isMain: boolean): GitWorktree =>
     ({ path: envPath({ hostId: p.env.id, instance: p.instance, dir: w.path }), branch: w.branch, isMain })
+
+  /**
+   * Remove the linked worktree whose `env://` folder is `worktree`; its branch stays (the desktop's
+   * `worktree_remove`, never forced). One whose folder is already gone is only pruned. The one `p` is in is
+   * refused too: the screen that asks would be left without its folder.
+   */
+  async function removeWorktree(p: Place, worktree: string): Promise<void> {
+    const loc = parseProjectPath(worktree)
+    const other = new Error(`${worktree} is not a worktree of this repository`)
+    if (loc.hostId !== p.env.id || loc.instance !== p.instance) throw other
+    const root = await rootOf(p)
+    const [listed] = await runAll(root, [worktreeListCmd(true)])
+    const list = await worktreesFrom(root, listed!)
+    const key = (dir: string) => dir.replace(/\/+$/, '') || '/'
+    const at = list.findIndex(w => key(w.path) === key(loc.dir))
+    const entry = list[at]
+    if (!entry) throw other
+    if (at === 0) throw new Error("The main worktree can't be removed; it is the repository itself")
+    if (key(entry.path) === key(root.dir)) throw new Error('Choose a linked worktree other than the current one.')
+    // From the main working tree: never from inside the folder being removed.
+    const main = { ...p, dir: list[0]!.path }
+    const git = (...args: string[]) => exec(main, true, GIT_ENV, ['git', ...GIT_OPTS, ...args], { timeoutMs: SLOW_TIMEOUT })
+    const done = (r: RunResult, what: string) => { if (r.code !== 0) throw new Error(failure(r, what)) }
+    try {
+      if (!entry.prunable) {
+        const name = entry.branch ?? 'This worktree'
+        const dirty = new Error(`${name} has uncommitted changes; commit or discard them first`)
+        // Its folder may be gone without git knowing yet (older git, or a lock): let git say. Untracked files count,
+        // also where the repository's settings hide them from git's own check.
+        const [status] = await runAll({ ...p, dir: entry.path }, [{ argv: gitRead(['status', '--porcelain', '-z', '--untracked-files=normal']), cap: 4096 }]).catch(() => [])
+        if (status && (ok(status) || status.truncated) && status.stdout.length) throw dirty
+        // Claude Code locks the worktrees it makes itself. Removing one was the person's choice: unlock it first.
+        if (entry.locked) done(await git('worktree', 'unlock', '--', entry.path), 'git worktree unlock')
+        const removed = await git('worktree', 'remove', '--', entry.path)
+        if (removed.code !== 0) {
+          // Left in place: lock it again, as it was.
+          if (entry.locked) await git('worktree', 'lock', '--', entry.path).catch(() => {})
+          const detail = failure(removed, 'git worktree remove')
+          if (detail.includes('contains modified or untracked files')) throw dirty
+          if (detail.includes('locked working tree')) throw new Error(`${name} is locked (\`git worktree lock\`); unlock it first with \`git worktree unlock\``)
+          if (detail.includes('failed to delete')) {
+            throw new Error(`Git could not finish removing ${worktree}. Close terminals, editors and running programs using that folder, then retry. Some files may already have been removed. ${detail}`)
+          }
+          throw new Error(detail)
+        }
+      }
+      done(await git('worktree', 'prune'), 'git worktree prune')
+    } finally {
+      // A folder made at the same place later is another one.
+      roots.delete(folderKey({ ...p, dir: loc.dir }))
+      lastFiles.delete(worktree)
+    }
+  }
 
   const backend: RemoteBackend = {
     real: true,
@@ -1037,57 +1142,59 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
         : team).sort((a, b) => b.run.updatedAt - a.run.updatedAt)
     },
 
+    async coordinatorCheck(path) {
+      const p = placeOf(path)
+      const r = await exec(p, true, [], ['sh', '-c', COORDINATOR_CHECK, 'mango-check'], { timeoutMs: 60_000 })
+      if (r.code !== 0) throw new Error(explain(p.env, r.code, r.stderr, r.stdout, now()))
+      return parseCheck(r.stdout)
+    },
+
     async teamAction(path, action) {
       const at = parseProjectPath(path)
       const p = placeOf(path)
       const run = action.kind === 'start' ? action.run : action.team.run
       const id = teamId(run.id)
-      if (run.projectPath !== path || run.settings.where !== 'environment') throw new Error('This run belongs to another workspace.')
+      if (run.projectPath !== path) throw new Error(REFUSED.workspace)
+      if (run.settings.where !== 'environment') throw new Error(REFUSED.elsewhere)
+      if ((action.kind === 'pause' || action.kind === 'stop') && usesProvider(run)) throw new Error(REFUSED.provider)
       if (action.kind === 'start' || action.kind === 'resume') {
-        if (!coordinatorCode || run.settings.mode !== 'auto' || run.personas.some(person => isProvider(person.agent))) throw new Error('Use a CLI team in full auto mode.')
+        if (!coordinatorCode || run.settings.mode !== 'auto' || usesProvider(run)) throw new Error('Use a CLI team in full auto mode.')
         if (action.kind === 'resume' && !['draft', 'paused', 'failed'].includes(run.status)) throw new Error('Refresh the run before resuming.')
         const installed = await this.agentsInstalled(p.env, p.instance)
         if (run.personas.some(person => !installed.includes(person.agent))) throw new Error('Install the selected agents in Settings first.')
-        let rev = String(action.kind === 'start' ? now() : action.team.rev)
+        let rev = action.kind === 'start' ? 0 : action.team.rev
         if (action.kind === 'start') {
-          const answer = await chatScript(at, PUT.replace('/mango/chats', '/mango/runs'), [id, '0', rev], wrapRun(JSON.stringify(run), null, at))
-          if (answer.trim() !== 'ok') throw new Error('Run already exists.')
+          rev = await putRun(at, run, 0)
         } else if (action.recheck) {
           const latest = (await this.teamRuns(path)).find(t => t.run.id === id)
           const updated = latest && pausedRecheck(latest, action)
           if (!latest || !updated) throw new Error('Refresh the run before resuming.')
-          rev = String(Math.max(now(), latest.rev + 1))
-          const result = await chatScript(at, PUT.replace('/mango/chats', '/mango/runs'),
-            [id, String(latest.rev), rev], wrapRun(JSON.stringify(updated), null, at))
-          if (result.trim() !== 'ok') throw new Error('Refresh the run before resuming.')
+          rev = await putRun(at, updated, latest.rev)
         }
-        const result = await execRaw(p, true, [[RUN_TAG, 'coord-' + id]], ['sh', '-c', LAUNCH, 'mango', id, rev, RUN_SCRIPT, p.dir], { stdin: coordinatorCode })
+        const result = await execRaw(p, true, [[RUN_TAG, 'coord-' + id]], ['sh', '-c', LAUNCH, 'mango', id, String(rev), RUN_SCRIPT, p.dir], { stdin: coordinatorCode })
         if (result.code !== 0) throw new Error(result.stderr || 'Coordinator failed to start.')
       } else {
         const latest = (await this.teamRuns(path)).find(t => t.run.id === id)
-        if (latest?.run.status === 'paused' && action.kind === 'steer' && (action.payload?.kind === 'answer' || action.payload?.kind === 'message')) {
-          const updated = pausedAnswer(latest, action, teamId(newId()))
-          if (!updated) throw new Error('This question has changed. Refresh the run.')
-          const rev = Math.max(now(), latest.rev + 1)
-          const result = await chatScript(at, PUT.replace('/mango/chats', '/mango/runs'),
-            [id, String(latest.rev), String(rev)], wrapRun(JSON.stringify(updated), null, at))
-          if (result.trim() !== 'ok') throw new Error('The run changed before your answer was saved. Refresh the run.')
+        if (!latest) throw new Error(REFUSED.changed)
+        const messageId = teamId('msg-' + now().toString(36) + newId().replace(/[^A-Za-z0-9]/g, '').slice(-8))
+        if (action.kind === 'change' || action.kind === 'steer' && latest.run.status !== 'running') {
+          await putRun(at, action.kind === 'change' ? heldChange(latest, action, now()) : heldSteer(latest, action, messageId, now()), latest.rev)
           return
         }
-        if (latest?.driver !== 'environment' || latest.run.status !== 'running' || latest.run.runningSince !== run.runningSince) throw new Error('Refresh this team before controlling it.')
-        if (run.status !== 'running' || action.team.driver !== 'environment') throw new Error('This run is controlled elsewhere.')
-        const payload = action.payload
-        if (payload?.kind === 'answer' && !latest.run.decisions?.some(d => d.id === payload.id &&
-          d.status === 'pending' && d.revision === payload.revision)) throw new Error('This question has changed. Refresh the run.')
-        const message = { v: 1, id: teamId(newId()), text: action.text?.trim().slice(0, 4000) || payload?.kind,
-          goal: false, steer: !payload || payload.kind === 'message' && !payload.recipient && !payload.attachments?.length, payload }
-        const result = await execRaw(p, false, [], ['sh', '-c', CONTROL_TEAM, 'mango', id, action.kind, message.id], { stdin: JSON.stringify(message) })
+        if (latest.run.status !== 'running') throw new Error('Refresh this team before controlling it.')
+        if (!drivenThere(latest)) throw new Error(REFUSED.elsewhere)
+        if (action.kind !== 'steer' && (latest.run.runningSince !== run.runningSince || run.status !== 'running' || !drivenThere(action.team))) {
+          throw new Error('Refresh this team before controlling it.')
+        }
+        const message = action.kind === 'steer' ? inboxFile(latest, action, messageId) : null
+        const result = await execRaw(p, false, [], ['sh', '-c', CONTROL_TEAM, 'mango', id, action.kind, messageId], { stdin: message ? JSON.stringify(message) : '' })
         if (result.code !== 0) throw new Error(result.stderr || 'The coordinator did not respond.')
-        if (payload?.kind === 'answer') {
+        // Only what is not a message gets a receipt.
+        if (message && message.payload.kind !== 'message') {
           for (let attempt = 0; attempt < 6; attempt++) {
             await new Promise(resolve => setTimeout(resolve, attempt ? 850 : 500))
             const updated = (await this.teamRuns(path)).find(t => t.run.id === id)
-            const receipt = updated?.run.receipts?.find(r => r.id === message.id)
+            const receipt = updated?.run.receipts?.find(r => r.id === messageId)
             if (receipt?.accepted) return
             if (receipt) throw new Error('This answer was not accepted. Check the latest decision.')
           }
@@ -1129,7 +1236,7 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
     async agentAuth(env, instance) {
       used.set(env.id, env)
       validInstance(instance)
-      const r = await exec({ env, instance, dir: AGENT_HOME }, true, [], ['sh', '-c', AUTH_SCRIPT], { timeoutMs: 40_000 })
+      const r = await exec({ env, instance, dir: AGENT_HOME }, true, [], ['sh', '-c', AUTH_SCRIPT], { timeoutMs: 50_000 })
       if (r.code !== 0) throw new Error(explain(env, r.code, r.stderr, r.stdout, now()))
       return parseAuthOutput(r.stdout)
     },
@@ -1200,26 +1307,55 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
       })
     },
 
-    async gitTool(path, tool) {
-      const p = placeOf(path)
-      if (tool.kind === 'remove') {
-        const { worktrees } = await this.gitWorktrees(path)
-        const removed = tool.path
-        const tree = worktrees.find(w => !w.isMain && w.path === removed && w.path !== path)
-        if (!tree) throw new Error('Choose a linked worktree other than the current one.')
-        tool = { kind: 'remove', path: placeOf(tree.path).dir }
+    async gitBatch(projectPath, commands, options = {}): Promise<GitResult[]> {
+      checkBatch(commands, options)
+      const p = placeOf(projectPath)
+      if (!commands.length) return []
+      if (options.write) {
+        const root = await rootOf(p)
+        const results: GitResult[] = []
+        try {
+          for (const command of commands) {
+            const r = await exec(root, true, WRITE_ENV, writeArgv(command), {
+              timeoutMs: SLOW_TIMEOUT, ...(command.stdin !== undefined ? { stdin: command.stdin } : {}),
+            })
+            results.push({ code: r.code, out: r.stdout, err: r.stderr, truncated: false })
+            if (r.code !== 0) break
+          }
+        } finally {
+          // Even one that failed, or whose answer was lost, may have changed files.
+          lastFiles.delete(projectPath)
+        }
+        return results
       }
-      if (['switch', 'pull', 'afterMerge', 'create'].includes(tool.kind) && (await this.gitState(path)).changes.length) {
-        throw new Error('Commit or put aside local changes first.')
+      const known = roots.get(folderKey(p))
+      const cmds = commands.map((c): BatchCmd => ({ argv: known ? readArgv(c) : atRoot(readArgv(c)), cap: c.cap ?? DEFAULT_CAP }))
+      let outs: Output[]
+      if (known) outs = await runAll({ ...p, dir: known }, cmds)
+      else {
+        // The root and the commands from there: still one round trip.
+        const [where, ...rest] = await runAll(p, [{ argv: gitRead(['rev-parse', '--show-toplevel']), cap: 64 * 1024 }, ...cmds])
+        const root = located(where!)
+        if (!root) throw new Error(`${p.dir} in ${p.instance} is not inside a git repository`)
+        roots.set(folderKey(p), root)
+        outs = rest
       }
-      const output: string[] = []
-      for (const argv of gitToolArgs(tool)) {
-        const r = await exec(p, true, GIT_ENV, argv, { timeoutMs: 120000, maxBytes: 2 * 1024 * 1024 })
-        if (r.code !== 0) throw new Error(r.stderr.trim() || 'Git could not finish this action.')
-        if (tool.kind === 'commitFiles') return r.stdout
-        output.push(r.stdout || r.stderr)
-      }
-      return output.join('\n').trim()
+      return outs.map(o => ({ code: o.code, out: text(o), err: utf8Decode(o.stderr), truncated: o.truncated }))
+    },
+
+    async gitOperation(projectPath) {
+      const p = placeOf(projectPath)
+      const [where, status, state] = await runAll(p, [
+        { argv: gitRead(['rev-parse', '--show-toplevel']), cap: 64 * 1024 },
+        statusCmd(false),
+        { argv: stateWords(), cap: STATE_CAP },
+      ])
+      const root = located(where!)
+      if (!root) return null
+      roots.set(folderKey(p), root)
+      if (!ok(status!)) throw new Error(errorOf(status!, 'git status'))
+      const { branch, upstream } = parseStatus(status!.stdout)
+      return parseOperation(parseState(state!.stdout), branch, upstream)
     },
 
     async gitState(projectPath): Promise<GitState> {
@@ -1288,43 +1424,6 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
       // Untracked, or no commit yet: the whole file is new.
       const [o] = await runAll(root, [untracked()])
       return diffText(o!, 'git diff')
-    },
-
-    async gitCommit(projectPath, message, files) {
-      const p = placeOf(projectPath)
-      const root = await rootOf(p)
-      const msg = message.trim()
-      if (!msg) throw new Error('Write a commit message first')
-      const list = files ?? []
-      list.forEach(cleanRel)
-      const argv = ['sh', '-c', COMMIT, 'mango-commit', files ? 'some' : 'all', ...list]
-      if (files && !list.length) throw new Error('Pick the files to commit first.')
-      const r = await exec(root, true, GIT_ENV, argv, { stdin: `${msg}\n`, timeoutMs: SLOW_TIMEOUT })
-      lastFiles.delete(projectPath)
-      if (r.code === 0) {
-        const last = r.stdout.split('\n').map(l => l.trim()).filter(Boolean).pop()
-        return last ?? ''
-      }
-      if (r.code === 3) throw new Error(failure(r, 'git add'))
-      // Work out why, without depending on the language of git's messages: one more round trip.
-      const [status, identity, merging] = await runAll(root, [
-        statusCmd(false),
-        { argv: gitRead(['var', 'GIT_AUTHOR_IDENT']), cap: 64 * 1024 },
-        { argv: gitRead(['rev-parse', '-q', '--verify', 'MERGE_HEAD']), cap: 1024 },
-      ])
-      const parsed = ok(status!) ? parseStatus(status!.stdout) : null
-      const conflicts = parsed?.files.filter(f => f.conflicted).length ?? 0
-      if (conflicts > 0) {
-        const one = conflicts === 1
-        throw new Error(`${conflicts} file${one ? '' : 's'} still ${one ? 'has' : 'have'} merge conflicts. Resolve and stage ${one ? 'it' : 'them'} before committing.`)
-      }
-      if (!ok(identity!)) {
-        throw new Error("Git doesn't know who you are yet. Set your name and email in the environment's terminal, then commit again:\n  git config --global user.name \"Your Name\"\n  git config --global user.email you@example.com")
-      }
-      if (!ok(merging!) && parsed && !parsed.files.some(f => f.index !== null)) {
-        throw new Error('Nothing is staged. Stage the changes you want in this commit first.')
-      }
-      throw new Error(failure(r, 'git commit'))
     },
 
     async gitPush(projectPath) {
@@ -1408,6 +1507,8 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
       return { path: shown, branch: name, isMain: false }
     },
 
+    gitWorktreeRemove: (projectPath, worktree) => removeWorktree(placeOf(projectPath), worktree),
+
     async chatImage(projectPath, path) {
       const file = checkedPicturePath(path)
       // Through the batch runner: it hands back stdout as bytes (base64 on the wire), so the picture arrives intact.
@@ -1415,26 +1516,6 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
         { argv: ['sh', '-c', IMAGE_READ, 'sh', file, String(MAX_IMAGE_BYTES)], cap: MAX_IMAGE_BYTES + 256 },
       ])
       return parsePicture(file, o!)
-    },
-
-    async ghItem(projectPath, ref) {
-      const { hostId, instance } = parseProjectPath(projectPath)
-      if (providerOf(ref) === 'gitlab') {
-        const t = glTargetOfRef(ref)
-        await checkedGitlab(projectPath, t.forge.host)
-        const r = await runPlain(homeOf({ hostId, instance }), GLAB_ENV, glStateArgv(t), { timeoutMs: 30_000 })
-        const item = parseGlState(r.stdout, t)
-        if (item) return item
-        if (r.code !== 0) throw new Error(glabError(instance, t.forge.host, r.code, r.stderr, r.stdout))
-        throw new Error(`GitLab doesn't show ${fullPath(t.forge)}${t.kind === 'issue' ? '#' : '!'}${t.iid} to the account glab uses in ${instance}.`)
-      }
-      const argv = ghItemArgv(ref)
-      // From the agent's home: the project folder may be gone, and gh needs no repository here.
-      const r = await runPlain(homeOf({ hostId, instance }), GH_ENV, argv, { timeoutMs: 30_000 })
-      if (r.code !== 0) throw new Error(ghFailure(instance, ref, r.code, r.stderr))
-      const item = parseGhItem(r.stdout)
-      if (!item) throw new Error(`Could not read GitHub's answer from ${instance}.`)
-      return item
     },
 
     async ghDetail(projectPath, ref) {
@@ -1470,6 +1551,22 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
       return readDetail(projectPath, targetOf(parsed, repo))
     },
 
+    async ghOpenItems(projectPath) {
+      const f = await forgeOf(projectPath)
+      const { hostId, instance } = parseProjectPath(projectPath)
+      const home = homeOf({ hostId, instance })
+      if (f.provider === 'gitlab') {
+        await checkedGitlab(projectPath, f.host)
+        // The merge requests and the issues: one round trip.
+        const [mrs, issues] = await runAll(home, glOpenArgvs(f).map(argv => ({ argv: glabBatch(argv), cap: 8 * 1024 * 1024 })), GH_TIMEOUT * 2)
+        if (!ok(mrs!)) throw new Error(glabError(instance, f.host, mrs!.code, utf8Decode(mrs!.stderr), text(mrs!)))
+        return parseGlOpenItems(f, text(mrs!), ok(issues!) ? text(issues!) : null, instance)
+      }
+      const r = await runPlain(home, GH_ENV, ghOpenArgv(f), { timeoutMs: GH_TIMEOUT })
+      if (r.code !== 0) throw new Error(ghError(instance, r.code, r.stderr, r.stdout, { host: GITHUB_HOST, owner: f.owner, repo: f.repo, number: 0 }))
+      return parseOpenItems(r.stdout, f, instance)
+    },
+
     async ghRepo(projectPath) {
       try {
         const f = await forgeOf(projectPath)
@@ -1481,16 +1578,16 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
       }
     },
 
-    async ghRuns(projectPath, branch) {
+    async ghRuns(projectPath, branch, count) {
       const f = await releaseForge(projectPath)
       const home = homeOf(parseProjectPath(projectPath))
       if (f.provider === 'gitlab') {
         await checkedGitlab(projectPath, f.host)
-        const r = await runPlain(home, GLAB_ENV, glr.pipelinesArgv(f, branch), { timeoutMs: GH_TIMEOUT })
+        const r = await runPlain(home, GLAB_ENV, glr.pipelinesArgv(f, count, branch), { timeoutMs: GH_TIMEOUT })
         if (r.code !== 0) throw new Error(glr.readFailure(home.instance, f.host, 'pipelines', r.code, r.stderr, r.stdout))
         return glr.runsFromJson(f, JSON.parse(r.stdout), false)
       }
-      const r = await runPlain(home, GH_ENV, runsArgv(f, branch), { timeoutMs: GH_TIMEOUT })
+      const r = await runPlain(home, GH_ENV, runsArgv(f, count, branch), { timeoutMs: GH_TIMEOUT })
       if (r.code !== 0) throw new Error(readFailure(home.instance, 'workflow runs', r.code, r.stderr, r.stdout))
       return parseRuns(r.stdout)
     },
@@ -1514,7 +1611,7 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
       // The releases and the recent runs: one round trip.
       const [list, runs] = await runAll(home, [
         { argv: ghBatch(releasesArgv(repo, Math.min(count, MAX_RELEASES))), cap: 16 * 1024 * 1024 },
-        { argv: ghBatch(runsArgv(repo)), cap: 8 * 1024 * 1024 },
+        { argv: ghBatch(runsArgv(repo, RECENT_RUNS)), cap: 8 * 1024 * 1024 },
       ], GH_TIMEOUT * 2)
       if (!ok(list!)) throw new Error(readFailure(instance, `repository ${repo.owner}/${repo.repo}`, list!.code, utf8Decode(list!.stderr), text(list!)))
       return {

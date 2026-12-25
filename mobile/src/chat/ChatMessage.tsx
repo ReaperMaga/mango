@@ -1,18 +1,25 @@
+import { useMemo, useState } from 'react'
 import { Image, Pressable, View } from 'react-native'
-import { CircleAlert, Ellipsis, FileText, Pin } from 'lucide-react-native'
-import { AGENTS, type Message, type Part, type QuestionAnswers, type Thread } from '~/types/chat'
-import { makeStyles, space, useTheme } from '@/theme'
-import { Text } from '@/ui'
+import { Ellipsis, FileText, Pin, Reply } from 'lucide-react-native'
+import { AGENTS, type Attachment, type Message, type QuestionAnswers, type Thread } from '~/types/chat'
+import { formatCost, formatTokens } from '~/agents/context'
+import { parseEnvPath } from '~/utils/envPath'
+import { replyPreview } from '~/utils/replies'
+import { useT } from '@/i18n'
+import { useThreads } from '@/state/threads'
+import type { ToolCalls } from '@/state/prefsModel'
+import { makeStyles, space, useTheme, type Theme } from '@/theme'
+import { IconButton, Text, edge, height, icon, line } from '@/ui'
 import { ChatApproval } from './ChatApproval'
 import { ChatChanges } from './ChatChanges'
 import { ChatMarkdown } from './ChatMarkdown'
+import { PictureViewer } from './ChatPicture'
 import { ChatQuestion } from './ChatQuestion'
-import { ChatSteps, ChatThinking, type Step } from './ChatSteps'
-import { ChatTool } from './ChatTool'
-import { formatCost, formatTokens } from '~/agents/context'
-import { formatDuration } from './time'
-import { useThreads } from '@/state/threads'
-import type { ToolCalls } from '@/state/prefsModel'
+import { ChatSteps } from './ChatSteps'
+import { ChatRows, ChatTool } from './ChatTool'
+import { segmentsOf, tookOf } from './segments'
+import { noticeText } from './texts'
+import { clockOf } from './time'
 
 /** Which tool rows show, as the desktop's Settings > Behaviour. Approvals, questions and errors always show. */
 export type ToolCallsMode = ToolCalls
@@ -30,209 +37,216 @@ export interface ChatMessageProps {
   onOpenChild?: (childId: string) => void
   /** Open the message's actions (copy, pin, edit, ask again, branch). Without it the message has no menu. */
   onActions?: (message: Message) => void
-}
-
-type Segment =
-  | { kind: 'part'; key: string; part: Part; i: number }
-  | { kind: 'steps'; key: string; steps: Step[]; end: number }
-
-/** A delegated task keeps its own row, so its way into the sub-agent's chat is never folded away. */
-const isStep = (p: Part): p is Step => p.type === 'thinking' || (p.type === 'tool' && !p.childId)
-
-/** Runs of two or more thinking/tool rows fold into one ChatSteps; everything else stands alone. */
-function segmentsOf(parts: Part[], mode: ToolCallsMode): Segment[] {
-  const lastText = parts.map(p => p.type).lastIndexOf('text')
-  const shown = parts.map((_, i) => i).filter((i) => {
-    const p = parts[i]!
-    if (mode === 'zen') return p.type === 'approval' || p.type === 'question' || p.type === 'notice' || i === lastText
-    if (p.type === 'tool' && !p.childId) {
-      if (mode === 'hide') return false
-      if (mode === 'hide-ok') return p.status !== 'ok'
-    }
-    return true
-  })
-  const out: Segment[] = []
-  for (let n = 0; n < shown.length;) {
-    let last = n
-    while (isStep(parts[shown[n]!]!) && last + 1 < shown.length && isStep(parts[shown[last + 1]!]!)) last++
-    const i = shown[n]!
-    if (last > n) {
-      const steps = shown.slice(n, last + 1).map(k => parts[k]) as Step[]
-      out.push({ kind: 'steps', key: `s:${steps[0]!.id ?? i}`, steps, end: shown[last]! })
-    } else {
-      const part = parts[i]!
-      out.push({ kind: 'part', key: `p:${('id' in part && part.id) || i}`, part, i })
-    }
-    n = last + 1
-  }
-  return out
-}
-
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+  /** The message this one answers, as a quiet line in its box. */
+  source?: Message
+  /** That line was pressed: go to the message with this id. */
+  onJump?: (messageId: string) => void
 }
 
 /**
- * One message, as the desktop's `ChatMessage.vue`. The person's: a Panel Lift bubble at the right
- * with one squared corner, so it reads as spoken from the right. The agent's: no container at all,
- * prose on the canvas with its tool rows, approvals and questions in order, and a quiet
- * "Worked for" line once the turn is over.
+ * One message (the desktop's `ChatMessage.vue`). Yours is a quote box across the column. The agent's has no container:
+ * prose on the sheet with its steps, approvals and questions in order, then the files it changed and one last line.
  */
-export function ChatMessage({ message, thread, last = false, toolCalls = 'all', onResolveApproval, onAnswerQuestion, onOpenChild, onActions }: ChatMessageProps) {
-  // Pictures in replies are read where the chat works: its worktree, else the project.
-  const pictureBase = useThreads(st => st.workdirFor(thread.id)) ?? thread.projectPath
+export function ChatMessage(props: ChatMessageProps) {
+  return props.message.role === 'user' ? <Mine {...props} /> : <Answer {...props} />
+}
+
+function Mine({ message, thread, onActions, source, onJump }: ChatMessageProps) {
   const t = useTheme()
+  const tr = useT()
   const s = useStyles()
-  const agentName = AGENTS[thread.agent].name
-
-  const clock = new Date(message.createdAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
-  const meta = (live: boolean) => (live
-    ? null
-    : (
-        <View style={[s.meta, message.role === 'user' && s.metaUser]}>
-          <Text variant="micro" tone="faint" tabular>{clock}</Text>
-          {message.pinned ? <Pin size={12} strokeWidth={2} color={t.colors.accentInk} accessibilityLabel="Pinned" /> : null}
-          {onActions
-            ? (
-                <Pressable
-                  onPress={() => onActions(message)}
-                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-                  accessibilityRole="button"
-                  accessibilityLabel="Message actions"
-                  style={({ pressed }) => [s.more, pressed && s.morePressed]}
-                >
-                  <Ellipsis size={16} strokeWidth={1.85} color={t.colors.fgFaint} />
-                </Pressable>
-              )
-            : null}
-        </View>
-      ))
-
-  if (message.role === 'user') {
-    const text = message.parts.filter(p => p.type === 'text').map(p => (p as { text: string }).text).join('\n\n')
-    return (
-      <View style={s.user}>
-        {message.fromAgent ? <Text variant="caption" tone="faint" style={s.from}>Task from {agentName}</Text> : null}
-        {message.attachments?.length
+  const text = message.parts.flatMap(p => (p.type === 'text' ? [p.text] : [])).join('\n\n')
+  const sent = clockOf(message.createdAt)
+  return (
+    <View>
+      {message.fromAgent
+        ? <Text variant="caption" tone="subtle" style={s.from}>{thread.team ? tr('orchestrator.chat.task') : tr('chat.message.taskFrom', { agent: AGENTS[thread.agent].name })}</Text>
+        : null}
+      <View style={s.me}>
+        {source
           ? (
-              <View style={s.files} accessibilityLabel="Attachments">
-                {message.attachments.map(a => (
-                  // A thumbnail is the desktop's own small data-URL preview: shown, never fetched.
-                  a.thumb?.startsWith('data:image/')
-                    ? <Image key={a.id} source={{ uri: a.thumb }} style={s.thumb} accessibilityLabel={a.name} resizeMode="cover" />
-                    : (
-                        <View key={a.id} style={s.file}>
-                          <FileText size={18} strokeWidth={1.75} color={t.colors.fgSubtle} />
-                          <View style={s.fileMeta}>
-                            <Text variant="caption" numberOfLines={1} style={s.fileName}>{a.name}</Text>
-                            <Text variant="micro" tone="subtle" tabular>{formatSize(a.size)}</Text>
-                          </View>
-                        </View>
-                      )
-                ))}
-              </View>
+              <Pressable
+                onPress={() => onJump?.(source.id)}
+                disabled={!onJump}
+                accessibilityRole="button"
+                accessibilityHint={tr('chat.message.jumpToOriginal')}
+                style={({ pressed }) => [s.source, pressed && s.dim]}
+              >
+                <Reply size={icon.small} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />
+                <Text variant="caption" tone="muted">{tr(source.role === 'user' ? 'chat.message.you' : 'chat.message.agent')}</Text>
+                <Text variant="caption" tone="subtle" numberOfLines={1} style={s.preview}>{replyPreview(source)}</Text>
+              </Pressable>
             )
           : null}
-        {text ? <View style={s.bubble}><Text variant="chat" selectable>{text}</Text></View> : null}
-        {text ? meta(false) : null}
+        <View style={s.mine}>
+          <View style={s.said}>
+            {text ? <Text variant="chat" selectable>{text}</Text> : null}
+            {message.attachments?.length
+              ? <View style={s.files} accessibilityLabel={tr('chat.attachments')}>{message.attachments.map(a => <Attached key={a.id} file={a} />)}</View>
+              : null}
+            <Text variant="caption" tone="subtle" tabular accessibilityLabel={message.writtenAt ? tr('chat.message.written', { written: clockOf(message.writtenAt), sent }) : sent}>{sent}</Text>
+          </View>
+          {message.pinned ? <PinMark /> : null}
+          {onActions ? <IconButton icon={Ellipsis} label={tr('m.chat.actions')} edge="end" onPress={() => onActions(message)} style={s.actions} /> : null}
+        </View>
       </View>
-    )
-  }
-
-  const live = last && (thread.status === 'running' || thread.status === 'queued' || thread.status === 'waiting')
-  const parts = message.parts
-  let lastTextIndex = -1
-  for (let i = parts.length - 1; i >= 0; i--) if (parts[i]!.type === 'text') { lastTextIndex = i; break }
-
-  return (
-    <View style={s.agent}>
-      {segmentsOf(parts, toolCalls).map((seg) => {
-        if (seg.kind === 'steps') {
-          return <ChatSteps key={seg.key} steps={seg.steps} live={live && seg.end === parts.length - 1} onOpenChild={onOpenChild} />
-        }
-        const p = seg.part
-        switch (p.type) {
-          case 'thinking':
-            return <ChatThinking key={seg.key} text={p.text} seconds={p.seconds} live={live && p.seconds === 0} />
-          case 'tool':
-            return <ChatTool key={seg.key} part={p} onOpenChild={onOpenChild} />
-          case 'approval':
-            return <ChatApproval key={seg.key} part={p} agentName={agentName} onResolve={allow => onResolveApproval?.(seg.i, allow)} />
-          case 'question':
-            return <ChatQuestion key={seg.key} part={p} agentName={agentName} onAnswer={a => onAnswerQuestion?.(seg.i, a)} />
-          case 'notice':
-            return (
-              <View key={seg.key} style={s.notice} accessibilityRole={p.level === 'error' ? 'alert' : undefined}>
-                {p.level === 'error' ? <CircleAlert size={16} strokeWidth={1.85} color={t.colors.ripeErrorFg} style={s.noticeIcon} /> : null}
-                <Text variant="bodySm" tone={p.level === 'error' ? 'error' : 'subtle'} selectable style={s.noticeText}>{p.text}</Text>
-              </View>
-            )
-          case 'text':
-            return (
-              <View key={seg.key} style={s.text}>
-                <ChatMarkdown text={p.text} base={pictureBase} streaming={live && seg.i === lastTextIndex && seg.i === parts.length - 1} />
-              </View>
-            )
-        }
-        return null
-      })}
-      {!live ? <ChatChanges message={message} thread={thread} /> : null}
-      {message.elapsedMs !== undefined && !live
-        ? (
-            <Text variant="caption" tone="faint" tabular style={s.ran}>
-              {message.outcome === 'stopped' ? 'Stopped after' : message.outcome === 'error' ? 'Failed after' : 'Worked for'} {formatDuration(message.elapsedMs)}
-              {message.usage
-                ? ` · ${[`${formatTokens(message.usage.input)} in`, `${formatTokens(message.usage.output)} out`, ...(message.usage.costUsd !== undefined ? [formatCost(message.usage.costUsd)] : [])].join(' · ')}`
-                : ''}
-            </Text>
-          )
-        : null}
-      {meta(live)}
     </View>
   )
 }
 
+function Answer({ message, thread, last = false, toolCalls = 'all', onResolveApproval, onAnswerQuestion, onOpenChild, onActions }: ChatMessageProps) {
+  const tr = useT()
+  const s = useStyles()
+  // Pictures in replies are read where the chat works: its worktree, else the project.
+  const workdir = useThreads(st => st.workdirFor(thread.id)) ?? thread.projectPath
+  // While the run only waits on background tasks, this answer is complete.
+  const idle = useThreads(st => !!st.live[thread.id]?.idle)
+  const rows = useMemo(() => ({
+    chatId: thread.id,
+    folders: [workdir, thread.projectPath, thread.worktree].flatMap(p => (p ? [p, parseEnvPath(p)?.dir ?? ''] : [])).filter(Boolean),
+  }), [thread.id, workdir, thread.projectPath, thread.worktree])
+  const agentName = AGENTS[thread.agent].name
+  const parts = message.parts
+  const live = last && !idle && ['running', 'queued', 'waiting'].includes(thread.status)
+  const lastText = parts.map(p => p.type).lastIndexOf('text')
+
+  return (
+    <ChatRows.Provider value={rows}>
+      <View style={s.agent}>
+        {segmentsOf(parts, toolCalls, live).map((seg) => {
+          if (seg.kind === 'steps') return <ChatSteps key={seg.key} steps={seg.steps} live={live} onOpenChild={onOpenChild} />
+          const p = seg.part
+          switch (p.type) {
+            case 'tool':
+              return <ChatTool key={seg.key} part={p} onOpenChild={onOpenChild} />
+            case 'approval':
+              return <ChatApproval key={seg.key} part={p} agentName={agentName} onResolve={allow => onResolveApproval?.(seg.i, allow)} />
+            case 'question':
+              return <ChatQuestion key={seg.key} part={p} agentName={agentName} onAnswer={a => onAnswerQuestion?.(seg.i, a)} />
+            case 'notice':
+              return (
+                <Text
+                  key={seg.key}
+                  variant="bodySm"
+                  tone={p.level === 'error' ? 'error' : 'muted'}
+                  selectable
+                  accessibilityRole={p.level === 'error' ? 'alert' : undefined}
+                  style={s.block}
+                >
+                  {noticeText(p.text)}
+                </Text>
+              )
+            case 'text':
+              return (
+                <View key={seg.key} style={s.block}>
+                  <ChatMarkdown text={p.text} base={workdir} streaming={live && seg.i === lastText && seg.i === parts.length - 1} />
+                </View>
+              )
+          }
+          return null
+        })}
+        {!live ? <ChatChanges message={message} thread={thread} /> : null}
+        {!live && parts.length ? <Foot message={message} onActions={onActions} label={tr('m.chat.actions')} /> : null}
+      </View>
+    </ChatRows.Provider>
+  )
+}
+
+/** One last line: when, for how long, what it used, and the way to its actions at the end. */
+function Foot({ message, label, onActions }: { message: Message; label: string; onActions?: (message: Message) => void }) {
+  const tr = useT()
+  const s = useStyles()
+  const clock = clockOf(message.createdAt)
+  const took = tookOf(message, tr)
+  const u = message.usage
+  const used = u ? [tr('chat.message.usage', { input: formatTokens(u.input), output: formatTokens(u.output) }), ...(u.costUsd !== undefined ? [formatCost(u.costUsd)] : [])] : []
+  return (
+    <View style={s.foot}>
+      <Text variant="caption" tone="subtle" tabular style={s.when} accessibilityLabel={[clock, took?.said, ...used].filter(Boolean).join(', ')}>
+        {[clock, took?.text, ...used].filter(Boolean).join(' · ')}
+      </Text>
+      {message.pinned ? <PinMark /> : null}
+      {onActions ? <IconButton icon={Ellipsis} label={label} edge="end" onPress={() => onActions(message)} /> : null}
+    </View>
+  )
+}
+
+function PinMark() {
+  const t = useTheme()
+  const tr = useT()
+  const s = useStyles()
+  return (
+    <View style={s.pin} accessible accessibilityLabel={tr('chat.pane.pinned')}>
+      <Pin size={icon.small} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />
+    </View>
+  )
+}
+
+/** A file sent along. A picture shows the desktop's own small preview (a data URL: never fetched) and opens large. */
+function Attached({ file }: { file: Attachment }) {
+  const t = useTheme()
+  const tr = useT()
+  const s = useStyles()
+  const [open, setOpen] = useState(false)
+  const thumb = file.thumb?.startsWith('data:image/') ? file.thumb : null
+  const name = <Text variant="bodySm" numberOfLines={1} style={s.fileName}>{file.name}</Text>
+  if (!thumb) {
+    return (
+      <View style={s.file}>
+        <FileText size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />
+        {name}
+      </View>
+    )
+  }
+  return (
+    <>
+      <Pressable onPress={() => setOpen(true)} accessibilityRole="imagebutton" accessibilityLabel={tr('chat.view', { name: file.name })} style={({ pressed }) => [s.file, s.picture, pressed && s.dim]}>
+        <Image source={{ uri: thumb }} style={s.thumb} resizeMode="cover" accessibilityIgnoresInvertColors />
+        {name}
+      </Pressable>
+      {open ? <PictureViewer uri={thumb} name={file.name} onClose={() => setOpen(false)} /> : null}
+    </>
+  )
+}
+
+/** Above and below a line of yours, so that one line and its button are 44 high. */
+const padOf = (t: Theme) => Math.max(space[1], (height.row - t.type.chat.lineHeight) / 2)
 const useStyles = makeStyles(t => ({
-  user: { alignItems: 'flex-end', gap: 2 },
-  from: { marginBottom: 2 },
-  bubble: {
-    maxWidth: '88%',
-    paddingVertical: 10,
-    paddingHorizontal: 14,
+  from: { marginBottom: space[1] },
+  // From 8 to 8, its text on the text edge.
+  me: {
+    marginHorizontal: -edge.fill,
+    paddingVertical: padOf(t),
+    paddingHorizontal: edge.fill,
     borderRadius: t.radius.lg,
-    borderBottomRightRadius: t.radius.xs,
     borderCurve: 'continuous',
-    backgroundColor: t.colors.bgPanel,
-    borderWidth: 1,
-    borderColor: t.colors.lineSoft,
+    backgroundColor: t.colors.bgQuote,
   },
-  files: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: space[2], maxWidth: '88%', marginBottom: space[1] },
+  source: { flexDirection: 'row', alignItems: 'center', gap: space[2], minHeight: height.row, marginTop: -padOf(t) },
+  preview: { flex: 1, minWidth: 0 },
+  mine: { flexDirection: 'row', alignItems: 'flex-start', gap: space[2] },
+  said: { flex: 1, minWidth: 0, gap: space[1] },
+  actions: { marginVertical: -padOf(t) },
+  files: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2], marginVertical: space[1] },
   file: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: space[2],
-    minHeight: 48,
-    maxWidth: 240,
-    paddingLeft: 10,
-    paddingRight: space[3],
-    borderWidth: 1,
-    borderColor: t.colors.lineSoft,
-    borderRadius: t.radius.md,
-    backgroundColor: t.colors.bgPanel,
+    minHeight: height.row,
+    maxWidth: '100%',
+    paddingHorizontal: space[2],
+    borderWidth: line.box,
+    borderColor: t.colors.line,
+    borderRadius: t.radius.sm,
+    borderCurve: 'continuous',
   },
-  fileMeta: { minWidth: 0, flexShrink: 1 },
-  fileName: { ...t.fonts.medium, color: t.colors.fg },
-  thumb: { width: 140, height: 100, borderRadius: t.radius.md, borderWidth: 1, borderColor: t.colors.lineSoft, backgroundColor: t.colors.bgInset },
-  agent: { gap: 2 },
-  text: { marginTop: 6, marginBottom: 2 },
-  notice: { flexDirection: 'row', alignItems: 'flex-start', gap: space[2], marginTop: 6 },
-  noticeIcon: { marginTop: 3 },
-  noticeText: { flex: 1 },
-  ran: { marginTop: space[2] },
-  meta: { flexDirection: 'row', alignItems: 'center', gap: space[2], marginTop: 2, minHeight: 20 },
-  metaUser: { justifyContent: 'flex-end' },
-  more: { width: 28, height: 20, alignItems: 'center', justifyContent: 'center', borderRadius: t.radius.sm },
-  morePressed: { backgroundColor: t.colors.bgActive },
+  picture: { paddingLeft: space[1] },
+  fileName: { flexShrink: 1 },
+  thumb: { width: 52, height: 36, borderRadius: t.radius.xs },
+  dim: { opacity: 0.7 },
+  pin: { height: t.type.chat.lineHeight, justifyContent: 'center' },
+  agent: { gap: space[1] },
+  block: { paddingVertical: space[1] },
+  foot: { flexDirection: 'row', alignItems: 'center', gap: space[2], minHeight: height.row },
+  when: { flex: 1 },
 }))

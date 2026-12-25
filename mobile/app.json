@@ -11,7 +11,8 @@
       "supportsTablet": false,
       "bundleIdentifier": "info.averix.mango.ios",
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "CFBundleAllowMixedLocalizations": true
       }
     },
     "android": {
@@ -107,6 +108,11 @@
       "expo-video",
       ["expo-audio", { "enableBackgroundPlayback": false, "recordAudioAndroid": false, "microphonePermission": "Mango uses the microphone while you dictate a message." }]
     ],
+    "locales": {
+      "en": "./locales/en.json",
+      "de": "./locales/de.json",
+      "ru": "./locales/ru.json"
+    },
     "scheme": "mango",
     "experiments": {
       "typedRoutes": true

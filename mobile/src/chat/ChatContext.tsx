@@ -1,100 +1,63 @@
 import type { ReactNode } from 'react'
 import { Pressable, View } from 'react-native'
-import Svg, { Circle } from 'react-native-svg'
-import { Minimize2 } from 'lucide-react-native'
 import type { ContextUsage } from '~/types/chat'
 import { contextLevel, contextPercent, formatTokens } from '~/agents/context'
-import { makeStyles, space, useTheme, type Colors } from '@/theme'
-import { Button, Sheet, Spinner, Text, haptic, type TextTone } from '@/ui'
+import { useT, type Translate } from '@/i18n'
+import { makeStyles, space } from '@/theme'
+import { Button, edge, haptic, height, icon, Level, ListRow, ListSection, Sheet, Spinner, Text, type TextTone } from '@/ui'
+import { MAX_CONTROL_TEXT } from '@/ui/metrics'
+import { contextPart } from './texts'
 
 /**
- * How full a chat's context window is (the desktop's `ChatContextRing.vue` and the Context step of `ChatRunMenu.vue`): a ring in the composer,
- * and a sheet with what takes the room (when the CLI says) and a way to compact the conversation.
- * Before the first reading the ring is empty and says so.
+ * How full a chat's context window is (the Context menu of the desktop's `ChatRunMenu.vue`): in the model's sheet, in the
+ * composer too once it runs short, and a sheet with what takes the room (when the CLI says) and a way to compact the conversation.
  */
 
-const LEVEL_TONE: Record<ReturnType<typeof contextLevel>, TextTone> = { ok: 'subtle', high: 'running', full: 'error' }
-const levelColor = (c: Colors, level: ReturnType<typeof contextLevel>) =>
-  level === 'full' ? c.ripeError : level === 'high' ? c.ripeRunning : c.fgMuted
+type Fullness = ReturnType<typeof contextLevel>
+const LEVEL_TONE: Record<Fullness, TextTone> = { ok: 'subtle', high: 'running', full: 'error' }
+const LEVEL_BAR = { ok: 'ok', high: 'short', full: 'out' } as const
 
 /** What there is to say before the first reading. */
-const waiting = (agentName: string, pending?: boolean) => (pending
-  ? `Reading how full this conversation is from ${agentName}…`
-  : `No reading yet. It shows after ${agentName}'s next reply.`)
+const waiting = (tr: Translate, agent: string, pending?: boolean) => tr(pending ? 'chat.context.reading' : 'chat.context.noReading', { agent })
 
-const label = (u: ContextUsage | null, agentName: string, pending?: boolean) => {
-  if (!u) return `Context window: ${waiting(agentName, pending)}`
+/** "84k of 200k", or what is in use where the window's size is not known. */
+const total = (tr: Translate, u: ContextUsage) => (u.max
+  ? tr('chat.context.of', { used: formatTokens(u.used), max: formatTokens(u.max) })
+  : tr('chat.context.tokens', { used: formatTokens(u.used) }))
+
+/** "42% context". */
+const share = (tr: Translate, u: ContextUsage) => {
+  const pct = contextPercent(u)
+  return pct === null ? total(tr, u) : tr('chat.context.share', { pct })
+}
+
+const spoken = (tr: Translate, u: ContextUsage | null, agent: string, pending?: boolean) => {
+  if (!u) return tr('chat.context.labelEmpty', { text: waiting(tr, agent, pending) })
   const pct = contextPercent(u)
   return pct === null
-    ? `Context: ${formatTokens(u.used)} tokens in use`
-    : `Context: ${pct}% full, ${formatTokens(u.used)} of ${formatTokens(u.max)} tokens`
+    ? tr('chat.context.labelUsed', { used: formatTokens(u.used) })
+    : tr('chat.context.labelFull', { pct, total: total(tr, u) })
 }
 
-/** The ring as drawn: a track, and an arc as long as the window is full (a sliver at 0%; none without a reading). */
-export function ContextRing({ usage, size = 16 }: { usage: ContextUsage | null; size?: number }) {
-  const t = useTheme()
-  const pct = contextPercent(usage)
-  const stroke = size / 7
-  const r = (size - stroke) / 2
-  const length = 2 * Math.PI * r
-  return (
-    <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ transform: [{ rotate: '-90deg' }] }}>
-      <Circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={t.colors.lineStrong} strokeWidth={stroke} />
-      {usage && pct !== null
-        ? (
-            <Circle
-              cx={size / 2}
-              cy={size / 2}
-              r={r}
-              fill="none"
-              stroke={levelColor(t.colors, contextLevel(usage))}
-              strokeWidth={stroke}
-              strokeLinecap="round"
-              strokeDasharray={`${(length * Math.max(pct, 2)) / 100} ${length}`}
-            />
-          )
-        : null}
-    </Svg>
-  )
-}
-
-/** The composer's button: the ring, and the percentage unless the bar is tight. */
-export function ContextButton({ usage, pending, agentName, onPress, compact }: {
-  /** Null: no reading yet. */
-  usage: ContextUsage | null
-  /** The reading is being asked from the CLI. */
-  pending?: boolean
-  agentName: string
-  onPress: () => void
-  compact?: boolean
-}) {
+/** In the composer once the window runs short: how full it is, in the status ink of that. Until then the model's sheet says it. */
+export function ContextButton({ usage, agentName, onPress }: { usage: ContextUsage; agentName: string; onPress: () => void }) {
+  const tr = useT()
   const s = useStyles()
   const pct = contextPercent(usage)
   return (
     <Pressable
       onPress={() => { haptic('select'); onPress() }}
-      hitSlop={{ top: 8, bottom: 8 }}
+      hitSlop={{ top: SLOP, bottom: SLOP }}
       accessibilityRole="button"
-      accessibilityLabel={label(usage, agentName, pending)}
-      accessibilityHint="Shows what fills the context window"
-      accessibilityState={{ busy: !!pending }}
+      accessibilityLabel={spoken(tr, usage, agentName)}
       style={({ pressed }) => [s.button, pressed && s.pressed]}
     >
-      {pending && !usage ? <Spinner size={14} /> : <ContextRing usage={usage} />}
-      {compact
-        ? null
-        : !usage
-            ? <Text variant="caption" tone="faint" maxFontSizeMultiplier={1.3}>–</Text>
-            : (
-                <Text variant="caption" tone={LEVEL_TONE[contextLevel(usage)]} tabular maxFontSizeMultiplier={1.3}>
-                  {pct === null ? formatTokens(usage.used) : `${pct}%`}
-                </Text>
-              )}
+      <Text variant="caption" tone={LEVEL_TONE[contextLevel(usage)]} tabular numberOfLines={1} maxFontSizeMultiplier={MAX_CONTROL_TEXT}>
+        {pct === null ? formatTokens(usage.used) : tr('m.usage.percent', { n: pct })}
+      </Text>
     </Pressable>
   )
 }
-
-interface Row { id: string; label: string; tokens: number; kind: 'used' | 'buffer' | 'free'; color: string }
 
 export function ChatContextSheet({ visible, onClose, usage, pending, agentName, running, onCompact, extra }: {
   visible: boolean
@@ -109,119 +72,92 @@ export function ChatContextSheet({ visible, onClose, usage, pending, agentName, 
   /** More under the context window: the agent's plan limits (the screen reads them; this stays presentational). */
   extra?: ReactNode
 }) {
-  const t = useTheme()
-  const s = useStyles()
-  if (!usage) {
-    return (
-      <Sheet visible={visible} onClose={onClose} title="Usage">
-        <View style={s.body}>
-          <Text variant="captionStrong" tone="subtle" style={s.heading} accessibilityRole="header">Context window</Text>
-          <View style={s.emptyBody}>
-            {pending ? <Spinner size={16} /> : <ContextRing usage={null} size={20} />}
-            <Text variant="bodySm" tone="muted" style={s.emptyText}>{waiting(agentName, pending)}</Text>
-          </View>
-          {extra}
-        </View>
-      </Sheet>
-    )
-  }
-
-  const swatch: Record<string, string> = {
-    messages: t.colors.accent,
-    system_prompt: t.colors.fileBlue,
-    system_tools: t.colors.filePurple,
-    mcp_tools: t.colors.fileRed,
-    custom_agents: t.colors.fileOrange,
-    memory_files: t.colors.fileGreen,
-    skills: t.colors.fileYellow,
-  }
-  const rows: Row[] = usage.parts?.length
-    ? usage.parts.map(p => ({ ...p, color: p.kind === 'used' ? swatch[p.id] ?? t.colors.fgSubtle : p.kind === 'buffer' ? t.colors.lineStrong : t.colors.bgActive }))
-    : [
-        { id: 'used', label: 'In use', tokens: usage.used, kind: 'used', color: t.colors.accent },
-        ...(usage.max ? [{ id: 'free', label: 'Free space', tokens: Math.max(0, usage.max - usage.used), kind: 'free' as const, color: t.colors.bgActive }] : []),
-      ]
-  const share = (tokens: number) => (usage.max ? (tokens / usage.max) * 100 : 0)
-  const partPct = (tokens: number) => {
-    if (!usage.max) return ''
-    const p = share(tokens)
-    return p > 0 && p < 1 ? '<1%' : `${Math.round(p)}%`
-  }
-  const pct = contextPercent(usage)
-  const level = contextLevel(usage)
-  const firstFree = rows.findIndex(r => r.kind !== 'used')
-
+  const tr = useT()
   return (
-    <Sheet visible={visible} onClose={onClose} title="Usage">
-      <View style={s.body}>
-        <Text variant="captionStrong" tone="subtle" style={s.heading} accessibilityRole="header">Context window</Text>
-        <View style={s.summary}>
-          {pct !== null ? <Text variant="headline" tone={level === 'ok' ? 'fg' : LEVEL_TONE[level]} tabular>{pct}%</Text> : null}
-          <Text variant="bodySm" tone="muted" tabular>
-            {usage.max ? `${formatTokens(usage.used)} of ${formatTokens(usage.max)} tokens` : `${formatTokens(usage.used)} tokens`}
-          </Text>
-        </View>
-        {usage.max
-          ? (
-              <View style={s.bar} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-                {rows.filter(r => r.kind !== 'free' && r.tokens > 0).map(r => (
-                  <View key={r.id} style={{ width: `${Math.max(0.5, share(r.tokens))}%`, backgroundColor: r.color }} />
-                ))}
-              </View>
-            )
-          : null}
-        <View style={s.group}>
-          {rows.map((r, i) => (
-            <View
-              key={r.id}
-              style={[s.row, i > 0 && s.rowLine, i === firstFree && i > 0 && s.rowBreak]}
-              accessible
-              accessibilityLabel={`${r.label}: ${formatTokens(r.tokens)} tokens${usage.max ? `, ${partPct(r.tokens)}` : ''}`}
-            >
-              <View style={[s.swatch, { backgroundColor: r.color }, r.kind === 'free' && s.swatchFree]} />
-              <Text variant="bodySm" tone={r.kind === 'used' ? 'fg' : 'subtle'} numberOfLines={1} style={s.rowLabel}>{r.label}</Text>
-              <Text variant="bodySm" tone={r.kind === 'used' ? 'fg' : 'muted'} tabular>{formatTokens(r.tokens)}</Text>
-              <Text variant="caption" tone="subtle" tabular style={s.rowPct}>{partPct(r.tokens)}</Text>
-            </View>
-          ))}
-        </View>
-        <Text variant="caption" tone="subtle" style={s.note}>
-          {usage.compactAt
-            ? `${agentName} compacts the conversation by itself at ${formatTokens(usage.compactAt)} tokens.`
-            : `${agentName} compacts the conversation by itself when the window fills up.`}
-          {running && !usage.parts?.length && usage.max ? ' Measured during this turn; the breakdown comes when it is done.' : ''}
-        </Text>
-        <Button
-          label="Compact now"
-          icon={Minimize2}
-          block
-          disabled={running}
-          accessibilityHint="Summarizes the conversation so far to free up room"
-          onPress={() => { onClose(); onCompact() }}
-        />
-        {running ? <Text variant="caption" tone="faint" style={s.note}>Compacting waits until {agentName} is done with this turn.</Text> : null}
-        {extra}
-      </View>
+    <Sheet visible={visible} onClose={onClose} title={tr('chat.context.name')}>
+      {usage
+        ? <Reading usage={usage} agentName={agentName} running={running} onCompact={() => { onClose(); onCompact() }} />
+        : <Waiting text={waiting(tr, agentName, pending)} pending={pending} />}
+      {extra}
     </Sheet>
   )
 }
 
+function Waiting({ text, pending }: { text: string; pending?: boolean }) {
+  const s = useStyles()
+  return (
+    <View style={s.waiting} accessibilityLiveRegion="polite">
+      {pending ? <View style={s.spinner}><Spinner /></View> : null}
+      <Text variant="bodySm" tone="muted" style={s.grow}>{text}</Text>
+    </View>
+  )
+}
+
+function Reading({ usage, agentName, running, onCompact }: { usage: ContextUsage; agentName: string; running: boolean; onCompact: () => void }) {
+  const tr = useT()
+  const s = useStyles()
+  const pct = contextPercent(usage)
+  const level = contextLevel(usage)
+  // What is in use, then the room kept for compacting: free space is what the bar leaves.
+  const parts = (usage.parts ?? []).filter(p => p.kind !== 'free' && p.tokens > 0)
+  const note = running && !usage.parts?.length && usage.max
+    ? tr('chat.context.partial')
+    : usage.compactAt
+      ? tr('chat.context.compactsAt', { agent: agentName, tokens: formatTokens(usage.compactAt) })
+      : tr('chat.context.compactsFull', { agent: agentName })
+  return (
+    <>
+      <View style={s.full} accessible accessibilityLabel={spoken(tr, usage, agentName)}>
+        <View style={s.line}>
+          <Text variant="bodySm" tone={level === 'ok' ? 'fg' : LEVEL_TONE[level]} tabular style={s.lead}>{share(tr, usage)}</Text>
+          {pct !== null ? <Text variant="caption" tone="subtle" tabular>{total(tr, usage)}</Text> : null}
+        </View>
+        {pct !== null ? <Level label={tr('chat.context.name')} percent={pct} tone={LEVEL_BAR[level]} /> : null}
+      </View>
+      {parts.length
+        ? (
+            <ListSection line={false}>
+              {parts.map(p => (
+                <View key={p.id} accessible accessibilityLabel={`${contextPart(p.label)}, ${tr('chat.context.tokens', { used: formatTokens(p.tokens) })}`}>
+                  <ListRow title={contextPart(p.label)} titleTone={p.kind === 'used' ? 'fg' : 'muted'} detail={formatTokens(p.tokens)} />
+                </View>
+              ))}
+            </ListSection>
+          )
+        : null}
+      <View style={s.compact}>
+        <Text variant="caption" tone="subtle">{note}</Text>
+        <Button
+          label={tr('chat.context.compactName')}
+          block
+          disabled={running}
+          accessibilityHint={tr(running ? 'chat.context.compactWait' : 'chat.context.compactHint')}
+          onPress={onCompact}
+        />
+        <Text variant="caption" tone="subtle">{tr(running ? 'chat.context.compactWait' : 'chat.context.compactHint')}</Text>
+      </View>
+    </>
+  )
+}
+
+const SLOP = (height.row - height.small) / 2
 const useStyles = makeStyles(t => ({
-  button: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 32, paddingHorizontal: space[2], borderRadius: t.radius.sm },
+  button: {
+    flexShrink: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: height.row,
+    minHeight: height.small,
+    paddingHorizontal: space[2],
+    borderRadius: t.radius.sm,
+    borderCurve: 'continuous',
+  },
   pressed: { backgroundColor: t.colors.bgHover },
-  body: { gap: space[3], paddingBottom: space[2] },
-  summary: { flexDirection: 'row', alignItems: 'baseline', gap: space[2], paddingHorizontal: space[1] },
-  bar: { flexDirection: 'row', gap: 1, height: 10, borderRadius: t.radius.pill, overflow: 'hidden', backgroundColor: t.colors.bgActive },
-  group: { backgroundColor: t.colors.bgPanel, borderRadius: t.radius.md, borderCurve: 'continuous', paddingHorizontal: space[4] },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space[3], minHeight: 40 },
-  rowLine: { borderTopWidth: 1, borderTopColor: t.colors.lineSoft },
-  rowBreak: { borderTopColor: t.colors.lineStrong },
-  swatch: { width: 10, height: 10, borderRadius: 3 },
-  swatchFree: { borderWidth: 1, borderColor: t.colors.lineStrong },
-  rowLabel: { flex: 1 },
-  rowPct: { width: 40, textAlign: 'right' },
-  note: { paddingHorizontal: space[1] },
-  heading: { paddingHorizontal: space[1], marginBottom: -space[1] },
-  emptyBody: { flexDirection: 'row', alignItems: 'center', gap: space[3], paddingHorizontal: space[1], paddingBottom: space[2] },
-  emptyText: { flex: 1 },
+  waiting: { flexDirection: 'row', gap: edge.text - edge.start - icon.size, paddingVertical: space[2], paddingBottom: space[4] },
+  spinner: { width: icon.size, height: t.type.bodySm.lineHeight, alignItems: 'center', justifyContent: 'center' },
+  grow: { flex: 1 },
+  full: { gap: space[2], paddingVertical: space[2] },
+  line: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: space[2] },
+  lead: { flexGrow: 1 },
+  compact: { gap: space[2], paddingTop: space[2], paddingBottom: space[4] },
 }))

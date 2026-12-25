@@ -1,6 +1,6 @@
-import type { GhJob, GhRun, GhRunAction, GhRunDetail, GhRunJob } from '~/types/ipc'
+import type { GhJob, GhOpenItems, GhRun, GhRunAction, GhRunDetail, GhRunJob } from '~/types/ipc'
 import { itemKey } from '~/utils/githubLinks'
-import type { GhDetail, GhState } from './github'
+import { newestFirst, type GhDetail } from './github'
 import type { Forge } from './gitlab'
 import { glJobFromJson, glMergeArgv, parseGlJobUrl, splitTrace, type GlTarget } from './gitlabItems'
 import { stableId, workflowId } from './gitlabReleases'
@@ -43,6 +43,16 @@ const BASE: Omit<GhDetail, 'kind' | 'number' | 'url' | 'title' | 'state' | 'body
   checks: null, checkRuns: [], headSha: null, mergeable: null, mergeState: null, mergeMethods: [], defaultMergeMethod: null, canMerge: false, deleteBranchOnMerge: false,
 }
 
+/** Open beside the story below, so there is something to pick from. */
+const OPEN: [kind: 'pr' | 'issue', number: number, title: string, hours: number, branch?: string, draft?: boolean][] = [
+  ['pr', 11, 'Run the bench on arm64 as well', 3, 'ci/arm64'],
+  ['pr', 10, 'Draft: read the results from a worker', 30, 'feat/worker-reads', true],
+  ['pr', 9, 'Write every result with the machine, the driver, the version and the settings it was measured with, so two runs can be compared months later', 52, 'feat/results-with-the-machine-the-driver-the-version-and-the-settings'],
+  ['issue', 8, 'The chart is empty when a run has one sample', 8],
+  ['issue', 7, 'Measure reads while something writes', 76],
+  ['issue', 6, 'Say in the README how to add a driver', 130],
+]
+
 function items(): GhDetail[] {
   return [
     {
@@ -83,11 +93,20 @@ ${SIMULATED}`,
       labels: [{ name: 'research', color: 'a8d695' }],
       comments: 2,
     },
+    ...OPEN.map(([kind, number, title, hours, branch, draft]): GhDetail => ({
+      ...BASE,
+      kind, number, url: `${WEB}/-/${kind === 'pr' ? 'merge_requests' : 'issues'}/${number}`,
+      title, state: draft ? 'draft' : 'open', createdAt: ago(hours + 20), updatedAt: ago(hours), body: SIMULATED,
+      ...(branch ? {
+        headRef: branch, baseRef: 'main', additions: 24, deletions: 6, changedFiles: 3,
+        headSha: number.toString(16).padStart(40, '0'), mergeable: 'mergeable' as const, mergeState: draft ? 'draft' as const : 'clean' as const,
+        mergeMethods: ['merge', 'squash'] as GhDetail['mergeMethods'], defaultMergeMethod: 'merge' as const, canMerge: true,
+      } : {}),
+    })),
   ]
 }
 
 /** What the list shows of an item. */
-const stateOf = (d: GhDetail): GhState => ({ kind: d.kind, title: d.title, state: d.state, stateReason: d.stateReason })
 
 const keyOf = (kind: 'pr' | 'issue', number: number) => itemKey(MOCK_GITLAB.host, MOCK_GITLAB.owner, MOCK_GITLAB.repo, number, kind, 'gitlab')
 
@@ -186,7 +205,8 @@ function releases(): Releases['releases'] {
 /* ---------- one backend's GitLab ---------- */
 
 export interface MockGitlab {
-  state(t: GlTarget, instance: string): GhState
+  /** The project's open merge requests and issues. */
+  open(): GhOpenItems
   detail(t: GlTarget, instance: string): GhDetail
   merge(t: GlTarget, method: string, headSha: string, instance: string): void
   job(url: string): GhJob
@@ -212,8 +232,13 @@ export function createMockGitlab(): MockGitlab {
   }
 
   return {
-    state: (t, instance) => stateOf(detail(t, instance)),
     detail,
+
+    open() {
+      const items = [...known.values()].flatMap(({ kind, url, number, title, state, headRef, author, updatedAt }) =>
+        state === 'open' || state === 'draft' ? [{ kind, url, number, title, state, headRef, author: author?.login ?? null, updatedAt }] : [])
+      return { provider: 'gitlab', host: MOCK_GITLAB.host, owner: MOCK_GITLAB.owner, repo: MOCK_GITLAB.repo, items: newestFirst(items) }
+    },
 
     merge(t, method, headSha, instance) {
       glMergeArgv(t, method, headSha)

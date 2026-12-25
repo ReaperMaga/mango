@@ -1,3 +1,4 @@
+import { t } from '@/i18n'
 import { ELSEWHERE_QUIET_MS, type ElsewhereRun } from '@/state/threadModel'
 
 /*
@@ -8,12 +9,12 @@ import { ELSEWHERE_QUIET_MS, type ElsewhereRun } from '@/state/threadModel'
 /** The line under the activity in an open chat: where it runs, and how stale the news is. */
 export function elsewhereCaption(run: ElsewhereRun, now: number): string {
   const quiet = now - run.at
-  if (run.at <= 0 || quiet <= ELSEWHERE_QUIET_MS) return 'On another computer'
+  if (run.at <= 0 || quiet <= ELSEWHERE_QUIET_MS) return t('m.chat.elsewhere')
   const min = Math.floor(quiet / 60000)
-  return `On another computer · quiet for ${min < 60 ? `${min}m` : `${Math.floor(min / 60)}h`}`
+  return t('m.chat.elsewhereQuiet', { time: min < 60 ? t('common.time.m', { n: min }) : t('common.time.h', { n: Math.floor(min / 60) }) })
 }
 
 /** The second line of a chat's row in a list. */
 export function elsewhereSubtitle(run: ElsewhereRun): string {
-  return run.status === 'waiting' ? 'Waiting for you on another computer' : 'Working on another computer…'
+  return t(run.status === 'waiting' ? 'm.chat.elsewhereWaiting' : 'm.chat.elsewhereWorking')
 }

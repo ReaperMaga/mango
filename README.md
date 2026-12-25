@@ -10,7 +10,7 @@ and keep a real terminal docked at the bottom.
 
 [![Latest release](https://img.shields.io/github/v/release/ReaperMaga/mango?label=release)](https://github.com/ReaperMaga/mango/releases/latest)
 [![CI](https://github.com/ReaperMaga/mango/actions/workflows/ci.yml/badge.svg)](https://github.com/ReaperMaga/mango/actions/workflows/ci.yml)
-![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20iOS-informational)
+![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20iOS%20%7C%20Android-informational)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 [**Download**](https://reapermaga.github.io/mango/guide/install) ·
@@ -20,7 +20,7 @@ and keep a real terminal docked at the bottom.
 
 <br>
 
-<img src="docs/public/screenshot.png" width="900" alt="Mango on the desktop, with the iOS app beside it">
+<img src="docs/public/screenshot.png" width="900" alt="Mango on the desktop, with the same chat in the phone app beside it">
 
 </div>
 
@@ -47,7 +47,7 @@ system's keychain, and only to the Claude Code runs that use it.
   or pipelines, through your own `gh` / `glab` sign-in.
 - **A browser for agents.** Real web pages in tabs that agents can drive through built-in MCP tools.
 - **Remote environments.** Run agents in Incus containers or VMs on your own server over SSH, and pick the
-  chats up from another computer or the iOS app.
+  chats up from another computer or your phone.
 - **And more:** voice input with local Whisper, MCP servers, plugins, multiple windows, usage limits,
   notifications, self-updates, and English, German and Russian.
 
@@ -79,7 +79,7 @@ Platform notes (SmartScreen, FUSE, Gatekeeper) are in the [install guide](https:
 ## Phone app
 
 [`mobile/`](mobile/) is a companion app for iPhone, iPad and Android: read, continue and start chats in your remote
-environments on the go. It speaks SSH itself and syncs chats with every computer that opens the same environment.
+environments, review and commit changes, and follow an Orchestrator run on the go. It speaks SSH itself and syncs chats with every computer that opens the same environment.
 On Android, download the APK from the [docs](https://reapermaga.github.io/mango/guide/ios#android) (not on Google Play).
 See [`mobile/AGENTS.md`](mobile/AGENTS.md) to build it.
 

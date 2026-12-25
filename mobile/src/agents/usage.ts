@@ -2,7 +2,9 @@ import type { AgentUsage } from '~/agents/types'
 import type { AgentId } from '~/types/chat'
 import { envPath } from '~/utils/envPath'
 import { backend } from '@/remote'
+import { answered, pageMockState } from '@/remote/mockStates'
 import { AGENT_HOME } from '@/remote/shell'
+import { t } from '@/i18n'
 import { adapters } from './adapters'
 
 /** OpenCode reports the OpenCode Go allowance and Console budgets once its account is connected. */
@@ -42,11 +44,12 @@ function sampleUsage(agent: AgentId): AgentUsage {
 /**
  * The plan limits `agent`'s CLI reports in an environment's instance, read without running a turn
  * (the desktop's `readAgentUsage`: the CLI starts in the agent's home). Rejects with a message a
- * person can act on.
+ * person can act on. Its `note` is the adapter's English: `sayText` puts it in the
+ * person's language where it is shown, as it does an error.
  */
-export function readUsage(agent: AgentId, hostId: string, instance: string): Promise<AgentUsage> {
-  if (!backend.real) return new Promise(r => setTimeout(() => r(sampleUsage(agent)), 450))
+export async function readUsage(agent: AgentId, hostId: string, instance: string): Promise<AgentUsage> {
+  if (!backend.real) return answered(pageMockState, () => new Promise(r => setTimeout(() => r(sampleUsage(agent)), 450)))
   const read = adapters[agent]?.readUsage
-  if (!read) return Promise.reject(new Error(`${agent} cannot report its usage.`))
+  if (!read) throw new Error(`${agent} cannot report its usage.`)
   return read(backend.spawnFor(agent, envPath({ hostId, instance, dir: AGENT_HOME })))
 }

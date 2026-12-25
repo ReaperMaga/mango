@@ -1,43 +1,48 @@
-import { useStrings } from '@/state/strings'
 import type { PermissionMode } from '~/agents/types'
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Linking, View } from 'react-native'
-import Svg, { Path } from 'react-native-svg'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { AppState, Linking, View } from 'react-native'
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
-import { useShallow } from 'zustand/react/shallow'
-import { ChevronDown, ChevronRight, ExternalLink, GitBranch, MessagesSquare, ShieldCheck, Plus, SquarePen, Tag } from 'lucide-react-native'
+import { CirclePlay, ExternalLink, FileDiff, Files, GitBranch, Globe, History, Network, Plus, ShieldCheck, SquarePen, SquareTerminal, Tag, Terminal } from 'lucide-react-native'
+import { useT, type Translate } from '@/i18n'
+import { sayText } from '@/i18n/ofText'
 import { makeStyles, space, useTheme } from '@/theme'
-import { Button, EmptyState, IconButton, ListRow, ListSection, Text } from '@/ui'
-import { ThreadRow, useNow } from '@/chat'
+import { Banner, Button, DRAWN, EmptyState, icon, IconButton, ListRow, ListSection, Status, Text } from '@/ui'
+import { useNow } from '@/chat'
+import { RunRow } from '@/screens/ProjectTree'
 import { ThreadSections } from '@/screens/ThreadSections'
+import { currentRun, envTrouble, kidsOf, projectChats } from '@/screens/projectRows'
 import { backend } from '@/remote'
-import { envOf, syncEnv } from '@/remote/chatSync'
-import { LIVE_LIST_MS } from '@/screens/livePoll'
+import { envOf, syncEnv, useFirstRead } from '@/remote/chatSync'
+import { LIVE_LIST_MS, startPolling } from '@/screens/livePoll'
 import { useLiveChats } from '@/screens/useLiveChats'
 import type { GitState } from '@/remote/types'
 import { onFilesChanged } from '@/agents/run'
 import { useEnvs } from '@/state/envs'
+import { useNetwork } from '@/state/network'
 import { useThreads } from '@/state/threads'
 import { useReleases } from '@/state/releases'
-import { releasesSummary } from '@/chat/releases'
-import { sortReleases } from '~/utils/releaseRuns'
+import { useTeamRuns } from '@/state/teamRuns'
+import { isActive, latestRelease, sortReleases, type ReleaseEntry } from '~/utils/releaseRuns'
 import { usePrefs } from '@/state/prefs'
-import { MODES, modeForProject, modeLabel } from '@/state/prefsModel'
+import { MODES, modeForProject } from '@/state/prefsModel'
 import { OptionSheet } from '@/screens/OptionSheet'
+import { ForgeMark } from '@/screens/ForgeMark'
 import { NewChatSheet } from '@/screens/NewChat'
 import { ScreenScroll } from '@/screens/Screen'
 import { ThreadActions } from '@/screens/ThreadActions'
-import { messageOf, placeOf, projectName } from '@/screens/names'
+import { OFFLINE, messageOf, placeOf, projectName, reconnectingText } from '@/screens/names'
 import { repoWebUrl } from '@/remote/forge'
 import type { GhRepoLink } from '~/types/ipc'
+import type { Orchestration } from '~/types/orchestration'
+import type { Releases } from '@/remote/releases'
 import { forgeName, siteName } from '~/utils/forge'
 
 /**
- * A project: its chats in the desktop's list order (archived ones folded away), a new chat with
- * the agents installed in its environment, and the way to its changes with their count.
+ * A project: its Orchestrator run, its chats in the desktop's list order (forks and called chats under theirs, settled
+ * and archived ones folded away), and its tools in groups: the code, what runs, the forge it lives on, and the project's own choices.
  */
 export default function ProjectScreen() {
-  const tr = useStrings()
+  const tr = useT()
   const t = useTheme()
   const s = useStyles()
   const router = useRouter()
@@ -46,9 +51,12 @@ export default function ProjectScreen() {
   const { path = '' } = useLocalSearchParams<{ path: string }>()
   const at = envOf(path)
   const env = useEnvs(st => (at ? st.envs.find(e => e.id === at.hostId) ?? null : null))
-  const chats = useThreads(useShallow(st => st.byProject(path)))
-  const archived = useThreads(useShallow(st => st.archivedFor(path)))
-  const [showArchived, setShowArchived] = useState(false)
+  const envsLoaded = useEnvs(st => st.loaded)
+  const statuses = useEnvs(st => st.status)
+  const instances = useEnvs(st => st.instances)
+  const status = at ? statuses[at.hostId] : undefined
+  const offline = useNetwork(st => st.online === false)
+  const threads = useThreads(st => st.threads)
   const [git, setGit] = useState<GitState | null>(null)
   const [gitError, setGitError] = useState<string | null>(null)
   const [repo, setRepo] = useState<GhRepoLink | null>(null)
@@ -56,13 +64,18 @@ export default function ProjectScreen() {
   const [pickingMode, setPickingMode] = useState(false)
   const ownMode = usePrefs(st => st.projectModes[path])
   const startMode = usePrefs(st => modeForProject(st, path))
+  const defaultMode = usePrefs(st => st.defaultMode)
   const [actionsFor, setActionsFor] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
+  /** Whether the chats kept in the environment have been read: only then does an empty list mean that there are none. */
+  const read = useFirstRead(st => (at ? st[`${at.hostId}/${at.instance}`] : undefined)) ?? 'reading'
   const releases = useReleases(st => st.lists[path])
-  const releaseLine = useMemo(() => {
-    const data = releases?.data
-    return data ? releasesSummary(sortReleases(data.releases, data.runs, data.provider), data.releases) : null
-  }, [releases?.data])
+  // The last saved copy first, so the run shows while offline or before the environment answers.
+  const [runs, setRuns] = useState<Orchestration[]>(() => Object.values(useTeamRuns.getState().runs).map(x => x.run))
+  const run = currentRun(runs, path)
+  const here = useMemo(() => Object.values(threads).filter(c => c.projectPath === path || c.worktree === path), [threads, path])
+  const kids = useMemo(() => kidsOf(here), [here])
+  const { live, archived } = useMemo(() => projectChats(here, runs), [here, runs])
 
   const readGit = useCallback(async () => {
     try {
@@ -73,9 +86,15 @@ export default function ProjectScreen() {
     }
   }, [path])
 
+  const readRuns = useCallback(async () => {
+    const list = await backend.teamRuns(path)
+    useTeamRuns.getState().save(list)
+    setRuns(list.map(x => x.run))
+  }, [path])
+
   const load = useCallback(async () => {
     if (!at || !useEnvs.getState().byId(at.hostId)) return
-    // The repository on GitHub or the project on GitLab, for its row (read from the git remotes, kept for the session).
+    // The repository on GitHub or the project on GitLab, for its group (read from the git remotes, kept for the session).
     void backend.ghRepo(path).then(setRepo, () => {})
     // Releases quietly beside it, for the row's line (a read under 30s old is kept).
     void useReleases.getState().load(path, { quiet: true })
@@ -84,6 +103,11 @@ export default function ProjectScreen() {
   }, [path, readGit]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useFocusEffect(useCallback(() => { void load() }, [load]))
+  // How far the run is, while this page is on screen. A failed look keeps the last copy.
+  useFocusEffect(useCallback(() => startPolling(readRuns, LIVE_LIST_MS, {
+    immediate: true,
+    canRun: () => AppState.currentState === 'active' && useNetwork.getState().online !== false,
+  }), [readRuns]))
   // Another computer's runs show up on the list's dots without a pull to refresh.
   useLiveChats(path, LIVE_LIST_MS)
   // A finished turn probably changed files: the count follows.
@@ -91,117 +115,193 @@ export default function ProjectScreen() {
 
   const refresh = async () => {
     setRefreshing(true)
-    try { await load() } finally { setRefreshing(false) }
+    try { await Promise.all([load(), readRuns().catch(() => {})]) } finally { setRefreshing(false) }
+  }
+  const retry = async () => {
+    if (at) await useEnvs.getState().refresh(at.hostId)
+    await refresh()
   }
 
   const open = (id: string) => router.push({ pathname: '/chat/[id]', params: { id } })
+  const tool = (name: 'git' | 'files' | 'actions' | 'terminal' | 'browser') => () => router.push({ pathname: '/workspace', params: { path, tool: name } })
   const name = projectName(path)
-  const changeCount = git?.changes.length ?? 0
+  const place = placeOf(path, env)
+  const changes = git?.changes.length ?? 0
+  const url = repo ? repoWebUrl(repo) : null
+  const gitlab = repo?.provider === 'gitlab'
+  const release = useMemo(() => (releases?.data ? releaseLine(releases.data, tr) : null), [releases?.data, tr])
+  // One banner says that the environment is out of reach, not every row that could not be read.
+  const unreachable = offline || status?.state === 'error' || status?.state === 'reconnecting'
+  const gray = { size: icon.size, strokeWidth: icon.stroke, color: t.colors.fgSubtle }
+
+  const header = (
+    <Stack.Screen
+      options={{
+        title: name,
+        headerTitle: () => (
+          <View style={s.title} accessible accessibilityRole="header" accessibilityLabel={place ? `${name}, ${place}` : name}>
+            <Text variant="label" numberOfLines={1} maxFontSizeMultiplier={1.2}>{name}</Text>
+            {place ? <Text variant="caption" tone="subtle" numberOfLines={1} maxFontSizeMultiplier={1.2}>{place}</Text> : null}
+          </View>
+        ),
+        headerRight: env ? () => <IconButton icon={SquarePen} label={tr('shell.chat.new')} onPress={() => setNewChat(true)} /> : undefined,
+      }}
+    />
+  )
+
+  /** In place of the open chats. That there are no chats at all is only said once they were read. */
+  const none = () => {
+    if (unreachable) return null
+    if (read === 'reading') return <View style={s.loading}><Status label={tr('shell.sidebar.loading')} tone="busy" /></View>
+    if (read === 'failed') {
+      return (
+        <EmptyState
+          title={tr('m.home.unread')}
+          body={envTrouble(path, statuses, instances, tr)?.text ?? tr('m.tools.noAnswer')}
+          action={<Button label={tr('common.actions.retry')} loading={refreshing} onPress={retry} />}
+        />
+      )
+    }
+    if (here.length || run) {
+      return (
+        <ListSection title={tr('shell.status.working')}>
+          <ListRow title={tr('shell.chat.new')} titleTone="muted" leading={<Plus {...gray} />} accessory="none" onPress={() => setNewChat(true)} />
+        </ListSection>
+      )
+    }
+    return (
+      <EmptyState
+        title={tr('m.home.empty')}
+        body={tr('m.tools.noChatsHint')}
+        action={<Button label={tr('shell.chat.new')} variant="primary" icon={Plus} onPress={() => setNewChat(true)} />}
+      />
+    )
+  }
+
+  if (envsLoaded && !env) {
+    return (
+      <ScreenScroll>
+        {header}
+        <EmptyState
+          title={tr('m.tools.envGone')}
+          body={tr('m.tools.envGoneHint')}
+          action={<Button label={tr('m.envs.join')} onPress={() => router.push('/join')} />}
+        />
+      </ScreenScroll>
+    )
+  }
 
   return (
     <ScreenScroll refreshing={refreshing} onRefresh={refresh}>
-      <Stack.Screen
-        options={{
-          title: name,
-          headerTitle: () => (
-            <View style={s.title} accessibilityRole="header">
-              <Text variant="label" numberOfLines={1} maxFontSizeMultiplier={1.2}>{name}</Text>
-              <Text variant="micro" tone="subtle" numberOfLines={1} maxFontSizeMultiplier={1.2}>{placeOf(path, env)}</Text>
-            </View>
-          ),
-          headerRight: () => <IconButton icon={SquarePen} label={tr('New chat')} onPress={() => setNewChat(true)} />,
-        }}
-      />
+      {header}
 
-      {chats.length
-        ? <ThreadSections chats={chats} elsewhere={elsewhere} now={now} onOpen={open} onLongPress={setActionsFor} />
-        : (
-            <EmptyState
-              icon={MessagesSquare}
-              title="No chats in this project yet"
-              body="Start one here, or on your computer: chats in an environment show up on every computer that opens it."
-              action={<Button label={tr('New chat')} variant="primary" icon={Plus} onPress={() => setNewChat(true)} />}
-            />
-          )}
-
-      {archived.length
-        ? (
-            <View style={s.archived}>
-              <ListSection>
-                <ListRow
-                  title="Archived"
-                  detail={String(archived.length)}
-                  accessory="none"
-                  trailing={showArchived
-                    ? <ChevronDown size={18} strokeWidth={2} color={t.colors.fgFaint} />
-                    : <ChevronRight size={18} strokeWidth={2} color={t.colors.fgFaint} />}
-                  onPress={() => setShowArchived(v => !v)}
+      {offline
+        ? <Banner title={OFFLINE.title} message={OFFLINE.message} />
+        : status?.state === 'reconnecting'
+          ? <Banner message={reconnectingText([env?.name ?? ''])} />
+          : status?.state === 'error'
+            ? (
+                <Banner
+                  tone="error"
+                  title={tr('envs.instance.unreachable', { name: env?.name ?? '' })}
+                  message={sayText(status.message ?? '', tr) || tr('m.tools.noAnswer')}
+                  action={<Button label={tr('common.actions.retry')} size="sm" loading={refreshing} onPress={retry} />}
                 />
-              </ListSection>
-              {showArchived
-                ? (
-                    <ListSection>
-                      {archived.map(th => (
-                        <ThreadRow key={th.id} thread={th} elsewhere={elsewhere[th.id]} now={now} onPress={() => open(th.id)} onLongPress={() => setActionsFor(th.id)} />
-                      ))}
-                    </ListSection>
-                  )
-                : null}
-            </View>
+              )
+            : null}
+
+      {run
+        ? (
+            <ListSection title={tr('shell.sidebar.runs')}>
+              <RunRow run={run} now={now} onPress={() => router.push({ pathname: '/team', params: { path, id: run.id } })} />
+            </ListSection>
           )
         : null}
 
-      <ListSection title={tr('Project')}>
-        <ListRow title={tr('Command rules')} onPress={() => router.push({ pathname: '/settings/confirmations', params: { path } })} />
-        <ListRow title={tr('Orchestrator')} onPress={() => router.push({ pathname: "/team", params: { path } })} />
-        {(['git', 'files', 'actions', 'terminal', 'browser'] as const).map(tool => <ListRow key={tool} title={tr({ git: 'Branches and history', files: 'Files', actions: 'Actions', terminal: 'Terminal', browser: 'Browser' }[tool])} onPress={() => router.push({ pathname: '/workspace', params: { path, tool } })} />)}
+      {live.length ? null : none()}
+      <ThreadSections chats={live} archived={archived} kids={kids} elsewhere={elsewhere} now={now} onOpen={open} onLongPress={setActionsFor} />
+
+      <ListSection title={tr('m.tools.code')}>
         <ListRow
-          title={tr('Changes')}
-          subtitle={gitError ? gitError : git ? (git.repo ? (git.branch ?? 'Detached HEAD') : 'Not a git repository') : 'Reading git…'}
-          subtitleMono={!!git?.repo && !!git.branch && !gitError}
+          title={tr('shell.tools.changes')}
+          leading={<FileDiff {...gray} />}
+          subtitle={unreachable ? undefined : gitError ?? (git && !git.repo ? tr('git.log.notRepo') : undefined)}
           subtitleTone={gitError ? 'error' : 'subtle'}
-          leading={<GitBranch size={20} strokeWidth={1.75} color={t.colors.fgSubtle} />}
-          detail={git?.repo ? (changeCount ? `${changeCount} changed` : 'Clean') : undefined}
+          subtitleLines={3}
+          detail={gitError ? undefined : git ? (changes ? String(changes) : undefined) : unreachable ? undefined : tr('m.tools.reading')}
+          accessibilityHint={changes ? tr('shell.titlebar.changed', undefined, changes) : undefined}
           onPress={() => router.push({ pathname: '/changes', params: { path } })}
         />
-        {git?.repo
-          ? (
+        {git && !git.repo
+          ? null
+          : (
+              <>
+                <ListRow
+                  title={tr('m.git.title')}
+                  titleLines={2}
+                  leading={<GitBranch {...gray} />}
+                  trailing={git ? <End text={git.branch ?? tr('m.git.detached')} mono={!!git.branch} /> : undefined}
+                  accessibilityHint={git ? git.branch ?? tr('m.git.detached') : undefined}
+                  onPress={tool('git')}
+                />
+                <ListRow title={tr('shell.tools.gitLog')} leading={<History {...gray} />} onPress={() => router.push({ pathname: '/history', params: { path } })} />
+              </>
+            )}
+        <ListRow title={tr('shell.tools.files')} leading={<Files {...gray} />} onPress={tool('files')} />
+      </ListSection>
+
+      <ListSection title={tr('m.tools.run')}>
+        <ListRow title={tr('shell.tools.terminal')} leading={<SquareTerminal {...gray} />} onPress={tool('terminal')} />
+        <ListRow title={tr('terminal.browser.label')} leading={<Globe {...gray} />} onPress={tool('browser')} />
+      </ListSection>
+
+      {repo
+        ? (
+            <ListSection title={forgeName(repo.provider)}>
+              <ListRow title={tr(gitlab ? 'shell.tools.pipelines' : 'shell.tools.actions')} leading={<CirclePlay {...gray} />} onPress={tool('actions')} />
               <ListRow
-                title={tr('Releases')}
-                subtitle={releaseLine?.text ?? (releases?.error ? 'Not available' : repo ? `Reading ${forgeName(repo.provider)}…` : 'Reading…')}
-                subtitleTone={releaseLine?.tone ?? 'subtle'}
-                leading={<Tag size={20} strokeWidth={1.75} color={t.colors.fgSubtle} />}
+                title={tr('shell.tools.releases')}
+                leading={<Tag {...gray} />}
+                subtitle={release?.doing ?? (!release && releases?.error && !unreachable ? tr('m.tools.unavailable') : undefined)}
+                subtitleTone={release?.tone ?? 'subtle'}
+                detail={release ? release.latest : releases?.loading ? tr('m.tools.reading') : undefined}
                 onPress={() => router.push({ pathname: '/releases', params: { path } })}
               />
-            )
-          : null}
-        {git?.repo && repo && repoWebUrl(repo)
-          ? (
-              <ListRow
-                title={siteName(repo.provider, repo.host)}
-                subtitle={`${repo.owner}/${repo.repo}`}
-                subtitleMono
-                leading={repo.provider === 'gitlab' ? <GitlabMark size={20} color={t.colors.fgSubtle} /> : <GithubMark size={20} color={t.colors.fgSubtle} />}
-                accessory="none"
-                trailing={<ExternalLink size={16} strokeWidth={1.75} color={t.colors.fgFaint} />}
-                accessibilityHint={repo.provider === 'gitlab' ? 'Opens the project in the browser' : 'Opens the repository in the browser'}
-                onPress={() => { const url = repoWebUrl(repo); if (url) Linking.openURL(url).catch(() => {}) }}
-              />
-            )
-          : null}
+              {url
+                ? (
+                    <ListRow
+                      title={tr('links.openOn', { site: siteName(repo.provider, repo.host) })}
+                      titleLines={2}
+                      leading={<ForgeMark provider={repo.provider} />}
+                      accessory="none"
+                      trailing={<End text={`${repo.owner}/${repo.repo}`} mono icon={<ExternalLink {...gray} />} />}
+                      accessibilityHint={`${repo.owner}/${repo.repo}. ${tr('m.tools.openRepo')}`}
+                      onPress={() => { Linking.openURL(url).catch(() => {}) }}
+                    />
+                  )
+                : null}
+            </ListSection>
+          )
+        : null}
+
+      <ListSection title={tr('m.tools.project')}>
+        <ListRow title={tr('orchestrator.name')} leading={<Network {...gray} />} onPress={() => router.push({ pathname: '/team', params: { path } })} />
         <ListRow
-          title={tr('Permissions')}
-          subtitle={ownMode ? 'For new chats in this project' : 'The default from Settings'}
-          leading={<ShieldCheck size={20} strokeWidth={1.75} color={t.colors.fgSubtle} />}
-          detail={modeLabel(startMode)}
+          title={tr('settings.projects.permissions')}
+          leading={<ShieldCheck {...gray} />}
+          detail={tr(`general.modes.${startMode}.label`)}
           onPress={() => setPickingMode(true)}
         />
+        <ListRow title={tr('rules.title')} leading={<Terminal {...gray} />} onPress={() => router.push({ pathname: '/settings/rules', params: { path } })} />
       </ListSection>
 
       <OptionSheet<PermissionMode | 'default'>
         visible={pickingMode}
-        title={tr('Permissions')}
-        options={[{ value: 'default', label: 'Use the default', hint: `Currently ${modeLabel(usePrefs.getState().defaultMode)}, set in Settings > Chats.` }, ...MODES]}
+        title={tr('settings.projects.permissions')}
+        options={[
+          { value: 'default', label: tr('m.tools.modeDefault'), hint: tr('m.tools.modeDefaultHint', { mode: tr(`general.modes.${defaultMode}.label`) }) },
+          ...MODES.map(m => ({ value: m, label: tr(`general.modes.${m}.label`), hint: tr(`general.modes.${m}.hint`) })),
+        ]}
         value={ownMode ?? 'default'}
         onChange={(v) => {
           const { projectModes, set } = usePrefs.getState()
@@ -211,7 +311,7 @@ export default function ProjectScreen() {
           set('projectModes', next)
         }}
         onClose={() => setPickingMode(false)}
-        footer="How new chats in this project start. You can still change it in any chat."
+        footer={tr('m.tools.modeHint')}
       />
       <NewChatSheet
         visible={newChat}
@@ -224,27 +324,38 @@ export default function ProjectScreen() {
   )
 }
 
-/** GitHub's mark, drawn as lucide's `github` icon (lucide-react-native leaves brand icons out). */
-function GithubMark({ size, color }: { size: number; color: string }) {
+/** What a row ends with when it can be long: it gives way in the middle. Read out as the row's hint. */
+function End({ text, mono, icon: mark }: { text: string; mono?: boolean; icon?: ReactNode }) {
+  const s = useStyles()
   return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
-      <Path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4" />
-      <Path d="M9 18c-4.51 2-5-2-7-2" />
-    </Svg>
+    <View style={[s.end, !mark && s.chevron]} {...DRAWN}>
+      <Text variant={mono ? 'mono' : 'caption'} tone="subtle" numberOfLines={1} ellipsizeMode="middle" style={s.shrink}>{text}</Text>
+      {mark ? <View style={s.mark}>{mark}</View> : null}
+    </View>
   )
 }
 
-/** GitLab's mark, drawn as lucide's `gitlab` icon (lucide-react-native leaves brand icons out). */
-function GitlabMark({ size, color }: { size: number; color: string }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
-      <Path d="m22 13.29-3.33-10a.42.42 0 0 0-.14-.18.38.38 0 0 0-.22-.11.39.39 0 0 0-.23.07.42.42 0 0 0-.14.18l-2.26 6.67H8.32L6.1 3.26a.42.42 0 0 0-.1-.18.38.38 0 0 0-.26-.08.39.39 0 0 0-.23.07.42.42 0 0 0-.14.18L2 13.29a.74.74 0 0 0 .27.83L12 21l9.69-6.88a.71.71 0 0 0 .31-.83Z" />
-    </Svg>
-  )
+/** The Releases row: the latest tag at its end, and a second line only while a release builds or when its build failed. */
+function releaseLine({ releases, runs, provider }: Releases, tr: Translate): { latest?: string; doing?: string; tone: 'running' | 'error' | 'subtle' } {
+  const entry = (e: ReleaseEntry) => (e.kind === 'release' ? e.release.tag : e.why === 'trial' ? tr('releases.trialBuild') : e.run.headBranch ?? tr('releases.releaseBuild'))
+  const latest = latestRelease(releases)?.tag
+  const under = sortReleases(releases, runs, provider).inProgress
+  const building = under.filter(e => e.run && isActive(e.run.state))
+  if (building.length) {
+    return { latest, tone: 'running', doing: building.length === 1 ? tr('m.tools.building', { name: entry(building[0]!) }) : tr('m.tools.buildsRunning', undefined, building.length) }
+  }
+  const failed = under.find(e => e.run?.state === 'failure')
+  if (failed) return { latest, tone: 'error', doing: tr('m.tools.buildFailed', { name: entry(failed) }) }
+  return { latest, tone: 'subtle' }
 }
 
 const useStyles = makeStyles(() => ({
-
-  archived: { gap: space[2] },
   title: { alignItems: 'center', maxWidth: 240 },
+  loading: { paddingVertical: space[8], alignItems: 'center' },
+  // Short enough that the row's own name stays whole beside a long branch.
+  end: { flexShrink: 1, minWidth: 0, maxWidth: 136, flexDirection: 'row', alignItems: 'center', gap: space[2] },
+  /** As near to the chevron as a row's `detail`. */
+  chevron: { marginRight: -6 },
+  mark: { flexShrink: 0 },
+  shrink: { flexShrink: 1 },
 }))

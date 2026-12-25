@@ -1,38 +1,44 @@
-import { useCallback, useEffect, useMemo } from 'react'
-import { Linking, View } from 'react-native'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Linking } from 'react-native'
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
-import { ExternalLink, RefreshCw, Tag } from 'lucide-react-native'
-import { entryState, latestRelease, sortReleases, stripeMark, type ReleaseEntry } from '~/utils/releaseRuns'
-import { makeStyles, space, useTheme } from '@/theme'
-import { Badge, Banner, Button, EmptyState, IconButton, ListRow, ListSection, Text } from '@/ui'
-import { shortAgo, useNow } from '@/chat/time'
-import { ENTRY_ICONS, ENTRY_MARK } from '@/chat/ReleaseDetail'
-import { LIST_BUSY_MS, LIST_IDLE_MS, entryFacts, entryTitle, entryWhen, githubLink } from '@/chat/releases'
-import { MAX_RELEASES } from '@/remote/releases'
-import { useReleases } from '@/state/releases'
-import { ScreenScroll } from '@/screens/Screen'
-import { useWatching } from '@/screens/useWatching'
-import { projectName } from '@/screens/names'
+import { ExternalLink } from 'lucide-react-native'
 import { forgeName, siteName } from '~/utils/forge'
+import { entryState, isActive, latestRelease, sortReleases, stripeMark, type ReleaseEntry } from '~/utils/releaseRuns'
+import { useT } from '@/i18n'
+import { sayText } from '@/i18n/ofText'
+import { Banner, Button, EmptyState, IconButton, ListRow, ListSection, SearchField, Status, Text } from '@/ui'
+import { useNow } from '@/chat/time'
+import { releaseState } from '@/chat/runState'
+import { LIST_BUSY_MS, LIST_IDLE_MS, entryLine, entryTitle, githubLink, matches, releaseMarks } from '@/chat/releases'
+import { MAX_RELEASES } from '@/remote/releases'
+import { readKey, useNoForge, useReleases } from '@/state/releases'
+import { StateEnd } from '@/screens/EnvActions'
+import { ScreenScroll } from '@/screens/Screen'
+import { useForgeProvider } from '@/screens/useForge'
+import { useWatching } from '@/screens/useWatching'
 
 /**
- * A project's GitHub or GitLab releases (the desktop's Releases tool window): builds under way first
- * (a release whose workflow runs or pipeline runs, a draft whose build failed, a release workflow
- * started by hand), then every release, newest first. Read with gh or glab inside the environment. While on screen it is read
+ * A project's GitHub or GitLab releases (the desktop's `ReleasesPanel.vue`): builds under way first
+ * (a release whose workflow or pipeline runs, a draft whose build failed, a release workflow started by hand),
+ * then every release, newest first. Read with gh or glab inside the environment. While on screen it is read
  * again: every 15s while something builds, every two minutes otherwise.
  */
 export default function ReleasesScreen() {
-  const t = useTheme()
-  const s = useStyles()
+  const tr = useT()
   const router = useRouter()
-  const now = useNow()
   const watching = useWatching()
   const { path = '' } = useLocalSearchParams<{ path: string }>()
   const list = useReleases(st => st.lists[path])
+  const reads = useReleases(st => st.runs)
+  const noForge = useNoForge(path)
+  const known = useForgeProvider(path)
+  const [query, setQuery] = useState('')
   const data = list?.data ?? null
+  const provider = data?.provider ?? known
   const sorted = useMemo(() => (data ? sortReleases(data.releases, data.runs, data.provider) : null), [data])
   const latestTag = useMemo(() => (data ? latestRelease(data.releases)?.tag ?? null : null), [data])
   const mark = sorted ? stripeMark(sorted) : null
+  const now = useNow(sorted?.inProgress.some(e => e.run && isActive(e.run.state)) ? 1000 : 30_000)
 
   const load = useCallback((force = false, quiet = false) => {
     if (path) void useReleases.getState().load(path, { force, quiet })
@@ -47,122 +53,75 @@ export default function ReleasesScreen() {
     return () => clearTimeout(id)
   }, [watching, list, mark, load])
 
-  const web = data
-    ? (data.provider === 'gitlab'
-        ? githubLink(`https://${data.host}/${data.owner}/${data.repo}/-/releases`, data.host)
-        : githubLink(`https://github.com/${data.owner}/${data.repo}/releases`))
-    : null
-  const forge = forgeName(data?.provider)
-  const refreshing = !!(list?.loading && !list.quiet && data)
-  const open = (e: ReleaseEntry) => router.push({ pathname: '/release', params: { path, key: e.key } })
-  const canShowOlder = !!data && data.releases.length >= list!.count && list!.count < MAX_RELEASES
-
-  const header = (
-    <Stack.Screen
-      options={{
-        headerTitle: () => (
-          <View style={s.title} accessibilityRole="header">
-            <Text variant="label" numberOfLines={1} maxFontSizeMultiplier={1.2}>Releases</Text>
-            <Text variant="micro" tone="subtle" numberOfLines={1} maxFontSizeMultiplier={1.2}>
-              {data ? `${data.owner}/${data.repo}` : projectName(path)}
-            </Text>
-          </View>
-        ),
-        headerRight: web ? () => <IconButton icon={ExternalLink} label={`Releases on ${siteName(data?.provider, data?.host)}`} onPress={() => Linking.openURL(web).catch(() => {})} /> : undefined,
-      }}
-    />
-  )
+  const site = siteName(provider, data?.host)
+  const web = data ? githubLink(`https://${data.host}/${data.owner}/${data.repo}${provider === 'gitlab' ? '/-' : ''}/releases`, data.host) : null
+  const openWeb = (url: string) => { Linking.openURL(url).catch(() => {}) }
+  const hit = (e: ReleaseEntry) => matches(query, entryTitle(e), e.kind === 'release' ? e.release.tag : e.run.headBranch)
+  const building = sorted?.inProgress.filter(hit) ?? []
+  const releases = sorted?.releases.filter(hit) ?? []
+  const empty = !!sorted && !sorted.inProgress.length && !sorted.releases.length
+  const canShowOlder = !!data && data.releases.length >= list!.count && list!.count < MAX_RELEASES && !query.trim()
 
   const row = (e: ReleaseEntry) => {
-    const st = entryState(e)
-    const Icon = ENTRY_ICONS[st.mark]
-    const when = entryWhen(e)
-    const building = st.mark === 'running' || st.mark === 'failed' || st.mark === 'cancelled'
+    const latest = e.kind === 'release' && e.release.tag === latestTag
+    const going = entryState(e).mark !== 'tag'
+    const state = releaseState(e)
+    // That a release is out says nothing in a list of releases: only the latest, and what is not simply out, has a state.
+    const said = going || (e.kind === 'release' && releaseMarks(e.release, false).length) ? state : latest ? { word: tr('releases.latest'), tone: state.tone } : null
+    const line = entryLine(e, reads[readKey(path, e.key)]?.detail?.jobs ?? null, now)
     return (
       <ListRow
         key={e.key}
         title={entryTitle(e)}
-        subtitle={building ? `${st.word} · ${entryFacts(e)}` : entryFacts(e)}
-        subtitleTone={st.mark === 'running' ? 'running' : st.mark === 'failed' ? 'error' : 'subtle'}
-        leading={<Icon size={18} strokeWidth={1.9} color={t.colors[ENTRY_MARK[st.mark]]} />}
-        trailing={(
-          <View style={s.trailing}>
-            {e.kind === 'release' && e.release.tag === latestTag ? <Badge label="Latest" tone="done" /> : null}
-            {e.kind === 'release' && e.release.prerelease ? <Badge label="Pre-release" tone="queued" /> : null}
-            {e.kind === 'release' && e.release.draft ? <Badge label="Draft" /> : null}
-            {when ? <Text variant="caption" tone="faint" tabular>{shortAgo(Date.parse(when), now)}</Text> : null}
-          </View>
-        )}
-        onPress={() => open(e)}
+        subtitle={line}
+        subtitleLines={2}
+        trailing={said ? <StateEnd label={said.word} tone={said.tone} /> : undefined}
+        accessibilityLabel={[entryTitle(e), said?.word ?? state.word, line].filter(Boolean).join(', ')}
+        onPress={() => router.push({ pathname: '/release', params: { path, key: e.key } })}
       />
     )
   }
 
-  if (!data) {
+  const body = () => {
+    if (noForge) return <EmptyState title={tr('releases.noRemote')} />
+    if (!data) {
+      return list?.error
+        ? <Banner tone="error" title={tr('m.builds.releasesFailed')} message={sayText(list.error, tr)} action={<Button label={tr('common.actions.retry')} size="sm" onPress={() => load(true)} />} />
+        : <Status label={tr('links.reading', { forge: forgeName(provider) })} tone="busy" />
+    }
     return (
-      <View style={s.screen}>
-        {header}
-        {list?.error
+      <>
+        {list?.error ? <Banner tone="error" message={tr('links.couldNotRefresh', { error: sayText(list.error, tr) })} /> : null}
+        {empty
           ? (
               <EmptyState
-                icon={Tag}
-                title="Could not read the releases"
-                body={list.error}
-                action={<Button label="Try again" icon={RefreshCw} onPress={() => load(true)} />}
+                title={tr('m.builds.noReleases')}
+                body={tr(`releases.noneHint.${provider}`, { site })}
+                action={web ? <Button label={tr('releases.new', { site })} onPress={() => openWeb(`${web}/new`)} /> : undefined}
               />
             )
-          : (
-              <View style={s.skeleton} accessible accessibilityLabel={`Reading from ${list?.data?.provider ? forge : 'the repository'}`} accessibilityRole="progressbar">
-                {[70, 52, 84, 46, 76, 60, 68].map(w => <View key={w} style={[s.bone, { width: `${w}%` }]} />)}
-              </View>
-            )}
-      </View>
+          : <SearchField label={tr('releases.find')} value={query} onChangeText={setQuery} />}
+        {!empty && !building.length && !releases.length
+          ? <EmptyState title={tr('shell.menu.noMatches')} action={<Button label={tr('m.kit.clearSearch')} onPress={() => setQuery('')} />} />
+          : null}
+        {building.length ? <ListSection title={tr('releases.inProgress')}>{building.map(row)}</ListSection> : null}
+        {releases.length ? <ListSection title={building.length ? tr('releases.title') : undefined}>{releases.map(row)}</ListSection> : null}
+        {canShowOlder
+          ? <Button label={tr('releases.showOlder')} variant="ghost" edge="start" loading={!!list?.loading && !list.quiet} onPress={() => void useReleases.getState().more(path)} />
+          : null}
+      </>
     )
   }
 
   return (
-    <View style={s.screen}>
-      {header}
-      <ScreenScroll refreshing={refreshing} onRefresh={() => load(true)}>
-        {list?.error ? <Banner tone="error" message={`Could not refresh: ${list.error}`} /> : null}
-
-        {sorted?.inProgress.length
-          ? <ListSection title="In progress">{sorted.inProgress.map(row)}</ListSection>
-          : null}
-
-        {sorted?.releases.length
-          ? (
-              <ListSection
-                title="Releases"
-                aside={<Text variant="caption" tone="faint" tabular>{data.releases.length}</Text>}
-              >
-                {sorted.releases.map(row)}
-              </ListSection>
-            )
-          : null}
-
-        {!data.releases.length && !sorted?.inProgress.length
-          ? <EmptyState icon={Tag} title="No releases yet" body={`${data.owner}/${data.repo} has no releases on ${forge}.`}
- />
-          : null}
-
-        {canShowOlder
-          ? (
-              <View style={s.more}>
-                <Button label="Show older" variant="ghost" loading={!!list?.loading && !list.quiet} onPress={() => void useReleases.getState().more(path)} />
-              </View>
-            )
-          : null}
-      </ScreenScroll>
-    </View>
+    <ScreenScroll refreshing={!!(list?.loading && !list.quiet && data)} onRefresh={noForge ? undefined : () => load(true)}>
+      <Stack.Screen
+        options={{
+          title: tr('releases.title'),
+          headerRight: web ? () => <IconButton icon={ExternalLink} label={tr('releases.onSite', { site })} onPress={() => openWeb(web)} /> : undefined,
+        }}
+      />
+      {body()}
+    </ScreenScroll>
   )
 }
-
-const useStyles = makeStyles(t => ({
-  screen: { flex: 1, backgroundColor: t.colors.bgCanvas, backgroundImage: t.paint.app },
-  title: { alignItems: 'center', maxWidth: 240 },
-  trailing: { flexDirection: 'row', alignItems: 'center', gap: space[2], flexShrink: 0 },
-  more: { alignItems: 'center' },
-  skeleton: { gap: space[4], padding: space[5] },
-  bone: { height: 12, borderRadius: t.radius.xs, backgroundColor: t.colors.bgHover },
-}))

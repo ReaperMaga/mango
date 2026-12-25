@@ -1,8 +1,10 @@
 import type { AgentId } from '~/types/chat'
 import type { SpawnFn } from '~/agents/types'
 import type { SshEndpoint } from '@/ssh/types'
-import type { GhJob, GhMergeMethod, GhRepoLink, GhRunAction, GhRunDetail } from '~/types/ipc'
-import type { GhDetail, GhRef, GhState } from './github'
+import type { GhJob, GhMergeMethod, GhOpenItems, GhRepoLink, GhRunAction, GhRunDetail } from '~/types/ipc'
+import type { GhDetail, GhRef } from './github'
+import type { StoppedOperation } from './gitBatch/operation'
+import type { GitBatchOptions, GitCommand, GitResult } from './gitBatch/types'
 import type { ChatPicture } from './images'
 import type { Releases } from './releases'
 import type { AgentAuth } from './auth'
@@ -132,6 +134,8 @@ export interface RemoteBackend {
   /** Connect and run a trivial command; rejects with a message a person can act on. */
   check(env: Env): Promise<void>
   teamRuns(path: string | EnvRemote): Promise<import('./teams').TeamRun[]>
+  /** What a run would find in the project's environment: Node, the agents' CLIs, gh's sign-in. */
+  coordinatorCheck(path: string): Promise<import('~/types/ipc').CoordinatorCheck>
   teamAction(path: string, action: import('./teams').TeamAction): Promise<void>
   installComponent(envId: string, instance: string, id: import('./components').ComponentId): Promise<void>
   power(env: Env, instance: string, action: 'start' | 'stop'): Promise<void>
@@ -158,15 +162,24 @@ export interface RemoteBackend {
   attachmentPut(at: EnvRemote, id: string, name: string, data: string): Promise<string>
 
   /* Git, in a project folder (`projectPath` is an env:// path). */
-  gitTool(projectPath: string, tool: import('./workspace').GitTool): Promise<string>
+  /**
+   * Git commands of a feature's own (`gitBatch/`), at the root of the project's repository. Reads: one
+   * round trip, every result in order, a failed one too. With `write`: one after another, up to and with the
+   * first that fails (then the last result). Rejects before anything runs for a command that is not
+   * allowed, and when the environment can't be reached or the folder is no repository.
+   */
+  gitBatch(projectPath: string, commands: readonly GitCommand[], options?: GitBatchOptions): Promise<GitResult[]>
+  /**
+   * The merge, rebase, cherry-pick or revert that stopped half way in the project's repository, in one round
+   * trip; null when nothing is in progress or the folder is no repository. `gitBatch/operation.ts` has the ways out.
+   */
+  gitOperation(projectPath: string): Promise<StoppedOperation | null>
   projectFile(projectPath: string, tool: import('./workspace').FileTool): Promise<import('./workspace').FileResult>
   forward(projectPath: string, port: number, handlers: import('@/ssh/types').ExecHandlers): Promise<import('@/ssh/types').ExecProcess>
   terminal(projectPath: string, handlers: import('@/ssh/types').ExecHandlers, setup?: import('./sessions').Setup): Promise<import('@/ssh/types').ExecProcess>
   gitState(projectPath: string): Promise<GitState>
   /** Unified diff of one file (staged and unstaged together, against HEAD; untracked: the whole file). */
   gitDiff(projectPath: string, file: string): Promise<string>
-  /** Stage everything (or `files`) and commit; resolves with the new commit's short hash. */
-  gitCommit(projectPath: string, message: string, files?: string[]): Promise<string>
   /** Push the current branch (publishing it on the first push); resolves with what happened, in a sentence. */
   gitPush(projectPath: string): Promise<string>
   /** The repository's worktrees (main first) and local branches, in one round trip. */
@@ -177,14 +190,8 @@ export interface RemoteBackend {
    * Rejects with git's reason; a taken name says "already exists".
    */
   gitWorktreeAdd(projectPath: string, branch: string): Promise<GitWorktree>
-
-  /**
-   * A linked pull request's, merge request's or issue's title and state, read with the GitHub CLI
-   * (`github.ts`) or the GitLab CLI (`gitlabItems.ts`) inside the project's environment. Rejects with
-   * a message a person can act on when the CLI is missing or signed out there, or the item is not on
-   * github.com or a GitLab server glab knows there.
-   */
-  ghItem(projectPath: string, ref: GhRef): Promise<GhState>
+  /** Remove the linked worktree `worktree` (an `env://` path) and its files; its branch stays. Refused for the main one and with uncommitted changes. */
+  gitWorktreeRemove(projectPath: string, worktree: string): Promise<void>
 
   /*
    * The pull request screen: the desktop's `gh_item`, `gh_merge`, `gh_job` and `gh_pr_create`, with gh
@@ -201,6 +208,11 @@ export interface RemoteBackend {
    * inside the environment; on GitLab a bare number is the merge request, else the issue).
    */
   ghResolve(projectPath: string, reference: string): Promise<GhDetail>
+  /**
+   * The open pull requests (merge requests) and issues of the project's own repository, up to 30 of each,
+   * most recently updated first, to pick one to link (the desktop's `gh_open_items`).
+   */
+  ghOpenItems(projectPath: string): Promise<GhOpenItems>
   /**
    * Merge a pull request on GitHub with `method`, only while its branch still points at `headSha`
    * (GitHub refuses with 409 otherwise). Nothing in the environment's checkout changes.
@@ -232,8 +244,9 @@ export interface RemoteBackend {
    * null when the folder is no git repository or no remote is on either.
    */
   ghRepo(projectPath: string): Promise<GhRepoLink | null>
+  /** The project's recent workflow runs (GitLab: pipelines), newest first, up to `count`; a branch's when named. */
+  ghRuns(projectPath: string, branch: string | null, count: number): Promise<Releases['runs']>
   /** The project's GitHub releases, newest first, up to `count`, with the repository's recent workflow runs. */
-  ghRuns(projectPath: string, branch?: string): Promise<Releases['runs']>
   ghReleases(projectPath: string, count: number): Promise<Releases>
   /** The newest workflow run for a release's tag, with its jobs; null when no workflow ran for it. */
   ghTagRun(projectPath: string, tag: string): Promise<GhRunDetail | null>

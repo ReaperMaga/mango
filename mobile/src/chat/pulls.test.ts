@@ -1,9 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { GhCheck } from '~/types/ipc'
+import { usePrefs } from '@/state/prefs'
 import {
-  POLL_BUSY_MS, POLL_IDLE_MS, LOG_GRACE_MS, checkLink, checkSummary, defaultMethod, isJobUrl, jobWantsMore, labelColor,
-  mergeQuestion, mergeStatus, mergeUnavailable, pollDelay, pollWait, sortChecks, tidyReference, tookMs,
+  POLL_BUSY_MS, POLL_IDLE_MS, LOG_GRACE_MS, checkLink, checkSummary, defaultMethod, isJobUrl, jobWantsMore,
+  mergeQuestion, mergeStatus, mergeUnavailable, mergeWarning, openedText, pollDelay, pollWait, reviewWord, sortChecks, tidyReference, tookMs,
 } from './pulls'
+
+beforeEach(() => usePrefs.setState({ locale: 'en' }))
+afterEach(() => usePrefs.setState({ locale: 'system' }))
 
 const check = (state: GhCheck['state'], name: string = state, over: Partial<GhCheck> = {}): GhCheck =>
   ({ name, workflow: 'CI', state, url: null, description: null, required: false, ...over })
@@ -60,29 +64,19 @@ describe('checks', () => {
   })
 })
 
-describe('labels', () => {
-  it('takes only six-digit hex colours', () => {
-    expect(labelColor('d73a4a')).toBe('#d73a4a')
-    expect(labelColor('D73A4A')).toBe('#D73A4A')
-    expect(labelColor('red')).toBeNull()
-    expect(labelColor('fff')).toBeNull()
-    expect(labelColor('d73a4a;background:url(x)')).toBeNull()
-  })
-})
-
 describe('merging', () => {
   it('says what GitHub would do now', () => {
-    expect(mergeStatus(pr)).toEqual({ tone: 'done', title: 'Ready to merge', detail: 'Into main.', ready: true })
+    expect(mergeStatus(pr)).toEqual({ tone: 'good', title: 'Ready to merge', detail: 'Into main.', ready: true })
     expect(mergeStatus({ ...pr, state: 'draft' }).ready).toBe(false)
-    expect(mergeStatus({ ...pr, mergeable: 'conflicting' })).toMatchObject({ tone: 'error', title: 'Conflicts with main', ready: false })
+    expect(mergeStatus({ ...pr, mergeable: 'conflicting' })).toMatchObject({ tone: 'bad', title: 'Conflicts with main', ready: false })
     expect(mergeStatus({ ...pr, mergeState: 'dirty' }).title).toBe('Conflicts with main')
-    expect(mergeStatus({ ...pr, mergeState: 'unknown' })).toMatchObject({ tone: 'checking', ready: false })
-    expect(mergeStatus({ ...pr, mergeState: null }).tone).toBe('checking')
-    expect(mergeStatus({ ...pr, mergeState: 'blocked' })).toMatchObject({ title: 'Blocked', detail: 'Branch protection wants approvals or passing checks.', ready: true })
+    expect(mergeStatus({ ...pr, mergeState: 'unknown' })).toMatchObject({ tone: 'busy', ready: false })
+    expect(mergeStatus({ ...pr, mergeState: null }).tone).toBe('busy')
+    expect(mergeStatus({ ...pr, mergeState: 'blocked' })).toMatchObject({ title: 'Can’t merge yet', detail: 'Branch protection wants approvals or passing checks.', ready: true })
     expect(mergeStatus({ ...pr, mergeState: 'blocked', checkRuns: [check('pending')] }).detail).toBe('Required checks have not passed yet.')
-    expect(mergeStatus({ ...pr, mergeState: 'behind', baseRef: null })).toMatchObject({ tone: 'queued', title: 'Behind the base branch' })
-    expect(mergeStatus({ ...pr, mergeState: 'unstable', checkRuns: [check('pending')] })).toMatchObject({ tone: 'running', title: 'Checks are running' })
-    expect(mergeStatus({ ...pr, mergeState: 'unstable', checkRuns: [check('failure')] })).toMatchObject({ tone: 'error', title: 'Some checks failed' })
+    expect(mergeStatus({ ...pr, mergeState: 'behind', baseRef: null })).toMatchObject({ tone: 'warn', title: 'Behind the base branch' })
+    expect(mergeStatus({ ...pr, mergeState: 'unstable', checkRuns: [check('pending')] })).toMatchObject({ tone: 'busy', title: 'Checks are running' })
+    expect(mergeStatus({ ...pr, mergeState: 'unstable', checkRuns: [check('failure')] })).toMatchObject({ tone: 'bad', title: 'Some checks failed' })
   })
 
   it('picks the default method only when it is allowed', () => {
@@ -93,8 +87,10 @@ describe('merging', () => {
 
   it('asks the question with what will happen', () => {
     expect(mergeQuestion(pr, 'squash')).toBe('Squash and merge #42 into main on GitHub?')
-    expect(mergeQuestion({ ...pr, checkRuns: [check('failure')] }, 'merge')).toBe('Create a merge commit #42 into main on GitHub? 1 check has not passed.')
-    expect(mergeQuestion({ ...pr, checkRuns: [check('failure'), check('cancelled'), check('success')] }, 'rebase')).toBe('Rebase and merge #42 into main on GitHub? 2 checks have not passed.')
+    expect(mergeQuestion({ ...pr, baseRef: null }, 'merge')).toBe('Create a merge commit #42 into the base branch on GitHub?')
+    expect(mergeWarning(pr)).toBe('This changes main for everyone.')
+    expect(mergeWarning({ ...pr, checkRuns: [check('failure')] })).toBe('This changes main for everyone. 1 check has not passed.')
+    expect(mergeWarning({ ...pr, checkRuns: [check('failure'), check('cancelled'), check('success')] })).toBe('This changes main for everyone. 2 checks have not passed.')
   })
 
   it('says why it cannot be merged from here', () => {
@@ -187,5 +183,29 @@ describe('on GitLab', () => {
     expect(mergeUnavailable({ ...mr, canMerge: false })).toMatch(/^The account glab is signed in with cannot merge merge requests in /)
     expect(mergeStatus({ ...mr, state: 'draft' }).detail).toBe('Mark it ready on GitLab to merge it.')
     expect(mergeStatus({ ...mr, state: 'open', mergeable: 'unknown', mergeState: 'unknown' }).detail).toBe('GitLab is still working it out.')
+  })
+})
+
+describe('when it was opened', () => {
+  const now = Date.parse('2026-12-24T12:00:00Z')
+  it('gives an age, and a date once it is older than a week', () => {
+    expect(openedText('ana', '2026-12-24T11:59:40Z', now)).toBe('ana opened just now')
+    expect(openedText('ana', '2026-12-24T09:00:00Z', now)).toBe('ana opened 3h ago')
+    expect(openedText('ana', '2026-12-18T06:00:00Z', now)).toBe('ana opened 6d ago')
+    expect(openedText('ana', '2026-12-18T00:00:01Z', now)).toMatch(/^ana opened on .*18/)
+    expect(openedText('ana', '2026-12-15T12:00:00Z', now)).toMatch(/^ana opened on .*15/)
+    expect(openedText('ana', '')).toBe('ana')
+  })
+})
+
+describe('in German', () => {
+  beforeEach(() => usePrefs.setState({ locale: 'de' }))
+  it('words checks, reviews and merging', () => {
+    expect(checkSummary({ checkRuns: [check('failure'), check('success'), check('success')], checks: 'failure' })?.text).toBe('1 fehlgeschlagen, 2 bestanden')
+    expect(reviewWord('approved')).toEqual({ word: 'Freigegeben', tone: 'done' })
+    expect(mergeStatus(pr)).toMatchObject({ title: 'Bereit zum Mergen', detail: 'In main.' })
+    expect(mergeQuestion({ ...pr, provider: 'gitlab', number: 12 }, 'squash')).toBe('!12 auf GitLab per Squash in main mergen?')
+    expect(mergeWarning({ ...pr, checkRuns: [check('failure')] })).toBe('Das ändert main für alle. 1 Check ist nicht bestanden.')
+    expect(mergeUnavailable({ ...pr, canMerge: false })).toContain('acme/shop keine Pull Requests')
   })
 })

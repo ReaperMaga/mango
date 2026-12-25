@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react'
 import { Image, Modal, Pressable, ScrollView, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { X } from 'lucide-react-native'
+import { useT } from '@/i18n'
+import { problemText } from '@/run/problem'
 import { makeStyles, space } from '@/theme'
-import { IconButton, Text } from '@/ui'
+import { IconButton, Text, height, line } from '@/ui'
 import { pictures, usePicture } from './usePicture'
 
 /** Tallest a picture stands in the chat column; tap it for the whole thing. */
@@ -20,11 +22,12 @@ export interface ChatPictureProps {
 
 /**
  * A picture from the agent's reply (a screenshot it took, say), read from the environment through
- * `backend.chatImage`, as the desktop's `ChatMarkdown.vue` does: framed on the Inset Well, capped in
+ * `backend.chatImage`, as the desktop's `ChatMarkdown.vue` does: in a line, capped in
  * height, and opened full screen on tap. While it loads, or when it cannot be shown, its name in
  * quiet ink stands in; tapping a failed one tries again.
  */
 export function ChatPicture({ base, path, name }: ChatPictureProps) {
+  const tr = useT()
   const s = useStyles()
   const state = usePicture(base, path)
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null)
@@ -39,12 +42,12 @@ export function ChatPicture({ base, path, name }: ChatPictureProps) {
   }, [uri])
 
   if (state.status === 'loading') {
-    return <Text variant="bodySm" tone="subtle" style={s.note} accessibilityLabel={`Loading picture: ${name}`}>{name}</Text>
+    return <Text variant="bodySm" tone="subtle" accessibilityLabel={`${name}, ${tr('common.actions.loading')}`}>{name}</Text>
   }
   if (state.status === 'error') {
     return (
-      <Pressable onPress={() => pictures.retry(base, path)} accessibilityRole="button" accessibilityLabel={`${name}: picture not found`} accessibilityHint={`${state.error}. Tap to try again.`} hitSlop={8}>
-        <Text variant="bodySm" tone="faint" style={s.note}>{name}: picture not found</Text>
+      <Pressable onPress={() => pictures.retry(base, path)} accessibilityRole="button" accessibilityHint={`${problemText(state.error, tr)}. ${tr('m.chat.retryPicture')}`} style={s.failed}>
+        <Text variant="bodySm" tone="subtle">{tr('chat.markdown.notFound', { name })}</Text>
       </Pressable>
     )
   }
@@ -63,7 +66,7 @@ export function ChatPicture({ base, path, name }: ChatPictureProps) {
       <Pressable
         onPress={() => setOpen(true)}
         accessibilityRole="imagebutton"
-        accessibilityLabel={`Open picture: ${name}`}
+        accessibilityLabel={tr('chat.markdown.openPicture', { name })}
         style={({ pressed }) => [s.frame, pressed && s.pressed]}
       >
         <Image
@@ -78,8 +81,9 @@ export function ChatPicture({ base, path, name }: ChatPictureProps) {
   )
 }
 
-/** The picture full screen on the App ground: pinch to zoom, the close button in the top corner. */
+/** The picture full screen on the ground: pinch to zoom, the close button in the top corner. */
 export function PictureViewer({ uri, name, onClose }: { uri: string; name: string; onClose: () => void }) {
+  const tr = useT()
   const s = useStyles()
   const insets = useSafeAreaInsets()
   const { width, height } = useWindowDimensions()
@@ -104,7 +108,7 @@ export function PictureViewer({ uri, name, onClose }: { uri: string; name: strin
           />
         </ScrollView>
         <View style={[s.viewerBar, { top: insets.top + space[2] }]}>
-          <IconButton icon={X} label="Close picture" onPress={onClose} style={s.close} />
+          <IconButton icon={X} label={tr('common.actions.close')} onPress={onClose} style={s.close} />
         </View>
       </View>
     </Modal>
@@ -112,15 +116,16 @@ export function PictureViewer({ uri, name, onClose }: { uri: string; name: strin
 }
 
 const useStyles = makeStyles(t => ({
-  note: { marginVertical: space[1] },
-  column: { alignSelf: 'stretch', marginTop: space[1], marginBottom: space[3] },
+  failed: { minHeight: height.row, justifyContent: 'center' },
+  column: { alignSelf: 'stretch' },
   frame: {
     alignSelf: 'flex-start',
+    minWidth: height.row,
+    minHeight: height.row,
     overflow: 'hidden',
-    backgroundColor: t.colors.bgInset,
-    borderWidth: 1,
-    borderColor: t.colors.lineSoft,
-    borderRadius: t.radius.md,
+    borderWidth: line.box,
+    borderColor: t.colors.line,
+    borderRadius: t.radius.sm,
     borderCurve: 'continuous',
   },
   pressed: { borderColor: t.colors.lineStrong, opacity: 0.9 },

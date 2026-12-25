@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest'
-import { clock, hear, insertAt, joinWords, normalizePrefs, NOTHING_HEARD, noticeFor, pickLocale, problemOf, spoken } from './transcript'
+import { afterEach, describe, expect, it } from 'vitest'
+import { usePrefs } from '@/state/prefs'
+import { clock, hear, insertAt, joinWords, languageLabel, normalizePrefs, NOTHING_HEARD, noticeFor, pickLocale, problemOf, spoken } from './transcript'
+
+afterEach(() => usePrefs.setState({ locale: 'system' }))
 
 describe('hear', () => {
   it('replaces the interim guess and piles up finished segments', () => {
@@ -125,6 +128,15 @@ describe('problems', () => {
     expect(noticeFor('denied', android)).toMatchObject({ settings: 'system', text: expect.stringContaining('Settings > Apps > Mango') })
     expect(noticeFor('unavailable', android).text).not.toContain('Dictation is on')
     expect(noticeFor('language', android).text).toContain('This phone can\'t recognize German')
+  })
+
+  it('says it in the language shown', () => {
+    usePrefs.setState({ locale: 'de' })
+    expect(languageLabel('de')).toBe('Deutsch')
+    expect(languageLabel(null)).toBe('Automatisch')
+    expect(noticeFor('language', { language: languageLabel('de'), device: 'iPhone' }).text).toMatch(/^Deutsch wird auf diesem iPhone nicht erkannt\./)
+    usePrefs.setState({ locale: 'ru' })
+    expect(noticeFor('network', { language: languageLabel('de'), device: 'phone' }).text).toMatch(/^Немецкий распознаётся на этом телефоне только/)
   })
 })
 
