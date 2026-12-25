@@ -67,6 +67,16 @@ const changes070: readonly WhatsNewItem[] = [
 /** Newest first. Add the entry when `expo.version` goes up: a test fails until the current version has one. */
 export const RELEASES: readonly PhoneRelease[] = [
   {
+    version: '0.9.0',
+    items: [
+      { kind: 'new', text: [
+        'Close a project on Home from its menu. It comes back when you start a chat in it or something there needs you.',
+        'Schließe ein Projekt auf der Startseite über sein Menü. Es kommt zurück, wenn du darin einen Chat startest oder dort etwas dich braucht.',
+        'Закрывайте проекты на главном экране через их меню. Проект вернётся, когда вы начнёте в нём чат или что-то в нём будет ждать вас.',
+      ] },
+    ],
+  },
+  {
     version: '0.8.0',
     items: [
       { kind: 'new', text: [
@@ -185,13 +195,7 @@ export const RELEASES: readonly PhoneRelease[] = [
  * Written ahead of the next release: when `expo.version` goes up, move these into `RELEASES` under
  * the new version (and empty this). Never shown to anyone from here.
  */
-export const UNRELEASED: readonly WhatsNewItem[] = [
-  { kind: 'new', text: [
-    'Close a project on Home from its menu. It comes back when you start a chat in it or something there needs you.',
-    'Schließe ein Projekt auf der Startseite über sein Menü. Es kommt zurück, wenn du darin einen Chat startest oder dort etwas dich braucht.',
-    'Закрывайте проекты на главном экране через их меню. Проект вернётся, когда вы начнёте в нём чат или что-то в нём будет ждать вас.',
-  ] },
-]
+export const UNRELEASED: readonly WhatsNewItem[] = []
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/
 
