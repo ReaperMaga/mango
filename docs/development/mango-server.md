@@ -143,7 +143,9 @@ puts the *server's* public key on the machine over its own access, then `PUT`s t
 desktop asks for `access`, the server puts the *device's* public key there, and the entry is saved with the device's key file.
 Revoking a device takes its key off every machine, and says which it could not reach. Environments joined from a share link are
 someone else's and are never synced. The entry's `id` is the environment's id on every computer that did not have it already.
-A machine added in the dashboard, or on the desktop, is synced; a delete here never deletes an instance, only the entry.
+A machine added in the dashboard is in the list at once; one added on a desktop is offered there and shared with a click, never by itself. A delete here
+never deletes an instance, only the entry. The desktop pins an entry it took to `hostKeys` alone (`EnvHost.known_hosts`, `ssh::pin_name`), so a machine that
+answers with another key is refused. The same machine under two ids is recognised by address, port, kind and instance, and mapped rather than listed twice.
 
 ### Server, Lore, Planner
 

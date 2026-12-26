@@ -30,9 +30,9 @@ src-tauri/src/
   vcs.rs             the git_* commands: detects git or Unity VCS per folder and dispatches
   git.rs             everything the Changes view and branch popup need (shells out to git)
   plastic.rs         the same for Unity Version Control workspaces (shells out to cm, XML output)
-  pty.rs, shells.rs  terminals; discovery of installed shells
+  pty.rs, shells.rs  the terminals' commands (crates/mango-envs keeps them); discovery of installed shells
+  mango_server.rs    this computer's side of a Mango Server: signing in, the token in the keychain, the shared environments
   projects.rs        open / create / clone, recent projects
-  bin.rs             finding binaries on PATH, hide_console
 scripts/try-agent.ts run an adapter against the real CLI
 crates/mango-envs/   the environments' backend, without Tauri: the desktop's commands and Mango Server call it
 server/              Mango Server, a separate program people may host; server/dashboard/ is its interface
