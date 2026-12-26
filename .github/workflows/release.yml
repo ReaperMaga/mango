@@ -1,4 +1,4 @@
-# Builds the Windows, macOS and Linux installers and publishes them as a GitHub release.
+# Builds the Windows, macOS and Linux installers and Mango Server, and publishes them as a GitHub release.
 #
 #   Tag push vX.Y.Z  ->  draft release, build every platform, upload installers, publish.
 #   Manual run       ->  build every platform and keep the installers as workflow
@@ -222,9 +222,99 @@ jobs:
           uploadWorkflowArtifacts: ${{ github.ref_type != 'tag' }}
           workflowArtifactNamePattern: '[name]_[version]_[platform]_[arch]_[bundle]'
 
+  # Mango Server: one program for Linux with its dashboard inside. Built on the oldest Ubuntu GitHub
+  # has, so it runs on every distribution with glibc 2.35 or newer (Debian 12, Ubuntu 22.04, Fedora 36).
+  # server/install.sh downloads these files by name: change a name here and there together.
+  server:
+    name: Mango Server (${{ matrix.arch }})
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            os: ubuntu-22.04
+          - arch: aarch64
+            os: ubuntu-22.04-arm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      # As above: rust-cache.yml saves it on main.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server -> target
+          shared-key: release-server
+          key: ${{ matrix.arch }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the dashboard
+        run: pnpm --dir server/dashboard build
+
+      - name: Build
+        working-directory: server
+        env:
+          MANGO_SERVER_REQUIRE_DASHBOARD: 1
+        run: cargo build --release --locked
+
+      - name: Pack
+        env:
+          ARCH: ${{ matrix.arch }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          test "$(server/target/release/mango-server --version)" = "mango-server $VERSION"
+          mkdir -p pack out
+          cp server/target/release/mango-server LICENSE pack/
+          cp server/README.md pack/README.md
+          file="mango-server_${VERSION}_linux_${ARCH}.tar.gz"
+          tar -C pack --owner=0 --group=0 --numeric-owner -czf "out/$file" mango-server LICENSE README.md
+          (cd out && sha256sum "$file" > "$file.sha256")
+          # One is enough for both platforms.
+          [ "$ARCH" != x86_64 ] || cp server/install.sh out/mango-server-install.sh
+
+      # What people will run: an installed service on this runner, from the files just made.
+      - name: Install it
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          sudo sh server/install.sh --local --version "$VERSION" --from out
+          curl -fsS http://localhost:8480/api/state
+          curl -fsS http://localhost:8480/ | grep -q /_nuxt/
+          sudo sh server/install.sh --uninstall
+
+      # A re-run replaces what an earlier one uploaded.
+      - name: Upload to the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "$GITHUB_REF_NAME" out/* --clobber
+
+      - name: Keep it on the run
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v7
+        with:
+          name: mango-server_${{ needs.prepare.outputs.version }}_linux_${{ matrix.arch }}
+          path: out/
+
   publish:
     name: Publish release
-    needs: [prepare, build]
+    needs: [prepare, build, server]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:
