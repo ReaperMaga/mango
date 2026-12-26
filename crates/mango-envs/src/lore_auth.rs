@@ -151,7 +151,7 @@ pub(crate) fn clean(s: LoreSignIn) -> Result<LoreSignIn, String> {
 /// `lores://domain[:port]`: the address clients use once the sign-in is on. The port stays unless it
 /// is 443, which the CLI assumes for `lores://` (Lore's own 41337 has to be written out).
 pub(crate) fn secure_url(domain: &str, port: u16) -> String {
-    if port == crate::lore_servers::SECURE_DEFAULT_PORT {
+    if port == crate::lore_url::SECURE_DEFAULT_PORT {
         format!("lores://{domain}")
     } else {
         format!("lores://{domain}:{port}")
@@ -917,7 +917,7 @@ mod tests {
     }
 
     fn root() -> String {
-        format!("set -Eeuo pipefail\n{}{}{}", crate::envs::recipes::BASICS, crate::envs::recipes::LORE_COMMON, functions())
+        format!("set -Eeuo pipefail\n{}{}{}", crate::recipes::BASICS, crate::recipes::LORE_COMMON, functions())
     }
 
     /// The script parses, as sent and as installed (the tool `auth_tool` prints runs on its own).
@@ -970,7 +970,7 @@ mod tests {
     fn real_downloads() {
         let script = format!(
             "set -Eeuo pipefail\n{}{AUTH_PINS}for a in amd64 arm64; do auth_arch() {{ echo $a; }}; for n in caddy dex; do auth_get $n; echo \"ok $n $a\"; rm -rf \"$auth_tmp\"; done; done\n",
-            crate::envs::recipes::BASICS
+            crate::recipes::BASICS
         );
         use std::io::Write;
         let bash = crate::bin::test_shell("bash").expect("bash");

@@ -10,8 +10,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tauri::{AppHandle, State};
 
+use crate::Ctx;
 use super::{hosts, lore, recipes, ssh, valid_image, valid_instance, EnvHost};
 
 #[derive(Debug, Clone, Serialize)]
@@ -282,10 +282,9 @@ pub(crate) fn direct_instance(name: &str, out: Option<&str>) -> EnvInstance {
     }
 }
 
-#[tauri::command]
-pub async fn env_instances(app: AppHandle, host_id: String) -> Result<Vec<EnvInstance>, String> {
+pub async fn env_instances(ctx: Ctx, host_id: String) -> Result<Vec<EnvInstance>, String> {
     super::blocking(move || {
-        let host = hosts::get(&app, &host_id)?;
+        let host = hosts::get(&ctx, &host_id)?;
         if let Some(only) = host.single() {
             let remote = ["sh".to_string(), "-c".into(), DIRECT_FACTS.into()];
             let out = ssh::run(&host, &remote, Duration::from_secs(20)).ok();
@@ -368,14 +367,13 @@ fn act(host: &EnvHost, instance: &str, action: &str) -> Result<(), String> {
     }
 }
 
-#[tauri::command]
-pub async fn env_instance_action(app: AppHandle, host_id: String, instance: String, action: String) -> Result<(), String> {
+pub async fn env_instance_action(ctx: Ctx, host_id: String, instance: String, action: String) -> Result<(), String> {
     super::blocking(move || {
         valid_instance(&instance)?;
         if !["start", "stop", "restart", "delete"].contains(&action.as_str()) {
             return Err(format!("\"{action}\" is not something Mango can do to an instance."));
         }
-        let host = hosts::get(&app, &host_id)?;
+        let host = hosts::get(&ctx, &host_id)?;
         super::owner_only(&host, "start, stop or delete this environment")?;
         act(&host, &instance, &action)
     })
@@ -420,13 +418,12 @@ fn rename(host: &EnvHost, instance: &str, new_name: &str) -> Result<Option<Strin
     Ok(None)
 }
 
-#[tauri::command]
-pub async fn env_rename(app: AppHandle, host_id: String, instance: String, new_name: String) -> Result<Option<String>, String> {
+pub async fn env_rename(ctx: Ctx, host_id: String, instance: String, new_name: String) -> Result<Option<String>, String> {
     super::blocking(move || {
         valid_instance(&instance)?;
         let new_name = new_name.trim().to_string();
         valid_instance(&new_name)?;
-        let host = hosts::get(&app, &host_id)?;
+        let host = hosts::get(&ctx, &host_id)?;
         super::owner_only(&host, "rename this environment")?;
         if new_name == instance {
             return Ok(None);
@@ -529,10 +526,9 @@ fn resize(host: &EnvHost, instance: &str, kind: Option<&str>, plan: &ResizePlan)
     Ok(None)
 }
 
-#[tauri::command]
-pub async fn env_resize(app: AppHandle, host_id: String, instance: String, input: EnvResizeInput) -> Result<Option<String>, String> {
+pub async fn env_resize(ctx: Ctx, host_id: String, instance: String, input: EnvResizeInput) -> Result<Option<String>, String> {
     super::blocking(move || {
-        let host = hosts::get(&app, &host_id)?;
+        let host = hosts::get(&ctx, &host_id)?;
         super::owner_only(&host, "resize this environment")?;
         let plan = resize_plan(&host, &instance, &input)?;
         let info = incus(&host, &["info", &ssh::target(&host, &instance)], 30).unwrap_or_default();
@@ -673,20 +669,18 @@ fn create_remote(host: &EnvHost, name: &str, plan: &CreatePlan) -> Vec<String> {
     a
 }
 
-#[tauri::command]
 pub async fn env_create(
-    app: AppHandle,
-    state: State<'_, crate::pty::PtyState>,
+    ctx: Ctx,
     input: EnvCreateInput,
     cols: u16,
     rows: u16,
 ) -> Result<String, String> {
-    let host = hosts::get(&app, &input.host_id)?;
+    let host = hosts::get(&ctx, &input.host_id)?;
     super::owner_only(&host, "create environments there: this one was shared with you")?;
     let now_ms = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
     let plan = create_plan(&host, &input, now_ms)?;
     let argv = ssh::argv(&host, ssh::Mode::Tty, &create_remote(&host, input.name.trim(), &plan))?;
-    crate::pty::start(app, &state, None, cols, rows, Some(argv), &[])
+    crate::pty::start(&ctx, None, cols, rows, argv, &[])
 }
 
 #[cfg(test)]
@@ -999,15 +993,15 @@ mem=524288
     #[test]
     fn owner_only_actions() {
         let mut h = host();
-        assert!(crate::envs::owner_only(&h, "start, stop or delete this environment").is_ok());
-        h.direct = Some(crate::envs::EnvDirect {
+        assert!(crate::owner_only(&h, "start, stop or delete this environment").is_ok());
+        h.direct = Some(crate::EnvDirect {
             instance: "dev".into(),
             host_key: String::new(),
             shared_from: "forge/dev".into(),
             share_id: "s".into(),
             expires_at: None,
         });
-        let e = crate::envs::owner_only(&h, "start, stop or delete this environment").unwrap_err();
+        let e = crate::owner_only(&h, "start, stop or delete this environment").unwrap_err();
         assert_eq!(e, "Only the owner can start, stop or delete this environment.");
     }
 

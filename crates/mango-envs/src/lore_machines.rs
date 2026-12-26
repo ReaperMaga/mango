@@ -19,7 +19,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::envs::{hosts, recipes, ssh, valid_listen_address, valid_publish_port, EnvHost};
+use crate::{hosts, recipes, ssh, valid_listen_address, valid_publish_port, EnvHost};
 use crate::lore_auth::{self, LoreSignIn};
 
 /// How and where Mango's Lore server runs on a machine (saved with the machine; no secrets).
@@ -75,7 +75,7 @@ pub(crate) fn clean_setup(s: LoreSetup) -> Result<LoreSetup, String> {
 
 /// A saved machine entry checked the way a machine is (`hosts::clean`), without asking the disk for
 /// its key file (one that went missing still loads; ssh says so when it is used).
-pub(crate) fn clean(m: LoreMachine) -> Result<LoreMachine, String> {
+pub fn clean(m: LoreMachine) -> Result<LoreMachine, String> {
     let key = m.identity_file.map(|k| k.trim().to_string()).filter(|k| !k.is_empty());
     if let Some(k) = &key {
         if k.starts_with('-') || k.chars().any(char::is_control) {

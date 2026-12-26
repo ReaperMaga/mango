@@ -61,8 +61,8 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, State};
 
+use crate::Ctx;
 use super::{
     hosts, ssh, valid_instance, valid_java_version, valid_master_path, valid_node_version, valid_tag, valid_unity_changeset,
     valid_unity_module, valid_unity_version, EnvHost, UNITY_MODULES,
@@ -1247,7 +1247,7 @@ pub(crate) struct InstallPlan {
 }
 
 /// Versions picked for components that take one (`Recipe::version_var`), by component id.
-pub(crate) type Versions = BTreeMap<String, String>;
+pub type Versions = BTreeMap<String, String>;
 
 /// The Unity Editor to install along with Unity Hub (`env_install`'s `unity`): checked by
 /// [`check_unity`], handed to the script quoted as `MANGO_UNITY_*`.
@@ -1603,11 +1603,10 @@ pub(crate) fn exec_error(instance: &str, e: String) -> String {
     }
 }
 
-#[tauri::command]
-pub async fn env_components(app: AppHandle, host_id: String, instance: String) -> Result<Vec<EnvComponent>, String> {
+pub async fn env_components(ctx: Ctx, host_id: String, instance: String) -> Result<Vec<EnvComponent>, String> {
     super::blocking(move || {
         valid_instance(&instance)?;
-        let host = hosts::get(&app, &host_id)?;
+        let host = hosts::get(&ctx, &host_id)?;
         let inner = ["sh".to_string(), "-c".into(), PROBE.into()];
         let remote = ssh::in_instance(&host, &instance, ssh::Mode::Batch, &inner)?;
         let out = ssh::run(&host, &remote, Duration::from_secs(60)).map_err(|e| exec_error(&instance, e))?;
@@ -1621,10 +1620,8 @@ pub(crate) fn for_host(host: &EnvHost, list: Vec<EnvComponent>) -> Vec<EnvCompon
     list.into_iter().filter(|c| host.machine.is_some() || !MACHINE_ONLY.contains(&c.id.as_str())).collect()
 }
 
-#[tauri::command]
 pub async fn env_install(
-    app: AppHandle,
-    state: State<'_, crate::pty::PtyState>,
+    ctx: Ctx,
     host_id: String,
     instance: String,
     components: Vec<String>,
@@ -1636,10 +1633,10 @@ pub async fn env_install(
     if components.is_empty() {
         return Err("Pick at least one component to install.".into());
     }
-    let host = hosts::get(&app, &host_id)?;
+    let host = hosts::get(&ctx, &host_id)?;
     let plan = install_plan_with(&host, &instance, &components, &versions.unwrap_or_default(), unity.as_ref(), "")?;
     let argv = ssh::argv(&host, ssh::Mode::Tty, &install_remote(&host, &instance, &plan)?)?;
-    crate::pty::start(app, &state, None, cols, rows, Some(argv), &[])
+    crate::pty::start(&ctx, None, cols, rows, argv, &[])
 }
 
 /* ---------- the versions Node.js and Java offer ---------- */
@@ -1754,8 +1751,7 @@ async fn fetch_text(client: &reqwest::Client, url: &str, what: &str) -> Result<S
 
 /// The versions `component` can install (Node.js or Java), newest first, read from the source
 /// the install script uses. Nothing here touches an environment.
-#[tauri::command]
-pub async fn env_versions(component: String) -> Result<Vec<EnvVersion>, String> {
+pub async fn env_versions(ctx: Ctx, component: String) -> Result<Vec<EnvVersion>, String> {
     if !matches!(component.as_str(), "node" | "java") {
         return Err(match recipe(&component) {
             Some(r) => format!("{} has no versions to pick from.", r.name),
@@ -1766,7 +1762,7 @@ pub async fn env_versions(component: String) -> Result<Vec<EnvVersion>, String> 
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
     let client = reqwest::Client::builder()
-        .user_agent(concat!("Mango/", env!("CARGO_PKG_VERSION")))
+        .user_agent(ctx.user_agent())
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(45))
         .build()
@@ -1788,7 +1784,7 @@ pub async fn env_versions(component: String) -> Result<Vec<EnvVersion>, String> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::envs::EnvTailscale;
+    use crate::EnvTailscale;
 
     fn host(ts: Option<EnvTailscale>) -> EnvHost {
         EnvHost {
@@ -2104,7 +2100,7 @@ mod tests {
             name: "Box".into(),
             ssh: "me@box".into(),
             incus_remote: None,
-            machine: Some(crate::envs::EnvMachine {
+            machine: Some(crate::EnvMachine {
                 instance: "box".into(),
                 key_file: "/k/m".into(),
                 public_key: "ssh-ed25519 AAAA mango-machine:m".into(),
@@ -2118,7 +2114,7 @@ mod tests {
     /// An environment joined from a share link: no master, no screen of its own.
     fn joined() -> EnvHost {
         let mut h = host(None);
-        h.direct = Some(crate::envs::EnvDirect {
+        h.direct = Some(crate::EnvDirect {
             instance: "dev".into(),
             host_key: String::new(),
             shared_from: "forge/dev".into(),
@@ -2417,11 +2413,12 @@ Available Java Versions for Linux 64bit
     }
 
     /// Reads the real lists (network): `cargo test live_version_lists -- --ignored --nocapture`.
-    #[test]
+    #[tokio::test]
     #[ignore]
-    fn live_version_lists() {
-        let node = tauri::async_runtime::block_on(env_versions("node".into())).unwrap();
-        let java = tauri::async_runtime::block_on(env_versions("java".into())).unwrap();
+    async fn live_version_lists() {
+        let ctx = Ctx::new(crate::ctx::testing::TestShell::new("versions"));
+        let node = env_versions(ctx.clone(), "node".into()).await.unwrap();
+        let java = env_versions(ctx.clone(), "java".into()).await.unwrap();
         let def = |v: &[EnvVersion]| v.iter().find(|x| x.default).map(|x| x.id.clone());
         println!("node: {} versions, default {:?}, newest {}", node.len(), def(&node), node[0].id);
         println!("java: {} versions, default {:?}, vendors {}", java.len(), def(&java), {
@@ -2431,7 +2428,7 @@ Available Java Versions for Linux 64bit
         });
         assert!(node.len() > 100 && def(&node).is_some());
         assert!(java.len() > 50 && def(&java).is_some());
-        assert!(tauri::async_runtime::block_on(env_versions("docker".into())).is_err());
+        assert!(env_versions(ctx.clone(), "docker".into()).await.is_err());
     }
 
     #[test]
@@ -2489,7 +2486,7 @@ Available Java Versions for Linux 64bit
     #[test]
     fn joined_environment_installs_through_sudo() {
         let mut h = host(Some(EnvTailscale { tags: vec![], auth_key_file: Some("~/k".into()) }));
-        h.direct = Some(crate::envs::EnvDirect {
+        h.direct = Some(crate::EnvDirect {
             instance: "dev".into(),
             host_key: String::new(),
             shared_from: "forge/dev".into(),

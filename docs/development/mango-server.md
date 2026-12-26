@@ -39,6 +39,7 @@ server/              mango-server (Rust, axum, SQLite): one binary, the dashboar
 pub trait Shell: Send + Sync + 'static {
     fn data_dir(&self) -> Result<PathBuf, String>;
     fn emit(&self, event: &str, payload: serde_json::Value);
+    fn version(&self) -> &str { "0" }             // which Mango: TERM_PROGRAM_VERSION, the user agent
 }
 #[derive(Clone)] pub struct Ctx;                 // Ctx::new(impl Shell); owns the terminals, tunnels and locks
 pub async fn dispatch(ctx: &Ctx, command: &str, args: serde_json::Value) -> Result<serde_json::Value, String>;
@@ -53,6 +54,8 @@ pub fn is_command(command: &str) -> bool;        // the fixed list dispatch know
 - `keys::trust(ctx, host_id, public_key, label)` and `keys::untrust(ctx, host_id, public_key)`: add or take off one Ed25519 public key
   in the `authorized_keys` of the account Mango signs in to there (the Incus host's SSH user; a machine's `agent`). Idempotent,
   validated, quoted, and it never touches another line.
+- `ssh::use_config(path)`: every ssh reads that file instead of `~/.ssh/config` (only the server calls it: OpenSSH ignores `$HOME`).
+  `ssh::host_keys(ctx, host_id)`: the host keys pinned here for a host, never what the network answers. `ssh::login_user(host)`: the account there.
 
 ## HTTP
 

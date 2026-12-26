@@ -1,7 +1,7 @@
 import type { Env } from './types'
 
 /**
- * Remote command lines, ported from the desktop (`src-tauri/src/envs/ssh.rs` and the validators
+ * Remote command lines, ported from the desktop (`crates/mango-envs/src/ssh.rs` and the validators
  * in `envs/mod.rs`). SSH hands the remote user's shell one string, so every argument is
  * POSIX-quoted here (`quote`) and joined (`line`); `incus exec` then passes its argv to the
  * instance verbatim, without another shell in between.

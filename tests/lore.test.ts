@@ -3,7 +3,7 @@
  *
  *   node --test tests/lore.test.ts      (or: pnpm test)
  *
- * The cases mirror `server_urls` and `repo_urls_and_names` in src-tauri/src/lore_servers.rs.
+ * The cases mirror `server_urls` and `repo_urls_and_names` in crates/mango-envs/src/lore_url.rs.
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

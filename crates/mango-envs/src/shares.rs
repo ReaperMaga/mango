@@ -41,8 +41,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
-use tauri::AppHandle;
 
+use crate::Ctx;
 use super::token::{self, ShareToken};
 use super::{blocking, hosts, recipes, ssh, valid_instance, EnvHost, AGENT_USER};
 
@@ -275,6 +275,7 @@ pub(super) fn resolve_with_ssh_g(host: &EnvHost) -> Option<String> {
 fn ssh_g(host: &EnvHost, with_port: bool) -> Option<String> {
     let bin = ssh::ssh_bin().ok()?;
     let mut argv = vec![bin.to_string_lossy().into_owned(), "-G".into()];
+    argv.extend(ssh::config_args());
     if let Some(p) = host.port.filter(|_| with_port) {
         argv.extend(["-p".into(), p.to_string()]);
     }
@@ -927,8 +928,8 @@ fn create_note(host: &EnvHost, instance: &str, via: &str, c: &Created) -> String
     n
 }
 
-fn owner_host(app: &AppHandle, host_id: &str, instance: &str) -> Result<EnvHost, String> {
-    let host = hosts::get(app, host_id)?;
+fn owner_host(ctx: &Ctx, host_id: &str, instance: &str) -> Result<EnvHost, String> {
+    let host = hosts::get(ctx, host_id)?;
     refuse_direct(&host)?;
     machine_instance(&host, instance)?;
     Ok(host)
@@ -955,11 +956,10 @@ fn run_share(host: &EnvHost, instance: &str, remote: &[String], timeout: Duratio
 
 /* ---------- commands ---------- */
 
-#[tauri::command]
-pub async fn env_shares(app: AppHandle, host_id: String, instance: String) -> Result<Vec<EnvShare>, String> {
+pub async fn env_shares(ctx: Ctx, host_id: String, instance: String) -> Result<Vec<EnvShare>, String> {
     blocking(move || {
         valid_instance(&instance)?;
-        let host = owner_host(&app, &host_id, &instance)?;
+        let host = owner_host(&ctx, &host_id, &instance)?;
         let remote = if host.machine.is_some() {
             vec!["sh".to_string(), "-c".into(), MACHINE_LIST.into()]
         } else {
@@ -971,9 +971,8 @@ pub async fn env_shares(app: AppHandle, host_id: String, instance: String) -> Re
     .await
 }
 
-#[tauri::command]
 pub async fn env_share_create(
-    app: AppHandle,
+    ctx: Ctx,
     host_id: String,
     instance: String,
     label: String,
@@ -986,7 +985,7 @@ pub async fn env_share_create(
         let label = clean_label(&label)?;
         let via = clean_via(&via)?;
         let days = clean_days(expires_in_days)?;
-        let host = owner_host(&app, &host_id, &instance)?;
+        let host = owner_host(&ctx, &host_id, &instance)?;
         // A machine's network share: its own SSH server, at `host:port`.
         let mut machine_ep = String::new();
         let endpoint_host = match via {
@@ -1058,12 +1057,11 @@ pub async fn env_share_create(
     .await
 }
 
-#[tauri::command]
-pub async fn env_share_revoke(app: AppHandle, host_id: String, instance: String, share_id: String) -> Result<(), String> {
+pub async fn env_share_revoke(ctx: Ctx, host_id: String, instance: String, share_id: String) -> Result<(), String> {
     blocking(move || {
         valid_instance(&instance)?;
         valid_share_id(&share_id)?;
-        let host = owner_host(&app, &host_id, &instance)?;
+        let host = owner_host(&ctx, &host_id, &instance)?;
         let remote = if host.machine.is_some() {
             machine_revoke_remote(&share_id, None)
         } else {
@@ -1078,7 +1076,7 @@ pub async fn env_share_revoke(app: AppHandle, host_id: String, instance: String,
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::envs::EnvDirect;
+    use crate::EnvDirect;
 
     fn host() -> EnvHost {
         EnvHost {
@@ -1121,7 +1119,7 @@ mod tests {
             name: "Build box".into(),
             ssh: "me@build.example.com".into(),
             port: None,
-            machine: Some(crate::envs::EnvMachine {
+            machine: Some(crate::EnvMachine {
                 instance: "build-box".into(),
                 key_file: "/data/env-keys/6f1c-22".into(),
                 public_key: "ssh-ed25519 AAAA mango-machine:6f1c-22".into(),
@@ -1486,7 +1484,7 @@ mod tests {
         let host = EnvHost {
             ssh: dest,
             port,
-            machine: Some(crate::envs::EnvMachine { key_file: key, ..machine().machine.unwrap() }),
+            machine: Some(crate::EnvMachine { key_file: key, ..machine().machine.unwrap() }),
             ..machine()
         };
         let read = ["sh".to_string(), "-c".into(), "cat \"$HOME/.ssh/authorized_keys\"; whoami".into()];

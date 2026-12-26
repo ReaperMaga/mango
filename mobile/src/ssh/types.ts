@@ -4,7 +4,7 @@
  * on web and in tests it is the mock in `src/ssh/mock.ts`. Everything above this layer only
  * ever sees these types.
  *
- * Mirrors what the desktop does with OpenSSH (`src-tauri/src/envs/ssh.rs`):
+ * Mirrors what the desktop does with OpenSSH (`crates/mango-envs/src/ssh.rs`):
  * - keys are Ed25519 only, and the private half never leaves the native side once
  *   imported (it lives in the iOS Keychain, or sealed by an Android Keystore key, this device only);
  * - every connection pins the server's host key: an unknown or changed key is refused;

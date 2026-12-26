@@ -43,7 +43,7 @@ export const ENV_COMPONENTS: ReadonlyArray<{
   /** Can't be installed alongside this one (`EXCLUSIVE`): the two desktops serve on the same ports. */
   excludes?: EnvComponentId
 }> = [
-  // Same order and requirements as the backend's recipes (src-tauri/src/envs/recipes.rs).
+  // Same order and requirements as the backend's recipes (crates/mango-envs/src/recipes.rs).
   { id: 'base', requires: [] },
   { id: 'node', requires: ['base'], versioned: true },
   { id: 'java', requires: ['base'], versioned: true },

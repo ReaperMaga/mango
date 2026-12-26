@@ -128,7 +128,7 @@ fn take_downloaded(state: &UpdaterState) -> Result<Vec<u8>, String> {
 
 /// Kills every terminal and agent process Mango started.
 fn stop_children(app: &AppHandle) {
-    app.state::<crate::pty::PtyState>().kill_all();
+    app.state::<crate::envs::Ctx>().terminals().kill_all();
     app.state::<crate::agent_proc::AgentProcState>().kill_all();
 }
 

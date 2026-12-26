@@ -5,7 +5,7 @@ import {
 } from './shell'
 import type { Env } from './types'
 
-/** Ported from `src-tauri/src/envs/ssh.rs` and `envs/mod.rs`. */
+/** Ported from `crates/mango-envs/src/ssh.rs` and `envs/mod.rs`. */
 
 const HOST_KEY = 'AAAAC3NzaC1lZDI1NTE5AAAAIAUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUF'
 

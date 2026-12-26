@@ -103,7 +103,7 @@ interface MockHost {
 }
 
 /**
- * What a share link carries (the same fields as the backend's `ShareToken`, src-tauri/src/envs/token.rs):
+ * What a share link carries (the same fields as the backend's `ShareToken`, crates/mango-envs/src/token.rs):
  * `mango://join/` + base64url of this as JSON. The preview's keys are made up.
  */
 interface ShareToken { v: 1; id: string; n: string; f: string; h: string; p: number; u: string; k: string; hk: string; e: number }
@@ -500,7 +500,7 @@ const FAIL = '\0fail'
 /** Components whose first install fails in an instance called `broken` (to see the error states). */
 const failedOnce = new Set<string>()
 
-/** The first section line of each recipe (src-tauri/src/envs/recipes.rs): what the app follows an install by. */
+/** The first section line of each recipe (crates/mango-envs/src/recipes.rs): what the app follows an install by. */
 const SECTIONS: Record<EnvComponentId, string> = {
   'base': 'Base system: the agent user, git, curl and build tools',
   'node': 'Node.js (official build from nodejs.org)',

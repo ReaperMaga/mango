@@ -56,7 +56,7 @@ pub fn packed(script: &str) -> String {
 }
 
 /// A [`packed`] script, back (tests).
-#[cfg(test)]
+#[cfg(any(test, feature = "test-util"))]
 pub fn unpacked(packed: &str) -> String {
     use base64::Engine as _;
     use std::io::Read as _;
@@ -68,7 +68,7 @@ pub fn unpacked(packed: &str) -> String {
 
 /// How long `argv`, joined into one line for the master, is on a Windows command line (its quoting
 /// escapes '"' and '\'), with room for ssh's own options.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-util"))]
 pub fn windows_length(argv: &[String]) -> usize {
     let l = line(argv);
     assert!(l.is_ascii(), "keep scripts ASCII: they cross Windows argv conversion");
@@ -87,6 +87,24 @@ pub fn ssh_bin() -> Result<PathBuf, String> {
     })
 }
 
+static CONFIG: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Read `path` instead of the user's `~/.ssh/config` for every ssh started from now on (once per process).
+/// OpenSSH takes the home folder from the password file, not from `$HOME`, so this is how Mango Server
+/// gives it a key and known hosts of its own. The desktop app never calls it.
+pub fn use_config(path: PathBuf) {
+    let _ = CONFIG.set(path);
+}
+
+/// `-F <path>` when [`use_config`] named one.
+pub(crate) fn config_args() -> Vec<String> {
+    config_args_for(CONFIG.get().map(PathBuf::as_path))
+}
+
+fn config_args_for(path: Option<&std::path::Path>) -> Vec<String> {
+    path.map_or_else(Vec::new, |p| vec!["-F".into(), p.to_string_lossy().into_owned()])
+}
+
 /// The options and destination for `host`, without the command.
 pub fn ssh_args(host: &EnvHost, mode: Mode) -> Vec<String> {
     let mut a: Vec<String> = Vec::new();
@@ -95,6 +113,8 @@ pub fn ssh_args(host: &EnvHost, mode: Mode) -> Vec<String> {
         // loosen the host key pin, swap the key, or route the connection somewhere else.
         // (This also drops proxy settings, which a link to a public or tailnet address never needs.)
         a.extend(["-F", "none"].map(String::from));
+    } else {
+        a.extend(config_args());
     }
     match mode {
         Mode::Batch => a.extend(["-T", "-o", "BatchMode=yes"].map(String::from)),
@@ -148,6 +168,117 @@ pub fn login(host: &EnvHost) -> String {
         Some(_) => format!("{AGENT_USER}@{}", host.ssh.rsplit_once('@').map_or(host.ssh.as_str(), |(_, h)| h)),
         None => host.ssh.clone(),
     }
+}
+
+/// Where a connection to `host` really goes, as `ssh -G` resolves it (it makes no connection).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Resolved {
+    pub user: String,
+    pub hostname: String,
+    pub port: u16,
+    /// Through a jump host or a proxy command, which another computer does not have.
+    pub proxied: bool,
+    host_key_alias: Option<String>,
+    known_hosts: String,
+}
+
+fn parse_resolved(out: &str) -> Resolved {
+    let mut r = Resolved { port: 22, ..Default::default() };
+    for l in out.lines() {
+        let (k, v) = l.split_once(' ').unwrap_or((l, ""));
+        let v = v.trim();
+        match k {
+            "user" => r.user = v.into(),
+            "hostname" => r.hostname = v.into(),
+            "port" => r.port = v.parse().unwrap_or(22),
+            "hostkeyalias" if !v.is_empty() && v != "none" => r.host_key_alias = Some(v.into()),
+            "userknownhostsfile" => r.known_hosts = v.into(),
+            "proxyjump" | "proxycommand" if !v.is_empty() && v != "none" => r.proxied = true,
+            _ => {}
+        }
+    }
+    r
+}
+
+/// What `ssh -G` says of Mango's everyday connection to `host`.
+pub fn resolve(host: &EnvHost) -> Result<Resolved, String> {
+    let mut argv = vec![ssh_bin()?.to_string_lossy().into_owned(), "-G".into()];
+    argv.extend(ssh_args(host, Mode::Batch));
+    let out = command(&argv).stdin(Stdio::null()).output().map_err(|e| format!("Could not start ssh: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("ssh can't make sense of {}: {}", host.ssh, String::from_utf8_lossy(&out.stderr).trim()));
+    }
+    Ok(parse_resolved(&String::from_utf8_lossy(&out.stdout)))
+}
+
+/// The account Mango signs in as on `host`.
+pub fn login_user(host: &EnvHost) -> Result<String, String> {
+    match host.machine {
+        Some(_) => Ok(AGENT_USER.into()),
+        None => resolve(host).map(|r| r.user),
+    }
+}
+
+/// The files in a `userknownhostsfile` line. `ssh -G` prints them unquoted, so a path with spaces is told
+/// from a list by which one exists.
+fn known_hosts_files(value: &str) -> Vec<PathBuf> {
+    let path = |s: &str| match s.strip_prefix("~/") {
+        Some(rest) => dirs::home_dir().map_or_else(|| PathBuf::from(s), |h| h.join(rest)),
+        None => PathBuf::from(s),
+    };
+    let whole = path(value.trim_matches('"'));
+    if whole.is_file() {
+        return vec![whole];
+    }
+    value.split_whitespace().map(|s| path(s.trim_matches('"'))).filter(|p| p.is_file()).collect()
+}
+
+/// `ssh-keygen -F`'s lines as `type base64`. A revoked key or a certificate authority is no pin.
+fn pinned_keys(out: &str) -> Vec<String> {
+    let mut keys = Vec::new();
+    for l in out.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with(['#', '@'])) {
+        let mut parts = l.split_whitespace().skip(1);
+        if let (Some(kind), Some(key)) = (parts.next(), parts.next()) {
+            let key = format!("{kind} {key}");
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+    }
+    keys
+}
+
+/// The host keys this computer has pinned for `host`, as `type base64` lines: what ssh itself checks a
+/// connection against, never what the network answers now. An error when there is none.
+pub async fn host_keys(ctx: &crate::Ctx, host_id: &str) -> Result<Vec<String>, String> {
+    let (ctx, id) = (ctx.clone(), host_id.to_string());
+    crate::blocking(move || pinned(&crate::hosts::get(&ctx, &id)?)).await
+}
+
+/// [`host_keys`], blocking.
+pub fn pinned(host: &EnvHost) -> Result<Vec<String>, String> {
+    let r = resolve(host)?;
+    let name = match (&r.host_key_alias, r.port) {
+        (Some(a), _) => a.clone(),
+        (None, 22) => r.hostname.clone(),
+        (None, p) => format!("[{}]:{p}", r.hostname),
+    };
+    let keygen = crate::bin::find("ssh-keygen").ok_or("ssh-keygen was not found. It comes with the OpenSSH client.")?;
+    let mut keys = Vec::new();
+    for file in known_hosts_files(&r.known_hosts) {
+        let argv = [keygen.to_string_lossy().into_owned(), "-F".into(), name.clone(), "-f".into(), file.to_string_lossy().into_owned()];
+        // It exits 1 when the name is not in the file.
+        let out = command(&argv).stdin(Stdio::null()).output().map_err(|e| format!("Could not start ssh-keygen: {e}"))?;
+        for k in pinned_keys(&String::from_utf8_lossy(&out.stdout)) {
+            if !keys.contains(&k) {
+                keys.push(k);
+            }
+        }
+    }
+    if keys.is_empty() {
+        return Err(format!("{}'s SSH host key is not known here yet. Connect to it once first.", host.name));
+    }
+    Ok(keys)
 }
 
 /// The pinned `known_hosts` file kept next to a joined environment's key.
@@ -574,7 +705,7 @@ fn explain_direct(host: &EnvHost, code: Option<i32>, lower: &str, tail: &str) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::envs::EnvDirect;
+    use crate::EnvDirect;
 
     fn host() -> EnvHost {
         EnvHost {
@@ -810,5 +941,42 @@ mod tests {
         assert_eq!(private_dir(&link), None);
         assert_eq!(private_dir(&base.join("x".repeat(120))), None);
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_config_of_its_own_comes_first() {
+        assert!(config_args_for(None).is_empty());
+        assert_eq!(config_args_for(Some(std::path::Path::new("/data/ssh/config"))), ["-F", "/data/ssh/config"]);
+    }
+
+    #[test]
+    fn reads_where_a_connection_goes() {
+        let r = parse_resolved("host forge\nuser ops\nhostname 10.0.0.4\nport 2222\nproxycommand none\nuserknownhostsfile ~/.ssh/known_hosts ~/.ssh/known_hosts2\n");
+        assert_eq!((r.user.as_str(), r.hostname.as_str(), r.port, r.proxied), ("ops", "10.0.0.4", 2222, false));
+        assert!(parse_resolved("proxyjump bastion\n").proxied);
+        assert_eq!(parse_resolved("hostkeyalias mango-1\n").host_key_alias.as_deref(), Some("mango-1"));
+    }
+
+    /// Pins as the real `ssh -G` and `ssh-keygen -F` find them, in a file whose path has a space.
+    #[test]
+    fn finds_the_pinned_host_keys() {
+        if ssh_bin().is_err() || crate::bin::find("ssh-keygen").is_none() {
+            return eprintln!("no OpenSSH; skipping");
+        }
+        let dir = std::env::temp_dir().join(format!("mango pins {}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let key = |n: u8| crate::token::public_line(&[n; 32], "x").unwrap().trim_end_matches(" x").to_string();
+        // A joined environment names its known_hosts file, so the user's own is never read here.
+        let mut h = direct();
+        h.identity_file = Some(dir.join("k").to_string_lossy().into_owned());
+        let name = {
+            let r = resolve(&h).unwrap();
+            if r.port == 22 { r.hostname } else { format!("[{}]:{}", r.hostname, r.port) }
+        };
+        assert!(pinned(&h).unwrap_err().contains("not known here yet"));
+        let text = format!("other.example {}\n{name} {} note\n@revoked {name} {}\n@cert-authority {name} {}\n", key(1), key(2), key(3), key(4));
+        std::fs::write(dir.join("k.known_hosts"), text).unwrap();
+        assert_eq!(pinned(&h).unwrap(), [key(2)]);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

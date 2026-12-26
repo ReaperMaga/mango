@@ -155,7 +155,7 @@ fn valid_user(u: &str) -> bool {
         && u.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "_-".contains(c))
 }
 
-fn valid_host_key(hk: &str) -> bool {
+pub fn valid_host_key(hk: &str) -> bool {
     let Ok(blob) = STANDARD.decode(hk) else { return false };
     blob.len() == 51 && blob[..15] == [0, 0, 0, 11, b's', b's', b'h', b'-', b'e', b'd', b'2', b'5', b'5', b'1', b'9']
 }

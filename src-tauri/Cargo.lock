@@ -2997,11 +2997,11 @@ dependencies = [
  "gtk",
  "keyring",
  "libc",
+ "mango-envs",
  "notify",
  "png",
  "portable-pty",
  "reqwest",
- "ring",
  "rusqlite",
  "rustls",
  "ruzstd",
@@ -3022,6 +3022,25 @@ dependencies = [
  "webkit2gtk",
  "windows",
  "windows-core",
+]
+
+[[package]]
+name = "mango-envs"
+version = "0.0.0"
+dependencies = [
+ "base64 0.23.1",
+ "dirs 6.0.0",
+ "flate2",
+ "portable-pty",
+ "reqwest",
+ "ring",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "uuid",
+ "windows",
 ]
 
 [[package]]

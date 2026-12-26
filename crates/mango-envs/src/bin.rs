@@ -162,7 +162,7 @@ pub fn find(name: &str) -> Option<PathBuf> {
 }
 
 #[cfg(unix)]
-pub(crate) fn is_executable(path: &Path) -> bool {
+pub fn is_executable(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     std::fs::metadata(path)
         .map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
@@ -170,7 +170,7 @@ pub(crate) fn is_executable(path: &Path) -> bool {
 }
 
 #[cfg(not(unix))]
-pub(crate) fn is_executable(path: &Path) -> bool {
+pub fn is_executable(path: &Path) -> bool {
     path.is_file()
 }
 
@@ -193,8 +193,8 @@ pub fn hide_console(cmd: &mut std::process::Command) -> &mut std::process::Comma
 
 /// A real `name` (`sh`, `bash`) for tests that syntax-check scripts. Not WSL's launcher in
 /// System32 (or the Store's alias), which cannot run without a distribution installed.
-#[cfg(test)]
-pub(crate) fn test_shell(name: &str) -> Option<PathBuf> {
+#[cfg(any(test, feature = "test-util"))]
+pub fn test_shell(name: &str) -> Option<PathBuf> {
     find(name).filter(|p| {
         let s = p.to_string_lossy().to_lowercase();
         !s.contains("system32") && !s.contains("windowsapps")
@@ -203,8 +203,8 @@ pub(crate) fn test_shell(name: &str) -> Option<PathBuf> {
 
 /// `name -n` the script when a real one is around (skipped otherwise). Through stdin:
 /// MSYS/Cygwin shells re-parse a Windows command line with their own quoting rules.
-#[cfg(test)]
-pub(crate) fn assert_parses(name: &str, script: &str) {
+#[cfg(any(test, feature = "test-util"))]
+pub fn assert_parses(name: &str, script: &str) {
     use std::io::Write;
     let Some(shell) = test_shell(name) else { return eprintln!("no {name} found; skipping") };
     let mut child = std::process::Command::new(&shell)

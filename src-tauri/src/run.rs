@@ -14,7 +14,7 @@ use std::time::Duration;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, State};
+use tauri::AppHandle;
 
 use crate::envs::ssh::{self, Mode};
 use crate::envs::{blocking, hosts, parse_env_path, valid_env_key, EnvFolder, EnvHost};
@@ -626,7 +626,6 @@ fn moved_env(env: &mut Vec<(String, String)>, want: Option<u16>, given: Option<u
 #[allow(clippy::too_many_arguments)]
 pub async fn run_start(
     app: AppHandle,
-    state: State<'_, crate::pty::PtyState>,
     cwd: String,
     command: String,
     env: Vec<RunEnvVar>,
@@ -653,7 +652,7 @@ pub async fn run_start(
         };
         moved_env(&mut env, want, given, &port_vars);
         let argv = ssh::argv(&host, Mode::Tty, &remote_line(&host, &f, &command, &env)?)?;
-        let id = crate::pty::start(app, &state, None, cols, rows, Some(argv), &[])?;
+        let id = crate::pty::start(&crate::envs::ctx(&app), None, cols, rows, argv, &[])?;
         return Ok(RunStarted { id, port: given });
     }
     let dir = PathBuf::from(cwd.trim());
@@ -673,7 +672,7 @@ pub async fn run_start(
     if let Some((k, v)) = &var {
         pairs.push((k.as_str(), v.as_str()));
     }
-    let id = crate::pty::start(app, &state, Some(dir.to_string_lossy().into_owned()), cols, rows, Some(argv), &pairs)?;
+    let id = crate::pty::start(&crate::envs::ctx(&app), Some(dir.to_string_lossy().into_owned()), cols, rows, argv, &pairs)?;
     Ok(RunStarted { id, port: given })
 }
 

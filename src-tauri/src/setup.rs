@@ -9,7 +9,7 @@
 use std::path::Path;
 
 use serde::Serialize;
-use tauri::{AppHandle, State};
+use tauri::AppHandle;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Os {
@@ -257,7 +257,6 @@ pub async fn setup_check() -> Result<Vec<SetupTool>, String> {
 #[tauri::command]
 pub async fn setup_install(
     app: AppHandle,
-    state: State<'_, crate::pty::PtyState>,
     tool: String,
     cols: u16,
     rows: u16,
@@ -271,7 +270,7 @@ pub async fn setup_install(
     let has = |b: &str| crate::bin::find(b).is_some();
     let plan = plan_for(&tool, this_os(), &has)
         .ok_or_else(|| format!("Mango can't install {name} on this computer. Use the download page instead."))?;
-    crate::pty::start(app, &state, None, cols, rows, Some(plan.argv), plan.env)
+    crate::pty::start(&crate::envs::ctx(&app), None, cols, rows, plan.argv, plan.env)
 }
 
 #[cfg(test)]

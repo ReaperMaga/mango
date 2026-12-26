@@ -14,7 +14,7 @@ import type { AgentAuth } from './auth'
  * (`src/remote/sshBackend.ts`, the real one) and in memory (`src/remote/mockBackend.ts`, for the
  * web preview and the simulator without a server). `src/remote/index.ts` picks one.
  *
- * Everything here mirrors the desktop (`src-tauri/src/envs/`, `chats_remote.rs`, `git.rs`), so a
+ * Everything here mirrors the desktop (`crates/mango-envs/src/`, `chats_remote.rs`, `git.rs`), so a
  * phone is just one more computer opening the same environment: same commands inside the
  * instance, same chat files, same `env://` project paths.
  */

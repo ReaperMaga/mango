@@ -15,8 +15,8 @@ use std::time::Duration;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde::Serialize;
-use tauri::{AppHandle, State};
 
+use crate::Ctx;
 use super::ssh::{self, Mode};
 use super::{blocking, hosts, valid_instance, valid_instance_dir, valid_tag, EnvHost};
 
@@ -37,10 +37,8 @@ fn shell_line(host: &EnvHost, instance: &str, cwd: Option<&str>) -> Result<Vec<S
     ssh::in_instance(host, instance, Mode::Tty, &inner)
 }
 
-#[tauri::command]
 pub async fn env_shell(
-    app: AppHandle,
-    state: State<'_, crate::pty::PtyState>,
+    ctx: Ctx,
     host_id: String,
     instance: String,
     cwd: Option<String>,
@@ -50,11 +48,11 @@ pub async fn env_shell(
     valid_instance(&instance)?;
     let cwd = clean_dir(cwd)?;
     let host = {
-        let app = app.clone();
-        blocking(move || hosts::get(&app, &host_id)).await?
+        let ctx = ctx.clone();
+        blocking(move || hosts::get(&ctx, &host_id)).await?
     };
     let argv = ssh::argv(&host, Mode::Tty, &shell_line(&host, &instance, cwd.as_deref())?)?;
-    crate::pty::start(app, &state, None, cols, rows, Some(argv), &[])
+    crate::pty::start(&ctx, None, cols, rows, argv, &[])
 }
 
 /// A bash snippet that stops with a readable line when `bin` is missing.
@@ -122,7 +120,7 @@ fn login_line(host: &EnvHost, instance: &str, tool: &str, server: Option<&str>) 
         // No browser in the instance: the CLI prints its sign-in page and code, which Mango shows and opens.
         "lore" => {
             let raw = server.map(str::trim).filter(|s| !s.is_empty()).ok_or("Pick a Lore server to sign in to.")?;
-            let url = crate::lore_servers::parse_server_url(raw)?;
+            let url = crate::lore_url::parse_server_url(raw)?;
             as_agent(need("lore", "The Lore CLI") + &format!("exec lore login --no-browser {url}"))
         }
         // Root (incus exec runs as root; sudo in a joined environment): it joins the whole instance to the tailnet.
@@ -148,10 +146,8 @@ fn login_line(host: &EnvHost, instance: &str, tool: &str, server: Option<&str>) 
     ssh::in_instance(host, instance, Mode::Tty, &inner)
 }
 
-#[tauri::command]
 pub async fn env_login(
-    app: AppHandle,
-    state: State<'_, crate::pty::PtyState>,
+    ctx: Ctx,
     host_id: String,
     instance: String,
     tool: String,
@@ -165,33 +161,32 @@ pub async fn env_login(
         _ => None,
     };
     let env_host = {
-        let app = app.clone();
+        let ctx = ctx.clone();
         blocking(move || {
             // A self-managed server signed in to here joins the list Mango knows as GitLab.
-            if let Some(h) = gitlab_host.as_deref().filter(|h| *h != crate::gitlab::GITLAB_COM) {
-                if let Err(e) = crate::gitlab::remember_host(&app, h) {
+            if let Some(h) = gitlab_host.as_deref().filter(|h| *h != crate::gitlab_hosts::GITLAB_COM) {
+                if let Err(e) = crate::gitlab_hosts::remember_host(&ctx, h) {
                     eprintln!("[envs] could not remember the GitLab server {h}: {e}");
                 }
             }
-            hosts::get(&app, &host_id)
+            hosts::get(&ctx, &host_id)
         })
         .await?
     };
     let argv = ssh::argv(&env_host, Mode::Tty, &login_line(&env_host, &instance, &tool, host.as_deref())?)?;
-    crate::pty::start(app, &state, None, cols, rows, Some(argv), &[])
+    crate::pty::start(&ctx, None, cols, rows, argv, &[])
 }
 
 /// Whether the agent CLIs in the environment are signed in (and OpenCode's providers), as the agent user:
-/// read-only, each CLI's own status command ([`crate::auth::ENV_AUTH_SCRIPT`]).
-#[tauri::command]
-pub async fn env_agent_auth(app: AppHandle, host_id: String, instance: String) -> Result<Vec<crate::auth::AuthStatus>, String> {
+/// read-only, each CLI's own status command ([`crate::agent_auth::ENV_AUTH_SCRIPT`]).
+pub async fn env_agent_auth(ctx: Ctx, host_id: String, instance: String) -> Result<Vec<crate::agent_auth::AuthStatus>, String> {
     blocking(move || {
         valid_instance(&instance)?;
-        let host = hosts::get(&app, &host_id)?;
-        let inner = ssh::as_agent(None, &[], &["sh".into(), "-c".into(), crate::auth::ENV_AUTH_SCRIPT.into()]);
+        let host = hosts::get(&ctx, &host_id)?;
+        let inner = ssh::as_agent(None, &[], &["sh".into(), "-c".into(), crate::agent_auth::ENV_AUTH_SCRIPT.into()]);
         let remote = ssh::in_instance(&host, &instance, Mode::Batch, &inner)?;
         let out = ssh::run(&host, &remote, Duration::from_secs(40))?;
-        Ok(crate::auth::parse_env_auth(&out))
+        Ok(crate::agent_auth::parse_env_auth(&out))
     })
     .await
 }
@@ -201,9 +196,9 @@ pub async fn env_agent_auth(app: AppHandle, host_id: String, instance: String) -
 /// A repository URL Mango will hand to `git clone`: https://, ssh://, or scp-like `user@host:path`; or
 /// a Lore repository (`lore://host[:port]/name`) for `lore clone`.
 pub fn valid_clone_url(s: &str) -> Result<(), String> {
-    if crate::projects::is_lore_url(s) {
+    if crate::lore_url::is_lore_url(s) {
         // `lore clone`: a Lore repository address, by its own rules.
-        return crate::lore_servers::parse_repo_url(s).map(|_| ());
+        return crate::lore_url::parse_repo_url(s).map(|_| ());
     }
     let bad = || Err(format!("\"{s}\" doesn't look like a git URL. Use https://…, ssh://… or git@host:owner/repo.git."));
     if s.is_empty() || s.len() > 2000 || s.starts_with('-') || s.chars().any(|c| c.is_whitespace() || c.is_control()) {
@@ -333,11 +328,11 @@ fn parse_prepare(out: &str, dir: &str, url: Option<&str>) -> Result<String, Stri
                 let said = detail.join("\n");
                 let server = Some(url)
                     .filter(|u| !u.is_empty())
-                    .and_then(|u| crate::lore_servers::parse_repo_url(u).ok())
+                    .and_then(|u| crate::lore_url::parse_repo_url(u).ok())
                     .map(|(s, _)| s.to_string())
                     .unwrap_or_else(|| "the Lore server".into());
                 let what = if kind.starts_with("loreclone") { format!("clone {url}") } else { "create the Lore repository".into() };
-                format!("{} (in the environment).", crate::lore_servers::explain(code, &said, &server, &what).trim_end_matches('.'))
+                format!("{} (in the environment).", crate::lore_url::explain(code, &said, &server, &what).trim_end_matches('.'))
             }
             "init" => with_tail(format!("Could not start a git repository in {dir}.")),
             "mkdir" => with_tail(format!(
@@ -387,15 +382,14 @@ fn parse_prepare(out: &str, dir: &str, url: Option<&str>) -> Result<String, Stri
         })
 }
 
-#[tauri::command]
 pub async fn env_prepare_dir(
-    app: AppHandle,
+    ctx: Ctx,
     host_id: String,
     instance: String,
     dir: String,
     clone_url: Option<String>,
     git_init: Option<bool>,
-    lore: Option<crate::projects::LoreNew>,
+    lore: Option<crate::lore_url::LoreNew>,
 ) -> Result<String, String> {
     valid_instance(&instance)?;
     let dir = clean_dir(Some(dir))?.ok_or("Pick a folder inside the environment.")?;
@@ -407,13 +401,13 @@ pub async fn env_prepare_dir(
     let git_init = url.is_none() && git_init.unwrap_or(false);
     let lore: Option<LoreInit> = match lore.filter(|_| url.is_none()) {
         Some(l) => {
-            let (server, name) = crate::projects::lore_target(&l)?;
+            let (server, name) = crate::lore_url::lore_target(&l)?;
             Some((server.map(|s| s.repo(&name)), name))
         }
         None => None,
     };
     blocking(move || {
-        let host = hosts::get(&app, &host_id)?;
+        let host = hosts::get(&ctx, &host_id)?;
         let line = prepare_line(&host, &instance, &dir, url.as_deref(), git_init, lore.as_ref())?;
         let timeout = Duration::from_secs(if url.is_some() { 600 } else if lore.is_some() { 150 } else { 30 });
         let out = ssh::run(&host, &line, timeout)?;
@@ -548,12 +542,11 @@ fn parse_listing(out: &str, dir: &str) -> Result<EnvDirListing, String> {
     Ok(EnvDirListing { parent: parent_dir(&listed), dir: listed, entries, truncated })
 }
 
-#[tauri::command]
-pub async fn env_list_dir(app: AppHandle, host_id: String, instance: String, dir: String) -> Result<EnvDirListing, String> {
+pub async fn env_list_dir(ctx: Ctx, host_id: String, instance: String, dir: String) -> Result<EnvDirListing, String> {
     valid_instance(&instance)?;
     let dir = resolve_list_dir(&dir)?;
     blocking(move || {
-        let host = hosts::get(&app, &host_id)?;
+        let host = hosts::get(&ctx, &host_id)?;
         let out = ssh::run(&host, &list_line(&host, &instance, &dir)?, Duration::from_secs(30))?;
         parse_listing(&out, &dir)
     })
@@ -571,14 +564,14 @@ pub async fn env_list_dir(app: AppHandle, host_id: String, instance: String, dir
 const NOVNC_ADDR: &str = "TCP:127.0.0.1:6080";
 
 /// The far end of one tunnelled connection.
-pub(crate) struct Upstream {
+pub struct Upstream {
     reader: Box<dyn Read + Send>,
     writer: Box<dyn Write + Send>,
     /// Ends it (kills the ssh); safe to call more than once.
     close: Arc<dyn Fn() + Send + Sync>,
 }
 
-pub(crate) type Dialer = Arc<dyn Fn() -> Result<Upstream, String> + Send + Sync>;
+pub type Dialer = Arc<dyn Fn() -> Result<Upstream, String> + Send + Sync>;
 
 struct Live {
     client: TcpStream,
@@ -593,8 +586,8 @@ struct Shared {
     conns: Mutex<HashMap<u64, Live>>,
 }
 
-pub(crate) struct Tunnel {
-    pub(crate) port: u16,
+pub struct Tunnel {
+    pub port: u16,
     shared: Arc<Shared>,
 }
 
@@ -603,7 +596,7 @@ pub(crate) struct Tunnel {
 /// `Raw` checks nothing: a port the user forwarded (run configurations), like `ssh -L`, carrying
 /// any protocol. Nothing is read before the far end is dialled, and nothing is answered in its place.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Origins {
+pub enum Origins {
     Own,
     Loopback,
     Raw,
@@ -617,7 +610,7 @@ impl Tunnel {
     }
 
     /// Serve every connection to `listener` (bound to 127.0.0.1) through `dialer`.
-    pub(crate) fn serve_on(listener: TcpListener, dialer: Dialer, origins: Origins) -> Result<Tunnel, String> {
+    pub fn serve_on(listener: TcpListener, dialer: Dialer, origins: Origins) -> Result<Tunnel, String> {
         let port = listener.local_addr().map_err(|e| e.to_string())?.port();
         let shared = Arc::new(Shared::default());
         shared.serving.store(true, Ordering::SeqCst);
@@ -629,12 +622,12 @@ impl Tunnel {
         Ok(Tunnel { port, shared })
     }
 
-    pub(crate) fn alive(&self) -> bool {
+    pub fn alive(&self) -> bool {
         !self.shared.stop.load(Ordering::SeqCst) && self.shared.serving.load(Ordering::SeqCst)
     }
 
     /// After [`Tunnel::stop`]: wait up to `limit` until the port is closed. True when it is.
-    pub(crate) fn wait_stopped(&self, limit: Duration) -> bool {
+    pub fn wait_stopped(&self, limit: Duration) -> bool {
         let until = std::time::Instant::now() + limit;
         while self.shared.serving.load(Ordering::SeqCst) {
             if std::time::Instant::now() >= until {
@@ -646,7 +639,7 @@ impl Tunnel {
     }
 
     /// Stop listening and end every open connection (and its ssh).
-    pub(crate) fn stop(&self) {
+    pub fn stop(&self) {
         self.shared.stop.store(true, Ordering::SeqCst);
         // Wake the accept loop so it sees the flag and drops the listener.
         let _ = TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], self.port)), Duration::from_millis(500));
@@ -831,7 +824,7 @@ fn ssh_dialer_to(host: &EnvHost, instance: &str, addr: &str) -> Result<Dialer, S
 }
 
 /// Connections through `inner`, a command inside the instance that relays its stdin and stdout.
-pub(crate) fn ssh_dialer_run(host: &EnvHost, instance: &str, inner: &[String]) -> Result<Dialer, String> {
+pub fn ssh_dialer_run(host: &EnvHost, instance: &str, inner: &[String]) -> Result<Dialer, String> {
     let argv = ssh::argv(host, Mode::Batch, &ssh::in_instance(host, instance, Mode::Batch, inner)?)?;
     Ok(Arc::new(move || {
         let mut cmd = ssh::command(&argv);
@@ -910,18 +903,16 @@ pub struct EnvDesktop {
     pub url: String,
 }
 
-#[tauri::command]
 pub async fn env_desktop_open(
-    app: AppHandle,
-    state: State<'_, DesktopState>,
+    ctx: Ctx,
     host_id: String,
     instance: String,
 ) -> Result<EnvDesktop, String> {
     valid_instance(&instance)?;
     let host = {
-        let (host_id, instance) = (host_id.clone(), instance.clone());
+        let (ctx, host_id, instance) = (ctx.clone(), host_id.clone(), instance.clone());
         blocking(move || {
-            let host = hosts::get(&app, &host_id)?;
+            let host = hosts::get(&ctx, &host_id)?;
             let out = ssh::run(&host, &desktop_check_line(&host, &instance)?, Duration::from_secs(30))?;
             desktop_status(&out, &instance)?;
             Ok(host)
@@ -929,7 +920,7 @@ pub async fn env_desktop_open(
         .await?
     };
     let key = tunnel_key(&host_id, &instance);
-    let mut tunnels = state.lock();
+    let mut tunnels = ctx.tunnels().lock();
     if let Some(t) = tunnels.get(&key) {
         if t.alive() {
             return Ok(EnvDesktop { url: t.url() });
@@ -944,9 +935,8 @@ pub async fn env_desktop_open(
     Ok(EnvDesktop { url })
 }
 
-#[tauri::command]
-pub async fn env_desktop_close(state: State<'_, DesktopState>, host_id: String, instance: String) -> Result<(), String> {
-    let tunnel = state.lock().remove(&tunnel_key(&host_id, &instance));
+pub async fn env_desktop_close(ctx: Ctx, host_id: String, instance: String) -> Result<(), String> {
+    let tunnel = ctx.tunnels().lock().remove(&tunnel_key(&host_id, &instance));
     if let Some(t) = tunnel {
         // Killing the ssh processes can take a moment; keep it off the UI thread.
         blocking(move || {
@@ -961,7 +951,7 @@ pub async fn env_desktop_close(state: State<'_, DesktopState>, host_id: String, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::envs::EnvTailscale;
+    use crate::EnvTailscale;
 
     fn host() -> EnvHost {
         EnvHost {
@@ -1309,7 +1299,7 @@ mod tests {
     fn list_script_runs() {
         use std::io::Write;
         let Some(bash) = real_bash() else { return eprintln!("no bash found; skipping") };
-        let root = std::env::temp_dir().join(format!("mango-list-{}-{}", std::process::id(), crate::envs::now_ms()));
+        let root = std::env::temp_dir().join(format!("mango-list-{}-{}", std::process::id(), crate::now_ms()));
         for d in ["a b", "ünï", "-x", ".hidden", "$(id)", "repo/.git", "plain"] {
             std::fs::create_dir_all(root.join(d)).unwrap();
         }

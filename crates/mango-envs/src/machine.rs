@@ -16,19 +16,19 @@
 //! instance's (`lore-server` recipe, behind Incus) does not need: `env_machine_lore` runs that, as the
 //! agent user once the machine is set up. Saved Lore servers point at the machine with their `origin`.
 //!
-//! Builds before this kept a Lore server's machine in its `lore-servers.json` entry; [`migrate`]
+//! Builds before this kept a Lore server's machine in its `lore-servers.json` entry; [`machine_for`]
 //! turns each into a machine here (with a key of its own, set up on its next setup).
 
 use std::path::Path;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, State};
 
+use crate::Ctx;
 use super::lore::{parse_host_addresses, EnvHostAddress};
 use super::{blocking, hosts, join, recipes, shares, ssh, token, valid_instance, EnvHost, EnvMachine};
 use crate::lore_machines::{self, LoreSetup};
-use crate::lore_servers::LoreOrigin;
+use crate::lore_url::LoreOrigin;
 
 /// How to reach the user's own account on a machine (setting it up, or a look before adding it).
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
@@ -131,8 +131,8 @@ fn valid_public_line(line: &str) -> Result<(), String> {
 
 /// A new key pair for machine `host_id`: the private key in Mango's key folder (only this user can
 /// read it), and the public line for `authorized_keys`. Answers (key file, public line).
-fn make_key(app: &AppHandle, host_id: &str) -> Result<(String, String), String> {
-    make_key_in(&join::keys_dir(app)?, host_id)
+fn make_key(ctx: &Ctx, host_id: &str) -> Result<(String, String), String> {
+    make_key_in(&join::keys_dir(ctx)?, host_id)
 }
 
 fn make_key_in(dir: &Path, host_id: &str) -> Result<(String, String), String> {
@@ -324,12 +324,11 @@ fn machine_of(host: &EnvHost) -> Result<&EnvMachine, String> {
 /// What the machine has (Debian or Ubuntu, sudo, Docker, Incus, its addresses), without prompting:
 /// as the user's own account (`access`, keys only: a password machine is looked at by its setup
 /// itself), or, for a saved machine (`host_id`) that is set up, as its agent user.
-#[tauri::command]
-pub async fn env_machine_look(app: AppHandle, access: Option<EnvMachineAccess>, host_id: Option<String>) -> Result<EnvMachineLook, String> {
+pub async fn env_machine_look(ctx: Ctx, access: Option<EnvMachineAccess>, host_id: Option<String>) -> Result<EnvMachineLook, String> {
     blocking(move || {
         let remote = ["sh".to_string(), "-c".into(), LOOK.into()];
         if let Some(id) = host_id {
-            let host = hosts::get(&app, &id)?;
+            let host = hosts::get(&ctx, &id)?;
             machine_of(&host)?;
             return Ok(parse_look(&ssh::run(&host, &remote, Duration::from_secs(30))?));
         }
@@ -347,8 +346,7 @@ pub async fn env_machine_look(app: AppHandle, access: Option<EnvMachineAccess>, 
 
 /// Add a machine: saved with a key Mango makes for it now. Nothing changes on the machine until it
 /// is set up (`env_machine_setup`).
-#[tauri::command]
-pub async fn env_machine_add(app: AppHandle, input: EnvMachineInput) -> Result<EnvHost, String> {
+pub async fn env_machine_add(ctx: Ctx, input: EnvMachineInput) -> Result<EnvHost, String> {
     blocking(move || {
         let access = EnvMachineAccess {
             ssh: input.ssh,
@@ -362,11 +360,11 @@ pub async fn env_machine_add(app: AppHandle, input: EnvMachineInput) -> Result<E
         let h = hosts::clean(h)?;
         let id = uuid::Uuid::new_v4().to_string();
         let mut made: Option<String> = None;
-        let saved = hosts::update(&app, |list| {
+        let saved = hosts::update(&ctx, |list| {
             if let Some(o) = list.iter().find(|x| x.machine.is_some() && x.ssh == h.ssh && x.port == h.port) {
                 return Err(format!("{} is in the list already, as \"{}\".", h.ssh, o.name));
             }
-            let (key_file, public_key) = make_key(&app, &id)?;
+            let (key_file, public_key) = make_key(&ctx, &id)?;
             made = Some(key_file.clone());
             let host = EnvHost {
                 id: id.clone(),
@@ -396,33 +394,29 @@ pub async fn env_machine_add(app: AppHandle, input: EnvMachineInput) -> Result<E
 /// Set the machine up, in a terminal: as the user's own account (ssh and sudo ask for passwords
 /// there), the base system with Mango's key for the agent user, then `components` with the
 /// `versions` picked. Running it again updates them and repairs the key. Answers the pty id.
-#[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn env_machine_setup(
-    app: AppHandle,
-    state: State<'_, crate::pty::PtyState>,
+    ctx: Ctx,
     host_id: String,
     components: Vec<String>,
     versions: Option<recipes::Versions>,
     cols: u16,
     rows: u16,
 ) -> Result<String, String> {
-    let host = hosts::get(&app, &host_id)?;
+    let host = hosts::get(&ctx, &host_id)?;
     let m = machine_of(&host)?;
     let remote = setup_remote(&host, &components, &versions.unwrap_or_default())?;
     let argv = admin_argv(&admin_of(&host), m.password, ssh::Mode::Tty, &remote)?;
-    crate::pty::start(app, &state, None, cols, rows, Some(argv), &[])
+    crate::pty::start(&ctx, None, cols, rows, argv, &[])
 }
 
 /// The machine's Lore server, in a terminal: set it up as `lore` says (also an update or a move, with
 /// its sign-in), restart it, remove it (its data stays), add or remove a sign-in user (`email`), or
 /// type the GitHub secret again. As the agent user (whose sudo asks nothing), or with `admin` as the
 /// user's own account, for a machine not set up yet. Answers the pty id.
-#[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn env_machine_lore(
-    app: AppHandle,
-    state: State<'_, crate::pty::PtyState>,
+    ctx: Ctx,
     host_id: String,
     lore: LoreSetup,
     action: String,
@@ -431,7 +425,7 @@ pub async fn env_machine_lore(
     cols: u16,
     rows: u16,
 ) -> Result<String, String> {
-    let host = hosts::get(&app, &host_id)?;
+    let host = hosts::get(&ctx, &host_id)?;
     let m = machine_of(&host)?;
     let setup = lore_machines::clean_setup(lore)?;
     let email = lore_machines::check_action(&setup, &action, email.as_deref())?;
@@ -441,15 +435,14 @@ pub async fn env_machine_lore(
     } else {
         ssh::argv(&host, ssh::Mode::Tty, &remote)?
     };
-    crate::pty::start(app, &state, None, cols, rows, Some(argv), &[])
+    crate::pty::start(&ctx, None, cols, rows, argv, &[])
 }
 
 /// Remember how the machine's Lore server is set up (after a setup), or that it is gone (`None`).
-#[tauri::command]
-pub async fn env_machine_lore_save(app: AppHandle, host_id: String, lore: Option<LoreSetup>) -> Result<EnvHost, String> {
+pub async fn env_machine_lore_save(ctx: Ctx, host_id: String, lore: Option<LoreSetup>) -> Result<EnvHost, String> {
     blocking(move || {
         let lore = lore.map(lore_machines::clean_setup).transpose()?;
-        hosts::update(&app, |list| {
+        hosts::update(&ctx, |list| {
             let h = list
                 .iter_mut()
                 .find(|h| h.id == host_id)
@@ -469,7 +462,7 @@ pub async fn env_machine_lore_save(app: AppHandle, host_id: String, lore: Option
 /// (best effort, quickly; the shares' sessions end too, as a revoke ends them), then delete the key
 /// here. Nobody keeps access Mango could no longer show or revoke. The agent user and what is
 /// installed stay on the machine.
-pub(crate) fn forget(app: &AppHandle, host: &EnvHost) {
+pub(crate) fn forget(ctx: &Ctx, host: &EnvHost) {
     if host.machine.is_none() {
         return;
     }
@@ -477,7 +470,7 @@ pub(crate) fn forget(app: &AppHandle, host: &EnvHost) {
     if let Err(e) = ssh::run_alone(host, &remote, Duration::from_secs(15)) {
         eprintln!("mango: could not take Mango's key off {}: {e}", host.name);
     }
-    if let Ok(dir) = join::keys_dir(app) {
+    if let Ok(dir) = join::keys_dir(ctx) {
         remove_key(&dir, host);
     }
 }
@@ -518,19 +511,10 @@ fn machine_for_in(keys: &Path, list: &mut Vec<EnvHost>, old: &lore_machines::Lor
     Ok(LoreOrigin { host_id: id, instance })
 }
 
-/// Move the Lore servers older builds set up on machines (Settings > Version control > Lore) to Environments machines.
-/// Runs once at start-up; an entry it can't move stays as it was and is tried again next time.
-pub fn migrate(app: &AppHandle) {
-    let keys = match join::keys_dir(app) {
-        Ok(k) => k,
-        Err(e) => return eprintln!("mango: could not move Lore server machines to Environments: {e}"),
-    };
-    let moved = crate::lore_servers::migrate_machines(app, |_, old| hosts::update(app, |list| machine_for_in(&keys, list, old)));
-    match moved {
-        Ok(0) => {}
-        Ok(n) => eprintln!("mango: moved {n} Lore server machine(s) to Environments"),
-        Err(e) => eprintln!("mango: could not move Lore server machines to Environments: {e}"),
-    }
+/// The Environments machine for a Lore server an older build set up on one: found or added, see [`machine_for_in`].
+pub fn machine_for(ctx: &Ctx, old: &lore_machines::LoreMachine) -> Result<LoreOrigin, String> {
+    let keys = join::keys_dir(ctx)?;
+    hosts::update(ctx, |list| machine_for_in(&keys, list, old))
 }
 
 #[cfg(test)]

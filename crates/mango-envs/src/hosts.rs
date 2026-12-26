@@ -5,30 +5,21 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::sync::Mutex;
 use std::time::Duration;
 
 use serde::Serialize;
-use tauri::{AppHandle, Manager};
 
+use crate::Ctx;
 use super::{ssh, valid_master_path, valid_remote, valid_ssh_dest, valid_tag, EnvHost};
 
 const FILE: &str = "environments.json";
 
-#[derive(Default)]
-pub struct EnvsState {
-    lock: Mutex<()>,
+fn file(ctx: &Ctx) -> Result<PathBuf, String> {
+    Ok(ctx.data_dir()?.join(FILE))
 }
 
-fn file(app: &AppHandle) -> Result<PathBuf, String> {
-    app.path()
-        .app_data_dir()
-        .map(|d| d.join(FILE))
-        .map_err(|e| format!("Could not locate the app data folder: {e}"))
-}
-
-pub(crate) fn load(app: &AppHandle) -> Result<Vec<EnvHost>, String> {
-    let file = file(app)?;
+pub fn load(ctx: &Ctx) -> Result<Vec<EnvHost>, String> {
+    let file = file(ctx)?;
     match fs::read_to_string(&file) {
         Ok(text) => Ok(serde_json::from_str(&text).unwrap_or_default()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
@@ -36,8 +27,8 @@ pub(crate) fn load(app: &AppHandle) -> Result<Vec<EnvHost>, String> {
     }
 }
 
-fn save(app: &AppHandle, list: &[EnvHost]) -> Result<(), String> {
-    let file = file(app)?;
+fn save(ctx: &Ctx, list: &[EnvHost]) -> Result<(), String> {
+    let file = file(ctx)?;
     if let Some(dir) = file.parent() {
         fs::create_dir_all(dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
     }
@@ -49,25 +40,24 @@ fn save(app: &AppHandle, list: &[EnvHost]) -> Result<(), String> {
 }
 
 /// Change the saved list under the lock: load, `f`, save (only when `f` succeeds).
-pub(crate) fn update<T>(app: &AppHandle, f: impl FnOnce(&mut Vec<EnvHost>) -> Result<T, String>) -> Result<T, String> {
-    let state = app.state::<EnvsState>();
-    let _guard = state.lock.lock().unwrap_or_else(|e| e.into_inner());
-    let mut list = load(app)?;
+pub fn update<T>(ctx: &Ctx, f: impl FnOnce(&mut Vec<EnvHost>) -> Result<T, String>) -> Result<T, String> {
+    let _guard = ctx.hosts_lock();
+    let mut list = load(ctx)?;
     let out = f(&mut list)?;
-    save(app, &list)?;
+    save(ctx, &list)?;
     Ok(out)
 }
 
 /// The saved server `id`, or an error for one that was removed.
-pub fn get(app: &AppHandle, id: &str) -> Result<EnvHost, String> {
-    load(app)?
+pub fn get(ctx: &Ctx, id: &str) -> Result<EnvHost, String> {
+    load(ctx)?
         .into_iter()
         .find(|h| h.id == id)
         .ok_or_else(|| "That server is no longer in Mango's list. Add it again under Environments.".to_string())
 }
 
 /// Trim and check user input; the id is kept or assigned by the caller.
-pub(crate) fn clean(mut h: EnvHost) -> Result<EnvHost, String> {
+pub fn clean(mut h: EnvHost) -> Result<EnvHost, String> {
     h.name = h.name.trim().to_string();
     h.ssh = h.ssh.trim().to_string();
     valid_ssh_dest(&h.ssh)?;
@@ -115,19 +105,16 @@ pub(crate) fn clean(mut h: EnvHost) -> Result<EnvHost, String> {
     Ok(h)
 }
 
-#[tauri::command]
-pub async fn env_hosts(app: AppHandle) -> Result<Vec<EnvHost>, String> {
-    super::blocking(move || load(&app)).await
+pub async fn env_hosts(ctx: Ctx) -> Result<Vec<EnvHost>, String> {
+    super::blocking(move || load(&ctx)).await
 }
 
 /// Add (`host.id` empty) or update a server.
-#[tauri::command]
-pub async fn env_host_save(app: AppHandle, host: EnvHost) -> Result<EnvHost, String> {
+pub async fn env_host_save(ctx: Ctx, host: EnvHost) -> Result<EnvHost, String> {
     super::blocking(move || {
         let mut h = clean(host)?;
-        let state = app.state::<EnvsState>();
-        let _guard = state.lock.lock().unwrap_or_else(|e| e.into_inner());
-        let mut list = load(&app)?;
+        let _guard = ctx.hosts_lock();
+        let mut list = load(&ctx)?;
         if h.id.trim().is_empty() {
             if h.direct.is_some() {
                 return Err("Join a shared environment with its link instead.".into());
@@ -162,7 +149,7 @@ pub async fn env_host_save(app: AppHandle, host: EnvHost) -> Result<EnvHost, Str
         } else {
             return Err("That server is no longer in Mango's list.".into());
         }
-        save(&app, &list)?;
+        save(&ctx, &list)?;
         Ok(h)
     })
     .await
@@ -170,19 +157,18 @@ pub async fn env_host_save(app: AppHandle, host: EnvHost) -> Result<EnvHost, Str
 
 /// Forget a server. Its instances are untouched. A joined environment's key and
 /// pinned host key go with it; a machine's key too, taken off the machine first when it answers.
-#[tauri::command]
-pub async fn env_host_remove(app: AppHandle, id: String) -> Result<(), String> {
+pub async fn env_host_remove(ctx: Ctx, id: String) -> Result<(), String> {
     super::blocking(move || {
-        if let Some(h) = load(&app)?.into_iter().find(|h| h.id == id && h.machine.is_some()) {
-            super::machine::forget(&app, &h);
+        if let Some(h) = load(&ctx)?.into_iter().find(|h| h.id == id && h.machine.is_some()) {
+            super::machine::forget(&ctx, &h);
         }
-        let removed = update(&app, |list| {
+        let removed = update(&ctx, |list| {
             let (gone, keep): (Vec<EnvHost>, Vec<EnvHost>) = list.drain(..).partition(|h| h.id == id);
             *list = keep;
             Ok(gone)
         })?;
         for h in removed.iter().filter(|h| h.direct.is_some()) {
-            super::join::forget_key_files(&app, h)?;
+            super::join::forget_key_files(&ctx, h)?;
         }
         Ok(())
     })
@@ -434,10 +420,9 @@ pub(crate) fn direct_probe(result: Result<String, String>) -> EnvProbe {
 
 /// Is the server reachable right now? The cheapest check there is (a fresh SSH connection running
 /// `true`), for noticing that a dropped connection is back. Errors only for an unknown host.
-#[tauri::command]
-pub async fn env_ping(app: AppHandle, host_id: String) -> Result<bool, String> {
+pub async fn env_ping(ctx: Ctx, host_id: String) -> Result<bool, String> {
     super::blocking(move || {
-        let host = get(&app, &host_id)?;
+        let host = get(&ctx, &host_id)?;
         // Its own connection: a shared one opened before the drop may not have noticed it yet.
         Ok(ssh::run_alone(&host, &["true".to_string()], Duration::from_secs(15)).is_ok())
     })
@@ -445,10 +430,9 @@ pub async fn env_ping(app: AppHandle, host_id: String) -> Result<bool, String> {
 }
 
 /// Can Mango reach the server, and what state is its Incus in? One SSH call.
-#[tauri::command]
-pub async fn env_probe(app: AppHandle, host_id: String) -> Result<EnvProbe, String> {
+pub async fn env_probe(ctx: Ctx, host_id: String) -> Result<EnvProbe, String> {
     super::blocking(move || {
-        let host = get(&app, &host_id)?;
+        let host = get(&ctx, &host_id)?;
         if host.single().is_some() {
             let remote = ["sh".to_string(), "-c".into(), DIRECT_PROBE.into()];
             return Ok(direct_probe(ssh::run_alone(&host, &remote, Duration::from_secs(30))));
@@ -477,7 +461,7 @@ pub async fn env_probe(app: AppHandle, host_id: String) -> Result<EnvProbe, Stri
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::envs::EnvTailscale;
+    use crate::EnvTailscale;
 
     fn base() -> EnvHost {
         EnvHost {

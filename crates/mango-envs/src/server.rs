@@ -13,8 +13,8 @@
 //! `env_probe` (in `hosts.rs`) reports what this setup would do, using the same
 //! shell helpers (`SH_COMMON`) so both agree on what is supported.
 
-use tauri::{AppHandle, State};
 
+use crate::Ctx;
 use super::recipes::MASTER_PRELUDE;
 use super::{hosts, ssh, EnvHost};
 
@@ -274,32 +274,28 @@ pub(crate) fn setup_argv(host: &EnvHost) -> Result<Vec<String>, String> {
 }
 
 /// The server's own shell: a login shell as the SSH user, where Incus runs (not inside an instance).
-#[tauri::command]
 pub async fn env_server_shell(
-    app: AppHandle,
-    state: State<'_, crate::pty::PtyState>,
+    ctx: Ctx,
     host_id: String,
     cols: u16,
     rows: u16,
 ) -> Result<String, String> {
-    let host = hosts::get(&app, &host_id)?;
+    let host = hosts::get(&ctx, &host_id)?;
     super::owner_only(&host, "open a shell on the server of this environment")?;
     let argv = ssh::argv(&host, ssh::Mode::Tty, &["bash".into(), "-l".into()])?;
-    crate::pty::start(app, &state, None, cols, rows, Some(argv), &[])
+    crate::pty::start(&ctx, None, cols, rows, argv, &[])
 }
 
-#[tauri::command]
 pub async fn env_server_setup(
-    app: AppHandle,
-    state: State<'_, crate::pty::PtyState>,
+    ctx: Ctx,
     host_id: String,
     cols: u16,
     rows: u16,
 ) -> Result<String, String> {
-    let host = hosts::get(&app, &host_id)?;
+    let host = hosts::get(&ctx, &host_id)?;
     super::owner_only(&host, "set up the server of this environment")?;
     let argv = setup_argv(&host)?;
-    crate::pty::start(app, &state, None, cols, rows, Some(argv), &[])
+    crate::pty::start(&ctx, None, cols, rows, argv, &[])
 }
 
 #[cfg(test)]

@@ -26,11 +26,10 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tauri::AppHandle;
 
+use crate::Ctx;
 use super::{blocking, hosts, incus, recipes, shares, ssh, valid_instance, valid_listen_address, valid_publish_port, EnvHost};
 use crate::lore_auth::{self, LoreSignIn, LoreSignInState};
-use tauri::State;
 
 /// The port the Lore server listens on inside the instance (QUIC over UDP and gRPC over TCP).
 pub const LORE_PORT: u16 = 41337;
@@ -606,11 +605,10 @@ fn run(host: &EnvHost, instance: &str, step: &Step) -> Result<EnvLoreServer, Str
 /// The Lore server in `instance`: whether it runs, the URLs to use from inside and outside the
 /// server, and where it can be published. One SSH call (plus, when published, a TCP connection
 /// attempt from this computer to the published port).
-#[tauri::command]
-pub async fn env_lore_server(app: AppHandle, host_id: String, instance: String) -> Result<EnvLoreServer, String> {
+pub async fn env_lore_server(ctx: Ctx, host_id: String, instance: String) -> Result<EnvLoreServer, String> {
     blocking(move || {
         valid_instance(&instance)?;
-        let host = hosts::get(&app, &host_id)?;
+        let host = hosts::get(&ctx, &host_id)?;
         run(&host, &instance, &Step::Read)
     })
     .await
@@ -618,13 +616,12 @@ pub async fn env_lore_server(app: AppHandle, host_id: String, instance: String) 
 
 /// Publish the Lore server outside the Incus server at `address:port` (UDP and TCP), replacing an
 /// earlier publish; answers with the new state, firewall included.
-#[tauri::command]
-pub async fn env_lore_publish(app: AppHandle, host_id: String, instance: String, address: String, port: u16) -> Result<EnvLoreServer, String> {
+pub async fn env_lore_publish(ctx: Ctx, host_id: String, instance: String, address: String, port: u16) -> Result<EnvLoreServer, String> {
     blocking(move || {
         valid_instance(&instance)?;
         let listen = valid_listen_address(&address)?;
         valid_publish_port(port)?;
-        let host = hosts::get(&app, &host_id)?;
+        let host = hosts::get(&ctx, &host_id)?;
         super::owner_only(&host, "publish this environment's Lore server")?;
         run(&host, &instance, &Step::Publish(listen, port))
     })
@@ -632,11 +629,10 @@ pub async fn env_lore_publish(app: AppHandle, host_id: String, instance: String,
 }
 
 /// Stop publishing it (remove both proxy devices); answers with the new state.
-#[tauri::command]
-pub async fn env_lore_unpublish(app: AppHandle, host_id: String, instance: String) -> Result<EnvLoreServer, String> {
+pub async fn env_lore_unpublish(ctx: Ctx, host_id: String, instance: String) -> Result<EnvLoreServer, String> {
     blocking(move || {
         valid_instance(&instance)?;
-        let host = hosts::get(&app, &host_id)?;
+        let host = hosts::get(&ctx, &host_id)?;
         super::owner_only(&host, "change this environment's Lore server")?;
         run(&host, &instance, &Step::Unpublish)
     })
@@ -644,10 +640,9 @@ pub async fn env_lore_unpublish(app: AppHandle, host_id: String, instance: Strin
 }
 
 /// The addresses of a server's Incus host something can be published at (before an instance exists).
-#[tauri::command]
-pub async fn env_host_addresses(app: AppHandle, host_id: String) -> Result<EnvHostAddresses, String> {
+pub async fn env_host_addresses(ctx: Ctx, host_id: String) -> Result<EnvHostAddresses, String> {
     blocking(move || {
-        let host = hosts::get(&app, &host_id)?;
+        let host = hosts::get(&ctx, &host_id)?;
         super::owner_only(&host, "publish ports on this server")?;
         if let Some(r) = host.incus_remote.as_deref().filter(|r| !r.is_empty()) {
             return Ok(EnvHostAddresses {
@@ -749,11 +744,9 @@ pub(crate) fn auth_args(action: &str, sign_in: Option<LoreSignIn>, email: Option
 /// Set up (or change) the Lore server's sign-in in `instance`, turn it off, add or remove a password
 /// user, or type the GitHub secret again, in a terminal: passwords and the secret are typed there.
 /// Answers the pty id.
-#[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn env_lore_auth(
-    app: AppHandle,
-    state: State<'_, crate::pty::PtyState>,
+    ctx: Ctx,
     host_id: String,
     instance: String,
     action: String,
@@ -764,10 +757,10 @@ pub async fn env_lore_auth(
 ) -> Result<String, String> {
     valid_instance(&instance)?;
     let args = auth_args(&action, sign_in, email.as_deref())?;
-    let host = hosts::get(&app, &host_id)?;
+    let host = hosts::get(&ctx, &host_id)?;
     super::owner_only(&host, "change this environment's Lore server")?;
     let argv = ssh::argv(&host, ssh::Mode::Tty, &auth_remote(&host, &instance, &action, &args))?;
-    crate::pty::start(app, &state, None, cols, rows, Some(argv), &[])
+    crate::pty::start(&ctx, None, cols, rows, argv, &[])
 }
 
 /// Validated create-time publish values: (listen address, port).
