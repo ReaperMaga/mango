@@ -94,6 +94,7 @@ pub fn clean(m: LoreMachine) -> Result<LoreMachine, String> {
         incus_remote: None,
         tailscale: None,
         public_address: None,
+        known_hosts: None,
         direct: None,
         machine: None,
     })?;

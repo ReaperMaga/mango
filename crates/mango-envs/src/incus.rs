@@ -829,6 +829,7 @@ mod tests {
             incus_remote: Some("os1".into()),
             tailscale: None,
             public_address: None,
+            known_hosts: None,
             direct: None,
             machine: None,
         }

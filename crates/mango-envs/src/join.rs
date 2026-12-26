@@ -93,6 +93,7 @@ pub(super) fn host_from_token(t: &ShareToken, id: &str, name: &str, key_file: &s
         incus_remote: None,
         tailscale: None,
         public_address: None,
+        known_hosts: None,
         direct: Some(EnvDirect {
             instance: t.n.clone(),
             host_key: t.hk.clone(),
@@ -372,6 +373,7 @@ mod tests {
             incus_remote: None,
             tailscale: None,
             public_address: None,
+            known_hosts: None,
             direct: None,
             machine: Some(EnvMachine {
                 instance: "build-box".into(),

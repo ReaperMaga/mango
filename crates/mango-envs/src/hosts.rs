@@ -115,6 +115,8 @@ pub async fn env_host_save(ctx: Ctx, host: EnvHost) -> Result<EnvHost, String> {
         let mut h = clean(host)?;
         let _guard = ctx.hosts_lock();
         let mut list = load(&ctx)?;
+        // Never from the page: it is what Mango Server said when the entry was taken.
+        h.known_hosts = list.iter().find(|x| x.id == h.id).and_then(|x| x.known_hosts.clone());
         if h.id.trim().is_empty() {
             if h.direct.is_some() {
                 return Err("Join a shared environment with its link instead.".into());
@@ -160,6 +162,10 @@ pub async fn env_host_save(ctx: Ctx, host: EnvHost) -> Result<EnvHost, String> {
 pub async fn env_host_remove(ctx: Ctx, id: String) -> Result<(), String> {
     super::blocking(move || {
         if let Some(h) = load(&ctx)?.into_iter().find(|h| h.id == id && h.machine.is_some()) {
+            if h.known_hosts.is_some() {
+                // The machine's shares are not this computer's to end, nor is another computer's key there.
+                return Err("This machine came from Mango Server. Remove it there, or take it off this computer's list.".into());
+            }
             super::machine::forget(&ctx, &h);
         }
         let removed = update(&ctx, |list| {
@@ -473,6 +479,7 @@ mod tests {
             incus_remote: Some("os1:".into()),
             tailscale: Some(EnvTailscale { tags: vec![" tag:mango ".into(), "".into()], auth_key_file: Some(" ".into()) }),
             public_address: None,
+            known_hosts: None,
             direct: None,
             machine: None,
         }

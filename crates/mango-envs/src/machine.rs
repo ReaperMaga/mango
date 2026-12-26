@@ -190,6 +190,7 @@ fn access_host(a: &EnvMachineAccess) -> Result<EnvHost, String> {
         incus_remote: None,
         tailscale: None,
         public_address: None,
+        known_hosts: None,
         direct: None,
         machine: None,
     })?;
@@ -505,6 +506,7 @@ fn machine_for_in(keys: &Path, list: &mut Vec<EnvHost>, old: &lore_machines::Lor
         incus_remote: None,
         tailscale: None,
         public_address: None,
+        known_hosts: None,
         direct: None,
         machine: Some(EnvMachine { instance: instance.clone(), key_file, public_key, password: old.password, lore: Some(old.setup.clone()) }),
     });
@@ -531,6 +533,7 @@ mod tests {
             incus_remote: None,
             tailscale: None,
             public_address: None,
+            known_hosts: None,
             direct: None,
             machine: Some(EnvMachine {
                 instance: "build-box".into(),

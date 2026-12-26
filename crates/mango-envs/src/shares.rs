@@ -1088,6 +1088,7 @@ mod tests {
             incus_remote: None,
             tailscale: None,
             public_address: None,
+            known_hosts: None,
             direct: None,
             machine: None,
         }

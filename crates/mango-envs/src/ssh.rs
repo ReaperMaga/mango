@@ -144,6 +144,20 @@ pub fn ssh_args(host: &EnvHost, mode: Mode) -> Vec<String> {
             a.extend(["-o".into(), o]);
         }
     }
+    if let (Some(known), None) = (&host.known_hosts, &host.direct) {
+        // Pinned by its id: the user's own ~/.ssh/config still applies (a jump host, say), but which key the machine
+        // has to show does not depend on the name or address it is reached by.
+        for o in [
+            "StrictHostKeyChecking=yes".to_string(),
+            format!("HostKeyAlias={}", pin_name(&host.id)),
+            format!("UserKnownHostsFile=\"{known}\""),
+            format!("GlobalKnownHostsFile=\"{known}\""),
+            "UpdateHostKeys=no".into(),
+            "CheckHostIP=no".into(),
+        ] {
+            a.extend(["-o".into(), o]);
+        }
+    }
     if let Some(m) = &host.machine {
         // Mango's key for the machine and nothing else: no agent's keys, no password to ask for.
         for o in ["IdentitiesOnly=yes", "PreferredAuthentications=publickey"] {
@@ -279,6 +293,11 @@ pub fn pinned(host: &EnvHost) -> Result<Vec<String>, String> {
         return Err(format!("{}'s SSH host key is not known here yet. Connect to it once first.", host.name));
     }
     Ok(keys)
+}
+
+/// The name a host's keys are under in its own `known_hosts` file (`EnvHost::known_hosts`).
+pub fn pin_name(host_id: &str) -> String {
+    format!("mango-{host_id}")
 }
 
 /// The pinned `known_hosts` file kept next to a joined environment's key.
@@ -576,6 +595,11 @@ pub fn explain(host: &EnvHost, code: Option<i32>, stderr: &str, stdout: &str) ->
             return m;
         }
     }
+    if host.known_hosts.is_some() && code == Some(255) {
+        if let Some(m) = explain_taken(host, &text.to_lowercase(), &tail) {
+            return m;
+        }
+    }
     if host.machine.is_some() {
         if let Some(m) = explain_machine(host, code, &text.to_lowercase(), &tail) {
             return m;
@@ -606,6 +630,23 @@ pub fn explain(host: &EnvHost, code: Option<i32>, stderr: &str, stdout: &str) ->
     } else {
         tail
     }
+}
+
+/// [`explain`] for an entry taken from Mango Server: its key and host key came from there, and so does the way out.
+fn explain_taken(host: &EnvHost, lower: &str, tail: &str) -> Option<String> {
+    if lower.contains("remote host identification has changed") || lower.contains("host key verification failed") {
+        return Some(format!(
+            "{}'s SSH host key changed: it is not the one Mango Server knows, so Mango did not connect. It may have been reinstalled, or someone is in between.\n{tail}",
+            host.name
+        ));
+    }
+    if lower.contains("permission denied") {
+        return Some(format!(
+            "{} no longer lets this computer in with the key Mango Server gave it. Add it again under Settings > Mango Server.",
+            host.name
+        ));
+    }
+    None
 }
 
 /// [`explain`] for a machine, signed in to as its agent user with Mango's key: what fails there
@@ -717,6 +758,7 @@ mod tests {
             incus_remote: Some("os1".into()),
             tailscale: None,
             public_address: None,
+            known_hosts: None,
             direct: None,
             machine: None,
         }
@@ -776,6 +818,7 @@ mod tests {
             incus_remote: None,
             tailscale: None,
             public_address: None,
+            known_hosts: None,
             direct: Some(EnvDirect {
                 instance: "dev".into(),
                 host_key: "AAAAC3NzaC1lZDI1NTE5AAAAIA".into(),
@@ -816,6 +859,22 @@ mod tests {
         assert!(a.windows(2).any(|w| w == ["-o", r#"UserKnownHostsFile="none""#]));
         // Masters keep the user's own setup.
         assert!(!ssh_args(&host(), Mode::Batch).contains(&"-F".to_string()));
+    }
+
+    #[test]
+    fn hosts_from_mango_server_pin_its_host_keys() {
+        let own = ssh_args(&host(), Mode::Batch);
+        assert!(!own.iter().any(|a| a.starts_with("HostKeyAlias") || a.starts_with("StrictHostKeyChecking")));
+        let h = EnvHost { id: "e-1".into(), known_hosts: Some("/my data/env-keys/e-1.known_hosts".into()), ..host() };
+        let a = ssh_args(&h, Mode::Tty);
+        for o in ["StrictHostKeyChecking=yes", "HostKeyAlias=mango-e-1", r#"UserKnownHostsFile="/my data/env-keys/e-1.known_hosts""#, r#"GlobalKnownHostsFile="/my data/env-keys/e-1.known_hosts""#] {
+            assert!(a.windows(2).any(|w| w[0] == "-o" && w[1] == o), "{o}: {a:?}");
+        }
+        assert!(!a.contains(&"-F".to_string()), "the user's own config still applies");
+        assert_eq!(a.last(), own.last());
+        let changed = explain(&h, Some(255), "@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @", "");
+        assert!(changed.contains("host key changed"), "{changed}");
+        assert!(explain(&h, Some(255), "ops@h: Permission denied (publickey).", "").contains("Settings > Mango Server"));
     }
 
     #[test]

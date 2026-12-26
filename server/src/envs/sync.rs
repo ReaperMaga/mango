@@ -111,6 +111,7 @@ impl EnvData {
             incus_remote: self.incus_remote.filter(|_| machine.is_none()),
             tailscale: self.tailscale_tags.map(|tags| EnvTailscale { tags, auth_key_file }),
             public_address: self.public_address,
+            known_hosts: None,
             direct: None,
             machine,
         })?;

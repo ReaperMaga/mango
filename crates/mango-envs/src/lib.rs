@@ -84,6 +84,10 @@ pub struct EnvHost {
     /// port (a machine's: its SSH server's port); `None` uses the host name of `ssh`.
     #[serde(default)]
     pub public_address: Option<String>,
+    /// Set for one taken from Mango Server: a `known_hosts` file of Mango's own with the host keys the server
+    /// knows it by (under the name `ssh::pin_name`). Nothing else is accepted, and ssh never asks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub known_hosts: Option<String>,
     /// Set for an environment joined from a share link: SSH goes straight into that
     /// environment (as its agent user), there is no master and no Incus.
     #[serde(default)]
