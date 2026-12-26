@@ -24,9 +24,10 @@ const src = computed(() => {
   return a ? full.value[a.path] ?? a.thumb ?? '' : ''
 })
 
-watch(current, async (a) => {
+// Opening counts too: closing drops the full pictures, and the same one opened again leaves `current` as it was.
+watch([current, () => imageViewer.open] as const, async ([a, open]) => {
   failed.value = false
-  if (!a || full.value[a.path]) return
+  if (!open || !a || full.value[a.path]) return
   try {
     const data = await call('attachment_read', { path: a.path })
     full.value = { ...full.value, [a.path]: `data:${a.mime || 'image/png'};base64,${data}` }
