@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS devices (
   token_hash TEXT UNIQUE, public_key TEXT, created_at INTEGER NOT NULL, last_seen_at INTEGER);
 CREATE TABLE IF NOT EXISTS device_requests (
   device_code TEXT PRIMARY KEY, user_code TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, name TEXT NOT NULL, public_key TEXT,
-  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, interval_ms INTEGER NOT NULL, polled_at INTEGER,
+  address TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, interval_ms INTEGER NOT NULL, polled_at INTEGER,
   status TEXT NOT NULL DEFAULT 'pending', person_id TEXT REFERENCES people (id));
 CREATE TABLE IF NOT EXISTS invites (
   id TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, label TEXT NOT NULL, role TEXT NOT NULL,
@@ -145,6 +145,23 @@ pub async fn is_alive(state: &AppState, caller: &Caller) -> bool {
     match find(state, session, device).await {
         Ok(Some(now)) => now.person.id == caller.person.id && (now.person.role.is_admin() || !caller.person.role.is_admin()),
         _ => false,
+    }
+}
+
+/// The caller as they are now, asked again inside the transaction that acts for them: a sign-in may have ended, or an admin
+/// become a member, since the request was let in. Without it an admin on their way out could leave something behind.
+pub(crate) fn still(c: &Connection, caller: &Caller) -> Result<Caller, Refused> {
+    let now = lookup(c, &caller.session, caller.device.is_some())?;
+    now.filter(|n| n.person.id == caller.person.id).ok_or_else(|| ApiError::unauthorized().into())
+}
+
+/// [`still`], and still an admin.
+pub(crate) fn still_admin(c: &Connection, caller: &Caller) -> Result<Caller, Refused> {
+    let now = still(c, caller)?;
+    if now.person.role.is_admin() {
+        Ok(now)
+    } else {
+        Err(ApiError::forbidden().into())
     }
 }
 

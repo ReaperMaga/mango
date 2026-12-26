@@ -23,8 +23,8 @@ use serde_json::{json, Value};
 
 use crate::api::{ApiError, ApiResult};
 use crate::auth::{
-    self, accept_invite, add_person, add_session, after_end, end_sign_ins, find_invite, hash, now_ms, profile, signed_in, token, valid_handle,
-    valid_name, write, Admin, Caller, Input, Near, NewPerson, OwnPage, Role,
+    self, accept_invite, add_person, add_session, after_end, end_sign_ins, find_invite, hash, now_ms, profile, signed_in, still, still_admin, token,
+    valid_handle, valid_name, write, Admin, Caller, Input, Near, NewPerson, OwnPage, Role,
 };
 use crate::state::AppState;
 pub use api::Github;
@@ -135,6 +135,7 @@ async fn put_settings(State(state): State<AppState>, Admin(admin): Admin, Input(
         return Err(ApiError::invalid("Name up to 10 organisations."));
     }
     let saved = write(&state.db, move |tx| {
+        still_admin(tx, &admin)?;
         let old = settings(tx)?;
         let kept = old.as_ref().filter(|o| o.client_id == client_id).map(|o| o.client_secret.clone());
         let client_secret = secret.or(kept).ok_or_else(|| ApiError::invalid("Enter the client secret of this OAuth app too."))?;
@@ -155,7 +156,8 @@ async fn put_settings(State(state): State<AppState>, Admin(admin): Admin, Input(
 
 async fn delete_settings(State(state): State<AppState>, Admin(admin): Admin) -> ApiResult<Value> {
     admin.in_dashboard()?;
-    write(&state.db, |tx| {
+    write(&state.db, move |tx| {
+        still_admin(tx, &admin)?;
         for table in ["github", "github_flows", "github_joins"] {
             tx.execute(&format!("DELETE FROM {table}"), [])?;
         }
@@ -274,7 +276,7 @@ struct Next {
 
 async fn begin(State(state): State<AppState>, Near(from): Near, Query(q): Query<Next>) -> Response {
     let next = local(&state, q.next.as_deref().unwrap_or("/"));
-    if state.auth.take("github", from, auth::DEVICE_START).is_err() {
+    if state.auth.take_from("github", from, auth::DEVICE_START).is_err() {
         return see_other(&error_page(&state, "/login", "failed"), &[]);
     }
     match go(&state, Purpose::Login, next).await {
@@ -297,7 +299,7 @@ struct WithInvite {
 }
 
 async fn begin_invite(State(state): State<AppState>, _page: OwnPage, Near(from): Near, Input(body): Input<WithInvite>) -> Result<Response, ApiError> {
-    state.auth.take("invite", from, auth::INVITE)?;
+    state.auth.take_from("invite", from, auth::INVITE)?;
     let (handle, name, invite) = (valid_handle(&body.handle)?, valid_name(&body.name)?, hash(&body.token));
     let purpose = Purpose::Invite { hash: invite.clone(), handle: handle.clone(), name: name.clone() };
     // Said now rather than after the way to GitHub and back. Nothing is held: the callback looks again.
@@ -307,7 +309,7 @@ async fn begin_invite(State(state): State<AppState>, _page: OwnPage, Near(from):
         auth::is_free(tx, &new)
     })
     .await?;
-    state.auth.give_back("invite", from);
+    state.auth.give_back_from("invite", from);
     let (url, cookie) = go(&state, purpose, local(&state, "/")).await?;
     Ok(go_there(url, cookie))
 }
@@ -322,6 +324,7 @@ async fn begin_link(State(state): State<AppState>, caller: Caller) -> Result<Res
 async fn unlink(State(state): State<AppState>, caller: Caller) -> ApiResult<Value> {
     caller.in_dashboard()?;
     let me = write(&state.db, move |tx| {
+        still(tx, &caller)?;
         let id = &caller.person.id;
         let (password, via): (bool, String) = tx.query_row("SELECT password IS NOT NULL, via FROM people WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
         if via == "github-org" {
@@ -352,7 +355,7 @@ type End = (String, Vec<String>);
 async fn callback(State(state): State<AppState>, Near(from): Near, headers: HeaderMap, Query(back): Query<Back>) -> Response {
     let ended = [cookie(&state, FLOW, "")];
     let failed = |page: &str, code: &str| see_other(&error_page(&state, page, code), &ended);
-    if state.auth.take("github", from, auth::DEVICE_START).is_err() {
+    if state.auth.take_from("github", from, auth::DEVICE_START).is_err() {
         return failed("/login", "failed");
     }
     // The state must be one this server gave out, to this very browser, and is used up whatever comes of it.

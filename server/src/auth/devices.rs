@@ -1,6 +1,8 @@
 //! Devices, and how one signs in: it asks for a code, a person allows it in the browser, and it collects a login of its own.
 //! `lore login` does the same through [`crate::oidc`].
 
+use std::net::IpAddr;
+
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
@@ -13,7 +15,7 @@ use serde_json::{json, Value};
 use super::limits::{DEVICE_START, USER_CODE};
 use super::people::{printable, profile};
 use super::secrets::{code, hash, id, now_ms, read_code, token};
-use super::{broken, ended, write, Caller, Input, Near, Person, Refused, PERSON};
+use super::{broken, ended, still, write, Caller, ClientIp, Input, Near, Person, Refused, PERSON};
 use crate::api::{ApiError, ApiResult};
 use crate::state::AppState;
 
@@ -72,9 +74,10 @@ pub(crate) struct Started {
     pub interval: i64,
 }
 
-pub(crate) async fn new_request(state: &AppState, kind: Kind, name: String, key: Option<String>) -> Result<Started, ApiError> {
+/// `from` is shown to whoever is asked to allow it: a stranger can send anyone a link to a request of their own.
+pub(crate) async fn new_request(state: &AppState, kind: Kind, name: String, key: Option<String>, from: IpAddr) -> Result<Started, ApiError> {
     let (device_code, now) = (token(""), now_ms());
-    let hashed = hash(&device_code);
+    let (hashed, address) = (hash(&device_code), from.to_canonical().to_string());
     let user_code = write(&state.db, move |tx| {
         tx.execute("DELETE FROM device_requests WHERE expires_at <= ?1", [now])?;
         let waiting: i64 = tx.query_row("SELECT count(*) FROM device_requests", [], |r| r.get(0))?;
@@ -90,8 +93,8 @@ pub(crate) async fn new_request(state: &AppState, kind: Kind, name: String, key:
             }
         };
         tx.execute(
-            "INSERT INTO device_requests (device_code, user_code, kind, name, public_key, created_at, expires_at, interval_ms) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
-            (hashed, &user_code, kind.as_str(), name, key, now, now + CODE_LIVES_MS, INTERVAL_MS),
+            "INSERT INTO device_requests (device_code, user_code, kind, name, public_key, address, created_at, expires_at, interval_ms) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+            (hashed, &user_code, kind.as_str(), name, key, address, now, now + CODE_LIVES_MS, INTERVAL_MS),
         )?;
         Ok(user_code)
     })
@@ -165,8 +168,8 @@ pub struct Start {
     public_key: Option<String>,
 }
 
-pub async fn start(State(state): State<AppState>, Near(from): Near, Input(body): Input<Start>) -> ApiResult<Started> {
-    state.auth.take("device", from, DEVICE_START)?;
+pub async fn start(State(state): State<AppState>, Near(near): Near, from: ClientIp, Input(body): Input<Start>) -> ApiResult<Started> {
+    state.auth.take_from("device", near, DEVICE_START)?;
     if body.kind == Kind::Lore {
         return Err(ApiError::invalid("Lore signs in with lore login."));
     }
@@ -175,7 +178,7 @@ pub async fn start(State(state): State<AppState>, Near(from): Near, Input(body):
         return Err(ApiError::invalid("A device's name has 1 to 64 characters."));
     }
     let key = valid_key(body.public_key.as_deref().unwrap_or_default())?;
-    Ok(Json(new_request(&state, body.kind, name, Some(key)).await?))
+    Ok(Json(new_request(&state, body.kind, name, Some(key), from.0).await?))
 }
 
 #[derive(Deserialize)]
@@ -200,18 +203,18 @@ pub async fn poll(State(state): State<AppState>, Input(body): Input<Poll>) -> Ap
 }
 
 /// What waits with the code someone typed. Wrong ones count, for the person and for where they are.
-async fn waiting(state: &AppState, caller: &Caller, from: std::net::IpAddr, typed: &str) -> Result<Value, ApiError> {
+async fn waiting(state: &AppState, caller: &Caller, from: IpAddr, typed: &str) -> Result<Value, ApiError> {
     caller.in_dashboard()?;
     state.auth.take("code", &caller.person.id, USER_CODE)?;
-    state.auth.take("code", from, USER_CODE)?;
+    state.auth.take_from("code", from, USER_CODE)?;
     let code = read_code(typed);
     let found = state
         .db
         .run(move |c| {
             c.query_row(
-                "SELECT kind, name, created_at FROM device_requests WHERE user_code = ?1 AND status = 'pending' AND expires_at > ?2",
+                "SELECT kind, name, created_at, address FROM device_requests WHERE user_code = ?1 AND status = 'pending' AND expires_at > ?2",
                 (&code, now_ms()),
-                |r| Ok(json!({ "userCode": code, "kind": r.get::<_, String>(0)?, "name": r.get::<_, String>(1)?, "createdAt": r.get::<_, i64>(2)? })),
+                |r| Ok(json!({ "userCode": code, "kind": r.get::<_, String>(0)?, "name": r.get::<_, String>(1)?, "createdAt": r.get::<_, i64>(2)?, "address": r.get::<_, String>(3)? })),
             )
             .optional()
             .map_err(|e| e.to_string())
@@ -220,7 +223,7 @@ async fn waiting(state: &AppState, caller: &Caller, from: std::net::IpAddr, type
         .map_err(broken)?
         .ok_or_else(no_request)?;
     state.auth.give_back("code", &caller.person.id);
-    state.auth.give_back("code", from);
+    state.auth.give_back_from("code", from);
     Ok(found)
 }
 
@@ -243,6 +246,8 @@ pub async fn answer(
     waiting(&state, &caller, from, &typed).await?;
     let code = read_code(&typed);
     write(&state.db, move |tx| {
+        // A device let in by a sign-in that has just ended would outlive it.
+        still(tx, &caller)?;
         let (status, person) = if body.allow { ("allowed", Some(caller.person.id)) } else { ("denied", None) };
         let changed = tx.execute(
             "UPDATE device_requests SET status = ?1, person_id = ?2 WHERE user_code = ?3 AND status = 'pending' AND expires_at > ?4",
@@ -301,6 +306,7 @@ pub async fn remove(State(state): State<AppState>, caller: Caller, Path(device):
     }
     let who = device.clone();
     let key = write(&state.db, move |tx| {
+        let caller = still(tx, &caller)?;
         let owner: Option<String> = tx.query_row("SELECT person_id FROM devices WHERE id = ?1", [&who], |r| r.get(0)).optional()?;
         // Someone else's looks to a member like one that isn't there.
         if !owner.is_some_and(|o| o == caller.person.id || caller.person.role.is_admin()) {

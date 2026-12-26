@@ -90,7 +90,7 @@ password (they came by GitHub) sets one without `currentPassword`. A new passwor
 1. `POST /api/device/start` `{ name, kind, publicKey }` → `{ deviceCode, userCode, verificationUrl, expiresIn, interval }`. `publicKey` is the
    device's own `ssh-ed25519 AAAA…` line, a phone's too (null only for `lore`).
 2. The browser opens `verificationUrl` (`<publicUrl>/device?code=ABCD-EFGH`). `GET /api/device/requests/{userCode}` →
-   `{ userCode, kind, name, createdAt }`; `POST /api/device/requests/{userCode}` `{ allow: boolean }`, signed in.
+   `{ userCode, kind, name, createdAt, address }` (`address`: the IP address the request came from, to show whoever is asked); `POST /api/device/requests/{userCode}` `{ allow: boolean }`, signed in.
 3. `POST /api/device/poll` `{ deviceCode }` → `{ status: 'pending' }`, `{ status: 'denied' }`, `{ status: 'expired' }` or
    `{ status: 'ok', token, me, deviceId }` (once).
 

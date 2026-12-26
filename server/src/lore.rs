@@ -30,7 +30,7 @@ use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::api::{ApiError, ApiResult};
-use crate::auth::{Admin, Caller, Input};
+use crate::auth::{self, Admin, Caller, Input};
 use crate::state::AppState;
 use supervisor::Order;
 
@@ -111,9 +111,9 @@ pub struct Lore(Arc<Shared>);
 struct Shared {
     status: Mutex<LoreStatus>,
     log: child::Log,
-    orders: mpsc::Sender<Order>,
+    orders: mpsc::Sender<(Caller, Order)>,
     /// Taken once, by [`start`].
-    inbox: Mutex<Option<mpsc::Receiver<Order>>>,
+    inbox: Mutex<Option<mpsc::Receiver<(Caller, Order)>>>,
     size: Mutex<Option<(Instant, u64)>>,
 }
 
@@ -199,29 +199,40 @@ async fn get_status(State(state): State<AppState>, _caller: Caller) -> Json<Lore
     Json(full_status(&state).await)
 }
 
+/// Whether this admin still is one, now that their order's turn has come.
+async fn may_order(state: &AppState, admin: Caller) -> Result<(), ApiError> {
+    auth::write(&state.db, move |tx| auth::still_admin(tx, &admin).map(|_| ())).await
+}
+
 /// Ask the supervisor for something and wait until it has begun (or, for a stop, ended).
-async fn order(state: &AppState, make: impl FnOnce(oneshot::Sender<Result<(), String>>) -> Order) -> ApiResult<LoreStatus> {
+async fn order(state: &AppState, admin: Caller, make: impl FnOnce(oneshot::Sender<Result<(), String>>) -> Order) -> ApiResult<LoreStatus> {
     if state.lore.status().state == LoreState::Installing {
         return Err(ApiError::new(StatusCode::CONFLICT, "installing", "The Lore server is being installed. Wait until that is done."));
     }
     let (done, answer) = oneshot::channel();
     let gone = || ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "stopping", "Mango Server is stopping.");
-    state.lore.0.orders.send(make(done)).await.map_err(|_| gone())?;
-    answer.await.map_err(|_| gone())??;
+    state.lore.0.orders.send((admin.clone(), make(done))).await.map_err(|_| gone())?;
+    match answer.await {
+        Ok(answer) => answer?,
+        Err(_) => {
+            may_order(state, admin).await?;
+            return Err(gone());
+        }
+    }
     Ok(Json(full_status(state).await))
 }
 
-async fn install(State(state): State<AppState>, _admin: Admin) -> ApiResult<LoreStatus> {
-    order(&state, Order::Install).await
+async fn install(State(state): State<AppState>, Admin(admin): Admin) -> ApiResult<LoreStatus> {
+    order(&state, admin, Order::Install).await
 }
-async fn start_it(State(state): State<AppState>, _admin: Admin) -> ApiResult<LoreStatus> {
-    order(&state, Order::Start).await
+async fn start_it(State(state): State<AppState>, Admin(admin): Admin) -> ApiResult<LoreStatus> {
+    order(&state, admin, Order::Start).await
 }
-async fn stop(State(state): State<AppState>, _admin: Admin) -> ApiResult<LoreStatus> {
-    order(&state, Order::Stop).await
+async fn stop(State(state): State<AppState>, Admin(admin): Admin) -> ApiResult<LoreStatus> {
+    order(&state, admin, Order::Stop).await
 }
-async fn restart(State(state): State<AppState>, _admin: Admin) -> ApiResult<LoreStatus> {
-    order(&state, Order::Restart).await
+async fn restart(State(state): State<AppState>, Admin(admin): Admin) -> ApiResult<LoreStatus> {
+    order(&state, admin, Order::Restart).await
 }
 
 #[derive(Deserialize)]
@@ -231,8 +242,8 @@ struct Remove {
     delete_data: bool,
 }
 
-async fn remove(State(state): State<AppState>, _admin: Admin, Input(body): Input<Remove>) -> ApiResult<LoreStatus> {
-    let answer = order(&state, |done| Order::Remove { delete_data: body.delete_data, done }).await;
+async fn remove(State(state): State<AppState>, Admin(admin): Admin, Input(body): Input<Remove>) -> ApiResult<LoreStatus> {
+    let answer = order(&state, admin, |done| Order::Remove { delete_data: body.delete_data, done }).await;
     *state.lore.0.size.lock().unwrap_or_else(|e| e.into_inner()) = None;
     let _ = answer?;
     Ok(Json(full_status(&state).await))
@@ -243,11 +254,11 @@ struct Settings {
     port: u16,
 }
 
-async fn settings(State(state): State<AppState>, _admin: Admin, Input(body): Input<Settings>) -> ApiResult<LoreStatus> {
+async fn settings(State(state): State<AppState>, Admin(admin): Admin, Input(body): Input<Settings>) -> ApiResult<LoreStatus> {
     if body.port < 1024 {
         return Err(ApiError::invalid("Pick a port from 1024 to 65535."));
     }
-    order(&state, |done| Order::Port { port: body.port, done }).await
+    order(&state, admin, |done| Order::Port { port: body.port, done }).await
 }
 
 async fn log(State(state): State<AppState>, _admin: Admin) -> Json<Value> {

@@ -286,3 +286,21 @@ async fn real_lore() {
     assert!(!dir(&s.state).join("store").exists() && own.is_file());
     s.state.shutdown.cancel();
 }
+
+/// An order waits for its turn: whoever lost their rights meanwhile is not obeyed.
+#[tokio::test]
+async fn orders_of_an_admin_no_more_are_not_obeyed() {
+    let s = Server::new();
+    let eve = s.person("eve", "Eve", "admin");
+    let was = crate::auth::tests::caller(&s, &s.browser(&eve)).await;
+    start(&s.state);
+    let store = dir(&s.state).join("store");
+    std::fs::create_dir_all(&store).unwrap();
+    s.sql("UPDATE people SET role = 'member' WHERE id = ?1", &[&eve]);
+    let all = Remove { delete_data: true };
+    assert_eq!(remove(State(s.state.clone()), Admin(was.clone()), Input(all)).await.unwrap_err().code, "forbidden");
+    assert!(store.is_dir());
+    s.sql("DELETE FROM sessions", &[]);
+    assert_eq!(settings(State(s.state.clone()), Admin(was), Input(Settings { port: 41500 })).await.unwrap_err().code, "unauthorized");
+    assert_eq!(s.state.lore.status().port, 41337);
+}

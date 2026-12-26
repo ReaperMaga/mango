@@ -369,3 +369,114 @@ fn addresses_count_by_network() {
     assert_eq!(n("2001:db8:1:2:3:4:5:6"), n("2001:db8:1:2:ffff::1"));
     assert_ne!(n("2001:db8:1:2::1"), n("2001:db8:1:3::1"));
 }
+
+/// A caller as the extractor let them in, whatever has become of them since.
+pub async fn caller(s: &Server, who: &As) -> Caller {
+    let (secret, device) = match who {
+        As::Browser(secret) => (secret, false),
+        As::Token(secret) => (secret, true),
+        _ => unreachable!(),
+    };
+    find(&s.state, hash(secret), device).await.unwrap().unwrap()
+}
+
+fn code_of<T>(answer: Result<T, ApiError>) -> &'static str {
+    answer.err().map_or("done", |e| e.code)
+}
+
+/// Being let in and acting are two steps: what ends someone's rights in between must win.
+#[tokio::test]
+async fn rights_are_asked_again_where_something_is_changed() {
+    fn input<T: serde::de::DeserializeOwned>(v: Value) -> Input<T> {
+        Input(serde_json::from_value(v).unwrap())
+    }
+    let s = Server::new();
+    s.person("ada", "Ada", "owner");
+    let mia = s.person("mia", "Mia", "member");
+    s.device(&mia, "dev_mia", None);
+    s.sql("INSERT INTO invites VALUES ('inv_1', 'h', '', 'member', 'per_ada', 1, ?1)", &[&(now_ms() + 100_000)]);
+    let ip = || Near(IpAddr::from([203, 0, 113, 1]));
+    for (n, (end, admins, anyones)) in [
+        ("UPDATE people SET role = 'member' WHERE id = ?1", "forbidden", None),
+        ("DELETE FROM sessions WHERE person_id = ?1", "unauthorized", Some("unauthorized")),
+        ("UPDATE people SET deleted_at = 1 WHERE id = ?1", "unauthorized", Some("unauthorized")),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let eve = s.person(&format!("eve{n}"), &format!("Eve {n}"), "admin");
+        let eve_was = caller(&s, &s.browser(&eve)).await;
+        let started = new_request(&s.state, Kind::Desktop, "x".into(), Some(KEY.into()), IpAddr::from([198, 51, 100, 7])).await.unwrap();
+        s.sql(end, &[&eve]);
+
+        let (state, admin) = (|| axum::extract::State(s.state.clone()), || Admin(eve_was.clone()));
+        let path = |p: &str| axum::extract::Path(p.to_string());
+        let refused = [
+            code_of(people::invite(state(), admin(), input(json!({ "role": "admin", "expiresInDays": 7 }))).await),
+            code_of(people::set_role(state(), admin(), path(&eve), input(json!({ "role": "admin" }))).await),
+            code_of(people::set_role(state(), admin(), path(&mia), input(json!({ "role": "admin" }))).await),
+            code_of(people::remove(state(), admin(), path(&mia)).await),
+            code_of(people::uninvite(state(), admin(), path("inv_1")).await),
+        ];
+        assert_eq!(refused, [admins; 5], "{end}");
+        // To a member, someone else's device isn't there.
+        let device = code_of(devices::remove(state(), eve_was.clone(), path("dev_mia")).await);
+        assert_eq!(device, anyones.unwrap_or("not_found"), "{end}");
+        if let Some(why) = anyones {
+            let code = path(&started.user_code);
+            assert_eq!(code_of(devices::answer(state(), eve_was.clone(), ip(), code, input(json!({ "allow": true }))).await), why, "{end}");
+            let me = input(json!({ "name": "Someone" }));
+            assert_eq!(code_of(people::patch_me(state(), eve_was.clone(), me).await), why, "{end}");
+        }
+    }
+    let left = "SELECT (SELECT count(*) FROM invites) * 100 + (SELECT count(*) FROM devices) * 10 + (SELECT count(*) FROM device_requests WHERE status <> 'pending')";
+    let left: i64 = s.state.db.blocking(|c| c.query_row(left, [], |r| r.get(0)).map_err(|e| e.to_string())).unwrap();
+    assert_eq!(left, 110, "the invite and the device are there, and nothing was let in");
+    let role: String = s.state.db.blocking(|c| c.query_row("SELECT role FROM people WHERE id = ?1", [&mia], |r| r.get(0)).map_err(|e| e.to_string())).unwrap();
+    assert_eq!(role, "member");
+}
+
+/// The same with real requests in flight while the owner removes their sender.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_removed_admin_leaves_no_invite_behind() {
+    for n in 0..10 {
+        let s = std::sync::Arc::new(Server::new());
+        let who = s.browser(&s.person("eve", "Eve", "admin"));
+        let boss = s.browser(&s.person("ada", "Ada", "owner"));
+        let jobs: Vec<_> = (0..40)
+            .map(|_| {
+                let (s, who) = (s.clone(), who.clone());
+                tokio::spawn(async move { s.ask(&who, "POST", "/api/invites", r#"{"role":"admin","expiresInDays":7}"#).await.0 })
+            })
+            .collect();
+        tokio::time::sleep(Duration::from_millis(n % 5)).await;
+        assert_eq!(s.ask(&boss, "DELETE", "/api/people/per_eve", "").await.0, StatusCode::OK);
+        for job in jobs {
+            job.await.unwrap();
+        }
+        let left: i64 = s.state.db.blocking(|c| c.query_row("SELECT count(*) FROM invites", [], |r| r.get(0)).map_err(|e| e.to_string())).unwrap();
+        assert_eq!(left, 0);
+    }
+}
+
+#[tokio::test]
+async fn one_customer_leaves_room_for_other_devices_and_is_named_to_whoever_is_asked() {
+    let s = Server::new();
+    let body = json!({ "name": "x", "kind": "desktop", "publicKey": KEY }).to_string();
+    let start = |ip: IpAddr| {
+        let mut r = axum::http::Request::post("/api/device/start").header("content-type", "application/json").body(axum::body::Body::from(body.clone())).unwrap();
+        r.extensions_mut().insert(ClientIp(ip));
+        tower::ServiceExt::oneshot(s.router.clone(), r)
+    };
+    let mut let_in = 0;
+    for i in 0..2100u16 {
+        let_in += usize::from(start(IpAddr::from([0x2001, 0xdb8, 1, i / 20, 0, 0, 0, 1])).await.unwrap().status().is_success());
+    }
+    assert!(let_in < 200, "{let_in}");
+    let answer = start("2001:db8:2::7".parse().unwrap()).await.unwrap();
+    assert_eq!(answer.status(), StatusCode::OK);
+    let started: Value = serde_json::from_slice(&axum::body::to_bytes(answer.into_body(), 10_000).await.unwrap()).unwrap();
+    let ada = s.browser(&s.person("ada", "Ada", "owner"));
+    let path = format!("/api/device/requests/{}", started["userCode"].as_str().unwrap());
+    assert_eq!(s.ask(&ada, "GET", &path, "").await.1["address"], "2001:db8:2::7");
+}

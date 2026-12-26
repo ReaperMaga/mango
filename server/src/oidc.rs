@@ -130,12 +130,12 @@ async fn device_authorization(State(state): State<AppState>, Near(near): Near, i
     if let Err(refused) = Request::read(fields) {
         return refused;
     }
-    if let Err(e) = state.auth.take("device", near, auth::DEVICE_START) {
+    if let Err(e) = state.auth.take_from("device", near, auth::DEVICE_START) {
         return refuse(e.status, "temporarily_unavailable", &e.message);
     }
     // All that is known of it. Whoever allows it sees where it asks from.
     let name = format!("Lore CLI at {}", ip.0.to_canonical());
-    match auth::new_request(&state, Kind::Lore, name, None).await {
+    match auth::new_request(&state, Kind::Lore, name, None, ip.0).await {
         Ok(started) => {
             let body = json!({
                 "device_code": started.device_code,

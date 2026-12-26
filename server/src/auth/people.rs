@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use super::limits::{INVITE, OWN_PASSWORD, SETUP};
 use super::secrets::{code, hash, id, now_ms, read_code, token};
 use super::{
-    broken, cookie, devices, ended, set_cookie, write, Admin, Caller, Input, Near, OwnPage, Person, Refused, Role, PERSON,
+    broken, cookie, devices, ended, set_cookie, still, still_admin, write, Admin, Caller, Input, Near, OwnPage, Person, Refused, Role, PERSON,
 };
 use crate::api::{ApiError, ApiResult};
 use crate::state::AppState;
@@ -200,7 +200,7 @@ pub struct Setup {
 }
 
 pub async fn setup(State(state): State<AppState>, _page: OwnPage, Near(from): Near, Input(body): Input<Setup>) -> Result<impl IntoResponse, ApiError> {
-    state.auth.take("setup", from, SETUP)?;
+    state.auth.take_from("setup", from, SETUP)?;
     let done = || ApiError::new(StatusCode::CONFLICT, "set_up", "This server is set up already. Sign in, or ask an admin for an invite.");
     let typed = read_code(&body.code);
     let right = state
@@ -214,7 +214,7 @@ pub async fn setup(State(state): State<AppState>, _page: OwnPage, Near(from): Ne
     match right {
         (true, _) => return Err(done()),
         // Compared as hashes, so how long it takes says nothing about how much of it fits.
-        (false, Some(code)) if hash(&code) == hash(&typed) => state.auth.give_back("setup", from),
+        (false, Some(code)) if hash(&code) == hash(&typed) => state.auth.give_back_from("setup", from),
         _ => return Err(ApiError::new(StatusCode::FORBIDDEN, "wrong_code", "That is not the setup code. The server printed it in its own terminal; mango-server setup-code shows it again.")),
     }
     let (handle, name) = (valid_handle(&body.handle)?, valid_name(&body.name)?);
@@ -323,6 +323,7 @@ pub async fn patch_me(State(state): State<AppState>, caller: Caller, Input(body)
     }
     let changed = password.is_some();
     let me = write(&state.db, move |tx| {
+        still(tx, &caller)?;
         if let Some(name) = &name {
             name_is_free(tx, name, &person)?;
             tx.execute("UPDATE people SET name = ?1 WHERE id = ?2", (name, &person))?;
@@ -411,6 +412,7 @@ pub async fn set_role(State(state): State<AppState>, Admin(admin): Admin, Path(p
         return Err(ApiError::new(StatusCode::FORBIDDEN, "owner", "A server has one owner, made when it was set up."));
     }
     let (row, keys) = write(&state.db, move |tx| {
+        still_admin(tx, &admin)?;
         let was = role_of(tx, &person)?;
         if body.keep {
             crate::github::keep(tx, &person)?;
@@ -441,6 +443,7 @@ pub async fn remove(State(state): State<AppState>, Admin(admin): Admin, Path(per
     admin.in_dashboard()?;
     let who = person.clone();
     let keys = write(&state.db, move |tx| {
+        still_admin(tx, &admin)?;
         if role_of(tx, &who)? == Role::Owner {
             return Err(ApiError::new(StatusCode::FORBIDDEN, "owner", "The owner can't be removed.").into());
         }
@@ -526,6 +529,7 @@ pub async fn invite(State(state): State<AppState>, Admin(admin): Admin, Input(bo
     let invite = Invite { id: id("inv_"), label, role: body.role, created_at: now, expires_at: now + body.expires_in_days * DAY_MS };
     let url = format!("{}/invite#{secret}", state.config.public_url);
     let invite = write(&state.db, move |tx| {
+        still_admin(tx, &admin)?;
         tx.execute("DELETE FROM invites WHERE expires_at <= ?1", [now])?;
         tx.execute(
             "INSERT INTO invites (id, hash, label, role, created_by, created_at, expires_at) VALUES (?1,?2,?3,?4,?5,?6,?7)",
@@ -539,7 +543,11 @@ pub async fn invite(State(state): State<AppState>, Admin(admin): Admin, Input(bo
 
 pub async fn uninvite(State(state): State<AppState>, Admin(admin): Admin, Path(invite): Path<String>) -> ApiResult<Value> {
     admin.in_dashboard()?;
-    write(&state.db, move |tx| Ok(tx.execute("DELETE FROM invites WHERE id = ?1", [invite])?)).await?;
+    write(&state.db, move |tx| {
+        still_admin(tx, &admin)?;
+        Ok(tx.execute("DELETE FROM invites WHERE id = ?1", [invite])?)
+    })
+    .await?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -568,9 +576,9 @@ pub struct InviteToken {
 }
 
 pub async fn look(State(state): State<AppState>, Near(from): Near, Input(body): Input<InviteToken>) -> ApiResult<Value> {
-    state.auth.take("invite", from, INVITE)?;
+    state.auth.take_from("invite", from, INVITE)?;
     let invite = write(&state.db, move |tx| find_invite(tx, &hash(&body.token))).await?;
-    state.auth.give_back("invite", from);
+    state.auth.give_back_from("invite", from);
     Ok(Json(json!({ "label": invite.label, "role": invite.role, "expiresAt": invite.expires_at })))
 }
 
@@ -583,12 +591,12 @@ pub struct Accept {
 }
 
 pub async fn accept(State(state): State<AppState>, _page: OwnPage, Near(from): Near, Input(body): Input<Accept>) -> Result<impl IntoResponse, ApiError> {
-    state.auth.take("invite", from, INVITE)?;
+    state.auth.take_from("invite", from, INVITE)?;
     // Looked at before the costly hash, and again in the transaction that uses it up.
     let invite = hash(&body.token);
     let look = invite.clone();
     write(&state.db, move |tx| find_invite(tx, &look)).await?;
-    state.auth.give_back("invite", from);
+    state.auth.give_back_from("invite", from);
     let (handle, name) = (valid_handle(&body.handle)?, valid_name(&body.name)?);
     valid_password(&body.password)?;
     let password = Some(state.auth.hash_password(body.password).await.map_err(broken)?);

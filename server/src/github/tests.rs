@@ -456,3 +456,21 @@ async fn settings_check_what_they_are_given() {
     assert_eq!(went(t.get("/api/auth/github", "").await).to, error("failed"));
     assert_eq!(t.s.ask(&As::Nobody, "GET", "/api/state", "").await.1["github"], false);
 }
+
+#[tokio::test]
+async fn an_admin_no_more_changes_nothing() {
+    let s = Server::new();
+    let eve = s.person("eve", "Eve", "admin");
+    let was = crate::auth::tests::caller(&s, &s.browser(&eve)).await;
+    s.sql("UPDATE people SET role = 'member' WHERE id = ?1", &[&eve]);
+    let body = PutSettings { client_id: "Ov23evil".into(), client_secret: Some(SECRET.into()), orgs: vec!["evil".into()] };
+    let refused = [
+        put_settings(State(s.state.clone()), Admin(was.clone()), Input(body)).await.unwrap_err().code,
+        delete_settings(State(s.state.clone()), Admin(was.clone())).await.unwrap_err().code,
+    ];
+    assert_eq!(refused, ["forbidden"; 2]);
+    s.sql("DELETE FROM sessions", &[]);
+    assert_eq!(unlink(State(s.state.clone()), was).await.unwrap_err().code, "unauthorized");
+    let saved = s.state.db.blocking(|c| settings(c).map(|s| s.is_some()).map_err(|_| "broken".to_string())).unwrap();
+    assert!(!saved);
+}

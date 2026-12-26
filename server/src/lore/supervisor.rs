@@ -9,8 +9,8 @@ use serde_json::Value;
 use tokio::sync::{mpsc, oneshot, watch};
 
 use super::child::{self, Child};
-use super::{dir, install, save, saved, url, LoreState, Saved};
-use crate::auth::now_ms;
+use super::{dir, install, may_order, save, saved, url, LoreState, Saved};
+use crate::auth::{now_ms, Caller};
 use crate::files::{private_dir, write_private};
 use crate::state::AppState;
 use crate::tls::CertFiles;
@@ -38,7 +38,7 @@ const MAX_FAILURES: u32 = 8;
 /// Running this long makes a start a good one.
 const LASTED: Duration = Duration::from_secs(120);
 
-pub async fn run(state: AppState, inbox: mpsc::Receiver<Order>) {
+pub async fn run(state: AppState, inbox: mpsc::Receiver<(Caller, Order)>) {
     let saved = state.db.run(|c| saved(c).map_err(|e| e.to_string())).await.unwrap_or_else(|e| {
         eprintln!("lore: {e}");
         Saved { version: None, port: 41337, wanted: false }
@@ -69,7 +69,7 @@ struct Supervisor {
 }
 
 impl Supervisor {
-    async fn follow(&mut self, mut inbox: mpsc::Receiver<Order>) {
+    async fn follow(&mut self, mut inbox: mpsc::Receiver<(Caller, Order)>) {
         let shutdown = self.state.shutdown.clone();
         loop {
             let exited = async {
@@ -100,7 +100,12 @@ impl Supervisor {
                 }
                 status = exited => self.has_exited(status),
                 order = inbox.recv() => match order {
-                    Some(order) => self.obey(order).await,
+                    Some((admin, order)) => {
+                        // It may have waited behind another. Dropped unanswered, `order` in lore.rs finds out why.
+                        if may_order(&self.state, admin).await.is_ok() {
+                            self.obey(order).await;
+                        }
+                    }
                     None => return,
                 },
                 () = certificate => {

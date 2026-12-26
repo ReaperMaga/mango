@@ -1,7 +1,7 @@
 //! How often something may be tried. In memory: a restart forgets it, which is a wait of seconds given away.
 
 use std::collections::HashMap;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv6Addr};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -49,6 +49,20 @@ impl Bucket {
         let earned = now.duration_since(self.at).as_secs_f64() / self.rate.every.as_secs_f64();
         self.left = (self.left + earned).min(self.rate.burst);
         self.at = now;
+    }
+}
+
+/// How much more a /48 may try than one /64 in it.
+const WIDER: u32 = 5;
+
+/// The /48 an IPv6 address is in.
+fn around(ip: IpAddr) -> Option<Ipv6Addr> {
+    match ip {
+        IpAddr::V6(v6) => {
+            let s = v6.segments();
+            Some(Ipv6Addr::new(s[0], s[1], s[2], 0, 0, 0, 0, 0))
+        }
+        IpAddr::V4(_) => None,
     }
 }
 
@@ -118,19 +132,36 @@ impl Auth {
         }
     }
 
+    /// One try from an address, as [`super::Near`] has it. An IPv6 customer often holds 65536 of those networks, so the /48
+    /// around it counts too, and has [`WIDER`] times as much.
+    pub fn take_from(&self, what: &str, from: IpAddr, rate: Rate) -> Result<(), ApiError> {
+        self.take(what, from, rate)?;
+        match around(from) {
+            Some(wide) => self.take(what, format!("{wide}/48"), Rate { burst: rate.burst * WIDER as f64, every: rate.every / WIDER }),
+            None => Ok(()),
+        }
+    }
+
+    pub fn give_back_from(&self, what: &str, from: IpAddr) {
+        self.give_back(what, from);
+        if let Some(wide) = around(from) {
+            self.give_back(what, format!("{wide}/48"));
+        }
+    }
+
     /// One try at an account's password. Counts before the password is looked at, so many at once don't slip through.
     pub fn take_login(&self, handle: &str, from: IpAddr) -> Result<(), ApiError> {
-        self.take("login", from, LOGIN_ADDRESS)?;
+        self.take_from("login", from, LOGIN_ADDRESS)?;
         if self.try_take(&format!("account {handle}"), LOGIN_ACCOUNT).is_err() {
-            self.take("own", format!("{handle} {from}"), LOGIN_OWN)?;
+            self.take_from(&format!("own {handle}"), from, LOGIN_OWN)?;
         }
         Ok(())
     }
 
     pub fn login_was_right(&self, handle: &str, from: IpAddr) {
-        self.give_back("login", from);
+        self.give_back_from("login", from);
         self.give_back("account", handle);
-        self.give_back("own", format!("{handle} {from}"));
+        self.give_back_from(&format!("own {handle}"), from);
     }
 
     pub async fn hash_password(&self, password: String) -> Result<String, String> {
@@ -167,6 +198,23 @@ mod tests {
         // … and its owner still gets in from anywhere else, as does everyone else.
         auth.take_login("maria", ip(200)).unwrap();
         auth.take_login("ben", ip(39)).unwrap();
+    }
+
+    #[test]
+    fn many_networks_of_one_customer_count_together() {
+        let auth = Auth::default();
+        let ip = |customer: u16, n: u16| IpAddr::from([0x2001, 0xdb8, customer, n, 0, 0, 0, 0]);
+        let let_in = (0..2000).filter(|n| auth.take_from("device", ip(1, n / 20), DEVICE_START).is_ok()).count();
+        assert!((100..110).contains(&let_in), "{let_in}");
+        auth.take_from("device", ip(2, 1), DEVICE_START).unwrap();
+        // Guessing at one account from as many networks as they like.
+        let guesses = (0..2000).filter(|n| auth.take_login("maria", ip(1, *n)).is_ok()).count();
+        assert!(guesses < 40, "{guesses}");
+        auth.take_login("maria", ip(2, 1)).unwrap();
+        for _ in 0..100 {
+            auth.take_login("ben", ip(3, 1)).unwrap();
+            auth.login_was_right("ben", ip(3, 1));
+        }
     }
 
     #[test]
