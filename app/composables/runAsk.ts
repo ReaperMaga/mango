@@ -1,11 +1,7 @@
-import type { Component } from 'vue'
-import AgentIcon from '~/components/ui/AgentIcon.vue'
-import type { Attachment } from '~/types/chat'
+import type { AgentId, Attachment } from '~/types/chat'
 import { AGENTS } from '~/types/chat'
-import type { MenuItem } from '~/types/ui'
 import { formatTokens } from '~/agents/context'
-import { listedModels } from '~/utils/modelGroups'
-import { matchCaptures, OPENCODE_ASK, questionScope } from '~/utils/runWorkspace'
+import { askTarget, matchCaptures, OPENCODE_ASK, questionScope } from '~/utils/runWorkspace'
 import { runView, type PrivateReply, type RunData } from '~/composables/runWorkspace'
 import { useOrchestratorWords } from '~/composables/orchestratorWords'
 import { useOrchestrator } from '~/stores/orchestrator'
@@ -22,30 +18,21 @@ export function useRunAsk(source: () => RunData) {
   const catalog = useModels()
   const ws = useWorkspace()
   const ui = runView(source().run)
-  /** The agents' marks as menu icons (`MenuItem.icon` takes a component without props). */
-  const ClaudeMark: Component = () => h(AgentIcon, { agent: 'claude' })
-  const OpenCodeMark: Component = () => h(AgentIcon, { agent: 'opencode' })
   // Questions run on this computer, so it is this computer's OpenCode that lists the models.
   watch(() => ui.to === 'mango', on => { if (on) void catalog.refreshHere('opencode') }, { immediate: true })
 
-  /** `label` is the menu's row, under its provider's heading; `name` is the model said on its own. */
-  const choices = computed(() => [
-    ...AGENTS.claude.models.filter(m => m.id !== 'fable').map((m, i) => ({
-      value: m.id, name: modelText('claude', m.id, null), label: modelText('claude', m.id, null), icon: ClaudeMark, group: i ? undefined : t('runUI.modelOption'), find: AGENTS.claude.name,
-    })),
-    // Only once OpenCode has answered here: without it the list would offer a CLI that is not installed.
-    ...listedModels('opencode', catalog.lists.local?.opencode?.length ? catalog.list('opencode', null) : []).map(({ model: m, name, provider, head }, i) => ({
-      value: OPENCODE_ASK + m.id, name: modelText('opencode', m.id, null), label: provider ? name : modelText('opencode', m.id, null), icon: OpenCodeMark,
-      group: i ? head : t('runUI.opencodeOption'), find: `${m.id} ${provider ?? AGENTS.opencode.name}`,
-    })),
-  ])
+  /** OpenCode only once it has answered here: without it the list would offer a CLI that is not installed. */
+  const agents = computed<AgentId[]>(() => (catalog.lists.local?.opencode?.length ? ['claude', 'opencode'] : ['claude']))
+  const listOf = (agent: AgentId) => (agent === 'claude' ? AGENTS.claude.models.filter(m => m.id !== 'fable') : catalog.list(agent, null))
   /** The one chosen last, else the first CLI that is here. */
   const model = computed(() => ws.askModel ||
     (ws.agents.find(a => a.id === 'claude')?.installed === false && ws.agents.find(a => a.id === 'opencode')?.installed ? OPENCODE_ASK + 'default' : 'sonnet'))
-  const nameOf = (id: string) => choices.value.find(c => c.value === id)?.name ?? id.replace(OPENCODE_ASK, '')
-  const modelItems = computed<MenuItem[]>(() => choices.value.map(c => ({
-    label: c.label, icon: c.icon, group: c.group, find: c.find, check: 'radio', checked: c.value === model.value, onSelect: () => { ws.askModel = c.value; ws.persist() },
-  })))
+  const target = computed(() => askTarget(model.value))
+  function pick(agent: AgentId, id: string) {
+    ws.askModel = agent === 'opencode' ? OPENCODE_ASK + id : id
+    ws.persist()
+  }
+  const nameOf = (id: string) => { const at = askTarget(id); return modelText(at.agent, at.model, null) }
   const modelLabel = computed(() => nameOf(model.value))
   /** Who answered, for a reply already given. */
   const answeredBy = (r: PrivateReply) => nameOf(r.model)
@@ -81,5 +68,5 @@ export function useRunAsk(source: () => RunData) {
       return false
     } finally { ui.asking = '' }
   }
-  return { ask, model, modelItems, modelLabel, answeredBy, usage }
+  return { ask, model, target, agents, listOf, pick, modelLabel, answeredBy, usage }
 }

@@ -6,6 +6,7 @@ export const behavior: Messages['behavior'] = {
   agent: {
     label: 'Agent',
     hint: 'Du kannst in jedem Chat einen anderen Agenten wählen.',
+    each: 'Du kannst in jedem Chat etwas anderes wählen. Jeder Agent behält sein eigenes Modell und seinen Aufwand.',
     missing: '{name} ist noch nicht installiert, neue Chats können damit also nicht starten. Installiere ihn unter {agents}.',
     signedOut: '{name} ist noch nicht angemeldet. Melde dich unter {agents} an, bevor du einen Chat damit startest.',
     noKey: 'Für {name} ist noch kein Schlüssel gespeichert, neue Chats können damit nicht laufen. Füge unter {agents} einen hinzu.',

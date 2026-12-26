@@ -28,7 +28,11 @@ Because the CLI keeps its own session, a conversation picks up where it left off
 
 ### Changing agent or model
 
-The button under the message box (the agent's mark, then the model, effort and permissions) opens a menu with **Agent**, **Model**, **Effort**, **Permissions** and **Context**, one step deeper each; it works at any time, and a switch of agent waits until the turn is done. Switching a chat to the other agent starts a fresh conversation with that agent (each CLI only knows its own history) and resets the model to **Default**.
+The first button under the message box shows the agent's mark, the model and the effort, such as "Opus · High". It opens the model picker: the agents on the left, the models of the one you look at on the right with what each is for, and the **effort** of the chosen model below. Resting the pointer on an agent only shows its models; nothing changes until you pick one. The picker stays open after a pick so you can set the effort; pick the same model again, press <kbd>Esc</kbd> or click elsewhere to close it.
+
+You can change the model at any time; it applies from the next message. Picking another agent's model moves the chat to that agent, which starts a fresh conversation (each CLI only knows its own history), and has to wait until the running turn is done. An agent that is not installed, or a provider without a key, says so and offers to set it up.
+
+The button beside it sets the [permission mode](#permission-modes).
 
 | Agent | Models |
 | --- | --- |
@@ -37,7 +41,9 @@ The button under the message box (the agent's mark, then the model, effort and p
 
 **Default** means whatever the CLI itself is configured to use.
 
-OpenCode's models are grouped by provider. A long list has a search field at the top: type part of a model's or a provider's name.
+OpenCode's models are grouped by provider. Type to search the models of all agents by model or provider name.
+
+The same picker sets what new chats start with (Settings > Chats, a project's page, an environment's page) and the models of the [Orchestrator's](./orchestrator) team.
 
 ### Asking another agent
 

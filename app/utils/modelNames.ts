@@ -19,3 +19,23 @@ export function modelTitle(name: string): string {
   if (!words.length) return name
   return [words.join(' '), version.join('.'), m[2] ? '(1M context)' : ''].filter(Boolean).join(' ')
 }
+
+/** Names a plain capital letter gets wrong. */
+const BRANDS: Record<string, string> = {
+  glm: 'GLM', gpt: 'GPT', deepseek: 'DeepSeek', minimax: 'MiniMax', mimo: 'MiMo', longcat: 'LongCat', subq: 'SubQ', vl: 'VL', oss: 'OSS',
+}
+
+/**
+ * A readable name for a raw id such as OpenCode's `provider/model`: `opencode-go/kimi-k3.1-pro` reads "Kimi K3.1 Pro",
+ * `opencode-go/claude-haiku-5-5` "Claude Haiku 5.5". What stands before the last slash is said elsewhere
+ * (utils/modelGroups.ts), and the id itself stays in the tooltip.
+ */
+export function readableModel(id: string): string {
+  const raw = id.slice(id.lastIndexOf('/') + 1).trim()
+  if (!raw) return id
+  const claude = modelTitle(raw)
+  if (claude !== raw) return `Claude ${claude}`
+  return raw.split(/[-_:]+/).filter(Boolean)
+    .map(word => BRANDS[word.toLowerCase()] ?? (/^hy\d/i.test(word) ? word.toUpperCase() : word.charAt(0).toUpperCase() + word.slice(1)))
+    .join(' ')
+}

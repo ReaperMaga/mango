@@ -4,6 +4,7 @@ export const behavior = {
   agent: {
     label: 'Agent',
     hint: 'You can still pick another agent in any chat.',
+    each: 'You can still pick another in any chat. Each agent keeps its own model and effort.',
     missing: '{name} isn\'t installed yet, so new chats can\'t start with it. Install it in {agents}.',
     signedOut: '{name} isn\'t signed in yet. Sign in under {agents} before starting a chat with it.',
     noKey: '{name} has no key saved yet, so new chats can\'t run with it. Add one in {agents}.',

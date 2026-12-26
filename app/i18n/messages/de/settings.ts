@@ -108,6 +108,7 @@ export const settings: Messages['settings'] = {
     breaksHint: 'Wie groß ein Claude-Code-Chat dieses Projekts sein muss, in Tokens, bevor Mango nach einer Pause das Komprimieren anbietet oder selbst komprimiert.',
     breaksOff: 'Für alle Projekte unter „Chats“ ausgeschaltet.',
     newChats: 'Neue Chats',
+    agentAndModel: 'Agent und Modell',
     agent: 'Agent',
     model: 'Modell',
     effort: 'Aufwand',

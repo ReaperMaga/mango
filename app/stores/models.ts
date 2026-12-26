@@ -3,7 +3,7 @@ import { AGENTS, isProvider, type AgentId, type AgentModel } from '~/types/chat'
 import { listAgentModels } from '~/agents'
 // Makes the custom provider's entry in AGENTS reactive before any list here reads it.
 import '~/stores/providers'
-import { modelTitle } from '~/utils/modelNames'
+import { modelTitle, readableModel } from '~/utils/modelNames'
 import { withKnownModels } from '~/utils/modelLists'
 import { placeKey } from '~/utils/envPath'
 import { t } from '~/i18n'
@@ -119,7 +119,11 @@ export const useModels = defineStore('models', {
       }
     },
     label(): (agent: AgentId, id: string, where: string | null) => string {
-      return (agent, id, where) => this.find(agent, id, where)?.label ?? modelTitle(id)
+      return (agent, id, where) => {
+        const label = this.find(agent, id, where)?.label ?? modelTitle(id)
+        // OpenCode names its models by their id, `provider/model`.
+        return agent === 'opencode' && label === id && id.includes('/') ? readableModel(id) : label
+      }
     },
     /** Effort levels `model` accepts; empty when there is nothing to choose. */
     efforts(): (agent: AgentId, id: string, where: string | null) => string[] {

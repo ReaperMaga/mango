@@ -328,7 +328,7 @@ Icon, text, end. `is-two` adds a second line, `is-on` selects, `is-kid` puts it 
 ### Fields
 **There is one field.** `UiInput`, `UiSearch`, `UiSelect` and `UiTextarea` share one box (`m-box`): Inset, a `line` border, 6px corners, 32px, text 8px in. The border is `line-strong` under the pointer, `focus-ring` with focus and `ripe-error` when wrong; nothing else changes. In a bar it is 28px. `UiField` puts the label above and the help or the error below. Fields in a form are full width or two equal columns, 16px apart.
 
-Choosing: `UiSegmented` for two to four short words, `UiSelect` for a list, `UiRadio` when each choice needs a sentence. On and off: `UiSwitch` on a settings row, `UiCheckbox` in a form. A native control is never styled by hand.
+Choosing: `UiSegmented` for two to four short words (five for the effort levels), `UiSelect` for a list, `UiRadio` when each choice needs a sentence. On and off: `UiSwitch` on a settings row, `UiCheckbox` in a form. A native control is never styled by hand.
 
 ### Buttons (`UiButton`, `UiIconButton`)
 Primary is one per surface. Secondary is Raised with a line; ghost has no fill; danger is red text in a red line, with a quiet red wash under the pointer. 32px in forms, 28px in bars and rows. Icon buttons are 28px, always with a label, which is their tooltip.
@@ -340,13 +340,16 @@ Primary is one per surface. Secondary is Raised with a line; ghost has no fill; 
 Text tabs in the bar (Files, Changes 9, GitHub, Run, the environment, a plugin's), then one row with a search and the tool's icons, then the content, then an optional foot. While it is closed its tools are icons at the end of the last pane's bar.
 
 ### Reading page (`m-col`, `m-page`, `m-set`, `m-it`)
-A title, groups with a heading, settings as a row with the control at the end (200px for fields), and known things as rows that open in place. Agent prose has no container; your message is a Quote box across the column.
+A title, groups with a heading, settings as a row with the control at the end (200px for fields, 264px for the model field, which names a model and its effort), and known things as rows that open in place. Agent prose has no container; your message is a Quote box across the column.
 
 ### Composer (`m-comp`)
-The Inset box at the bottom of a chat: text at 24px, below it the agent, effort and permission menus as text, attachments, dictation and send. What a chat waits for sits on top of it as one strip with its buttons (`m-strip`): an approval, a question, a plan, a pause.
+The Inset box at the bottom of a chat: text at 24px, below it the model ("Opus · High") and the permission mode as text, attachments, dictation and send. What a chat waits for sits on top of it as one strip with its buttons (`m-strip`): an approval, a question, a plan, a pause.
 
 ### Menus and dialogs
 Menus open under their control and do not jump: Raised, 10px corners, rows at 28px, second lines only when they say something. Dialogs are Raised, 24px inside, actions at the right with the primary last. Both register with `useOverlay`, because native browser views would cover them.
+
+### Model picker (`ModelPicker`, `ModelField`)
+Wherever a model is chosen it is this one panel, 568 by 508px (404px high where there is no effort to choose, lower in a small window): agents as rows on the left, the models of the agent in view on the right with a second line on what they are for, the effort of the chosen model as one segmented row below. Its size never follows its content, so nothing moves while agents are compared. Looking picks nothing. The composer opens it from text, settings and the Orchestrator from a field that reads "Opus · High", or "Default (…)" where a setting further up decides.
 
 ### Orchestrator run
 A run reads like a chat: the goal as the first message, the graph in the middle, the result as the answer, one composer at the bottom. The graph runs down; what happens at the same time stands side by side. The lead is a full-width block, workers and reviewers are cards, finished and planned phases are folded to a row. Details of a step open in the Run tab of the tool window.

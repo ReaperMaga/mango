@@ -92,14 +92,14 @@ const change = (group: WorkerGroup, patch: Partial<WorkerGroup>) => orch.setGrou
       <SettingsRow v-if="!readOnly && run.tracker && settings.commit" v-slot="{ labelId }" :label="t('orchestrator.setup.push')" :hint="t('orchestrator.setup.pushHint')"><UiSwitch :model-value="!!run.tracker.push" :labelledby="labelId" @update:model-value="orch.setPush(run.id, $event)" /></SettingsRow>
       <SettingsRow v-if="draft" :label="t('orchestrator.setup.defaults')" :hint="t('teamUI.set.defaultsHint')" stacked>
         <div class="rs__d">
-          <OrchestratorRunPicker columns :project-path="run.projectPath" :agent="defaults.agent" :model="defaults.model" :effort="defaults.effort" @change="v => orch.setDefaults(run.id, v)" />
+          <OrchestratorRunPicker :project-path="run.projectPath" :agent="defaults.agent" :model="defaults.model" :effort="defaults.effort" @change="v => orch.setDefaults(run.id, v)" />
           <UiButton :disabled="!differing" @click="applyAll">{{ confirming ? t('orchestrator.setup.applyConfirm', { n: differing }, differing) : t('orchestrator.setup.applyAll') }}</UiButton>
         </div>
       </SettingsRow>
     </template>
     <template v-if="run.format && run.status === 'paused'">
       <SettingsRow v-for="g in run.workerGroups" :key="g.id" :label="t('teamUI.set.workers', { n: g.count }, g.count)" :aside="modelText(g.agent, g.model, run.projectPath)" stacked>
-        <div class="rs__d"><OrchestratorRunPicker columns :project-path="run.projectPath" :agent="g.agent" :model="g.model" :effort="g.effort" @change="v => change(g, v)" /></div>
+        <div class="rs__d"><OrchestratorRunPicker :project-path="run.projectPath" :agent="g.agent" :model="g.model" :effort="g.effort" @change="v => change(g, v)" /></div>
       </SettingsRow>
     </template>
     <UiDialog :open="auto" :title="t('general.modes.auto.label')" @close="auto = false">

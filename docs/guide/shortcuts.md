@@ -60,15 +60,16 @@ The palette (<kbd>Ctrl</kbd> <kbd>K</kbd>, or **Search** in the sidebar) searche
 | <kbd>Esc</kbd> | Cancel a reply and keep the draft. Otherwise, stop the running turn. |
 | Middle click on a tab | Close the tab |
 
-In the menu of the run button under the message box (agent, model, effort, permissions, context):
+In the model picker (the first button under the message box, and wherever a model is chosen):
 
 | Keys | Action |
 | --- | --- |
 | <kbd>↑</kbd> <kbd>↓</kbd> | Move |
-| <kbd>→</kbd> / <kbd>Enter</kbd> | Step into a setting, or pick an option |
-| <kbd>←</kbd> | Back to the first step |
-| Typing | Search (<kbd>Backspace</kbd> edits) |
-| <kbd>Esc</kbd> | Clear the search, then go back, then close |
+| <kbd>←</kbd> / <kbd>→</kbd> | To the agents / to the models |
+| <kbd>Enter</kbd> | Pick the model; on the chosen one, close |
+| <kbd>Tab</kbd> | On to the effort, where <kbd>←</kbd> <kbd>→</kbd> change it |
+| Typing | Search every agent's models |
+| <kbd>Esc</kbd> | Clear the search, then close |
 
 ## Orchestrator
 
