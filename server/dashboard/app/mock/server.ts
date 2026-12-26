@@ -75,6 +75,7 @@ export function start() {
   const absent = (): LoreStatus => ({ state: 'absent', version: null, latest: LATEST, port: 41337, url: null, problem: null, startedAt: null, storeBytes: null, progress: null })
   let lore: LoreStatus = has('lore-absent') || has('empty') ? absent()
     : has('lore-failed') ? { ...running(), state: 'failed', startedAt: null, problem: 'Port 41337 is already used by another program on this server. Stop that program or pick another port.' }
+      : has('lore-trying') ? { ...running(), state: 'starting', startedAt: null, problem: 'Port 41337 is already used by another program on this server.' }
       : has('lore-stopped') ? { ...running(), state: 'stopped', startedAt: null }
         : has('lore-installing') ? { ...absent(), state: 'installing', progress: { step: 'Downloading loreserver', done: 41_000_000, total: 96_000_000 } } : running()
   const at = (port: number) => `lores://mango.example.com:${port}`

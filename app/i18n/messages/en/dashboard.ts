@@ -185,6 +185,7 @@ export const dashboard = {
     keepOpen: 'This goes on without this page.',
     failed: 'The Lore server isn\'t running',
     failedInstall: 'The Lore server wasn\'t installed',
+    trying: 'The Lore server doesn\'t start. It is tried again by itself.',
     failedMember: 'It has a problem. An admin of this server can look at it.',
     retry: 'Try again',
     start: 'Start',

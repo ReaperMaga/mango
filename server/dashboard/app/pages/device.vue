@@ -99,7 +99,7 @@ const again = () => { typed.value = ''; tried.value = false; void navigateTo('/d
       <span class="m-small m-second">{{ t('dashboard.device.compare') }}</span>
       <strong class="selectable">{{ request.userCode }}</strong>
     </div>
-    <p class="dv__f">{{ t(`dashboard.device.kind.${request.kind}`) }}<br>{{ t('dashboard.device.asked', { ago: longAgo(request.createdAt) }) }}<br><template v-if="request.address">{{ t('dashboard.device.from', { address: request.address }) }}<br></template>{{ t('dashboard.device.you', { name: session.me?.name ?? '' }) }}</p>
+    <p class="dv__f">{{ t(`dashboard.device.kind.${request.kind}`) }}<br>{{ t('dashboard.device.asked', { ago: longAgo(request.createdAt) }) }}<br><template v-if="request.address && request.kind !== 'lore'">{{ t('dashboard.device.from', { address: request.address }) }}<br></template>{{ t('dashboard.device.you', { name: session.me?.name ?? '' }) }}</p>
     <p class="dv__p">{{ t(`dashboard.device.gets.${gets}`) }}</p>
     <p class="dv__p dv__w">{{ t('dashboard.device.warning') }}</p>
     <FormError :text="error" />

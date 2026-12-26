@@ -21,7 +21,9 @@ const ws = useWorkspace()
 const { data: lore, error: readError, loading, load } = useRead(() => api<LoreStatus>('GET', '/api/lore'))
 const { busy, error, run } = useDo()
 
-const moving = computed(() => lore.value?.state === 'installing' || lore.value?.state === 'starting')
+/** It does not start, says why, and is tried again by itself: that can go on for long, so everything can be changed meanwhile. */
+const trying = computed(() => lore.value?.state === 'starting' && !!lore.value.problem)
+const moving = computed(() => lore.value?.state === 'installing' || (lore.value?.state === 'starting' && !trying.value))
 let timer: ReturnType<typeof setTimeout> | undefined
 /** Work goes on in the server: it is asked often while something moves, now and then otherwise. */
 function follow() {
@@ -29,10 +31,10 @@ function follow() {
   timer = setTimeout(async () => {
     if (!document.hidden && !session.down && !busy.value) await load()
     follow()
-  }, moving.value ? 1000 : 8000)
+  }, moving.value || trying.value ? 1000 : 8000)
 }
 onMounted(follow)
-watch(moving, follow)
+watch([moving, trying], follow)
 onBeforeUnmount(() => clearTimeout(timer))
 
 type Action = 'install' | 'update' | 'start' | 'stop' | 'restart'
@@ -56,7 +58,7 @@ const menu = computed<MenuItem[]>(() => {
   const off = !!busy.value || moving.value
   return [
     { label: t('dashboard.lore.restart'), icon: RotateCw, disabled: off || l?.state !== 'running', onSelect: () => ask('restart') },
-    { label: t('dashboard.lore.stop'), icon: Square, disabled: off || l?.state !== 'running', onSelect: () => ask('stop') },
+    { label: t('dashboard.lore.stop'), icon: Square, disabled: off || (l?.state !== 'running' && !trying.value), onSelect: () => ask('stop') },
     ...(newer.value ? [{ label: t('dashboard.lore.update', { version: l!.latest }), icon: Download, disabled: off, onSelect: () => ask('update') }] : []),
     { label: t('dashboard.lore.remove'), icon: Trash2, danger: true, divider: true, disabled: off, onSelect: () => { removing.value = true } },
   ]
@@ -124,6 +126,12 @@ import { reason as reasonOf } from '@/api/errors'
           <span class="lo__s selectable">{{ session.admin ? lore.problem : t('dashboard.lore.failedMember') }}</span>
         </span>
         <UiButton v-if="session.admin" variant="primary" :loading="!!busy" @click="act(absent ? 'install' : 'start')">{{ t('dashboard.lore.retry') }}</UiButton>
+      </div>
+      <div v-else-if="trying" class="m-strip" role="status">
+        <span class="m-grow">
+          {{ t('dashboard.lore.trying') }}
+          <span class="lo__s selectable">{{ session.admin ? lore.problem : t('dashboard.lore.failedMember') }}</span>
+        </span>
       </div>
       <div v-else-if="lore.state === 'absent'" class="m-strip">
         <span class="m-grow">{{ session.admin ? t('dashboard.lore.absentAdmin', { version: lore.latest, port: lore.port }) : t('dashboard.lore.absentMember') }}</span>

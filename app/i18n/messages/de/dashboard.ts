@@ -186,6 +186,7 @@ export const dashboard: Messages['dashboard'] = {
     keepOpen: 'Das geht ohne diese Seite weiter.',
     failed: 'Der Lore-Server läuft nicht',
     failedInstall: 'Der Lore-Server wurde nicht installiert',
+    trying: 'Der Lore-Server startet nicht. Neue Versuche laufen von selbst.',
     failedMember: 'Er hat ein Problem. Ein Admin dieses Servers kann nachsehen.',
     retry: 'Erneut versuchen',
     start: 'Starten',

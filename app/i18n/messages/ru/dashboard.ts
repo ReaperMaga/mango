@@ -186,6 +186,7 @@ export const dashboard: Messages['dashboard'] = {
     keepOpen: 'Страницу можно закрыть, работа продолжится.',
     failed: 'Сервер Lore не работает',
     failedInstall: 'Сервер Lore не установлен',
+    trying: 'Сервер Lore не запускается. Повторные попытки идут сами.',
     failedMember: 'С ним что-то не так. Обратитесь к администратору сервера.',
     retry: 'Повторить',
     start: 'Запустить',
