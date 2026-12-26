@@ -93,7 +93,8 @@ fn takes_gzip(headers: &HeaderMap) -> bool {
 pub async fn serve(request: Request) -> Response {
     let path = request.uri().path().trim_start_matches('/');
     let first = path.split('/').next().unwrap_or("");
-    if matches!(first, "api" | "oidc" | "planner" | ".well-known") {
+    // The dashboard has a page at /planner; what is below it is the Planner's own.
+    if matches!(first, "api" | "oidc" | ".well-known") || path.starts_with("planner/") {
         return crate::http::not_found();
     }
     if !matches!(*request.method(), Method::GET | Method::HEAD) {

@@ -46,9 +46,12 @@ async fn only_a_planner_token_gets_in_and_it_opens_nothing_else() {
     assert_eq!(s.ask(&planner, "GET", "/api/server", "").await.0, 401);
     assert_eq!(s.ask(&planner, "POST", "/api/planner/token", "").await.0, 401);
     assert_eq!(s.ask(&s.browser(&ana), "POST", "/api/planner/token", "").await.0, 403);
-    for (method, path) in [("GET", "/planner/v1/nowhere"), ("POST", "/planner/v1/hello"), ("GET", "/planner")] {
+    for (method, path) in [("GET", "/planner/v1/nowhere"), ("POST", "/planner/v1/hello"), ("GET", "/planner/"), ("GET", "/planner/v2/hello")] {
         assert_eq!(s.ask(&planner, method, path, "").await.0, 404, "{path}");
     }
+    // The dashboard's own page about the Planner.
+    let page = s.send(&As::Nobody, "GET", "/planner", "").await;
+    assert_eq!((page.status().as_u16(), page.headers()["content-type"].to_str().unwrap()), (200, "text/html; charset=utf-8"));
     let (status, hello) = s.ask(&planner, "GET", "/planner/v1/hello", "").await;
     assert_eq!(status, 200);
     assert_eq!(hello["me"], json!({ "id": ana, "name": "Ana" }));

@@ -17,7 +17,7 @@ use axum::http::request::Parts;
 use axum::http::{header, HeaderName, HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{any, get, post};
 use axum::{Json, Router};
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -95,18 +95,19 @@ pub fn people_changed(state: &AppState) {
 
 pub fn router() -> Router<AppState> {
     let v1 = Router::new()
-        .route("/v1/hello", get(hello))
-        .route("/v1/people", get(people))
-        .route("/v1/me", post(rename).layer(DefaultBodyLimit::max(4096)))
-        .route("/v1/collections", get(collections))
-        .route("/v1/collections/{collection}/items", get(items))
-        .route("/v1/write", post(write).layer(DefaultBodyLimit::max(MAX_BODY)))
-        .route("/v1/changes", get(changes))
-        .route("/v1/events", get(events))
-        .fallback(crate::http::not_found_async)
+        .route("/planner/v1/hello", get(hello))
+        .route("/planner/v1/people", get(people))
+        .route("/planner/v1/me", post(rename).layer(DefaultBodyLimit::max(4096)))
+        .route("/planner/v1/collections", get(collections))
+        .route("/planner/v1/collections/{collection}/items", get(items))
+        .route("/planner/v1/write", post(write).layer(DefaultBodyLimit::max(MAX_BODY)))
+        .route("/planner/v1/changes", get(changes))
+        .route("/planner/v1/events", get(events))
+        // `/planner` itself is the dashboard's page about it.
+        .route("/planner/{*rest}", any(crate::http::not_found_async))
         .method_not_allowed_fallback(crate::http::not_found_async)
         .layer(axum::middleware::from_fn(cors));
-    Router::new().nest("/planner", v1).route("/api/planner/token", post(give_token))
+    v1.route("/api/planner/token", post(give_token))
 }
 
 /// Any page may ask: nothing here rides on a cookie, only on the token the asker has.
