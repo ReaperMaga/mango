@@ -3,7 +3,12 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
+
 use crate::db::Db;
+use crate::tls::Certs;
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -12,10 +17,75 @@ pub struct Config {
     /// Where people reach it, without a trailing slash: `https://mango.example.com`, or a loopback `http://` address
     /// while trying it out. The OIDC issuer, invite links and Lore's address are all made from it.
     pub public_url: String,
+    /// A proxy in front does HTTPS and names the visitor in `X-Forwarded-For`.
+    pub behind_proxy: bool,
+    /// Whether to look for a newer release once a day.
+    pub update_check: bool,
+}
+
+impl Config {
+    /// People reach it over HTTPS (built in, or a proxy's): cookies are `Secure` then.
+    pub fn is_https(&self) -> bool {
+        self.public_url.starts_with("https://")
+    }
+
+    /// The host people type, without a port.
+    pub fn host(&self) -> String {
+        url::Url::parse(&self.public_url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default()
+    }
 }
 
 #[derive(Clone)]
 pub struct AppState {
     pub config: Arc<Config>,
     pub db: Db,
+    /// The certificate in use, as files, and word of each new one. See [`Certs`].
+    pub certs: Certs,
+    /// For requests to other servers (a release's files, GitHub). No timeout of its own: set one per request.
+    pub http: reqwest::Client,
+    /// Cancelled when the server stops: streams end, children are asked to stop.
+    pub shutdown: CancellationToken,
+    /// Bump it (`send_modify(|n| *n += 1)`) whenever a sign-in ended or a role changed: streams then check theirs at once.
+    pub ended: watch::Sender<u64>,
+    /// Background work the server waits for (up to 20 s) after `shutdown`: spawn on it what must end properly.
+    pub tasks: TaskTracker,
+}
+
+impl AppState {
+    /// Every module's tables, in one place for the server, the command line and tests.
+    pub fn schemas() -> Vec<&'static str> {
+        vec![crate::auth::SCHEMA, crate::oidc::SCHEMA, crate::lore::SCHEMA, crate::planner::SCHEMA, crate::envs::SCHEMA]
+    }
+
+    pub fn new(config: Config, certs: Certs) -> Result<Self, String> {
+        let db = Db::open(&config.data_dir.join(crate::db::FILE), &Self::schemas())?;
+        crate::tls::use_ring();
+        let http = reqwest::Client::builder()
+            .user_agent("mango-server")
+            .connect_timeout(std::time::Duration::from_secs(15))
+            .https_only(!cfg!(test))
+            .build()
+            .map_err(|e| format!("Could not prepare HTTPS requests: {e}"))?;
+        Ok(Self {
+            config: Arc::new(config),
+            db,
+            certs,
+            http,
+            shutdown: CancellationToken::new(),
+            ended: watch::channel(0).0,
+            tasks: TaskTracker::new(),
+        })
+    }
+
+    /// A state on a scratch folder, plain HTTP on loopback.
+    #[cfg(test)]
+    pub fn for_tests(data_dir: &std::path::Path) -> Self {
+        let config = Config {
+            data_dir: data_dir.to_path_buf(),
+            public_url: "http://localhost:8480".into(),
+            behind_proxy: false,
+            update_check: false,
+        };
+        Self::new(config, Certs::none()).expect("a state for tests")
+    }
 }

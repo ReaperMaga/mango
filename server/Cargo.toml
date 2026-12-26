@@ -8,7 +8,39 @@ rust-version = "1.90"
 
 [dependencies]
 axum = { version = "0.8", features = ["ws", "macros"] }
+argon2 = { version = "0.6", features = ["zeroize"] }
+async-trait = "0.1"
+base64 = "0.22"
+clap = { version = "4", features = ["derive", "env"] }
+futures-util = "0.3"
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["service", "tokio"] }
+libc = "0.2"
+jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto", "use_pem"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2", "json", "stream"] }
+ring = "0.17"
 rusqlite = { version = "0.37", features = ["bundled", "backup"] }
+# One TLS stack for everything, on ring as the desktop has it: no C crypto library to cross-compile.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+# 0.16 always brings aws-lc along; 0.15 is the last that runs on ring alone.
+rustls-acme = { version = "0.15", default-features = false, features = ["ring", "tls12", "webpki-roots", "tokio"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["timeout", "catch-panic"] }
+url = "2"
+
+[build-dependencies]
+flate2 = "1"
+
+[dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+tempfile = "3"
+tokio-tungstenite = "0.29"
+
+[profile.release]
+lto = "thin"
+strip = "debuginfo"
