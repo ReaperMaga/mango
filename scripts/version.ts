@@ -1,8 +1,9 @@
 /**
  * Mango's version. package.json is the single source: tauri.conf.json reads it
  * from there ("version": "../package.json") and the frontend bakes it in at
- * build time (nuxt.config.ts). Cargo needs its own copy, which this script
- * keeps in step.
+ * build time (nuxt.config.ts). Cargo needs copies of its own, which this script
+ * keeps in step: the desktop's (src-tauri/) and Mango Server's (server/), which is
+ * released with it. crates/mango-envs is never released by itself and stays 0.0.0.
  *
  *   node scripts/version.ts                 show the version and whether every copy agrees
  *   node scripts/version.ts --check         the same, exit 1 if they disagree (for CI)
@@ -24,6 +25,8 @@ const files = {
   tauri: `${root}src-tauri/tauri.conf.json`,
   cargo: `${root}src-tauri/Cargo.toml`,
   lock: `${root}src-tauri/Cargo.lock`,
+  serverCargo: `${root}server/Cargo.toml`,
+  serverLock: `${root}server/Cargo.lock`,
   changelog: `${root}docs/changelog.md`,
 }
 
@@ -31,6 +34,7 @@ const SEMVER = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/
 // The first `version = "…"` in Cargo.toml is the [package] one: it comes before any dependency table.
 const CARGO_VERSION = /^(\[package\][\s\S]*?^version\s*=\s*")([^"]+)(")/m
 const LOCK_VERSION = /(\[\[package\]\]\r?\nname = "mango"\r?\nversion = ")([^"]+)(")/
+const SERVER_LOCK_VERSION = /(\[\[package\]\]\r?\nname = "mango-server"\r?\nversion = ")([^"]+)(")/
 
 const read = (path: string) => readFileSync(path, 'utf8')
 const pkgVersion = () => JSON.parse(read(files.pkg)).version as string
@@ -42,6 +46,8 @@ function copies() {
     'src-tauri/tauri.conf.json': tauri === '../package.json' ? pkgVersion() : `${tauri} (should be "../package.json")`,
     'src-tauri/Cargo.toml': read(files.cargo).match(CARGO_VERSION)?.[2] ?? '(not found)',
     'src-tauri/Cargo.lock': read(files.lock).match(LOCK_VERSION)?.[2] ?? '(not found)',
+    'server/Cargo.toml': read(files.serverCargo).match(CARGO_VERSION)?.[2] ?? '(not found)',
+    'server/Cargo.lock': read(files.serverLock).match(SERVER_LOCK_VERSION)?.[2] ?? '(not found)',
   }
 }
 
@@ -99,6 +105,8 @@ try {
   setIn(files.pkg, /("version":\s*")([^"]+)(")/, version)
   setIn(files.cargo, CARGO_VERSION, version)
   setIn(files.lock, LOCK_VERSION, version)
+  setIn(files.serverCargo, CARGO_VERSION, version)
+  setIn(files.serverLock, SERVER_LOCK_VERSION, version)
   writeFileSync(files.changelog, applyRelease(read(files.changelog), version, notesFromSubjects(commitsSinceRelease())))
   const tauri = JSON.parse(read(files.tauri))
   if (tauri.version !== '../package.json') setIn(files.tauri, /("version":\s*")([^"]+)(")/, '../package.json')

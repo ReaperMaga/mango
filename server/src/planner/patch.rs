@@ -49,7 +49,7 @@ fn finds_way(at: &Map<String, Value>, op: &PatchOp, depth: usize) -> bool {
         Some(Value::Object(child)) => finds_way(child, op, depth + 1),
         Some(Value::Array(list)) => finds_way(&by_id(list), op, depth + 1),
         // A new container is empty, so the entry after it is missing unless it is the last key.
-        _ => depth % 2 == 0 && op.value.is_some() && depth + 2 == op.path.len(),
+        _ => depth.is_multiple_of(2) && op.value.is_some() && depth + 2 == op.path.len(),
     }
 }
 

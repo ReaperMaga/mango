@@ -58,7 +58,10 @@ fn main() {
             std::fs::write(&to, gz.finish().unwrap()).unwrap();
             packed = format!("Some(include_bytes!({:?}))", to);
         }
-        writeln!(code, "    File {{ path: {name:?}, bytes: include_bytes!({file:?}), gzip: {packed} }},").unwrap();
+        // A copy: the dashboard may be built again while the compiler is still reading.
+        let kept = out.join(format!("{i}.file"));
+        std::fs::write(&kept, &bytes).unwrap();
+        writeln!(code, "    File {{ path: {name:?}, bytes: include_bytes!({kept:?}), gzip: {packed} }},").unwrap();
     }
     code.push_str("];\n");
     std::fs::write(out.join("dashboard.rs"), code).unwrap();
