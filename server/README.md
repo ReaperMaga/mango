@@ -4,8 +4,8 @@ One program for a Linux server of your own. It keeps in one place what is worth 
 your team: the list of environments, a Lore server, and the Planner's shared boards. It has a dashboard in the browser. Mango
 works fully without it.
 
-You need a server with systemd (Debian 12, Ubuntu 22.04, Fedora 36 or newer; x86_64 or arm64), a domain that points to it, and
-port 443 open. Port 80 is not needed.
+You need a server with systemd (Debian 12, Ubuntu 22.04, Fedora 36 or newer; x86_64 or arm64), a domain, and port 443 open. Port 80
+is not needed.
 
 ## Install
 
@@ -14,13 +14,13 @@ curl -fsSL https://github.com/ReaperMaga/mango/releases/latest/download/mango-se
 sudo sh install.sh
 ```
 
-It asks for the domain, checks the download against its checksum, makes a user and a service of its own (`mango-server`, without
-root) and prints the address and a setup code. Open the address and make your account with the code: you are the owner. Everyone
+It checks the download against its checksum, helps you get the domain to this server (below), makes a user and a service of its own
+(`mango-server`, without root), gets the HTTPS certificate and prints the address and a setup code. Open the address and make your account with the code: you are the owner. Everyone
 else comes by an invite, or with GitHub once you turned that on.
 
 | | |
 |---|---|
-| `--domain mango.example.com` | do not ask for the domain |
+| `--domain mango.example.com` | use this domain, whose DNS record is there already, and ask nothing |
 | `--email you@example.com` | where Let's Encrypt may write to about the certificate |
 | `--behind-proxy` | a proxy on the same server does HTTPS; Mango Server listens on `127.0.0.1:8480` |
 | `--local` | try it on this computer, at `http://localhost:8480`, without a domain |
@@ -30,6 +30,22 @@ else comes by an invite, or with GitHub once you turned that on.
 
 **Uninstall:** `sudo sh install.sh --uninstall`. The program and the service go. `/var/lib/mango-server` and
 `/etc/mango-server` stay, and installing again goes on with them.
+
+## The domain
+
+The installer asks for a domain, finds the server's public address and asks who manages the domain's DNS:
+
+- **Cloudflare:** it adds the record for you, with a token you make for it. It shows a link that opens Cloudflare with the permissions
+  filled in; choose only your domain, and **Custom** with the date it names for the expiration, so the token works for two days at most. It asks before it
+  changes a record that is there, and turns Cloudflare's proxy off for this name: the certificate and Lore don't work through it. The token is not
+  kept anywhere. Delete it at Cloudflare afterwards.
+- **Someone else:** it shows the record to add.
+
+Then it waits until the internet sees the record. `sudo mango-server domain` does this part again, for example after the server
+got another address. It changes only DNS: to use another domain, run the installer with `--domain`.
+
+To do this it asks Cloudflare's and Google's public DNS where the name leads, and Cloudflare which address this server has, when the server
+only knows a private one.
 
 ## Ports
 
@@ -63,6 +79,7 @@ Without HTTPS the server listens on its own computer only. Passwords and shells 
 ## Commands
 
 ```bash
+sudo mango-server domain                  # get a domain to lead to this server
 sudo mango-server setup-code              # the code for the first account, while there is none
 sudo mango-server reset-password alice    # a new password for someone, printed once
 sudo mango-server backup                  # copy the database now

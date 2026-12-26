@@ -29,6 +29,7 @@ server/              mango-server (Rust, axum, SQLite): one binary, the dashboar
   src/oidc.rs        the OpenID Connect issuer the Lore CLI signs in with
   src/lore.rs        the Lore server: a pinned loreserver run as a child process
   src/planner.rs     plugins/planner/server/PROTOCOL.md, under /planner
+  src/domain.rs      `mango-server domain`: the questions, Cloudflare's API, where a name leads
   src/envs.rs        /api/call, /api/events, /api/sync
   dashboard/         a Nuxt SPA that uses the desktop's tokens, controls and environment components through `~`
 ```
@@ -206,7 +207,8 @@ reached as its `agent` user. It reads the list only: adding machines and everyth
 ## Running it
 
 `server/install.sh` (released as `mango-server-install.sh`) installs and updates it as a systemd service; [`server/README.md`](https://github.com/ReaperMaga/mango/blob/main/server/README.md)
-is the page for people who run one. `/planner` is a page of the dashboard, everything below it the Planner's protocol.
+is the page for people who run one. Without `--domain` it runs `mango-server domain --write FILE` for the name and its DNS record. A Cloudflare token
+typed there stays in that process: never in a file, a log, an error or a command line. `/planner` is a page of the dashboard, everything below it the Planner's protocol.
 
 Everything is in one folder (`/var/lib/mango-server`), under a user of its own, without root: Lore's server is a child process, not a system
 service. HTTPS is built in: a Let's Encrypt certificate over port 443 (TLS-ALPN, so port 80 is not needed), a certificate

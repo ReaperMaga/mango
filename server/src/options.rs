@@ -33,6 +33,14 @@ pub enum Command {
     RotateKey(DataDir),
     /// Copy the database into the backups folder now, beside a running server
     Backup(DataDir),
+    /// Get a domain to lead to this server: adds the record at Cloudflare, or shows the one to add
+    Domain {
+        /// Asked for when left out
+        domain: Option<String>,
+        /// A file to write the domain to, for the installer
+        #[arg(long, hide = true)]
+        write: Option<PathBuf>,
+    },
 }
 
 #[derive(Debug, Args)]

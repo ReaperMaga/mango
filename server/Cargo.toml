@@ -12,6 +12,7 @@ argon2 = { version = "0.6", features = ["zeroize"] }
 async-trait = "0.1"
 base64 = "0.22"
 clap = { version = "4", features = ["derive", "env"] }
+cliclack = "0.5"
 flate2 = "1"
 futures-util = "0.3"
 hyper = { version = "1", features = ["server", "http1"] }
@@ -22,7 +23,7 @@ jsonwebtoken = { version = "12", default-features = false, features = ["rust_cry
 mango-envs = { path = "../crates/mango-envs" }
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2", "json", "stream"] }
 ring = "0.17"
-rustix = { version = "1", features = ["process", "param"] }
+rustix = { version = "1", features = ["process", "param", "termios"] }
 rusqlite = { version = "0.37", features = ["bundled", "backup"] }
 # One TLS stack for everything, on ring as the desktop has it: no C crypto library to cross-compile.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
