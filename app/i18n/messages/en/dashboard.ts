@@ -369,6 +369,7 @@ export const dashboard = {
   },
   key: {
     text: 'Mango Server signs in with its own SSH key. Add this line to ~/.ssh/authorized_keys of that account first:',
+    refused: 'The machine refused the server\'s SSH key. Add this line to ~/.ssh/authorized_keys of that account, then try again:',
     name: 'the server\'s public key',
   },
   words: {
@@ -386,10 +387,12 @@ export const dashboard = {
         lede: 'Any Linux machine Mango Server reaches with ssh. Mango adds a user named agent and runs agents as that user.',
         hostKeyText: 'Its SSH host key is not the one Mango Server knows, so it does not connect. If the machine was reinstalled, remove the old key on the server with ssh-keygen -R and set it up again.',
       },
+      next: { password: 'The machine asks for a password.' },
       rename: { moves: 'Projects and chats that Mango on a computer has open there keep the old name.' },
     },
     lore: {
       machine: {
+        runHint: 'Type a password here when it is asked for. If ssh asks, the server\'s key is not on the machine yet.',
         authKeys: 'The server\'s SSH key',
         keysHint: 'The same key for every machine.',
         clientUrlHint: 'What computers connect to. Change it when the machine has another name for them.',

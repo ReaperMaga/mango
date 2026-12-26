@@ -370,6 +370,7 @@ export const dashboard: Messages['dashboard'] = {
   },
   key: {
     text: 'Mango Server meldet sich mit seinem eigenen SSH-Schlüssel an. Füge diese Zeile zuerst in ~/.ssh/authorized_keys des Kontos dort ein:',
+    refused: 'Die Maschine hat den SSH-Schlüssel des Servers abgelehnt. Füge diese Zeile in ~/.ssh/authorized_keys dieses Kontos ein und versuch es noch einmal:',
     name: 'Öffentlichen Schlüssel des Servers',
   },
   words: {
@@ -387,10 +388,12 @@ export const dashboard: Messages['dashboard'] = {
         lede: 'Jede Linux-Maschine, die Mango Server per ssh erreicht. Mango legt dort einen Benutzer namens agent an und führt Agents unter ihm aus.',
         hostKeyText: 'Ihr SSH-Hostschlüssel ist nicht der, den Mango Server kennt, deshalb verbindet er sich nicht. Wurde die Maschine neu installiert, entferne den alten Schlüssel auf dem Server mit ssh-keygen -R und richte sie neu ein.',
       },
+      next: { password: 'Die Maschine fragt nach einem Passwort.' },
       rename: { moves: 'Projekte und Chats, die Mango auf einem Computer dort offen hat, behalten den alten Namen.' },
     },
     lore: {
       machine: {
+        runHint: 'Gib hier ein Passwort ein, wenn danach gefragt wird. Fragt ssh, ist der Schlüssel des Servers noch nicht auf der Maschine.',
         authKeys: 'Dem SSH-Schlüssel des Servers',
         keysHint: 'Derselbe Schlüssel für alle Maschinen.',
         clientUrlHint: 'Damit verbinden sich Computer. Ändere sie, wenn die Maschine für sie anders heißt.',

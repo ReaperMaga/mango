@@ -3,6 +3,7 @@ import type { ThreadStatus } from '~/types/chat'
 import { type EnvAt, signInAll } from '~/composables/envActions'
 import { type EnvNext, stepOf } from '~/composables/envView'
 import { useEnvJobs } from '~/stores/envJobs'
+import { SURFACE } from '~/utils/surface'
 import EnvLog from './EnvLog.vue'
 
 /**
@@ -45,6 +46,9 @@ const signLabel = computed(() => {
   const n = props.next.tools.length
   return n === 1 ? t('common.actions.signIn') : n === 2 ? t('envs.next.signBoth') : t('envs.next.signAll', { n })
 })
+/** A machine that does not know the key it is reached with yet: which one to add, where the person can't be expected to know. */
+const keyRefused = computed(() => !!SURFACE.keyNote && props.next.kind === 'failed' && props.next.job.kind === 'machine'
+  && /Permission denied \(/.test(jobs.source(props.next.job.id).output()))
 const asks = computed(() => props.next.kind === 'password' || props.next.kind === 'answer')
 </script>
 
@@ -66,6 +70,7 @@ const asks = computed(() => props.next.kind === 'password' || props.next.kind ==
         <UiButton variant="ghost" @click="jobs.stop(next.job.id)">{{ t('envs.common.stop') }}</UiButton>
       </template>
     </div>
+    <component :is="SURFACE.keyNote" v-if="keyRefused" refused class="next__log" />
     <EnvLog v-if="job && (asks || log)" class="next__log" :job="job" :ask="asks" />
   </div>
 </template>
