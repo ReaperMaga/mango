@@ -315,7 +315,7 @@ export const dashboard = {
     setPassword: 'Set password',
     current: 'Current password',
     currentEmpty: 'Enter your current password.',
-    passwordSet: 'Set. Changing it signs you out everywhere else.',
+    passwordSet: 'Set. Changing it signs you out in other browsers.',
     passwordNone: 'You sign in with GitHub only.',
     passwordSaved: 'Your password is changed.',
     github: 'GitHub',

@@ -316,7 +316,7 @@ export const dashboard: Messages['dashboard'] = {
     setPassword: 'Passwort festlegen',
     current: 'Aktuelles Passwort',
     currentEmpty: 'Gib dein aktuelles Passwort ein.',
-    passwordSet: 'Festgelegt. Eine Änderung meldet dich überall sonst ab.',
+    passwordSet: 'Festgelegt. Eine Änderung meldet dich in anderen Browsern ab.',
     passwordNone: 'Du meldest dich nur mit GitHub an.',
     passwordSaved: 'Dein Passwort ist geändert.',
     github: 'GitHub',

@@ -90,6 +90,8 @@ export default defineNuxtConfig({
     ...(server ? { devProxy: { '/api': { target: `${server}/api`, ws: true, changeOrigin: false } } } : {}),
   },
   hooks: {
+    // One page for every address: the server answers with it.
+    'prerender:routes': ({ routes }) => { routes.clear(); routes.add('/') },
     'nitro:init': (nitro) => {
       const files = new Map<string, string>()
       // Nuxt writes its settings as an inline script: moved to a file, so `script-src 'self'` is enough.

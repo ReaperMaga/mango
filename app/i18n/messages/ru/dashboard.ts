@@ -316,7 +316,7 @@ export const dashboard: Messages['dashboard'] = {
     setPassword: 'Задать пароль',
     current: 'Текущий пароль',
     currentEmpty: 'Введите текущий пароль.',
-    passwordSet: 'Задан. После смены вы выйдете на всех других устройствах.',
+    passwordSet: 'Задан. После смены вы выйдете во всех других браузерах.',
     passwordNone: 'Вы входите только через GitHub.',
     passwordSaved: 'Пароль изменён.',
     github: 'GitHub',

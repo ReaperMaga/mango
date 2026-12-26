@@ -21,6 +21,7 @@ async function read() {
   look.value = null
   bad.value = false
   lookError.value = null
+  if (session.me) return
   if (!token.value) { bad.value = true; return }
   try {
     look.value = await api<InviteLook>('POST', '/api/invites/look', { token: token.value })
@@ -29,7 +30,7 @@ async function read() {
     else lookError.value = reason(e)
   }
 }
-watch([token, () => session.back], read, { immediate: true })
+watch([token, () => session.back, () => session.me?.id], read, { immediate: true })
 
 const account = useNewAccount()
 const { busy, error, run } = useDo()

@@ -11,8 +11,8 @@ useHead({ title: () => t('dashboard.title') })
 
 /* The first answer, or a new one about who is asking, decides which page this is: the middleware asks again. */
 const signedIn = computed(() => !!session.me)
-watch([() => !!session.state, signedIn], ([known, now], [knew, was]) => {
-  if (!knew || (was && !now && known)) void router.replace({ path: route.path, query: route.query, hash: route.hash, force: true })
+watch([() => !!session.state, signedIn], ([, now], [knew, was]) => {
+  if (!knew || (was && !now && session.ended)) void router.replace({ path: route.path, query: route.query, hash: route.hash, force: true })
 })
 
 /* A move puts the keyboard and a screen reader at the new page's start. */

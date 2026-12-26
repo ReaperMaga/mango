@@ -250,7 +250,8 @@ export function start() {
   /* GitHub, without going there: the round trip ends as the flags say. */
   setLeave((to) => {
     const target = new URL(to, location.origin)
-    const next = target.searchParams.get('next') ?? '/'
+    // The state asked for in the address is no part of where to go on.
+    const next = (target.searchParams.get('next') ?? '/').replace(/[?&]mock=[^&]*/, '')
     const how = [...flags].find(f => f.startsWith('gh-'))?.slice(3)
     const linking = target.pathname === '/link'
     const back = (path: string) => { save(); location.assign(path) }

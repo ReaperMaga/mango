@@ -16,16 +16,16 @@ const steps = ['stepPlugin', 'stepSignIn', 'stepOpen'] as const
   <SettingsSection :title="t('dashboard.nav.planner')" :description="t('dashboard.planner.text')">
     <PageState v-if="!data" :error="error" :busy="loading" @retry="load" />
     <template v-else>
-      <SettingsGroup :title="t('dashboard.planner.connect')">
-        <ol class="pn">
-          <li v-for="s in steps" :key="s">{{ t(`dashboard.planner.${s}`) }}</li>
-        </ol>
-      </SettingsGroup>
       <SettingsGroup>
         <EnvFact :label="t('dashboard.planner.address')" :value="data.planner.url">
           <template #end><CopyButton :value="data.planner.url" :what="data.planner.url" /></template>
         </EnvFact>
         <EnvFact :label="t('dashboard.planner.who')" :value="t('dashboard.planner.whoText')" />
+      </SettingsGroup>
+      <SettingsGroup :title="t('dashboard.planner.connect')">
+        <ol class="pn">
+          <li v-for="s in steps" :key="s">{{ t(`dashboard.planner.${s}`) }}</li>
+        </ol>
       </SettingsGroup>
     </template>
   </SettingsSection>

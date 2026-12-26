@@ -21,7 +21,7 @@ onBeforeUnmount(() => wide.removeEventListener('change', onWide))
 
 watch(open, async (now) => {
   await nextTick()
-  if (now) drawer.value?.querySelector<HTMLElement>('[aria-current="page"], a')?.focus()
+  if (now) (drawer.value?.querySelector<HTMLElement>('[aria-current="page"]') ?? drawer.value?.querySelector<HTMLElement>('a'))?.focus()
   else if (!wide.matches && drawer.value?.contains(document.activeElement)) button.value?.$el.focus()
 })
 watch(() => route.path, () => { open.value = false; scroller.value?.scrollTo({ top: 0 }) })
