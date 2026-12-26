@@ -36,7 +36,8 @@ impl Db {
             .map_err(|e| format!("Background task failed: {e}"))?
     }
 
-    /// The connection itself, for the command line and tests. Blocks: inside the server use [`Db::run`].
+    /// The connection itself, for tests. Blocks: inside the server use [`Db::run`].
+    #[cfg(test)]
     pub fn blocking<T>(&self, f: impl FnOnce(&mut Connection) -> Result<T, String>) -> Result<T, String> {
         f(&mut self.0.lock().unwrap_or_else(|e| e.into_inner()))
     }

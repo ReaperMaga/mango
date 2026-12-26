@@ -53,6 +53,8 @@ pub struct AppState {
     pub lore: crate::lore::Lore,
     /// The environments: servers and machines, their terminals, this server's SSH key.
     pub envs: crate::envs::Envs,
+    /// What the last update check found.
+    pub updates: crate::server::Updates,
     /// The Planner's event streams.
     pub planner: crate::planner::Live,
     /// Background work the server waits for (up to 20 s) after `shutdown`: spawn on it what must end properly.
@@ -85,6 +87,7 @@ impl AppState {
             ended: watch::channel(0).0,
             lore: Default::default(),
             envs,
+            updates: Default::default(),
             planner: Default::default(),
             tasks: TaskTracker::new(),
         })

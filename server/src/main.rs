@@ -1,5 +1,6 @@
 mod api;
 mod auth;
+mod backup;
 mod db;
 mod envs;
 mod files;
@@ -33,7 +34,8 @@ fn main() -> ExitCode {
         Command::Serve(options) => options.plan().and_then(serve),
         Command::SetupCode(dir) => setup_code(&dir.data_dir),
         Command::ResetPassword { data, handle } => reset_password(&data.data_dir, &handle),
-        Command::Backup(_) => Err("Not there yet.".into()),
+        Command::RotateKey(dir) => rotate_key(&dir.data_dir),
+        Command::Backup(dir) => backup(&dir.data_dir),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -65,12 +67,18 @@ fn runtime() -> Result<tokio::runtime::Runtime, String> {
     tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(|e| e.to_string())
 }
 
+/// Whether a server keeps its things in this folder.
+fn is_server(dir: &Path) -> Result<(), String> {
+    if dir.join(db::FILE).is_file() {
+        return Ok(());
+    }
+    Err(format!("There is no Mango Server in {}. Start it once, or name its folder with --data-dir.", dir.display()))
+}
+
 /// The state of a server that has been started before, for a command beside it.
 fn existing(dir: &Path) -> Result<AppState, String> {
     become_owner(dir)?;
-    if !dir.join(db::FILE).is_file() {
-        return Err(format!("There is no Mango Server in {}. Start it once, or name its folder with --data-dir.", dir.display()));
-    }
+    is_server(dir)?;
     let config = Config { data_dir: dir.to_path_buf(), public_url: "http://localhost".into(), behind_proxy: false, update_check: false };
     AppState::new(config, tls::Certs::none())
 }
@@ -84,12 +92,27 @@ fn setup_code(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn backup(dir: &Path) -> Result<(), String> {
+    become_owner(dir)?;
+    is_server(dir)?;
+    println!("{}", dir.join("backups").join(backup::make(dir, backup::Why::Asked)?).display());
+    Ok(())
+}
+
 /// The way back in for someone who forgot their password: whoever runs this has the server's own files.
 fn reset_password(dir: &Path, handle: &str) -> Result<(), String> {
     let state = existing(dir)?;
     let password = runtime()?.block_on(auth::reset_password(&state, handle))?;
     println!("{password}");
     eprintln!("That is {handle}'s new password, shown only now. Change it after signing in.");
+    Ok(())
+}
+
+/// A running server signs with the new key from its next token on.
+fn rotate_key(dir: &Path) -> Result<(), String> {
+    existing(dir)?;
+    oidc::rotate(dir)?;
+    println!("Lore's tokens are signed with a new key from now on. Nobody has to sign in again.");
     Ok(())
 }
 
@@ -124,6 +147,8 @@ async fn run(plan: Plan) -> Result<(), String> {
     lore::start(&state);
     planner::start(&state);
     envs::start(&state);
+    backup::start(&state);
+    server::start(&state);
 
     let answering = tokio::spawn(http::serve(listener, tls, state.clone(), router));
     tokio::select! {
