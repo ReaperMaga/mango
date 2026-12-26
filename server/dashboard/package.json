@@ -1,0 +1,11 @@
+{
+  "name": "mango-server-dashboard",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node ../../node_modules/nuxt/bin/nuxt.mjs dev",
+    "build": "node ../../node_modules/nuxt/bin/nuxt.mjs generate",
+    "prepare:types": "node ../../node_modules/nuxt/bin/nuxt.mjs prepare",
+    "typecheck": "node ../../node_modules/nuxt/bin/nuxt.mjs prepare && node ../../node_modules/vue-tsc/bin/vue-tsc.js --noEmit -p .nuxt/tsconfig.app.json"
+  }
+}
