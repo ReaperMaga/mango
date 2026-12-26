@@ -68,13 +68,17 @@ server's own. Admin means owner or admin.
 | `POST /api/setup` | anyone, once | `{ code, handle, name, password }`: the first owner. `code` is printed in the server's own terminal |
 | `POST /api/login` `POST /api/logout` | | `{ handle, password }` → `{ me }` |
 | `PATCH /api/me` | signed in | `{ name?, password?, currentPassword? }` → `{ me }` |
-| `GET /api/people` `PATCH /api/people/{id}` `DELETE …` | admin | `Person & { createdAt, lastSeenAt }`; patch `{ role }`. Deleting revokes everything they had |
+| `GET /api/people` `PATCH /api/people/{id}` `DELETE …` | admin | `Person & { createdAt, lastSeenAt }`; patch `{ role?, keep? }`. Deleting revokes everything they had, making an admin a member takes their devices' keys off the machines; both answer `unreachable` too |
 | `GET /api/invites` `POST /api/invites` `DELETE /api/invites/{id}` | admin | post `{ label, role, expiresInDays }` → `{ invite, url }`; the URL is shown once: `<publicUrl>/invite#<token>` |
 | `POST /api/invites/look` `POST /api/invites/accept` | anyone | `{ token }` → `{ label, role, expiresAt }`; `{ token, handle, name, password }` → `{ me }` |
-| `GET /api/devices` `DELETE /api/devices/{id}` | signed in (own), admin (all: `?all=1`) | `{ id, name, kind: 'desktop' \| 'phone' \| 'lore', person, createdAt, lastSeenAt }` |
+| `GET /api/devices` `DELETE /api/devices/{id}` | signed in (own), admin (all: `?all=1`) | `{ id, name, kind: 'desktop' \| 'phone' \| 'lore', person: Person, createdAt, lastSeenAt }`; delete → `{ unreachable: string[] }`, the machines that still hold its key |
 
 `Person`: `{ id, handle, name, role: 'owner' \| 'admin' \| 'member' }`. `id` and `handle` never change: Planner documents hold the id, Lore
 writes the handle on every revision.
+
+What decides who gets in later is the dashboard's alone: with a device's token, changing people, invites, passwords, GitHub's settings or other
+devices, and allowing another device, answers `403 dashboard_only`. A device may sign itself out. Too many tries answer `429 too_many`. Someone without a
+password (they came by GitHub) sets one without `currentPassword`. A new password ends every other browser session; devices stay, and are listed.
 
 **A device signs in** without a password ever reaching it, and each has a login of its own:
 
@@ -95,7 +99,8 @@ The owner registers a GitHub OAuth app of their own with the callback `<publicUr
 | `GET /api/auth/github?next=/path` | anyone | starts it: 303 to GitHub (`state`, PKCE S256). `next` is a path on this server, nothing else |
 | `GET /api/auth/github/invite` `POST` | anyone | the same for an invite: the `POST` takes `{ token, handle, name }`, answers `{ url }` to go to |
 | `POST /api/auth/github/link` `DELETE …` | signed in | link this account to GitHub → `{ url }`; unlink (refused when it is the only way in) |
-| `GET /api/auth/github/callback` | anyone | ends at `next`, or at `/login?error=<code>`: `denied`, `not-invited`, `not-member`, `org-blocked`, `failed` |
+| `GET /api/auth/github/callback` | anyone | ends at `next`, or at `/login?error=<code>`: `denied`, `not-invited`, `not-member`, `org-blocked`, `taken`, `handle_taken`, `name_taken`, `invite_gone`, `failed`. Linking ends at `/settings`, its errors at `/settings?error=<code>` |
+| `GET /api/auth/github/join` `POST` | anyone, right after the callback | an organisation's member on their first sign-in, who the callback sent to `/join`: `{ login, name, handle, next }` (`handle`: one that is free); post `{ handle, name }` → `{ me }`. `410` when it took over 10 minutes |
 | `GET /api/github` `PUT /api/github` `DELETE …` | admin | `{ clientId, orgs: string[], hasSecret, callbackUrl }`; put `{ clientId, clientSecret?, orgs }`. The secret is never answered |
 
 - An account is linked by GitHub's numeric user id, never by login name or email: both can pass to someone else.
@@ -104,6 +109,8 @@ The owner registers a GitHub OAuth app of their own with the callback `<publicUr
 - Someone let in by an organisation is checked again at most a day later, at each refresh or use. GitHub saying they left ends all they have; GitHub being
   unreachable does not. An admin who then wants to keep them turns them into an invited person (`PATCH /api/people/{id}` `{ keep: true }`).
 - `Person` in `GET /api/people` and `GET /api/state` also has `github: { login } | null`; people have `via: 'setup' | 'invite' | 'github-org'`, and `password: boolean`.
+- The OAuth app's client secret, and the GitHub tokens of people an organisation let in, are in the database in the data folder (0600), and so in its backups. They are
+  never answered or logged. Everyone else's GitHub token is dropped as soon as it has said who they are.
 - The first owner still sets up with the code and a password: the way back in when GitHub or its app is gone. They link GitHub afterwards.
 
 ### Environments (`envs`, admin only)
