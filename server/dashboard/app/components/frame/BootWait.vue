@@ -9,7 +9,7 @@ const host = location.host
 
 <template>
   <div class="boot">
-    <main v-if="session.down" class="boot__in" role="status">
+    <main v-if="session.down || session.stuck" class="boot__in" role="status">
       <UiMangoMark :size="28" />
       <h1 class="m-h1">{{ t('dashboard.state.bootTitle') }}</h1>
       <p>{{ t('dashboard.state.bootText', { host }) }}</p>

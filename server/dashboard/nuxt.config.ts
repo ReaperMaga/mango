@@ -81,8 +81,9 @@ export default defineNuxtConfig({
       script: [{ src: '/theme.js', tagPosition: 'head' }],
     },
   },
+  // `plugins/3.chunks.ts` answers for page code that does not arrive.
   // An inline import map would need an exception in the content security policy.
-  experimental: { entryImportMap: false, appManifest: false },
+  experimental: { entryImportMap: false, appManifest: false, emitRouteChunkError: 'manual' },
   runtimeConfig: { public: { mock: !server, build: { version, commit: '', builtAt: '' } } },
   devServer: { host: '127.0.0.1', port: 1430 },
   nitro: {

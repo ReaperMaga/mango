@@ -10,6 +10,8 @@ export const useSession = defineStore('session', () => {
   /** The server does not answer. `back` counts how often it came back, for pages that read again. */
   const down = ref(false)
   const back = ref(0)
+  /** The first page's own code did not arrive: there is nothing to show until it does (`plugins/3.chunks.ts`). */
+  const stuck = ref(false)
   /** They were signed in and the server no longer knows them. */
   const ended = ref(false)
 
@@ -75,5 +77,5 @@ export const useSession = defineStore('session', () => {
     left()
   }
 
-  return { state, info, down, back, ended, me, admin, host, boot, load, loadInfo, check, entered, setMe, signOut }
+  return { state, info, down, back, stuck, ended, me, admin, host, boot, load, loadInfo, check, entered, setMe, signOut }
 })

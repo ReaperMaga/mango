@@ -64,20 +64,20 @@ export function start() {
     : { clientId: 'Ov23liExample4Client', orgs: ['acme-games'], hasSecret: true, callbackUrl: `${url}/api/auth/github/callback` }
   let joining: Joining | null = null
   const requests = new Map([
-    ['ABCD-EFGH', { userCode: 'ABCD-EFGH', kind: 'desktop', name: 'studio-mac', createdAt: now - 20_000 }],
-    ['PHNE-CODE', { userCode: 'PHNE-CODE', kind: 'phone', name: 'Pixel 10', createdAt: now - 50_000 }],
-    ['LORE-CODE', { userCode: 'LORE-CODE', kind: 'lore', name: 'lore on studio-mac', createdAt: now - 5_000 }],
+    ['ABCD-EFGH', { userCode: 'ABCD-EFGH', kind: 'desktop', name: 'studio-mac', createdAt: now - 20_000, address: '203.0.113.7' }],
+    ['PHNE-CODE', { userCode: 'PHNE-CODE', kind: 'phone', name: 'Pixel 10', createdAt: now - 50_000, address: '198.51.100.24' }],
+    ['LORE-CODE', { userCode: 'LORE-CODE', kind: 'lore', name: 'lore on studio-mac', createdAt: now - 5_000, address: '203.0.113.7' }],
   ])
 
   /* ---------- Lore ---------- */
   const LATEST = '0.14.0'
-  const running = (): LoreStatus => ({ state: 'running', version: has('update') ? '0.13.2' : LATEST, latest: LATEST, port: 41337, url: 'lores://mango.example.com', problem: null, startedAt: now - 3 * DAY, storeBytes: 18_400_000_000, progress: null })
+  const running = (): LoreStatus => ({ state: 'running', version: has('update') ? '0.13.2' : LATEST, latest: LATEST, port: 41337, url: 'lores://mango.example.com:41337', problem: null, startedAt: now - 3 * DAY, storeBytes: 18_400_000_000, progress: null })
   const absent = (): LoreStatus => ({ state: 'absent', version: null, latest: LATEST, port: 41337, url: null, problem: null, startedAt: null, storeBytes: null, progress: null })
   let lore: LoreStatus = has('lore-absent') || has('empty') ? absent()
     : has('lore-failed') ? { ...running(), state: 'failed', startedAt: null, problem: 'Port 41337 is already used by another program on this server. Stop that program or pick another port.' }
       : has('lore-stopped') ? { ...running(), state: 'stopped', startedAt: null }
         : has('lore-installing') ? { ...absent(), state: 'installing', progress: { step: 'Downloading loreserver', done: 41_000_000, total: 96_000_000 } } : running()
-  const at = (port: number) => `lores://mango.example.com${port === 41337 ? '' : `:${port}`}`
+  const at = (port: number) => `lores://mango.example.com:${port}`
   async function install(from: LoreStatus) {
     const total = 96_000_000
     for (let done = 0; done <= total; done += 8_000_000) {

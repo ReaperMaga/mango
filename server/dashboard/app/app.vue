@@ -26,7 +26,7 @@ useNuxtApp().hook('page:finish', () => {
 
 <template>
   <NuxtRouteAnnouncer />
-  <BootWait v-if="!session.state" />
+  <BootWait v-if="!session.state || session.stuck" />
   <NuxtLayout v-else>
     <NuxtPage />
   </NuxtLayout>

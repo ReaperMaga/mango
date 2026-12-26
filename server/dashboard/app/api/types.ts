@@ -17,7 +17,7 @@ export interface InviteLook { label: string; role: Role; expiresAt: number }
 
 export type DeviceKind = 'desktop' | 'phone' | 'lore'
 export interface Device { id: string; name: string; kind: DeviceKind; person: Person; createdAt: number; lastSeenAt: number | null }
-export interface DeviceRequest { userCode: string; kind: DeviceKind; name: string; createdAt: number }
+export interface DeviceRequest { userCode: string; kind: DeviceKind; name: string; createdAt: number; /** The IP address the request came from. */ address: string }
 
 export type LoreState = 'absent' | 'installing' | 'stopped' | 'starting' | 'running' | 'failed'
 export interface LoreStatus {
