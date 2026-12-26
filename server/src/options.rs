@@ -22,6 +22,13 @@ pub enum Command {
     Serve(Serve),
     /// Print the code the first owner's account is made with
     SetupCode(DataDir),
+    /// Give someone a new password, printed once
+    ResetPassword {
+        #[command(flatten)]
+        data: DataDir,
+        /// Whose
+        handle: String,
+    },
     /// Copy the database into the backups folder now, beside a running server
     Backup(DataDir),
 }

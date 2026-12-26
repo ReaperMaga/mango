@@ -3,6 +3,7 @@ mod auth;
 mod db;
 mod envs;
 mod files;
+mod github;
 mod http;
 mod lore;
 mod oidc;
@@ -10,6 +11,8 @@ mod options;
 mod planner;
 mod server;
 mod state;
+#[cfg(test)]
+mod testing;
 mod tls;
 mod web;
 
@@ -29,6 +32,7 @@ fn main() -> ExitCode {
     let result = match Cli::parse().command {
         Command::Serve(options) => options.plan().and_then(serve),
         Command::SetupCode(dir) => setup_code(&dir.data_dir),
+        Command::ResetPassword { data, handle } => reset_password(&data.data_dir, &handle),
         Command::Backup(_) => Err("Not there yet.".into()),
     };
     match result {
@@ -80,6 +84,15 @@ fn setup_code(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// The way back in for someone who forgot their password: whoever runs this has the server's own files.
+fn reset_password(dir: &Path, handle: &str) -> Result<(), String> {
+    let state = existing(dir)?;
+    let password = runtime()?.block_on(auth::reset_password(&state, handle))?;
+    println!("{password}");
+    eprintln!("That is {handle}'s new password, shown only now. Change it after signing in.");
+    Ok(())
+}
+
 fn serve(plan: Plan) -> Result<(), String> {
     become_owner(&plan.config.data_dir)?;
     files::private_dir(&plan.config.data_dir)?;
@@ -109,6 +122,7 @@ async fn run(plan: Plan) -> Result<(), String> {
         println!("Not set up yet. Open {} and use the setup code {code}", state.config.public_url);
     }
     lore::start(&state);
+    planner::start(&state);
 
     let answering = tokio::spawn(http::serve(listener, tls, state.clone(), router));
     tokio::select! {

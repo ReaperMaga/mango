@@ -39,6 +39,8 @@ impl Config {
 pub struct AppState {
     pub config: Arc<Config>,
     pub db: Db,
+    /// What signing in keeps in memory: how often it was tried.
+    pub auth: Arc<crate::auth::Auth>,
     /// The certificate in use, as files, and word of each new one. See [`Certs`].
     pub certs: Certs,
     /// For requests to other servers (a release's files, GitHub). No timeout of its own: set one per request.
@@ -47,6 +49,8 @@ pub struct AppState {
     pub shutdown: CancellationToken,
     /// Bump it (`send_modify(|n| *n += 1)`) whenever a sign-in ended or a role changed: streams then check theirs at once.
     pub ended: watch::Sender<u64>,
+    /// The Planner's event streams.
+    pub planner: crate::planner::Live,
     /// Background work the server waits for (up to 20 s) after `shutdown`: spawn on it what must end properly.
     pub tasks: TaskTracker,
 }
@@ -54,7 +58,7 @@ pub struct AppState {
 impl AppState {
     /// Every module's tables, in one place for the server, the command line and tests.
     pub fn schemas() -> Vec<&'static str> {
-        vec![crate::auth::SCHEMA, crate::oidc::SCHEMA, crate::lore::SCHEMA, crate::planner::SCHEMA, crate::envs::SCHEMA]
+        vec![crate::auth::SCHEMA, crate::github::SCHEMA, crate::oidc::SCHEMA, crate::lore::SCHEMA, crate::planner::SCHEMA, crate::envs::SCHEMA]
     }
 
     pub fn new(config: Config, certs: Certs) -> Result<Self, String> {
@@ -69,10 +73,12 @@ impl AppState {
         Ok(Self {
             config: Arc::new(config),
             db,
+            auth: Arc::default(),
             certs,
             http,
             shutdown: CancellationToken::new(),
             ended: watch::channel(0).0,
+            planner: Default::default(),
             tasks: TaskTracker::new(),
         })
     }

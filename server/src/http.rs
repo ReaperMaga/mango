@@ -34,6 +34,7 @@ const BODY_TIMEOUT: Duration = Duration::from_secs(30);
 pub fn router(state: AppState) -> Router {
     Router::new()
         .merge(crate::auth::router())
+        .merge(crate::github::router())
         .merge(crate::oidc::router())
         .merge(crate::lore::router())
         .merge(crate::planner::router())
@@ -176,6 +177,11 @@ where
 /// `404` as the API answers it.
 pub fn not_found() -> Response {
     ApiError::new(StatusCode::NOT_FOUND, "not_found", "There is nothing at this address.").into_response()
+}
+
+/// [`not_found`] as a handler.
+pub async fn not_found_async() -> Response {
+    not_found()
 }
 
 #[cfg(test)]
