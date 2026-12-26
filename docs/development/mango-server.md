@@ -12,6 +12,7 @@ This page is the contract its parts are built against. Change it in the same com
 | Environments: add machine, create, components, sign-ins, shares, terminals | yes, by itself | the same, from the server | as before |
 | Install, update, publish a **Lore server** | no | yes, a page of its own | no |
 | `lore login` on this device | yes | no | inside an environment |
+| Sign in to Mango Server, take its environments | yes | | yes |
 | People, invites, devices, backups | no | yes | no |
 
 A Lore server an older Mango put in an environment or on a machine keeps running. The desktop still shows it, signs in to it,
@@ -63,7 +64,7 @@ server's own. Admin means owner or admin.
 
 | | Who | |
 |---|---|---|
-| `GET /api/state` | anyone | `{ version, publicUrl, needsSetup, me: Person \| null }` |
+| `GET /api/state` | anyone | `{ version, publicUrl, needsSetup, me: Person \| null, github: boolean }` (`github`: "Sign in with GitHub" is on) |
 | `POST /api/setup` | anyone, once | `{ code, handle, name, password }`: the first owner. `code` is printed in the server's own terminal |
 | `POST /api/login` `POST /api/logout` | | `{ handle, password }` → `{ me }` |
 | `PATCH /api/me` | signed in | `{ name?, password?, currentPassword? }` → `{ me }` |
@@ -78,13 +79,32 @@ writes the handle on every revision.
 **A device signs in** without a password ever reaching it, and each has a login of its own:
 
 1. `POST /api/device/start` `{ name, kind, publicKey }` → `{ deviceCode, userCode, verificationUrl, expiresIn, interval }`. `publicKey` is the
-   device's own `ssh-ed25519 AAAA…` line (null for a phone).
+   device's own `ssh-ed25519 AAAA…` line, a phone's too (null only for `lore`).
 2. The browser opens `verificationUrl` (`<publicUrl>/device?code=ABCD-EFGH`). `GET /api/device/requests/{userCode}` →
    `{ userCode, kind, name, createdAt }`; `POST /api/device/requests/{userCode}` `{ allow: boolean }`, signed in.
 3. `POST /api/device/poll` `{ deviceCode }` → `{ status: 'pending' }`, `{ status: 'denied' }`, `{ status: 'expired' }` or
    `{ status: 'ok', token, me, deviceId }` (once).
 
 `lore login` uses the same page (`kind: 'lore'`) through the OIDC endpoints.
+
+**Signing in with GitHub** proves who someone is to Mango Server; everything after it (sessions, devices, Lore, the Planner) is the same.
+The owner registers a GitHub OAuth app of their own with the callback `<publicUrl>/api/auth/github/callback`.
+
+| | Who | |
+|---|---|---|
+| `GET /api/auth/github?next=/path` | anyone | starts it: 303 to GitHub (`state`, PKCE S256). `next` is a path on this server, nothing else |
+| `GET /api/auth/github/invite` `POST` | anyone | the same for an invite: the `POST` takes `{ token, handle, name }`, answers `{ url }` to go to |
+| `POST /api/auth/github/link` `DELETE …` | signed in | link this account to GitHub → `{ url }`; unlink (refused when it is the only way in) |
+| `GET /api/auth/github/callback` | anyone | ends at `next`, or at `/login?error=<code>`: `denied`, `not-invited`, `not-member`, `org-blocked`, `failed` |
+| `GET /api/github` `PUT /api/github` `DELETE …` | admin | `{ clientId, orgs: string[], hasSecret, callbackUrl }`; put `{ clientId, clientSecret?, orgs }`. The secret is never answered |
+
+- An account is linked by GitHub's numeric user id, never by login name or email: both can pass to someone else.
+- Who gets in: a person already linked; someone with an invite; and, only when organisations are named, their active members, who
+  become a `member` on first sign-in and pick their handle once (the GitHub login offered first). Never an admin that way.
+- Someone let in by an organisation is checked again at most a day later, at each refresh or use. GitHub saying they left ends all they have; GitHub being
+  unreachable does not. An admin who then wants to keep them turns them into an invited person (`PATCH /api/people/{id}` `{ keep: true }`).
+- `Person` in `GET /api/people` and `GET /api/state` also has `github: { login } | null`; people have `via: 'setup' | 'invite' | 'github-org'`, and `password: boolean`.
+- The first owner still sets up with the code and a password: the way back in when GitHub or its app is gone. They link GitHub afterwards.
 
 ### Environments (`envs`, admin only)
 
@@ -94,7 +114,7 @@ writes the handle on every revision.
 | `GET /api/events` | WebSocket; `{ event, payload }`, the crate's `emit`s (`pty://data`, `pty://exit`, …) |
 | `GET /api/sync/envs?since=0` | `{ rev, envs: SyncedEnv[] }` |
 | `PUT /api/sync/envs/{id}` | `{ base, data: SyncedEnvData \| null }` → `SyncedEnv`; `409` with `{ error, current }` when `base` is not the newest rev. `null` deletes |
-| `POST /api/sync/envs/{id}/access` | from a device: the server puts the device's public key on that machine → `{ ok: true }` |
+| `POST /api/sync/envs/{id}/access` | from a device: the server puts the device's public key on that machine → `{ user, hostKeys: string[] }`, the account it is in and the machine's own SSH host keys as the server knows them (`ssh-ed25519 AAAA…`), which the device pins |
 
 ```ts
 interface SyncedEnv { id: string; rev: number; updatedAt: number; updatedBy: string; data: SyncedEnvData | null }
@@ -141,6 +161,13 @@ interface LoreStatus {
 The OIDC issuer is `<publicUrl>/oidc`. Access tokens are ES256 JWTs for one hour: `sub` the person's id, `identity` the handle, `name`,
 `aud: ["https://<host>"]` (the CLI sends a token only to a host its `aud` names). Every `lore login` gets a refresh token of its own, rotated on use;
 a second login never ends the first.
+
+## The phone
+
+The phone signs in like the desktop (`kind: 'phone'`): it opens `verificationUrl` in the browser, where the person signs in with GitHub or a
+password and allows it, and polls meanwhile. Its token and SSH key stay in the Keychain (sealed by the Keystore on Android). For an admin it lists the server's
+environments and takes the ones they pick through `access`, pinning `hostKeys`; an Incus server becomes one of its servers, a machine an environment
+reached as its `agent` user. It reads the list only: adding machines and everything else stays on the dashboard, one tap away. Share links and servers added by hand stay as they are.
 
 ## Running it
 
