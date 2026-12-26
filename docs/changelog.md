@@ -2,6 +2,13 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.62.0
+
+### New
+
+- Choose agent, model and effort in one picker, the same everywhere: in the composer, in settings and in the Orchestrator.
+- Open a folder in an environment from its own menu entry, **Open folder in environment…**. It replaces the "Projects go to" setting: **Open folder** now always means this computer.
+
 ## 0.61.0
 
 ### New
