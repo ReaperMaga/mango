@@ -7,6 +7,7 @@ import { useSettingsMatch } from '~/composables/settingsSearch'
 import { envDefaultVersion } from '~/stores/environments'
 import { useEnvJobs } from '~/stores/envJobs'
 import { OPENCODE_GO } from '~/utils/agentCli'
+import { SURFACE } from '~/utils/surface'
 import EnvGitlabServer from './EnvGitlabServer.vue'
 import EnvIcon from './EnvIcon.vue'
 import EnvLog from './EnvLog.vue'
@@ -44,7 +45,7 @@ function cancel() {
   if (login.value) void jobs.stop(login.value.id)
 }
 
-const isDesktop = computed(() => props.row.id === 'desktop' || props.row.id === 'gpu-desktop')
+const isDesktop = computed(() => SURFACE.desktopViewer && (props.row.id === 'desktop' || props.row.id === 'gpu-desktop'))
 const versioned = computed(() => !!props.row.component?.versioned)
 const version = ref<string | null>(null)
 const otherServer = ref(false)
