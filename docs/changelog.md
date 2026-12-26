@@ -2,6 +2,12 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.62.1
+
+### Fixes
+
+- Show a picture at full size every time it is opened.
+
 ## 0.62.0
 
 ### New
