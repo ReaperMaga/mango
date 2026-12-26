@@ -50,6 +50,7 @@ pub fn is_command(command: &str) -> bool;        // the fixed list dispatch know
   Arguments arrive as the frontend sends them (camelCase).
 - `pty_spawn` (a shell on the computer Mango runs on) is **never** in `dispatch`: the dashboard gets no shell on the server itself.
 - `env_desktop_open` answers a port on the computer it ran on, which a browser elsewhere cannot open: not in `dispatch`.
+- The crate is never released by itself: its version stays `0.0.0`, and `Shell::version` says which Mango uses it.
 - No Tauri in the crate. The desktop's `#[tauri::command]`s are thin wrappers.
 - `keys::trust(ctx, host_id, public_key, label)` and `keys::untrust(ctx, host_id, public_key)`: add or take off one Ed25519 public key
   in the `authorized_keys` of the account Mango signs in to there (the Incus host's SSH user; a machine's `agent`). Idempotent,
@@ -121,10 +122,10 @@ The owner registers a GitHub OAuth app of their own with the callback `<publicUr
 | | |
 |---|---|
 | `POST /api/call/{command}` | the command's arguments → its answer, as `call()` in the app |
-| `GET /api/events` | WebSocket; `{ event, payload }`, the crate's `emit`s (`pty://data`, `pty://exit`, …) |
-| `GET /api/sync/envs?since=0` | `{ rev, envs: SyncedEnv[] }` |
+| `GET /api/events` | WebSocket; `{ event, payload }`, the crate's `emit`s (`pty://data`, `pty://exit`, …). Closed with `4401` (signed out or no admin any more), `1001` (the server stops) or `1013` (this browser reads too slowly). A terminal belongs to the session that opened it |
+| `GET /api/sync/envs?since=0` | `{ rev, envs: SyncedEnv[] }`: what changed after `since`, deleted entries as `data: null`. A `since` above `rev` (the database is an older copy) answers the whole list. `updatedBy` is a handle |
 | `PUT /api/sync/envs/{id}` | `{ base, data: SyncedEnvData \| null }` → `SyncedEnv`; `409` with `{ error, current }` when `base` is not the newest rev. `null` deletes |
-| `POST /api/sync/envs/{id}/access` | from a device: the server puts the device's public key on that machine → `{ user, hostKeys: string[] }`, the account it is in and the machine's own SSH host keys as the server knows them (`ssh-ed25519 AAAA…`), which the device pins |
+| `POST /api/sync/envs/{id}/access` | from a device: the server puts the device's public key on that machine → `{ user, hostKeys: string[] }`, the account it is in and the machine's own SSH host keys as the server knows them (`ssh-ed25519 AAAA…`), which the device pins. A browser's session has no key: `403 device_only` |
 
 ```ts
 interface SyncedEnv { id: string; rev: number; updatedAt: number; updatedBy: string; data: SyncedEnvData | null }
@@ -149,13 +150,13 @@ A machine added in the dashboard, or on the desktop, is synced; a delete here ne
 | | Who | |
 |---|---|---|
 | `GET /api/server` | signed in | `{ version, publicUrl, sshPublicKey, lore: { state, url }, planner: { url }, update: { latest, url } \| null }` |
-| `GET /api/backups` `POST /api/backups` | admin | the database's daily copies (7 kept): `{ name, size, createdAt }[]` |
+| `GET /api/backups` `POST /api/backups` | admin | the database's copies, 7 of the daily ones and 7 of those asked for; post makes one, both answer the list: `{ name, size, createdAt }[]` |
 | `GET /api/lore` | signed in | `LoreStatus` |
 | `POST /api/lore/{install,update,start,stop,restart}` | admin | → `LoreStatus`; long work goes on, `GET` follows it |
 | `POST /api/lore/remove` | admin | `{ deleteData: boolean }` |
 | `PUT /api/lore/settings` | admin | `{ port }` |
 | `GET /api/lore/log` | admin | `{ lines: string[] }` |
-| `POST /api/planner/token` | signed in | `{ url, token }`: a Planner token for this person and device, revoked with it |
+| `POST /api/planner/token` | signed in | `{ url, token }`: a Planner token for this person and device, revoked with it. A browser's session gets `403 device_only` |
 
 ```ts
 interface LoreStatus {
@@ -187,6 +188,9 @@ environments and takes the ones they pick through `access`, pinning `hostKeys`; 
 reached as its `agent` user. It reads the list only: adding machines and everything else stays on the dashboard, one tap away. Share links and servers added by hand stay as they are.
 
 ## Running it
+
+`server/install.sh` (released as `mango-server-install.sh`) installs and updates it as a systemd service; [`server/README.md`](https://github.com/ReaperMaga/mango/blob/main/server/README.md)
+is the page for people who run one. `/planner` is a page of the dashboard, everything below it the Planner's protocol.
 
 Everything is in one folder (`/var/lib/mango-server`), under a user of its own, without root: Lore's server is a child process, not a system
 service. HTTPS is built in: a Let's Encrypt certificate over port 443 (TLS-ALPN, so port 80 is not needed), a certificate

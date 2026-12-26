@@ -1,0 +1,126 @@
+# Mango Server
+
+One program for a Linux server of your own. It keeps in one place what is worth sharing between your computers, your phone and
+your team: the list of environments, a Lore server, and the Planner's shared boards. It has a dashboard in the browser. Mango
+works fully without it.
+
+You need a server with systemd (Debian 12, Ubuntu 22.04, Fedora 36 or newer; x86_64 or arm64), a domain that points to it, and
+port 443 open. Port 80 is not needed.
+
+## Install
+
+```bash
+curl -fsSL https://github.com/ReaperMaga/mango/releases/latest/download/mango-server-install.sh -o install.sh
+sudo sh install.sh
+```
+
+It asks for the domain, checks the download against its checksum, makes a user and a service of its own (`mango-server`, without
+root) and prints the address and a setup code. Open the address and make your account with the code: you are the owner. Everyone
+else comes by an invite, or with GitHub once you turned that on.
+
+| | |
+|---|---|
+| `--domain mango.example.com` | do not ask for the domain |
+| `--email you@example.com` | where Let's Encrypt may write to about the certificate |
+| `--behind-proxy` | a proxy on the same server does HTTPS; Mango Server listens on `127.0.0.1:8480` |
+| `--local` | try it on this computer, at `http://localhost:8480`, without a domain |
+| `--version X.Y.Z` | this release instead of the newest |
+
+**Update:** run the same two lines again. The database is copied first; data and settings stay.
+
+**Uninstall:** `sudo sh install.sh --uninstall`. The program and the service go. `/var/lib/mango-server` and
+`/etc/mango-server` stay, and installing again goes on with them.
+
+## Ports
+
+| | |
+|---|---|
+| 443/tcp | the dashboard, the desktop and phone apps, the certificate |
+| 41337/tcp and /udp | Lore, once it is installed from the dashboard (the port can be changed there) |
+
+The installer never changes a firewall. It says what to open when `ufw` or `firewalld` is on.
+
+## Settings
+
+They are in `/etc/mango-server/env`. After a change: `sudo systemctl restart mango-server`. Every setting is also an option of
+`mango-server serve` (`--help` lists them).
+
+| | |
+|---|---|
+| `MANGO_SERVER_PUBLIC_URL` | the address people use, `https://mango.example.com` |
+| `MANGO_SERVER_LISTEN` | address and port to listen on; every address on 443 when left out |
+| `MANGO_SERVER_ACME_EMAIL` | where Let's Encrypt may write to |
+| `MANGO_SERVER_TLS_CERT`, `MANGO_SERVER_TLS_KEY` | a certificate of your own (PEM), read again when it changes. The `mango-server` user must be able to read both |
+| `MANGO_SERVER_BEHIND_PROXY` | `true`: a proxy in front does HTTPS |
+| `MANGO_SERVER_NO_UPDATE_CHECK` | `true`: do not ask GitHub once a day whether there is a newer release |
+
+Behind a proxy, let it pass everything on to `127.0.0.1:8480`, WebSockets included, and set `X-Forwarded-For`. Nothing but the
+proxy may reach that port. Lore does not go through the proxy: it needs a certificate of its own then, named in
+`lore/config/local.toml` in the data folder.
+
+Without HTTPS the server listens on its own computer only. Passwords and shells on your machines go through it.
+
+## Commands
+
+```bash
+sudo mango-server setup-code              # the code for the first account, while there is none
+sudo mango-server reset-password alice    # a new password for someone, printed once
+sudo mango-server backup                  # copy the database now
+sudo mango-server rotate-key              # sign Lore's tokens with a new key
+journalctl -u mango-server                # the log: one line for each request, never a token or a password
+```
+
+Run as root they go on as the service's own user, so the files stay its own.
+
+## What is where, and what the backups hold
+
+Everything is in `/var/lib/mango-server`, readable by the service's user only.
+
+| | |
+|---|---|
+| `mango-server.sqlite3` | people, devices, invites, the shared list of environments, the Planner's boards, GitHub's settings |
+| `backups/` | copies of that database: one a day and those you ask for, 7 of each |
+| `ssh/` | the server's own SSH key and the host keys it knows |
+| `environments/` | the environments as the server uses them |
+| `tls/` | the certificate |
+| `oidc/` | the key Lore's tokens are signed with |
+| `lore/` | the Lore server and everything stored in it |
+
+**The backups are of the database only.** They do not hold Lore's store, the SSH key, `environments/` or the certificate, and they are on the same disk. For a real
+backup copy the whole folder to another computer, best with the service stopped. The copies hold the GitHub app's secret: keep
+them as safe as the server.
+
+To go back to a copy: stop the service, put the copy in the place of `mango-server.sqlite3` (owned by `mango-server`, mode 600),
+delete `mango-server.sqlite3-wal` and `mango-server.sqlite3-shm` beside it, and start the service.
+
+## A machine was reinstalled
+
+The server remembers each machine's SSH host key and refuses a changed one. When you know why it changed:
+
+```bash
+sudo -u mango-server ssh-keygen -R machine.example.com -f /var/lib/mango-server/ssh/known_hosts
+```
+
+For a port other than 22 the name is `[machine.example.com]:2222`.
+
+## In a container
+
+`server/Dockerfile` builds an image; the commands are at its top. No image is published.
+
+## From the planner server
+
+The Planner's shared boards work the same here, but data of a separate planner server (`plugins/planner/server`) can't be taken
+over yet: its documents name that server's people, who are not this server's.
+
+## Developing
+
+```bash
+pnpm install                              # in the repository's root
+pnpm --dir server/dashboard dev           # the dashboard alone, with simulated data
+pnpm --dir server/dashboard build         # what the program embeds
+cd server && cargo run -- serve --data-dir /tmp/mango-server
+cargo test && cargo clippy --all-targets
+MANGO_SERVER=server/target/debug/mango-server node --test tests/mangoServerLive.test.ts   # in the root
+```
+
+[docs/development/mango-server.md](../docs/development/mango-server.md) is the contract its parts are built against.
