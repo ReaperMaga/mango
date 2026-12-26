@@ -1293,6 +1293,8 @@ export interface EnvHost {
   tailscale: EnvTailscale | null
   /** The address other people reach this server at, for share links over a public port; null uses the SSH host name. */
   publicAddress?: string | null
+  /** Set for one taken from Mango Server: the file with the host keys the server knows it by. The backend's alone to set. */
+  knownHosts?: string | null
   /**
    * Set for an environment joined from a share link (`env_join`): SSH goes straight into that one environment
    * as its agent user. There is no master and no Incus: it has exactly one instance, `direct.instance`, which can't
