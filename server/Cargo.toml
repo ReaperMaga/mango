@@ -45,6 +45,12 @@ rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"]
 tempfile = "3"
 tokio-tungstenite = "0.29"
 
+# Hashing a password takes a second without.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+
 [profile.release]
 lto = "thin"
 strip = "debuginfo"

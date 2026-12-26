@@ -66,6 +66,13 @@ impl Default for Auth {
     }
 }
 
+#[cfg(test)]
+impl Auth {
+    pub(crate) fn with_github(github: crate::github::Github) -> Self {
+        Self { github, ..Self::default() }
+    }
+}
+
 fn too_many(wait: Duration) -> ApiError {
     let s = wait.as_secs().max(1);
     let wait = if s < 90 { format!("{s} seconds") } else { format!("{} minutes", s.div_ceil(60)) };

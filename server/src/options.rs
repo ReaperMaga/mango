@@ -29,6 +29,8 @@ pub enum Command {
         /// Whose
         handle: String,
     },
+    /// Sign Lore's tokens with a new key; the old one stays valid for a day
+    RotateKey(DataDir),
     /// Copy the database into the backups folder now, beside a running server
     Backup(DataDir),
 }

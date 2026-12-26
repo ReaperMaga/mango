@@ -25,11 +25,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::api::ApiError;
 use crate::db::Db;
-use crate::http::ClientIp;
+pub(crate) use crate::http::ClientIp;
 use crate::state::AppState;
 
 pub use devices::device_key;
-pub(crate) use devices::{new_request, redeem, Redeemed};
+pub(crate) use devices::{end_device, new_request, redeem, Kind, Redeemed};
 pub(crate) use limits::{DEVICE_START, INVITE};
 pub use limits::Auth;
 pub use people::{rename, reset_password, setup_code};

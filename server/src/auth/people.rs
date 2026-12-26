@@ -150,6 +150,8 @@ pub(crate) fn add_session(c: &Connection, person: &str) -> rusqlite::Result<Stri
 
 /// What signs a browser in: the cookie and who they are.
 pub(crate) fn signed_in(state: &AppState, secret: &str, me: Option<Profile>) -> (HeaderMap, Json<Value>) {
+    // Often someone new.
+    crate::planner::people_changed(state);
     (set_cookie(state, secret), Json(json!({ "me": me })))
 }
 
@@ -336,18 +338,21 @@ pub async fn patch_me(State(state): State<AppState>, caller: Caller, Input(body)
     if changed {
         ended(&state);
     }
+    crate::planner::people_changed(&state);
     Ok(Json(json!({ "me": me })))
 }
 
 /// Change a person's name (the Planner's own `POST /v1/me` does it too).
 pub async fn rename(state: &AppState, person: &str, name: &str) -> Result<String, ApiError> {
     let (person, name) = (person.to_string(), valid_name(name)?);
-    write(&state.db, move |tx| {
+    let name = write(&state.db, move |tx| {
         name_is_free(tx, &name, &person)?;
         tx.execute("UPDATE people SET name = ?1 WHERE id = ?2", (&name, &person))?;
         Ok(name)
     })
-    .await
+    .await?;
+    crate::planner::people_changed(state);
+    Ok(name)
 }
 
 /// `mango-server reset-password <handle>`, for whoever has the server's own terminal: a new random password, which ends every

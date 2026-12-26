@@ -34,6 +34,16 @@ impl Server {
         Self { router: crate::http::router(state.clone()), state, _dir: dir }
     }
 
+    /// One people reach at `public_url`, for tests that really listen there.
+    pub fn at(public_url: &str) -> Self {
+        let mut this = Self::new();
+        let mut config = (*this.state.config).clone();
+        config.public_url = public_url.into();
+        this.state.config = std::sync::Arc::new(config);
+        this.router = crate::http::router(this.state.clone());
+        this
+    }
+
     /// Someone new; their id.
     pub fn person(&self, handle: &str, name: &str, role: &str) -> String {
         let id = format!("per_{handle}");

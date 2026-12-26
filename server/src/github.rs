@@ -483,6 +483,7 @@ async fn finish(state: &AppState, settings: &Settings, purpose: Purpose, next: S
             .map_err(code_of)?
         }
     };
+    crate::planner::people_changed(state);
     Ok((next, vec![auth::session_cookie(state, &session)]))
 }
 

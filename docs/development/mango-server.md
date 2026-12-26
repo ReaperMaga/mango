@@ -170,7 +170,14 @@ interface LoreStatus {
 
 The OIDC issuer is `<publicUrl>/oidc`. Access tokens are ES256 JWTs for one hour: `sub` the person's id, `identity` the handle, `name`,
 `aud: ["https://<host>"]` (the CLI sends a token only to a host its `aud` names). Every `lore login` gets a refresh token of its own, rotated on use;
-a second login never ends the first.
+a second login never ends the first. A login unused for 90 days ends. Revoking a device stops its renewals at once, but an access token it already holds is good until it
+runs out: up to an hour. Admins' tokens also carry `lore: ["admin", "push-protected", "obliterate"]`, Lore's own rights beyond reading and writing.
+`mango-server rotate-key` signs with a new key; the old one stays published for a day.
+
+Lore's server answers a push before it is on the disk and writes 1 to 2 seconds later (its default is 10). Stopped or restarted it writes everything first; killed
+outright or without power in that moment, it forgets the push, and the computer that pushed may not be able to push on by itself.
+Lore's settings are `lore/config/mango.toml` in the data folder, written before every start; `local.toml` beside it is the owner's and never touched. Lore's
+server starts only when this server can reach itself at its public address. Behind a proxy it needs a certificate named in `local.toml`.
 
 ## The phone
 
