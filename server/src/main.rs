@@ -123,6 +123,7 @@ async fn run(plan: Plan) -> Result<(), String> {
     }
     lore::start(&state);
     planner::start(&state);
+    envs::start(&state);
 
     let answering = tokio::spawn(http::serve(listener, tls, state.clone(), router));
     tokio::select! {
@@ -131,6 +132,7 @@ async fn run(plan: Plan) -> Result<(), String> {
     }
     println!("Stopping");
     state.shutdown.cancel();
+    state.envs.shutdown();
     let _ = answering.await;
     state.tasks.close();
     if tokio::time::timeout(Duration::from_secs(20), state.tasks.wait()).await.is_err() {

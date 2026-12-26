@@ -17,6 +17,7 @@ async fn about(_: Caller, State(state): State<AppState>) -> ApiResult<Value> {
     Ok(Json(json!({
         "version": env!("CARGO_PKG_VERSION"),
         "publicUrl": state.config.public_url,
+        "sshPublicKey": state.envs.public_key(),
         "planner": { "url": format!("{}/planner", state.config.public_url) },
         "update": null,
     })))

@@ -49,6 +49,10 @@ pub struct AppState {
     pub shutdown: CancellationToken,
     /// Bump it (`send_modify(|n| *n += 1)`) whenever a sign-in ended or a role changed: streams then check theirs at once.
     pub ended: watch::Sender<u64>,
+    /// The Lore server's supervisor.
+    pub lore: crate::lore::Lore,
+    /// The environments: servers and machines, their terminals, this server's SSH key.
+    pub envs: crate::envs::Envs,
     /// The Planner's event streams.
     pub planner: crate::planner::Live,
     /// Background work the server waits for (up to 20 s) after `shutdown`: spawn on it what must end properly.
@@ -70,6 +74,7 @@ impl AppState {
             .https_only(!cfg!(test))
             .build()
             .map_err(|e| format!("Could not prepare HTTPS requests: {e}"))?;
+        let envs = crate::envs::Envs::new(&config)?;
         Ok(Self {
             config: Arc::new(config),
             db,
@@ -78,6 +83,8 @@ impl AppState {
             http,
             shutdown: CancellationToken::new(),
             ended: watch::channel(0).0,
+            lore: Default::default(),
+            envs,
             planner: Default::default(),
             tasks: TaskTracker::new(),
         })
