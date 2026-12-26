@@ -213,17 +213,15 @@ pub async fn mango_server_drop(app: AppHandle, host_id: String, sign_off: bool) 
 fn drop_entry(ctx: &Ctx, host_id: &str) -> Result<(), String> {
     let dir = join::keys_dir(ctx)?;
     let gone = hosts::update(ctx, |list| {
-        let at = list.iter().position(|h| h.id == host_id && h.direct.is_none());
+        let at = list.iter().position(|h| h.id == host_id);
+        // The user's own go only by their own hand (`env_host_remove`): the key of a machine goes with them.
+        if at.is_some_and(|i| list[i].known_hosts.is_none()) {
+            return Err("That environment is this computer's own, not one from Mango Server.".into());
+        }
         Ok(at.map(|i| list.remove(i)))
     })?;
-    let Some(gone) = gone else { return Ok(()) };
-    if gone.known_hosts.is_some() {
+    if gone.is_some() {
         let _ = std::fs::remove_file(known_hosts_file(&dir, host_id));
-    } else if let Some(m) = &gone.machine {
-        let own = dir.join(host_id);
-        if Path::new(&m.key_file) == own {
-            let _ = std::fs::remove_file(own);
-        }
     }
     Ok(())
 }
@@ -360,6 +358,14 @@ mod tests {
         take_in(&ctx, "m1", Data { name: "New".into(), ..data("machine") }, "agent", &public, &[pin(3)], &[]).unwrap();
         assert_eq!(hosts::load(&ctx).unwrap().len(), 2);
         assert_eq!(hosts::get(&ctx, "m1").unwrap().name, "New");
+
+        // The user's own entry, and the key only it has, are not the server's to take.
+        std::fs::write(keys.join("own"), "key").unwrap();
+        let own = EnvHost { id: "own".into(), known_hosts: None, ..hosts::get(&ctx, "m1").unwrap() };
+        hosts::update(&ctx, |l| { l.push(own); Ok(()) }).unwrap();
+        assert!(drop_entry(&ctx, "own").unwrap_err().contains("own"));
+        assert!(hosts::get(&ctx, "own").is_ok() && keys.join("own").is_file());
+        hosts::update(&ctx, |l| { l.retain(|h| h.id != "own"); Ok(()) }).unwrap();
 
         drop_entry(&ctx, "e1").unwrap();
         assert!(!keys.join("e1.known_hosts").exists() && keys.join(KEY_FILE).is_file(), "the other entry still signs in with the key");

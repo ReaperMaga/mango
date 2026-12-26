@@ -328,6 +328,17 @@ pub struct Asked {
     device: String,
 }
 
+/// The server must be the one whose address was typed. Otherwise a stranger could pass on another server's sign-in page and
+/// code, and get the sign-in the person allows there.
+fn same_server(typed: &str, public_url: &str) -> Result<(), String> {
+    let says = Url::parse(public_url).ok().filter(safe).map(|u| u.origin().ascii_serialization());
+    match says {
+        Some(s) if s == typed => Ok(()),
+        Some(s) => Err(format!("This server says its address is {s}. Connect to that address if it is the one you know.")),
+        None => Err("This server does not say its own address, so Mango can't sign in to it.".into()),
+    }
+}
+
 /// The page to allow this computer on: only the server's own, by its public address.
 fn valid_page(page: &str, public_url: &str) -> bool {
     match (Url::parse(page), Url::parse(public_url)) {
@@ -349,6 +360,7 @@ pub async fn mango_server_connect(app: AppHandle, state: State<'_, MangoServerSt
     let http = Http::new(&url, None)?;
     let about = http.ask(Method::GET, "/api/state", None).await?;
     let public: String = field(&about, "publicUrl").ok_or_else(|| http.stranger())?;
+    same_server(&url, &public)?;
     if field::<bool>(&about, "needsSetup").ok_or_else(|| http.stranger())? {
         return Err(format!("{} is not set up yet. Open {public} in a browser first.", http.host()));
     }

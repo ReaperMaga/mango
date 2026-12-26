@@ -5,10 +5,13 @@ import { t } from '~/i18n'
 import { call, on, openExternal } from '~/composables/useBackend'
 import { useEnvironments } from '~/stores/environments'
 import {
-  emptySync, markRemoved, normalizeSync, offers, planSync, settle, takeIn, unlink, type EnvOffers, type SyncStep,
+  elsewhere, emptySync, markRemoved, normalizeSync, offers, planSync, settle, takeIn, unlink, type EnvOffers, type SyncStep,
 } from '~/utils/serverEnvs'
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+/** An entry without the store's proxies in it, which the preview can't copy. */
+const plain = (h: EnvHost): EnvHost => JSON.parse(JSON.stringify(h))
 
 /** Why a sign-in ended without a connection. */
 export type ServerRefusal = 'denied' | 'expired'
@@ -60,6 +63,12 @@ export const useMangoServer = defineStore('mangoServer', {
   },
 
   actions: {
+    /** Where one's own environment leads while the server has another address for it: that address, else null. */
+    elsewhere(host: EnvHost) {
+      const link = this.linkOf(host.id)
+      return link && elsewhere(host, this.destinations.find(d => d.hostId === host.id), link)
+    },
+
     async load() {
       try {
         const a = await call('mango_server_account', {})
@@ -177,7 +186,7 @@ export const useMangoServer = defineStore('mangoServer', {
     async run(step: SyncStep) {
       const id = step.kind === 'save' ? step.host.id : step.kind === 'drop' ? step.hostId : step.envId
       try {
-        if (step.kind === 'save') await call('env_host_save', { host: step.host })
+        if (step.kind === 'save') await call('env_host_save', { host: plain(step.host) })
         else if (step.kind === 'drop') await this.leave(step.hostId, false)
         else if (step.kind === 'take') await call('mango_server_take', { id: step.envId, linked: this.sync.links.map(l => l.hostId) })
         else await this.put(step.envId, step.base, step.data, step.letIn)
@@ -188,11 +197,11 @@ export const useMangoServer = defineStore('mangoServer', {
       }
     },
 
-    async put(envId: string, base: number, data: SyncedEnv['data'], letIn: string | null, host?: EnvHost) {
+    async put(envId: string, base: number, data: SyncedEnv['data'], letIn: string | null, /** Shared by a click just now. */ host?: EnvHost) {
       const answer = await call('mango_server_put', { id: envId, base, data, letIn })
       const link = this.sync.links.find(l => l.envId === envId)
       const h = data ? host ?? useEnvironments().hosts.find(x => x.id === link?.hostId) ?? null : null
-      await this.note(s => settle(s, envId, answer.entry, answer.conflict, h))
+      await this.note(s => settle(s, envId, answer.entry, answer.conflict, h, !!host))
       return answer
     },
 
@@ -248,6 +257,18 @@ export const useMangoServer = defineStore('mangoServer', {
       return this.at(hostId, async () => {
         await this.leave(hostId, true)
         await this.note(s => unlink(s, hostId))
+      })
+    },
+
+    /** The server has another address for one's own: go there from now on, too. Never without the click. */
+    useThere(hostId: string) {
+      return this.at(hostId, async () => {
+        const [link, host] = [this.linkOf(hostId), useEnvironments().host(hostId)]
+        if (!link || !host || host.knownHosts) return
+        await call('env_host_save', { host: plain({ ...host, ssh: link.data.ssh, port: link.data.port }) })
+        await useEnvironments().load()
+        this.destinations = await call('mango_server_destinations', {})
+        void this.refresh()
       })
     },
 

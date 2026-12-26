@@ -38,6 +38,8 @@ An environment that is already on both sides, even under another name, is recogn
 
 **What stays in step:** the name, the SSH address and port, the public address, the Incus remote and the Tailscale tags. Mango looks when it starts, when its window comes to the front and once a minute, and sends your own changes. When the same entry was changed in two places, the server's newest version counts.
 
+**Your own entries stay yours.** The server never changes where one of your own environments leads, and never removes one from your computer. If an admin gives a shared one another address, its row says so, and **Use that address** takes it over. An environment you *added* from the server follows the server, so only connect to a server whose admins you trust.
+
 **What does not travel:**
 
 - **Private keys.** The server has one key of its own and every computer has its own. Only public keys go anywhere.
@@ -51,8 +53,8 @@ An environment that is already on both sides, even under another name, is recogn
 | You choose | What happens |
 | --- | --- |
 | **Remove from this computer** (one you added from the server) | It leaves this computer's list, and this computer's key comes off the machine. The server and everyone else keep it |
-| **Remove from the server** | It leaves the shared list, and with it the computers that added it from there. Your own entry stays |
-| **Remove from Mango** in Environments, for one of your own that is shared | It leaves this computer and the shared list |
+| **Remove from the server** | It leaves the shared list, and with it the computers that added it from there. Your own entry stays, and so does anyone else's own |
+| **Remove from Mango** in Environments, for one you shared | It leaves this computer and the shared list |
 
 None of these deletes a container or anything else on a machine; only keys are taken off.
 

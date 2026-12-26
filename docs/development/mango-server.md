@@ -91,6 +91,7 @@ password (they came by GitHub) sets one without `currentPassword`. A new passwor
    device's own `ssh-ed25519 AAAA…` line, a phone's too (null only for `lore`).
 2. The browser opens `verificationUrl` (`<publicUrl>/device?code=ABCD-EFGH`). `GET /api/device/requests/{userCode}` →
    `{ userCode, kind, name, createdAt, address }` (`address`: the IP address the request came from, to show whoever is asked); `POST /api/device/requests/{userCode}` `{ allow: boolean }`, signed in.
+   The desktop and the phone refuse a server whose `publicUrl` is not the address typed: it could be passing on another server's page and code.
 3. `POST /api/device/poll` `{ deviceCode }` → `{ status: 'pending' }`, `{ status: 'denied' }`, `{ status: 'expired' }` or
    `{ status: 'ok', token, me, deviceId }` (once).
 
@@ -146,7 +147,9 @@ Revoking a device takes its key off every machine, and says which it could not r
 someone else's and are never synced. The entry's `id` is the environment's id on every computer that did not have it already.
 A machine added in the dashboard is in the list at once; one added on a desktop is offered there and shared with a click, never by itself. A delete here
 never deletes an instance, only the entry. The desktop pins an entry it took to `hostKeys` alone (`EnvHost.known_hosts`, `ssh::pin_name`), so a machine that
-answers with another key is refused. The same machine under two ids is recognised by address, port, kind and instance, and mapped rather than listed twice.
+answers with another key is refused. A computer's own entries are not the server's to steer: it never changes where one leads and never takes one off the
+list (removed there, it is only no longer in step); what was taken from the server follows it in both. The server's key follows an entry to a new address only
+when it was shared from that computer. The same machine under two ids is recognised by address, port, kind and instance, and mapped rather than listed twice.
 
 ### Server, Lore, Planner
 

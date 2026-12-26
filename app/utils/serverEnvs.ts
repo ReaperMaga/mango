@@ -8,7 +8,11 @@ import type { EnvDestination, ServerLink, ServerSync, SyncedEnv, SyncedEnvData, 
  *
  * - Nothing goes onto a machine without a click: what is only on one side is offered (`offers`), never shared or added.
  * - The same machine under two ids is one environment (`sameEnv`): it is mapped, and each side keeps its own way there.
- * - Changed on both sides: the server's newest counts. Removed on the server: it leaves the list, and nothing else happens.
+ * - Changed on both sides: the server's newest counts.
+ * - The server is not trusted with the user's own entries (`!isTaken`): it never says where one leads and never takes one
+ *   off the list. Moved there, the row says so (`elsewhere`) and the person decides; removed there, it is only no longer in step.
+ *   What was taken from the server follows it, in both.
+ * - The server's key follows an entry to a new address only when it was shared from here (`ServerLink.shared`).
  * - An entry the server forgot (set back to an older copy) is no removal: it stays here and is offered again.
  */
 
@@ -48,7 +52,7 @@ export function normalizeSync(v: unknown): ServerSync {
   const links = (Array.isArray(v.links) ? v.links : []).flatMap((l): ServerLink[] => {
     const data = isObject(l) ? readData(l.data) : null
     if (!isObject(l) || !data || typeof l.hostId !== 'string' || typeof l.envId !== 'string' || typeof l.rev !== 'number' || !isObject(l.local) || typeof l.local.ssh !== 'string') return []
-    return [{ hostId: l.hostId, envId: l.envId, rev: l.rev, data, local: { ssh: l.local.ssh, port: typeof l.local.port === 'number' ? l.local.port : null } }]
+    return [{ hostId: l.hostId, envId: l.envId, rev: l.rev, data, local: { ssh: l.local.ssh, port: typeof l.local.port === 'number' ? l.local.port : null }, ...(l.shared === true ? { shared: true } : {}) }]
   })
   return {
     rev: typeof v.rev === 'number' ? v.rev : 0,
@@ -116,12 +120,12 @@ export function dataOf(h: EnvHost, dest: EnvDestination | undefined, link?: Serv
   }
 }
 
-/** Entry `h` with what the server says of it. How this computer gets there is only replaced when `moved`. */
-export function applyData(h: EnvHost, data: SyncedEnvData, moved: boolean): EnvHost {
+/** Entry `h` with what the server says of it; where it leads is the server's word only for one taken from there. */
+export function applyData(h: EnvHost, data: SyncedEnvData): EnvHost {
   return {
     ...h,
     name: data.name,
-    ...(moved ? { ssh: data.ssh, port: data.port } : {}),
+    ...(isTaken(h) ? { ssh: data.ssh, port: data.port } : {}),
     publicAddress: data.publicAddress,
     incusRemote: h.machine ? null : data.incusRemote,
     tailscale: data.tailscaleTags ? { tags: [...data.tailscaleTags], authKeyFile: h.tailscale?.authKeyFile ?? null } : null,
@@ -134,14 +138,15 @@ export function applyData(h: EnvHost, data: SyncedEnvData, moved: boolean): EnvH
 export type SyncStep =
   /** Save this entry here: the server has it newer. */
   | { kind: 'save'; host: EnvHost }
-  /** Take it off this computer's list, and nothing else. */
+  /** Take one that came from the server off this computer's list, and nothing else. */
   | { kind: 'drop'; hostId: string }
   /** The server moved it: ask to be let in there again. */
   | { kind: 'take'; envId: string }
   /** Tell the server. `letIn`: it goes somewhere new, so the server's key has to go there first, over this entry's access. */
   | { kind: 'put'; envId: string; base: number; data: SyncedEnvData | null; letIn: string | null }
 
-const linkTo = (h: EnvHost, e: SyncedEnv, data: SyncedEnvData): ServerLink => ({ hostId: h.id, envId: e.id, rev: e.rev, data, local: localOf(h) })
+const linkTo = (h: EnvHost, e: SyncedEnv, data: SyncedEnvData, shared = false): ServerLink =>
+  ({ hostId: h.id, envId: e.id, rev: e.rev, data, local: localOf(h), ...(shared ? { shared } : {}) })
 
 /** The server's answer taken in. One that starts over (its counter went back) replaces everything. */
 export function takeIn(sync: ServerSync, read: SyncedEnvs): ServerSync {
@@ -169,23 +174,26 @@ export function planSync(sync: ServerSync, hosts: EnvHost[], dests: EnvDestinati
     // Gone here without a removal (a damaged or replaced list): the server's stays, and is offered again.
     if (!h || !e) continue
     if (!e.data) {
+      if (!isTaken(h)) continue
       steps.push({ kind: 'drop', hostId: h.id })
       met.add(h.id)
       continue
     }
+    const moved = e.data.ssh !== link.data.ssh || e.data.port !== link.data.port
+    // Never shared from here, and one side went elsewhere: two machines now.
+    if (!isTaken(h) && !link.shared && (moved || !stays(h, link)) && !meets(h, dest(h.id), e.data)) continue
     met.add(h.id)
     if (!sameData(e.data, link.data)) {
-      const moved = e.data.ssh !== link.data.ssh || e.data.port !== link.data.port
-      const next = applyData(h, e.data, moved && !isTaken(h))
+      const next = applyData(h, e.data)
       steps.push({ kind: 'save', host: next })
       if (moved && isTaken(h)) steps.push({ kind: 'take', envId: e.id })
-      links.push(linkTo(next, e, e.data))
+      links.push(linkTo(next, e, e.data, link.shared))
       continue
     }
     const now = dataOf(h, dest(h.id), link)
     if (now && !sameData(now, link.data)) {
-      const moved = now.ssh !== link.data.ssh || now.port !== link.data.port
-      steps.push({ kind: 'put', envId: e.id, base: e.rev, data: now, letIn: moved ? h.id : null })
+      const goes = now.ssh !== link.data.ssh || now.port !== link.data.port
+      steps.push({ kind: 'put', envId: e.id, base: e.rev, data: now, letIn: goes ? h.id : null })
     }
     links.push({ ...link, rev: e.rev })
   }
@@ -197,13 +205,13 @@ export function planSync(sync: ServerSync, hosts: EnvHost[], dests: EnvDestinati
     steps.push({ kind: 'put', envId: id, base: e.rev, data: null, letIn: null })
   }
 
-  // On both sides already, and never met: by its id, or by being the same place.
+  // On both sides already, and never met: one's own by being the same place, one taken before by its id.
   for (const e of sync.entries) {
     if (!e.data || removed.includes(e.id) || links.some(l => l.envId === e.id)) continue
-    const h = hosts.find(x => !met.has(x.id) && canSync(x) && (x.id === e.id || meets(x, dest(x.id), e.data!)))
+    const h = hosts.find(x => !met.has(x.id) && canSync(x) && (isTaken(x) ? x.id === e.id : meets(x, dest(x.id), e.data!)))
     if (!h || (h.machine ? 'machine' : 'incus') !== e.data.kind) continue
     met.add(h.id)
-    const next = applyData(h, e.data, false)
+    const next = applyData(h, e.data)
     const now = dataOf(h, dest(h.id))
     if (!now || !sameData({ ...now, ssh: e.data.ssh, port: e.data.port, instance: e.data.instance }, e.data)) steps.push({ kind: 'save', host: next })
     links.push(linkTo(next, e, e.data))
@@ -218,20 +226,31 @@ function meets(h: EnvHost, dest: EnvDestination | undefined, data: SyncedEnvData
   return !!own && sameEnv(own, data)
 }
 
-/** The notes after a `put` and the server's answer (`entry` null: there is none). `h`: the entry here, when there is one. */
-export function settle(sync: ServerSync, envId: string, entry: SyncedEnv | null, conflict: boolean, h: EnvHost | null): ServerSync {
+/** Where one's own entry `h` leads, when the server has another address for it; else null. */
+export function elsewhere(h: EnvHost, dest: EnvDestination | undefined, link: ServerLink): SyncedEnvData | null {
+  if (isTaken(h)) return null
+  const own = dataOf(h, dest)
+  return own && !sameEnv({ ...own, instance: link.data.instance }, link.data) ? own : null
+}
+
+/**
+ * The notes after a `put` and the server's answer (`entry` null: there is none). `h`: the entry here, when there is one;
+ * `shared`: the person just shared it.
+ */
+export function settle(sync: ServerSync, envId: string, entry: SyncedEnv | null, conflict: boolean, h: EnvHost | null, shared = false): ServerSync {
   const entries = [...sync.entries.filter(e => e.id !== envId), ...(entry ? [entry] : [])]
   // The server had a newer one: the next plan sees it as changed there, or as gone.
   if (conflict) return { ...sync, entries, removed: sync.removed.filter(id => id !== envId) }
   const others = sync.links.filter(l => l.envId !== envId && l.hostId !== h?.id)
-  const link = h && entry?.data ? [linkTo(h, entry, entry.data)] : []
+  const was = sync.links.some(l => l.envId === envId && l.hostId === h?.id && l.shared)
+  const link = h && entry?.data ? [linkTo(h, entry, entry.data, shared || was)] : []
   return { ...sync, entries, links: [...others, ...link], removed: sync.removed.filter(id => id !== envId) }
 }
 
-/** Entry `h` was removed here: the server is told with the next plan, when it is one of its. */
+/** One's own entry was removed here: the server is told with the next plan, when it was shared from here. */
 export function markRemoved(sync: ServerSync, hostId: string): ServerSync {
   const link = sync.links.find(l => l.hostId === hostId)
-  if (!link) return sync
+  if (!link?.shared) return unlink(sync, hostId)
   return { ...sync, links: sync.links.filter(l => l !== link), removed: [...sync.removed.filter(id => id !== link.envId), link.envId] }
 }
 

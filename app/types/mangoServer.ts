@@ -33,6 +33,8 @@ export interface ServerLink {
   data: SyncedEnvData
   /** How this computer gets there when that is the case: an alias of its own, say. While it stays, `data` has the address. */
   local: { ssh: string; port: number | null }
+  /** The person shared it from here, so the server's key may follow it. Otherwise both sides only have the same machine. */
+  shared?: boolean
 }
 
 /** What a computer keeps between looks at the server. */

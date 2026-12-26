@@ -70,6 +70,8 @@ export const mangoServer = {
     loading: 'Чтение списка…',
     taken: 'Взято с сервера',
     own: 'Ваше собственное',
+    elsewhere: 'На сервере указан адрес {address}.',
+    useThere: 'Использовать этот адрес',
     open: 'Открыть',
     removeHere: 'Убрать с этого компьютера',
     removeThere: 'Убрать с сервера',

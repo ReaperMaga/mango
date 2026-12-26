@@ -348,7 +348,7 @@ export function askRemove(hostId: string) {
   const server = useMangoServer()
   // Taken from Mango Server: only this computer lets go of it. The user's own, shared there, goes from there too.
   const taken = !!host.knownHosts
-  const shared = !taken && !!server.linkOf(hostId)
+  const shared = !taken && !!server.linkOf(hostId)?.shared
   useWorkspace().confirm = {
     title: t(host.direct ? 'envs.instance.leaveTitle' : 'envs.server.removeTitle', { name }),
     body: taken

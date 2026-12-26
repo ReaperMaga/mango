@@ -23,6 +23,7 @@ const at = (ssh: string, port: number | null) => (port && port !== 22 ? `${ssh}:
 const linked = computed(() => server.sync.links
   .map(link => ({ link, host: envs.host(link.hostId) }))
   .filter((x): x is typeof x & { host: EnvHost } => !!x.host)
+  .map(x => ({ ...x, own: server.elsewhere(x.host) }))
   .sort((a, b) => a.host.name.localeCompare(b.host.name)))
 const known = computed(() => server.sync.rev > 0 || !!server.look?.envs)
 
@@ -45,20 +46,21 @@ const menu = (host: EnvHost): MenuItem[] => [
 <template>
   <SettingsGroup :title="t('settings.server.envs.title')" :aside="linked.length && server.look ? t(server.look.state === 'ok' ? 'settings.server.envs.aside' : 'settings.server.envs.asideThen') : undefined" :note="linked.length ? undefined : t(known ? 'settings.server.envs.none' : 'settings.server.envs.loading')">
     <SettingsItem
-      v-for="{ link, host } in linked"
+      v-for="{ link, host, own } in linked"
       :key="link.envId"
       :name="host.name"
     >
       <template #icon><HardDrive v-if="host.machine" /><Server v-else /></template>
-      <template #meta><span class="m-mono addr selectable">{{ at(link.data.ssh, link.data.port) }}</span> · {{ t(host.knownHosts ? 'settings.server.envs.taken' : 'settings.server.envs.own') }}</template>
+      <template #meta><span class="m-mono addr selectable">{{ at((own ?? link.data).ssh, (own ?? link.data).port) }}</span> · {{ t(host.knownHosts ? 'settings.server.envs.taken' : 'settings.server.envs.own') }}</template>
       <UiStatus v-if="server.busy[host.id] || server.busy[link.envId]" tone="busy" role="status">{{ t('settings.server.envs.working') }}</UiStatus>
       <UiMenu :items="menu(host)" placement="bottom-end" :width="232" :label="t('settings.server.more', { name: host.name })">
         <template #default="{ toggle, open }">
           <UiIconButton :label="t('settings.server.more', { name: host.name })" :active="open" aria-haspopup="menu" :aria-expanded="open" @click="toggle"><Ellipsis /></UiIconButton>
         </template>
       </UiMenu>
-      <template v-if="server.errors[host.id] ?? server.errors[link.envId]" #below>
-        <p class="bad selectable" role="alert">{{ server.errors[host.id] ?? server.errors[link.envId] }}</p>
+      <template v-if="own || (server.errors[host.id] ?? server.errors[link.envId])" #below>
+        <p v-if="own" class="say">{{ t('settings.server.envs.elsewhere', { address: at(link.data.ssh, link.data.port) }) }} <button type="button" class="link" :disabled="server.busy[host.id]" @click="server.useThere(host.id)">{{ t('settings.server.envs.useThere') }}</button></p>
+        <p v-if="server.errors[host.id] ?? server.errors[link.envId]" class="bad selectable" role="alert">{{ server.errors[host.id] ?? server.errors[link.envId] }}</p>
       </template>
     </SettingsItem>
   </SettingsGroup>
@@ -84,5 +86,7 @@ const menu = (host: EnvHost): MenuItem[] => [
 
 <style scoped>
 .addr { font-size: var(--text-xs); }
+.say { margin: 0; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--fg-muted); text-wrap: pretty; }
+.link { font: inherit; color: var(--fg); border-radius: var(--radius-xs); text-decoration: underline; text-underline-offset: 3px; }
 .bad { margin: 0; color: var(--ripe-error-fg); text-wrap: pretty; }
 </style>

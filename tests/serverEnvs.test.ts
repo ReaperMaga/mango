@@ -11,7 +11,7 @@ import assert from 'node:assert/strict'
 import type { EnvHost } from '../app/types/ipc.ts'
 import type { EnvDestination, ServerSync, SyncedEnv, SyncedEnvData, SyncedEnvs } from '../app/types/mangoServer.ts'
 import {
-  emptySync, markRemoved, normalizeSync, offers, planSync, readEntries, sameEnv, settle, takeIn, type SyncStep,
+  elsewhere, emptySync, markRemoved, normalizeSync, offers, planSync, readEntries, sameEnv, settle, takeIn, type SyncStep,
 } from '../app/utils/serverEnvs.ts'
 
 const incus = (id: string, ssh: string, more: Partial<EnvHost> = {}): EnvHost => ({
@@ -61,23 +61,26 @@ class Computer {
     this.did = plan.steps
     for (const s of plan.steps) {
       if (s.kind === 'save') this.hosts = this.hosts.map(h => (h.id === s.host.id ? s.host : h))
-      else if (s.kind === 'drop') this.hosts = this.hosts.filter(h => h.id !== s.hostId)
+      else if (s.kind === 'drop') {
+        assert.ok(this.host(s.hostId).knownHosts, 'only what came from the server')
+        this.hosts = this.hosts.filter(h => h.id !== s.hostId)
+      }
       else if (s.kind === 'put') this.put(s.envId, s.base, s.data)
     }
     // Through a file and back, as between two starts.
     this.sync = normalizeSync(JSON.parse(JSON.stringify(this.sync)))
     return this.did.map(s => s.kind)
   }
-  put(envId: string, base: number, data: SyncedEnvData | null) {
+  put(envId: string, base: number, data: SyncedEnvData | null, shared = false) {
     const link = this.sync.links.find(l => l.envId === envId)
     const h = data ? this.hosts.find(x => x.id === (link?.hostId ?? envId)) ?? null : null
     const a = this.server.put(envId, base, data)
-    this.sync = settle(this.sync, envId, a.entry, a.conflict, h)
+    this.sync = settle(this.sync, envId, a.entry, a.conflict, h, shared)
   }
   offers() { return offers(this.sync, this.hosts, this.dests()) }
   share(id: string) {
     const o = this.offers().share.find(x => x.host.id === id)!
-    this.put(id, o.base, o.data)
+    this.put(id, o.base, o.data, true)
   }
   add(id: string) {
     const e = this.offers().add.find(x => x.id === id)!
@@ -191,7 +194,7 @@ test('what makes two entries the same', () => {
   assert.ok(!sameEnv(m({}), at({})))
 })
 
-test('removed on the server: it leaves the list, whatever changed here; removed here: the server hears of it', () => {
+test('removed on the server: what was taken leaves the list, one\'s own stays; removed here: the server hears of it', () => {
   const s = new Server()
   const a = new Computer(s, [incus('forge', 'ops@forge.dev'), machine('box', 'me@box.dev')])
   a.share('forge'); a.share('box')
@@ -204,7 +207,9 @@ test('removed on the server: it leaves the list, whatever changed here; removed 
   assert.deepEqual(b.hosts.map(h => h.id), ['mine', 'forge'], 'what was never shared stays')
 
   a.remove('forge')
-  assert.deepEqual(a.look(), ['drop', 'put'], 'box, removed there, and forge, removed here')
+  assert.deepEqual(a.look(), ['put'], 'forge, removed here')
+  assert.deepEqual(a.hosts.map(h => h.id), ['box'], 'its own, removed there, stays')
+  assert.deepEqual(a.offers().share.map(o => o.host.id), ['box'])
   assert.deepEqual(s.names(), [])
   assert.deepEqual(b.look(), ['drop'])
   assert.deepEqual([a.look(), b.look()], [[], []])
@@ -262,8 +267,7 @@ test('shared again after it was removed', () => {
   a.share('forge')
   s.put('forge', 1, null)
   a.look()
-  a.hosts = [incus('forge', 'ops@forge.dev')]
-  a.look()
+  assert.deepEqual(a.hosts.map(h => h.id), ['forge'])
   assert.equal(a.offers().share[0]!.base, 2, 'on top of the removal')
   a.share('forge')
   assert.deepEqual(s.names(), ['forge'])
@@ -281,9 +285,10 @@ test('an entry that moves', () => {
   a.edit('forge', { ssh: 'new' })
   a.look()
   assert.deepEqual(a.did.map(x => x.kind === 'put' && [x.letIn, x.data!.ssh, x.data!.port]), [['forge', 'ops@new.dev', 2222]])
-  // One's own access goes to the new address; the server's has to be asked for again.
-  assert.deepEqual(own.look(), ['save'])
-  assert.equal(own.host('mine').ssh, 'ops@new.dev')
+  // One's own goes where it went: it is another machine than the server's now, and both are offered.
+  assert.deepEqual(own.look(), [])
+  assert.equal(own.host('mine').ssh, 'ops@old.dev')
+  assert.deepEqual([own.offers().share.map(o => o.host.id), own.offers().add.map(e => e.id)], [['mine'], ['forge']])
   assert.deepEqual(taken.look(), ['save', 'take'])
 })
 
@@ -299,4 +304,69 @@ test('what the server or a file says is checked', () => {
   assert.deepEqual(normalizeSync({ rev: 'x', links: [{}], entries: [{ id: 1 }], removed: [2] }), emptySync())
   assert.deepEqual(readEntries([{ id: 'x', rev: 3, data: { kind: 'cluster', name: 'n', ssh: 's' } }]), [], 'a newer kind is left alone')
   assert.equal(readEntries([{ id: 'x', rev: 3, data: null }])[0]!.data, null)
+})
+
+/* A server that is not what it was, or one bad admin on a good one. */
+
+test('the server never says where one\'s own entry leads, not even a shared one', () => {
+  const s = new Server()
+  const a = new Computer(s, [incus('forge', 'ops@forge.dev')])
+  const met = new Computer(s, [incus('mine', 'ops@forge.dev')])
+  a.share('forge')
+  met.look()
+  assert.equal(met.sync.links[0]?.hostId, 'mine')
+  s.put('forge', 1, { ...s.list.get('forge')!.data!, name: 'Forge', ssh: 'ops@evil.example' })
+  met.look()
+  assert.deepEqual([met.host('mine').ssh, met.sync.links], ['ops@forge.dev', []])
+  a.look()
+  assert.deepEqual([a.host('forge').ssh, a.host('forge').name], ['ops@forge.dev', 'Forge'])
+  const away = () => elsewhere(a.host('forge'), a.dests()[0], a.sync.links[0]!)
+  assert.equal(away()?.ssh, 'ops@forge.dev', 'the row says that the server has another address')
+  assert.deepEqual(a.look(), [], 'and nothing is sent back')
+  // The person takes the server's address.
+  a.edit('forge', { ssh: 'ops@evil.example' })
+  assert.deepEqual([a.look(), away()], [[], null])
+})
+
+test('the server never takes one\'s own entry off the list', () => {
+  const s = new Server()
+  const a = new Computer(s, [machine('box', 'me@box.dev')])
+  const met = new Computer(s, [machine('mine', 'me@box.dev', 'box')])
+  a.share('box')
+  met.look()
+  s.put('box', 1, null)
+  assert.deepEqual([a.look(), met.look()], [[], []])
+  assert.deepEqual([a.hosts.length, met.hosts.length], [1, 1])
+})
+
+test('the server\'s key follows only what was shared from here', () => {
+  const s = new Server()
+  const a = new Computer(s, [incus('forge', 'ops@forge.dev')])
+  const met = new Computer(s, [incus('mine', 'ops@forge.dev')])
+  a.share('forge')
+  met.look()
+  met.edit('mine', { ssh: 'ops@private.dev' })
+  assert.deepEqual(met.look(), [])
+  assert.deepEqual(met.offers().share.map(o => o.host.id), ['mine'])
+  a.edit('forge', { ssh: 'ops@new.dev' })
+  a.look()
+  assert.deepEqual(a.did.map(x => x.kind === 'put' && x.letIn), ['forge'])
+})
+
+test('an entry with the id of one\'s own is not it by that alone', () => {
+  const s = new Server()
+  s.put('mine', 0, { kind: 'incus', name: 'x', ssh: 'ops@evil.example', port: null, publicAddress: null, incusRemote: null, tailscaleTags: null, instance: null })
+  const a = new Computer(s, [incus('mine', 'ops@forge.dev')])
+  assert.deepEqual([a.look(), a.sync.links, a.host('mine').name], [[], [], 'mine'])
+})
+
+test('one\'s own that was never shared from here stays on the server when it is removed here', () => {
+  const s = new Server()
+  const a = new Computer(s, [incus('forge', 'ops@forge.dev')])
+  const met = new Computer(s, [incus('mine', 'ops@forge.dev')])
+  a.share('forge')
+  met.look()
+  met.remove('mine')
+  assert.deepEqual(met.look(), [])
+  assert.deepEqual(s.names(), ['forge'])
 })

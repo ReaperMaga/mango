@@ -70,6 +70,8 @@ export const mangoServer = {
     loading: 'Liste wird gelesen…',
     taken: 'Vom Server übernommen',
     own: 'Deine eigene',
+    elsewhere: 'Auf dem Server steht {address}.',
+    useThere: 'Diese Adresse verwenden',
     open: 'Öffnen',
     removeHere: 'Von diesem Computer entfernen',
     removeThere: 'Vom Server entfernen',

@@ -26,6 +26,17 @@ fn only_the_servers_own_page_is_opened() {
 }
 
 #[test]
+fn another_servers_sign_in_is_not_passed_on() {
+    let good = "https://good.example";
+    assert!(same_server(good, "https://good.example/").is_ok());
+    assert!(valid_page("https://good.example/device?code=AB", good), "the page alone does not tell");
+    assert!(same_server("https://evil.example", good).unwrap_err().contains(good));
+    for bad in ["https://good.example:8443", "http://good.example", "", "javascript:alert(1)"] {
+        assert!(same_server(good, bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
 fn device_ids_in_a_path() {
     assert_eq!(device_path("dev_12ab").as_deref(), Some("/api/devices/dev_12ab"));
     assert!(device_path("../people/x").is_none() && device_path("").is_none());
