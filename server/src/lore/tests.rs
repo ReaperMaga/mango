@@ -304,3 +304,42 @@ async fn orders_of_an_admin_no_more_are_not_obeyed() {
     assert_eq!(settings(State(s.state.clone()), Admin(was), Input(Settings { port: 41500 })).await.unwrap_err().code, "unauthorized");
     assert_eq!(s.state.lore.status().port, 41337);
 }
+
+/// Someone else on Lore's port, by TCP or by UDP alone, is said in words, and another port gets out of it.
+#[tokio::test]
+async fn a_port_another_program_has_is_named() {
+    let ours = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let s = Server::at(&format!("http://localhost:{}", ours.local_addr().unwrap().port()));
+    tokio::spawn(crate::http::serve(ours, None, s.state.clone(), s.router.clone()));
+    pretend(&dir(&s.state));
+    let tcp = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let udp = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let (tcp, udp) = (tcp.local_addr().unwrap().port(), (udp.local_addr().unwrap().port(), udp));
+    let free = {
+        let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        probe.local_addr().unwrap().port()
+    };
+    s.sql("UPDATE lore SET version = '9.9.9', port = ?1, wanted = 1", &[&tcp]);
+    let ada = s.browser(&s.person("ada", "Ada", "admin"));
+    start(&s.state);
+    let problem = async || {
+        for _ in 0..200 {
+            if let Some(p) = s.state.lore.status().problem {
+                return p;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("{:?}", s.state.lore.status());
+    };
+    let taken = |port: u16| format!("Port {port} is already used by another program on this server. Stop that program or pick another port.");
+    assert_eq!(problem().await, taken(tcp));
+    assert_eq!(s.state.lore.status().state, LoreState::Starting);
+    let pick = async |port: u16| assert_eq!(s.ask(&ada, "PUT", "/api/lore/settings", format!(r#"{{"port":{port}}}"#)).await.0, StatusCode::OK);
+    pick(udp.0).await;
+    assert_eq!(problem().await, taken(udp.0));
+    // On a free one it is started: here a program that is no Lore server and ends at once.
+    pick(free).await;
+    let why = problem().await;
+    assert!(why.starts_with("The Lore server ended by itself"), "{why}");
+    s.state.shutdown.cancel();
+}

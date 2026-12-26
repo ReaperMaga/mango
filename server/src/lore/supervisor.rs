@@ -329,7 +329,8 @@ impl Supervisor {
     async fn launch(&mut self) {
         let Some(version) = self.saved.version.clone() else { return };
         let lore = dir(&self.state);
-        let own_certificate = std::fs::read_to_string(lore.join("config/local.toml")).is_ok_and(|t| has_certificate(&t));
+        let own = std::fs::read_to_string(lore.join("config/local.toml")).unwrap_or_default();
+        let own_certificate = has_certificate(&own);
         let cert = self.certs.borrow_and_update().clone();
         if self.state.config.is_https() && cert.is_none() && !own_certificate {
             let problem = if self.state.config.behind_proxy {
@@ -344,6 +345,13 @@ impl Supervisor {
         }
         if let Err(problem) = self.prepare(&lore, cert.as_ref().filter(|_| !own_certificate)).await {
             return self.failed(problem);
+        }
+        // After `prepare`, which ends a server of ours that was left over. With an address of the owner's own, Lore has to find out.
+        if !names_host(&own) && port_is_taken(host(&self.state), self.saved.port) {
+            return self.wait_for(format!(
+                "Port {} is already used by another program on this server. Stop that program or pick another port.",
+                self.saved.port
+            ));
         }
         let mut command = Command::new(install::binary(&lore, &version));
         // Nothing of ours reaches it: `LORE__…` variables would change its settings.
@@ -426,6 +434,28 @@ fn has_certificate(local: &str) -> bool {
     local.lines().map(str::trim).any(|l| l.starts_with("[server.quic.certificate]"))
 }
 
+/// Whether the owner's own settings make Lore listen on another address.
+fn names_host(local: &str) -> bool {
+    local.lines().filter_map(|l| l.split_once('=')).any(|(key, _)| key.trim().trim_matches('"').rsplit('.').next() == Some("host"))
+}
+
+/// Whether something else has the port. Lore needs it twice: UDP for content, TCP for the rest. Its own words for it are
+/// "transport error". Any other trouble with the port is left for Lore to report.
+fn port_is_taken(host: &str, port: u16) -> bool {
+    let tcp = std::net::TcpListener::bind((host, port)).map(drop);
+    let udp = std::net::UdpSocket::bind((host, port)).map(drop);
+    [tcp, udp].into_iter().any(|r| r.is_err_and(|e| e.kind() == std::io::ErrorKind::AddrInUse))
+}
+
+/// Where Lore listens. Plain HTTP means loopback: then Lore has no certificate either, and stays there too.
+fn host(state: &AppState) -> &'static str {
+    if state.config.is_https() {
+        "0.0.0.0"
+    } else {
+        "127.0.0.1"
+    }
+}
+
 /// A string as TOML has it: JSON's escapes are a part of TOML's.
 fn quoted(s: impl AsRef<str>) -> String {
     Value::from(s.as_ref()).to_string()
@@ -438,8 +468,7 @@ pub(super) const LOCAL: &str = "\
 ";
 
 pub(super) fn settings(state: &AppState, port: u16, lore: &Path, cert: Option<&CertFiles>) -> String {
-    // Plain HTTP means loopback: then Lore has no certificate either, and stays there too.
-    let host = if state.config.is_https() { "0.0.0.0" } else { "127.0.0.1" };
+    let host = host(state);
     let store = quoted(lore.join("store").to_string_lossy());
     let certificate = match cert.filter(|_| state.config.is_https()) {
         Some(c) => {
@@ -507,4 +536,17 @@ format = "text"
         audience = quoted(crate::oidc::audience(state)),
         client = crate::oidc::CLIENT_ID,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_address_of_the_owners_own_is_noticed() {
+        assert!(!names_host(LOCAL));
+        assert!(!names_host("[server.quic]\n# host = \"10.0.0.1\"\nhostname = \"a\""));
+        assert!(names_host("[server.quic]\nhost = \"10.0.0.1\""));
+        assert!(names_host("server.grpc.host=\"10.0.0.1\""));
+    }
 }
