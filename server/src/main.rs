@@ -2,6 +2,7 @@ mod api;
 mod auth;
 mod backup;
 mod db;
+mod domain;
 mod envs;
 mod files;
 mod github;
@@ -36,6 +37,7 @@ fn main() -> ExitCode {
         Command::ResetPassword { data, handle } => reset_password(&data.data_dir, &handle),
         Command::RotateKey(dir) => rotate_key(&dir.data_dir),
         Command::Backup(dir) => backup(&dir.data_dir),
+        Command::Domain { domain, write } => runtime().and_then(|r| domain::run(r, domain, write.as_deref())),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

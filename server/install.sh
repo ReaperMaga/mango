@@ -28,7 +28,8 @@ usage() {
   cat <<'EOF'
 Installs or updates Mango Server. Run it as root.
 
-  --domain NAME       the address people use, e.g. mango.example.com (asked for when left out)
+  --domain NAME       the address people use, e.g. mango.example.com. Left out, the setup asks for it and helps with its
+                      DNS record: at Cloudflare it can add it for you
   --email ADDRESS     where Let's Encrypt may write to about the certificate
   --behind-proxy      a proxy on this server does HTTPS: listen on 127.0.0.1:8480 only
   --local             no domain and no HTTPS, for this computer only (http://localhost:8480)
@@ -61,13 +62,24 @@ ask() {
 can_ask() { (: </dev/tty >/dev/tty) 2>/dev/null; }
 
 ask_domain() {
-  can_ask || die 'Name the address people use with --domain mango.example.com (or --local to try it on this computer).'
   while :; do
     ask 'Domain people reach this server at (its DNS must point here), e.g. mango.example.com: '
     domain=$(printf '%s' "$answer" | tr '[:upper:]' '[:lower:]')
     valid_domain "$domain" && return
     say 'That is not a domain name.' >/dev/tty
   done
+}
+
+# With the program's own setup, which also gets the name to lead here (sudo mango-server domain does it again).
+set_up_domain() {
+  if "$BINARY" domain --help >/dev/null 2>&1; then
+    "$BINARY" domain --write "$work/domain" </dev/tty 2>/dev/tty || die 'The setup was not finished, and nothing runs yet. Run this installer again to go on.'
+    domain=$(cat "$work/domain")
+    valid_domain "$domain" || die "$domain is not a domain name."
+  else
+    ask_domain # an older release
+  fi
+  url=https://$domain
 }
 
 # One of the settings there already.
@@ -275,7 +287,9 @@ look_ahead() {
   case $mode in
     https)
       port_is_free "$port" || die 'Something else on this server uses port 443 already. Let that web server pass the domain on to Mango Server and install with --behind-proxy.'
-      getent ahosts "$domain" >/dev/null 2>&1 || warn "$domain has no address in DNS yet. The certificate comes once it points to this server."
+      # Not asked while it is still to be set up: a "no such name" would be remembered.
+      [ -z "$domain" ] || getent ahosts "$domain" >/dev/null 2>&1 ||
+        warn "$domain has no address in DNS yet. The certificate comes once it points to this server. This helps: sudo mango-server domain $domain"
       ;;
     *) port_is_free "$port" || die "Something else on this server uses port $port already." ;;
   esac
@@ -298,6 +312,7 @@ start() {
   systemctl daemon-reload
   systemctl enable --quiet mango-server
   systemctl restart mango-server || true
+  [ "$mode" != https ] || [ "$own_cert" = yes ] || say 'Starting, and getting the HTTPS certificate'
   tries=0
   limit=30
   [ "$mode" != https ] || limit=90
@@ -332,6 +347,8 @@ finish() {
     say "Mango Server $version runs at $url"
   elif [ "$mode" = https ]; then
     warn "Mango Server $version runs, but $url has no certificate yet. The domain must point to this server and port 443 must be open to the internet. It keeps trying; journalctl -u mango-server says how it goes."
+    why=$(journalctl -u mango-server -n 200 --no-pager -o cat 2>/dev/null | grep "^certificate for .* tried again" | tail -n 1) || true
+    [ -z "$why" ] || say "Last answer: $why"
   else
     warn "Mango Server $version was started but does not answer yet: journalctl -u mango-server"
   fi
@@ -409,7 +426,7 @@ main() {
   elif [ "$mode" = local ]; then
     url=$LOCAL_URL
   else
-    [ -n "$domain" ] || ask_domain
+    [ -n "$domain" ] || can_ask || die 'Name the address people use with --domain mango.example.com (or --local to try it on this computer).'
     mode=${mode:-https}
     url=https://$domain
   fi
@@ -427,6 +444,7 @@ main() {
   get_program
   make_user
   place_program
+  [ "$keep" = yes ] || [ -n "$domain" ] || [ "$mode" = local ] || set_up_domain
   [ "$keep" = yes ] || write_settings
   write_unit
   start

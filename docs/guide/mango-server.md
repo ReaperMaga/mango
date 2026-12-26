@@ -6,14 +6,14 @@ Mango Server is a program you can install on a Linux server of your own. It keep
 
 ## Install one
 
-You need a Linux server with systemd, a domain that points to it, and port 443 open:
+You need a Linux server with systemd, a domain, and port 443 open:
 
 ```bash
 curl -fsSL https://github.com/ReaperMaga/mango/releases/latest/download/mango-server-install.sh -o install.sh
 sudo sh install.sh
 ```
 
-It prints an address and a setup code. Open the address and make your account with the code: you are the owner, and invite everyone else from the dashboard. Options, updates, ports and settings are on [the server's own page](https://github.com/ReaperMaga/mango/blob/main/server/README.md).
+It asks for the domain and helps you point it at the server: if Cloudflare manages it, the setup adds the DNS record with a token you make for that one change, otherwise it shows the record to add. It gets the HTTPS certificate by itself, then prints an address and a setup code. Open the address and make your account with the code: you are the owner, and invite everyone else from the dashboard. Options, updates, ports and settings are on [the server's own page](https://github.com/ReaperMaga/mango/blob/main/server/README.md).
 
 ## Connect this computer
 
