@@ -1759,6 +1759,7 @@ pub async fn env_versions(ctx: Ctx, component: String) -> Result<Vec<EnvVersion>
         });
     }
     if rustls::crypto::CryptoProvider::get_default().is_none() {
+        #[allow(deprecated)] // its name changes in newer rustls
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
     let client = reqwest::Client::builder()
