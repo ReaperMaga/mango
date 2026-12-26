@@ -12,7 +12,9 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::Value;
-use tauri::{AppHandle, State};
+use tauri::AppHandle;
+
+pub(crate) use mango_envs::text::scrub;
 
 use crate::git::{blocking, lossy, run_process, Output};
 use crate::gitlab::{normalize_host, GITLAB_COM};
@@ -110,40 +112,6 @@ pub struct HostingCli {
 // ---------------------------------------------------------------------------
 // Reading what the CLIs print
 // ---------------------------------------------------------------------------
-
-/// Token prefixes GitHub and GitLab use.
-const TOKEN_PREFIXES: [&str; 16] = [
-    "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "gloas-", "glsoat-", "glrt-", "glptt-", "gldt-",
-    "glft-", "glimt-", "glagent-", "glcbt-",
-];
-
-fn looks_secret(word: &str) -> bool {
-    let w = word.trim_matches(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'));
-    let lower = w.to_ascii_lowercase();
-    if TOKEN_PREFIXES.iter().any(|p| lower.starts_with(p)) {
-        return true;
-    }
-    // Any long run of token characters with both letters and digits: better hidden than shown.
-    w.len() >= 32
-        && w.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-        && w.chars().any(|c| c.is_ascii_digit())
-        && w.chars().any(|c| c.is_ascii_alphabetic())
-}
-
-/// A line from a CLI as something safe to show: anything that looks like a token hidden, one line,
-/// at most 240 characters.
-pub(crate) fn scrub(text: &str) -> String {
-    let joined = text
-        .split_whitespace()
-        .map(|w| if looks_secret(w) { "[hidden]" } else { w })
-        .collect::<Vec<_>>()
-        .join(" ");
-    if joined.chars().count() > 240 {
-        format!("{}…", joined.chars().take(239).collect::<String>())
-    } else {
-        joined
-    }
-}
 
 /// A user name as the forges allow them (GitHub: letters, digits, `-`; GitLab adds `_` and `.`).
 fn is_user(s: &str) -> bool {
@@ -377,7 +345,7 @@ fn status_of(app: &AppHandle, tool: Tool) -> HostingCli {
         // Servers glab knows are GitLab servers, whatever their name: recognise their projects.
         for a in &cli.accounts {
             if a.host != GITLAB_COM {
-                let _ = crate::gitlab::remember_host(app, &a.host);
+                let _ = mango_envs::gitlab_hosts::remember_host(&crate::envs::ctx(app), &a.host);
             }
         }
     }
@@ -444,7 +412,6 @@ pub async fn hosting_status(app: AppHandle) -> Result<Vec<HostingCli>, String> {
 #[tauri::command]
 pub async fn hosting_login(
     app: AppHandle,
-    state: State<'_, crate::pty::PtyState>,
     tool: String,
     host: String,
     cols: u16,
@@ -459,7 +426,7 @@ pub async fn hosting_login(
         Tool::Gh => &[("GH_NO_UPDATE_NOTIFIER", "1")],
         Tool::Glab => &[("GLAB_CHECK_UPDATE", "false"), ("GLAB_SEND_TELEMETRY", "false")],
     };
-    crate::pty::start(app, &state, None, cols, rows, Some(login_argv(tool, &host)), env)
+    crate::pty::start(&crate::envs::ctx(&app), None, cols, rows, login_argv(tool, &host), env)
 }
 
 /// Sign `tool` out of `host` (for gh, of `user` there when given).

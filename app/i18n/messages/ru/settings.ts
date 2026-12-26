@@ -1,5 +1,7 @@
 import type { Messages } from '../en/index.ts'
 
+import { mangoServer } from './mangoServer.ts'
+
 export const settings: Messages['settings'] = {
   title: 'Настройки',
   sections: 'Разделы настроек',
@@ -22,6 +24,7 @@ export const settings: Messages['settings'] = {
     voice: 'Голосовой ввод',
     shortcuts: 'Горячие клавиши',
     environments: 'Окружения',
+    server: 'Mango Server',
     vcs: 'Контроль версий',
     terminal: 'Терминал',
     mcp: 'MCP-серверы',
@@ -46,6 +49,7 @@ export const settings: Messages['settings'] = {
       projects: 'Имя, значок, настройки новых чатов, файлы .env и MCP-серверы каждого проекта',
       vcs: 'GitHub, GitLab и Lore: их консольные инструменты и вход',
       environments: 'Ваши машины по SSH, серверы Incus и общие окружения',
+      server: 'Ваш собственный сервер: общие окружения, сервер Lore и общие доски Planner',
       plugins: 'Установленные плагины и каталог',
       archive: 'Архивные чаты',
       changelog: 'Что изменилось в каждой версии',
@@ -55,11 +59,13 @@ export const settings: Messages['settings'] = {
       projects: 'проект имя значок цвет закрепить архив удалить агент модель усилие разрешения env переменные окружения dotenv mcp',
       vcs: 'git github gitlab lore gh glab cli вход pull requests merge requests issues релизы сервер слияние ветка переключить загрузить удалить',
       environments: 'удалённый ssh машина сервер incus контейнер vm поделиться tailscale lore компоненты агент модель усилие по умолчанию чаты',
+      server: 'mango server сервер подключить синхронизация общие компьютеры телефон команда lore planner свой хостинг панель вход устройство',
       plugins: 'расширения каталог установить обновить добавить',
       archive: 'архивные чаты восстановить удалить',
       changelog: 'заметки к выпуску версии история',
     },
   },
+  server: mangoServer,
   vcs: {
     description: 'Где хранится история и откуда приходят pull requests, issues и релизы. Каждый инструмент входит через собственный логин.',
     github: 'Pull requests, проверки и релизы',

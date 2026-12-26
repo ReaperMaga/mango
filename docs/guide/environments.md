@@ -2,7 +2,7 @@
 
 Run agents on your own Linux machines, reached over SSH: a single machine as one environment, or [Incus](https://linuxcontainers.org/incus/) containers and VMs on a server. A project in an environment works like one on your computer: chats, the terminal, Changes, Files, Pull requests and the browser all work there. Other computers and the [phone app](./ios) can pick up the same chats.
 
-Nothing of Mango's keeps running there. Every action is one `ssh` call, and Mango never sees a password.
+Nothing of Mango's keeps running there. Every action is one `ssh` call, and Mango never sees a password. To have the same list on all your computers, and share it with your team, there is the optional [Mango Server](./mango-server#environments).
 
 Everything starts in **Settings > Environments** (also **Environments** in the command palette and on the welcome screen). The page lists your machines with their environments under them, and what others share with you under **Shared with you**. Each row says how it stands: ready, stopped, or how many sign-ins are missing.
 
@@ -18,7 +18,7 @@ The machine itself is the environment, set up like a container: the `agent` user
 - If Mango can't sign in as `agent` (the setup didn't finish, or the key went missing), its row and page say so and offer the setup again. Running the setup again is safe.
 - Its page has no start or stop. Its ⋯ menu edits how Mango reaches your account (name, destination, port, key file or password, and the public address share links use), sets it up again, shares it, and removes it from Mango, which takes Mango's key and every share link's key off the machine when it answers and leaves the `agent` user, what is installed and the projects there.
 - It can be **shared** with a link, like an environment on a server: see [Sharing a single machine](#sharing-a-single-machine).
-- A **Lore server** on a machine listens on the machine's own address and port, so it is set up with its own options: see [Lore](./lore#your-own-lore-server-on-a-linux-machine).
+- A **Lore server** an older Mango set up on a machine keeps its section on the machine's page: see [Lore](./lore#lore-servers-set-up-by-an-older-mango).
 - A machine with a graphics card can share **its own screen** and run **Unity**: see [Unity on a GPU machine](#unity-on-a-gpu-machine).
 
 ### Unity on a GPU machine
@@ -87,7 +87,7 @@ Optional, per server. New environments join your tailnet with the tags you set (
 | Unity | Single machines only: Unity Hub and Unity's command line, and the Editor and modules you pick. See [Unity on a GPU machine](#unity-on-a-gpu-machine) |
 | Docker | Engine with Compose and Buildx, usable by the `agent` user. A container gets Incus nesting turned on, which restarts an existing one once |
 | Tailscale | Joins your tailnet |
-| Lore, Lore server | Epic Games' [Lore](./lore) CLI, and a Lore server running as a service |
+| Lore | Epic Games' [Lore](./lore) CLI |
 
 The dialog closes and the environment's page shows the rest: what is being installed and how far it is, with a row for each tool. You can leave the page or close Settings: the setup goes on while Mango is open, and Mango asks before it quits in the middle of one. The output is hidden until something needs an answer; **Show output**, or the row of the tool being installed, shows it. If a tool can't be installed, its row and the top of the page say so, with **Try again**: what is there already stays.
 
@@ -193,6 +193,6 @@ A [single machine](#a-single-machine) is shared with **Share…** on its page wi
 
 Apart from that one port, which only your click adds, nothing on the machine is installed, opened or reconfigured: Mango signs in as `agent`, adds the link's key to that user's own `~/.ssh/authorized_keys` and reads the machine's host key, which the link pins. The link gives everything `agent` has, which includes root through its `sudo`: treat it like a key to the machine. **Revoke** takes the key out and ends that link's open sessions; access that ends after 1, 7 or 30 days is enforced by the SSH server itself. Removing the machine from Mango revokes every link to it. Chats made on the machine from your computer and from whoever joined it are the same chats.
 
-## A Lore server in an environment
+## Lore servers
 
-Tick **Lore server** when you create an environment. Publishing it, sign-in and firewalls are covered in [Lore](./lore#a-lore-server-in-an-environment).
+Lore servers are installed on [Mango Server](./mango-server). One an older Mango set up on a machine or in an environment keeps running, with its own section on that page: see [Lore](./lore#lore-servers-set-up-by-an-older-mango).

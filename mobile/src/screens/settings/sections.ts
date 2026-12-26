@@ -1,13 +1,13 @@
 import type { ComponentType } from 'react'
 import type { Href } from 'expo-router'
-import { Archive, Bell, Bot, Info, MessageSquare, Mic, Puzzle, Server, Settings2, SunMoon, type LucideProps } from 'lucide-react-native'
+import { Archive, Bell, Bot, Info, MessageSquare, Mic, Puzzle, Server, ServerCog, Settings2, SunMoon, type LucideProps } from 'lucide-react-native'
 import type { Key } from '@/i18n'
 
 /**
  * The settings categories under the desktop's names and in its groups (`SettingsView.vue`): the Settings screen lists
  * them, each opens its own screen, and the tab strip on every one of those screens jumps between them.
  */
-export type SettingsId = 'general' | 'appearance' | 'notifications' | 'voice' | 'agents' | 'chats' | 'environments' | 'plugins' | 'archive' | 'about'
+export type SettingsId = 'general' | 'appearance' | 'notifications' | 'voice' | 'agents' | 'chats' | 'environments' | 'server' | 'plugins' | 'archive' | 'about'
 
 export interface SettingsSection {
   id: SettingsId
@@ -32,7 +32,13 @@ export const SETTINGS_GROUPS: ReadonlyArray<{ title: Key; items: readonly Settin
       { id: 'chats', label: 'settings.nav.behavior', icon: MessageSquare },
     ],
   },
-  { title: 'settings.groups.code', items: [{ id: 'environments', label: 'settings.nav.environments', icon: Server }] },
+  {
+    title: 'settings.groups.code',
+    items: [
+      { id: 'environments', label: 'settings.nav.environments', icon: Server },
+      { id: 'server', label: 'settings.nav.server', icon: ServerCog },
+    ],
+  },
   {
     title: 'settings.groups.mango',
     items: [

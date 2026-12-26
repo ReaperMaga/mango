@@ -4,7 +4,7 @@ Mango uses [semantic versioning](https://semver.org). The root `package.json` is
 
 - `src-tauri/tauri.conf.json` reads it (`"version": "../package.json"`).
 - The frontend bakes it in at build time together with the git commit (`nuxt.config.ts`); it shows in **Settings > Maintenance**.
-- `pnpm bump` keeps the copies in `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` in step.
+- `pnpm bump` keeps the copies in `src-tauri/` and `server/` (`Cargo.toml` and `Cargo.lock` of each) in step. Mango Server is released with Mango, under the same version. `crates/mango-envs` is never released by itself and stays `0.0.0`.
 - This documentation reads it at build time for the download links and the version in the navigation.
 
 Never edit a version by hand.
@@ -60,7 +60,8 @@ Pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`:
 
 1. **Check version**: every copy of the version must agree, and the tag must match `package.json`; otherwise the run stops. It then creates a draft GitHub release for the tag, with generated notes.
 2. **Build**: Windows x64, Linux x64, macOS Apple Silicon and macOS Intel build in parallel (both Macs on GitHub's Apple Silicon runner; Intel is cross-compiled with `--target x86_64-apple-darwin`) with `tauri-action`, sign every installer with the updater key, and upload the installers, their `.sig` files and `latest.json` to the draft release.
-3. **Publish**: once every build has succeeded, the release leaves draft and is marked as the latest. From then on, running copies of Mango find it: the updater reads `releases/latest/download/latest.json`. A version with a pre-release suffix (`1.2.0-beta.1`) is published as a pre-release instead.
+3. **Mango Server**: built for x86_64 and arm64 Linux on Ubuntu 22.04 (so it needs glibc 2.35 or newer) with its dashboard inside, installed as a service on the runner once to see that it starts, and uploaded with a SHA-256 file each.
+4. **Publish**: once every build has succeeded, the release leaves draft and is marked as the latest. From then on, running copies of Mango find it: the updater reads `releases/latest/download/latest.json`. A version with a pre-release suffix (`1.2.0-beta.1`) is published as a pre-release instead.
 
 The release carries these files (for version `X.Y.Z`):
 
@@ -69,6 +70,9 @@ The release carries these files (for version `X.Y.Z`):
 | Windows | `Mango_X.Y.Z_x64-setup.exe`, `Mango_X.Y.Z_x64_en-US.msi` |
 | macOS | `Mango_X.Y.Z_aarch64.dmg`, `Mango_X.Y.Z_x64.dmg` (plus the updater bundles `Mango_aarch64.app.tar.gz`, `Mango_x64.app.tar.gz`) |
 | Linux | `Mango_X.Y.Z_amd64.AppImage`, `Mango_X.Y.Z_amd64.deb`, `Mango-X.Y.Z-1.x86_64.rpm` |
+| Mango Server | `mango-server_X.Y.Z_linux_x86_64.tar.gz`, `mango-server_X.Y.Z_linux_aarch64.tar.gz` (each with a `.sha256`), `mango-server-install.sh` |
+
+`server/install.sh` downloads the server's files by these names: change them in both places together. The checksum proves the download is whole, not who made it; both come from the same release.
 
 The [install page](../guide/install) links to these names for the version in `package.json`, so they are right as soon as the release is published.
 
@@ -76,7 +80,7 @@ The workflow can also be started by hand (**Run workflow** in GitHub Actions). A
 
 ### Build cache
 
-A run for a tag can only restore caches saved on that tag or on `main`, so a release cannot reuse what the previous release compiled. `.github/workflows/rust-cache.yml` does the same release build (without installers) on `main` whenever `src-tauri/` changes, and twice a week so the cache does not expire. Both workflows use the cache key `release`; the release workflow only reads it. A release then compiles Mango itself instead of every dependency. The same workflow also runs the CI's Rust jobs on `main` (keys `ci-linux`, `ci-windows` and `ci-macos`), which is the only place they save their caches for pull requests to restore. If the cache is cold (new `Cargo.lock`, new Rust version), run **Rust cache** by hand before tagging.
+A run for a tag can only restore caches saved on that tag or on `main`, so a release cannot reuse what the previous release compiled. `.github/workflows/rust-cache.yml` does the same release build (without installers) on `main` whenever `src-tauri/`, `crates/` or the server's dependencies change, and twice a week so the cache does not expire. Both workflows use the cache key `release`; Mango Server's is `release-server`; the release workflow only reads them. A release then compiles Mango itself instead of every dependency. The same workflow also runs the CI's Rust jobs on `main` (keys `ci-linux`, `ci-windows`, `ci-macos` and `ci-server`), which is the only place they save their caches for pull requests to restore. If the cache is cold (new `Cargo.lock`, new Rust version), run **Rust cache** by hand before tagging.
 
 ### macOS signing
 

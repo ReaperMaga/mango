@@ -5,7 +5,7 @@ import {
   SCHEME_PREFIX, checkNotExpired, decode, encode, envFromToken, joinLinkOf, pickName, preview, type ShareToken,
 } from './shareLink'
 
-/** Ported from `src-tauri/src/envs/token.rs` and `join.rs`. */
+/** Ported from `crates/mango-envs/src/token.rs` and `join.rs`. */
 
 /** The wire blob of an ssh-ed25519 key: string "ssh-ed25519", string <32 bytes>. */
 function hostKey(fill = 5): string {

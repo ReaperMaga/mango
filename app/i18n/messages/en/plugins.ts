@@ -155,6 +155,7 @@ export const plugins = {
     tokens: '{n} token | {n} tokens',
     schemes: '{n} scheme | {n} schemes',
     mcpServers: '{n} mcp server | {n} mcp servers',
+    serverServices: '{n} Mango Server service | {n} Mango Server services',
     systemPrompts: '{n} system prompt | {n} system prompts',
     hooks: '{n} hook | {n} hooks',
   },

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { SERVER_STEPS, componentOfSection, newProgress, readProgress, sectionOf, serverStepOfSection, stepState } from '../app/utils/envProgress.ts'
 
-const rust = (file: string) => readFileSync(new URL(`../src-tauri/src/envs/${file}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n')
+const rust = (file: string) => readFileSync(new URL(`../crates/mango-envs/src/${file}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n')
 
 test('every recipe is known by the first section line its script prints', () => {
   const source = rust('recipes.rs')

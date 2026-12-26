@@ -3,7 +3,7 @@
  *
  *   node --test tests/loreSignIn.test.ts      (or: pnpm test)
  *
- * The cases mirror `input_is_checked` and `script_validators_agree` in src-tauri/src/lore_auth.rs.
+ * The cases mirror `input_is_checked` and `script_validators_agree` in crates/mango-envs/src/lore_auth.rs.
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

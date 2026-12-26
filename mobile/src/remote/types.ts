@@ -1,4 +1,5 @@
 import type { AgentId } from '~/types/chat'
+import type { SyncedEnvData } from '~/types/mangoServer'
 import type { SpawnFn } from '~/agents/types'
 import type { SshEndpoint } from '@/ssh/types'
 import type { GhJob, GhMergeMethod, GhOpenItems, GhRepoLink, GhRunAction, GhRunDetail } from '~/types/ipc'
@@ -14,7 +15,7 @@ import type { AgentAuth } from './auth'
  * (`src/remote/sshBackend.ts`, the real one) and in memory (`src/remote/mockBackend.ts`, for the
  * web preview and the simulator without a server). `src/remote/index.ts` picks one.
  *
- * Everything here mirrors the desktop (`src-tauri/src/envs/`, `chats_remote.rs`, `git.rs`), so a
+ * Everything here mirrors the desktop (`crates/mango-envs/src/`, `chats_remote.rs`, `git.rs`), so a
  * phone is just one more computer opening the same environment: same commands inside the
  * instance, same chat files, same `env://` project paths.
  */
@@ -45,6 +46,17 @@ export interface Env {
   server?: {
     /** The Incus remote on the master holding the instances; null = its default. */
     incusRemote: string | null
+  }
+  /**
+   * Taken from a Mango Server's list (Settings > Mango Server). It signs in with this phone's one key for that server,
+   * which `state/server.ts` owns. A server is `server` as usual; a machine is `joined` without a share: its one instance.
+   */
+  fromServer?: {
+    url: string
+    /** The entry's id there. */
+    envId: string
+    /** The entry as it was when this phone was let in. */
+    data: SyncedEnvData
   }
   addedAt: number
 }

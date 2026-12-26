@@ -10,6 +10,7 @@
  *   --scheme dark,light      which of the two (both)
  *   --locale en,de,ru        which languages (en)
  *   --text large             with the largest text of Settings > Appearance
+ *   --size 320x568          another phone's size than 390x844
  *   --out <folder>           where to, outside the repository (a new temporary folder)
  *   --jobs <n>               pages open at once (6)
  *
@@ -45,8 +46,9 @@ import type { Key } from '../src/i18n/translate.ts'
 
 const MOBILE = fileURLToPath(new URL('..', import.meta.url))
 const REPO = dirname(MOBILE.replace(/[\\/]$/, ''))
-const WIDTH = 390
-const HEIGHT = 844
+/** A phone's size in points; `--size` takes another. */
+let WIDTH = 390
+let HEIGHT = 844
 /** Its news was read: Home does not announce it. */
 const VERSION = (JSON.parse(readFileSync(join(MOBILE, 'app.json'), 'utf8')) as { expo: { version: string } }).expo.version
 
@@ -364,6 +366,8 @@ export const SCREENS: Screen[] = [
     screen: 'env', route: 'env/[id]/index.tsx', shots: [
       { state: 'normal', at: '/env/mock-forge' },
       { state: 'shared', at: '/env/mock-shared' },
+      { state: 'lore', at: '/env/mock-shared', params: { server: 'admin' }, steps: [{ tap: 'm.server.loreSignIn' }, { wait: 400 }] },
+      { state: 'lore-page', at: '/env/mock-shared', steps: [{ tap: 'm.server.loreSignIn' }, { wait: 400 }, { type: 'lore.example.com', into: 'm.server.lore' }, { tap: 'common.actions.signIn' }, { wait: 500 }] },
       { state: 'menu', at: '/env/mock-forge', steps: [{ tap: 'envs.instance.moreActions' }] },
       { state: 'key', at: '/env/mock-forge', steps: [{ tap: 'envs.instance.moreActions' }, { tap: 'm.envs.key' }] },
       { state: 'remove', at: '/env/mock-forge', steps: [{ tap: 'envs.instance.moreActions' }, { tap: 'envs.server.removeMore' }] },
@@ -427,6 +431,25 @@ export const SCREENS: Screen[] = [
   {
     screen: 'settings-environments', route: 'settings/environments.tsx', shots: [
       { state: 'normal' }, { state: 'empty', params: { mock: 'none' } }, ...states().filter(s => s.state !== 'empty'),
+    ],
+  },
+  {
+    screen: 'settings-server', route: 'settings/server.tsx', shots: [
+      { state: 'normal' },
+      { state: 'wrong', steps: [{ type: 'http://mango.example.com', into: 'm.server.address' }, { tap: 'm.server.connect' }] },
+      { state: 'down', steps: [{ type: 'down.example.com', into: 'm.server.address' }, { tap: 'm.server.connect' }, { wait: 700 }] },
+      { state: 'waiting', params: { server: 'waiting' } },
+      { state: 'denied', steps: [{ type: 'denied.example.com', into: 'm.server.address' }, { tap: 'm.server.connect' }, { see: 'm.server.denied' }] },
+      { state: 'expired', steps: [{ type: 'expired.example.com', into: 'm.server.address' }, { tap: 'm.server.connect' }, { see: 'm.server.expired' }] },
+      { state: 'admin', params: { server: 'admin' }, more: 1 },
+      { state: 'added', params: { server: 'admin' }, steps: [{ tap: ['m.server.addNamed', { name: 'studio' }] }, { wait: 1300 }] },
+      { state: 'no-host-key', params: { server: 'admin' }, steps: [{ tap: ['m.server.addNamed', { name: 'lab' }] }, { wait: 1300 }] },
+      { state: 'member', params: { server: 'member' } },
+      { state: 'signed-out', params: { server: 'out' } },
+      { state: 'disconnect', params: { server: 'admin' }, steps: [{ tap: ['m.server.addNamed', { name: 'studio' }] }, { wait: 1300 }, { tap: 'm.server.disconnect' }, { wait: 400 }] },
+      { state: 'disconnected', params: { server: 'admin' }, steps: [{ tap: 'm.server.disconnect' }, { wait: 400 }, { tap: 'm.server.disconnectNow' }, { wait: 900 }] },
+      { state: 'disconnect-fail', params: { server: 'admin', mock: 'fail' }, steps: [{ tap: 'm.server.disconnect' }, { wait: 400 }, { tap: 'm.server.disconnectNow' }, { wait: 900 }] },
+      ...states({ server: 'admin' }),
     ],
   },
   {
@@ -929,7 +952,7 @@ async function visit({ page, heard }: Tab, v: Visit, o: Options, words: Words, t
 /* ---------- the command ---------- */
 
 function options(args: string[]): Options & { check: boolean; list: boolean } {
-  const known = ['--url', '--only', '--scheme', '--locale', '--text', '--out', '--jobs']
+  const known = ['--url', '--only', '--scheme', '--locale', '--text', '--size', '--out', '--jobs']
   const given = new Map<string, string>()
   let check = false
   let list = false
@@ -951,6 +974,13 @@ function options(args: string[]): Options & { check: boolean; list: boolean } {
   }
   const out = given.has('--out') ? resolve(given.get('--out')!) : ''
   if (out && !relative(realpathSync(REPO), out).startsWith('..')) throw new Error('--out must be a folder outside the repository.')
+  const size = given.get('--size')
+  if (size !== undefined) {
+    const at = /^(\d{3,4})x(\d{3,4})$/.exec(size)
+    if (!at) throw new Error('--size takes a width and a height, like 320x568.')
+    WIDTH = Number(at[1])
+    HEIGHT = Number(at[2])
+  }
   const jobs = Number(given.get('--jobs') ?? 6)
   if (!Number.isInteger(jobs) || jobs < 1 || jobs > 16) throw new Error('--jobs takes a number from 1 to 16.')
   return {

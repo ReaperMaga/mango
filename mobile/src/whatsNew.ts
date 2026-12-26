@@ -195,7 +195,18 @@ export const RELEASES: readonly PhoneRelease[] = [
  * Written ahead of the next release: when `expo.version` goes up, move these into `RELEASES` under
  * the new version (and empty this). Never shown to anyone from here.
  */
-export const UNRELEASED: readonly WhatsNewItem[] = []
+export const UNRELEASED: readonly WhatsNewItem[] = [
+  { kind: 'new', text: [
+    'Connect the phone to your Mango Server in Settings and add its environments without copying a key.',
+    'Verbinde das Telefon in den Einstellungen mit deinem Mango Server und füge seine Umgebungen hinzu, ohne einen Schlüssel zu kopieren.',
+    'Подключите телефон к своему Mango Server в настройках и добавляйте его окружения, не копируя ключ.',
+  ] },
+  { kind: 'new', text: [
+    'Sign in to Lore inside an environment from its page.',
+    'Melde dich auf der Seite einer Umgebung darin bei Lore an.',
+    'Входите в Lore внутри окружения прямо с его страницы.',
+  ] },
+]
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/
 

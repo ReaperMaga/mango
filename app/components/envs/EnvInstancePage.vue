@@ -11,9 +11,10 @@ import { directProblem, machineProblem, shareDay, useEnvironments } from '~/stor
 import { useEnvJobs } from '~/stores/envJobs'
 import { useWorkspace } from '~/stores/workspace'
 import { GITLAB_COM } from '~/utils/gitHosts'
+import { SURFACE } from '~/utils/surface'
 import { useNow } from '~/utils/time'
-import EnvChatDefaults from './EnvChatDefaults.vue'
-import EnvDesktop from './EnvDesktop.vue'
+import EnvChatDefaults from '~/components/envs/EnvChatDefaults.vue'
+import EnvDesktop from '~/components/envs/EnvDesktop.vue'
 import EnvDialogs from './EnvDialogs.vue'
 import EnvFact from './EnvFact.vue'
 import EnvLog from './EnvLog.vue'
@@ -202,7 +203,7 @@ const lostHost = computed(() => !host.value)
     </template>
     <template v-if="host" #actions>
       <UiButton :disabled="!running" @click="openTerminal">{{ t('envs.server.shell') }}</UiButton>
-      <UiMenu :items="projectItems" placement="bottom-end" :width="264" :max-width="440" :label="t('envs.menu.project')">
+      <UiMenu v-if="SURFACE.projects" :items="projectItems" placement="bottom-end" :width="264" :max-width="440" :label="t('envs.menu.project')">
         <template #default="{ toggle: show, open: up }">
           <UiButton :variant="running && !next ? 'primary' : 'secondary'" :disabled="!running" aria-haspopup="menu" :aria-expanded="up" @click="show">
             {{ t('envs.menu.project') }}<ChevronDown class="btn__chev" />
@@ -255,7 +256,7 @@ const lostHost = computed(() => !host.value)
           <div v-for="n in 3" :key="n" class="m-it" aria-hidden="true"><i class="ip__bone is-icon" /><i class="ip__bone" /><i class="ip__bone is-long" /></div>
         </template>
         <EnvToolRow v-for="r in agents" :key="r.id" :at="at" :row="r" :open="open === r.id" @toggle="toggle(r.id)" />
-        <EnvChatDefaults v-if="running && agents.some(r => r.component)" :host-id="hostId" :instance="name" :running="running" />
+        <EnvChatDefaults v-if="SURFACE.projects && running && agents.some(r => r.component)" :host-id="hostId" :instance="name" :running="running" />
       </SettingsGroup>
 
       <SettingsGroup v-if="tools.length || more.length" :title="t('envs.kit.tools')">

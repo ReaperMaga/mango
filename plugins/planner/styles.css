@@ -1,4 +1,4 @@
-/* Built from src/ by `pnpm plugins:build`. Do not edit. c5cd5bbcb07011b16fa4145eba01c0c2 */
+/* Built from src/ by `pnpm plugins:build`. Do not edit. 21706616a600991b852d743f38a27da8 */
 :where(.pl-icon[data-v-517fdef4]) { width: 16px; height: 16px; stroke-width: 1.75; flex: none;
 }
 
@@ -1364,6 +1364,8 @@ textarea.pl-cell-input[data-v-0f838fba] { padding-block: 3px; overflow-y: auto;
 .m-set__s.is-done[data-v-bce68b9e] { color: var(--ripe-done-fg);
 }
 .m-set .pl-server__name[data-v-bce68b9e] { max-width: 400px;
+}
+.pl-server__or[data-v-bce68b9e] { margin: 16px 0; padding: 0 24px; color: var(--fg-muted);
 }
 .pl-server__form[data-v-bce68b9e] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 0 24px;
 }

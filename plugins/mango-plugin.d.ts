@@ -308,6 +308,27 @@ export interface PluginUiComponents {
   Markdown: Component
 }
 
+/** What a plugin does with the Mango Server this computer is connected to: a row on Settings > Mango Server. */
+export interface PluginServerService {
+  id: string
+  title: string
+  /** What the person gets, or how it is right now. */
+  description: Reactive<string>
+  /** True once it uses the server: the row says so and offers no Connect. */
+  connected: Reactive<boolean>
+  /** The person pressed Connect. Answers why it could not, or null. */
+  connect(): Awaitable<string | null | void>
+}
+
+/** Since 0.63.0. The Mango Server someone runs, when this computer is connected to it (Settings > Mango Server). */
+export interface PluginServerApi {
+  /** The server and who this computer is signed in as there, or null. Reactive. */
+  current(): { url: string; host: string; person: { id: string; handle: string; name: string } } | null
+  /** An address and access token for the Planner's shared boards, for this person and computer; the server revokes them with the computer. Rejects when not connected or not reachable. */
+  plannerAccess(): Promise<{ url: string; token: string }>
+  registerService(service: PluginServerService): Disposable
+}
+
 export interface PluginStatusItem {
   id: string
   /** `project` (since 0.1.41): after the project and its branch. */
@@ -610,6 +631,8 @@ export interface MangoPluginApi {
   storage: PluginStorageApi
   /** Since 0.4.2. */
   data: PluginDataApi
+  /** Since 0.63.0. */
+  server: PluginServerApi
   events: {
     on(name: string, handler: (payload: unknown) => void): Disposable
     emit(name: string, payload?: unknown): void

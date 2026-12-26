@@ -115,7 +115,7 @@ test('every message compiles', (t) => {
 })
 
 test('every key the code names exists', () => {
-  for (const file of globSync('app/**/*.{vue,ts}')) {
+  for (const file of globSync(['app/**/*.{vue,ts}', 'server/dashboard/{app,shims}/**/*.{vue,ts}'])) {
     const code = readFileSync(file, 'utf8')
     for (const [, key] of code.matchAll(/(?:\bt\(\s*'|(?<!:)\bkeypath="|:keypath="')([\w-]+(?:\.[\w-]+)+)['"]/g)) assert.ok(source.has(key!), `${file}: ${key}`)
     for (const [, prefix] of code.matchAll(/\bt\(`([\w.-]+\.)\$\{/g)) {

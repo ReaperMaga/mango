@@ -3,7 +3,6 @@ mod agent_sessions;
 mod attachments;
 mod agents;
 mod auth;
-mod bin;
 mod blend;
 mod browser;
 mod browser_mcp;
@@ -23,11 +22,10 @@ mod hosting;
 mod gitlab_releases;
 mod images;
 mod lore;
-mod lore_auth;
-mod lore_machines;
 mod lore_servers;
 mod local_site;
 mod lsp;
+mod mango_server;
 mod mcp;
 mod mcp_http;
 mod agents_mcp;
@@ -48,6 +46,7 @@ mod vcs;
 mod voice;
 mod windows;
 
+use mango_envs::bin;
 use tauri::webview::{PageLoadEvent, PermissionKind, PermissionResponse};
 use tauri::Manager;
 
@@ -73,13 +72,10 @@ pub fn run() {
             PermissionKind::Microphone if windows::is_mango_window(webview.label()) => PermissionResponse::Allow,
             _ => PermissionResponse::Default,
         })
-        .manage(pty::PtyState::default())
         .manage(agent_proc::AgentProcState::default())
         .manage(projects::ProjectsState::default())
         .manage(updater::UpdaterState::default())
         .manage(voice::VoiceState::default())
-        .manage(envs::hosts::EnvsState::default())
-        .manage(envs::remote::DesktopState::default())
         .manage(envs::join::JoinLinkState::default())
         .manage(browser::BrowserState::default())
         .manage(agents_mcp::AgentsMcpState::default())
@@ -88,13 +84,15 @@ pub fn run() {
         .manage(windows::CloseState::default())
         .manage(mcp::McpState::default())
         .manage(providers::ProvidersState::default())
+        .manage(mango_server::MangoServerState::default())
         .manage(plugins::PluginsState::default())
         .manage(plugin_data::PluginDataState::default())
         .manage(browser_remote::RemoteBrowserState::default())
         .setup(|app| {
+            app.manage(envs::context(app.handle()));
             envs::join::setup_deep_link(app.handle());
             // Before the page asks for either list: Lore servers older builds set up on a machine move to Environments.
-            envs::machine::migrate(app.handle());
+            lore_servers::migrate_machines(app.handle());
             // Keep the Lore CLI's background service running while Mango is open.
             lore::service::watch();
             Ok(())
@@ -296,47 +294,47 @@ pub fn run() {
             voice::voice_download_cancel,
             voice::voice_delete,
             voice::voice_transcribe,
-            envs::hosts::env_hosts,
-            envs::hosts::env_host_save,
-            envs::hosts::env_host_remove,
-            envs::hosts::env_probe,
-            envs::machine::env_machine_look,
-            envs::machine::env_machine_add,
-            envs::machine::env_machine_setup,
-            envs::machine::env_machine_lore,
-            envs::machine::env_machine_lore_save,
-            envs::hosts::env_ping,
-            envs::incus::env_instances,
-            envs::incus::env_instance_action,
-            envs::incus::env_create,
-            envs::incus::env_rename,
-            envs::incus::env_resize,
-            envs::server::env_server_shell,
-            envs::server::env_server_setup,
-            envs::recipes::env_components,
-            envs::recipes::env_install,
-            envs::recipes::env_versions,
-            envs::lore::env_lore_server,
-            envs::lore::env_lore_publish,
-            envs::lore::env_lore_auth,
-            envs::lore::env_lore_unpublish,
-            envs::lore::env_host_addresses,
+            envs::commands::env_hosts,
+            envs::commands::env_host_save,
+            envs::commands::env_host_remove,
+            envs::commands::env_probe,
+            envs::commands::env_machine_look,
+            envs::commands::env_machine_add,
+            envs::commands::env_machine_setup,
+            envs::commands::env_machine_lore,
+            envs::commands::env_machine_lore_save,
+            envs::commands::env_ping,
+            envs::commands::env_instances,
+            envs::commands::env_instance_action,
+            envs::commands::env_create,
+            envs::commands::env_rename,
+            envs::commands::env_resize,
+            envs::commands::env_server_shell,
+            envs::commands::env_server_setup,
+            envs::commands::env_components,
+            envs::commands::env_install,
+            envs::commands::env_versions,
+            envs::commands::env_lore_server,
+            envs::commands::env_lore_publish,
+            envs::commands::env_lore_auth,
+            envs::commands::env_lore_unpublish,
+            envs::commands::env_host_addresses,
             run::run_manifests,
             run::run_start,
             run::run_forward,
             run::run_unforward,
-            envs::remote::env_shell,
-            envs::remote::env_login,
-            envs::remote::env_agent_auth,
-            envs::remote::env_prepare_dir,
-            envs::remote::env_list_dir,
-            envs::remote::env_desktop_open,
-            envs::remote::env_desktop_close,
-            envs::shares::env_shares,
-            envs::shares::env_share_create,
-            envs::shares::env_share_revoke,
-            envs::join::env_join_preview,
-            envs::join::env_join,
+            envs::commands::env_shell,
+            envs::commands::env_login,
+            envs::commands::env_agent_auth,
+            envs::commands::env_prepare_dir,
+            envs::commands::env_list_dir,
+            envs::commands::env_desktop_open,
+            envs::commands::env_desktop_close,
+            envs::commands::env_shares,
+            envs::commands::env_share_create,
+            envs::commands::env_share_revoke,
+            envs::commands::env_join_preview,
+            envs::commands::env_join,
             browser::browser_open,
             browser::browser_bounds,
             browser::browser_navigate,
@@ -351,6 +349,18 @@ pub fn run() {
             agents_mcp::agent_call_answer,
             mcp::mcp_servers,
             mcp::mcp_servers_save,
+            mango_server::mango_server_account,
+            mango_server::mango_server_connect,
+            mango_server::mango_server_wait,
+            mango_server::mango_server_cancel,
+            mango_server::mango_server_disconnect,
+            mango_server::mango_server_look,
+            mango_server::mango_server_sync_save,
+            mango_server::mango_server_planner,
+            mango_server::mango_server_take,
+            mango_server::mango_server_drop,
+            mango_server::mango_server_put,
+            mango_server::mango_server_destinations,
             providers::providers_list,
             providers::provider_key_save,
             providers::provider_key_clear,
@@ -370,10 +380,9 @@ pub fn run() {
         .expect("error while building Mango")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
-                app.state::<pty::PtyState>().kill_all();
+                app.state::<envs::Ctx>().shutdown();
                 app.state::<agent_proc::AgentProcState>().kill_all();
                 app.state::<lsp::LspState>().kill_all();
-                app.state::<envs::remote::DesktopState>().kill_all();
                 app.state::<browser_remote::RemoteBrowserState>().kill_all();
             }
         });

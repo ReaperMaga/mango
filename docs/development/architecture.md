@@ -30,10 +30,12 @@ src-tauri/src/
   vcs.rs             the git_* commands: detects git or Unity VCS per folder and dispatches
   git.rs             everything the Changes view and branch popup need (shells out to git)
   plastic.rs         the same for Unity Version Control workspaces (shells out to cm, XML output)
-  pty.rs, shells.rs  terminals; discovery of installed shells
+  pty.rs, shells.rs  the terminals' commands (crates/mango-envs keeps them); discovery of installed shells
+  mango_server.rs    this computer's side of a Mango Server: signing in, the token in the keychain, the shared environments
   projects.rs        open / create / clone, recent projects
-  bin.rs             finding binaries on PATH, hide_console
 scripts/try-agent.ts run an adapter against the real CLI
+crates/mango-envs/   the environments' backend, without Tauri: the desktop's commands and Mango Server call it
+server/              Mango Server, a separate program people may host; server/dashboard/ is its interface
 ```
 
 ## The IPC contract
@@ -79,6 +81,14 @@ Safety rules in the backend:
 - Ref names from the UI go through `safe_ref` (git) or `safe_branch` (Unity VCS) before reaching the tool.
 - File names are literal (`GIT_LITERAL_PATHSPECS=1`), and `GIT_TERMINAL_PROMPT=0` so nothing waits on a prompt nobody sees. `cm` runs with `--noinput`.
 - Discard and delete destroy work: the UI asks first, and the backend refuses unsafe cases.
+
+## Mango Server
+
+A self-hosted program with a dashboard: the shared list of environments, a Lore server and the Planner's boards. The desktop works fully without it.
+
+It shares code with the desktop instead of repeating it. `crates/mango-envs` holds everything about environments and takes a `Shell` (where data is kept, how events go out), which the desktop implements with Tauri and the server with a WebSocket. The dashboard is a second Nuxt app over the same `app/` folder: the same components and stores, with a few files replaced by its `shims/` (the backend bridge, for one). So a command in `ipc.ts` whose name starts with `env_` answers the same in both, and a component used in an environment's page must not assume the desktop.
+
+[Mango Server](./mango-server) is the contract: who may call what, how devices sign in, and which keys go where.
 
 ## Cross-platform notes
 

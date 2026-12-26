@@ -78,6 +78,19 @@ async function connect() {
   }
 }
 
+const mangoServer = computed(() => mango.server?.current() ?? null)
+const asking = ref(false)
+const mangoError = ref<string | null>(null)
+async function connectMango() {
+  if (asking.value) return
+  asking.value = true
+  try {
+    mangoError.value = await props.server.connectMango()
+  } finally {
+    asking.value = false
+  }
+}
+
 async function disconnect() {
   const ok = await mango.ui.confirm({ title: s.disconnectTitle, body: s.disconnectBody, confirmLabel: s.disconnect })
   if (ok) props.server.disconnect()
@@ -125,14 +138,22 @@ async function disconnect() {
       </div>
     </template>
 
-    <form v-else class="pl-server__form" @submit.prevent="connect">
+    <template v-if="!url && mangoServer">
+      <div class="m-set">
+        <div>{{ s.mango(mangoServer.host) }}<span v-if="mangoError" class="m-set__s is-fail" role="alert">{{ mangoError }}</span></div>
+        <div class="m-set__c"><component :is="Button" variant="primary" :loading="asking" @click="connectMango">{{ s.connectMango }}</component></div>
+      </div>
+      <p class="pl-server__or">{{ s.orToken }}</p>
+    </template>
+
+    <form v-if="!url" class="pl-server__form" @submit.prevent="connect">
       <component :is="Field" :label="s.address" for="pl-server-address">
         <component :is="Input" id="pl-server-address" v-model="address" type="url" inputmode="url" mono placeholder="https://planner.example.com" />
       </component>
       <component :is="Field" :label="s.token" :hint="s.tokenHint" :error="error" for="pl-server-token">
         <component :is="Input" id="pl-server-token" v-model="token" type="password" mono placeholder="pls_…" :invalid="!!error" />
       </component>
-      <div><component :is="Button" variant="primary" type="submit" :loading="busy">{{ s.connect }}</component></div>
+      <div><component :is="Button" :variant="mangoServer ? 'secondary' : 'primary'" type="submit" :loading="busy">{{ s.connect }}</component></div>
     </form>
   </div>
 </template>
@@ -145,5 +166,6 @@ async function disconnect() {
 .m-set__s.is-fail { color: var(--ripe-error-fg); }
 .m-set__s.is-done { color: var(--ripe-done-fg); }
 .m-set .pl-server__name { max-width: 400px; }
+.pl-server__or { margin: 16px 0; padding: 0 24px; color: var(--fg-muted); }
 .pl-server__form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 0 24px; }
 </style>

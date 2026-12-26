@@ -2,7 +2,7 @@
 
 Open Settings with <kbd>Ctrl</kbd> <kbd>,</kbd>, the **Settings** button at the bottom of the sidebar, or the command palette. Press <kbd>Ctrl</kbd> <kbd>,</kbd> again or <kbd>Esc</kbd> to close it. **Back to your chats** at the top of the list closes it too. Workspace shortcuts pause while Settings is open.
 
-The list on the left holds every page, in four groups: **App** (General, Appearance, Editor, Terminal, Shortcuts, Notifications, Voice); **AI** (Agents, Chats, MCP servers); **Code** (Projects, Version control, Environments); and **Mango** (Plugins, Archive, Maintenance). Plugins with settings of their own follow under **From plugins**. <kbd>↑</kbd> and <kbd>↓</kbd> move between pages. At the bottom are the version you run and **What's new**, the changelog.
+The list on the left holds every page, in four groups: **App** (General, Appearance, Editor, Terminal, Shortcuts, Notifications, Voice); **AI** (Agents, Chats, MCP servers); **Code** (Projects, Version control, Environments, Mango Server); and **Mango** (Plugins, Archive, Maintenance). Plugins with settings of their own follow under **From plugins**. <kbd>↑</kbd> and <kbd>↓</kbd> move between pages. At the bottom are the version you run and **What's new**, the changelog.
 
 Every page looks the same: a title, then groups of settings with the setting on the left and its control on the right. Lists of things (agents, projects, servers, plugins) are rows too; a row with an arrow opens that thing's own page, and the line above its title leads back.
 
@@ -99,6 +99,10 @@ A list of your projects, open ones first. A project's row opens its page, and th
 - **[Approval rules](./chats#approval-rules)** apply to this project and its worktrees. They work alongside the rules in Chats.
 - **Environment variables**: the project's `.env` files, picked from a list. Every `.env`, `.env.*` and `*.env` at the project root shows up on its own; example files such as `.env.example` stay out unless you add them by name. **New file…** in the ⋯ menu creates one under any name, and **Delete** there removes the one shown (after asking). A file shows as rows of name and value; **Edit as text** in the same menu shows it as it is. Values stay hidden until you press **Show values**. Pasting `NAME=value` lines into a name adds them all, and lines you don't touch, comments and quoting are kept. Changes are drafts until you **Save** (<kbd>Ctrl/⌘</kbd> <kbd>S</kbd>) or **Revert**; if the file changed on disk in the meantime, Mango asks before overwriting it. A file git doesn't ignore gets a warning with **Add to .gitignore**. "Environment variables" in the command palette opens this part directly.
 - **Remove project**: asks first, then deletes the project's entry and its chats. Files on disk are not touched.
+
+## Mango Server
+
+Connects this computer to a [Mango Server](./mango-server) you or your team run, to share environments, a Lore server and the Planner's boards. It is optional: without one, the page is only a field for the address.
 
 ## Archive
 

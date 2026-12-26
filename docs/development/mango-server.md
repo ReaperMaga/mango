@@ -1,0 +1,214 @@
+# Mango Server
+
+One program people may install on a Linux server of their own. It has a dashboard in the browser and holds what is worth
+having in one place: the list of environments, a Lore server, and the Planner's shared boards. **Mango works fully without it.**
+
+This page is the contract its parts are built against. Change it in the same commit as the code.
+
+## What goes where
+
+| | Desktop | Dashboard | Phone |
+|---|---|---|---|
+| Environments: add machine, create, components, sign-ins, shares, terminals | yes, by itself | the same, from the server | as before |
+| Install, update, publish a **Lore server** | no | yes, a page of its own | no |
+| `lore login` on this device | yes | no | inside an environment |
+| Sign in to Mango Server, take its environments | yes | | yes |
+| People, invites, devices, backups | no | yes | no |
+
+A Lore server an older Mango put in an environment or on a machine keeps running. The desktop still shows it, signs in to it,
+restarts, updates, publishes and removes it; only installing a new one is gone.
+
+## Parts
+
+```
+crates/mango-envs/   the environments' backend, shared: the desktop's Tauri commands and the server both call it
+server/              mango-server (Rust, axum, SQLite): one binary, the dashboard embedded
+  src/api.rs         ApiError, ApiResult          src/state.rs   AppState, Config
+  src/db.rs          Db: one SQLite file; each module owns its tables and exports SCHEMA (its steps, below)
+  src/auth.rs        Person, Role, Caller, Admin (extractors); may become a folder
+  src/oidc.rs        the OpenID Connect issuer the Lore CLI signs in with
+  src/lore.rs        the Lore server: a pinned loreserver run as a child process
+  src/planner.rs     plugins/planner/server/PROTOCOL.md, under /planner
+  src/envs.rs        /api/call, /api/events, /api/sync
+  dashboard/         a Nuxt SPA that uses the desktop's tokens, controls and environment components through `~`
+```
+
+### Changing the database
+
+People host this with data in it, so tables change by steps. A module's `SCHEMA` is a list of SQL steps, and `schema_versions` in the file
+says how many each module has had. To change a table, **add a step at the end; never edit, move or take out one that was in a release**.
+A new module brings a `SCHEMA` of its own and joins `AppState::schemas`.
+
+- When the program opens a file that lacks steps, it copies the database to `backups/update-…` first, then runs them all in one transaction: every one or none.
+- Foreign keys are not enforced during steps, so a table can be made anew under its old name, and are all checked before the end.
+- A file a newer version has changed is refused and left as it is.
+
+## The shared crate
+
+```rust
+pub trait Shell: Send + Sync + 'static {
+    fn data_dir(&self) -> Result<PathBuf, String>;
+    fn emit(&self, event: &str, payload: serde_json::Value);
+    fn version(&self) -> &str { "0" }             // which Mango: TERM_PROGRAM_VERSION, the user agent
+}
+#[derive(Clone)] pub struct Ctx;                 // Ctx::new(impl Shell); owns the terminals, tunnels and locks
+pub async fn dispatch(ctx: &Ctx, command: &str, args: serde_json::Value) -> Result<serde_json::Value, String>;
+pub fn is_command(command: &str) -> bool;        // the fixed list dispatch knows
+```
+
+- Every `env_*` command, `pty_write`, `pty_resize` and `pty_kill` keep their names, arguments and answers from `app/types/ipc.ts`.
+  Arguments arrive as the frontend sends them (camelCase).
+- `pty_spawn` (a shell on the computer Mango runs on) is **never** in `dispatch`: the dashboard gets no shell on the server itself.
+- `env_desktop_open` answers a port on the computer it ran on, which a browser elsewhere cannot open: not in `dispatch`.
+- The crate is never released by itself: its version stays `0.0.0`, and `Shell::version` says which Mango uses it.
+- No Tauri in the crate. The desktop's `#[tauri::command]`s are thin wrappers.
+- `keys::trust(ctx, host_id, public_key, label)` and `keys::untrust(ctx, host_id, public_key)`: add or take off one Ed25519 public key
+  in the `authorized_keys` of the account Mango signs in to there (the Incus host's SSH user; a machine's `agent`). Idempotent,
+  validated, quoted, and it never touches another line.
+- `ssh::use_config(path)`: every ssh reads that file instead of `~/.ssh/config` (only the server calls it: OpenSSH ignores `$HOME`).
+  `ssh::host_keys(ctx, host_id)`: the host keys pinned here for a host, never what the network answers. `ssh::login_user(host)`: the account there.
+
+## HTTP
+
+JSON, camelCase. Errors: `{ "error": { "code", "message" } }`. Times are unix ms. Cookie sessions (dashboard) or
+`Authorization: Bearer mgs_…` (devices). A cookie request that is not GET, and the WebSocket, must carry an `Origin` equal to the
+server's own. Admin means owner or admin.
+
+### Sign-in and people (`auth`)
+
+| | Who | |
+|---|---|---|
+| `GET /api/state` | anyone | `{ version, publicUrl, needsSetup, me: Person \| null, github: boolean }` (`github`: "Sign in with GitHub" is on) |
+| `POST /api/setup` | anyone, once | `{ code, handle, name, password }`: the first owner. `code` is printed in the server's own terminal |
+| `POST /api/login` `POST /api/logout` | | `{ handle, password }` → `{ me }` |
+| `PATCH /api/me` | signed in | `{ name?, password?, currentPassword? }` → `{ me }` |
+| `GET /api/people` `PATCH /api/people/{id}` `DELETE …` | admin | `Person & { createdAt, lastSeenAt }`; patch `{ role?, keep? }`. Deleting revokes everything they had, making an admin a member takes their devices' keys off the machines; both answer `unreachable` too |
+| `GET /api/invites` `POST /api/invites` `DELETE /api/invites/{id}` | admin | post `{ label, role, expiresInDays }` → `{ invite, url }`; the URL is shown once: `<publicUrl>/invite#<token>` |
+| `POST /api/invites/look` `POST /api/invites/accept` | anyone | `{ token }` → `{ label, role, expiresAt }`; `{ token, handle, name, password }` → `{ me }` |
+| `GET /api/devices` `DELETE /api/devices/{id}` | signed in (own), admin (all: `?all=1`) | `{ id, name, kind: 'desktop' \| 'phone' \| 'lore', person: Person, createdAt, lastSeenAt }`; delete → `{ unreachable: string[] }`, the machines that still hold its key |
+
+`Person`: `{ id, handle, name, role: 'owner' \| 'admin' \| 'member' }`. `id` and `handle` never change: Planner documents hold the id, Lore
+writes the handle on every revision.
+
+What decides who gets in later is the dashboard's alone: with a device's token, changing people, invites, passwords, GitHub's settings or other
+devices, and allowing another device, answers `403 dashboard_only`. A device may sign itself out. Too many tries answer `429 too_many`. A body has at most 64 KiB (`413 too_large`), except for `/api/call`
+(2 MiB) and `/planner/v1/write` (64 MiB); who is asking is decided once the whole body is there. Someone without a
+password (they came by GitHub) sets one without `currentPassword`. A new password ends every other browser session; devices stay, and are listed.
+
+**A device signs in** without a password ever reaching it, and each has a login of its own:
+
+1. `POST /api/device/start` `{ name, kind, publicKey }` → `{ deviceCode, userCode, verificationUrl, expiresIn, interval }`. `publicKey` is the
+   device's own `ssh-ed25519 AAAA…` line, a phone's too (null only for `lore`).
+2. The browser opens `verificationUrl` (`<publicUrl>/device?code=ABCD-EFGH`). `GET /api/device/requests/{userCode}` →
+   `{ userCode, kind, name, createdAt, address }` (`address`: the IP address the request came from, to show whoever is asked); `POST /api/device/requests/{userCode}` `{ allow: boolean }`, signed in.
+   The desktop and the phone refuse a server whose `publicUrl` is not the address typed: it could be passing on another server's page and code.
+3. `POST /api/device/poll` `{ deviceCode }` → `{ status: 'pending' }`, `{ status: 'denied' }`, `{ status: 'expired' }` or
+   `{ status: 'ok', token, me, deviceId }` (once).
+
+`lore login` uses the same page (`kind: 'lore'`) through the OIDC endpoints.
+
+**Signing in with GitHub** proves who someone is to Mango Server; everything after it (sessions, devices, Lore, the Planner) is the same.
+The owner registers a GitHub OAuth app of their own with the callback `<publicUrl>/api/auth/github/callback`.
+
+| | Who | |
+|---|---|---|
+| `GET /api/auth/github?next=/path` | anyone | starts it: 303 to GitHub (`state`, PKCE S256). `next` is a path on this server, nothing else |
+| `GET /api/auth/github/invite` `POST` | anyone | the same for an invite: the `POST` takes `{ token, handle, name }`, answers `{ url }` to go to |
+| `POST /api/auth/github/link` `DELETE …` | signed in | link this account to GitHub → `{ url }`; unlink (refused when it is the only way in) |
+| `GET /api/auth/github/callback` | anyone | ends at `next`, or at `/login?error=<code>`: `denied`, `not-invited`, `not-member`, `org-blocked`, `taken`, `handle_taken`, `name_taken`, `invite_gone`, `failed`. Linking ends at `/settings`, its errors at `/settings?error=<code>` |
+| `GET /api/auth/github/join` `POST` | anyone, right after the callback | an organisation's member on their first sign-in, who the callback sent to `/join`: `{ login, name, handle, next }` (`handle`: one that is free); post `{ handle, name }` → `{ me }`. `410` when it took over 10 minutes |
+| `GET /api/github` `PUT /api/github` `DELETE …` | admin | `{ clientId, orgs: string[], hasSecret, callbackUrl }`; put `{ clientId, clientSecret?, orgs }`. The secret is never answered |
+
+- An account is linked by GitHub's numeric user id, never by login name or email: both can pass to someone else.
+- Who gets in: a person already linked; someone with an invite; and, only when organisations are named, their active members, who
+  become a `member` on first sign-in and pick their handle once (the GitHub login offered first). Never an admin that way.
+- Someone let in by an organisation is checked again at most a day later, at each refresh or use. GitHub saying they left ends all they have; GitHub being
+  unreachable does not. An admin who then wants to keep them turns them into an invited person (`PATCH /api/people/{id}` `{ keep: true }`).
+- `Person` in `GET /api/people` and `GET /api/state` also has `github: { login } | null`; people have `via: 'setup' | 'invite' | 'github-org'`, and `password: boolean`.
+- The OAuth app's client secret, and the GitHub tokens of people an organisation let in, are in the database in the data folder (0600), and so in its backups. They are
+  never answered or logged. Everyone else's GitHub token is dropped as soon as it has said who they are.
+- The first owner still sets up with the code and a password: the way back in when GitHub or its app is gone. They link GitHub afterwards.
+
+### Environments (`envs`, admin only)
+
+| | |
+|---|---|
+| `POST /api/call/{command}` | the command's arguments → its answer, as `call()` in the app |
+| `GET /api/events` | WebSocket; `{ event, payload }`, the crate's `emit`s (`pty://data`, `pty://exit`, …). Closed with `4401` (signed out or no admin any more), `1001` (the server stops) or `1013` (this browser reads too slowly). A terminal belongs to the session that opened it |
+| `GET /api/sync/envs?since=0` | `{ rev, envs: SyncedEnv[] }`: what changed after `since`, deleted entries as `data: null`. A `since` above `rev` (the database is an older copy) answers the whole list. `updatedBy` is a handle |
+| `PUT /api/sync/envs/{id}` | `{ base, data: SyncedEnvData \| null }` → `SyncedEnv`; `409` with `{ error, current }` when `base` is not the newest rev. `null` deletes |
+| `POST /api/sync/envs/{id}/access` | from a device: the server puts the device's public key on that machine → `{ user, hostKeys: string[] }`, the account it is in and the machine's own SSH host keys as the server knows them (`ssh-ed25519 AAAA…`), which the device pins. A browser's session has no key: `403 device_only` |
+
+```ts
+interface SyncedEnv { id: string; rev: number; updatedAt: number; updatedBy: string; data: SyncedEnvData | null }
+interface SyncedEnvData {
+  kind: 'incus' | 'machine'
+  name: string; ssh: string; port: number | null; publicAddress: string | null
+  incusRemote: string | null; tailscaleTags: string[] | null
+  /** A machine's name as an environment. */
+  instance: string | null
+}
+```
+
+**Private keys never travel.** The server has one SSH key, each device has its own. Adding an environment to the server: the desktop
+puts the *server's* public key on the machine over its own access, then `PUT`s the entry. Taking one from the server: the
+desktop asks for `access`, the server puts the *device's* public key there, and the entry is saved with the device's key file.
+Revoking a device takes its key off every machine, and says which it could not reach. Environments joined from a share link are
+someone else's and are never synced. The entry's `id` is the environment's id on every computer that did not have it already.
+A machine added in the dashboard is in the list at once; one added on a desktop is offered there and shared with a click, never by itself. A delete here
+never deletes an instance, only the entry. The desktop pins an entry it took to `hostKeys` alone (`EnvHost.known_hosts`, `ssh::pin_name`), so a machine that
+answers with another key is refused. A computer's own entries are not the server's to steer: it never changes where one leads and never takes one off the
+list (removed there, it is only no longer in step); what was taken from the server follows it in both. The server's key follows an entry to a new address only
+when it was shared from that computer. The same machine under two ids is recognised by address, port, kind and instance, and mapped rather than listed twice.
+
+### Server, Lore, Planner
+
+| | Who | |
+|---|---|---|
+| `GET /api/server` | signed in | `{ version, publicUrl, sshPublicKey, lore: { state, url }, planner: { url }, update: { latest, url } \| null }` |
+| `GET /api/backups` `POST /api/backups` | admin | the database's copies, 7 each of the daily ones, those asked for and those made before an update; post makes one, both answer the list: `{ name, size, createdAt }[]` |
+| `GET /api/lore` | signed in | `LoreStatus` |
+| `POST /api/lore/{install,update,start,stop,restart}` | admin | → `LoreStatus`; long work goes on, `GET` follows it |
+| `POST /api/lore/remove` | admin | `{ deleteData: boolean }` |
+| `PUT /api/lore/settings` | admin | `{ port }` |
+| `GET /api/lore/log` | admin | `{ lines: string[] }` |
+| `POST /api/planner/token` | signed in | `{ url, token }`: a Planner token for this person and device, revoked with it. A browser's session gets `403 device_only` |
+
+```ts
+interface LoreStatus {
+  state: 'absent' | 'installing' | 'stopped' | 'starting' | 'running' | 'failed'
+  version: string | null; latest: string; port: number
+  /** lores://host:port, what people clone from. */
+  url: string | null
+  problem: string | null; startedAt: number | null; storeBytes: number | null
+  progress: { step: string; done: number; total: number } | null
+}
+```
+
+The OIDC issuer is `<publicUrl>/oidc`. Access tokens are ES256 JWTs for one hour: `sub` the person's id, `identity` the handle, `name`,
+`aud: ["https://<host>"]` (the CLI sends a token only to a host its `aud` names). Every `lore login` gets a refresh token of its own, rotated on use;
+a second login never ends the first. A login unused for 90 days ends. Revoking a device stops its renewals at once, but an access token it already holds is good until it
+runs out: up to an hour. Admins' tokens also carry `lore: ["admin", "push-protected", "obliterate"]`, Lore's own rights beyond reading and writing.
+`mango-server rotate-key` signs with a new key; the old one stays published for a day.
+
+Lore's server answers a push before it is on the disk and writes 1 to 2 seconds later (its default is 10). Stopped or restarted it writes everything first; killed
+outright or without power in that moment, it forgets the push, and the computer that pushed may not be able to push on by itself.
+Lore's settings are `lore/config/mango.toml` in the data folder, written before every start; `local.toml` beside it is the owner's and never touched. Lore's
+server starts only when this server can reach itself at its public address. Behind a proxy it needs a certificate named in `local.toml`.
+
+## The phone
+
+The phone signs in like the desktop (`kind: 'phone'`): it opens `verificationUrl` in the browser, where the person signs in with GitHub or a
+password and allows it, and polls meanwhile. Its token and SSH key stay in the Keychain (sealed by the Keystore on Android). For an admin it lists the server's
+environments and takes the ones they pick through `access`, pinning `hostKeys`; an Incus server becomes one of its servers, a machine an environment
+reached as its `agent` user. It reads the list only: adding machines and everything else stays on the dashboard, one tap away. Share links and servers added by hand stay as they are.
+
+## Running it
+
+`server/install.sh` (released as `mango-server-install.sh`) installs and updates it as a systemd service; [`server/README.md`](https://github.com/ReaperMaga/mango/blob/main/server/README.md)
+is the page for people who run one. `/planner` is a page of the dashboard, everything below it the Planner's protocol.
+
+Everything is in one folder (`/var/lib/mango-server`), under a user of its own, without root: Lore's server is a child process, not a system
+service. HTTPS is built in: a Let's Encrypt certificate over port 443 (TLS-ALPN, so port 80 is not needed), a certificate
+given as files, or plain HTTP on loopback for trying it out and behind a proxy. Lore uses the same certificate. The server refuses to
+listen on anything but loopback without HTTPS, unless a flag says a proxy in front does it.

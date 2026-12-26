@@ -1,9 +1,11 @@
 import { useEffect } from 'react'
-import { AppState, type AppStateStatus } from 'react-native'
+import { AppState, Platform, type AppStateStatus } from 'react-native'
+import Constants from 'expo-constants'
 import { addNetworkStateListener, getNetworkStateAsync, type NetworkState } from 'expo-network'
 import { create } from 'zustand'
 import { useEnvs } from '@/state/envs'
 import { useNetwork } from '@/state/network'
+import { nameDevice, useServer } from '@/state/server'
 import { setStatusHook, useThreads } from '@/state/threads'
 import { useLinks } from '@/state/links'
 import { useReleases } from '@/state/releases'
@@ -11,6 +13,7 @@ import { notifyChange } from '@/notify'
 import { setApprovalRules } from '@/agents/turn'
 import { usePrefs } from '@/state/prefs'
 import { backend } from '@/remote'
+import { deviceWords } from '@/device'
 import { envOf, flushRemoteChats, syncEnv } from '@/remote/chatSync'
 import type { EnvRemote } from '@/remote/types'
 import { stopDictation } from '@/voice'
@@ -77,6 +80,8 @@ export const catchUp = createCatchUp({
 function catchUpAndRetry(): Promise<void> {
   return catchUp().then(() => {
     if (useNetwork.getState().online === false) return
+    // Whether this phone is still signed in at its Mango Server; a waiting sign-in asks by itself.
+    void useServer.getState().look()
     useLinks.getState().retryFailed()
     useReleases.getState().retryFailed()
   })
@@ -100,6 +105,9 @@ const systemNetwork: NetworkSource = {
 /** The environments were asked for their projects and chats once since the app started (some perhaps in vain). */
 export const useCaughtUp = create<{ once: boolean }>(() => ({ once: false }))
 
+// iOS gives only the kind of device since version 16; Android its model.
+nameDevice(() => Constants.deviceName?.trim().slice(0, 60) || deviceWords(Platform.OS).device)
+
 let started: Promise<void> | null = null
 
 /**
@@ -119,6 +127,7 @@ export function startApp(): Promise<void> {
     })
     await useEnvs.getState().load()
     await useThreads.getState().load()
+    void useServer.getState().look()
     void refreshAll().catch(() => {}).then(() => useCaughtUp.setState({ once: true }))
   })()
   return started
@@ -133,6 +142,7 @@ export function useAppLifecycle() {
     const sub = AppState.addEventListener('change', (next: AppStateStatus) => {
       if (next === 'background' && !away) {
         away = true
+        useServer.getState().pause()
         // iOS takes the microphone away in the background: end a dictation, keeping its words (never sending).
         stopDictation()
         // iOS may end the app any time from here: write what is pending, here and in the environments
@@ -140,6 +150,8 @@ export function useAppLifecycle() {
         void useThreads.getState().flush().then(() => flushRemoteChats()).catch(() => {})
       } else if (next === 'active' && away) {
         away = false
+        // Back from the browser: whether this phone was allowed is known now.
+        useServer.getState().resume()
         void (async () => {
           await startApp()
           await catchUpAndRetry()

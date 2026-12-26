@@ -4,6 +4,7 @@ import { call } from '~/composables/useBackend'
 import { envLabels, envState } from '~/composables/envProjects'
 import { effectiveComponents, envComponentName, instanceKey, machineProblem, useEnvironments } from '~/stores/environments'
 import { useEnvJobs } from '~/stores/envJobs'
+import { useMangoServer } from '~/stores/mangoServer'
 import { useLore } from '~/stores/lore'
 import { useWorkspace } from '~/stores/workspace'
 import { typedSignIn } from '~/utils/agentCli'
@@ -11,6 +12,7 @@ import { componentOfSection, SERVER_STEPS, serverStepOfSection } from '~/utils/e
 import { GITLAB_COM } from '~/utils/gitHosts'
 import { firstUserOf } from '~/utils/loreSignIn'
 import { setupFromDraft, type MachineLoreDraft } from '~/utils/machineLore'
+import { SURFACE } from '~/utils/surface'
 
 /**
  * What the user can have done to an environment or a server: each starts a job of stores/envJobs.ts and says what is
@@ -97,8 +99,8 @@ export function createEnvironment(input: EnvCreateInput): Promise<unknown> {
   })
 }
 
-/** Set a machine up: its agent user, Mango's key and what was picked; then its Lore server, when it is to have one. */
-export function setupMachine(hostId: string, ids: EnvComponentId[] = ['base'], versions: EnvVersions = {}, lore: MachineLoreDraft | null = null): Promise<unknown> {
+/** Set a machine up: its agent user, Mango's key and what was picked. */
+export function setupMachine(hostId: string, ids: EnvComponentId[] = ['base'], versions: EnvVersions = {}): Promise<unknown> {
   const envs = useEnvironments()
   const jobs = useEnvJobs()
   const host = envs.host(hostId)
@@ -116,10 +118,9 @@ export function setupMachine(hostId: string, ids: EnvComponentId[] = ['base'], v
     stepOf: componentOfSection,
     hint: host.machine.password ? t('lore.machine.runHintPassword') : t('lore.machine.runHint'),
     start: (cols, rows) => envs.setupMachine(hostId, own, cols, rows, versions),
-    again: () => setupMachine(hostId, ['base', ...remaining(place, own)], versions, lore),
-    after: async (code) => {
+    again: () => setupMachine(hostId, ['base', ...remaining(place, own)], versions),
+    after: async () => {
       await envs.refreshHost(hostId)
-      if (code === 0 && lore) void machineLore(hostId, 'setup', { draft: lore })
       return readTools(at)
     },
   })
@@ -266,7 +267,7 @@ export function machineLore(hostId: string, action: LoreMachineAction, opts: { d
           if (entry) await lore.remove(entry.id)
         } else if (action === 'setup' && d) {
           await envs.saveMachineLore(hostId, setup)
-          const saved = await lore.upsert({ id: loreEntry(at)?.id ?? null, name: d.name.trim(), url: d.url.trim(), insideUrl: null, origin: at })
+          const saved = SURFACE.loreClient && await lore.upsert({ id: loreEntry(at)?.id ?? null, name: d.name.trim(), url: d.url.trim(), insideUrl: null, origin: at })
           if (saved) void lore.check(saved.url)
         } else {
           const entry = loreEntry(at)
@@ -344,15 +345,27 @@ export function askRemove(hostId: string) {
   if (!host) return
   const only = host.direct?.instance ?? host.machine?.instance ?? null
   const name = host.name
+  const server = useMangoServer()
+  // Taken from Mango Server: only this computer lets go of it. The user's own, shared there, goes from there too.
+  const taken = !!host.knownHosts
+  const shared = !taken && !!server.linkOf(hostId)?.shared
   useWorkspace().confirm = {
     title: t(host.direct ? 'envs.instance.leaveTitle' : 'envs.server.removeTitle', { name }),
-    body: t(host.direct ? 'envs.instance.leaveBody' : host.machine ? 'envs.machine.removeBody' : 'envs.server.removeBody'),
+    body: taken
+      ? t('settings.server.envs.removeHereBody', { server: server.host })
+      : [t(host.direct ? 'envs.instance.leaveBody' : host.machine ? 'envs.machine.removeBody' : 'envs.server.removeBody'), shared ? t('settings.server.envs.alsoThere', { server: server.host }) : ''].filter(Boolean).join(' '),
     label: host.direct ? t('envs.instance.leave') : t('envs.server.remove'),
     danger: true,
     run: async () => {
       try {
         if (only) await envs.closeDesktop(hostId, only)
-        await envs.removeHost(hostId)
+        if (taken) {
+          await server.removeHere(hostId)
+          if (server.errors[hostId]) throw new Error(server.errors[hostId])
+        } else {
+          await envs.removeHost(hostId)
+          await server.removed(hostId)
+        }
         useEnvJobs().drop(hostId)
       } catch (e) {
         envs.notes[only ? instanceKey(hostId, only) : hostId] = t(host.direct ? 'envs.instance.leaveFailed' : 'envs.machine.removeFailed', { error: reason(e) })

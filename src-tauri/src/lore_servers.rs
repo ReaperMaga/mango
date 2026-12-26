@@ -15,25 +15,19 @@
 //! inside an environment (over `ssh`, as `gitlab::GlabAt` does for glab) only needs a different runner.
 
 use std::fs;
-use std::net::{IpAddr, Ipv6Addr, SocketAddr, TcpStream, ToSocketAddrs};
+use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager};
+
+pub use mango_envs::lore_url::*;
+use mango_envs::text::strip_ansi;
 
 use crate::git::{blocking, run_process, Output};
 
-pub const DEFAULT_PORT: u16 = 41337;
-/// The CLI's port for a `lores://` address without one: 443, like `https://` (measured with lore
-/// 0.14.0: `lores://host` sends gRPC to 443, `lores://host:41337` reaches the server).
-pub const SECURE_DEFAULT_PORT: u16 = 443;
-
-/// The port the CLI uses when the address names none.
-pub fn default_port(secure: bool) -> u16 {
-    if secure { SECURE_DEFAULT_PORT } else { DEFAULT_PORT }
-}
 const SERVERS_FILE: &str = "lore-servers.json";
 const MAX_SERVERS: usize = 50;
 const CAP: usize = 512 * 1024;
@@ -47,207 +41,9 @@ pub(crate) const MISSING: &str = "The Lore CLI (lore) is not installed on this c
 /// Where Epic documents installing the CLI by hand.
 pub(crate) const HELP_URL: &str = "https://epicgames.github.io/lore/how-to/install-lore-cli/";
 
-// Exit codes of the CLI: its error codes (lore-base/src/error.rs).
-const E_NOT_SUPPORTED: i32 = 9;
-const E_NOT_AUTHENTICATED: i32 = 16;
-const E_NOT_AUTHORIZED: i32 = 17;
-const E_DISCONNECTED: i32 = 28;
-const E_NOT_CONNECTED: i32 = 29;
-const E_MAINTENANCE: i32 = 30;
-const E_UNAVAILABLE: i32 = 32;
-const E_NOT_FOUND: i32 = 79;
-const E_REPO_NOT_FOUND: i32 = 89;
-
-// ---------------------------------------------------------------------------
-// URLs and names
-// ---------------------------------------------------------------------------
-
-/// A Lore server: `lore://host[:port]`, or `lores://host[:port]` for one the CLI authenticates (its
-/// certificate checked, gRPC over TLS: what a server with sign-in needs, or tokens travel in the clear).
-/// The host is a DNS name (lower case), an IPv4 address or a bracketed IPv6 address.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ServerUrl {
-    pub host: String,
-    pub port: Option<u16>,
-    /// `lores://`.
-    pub secure: bool,
-}
-
-impl ServerUrl {
-    pub fn port_or_default(&self) -> u16 {
-        self.port.unwrap_or(default_port(self.secure))
-    }
-
-    /// The host without IPv6 brackets, for name lookups.
-    fn bare_host(&self) -> &str {
-        self.host.trim_start_matches('[').trim_end_matches(']')
-    }
-
-    /// `lore://host[:port]/name` (the name already checked by [`valid_repo_name`]).
-    pub fn repo(&self, name: &str) -> String {
-        format!("{self}/{name}")
-    }
-}
-
-impl std::fmt::Display for ServerUrl {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let scheme = if self.secure { "lores" } else { "lore" };
-        match self.port {
-            Some(p) => write!(f, "{scheme}://{}:{p}", self.host),
-            None => write!(f, "{scheme}://{}", self.host),
-        }
-    }
-}
-
-/// What follows `lore://` or `lores://` (either in any case), and whether it was `lores://`.
-pub(crate) fn strip_scheme(s: &str) -> Option<(&str, bool)> {
-    for (scheme, secure) in [("lores://", true), ("lore://", false)] {
-        if s.get(..scheme.len()).is_some_and(|p| p.eq_ignore_ascii_case(scheme)) {
-            return Some((&s[scheme.len()..], secure));
-        }
-    }
-    None
-}
-
-fn is_dns_name(s: &str) -> bool {
-    s.len() <= 253
-        && s.split('.').all(|label| {
-            !label.is_empty()
-                && label.len() <= 63
-                && !label.starts_with('-')
-                && !label.ends_with('-')
-                && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
-        })
-}
-
-/// `host[:port]` after `lore://`, before any path.
-fn parse_authority(authority: &str, whole: &str, secure: bool) -> Result<ServerUrl, String> {
-    let bad = |why: &str| Err(format!("\"{whole}\" is not a Lore server address: {why}"));
-    if authority.is_empty() {
-        return bad("the server name is missing. Use lore://host or lore://host:port.");
-    }
-    if authority.contains('@') {
-        return bad("leave the user name out; sign in in Settings > Version control > Lore instead.");
-    }
-    let (host, port) = if let Some(rest) = authority.strip_prefix('[') {
-        let Some((ip, after)) = rest.split_once(']') else { return bad("the IPv6 address has no closing ].") };
-        if ip.parse::<Ipv6Addr>().is_err() {
-            return bad("the IPv6 address is not valid.");
-        }
-        let port = match after {
-            "" => None,
-            p => match p.strip_prefix(':') {
-                Some(p) => Some(p),
-                None => return bad("only a port may follow the address."),
-            },
-        };
-        (format!("[{}]", ip.to_ascii_lowercase()), port)
-    } else {
-        let (host, port) = match authority.split_once(':') {
-            Some((h, p)) => (h, Some(p)),
-            None => (authority, None),
-        };
-        let host = host.to_ascii_lowercase();
-        if !is_dns_name(&host) {
-            return bad("use a server name (letters, digits, dots and dashes), an IPv4 address or [IPv6].");
-        }
-        (host, port)
-    };
-    let port = match port {
-        None => None,
-        Some(p) => {
-            let n = (!p.is_empty() && p.len() <= 5 && p.bytes().all(|b| b.is_ascii_digit()))
-                .then(|| p.parse::<u32>().ok())
-                .flatten()
-                .filter(|n| (1..=65535).contains(n));
-            match n {
-                Some(n) => Some(n as u16),
-                None => return bad("the port must be a number from 1 to 65535."),
-            }
-        }
-    };
-    Ok(ServerUrl { host, port, secure })
-}
-
-/// Splits `lore[s]://authority[/path]`, refusing anything a URL could smuggle in (query, fragment,
-/// userinfo, whitespace, control characters). The flag is `lores://`.
-fn split_url(s: &str) -> Result<(&str, &str, bool), String> {
-    if s.chars().any(|c| c.is_whitespace() || c.is_control()) || s.len() > 600 {
-        return Err(format!("\"{}\" is not a Lore address: it has spaces or other characters a URL can't hold.", s.trim()));
-    }
-    // The scheme is case-insensitive; anything else is not a Lore address.
-    let Some((rest, secure)) = strip_scheme(s) else {
-        return Err(format!("\"{s}\" is not a Lore address. It starts with lore:// or lores://, like lore://lore.example.com."));
-    };
-    if rest.contains(['?', '#', '\\']) {
-        return Err(format!("\"{s}\" is not a Lore address: leave out ?, # and \\."));
-    }
-    Ok(match rest.split_once('/') {
-        Some((a, p)) => (a, p, secure),
-        None => (rest, "", secure),
-    })
-}
-
-/// A server address as typed (`lore://host[:port]`, one trailing `/` allowed). The scheme's default port
-/// is kept out of the result, so `lore://h:41337` and `lore://h` are the same server (and
-/// `lores://h:443` and `lores://h`; `lores://h:41337` keeps its port).
-pub fn parse_server_url(s: &str) -> Result<ServerUrl, String> {
-    let s = s.trim();
-    let (authority, path, secure) = split_url(s)?;
-    if !path.is_empty() {
-        return Err(format!(
-            "\"{s}\" names a repository. A server is only lore://host or lore://host:port; the repository is picked when you create or clone."
-        ));
-    }
-    let mut url = parse_authority(authority, s, secure)?;
-    if url.port == Some(default_port(secure)) {
-        url.port = None;
-    }
-    Ok(url)
-}
-
-/// A repository name on a server: letters, digits, `/`, `-`, `_`, `.`; no empty, `.` or `..` part,
-/// not starting with `-` or `.`.
-pub fn valid_repo_name(s: &str) -> Result<(), String> {
-    let ok = !s.is_empty()
-        && s.len() <= 200
-        && !s.starts_with(['-', '.', '/'])
-        && !s.ends_with('/')
-        && s.chars().all(|c| c.is_ascii_alphanumeric() || "/-_.".contains(c))
-        && s.split('/').all(|part| !part.is_empty() && part != "." && part != "..");
-    ok.then_some(()).ok_or_else(|| {
-        format!("\"{s}\" can't be a Lore repository name. Use letters, digits, -, _ and . (and / between parts).")
-    })
-}
-
-/// A repository address, `lore://host[:port]/name`: the server and the name. The URL comes back with
-/// the scheme's default port dropped.
-pub fn parse_repo_url(s: &str) -> Result<(ServerUrl, String), String> {
-    let s = s.trim();
-    let (authority, path, secure) = split_url(s)?;
-    let mut server = parse_authority(authority, s, secure)?;
-    if server.port == Some(default_port(secure)) {
-        server.port = None;
-    }
-    let name = path.trim_end_matches('/');
-    if name.is_empty() {
-        return Err(format!("\"{s}\" names a server but no repository. Add its name: lore://host/repository."));
-    }
-    valid_repo_name(name)?;
-    Ok((server, name.to_string()))
-}
-
 // ---------------------------------------------------------------------------
 // Saved servers
 // ---------------------------------------------------------------------------
-
-/// Where a server runs when Mango set it up: an Incus instance of a saved environment server.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct LoreOrigin {
-    pub host_id: String,
-    pub instance: String,
-}
 
 /// One saved Lore server (`lore-servers.json`, no secrets).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -266,9 +62,9 @@ pub struct LoreServer {
     #[serde(default)]
     pub origin: Option<LoreOrigin>,
     /// The machine it runs on, as builds before machines were part of Environments saved it. Only read:
-    /// `envs::machine::migrate` moves it to an Environments machine and points `origin` there.
+    /// [`migrate_machines`] moves it to an Environments machine and points `origin` there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub machine: Option<crate::lore_machines::LoreMachine>,
+    pub machine: Option<mango_envs::lore_machines::LoreMachine>,
 }
 
 /// A server to add or change: [`upsert`] fills in the id.
@@ -346,7 +142,7 @@ fn clean(s: LoreServer) -> Result<LoreServer, String> {
         }
         crate::envs::valid_instance(&o.instance)?;
     }
-    let machine = s.machine.map(crate::lore_machines::clean).transpose()?;
+    let machine = s.machine.map(mango_envs::lore_machines::clean).transpose()?;
     let name: String = s.name.trim().chars().filter(|c| !c.is_control()).take(80).collect();
     let name = if name.is_empty() { url.host.clone() } else { name };
     Ok(LoreServer { id: s.id, name, url: url.to_string(), inside_url, origin: s.origin, machine })
@@ -412,26 +208,30 @@ pub fn remove_origin(app: &AppHandle, host_id: &str, instance: &str) -> Result<V
     Ok(list)
 }
 
-/// Move the entries a build before machines were in Environments set up on a machine: `to_env` makes
-/// (or finds) the machine and answers where the server now lives; the entry then points there.
-/// Entries it can't move keep their machine and are tried again next time. Answers how many moved.
-pub(crate) fn migrate_machines(
-    app: &AppHandle,
-    mut to_env: impl FnMut(&LoreServer, &crate::lore_machines::LoreMachine) -> Result<LoreOrigin, String>,
-) -> Result<usize, String> {
-    let file = servers_file(app)?;
-    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut list = read_servers(&file);
-    let moved = migrate_in(&mut list, &mut to_env);
-    if moved > 0 {
-        write_servers(&file, &list)?;
+/// Move the Lore servers older builds set up on machines (Settings > Version control > Lore) to Environments
+/// machines: `mango_envs::machine::machine_for` finds or adds the machine, and the entry then points there.
+/// Runs once at start-up; an entry it can't move stays as it was and is tried again next time.
+pub(crate) fn migrate_machines(app: &AppHandle) {
+    let ctx = crate::envs::ctx(app);
+    let moved = servers_file(app).and_then(|file| {
+        let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut list = read_servers(&file);
+        let moved = migrate_in(&mut list, &mut |_, old| mango_envs::machine::machine_for(&ctx, old));
+        if moved > 0 {
+            write_servers(&file, &list)?;
+        }
+        Ok(moved)
+    });
+    match moved {
+        Ok(0) => {}
+        Ok(n) => eprintln!("mango: moved {n} Lore server machine(s) to Environments"),
+        Err(e) => eprintln!("mango: could not move Lore server machines to Environments: {e}"),
     }
-    Ok(moved)
 }
 
 fn migrate_in(
     list: &mut [LoreServer],
-    to_env: &mut impl FnMut(&LoreServer, &crate::lore_machines::LoreMachine) -> Result<LoreOrigin, String>,
+    to_env: &mut impl FnMut(&LoreServer, &mango_envs::lore_machines::LoreMachine) -> Result<LoreOrigin, String>,
 ) -> usize {
     let mut moved = 0;
     for s in list.iter_mut() {
@@ -568,40 +368,6 @@ fn run(bin: &Path, args: &[String], timeout: Duration) -> Result<Output, String>
 // Reading what the CLI prints
 // ---------------------------------------------------------------------------
 
-fn strip_ansi(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut chars = s.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '\x1b' {
-            if chars.peek() == Some(&'[') {
-                chars.next();
-                for n in chars.by_ref() {
-                    if n.is_ascii_alphabetic() {
-                        break;
-                    }
-                }
-            }
-            continue;
-        }
-        out.push(c);
-    }
-    out
-}
-
-/// The CLI's error, as one line: `[Error] Disconnected from server` → "Disconnected from server"
-/// (the `at …` trace lines dropped), tokens hidden.
-pub fn error_line(text: &str) -> Option<String> {
-    let text = strip_ansi(text);
-    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-    let line = lines
-        .iter()
-        .find_map(|l| l.strip_prefix("[Error]"))
-        .or_else(|| lines.iter().copied().find(|l| l.to_ascii_lowercase().starts_with("error")))
-        .or_else(|| lines.iter().copied().find(|l| !l.starts_with("at ") && !l.starts_with("[Warn]")))?;
-    let line = line.trim().trim_start_matches(':').trim();
-    (!line.is_empty()).then(|| crate::hosting::scrub(line))
-}
-
 /// `lore repository list` lines, `name (id)`: the names.
 pub fn parse_list(text: &str) -> Vec<String> {
     strip_ansi(text)
@@ -679,35 +445,6 @@ pub struct LoreServerCheck {
     pub data_checked: bool,
     /// What is wrong and what to do, in plain words (null when nothing is).
     pub message: Option<String>,
-}
-
-/// A failed `lore` run on `url` as something a person can act on: what happened and what to do. `what`
-/// is the action ("create the repository", "clone …").
-pub fn explain(code: Option<i32>, said: &str, server: &str, what: &str) -> String {
-    if crate::lore::service::is_unavailable_text(said) {
-        return format!("Could not {what}: Lore's background service isn't running and couldn't be started. Run `lore service start` in a terminal, then try again.");
-    }
-    let line = error_line(said).unwrap_or_default();
-    let lower = said.to_ascii_lowercase();
-    match code {
-        Some(E_NOT_AUTHENTICATED) => format!("Could not {what}: you're not signed in to {server}. Sign in in Settings > Version control > Lore, then try again."),
-        Some(E_NOT_AUTHORIZED) => format!("Could not {what}: your account on {server} isn't allowed to. Ask the server's admin for access."),
-        Some(E_DISCONNECTED | E_NOT_CONNECTED | E_UNAVAILABLE) => format!(
-            "Could not {what}: {server} did not answer. Check that the server is running and that its port is open (Lore uses TCP and UDP on the same port). Settings > Version control > Lore can check it."
-        ),
-        Some(E_MAINTENANCE) => format!("Could not {what}: {server} is down for maintenance. Try again later."),
-        Some(E_NOT_FOUND | E_REPO_NOT_FOUND) if what.starts_with("clone") => {
-            format!("Could not {what}: there is no such repository on {server}. Check the name (Settings > Version control > Lore lists them).")
-        }
-        Some(124) => format!("Could not {what}: {server} took too long and Mango stopped waiting."),
-        // The server's refusal ("creating repository on server: … already exist with id …"), not a folder
-        // that already holds a repository.
-        _ if lower.contains("on server") && lower.contains("already exist") => format!(
-            "Could not {what}: {server} already has a repository with that name. Clone it instead, or pick another name."
-        ),
-        _ if line.is_empty() => format!("Could not {what} (lore exited with {}).", code.map(|c| c.to_string()).unwrap_or_else(|| "a signal".into())),
-        _ => format!("Could not {what}: {line}"),
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -974,7 +711,6 @@ pub async fn lore_server_check(url: String) -> Result<LoreServerCheck, String> {
 #[tauri::command]
 pub async fn lore_login(
     app: AppHandle,
-    state: State<'_, crate::pty::PtyState>,
     url: String,
     cols: u16,
     rows: u16,
@@ -989,7 +725,7 @@ pub async fn lore_login(
     .await?;
     let argv = login_argv(&bin.to_string_lossy(), &server);
     crate::lore::forget_identities();
-    crate::pty::start(app, &state, None, cols, rows, Some(argv), &[("NO_COLOR", "1")])
+    crate::pty::start(&crate::envs::ctx(&app), None, cols, rows, argv, &[("NO_COLOR", "1")])
 }
 
 /// Forget the CLI's sign-in to `url`'s sign-in service.

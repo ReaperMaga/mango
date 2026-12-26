@@ -103,7 +103,7 @@ interface MockHost {
 }
 
 /**
- * What a share link carries (the same fields as the backend's `ShareToken`, src-tauri/src/envs/token.rs):
+ * What a share link carries (the same fields as the backend's `ShareToken`, crates/mango-envs/src/token.rs):
  * `mango://join/` + base64url of this as JSON. The preview's keys are made up.
  */
 interface ShareToken { v: 1; id: string; n: string; f: string; h: string; p: number; u: string; k: string; hk: string; e: number }
@@ -500,7 +500,7 @@ const FAIL = '\0fail'
 /** Components whose first install fails in an instance called `broken` (to see the error states). */
 const failedOnce = new Set<string>()
 
-/** The first section line of each recipe (src-tauri/src/envs/recipes.rs): what the app follows an install by. */
+/** The first section line of each recipe (crates/mango-envs/src/recipes.rs): what the app follows an install by. */
 const SECTIONS: Record<EnvComponentId, string> = {
   'base': 'Base system: the agent user, git, curl and build tools',
   'node': 'Node.js (official build from nodejs.org)',
@@ -849,6 +849,20 @@ export function createMockEnvs(ctx: MockEnvContext) {
         await latency(60)
         h.host = { ...h.host, machine: { ...h.host.machine, lore: args.lore ? { ...args.lore } : null } }
         return structuredClone(h.host)
+      }
+
+      // The preview's own, for its Mango Server (mockServer.ts): an entry taken from there, reachable at once.
+      case 'env_mock_take': {
+        const host = args.host as EnvHost
+        const at = hosts.findIndex(h => h.host.id === host.id)
+        if (at >= 0) hosts[at]!.host = host
+        else {
+          hosts.push({
+            host, incusVersion: host.machine ? null : '6.0.4', os: 'Ubuntu 24.04.3 LTS', machineReady: true,
+            instances: [{ name: host.machine?.instance ?? 'dev', kind: 'container', status: 'running', image: 'Ubuntu 24.04.3 LTS', addr: '10.77.0.5', tsIp: null, cpus: 8, memory: '16GiB', createdAt: 0, installed: all(['base', 'node', 'claude', 'gh']) }],
+          })
+        }
+        return structuredClone(host)
       }
 
       case 'env_host_remove': {

@@ -43,7 +43,7 @@ export const ENV_COMPONENTS: ReadonlyArray<{
   /** Can't be installed alongside this one (`EXCLUSIVE`): the two desktops serve on the same ports. */
   excludes?: EnvComponentId
 }> = [
-  // Same order and requirements as the backend's recipes (src-tauri/src/envs/recipes.rs).
+  // Same order and requirements as the backend's recipes (crates/mango-envs/src/recipes.rs).
   { id: 'base', requires: [] },
   { id: 'node', requires: ['base'], versioned: true },
   { id: 'java', requires: ['base'], versioned: true },
@@ -91,9 +91,9 @@ export interface EnvSelection { hostId: string; instance: string | null }
 /** Dialogs the Environments section owns. */
 export type EnvDialog =
   | { kind: 'host'; id: string } // id '' adds a server; a joined environment's id renames it
-  | { kind: 'create'; hostId: string; preset?: 'lore-server' } // preset: a Lore server in one go (name, components, publishing)
+  | { kind: 'create'; hostId: string }
   | { kind: 'join'; link: string } // link '' asks for one; a deep link fills it in
-  | { kind: 'machine'; preset?: 'lore-server' } // add a machine (an Incus server, or a single machine); preset: with a Lore server
+  | { kind: 'machine' } // add a machine (an Incus server, or a single machine)
   | { kind: 'machine-lore'; hostId: string } // set up or change a single machine's Lore server
 
 /**
@@ -344,6 +344,11 @@ export const useEnvironments = defineStore('environments', {
 
     async removeHost(id: string) {
       await call('env_host_remove', { id })
+      this.forgetHost(id)
+    },
+
+    /** It left the list: what its pages kept of it goes too. */
+    forgetHost(id: string) {
       this.hosts = this.hosts.filter(h => h.id !== id)
       delete this.probes[id]
       delete this.instances[id]

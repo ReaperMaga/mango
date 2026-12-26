@@ -9,6 +9,7 @@ import { appearance } from './appearance.ts'
 import { behavior } from './behavior.ts'
 import { chat } from './chat.ts'
 import { common } from './common.ts'
+import { dashboard } from './dashboard.ts'
 import { envs } from './envs.ts'
 import { files } from './files.ts'
 import { general } from './general.ts'
@@ -35,6 +36,7 @@ export const de: Messages = {
   behavior,
   chat,
   common,
+  dashboard,
   envs,
   files,
   general,

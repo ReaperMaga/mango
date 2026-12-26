@@ -1,7 +1,7 @@
 import type { Env } from './types'
 
 /**
- * Remote command lines, ported from the desktop (`src-tauri/src/envs/ssh.rs` and the validators
+ * Remote command lines, ported from the desktop (`crates/mango-envs/src/ssh.rs` and the validators
  * in `envs/mod.rs`). SSH hands the remote user's shell one string, so every argument is
  * POSIX-quoted here (`quote`) and joined (`line`); `incus exec` then passes its argv to the
  * instance verbatim, without another shell in between.
@@ -28,6 +28,12 @@ export function quote(s: string): string {
 export function line(argv: readonly string[]): string {
   return argv.map(quote).join(' ')
 }
+
+/**
+ * Whether this phone's person runs the environment, so tools may be installed in it: a server of theirs, or a machine
+ * they are an admin of on Mango Server. One someone shared is its owner's.
+ */
+export const isOwner = (env: Pick<Env, 'joined' | 'server' | 'fromServer'>): boolean => !env.joined ? !!env.server : !!env.fromServer
 
 /** How a command talks to the user: captured (`-T`, the phone's only kind today) or in a terminal (`-t`). */
 export type Mode = 'batch' | 'tty'

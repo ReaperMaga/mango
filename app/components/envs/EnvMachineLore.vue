@@ -9,6 +9,7 @@ import { useLore } from '~/stores/lore'
 import { useWorkspace } from '~/stores/workspace'
 import { copyText } from '~/utils/clipboard'
 import SettingsGroup from '~/components/settings/SettingsGroup.vue'
+import { SURFACE } from '~/utils/surface'
 import EnvFact from './EnvFact.vue'
 import EnvLoreJob from './EnvLoreJob.vue'
 
@@ -76,7 +77,7 @@ const menu = computed<MenuItem[]>(() => [
         </template>
       </EnvFact>
       <EnvFact :label="t('lore.machine.listens')" :value="`${setup.address}:${setup.listenPort}`" />
-      <EnvFact :label="t('lore.machine.clientUrl')" :value="entry?.url ?? t('envs.machine.loreNoEntry')">
+      <EnvFact v-if="SURFACE.loreClient" :label="t('lore.machine.clientUrl')" :value="entry?.url ?? t('envs.machine.loreNoEntry')">
         <template #end>
           <UiIconButton v-if="entry" size="sm" :label="t('envs.lore.copy', { what: entry.url })" @click="copyText(entry.url)"><Copy /></UiIconButton>
           <UiButton variant="ghost" size="sm" @click="ws.openVcs('lore')">{{ t('envs.machine.loreInSettings') }}</UiButton>

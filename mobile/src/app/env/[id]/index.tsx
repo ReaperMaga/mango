@@ -7,12 +7,13 @@ import { useT } from '@/i18n'
 import { makeStyles, space, useTheme } from '@/theme'
 import { Banner, Button, EmptyState, icon, IconButton, ListRow, ListSection, Spinner, Status } from '@/ui'
 import { envOf, syncEnv } from '@/remote/chatSync'
+import { hostOf } from '@/remote/mangoServer'
 import type { Env, Instance } from '@/remote/types'
 import { useEnvs } from '@/state/envs'
 import { useThreads } from '@/state/threads'
 import { BarTitle, EnvActions, Fact, NextStrip, StateEnd, useNextStep } from '@/screens/EnvActions'
 import { outOfReach } from '@/screens/envNext'
-import { hasMenu, InstanceMenu, usePower, type Power } from '@/screens/InstanceTools'
+import { hasMenu, InstanceMenu, ToolRows, usePower, type Power } from '@/screens/InstanceTools'
 import { INSTANCE_STATE, expiryText } from '@/screens/names'
 import { NewChatSheet } from '@/screens/NewChat'
 import { activityOf, ProjectList } from '@/screens/ProjectList'
@@ -33,6 +34,7 @@ export default function EnvScreen() {
   const loaded = useEnvs(st => st.loaded)
   const instances = useEnvs(st => st.instances[id])
   const [menu, setMenu] = useState(false)
+  const [tools, setTools] = useState(false)
   const [newChat, setNewChat] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
 
@@ -91,10 +93,14 @@ export default function EnvScreen() {
         ? <ProjectList envId={env.id} instance={shared.instance} quiet={away} onRetry={refresh} />
         : <Instances env={env} instances={instances} quiet={away} power={power} />}
 
+      {shared && !away ? <ToolRows env={env} instance={shared.instance} onTools={() => setTools(true)} /> : null}
+      {shared && tools ? <InstanceMenu env={env} inst={{ name: shared.instance, state: 'running', kind: null }} power={power} tools onClose={() => setTools(false)} /> : null}
+
       <ListSection title={tr('envs.kit.details')}>
         {shared?.sharedFrom ? <Fact label={tr('envs.join.sharedFrom')} value={shared.sharedFrom} /> : null}
         <Fact label={tr('envs.common.connectsTo')} value={shared ? address(env) : `${env.endpoint.user}@${address(env)}`} mono />
-        {shared ? <Fact label={tr('envs.common.accessEnds')} value={expiryText(shared.expiresAt)} /> : null}
+        {env.fromServer ? <Fact label={tr('m.server.from')} value={hostOf(env.fromServer.url)} /> : null}
+        {shared && !env.fromServer ? <Fact label={tr('envs.common.accessEnds')} value={expiryText(shared.expiresAt)} /> : null}
         {env.server?.incusRemote ? <Fact label={tr('envs.host.remote')} value={env.server.incusRemote} mono /> : null}
       </ListSection>
 

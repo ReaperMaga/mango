@@ -2,7 +2,7 @@
 // Do not bundle the host prelude, authentication keys or recipes that need host configuration.
 const { readFileSync } = require('node:fs')
 const { resolve } = require('node:path')
-const source = readFileSync(resolve(__dirname, '../../src-tauri/src/envs/recipes.rs'), 'utf8').replaceAll('\r\n', '\n')
+const source = readFileSync(resolve(__dirname, '../../crates/mango-envs/src/recipes.rs'), 'utf8').replaceAll('\r\n', '\n')
 function recipe(name) {
   const block = source.split('const ' + name + ': &str = r##"')[1]?.split('"##;')
   if (!block || block.length < 2) throw new Error('Missing desktop component recipe ' + name)

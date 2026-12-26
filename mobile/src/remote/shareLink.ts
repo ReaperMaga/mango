@@ -4,7 +4,7 @@ import type { Env } from './types'
 
 /**
  * Share links: `mango://join/<payload>`, read exactly as the desktop reads them
- * (`src-tauri/src/envs/token.rs`) and turned into a saved env as `join.rs` does.
+ * (`crates/mango-envs/src/token.rs`) and turned into a saved env as `join.rs` does.
  *
  * A link gives full access to one environment and nothing else: it carries a fresh Ed25519 key
  * seed made for this share (the public half is in the environment's `authorized_keys`) and pins

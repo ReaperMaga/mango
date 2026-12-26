@@ -6,6 +6,7 @@ import { patchRun } from '~/utils/runDraft'
 import { recordId } from '~/utils/runWorkflow'
 import { useT, type Key } from '@/i18n'
 import { backend } from '@/remote'
+import { isOwner } from '@/remote/shell'
 import { putAway } from '@/remote/teams'
 import { prepareTeam } from '@/remote/teamWorkflow'
 import { ConfirmBox } from '@/screens/ConfirmBox'
@@ -122,10 +123,12 @@ export function SetupPage({ path }: { path: string }) {
         const p = stop.persona ? who(stop.persona) : undefined
         if (p) return { title: tr('orchestrator.problems.persona', { name: personaName(p), problem }), to: memberPage(run, p) }
         // Node and gh are among the tools of an environment, on its page; who only joined one cannot install them.
-        const tools = (stop.code === 'environment-node' || stop.code === 'environment-gh') && env && at && !env.joined
+        const tools = (stop.code === 'environment-node' || stop.code === 'environment-gh') && env && at && isOwner(env)
         return {
           title: problem,
-          to: tools ? { pathname: '/env/[id]/[instance]', params: { id: env.id, instance: at.instance } } : undefined,
+          to: !tools ? undefined : env.joined
+            ? { pathname: '/env/[id]', params: { id: env.id } }
+            : { pathname: '/env/[id]/[instance]', params: { id: env.id, instance: at.instance } },
           onPress: stop.code === 'no-goal' ? () => setFocus(n => n + 1) : undefined,
         }
       }

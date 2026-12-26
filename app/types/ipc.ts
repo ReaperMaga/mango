@@ -5,6 +5,7 @@
  * Rust structs serialize with #[serde(rename_all = "camelCase")].
  */
 
+import type { EnvDestination, ServerAccount, ServerAsked, ServerLook, ServerPut, ServerSync, SyncedEnvData } from './mangoServer'
 import type { TranscriptTail } from '~/agents/types'
 import type { AgentId, Attachment, CliAgentId, ProviderId } from '~/types/chat'
 
@@ -1293,6 +1294,8 @@ export interface EnvHost {
   tailscale: EnvTailscale | null
   /** The address other people reach this server at, for share links over a public port; null uses the SSH host name. */
   publicAddress?: string | null
+  /** Set for one taken from Mango Server: the file with the host keys the server knows it by. The backend's alone to set. */
+  knownHosts?: string | null
   /**
    * Set for an environment joined from a share link (`env_join`): SSH goes straight into that one environment
    * as its agent user. There is no master and no Incus: it has exactly one instance, `direct.instance`, which can't
@@ -2346,6 +2349,39 @@ export interface Commands {
    */
   agent_call_answer: [{ callId: string; state: AgentCallState; text?: string | null; activity?: string | null; label?: string | null }, void]
 
+  /** The Mango Server this computer is connected to, null for none. The token stays in the OS keychain and is never answered. */
+  mango_server_account: [Record<string, never>, ServerAccount | null]
+  /**
+   * Starts signing this computer in to the server at `url` (https, or http on this computer): the page opens
+   * `verificationUrl` in the browser, shows `userCode` to compare, and waits with `mango_server_wait`.
+   */
+  mango_server_connect: [{ url: string }, ServerAsked]
+  /** Answers once the sign-in was allowed (the account is saved then), refused, ran out or was cancelled. */
+  mango_server_wait: [Record<string, never>, 'connected' | 'denied' | 'expired' | 'cancelled']
+  mango_server_cancel: [Record<string, never>, void]
+  /**
+   * Signs this computer out: what it took from the server leaves the list, its own stay. Works without the server too
+   * (`told` false: it still lists this computer). `unreachable`: machines that still hold this computer's key.
+   */
+  mango_server_disconnect: [Record<string, never>, { told: boolean; unreachable: string[] }]
+  /** Who this computer is there, its services, and the environments that changed after revision `since`. */
+  mango_server_look: [{ since: number }, ServerLook]
+  /** Keeps the sync's notes (`utils/serverEnvs.ts`); every window hears `mango-server://changed`. */
+  mango_server_sync_save: [{ sync: ServerSync }, void]
+  /** An address and access token for the Planner, made by the server for this person and computer. */
+  mango_server_planner: [Record<string, never>, { url: string; token: string }]
+  /**
+   * Takes environment `id` from the server, which puts this computer's public key on the machine. `known`: the machine
+   * was here already (same SSH host key, and none of `linked`): `host` is that entry, and nothing was added.
+   */
+  mango_server_take: [{ id: string; linked: string[] }, { host: EnvHost; known: boolean }]
+  /** Takes entry `hostId` off this computer's list and nothing more. `signOff`: this computer's own key off the machine first. */
+  mango_server_drop: [{ hostId: string; signOff: boolean }, void]
+  /** Sends a change made on revision `base` (null removes the entry for everyone). `letIn`: first puts the server's key there, over host `letIn`. */
+  mango_server_put: [{ id: string; base: number; data: SyncedEnvData | null; letIn?: string | null }, ServerPut]
+  /** Where each of the user's own servers and machines really goes (`ssh -G`; connects to nothing). */
+  mango_server_destinations: [Record<string, never>, EnvDestination[]]
+
   /**
    * The Anthropic-compatible providers (DeepSeek, coding plans, a custom endpoint), each run as Claude Code
    * against its endpoint. Says whether a key is saved, never the key.
@@ -2646,6 +2682,8 @@ export interface Events {
   'browser://agent-open': BrowserAgentOpen
   /** A chat's agent called a `mango-agents` tool: the window holding that chat answers (`stores/agentCalls.ts`). */
   'agents://call': AgentCallRequest
+  /** The connection to Mango Server, or what is kept of its environments, changed: read it (and the list) again. */
+  'mango-server://changed': null
   /** A `mango://join/…` link was opened (deep link): show the join dialog for it. */
   'envs://join': { link: string }
   /** One of Mango's windows is gone (closed, or crashed): what it held goes back (`stores/windows.ts`). */
