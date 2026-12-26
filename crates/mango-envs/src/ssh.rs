@@ -17,7 +17,7 @@
 //! account instead (`machine::admin_argv`).
 
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -107,6 +107,10 @@ fn config_args_for(path: Option<&std::path::Path>) -> Vec<String> {
 
 /// The options and destination for `host`, without the command.
 pub fn ssh_args(host: &EnvHost, mode: Mode) -> Vec<String> {
+    ssh_args_for(host, mode, CONFIG.get().map(PathBuf::as_path))
+}
+
+fn ssh_args_for(host: &EnvHost, mode: Mode, config: Option<&Path>) -> Vec<String> {
     let mut a: Vec<String> = Vec::new();
     if host.direct.is_some() {
         // Nothing from ~/.ssh/config (or the system's ssh_config) applies: no option there can
@@ -114,11 +118,16 @@ pub fn ssh_args(host: &EnvHost, mode: Mode) -> Vec<String> {
         // (This also drops proxy settings, which a link to a public or tailnet address never needs.)
         a.extend(["-F", "none"].map(String::from));
     } else {
-        a.extend(config_args());
+        a.extend(config_args_for(config));
     }
     match mode {
         Mode::Batch => a.extend(["-T", "-o", "BatchMode=yes"].map(String::from)),
         Mode::Tty => a.push("-tt".into()),
+    }
+    if config.is_some() && matches!(mode, Mode::Tty) {
+        // On Mango Server a terminal is typed into from a browser: `~C` in an older ssh opens ports on the server itself.
+        // Its config file says so too, but a joined entry reads none. On one's own computer `~.` stays.
+        a.extend(["-o", "EscapeChar=none"].map(String::from));
     }
     a.extend(
         ["-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"].map(String::from),
@@ -828,6 +837,17 @@ mod tests {
             }),
             machine: None,
         }
+    }
+
+    #[test]
+    fn no_escape_character_in_the_servers_terminals() {
+        let normal = EnvHost { direct: None, ..direct() };
+        let off = |h: &EnvHost, mode, config| ssh_args_for(h, mode, config).windows(2).any(|w| w == ["-o", "EscapeChar=none"]);
+        for h in [&direct(), &normal] {
+            assert!(off(h, Mode::Tty, Some(Path::new("/srv/ssh/config"))));
+            assert!(!off(h, Mode::Tty, None), "the desktop keeps ssh's own");
+        }
+        assert_eq!(&ssh_args_for(&direct(), Mode::Tty, Some(Path::new("/srv/ssh/config")))[..2], ["-F", "none"]);
     }
 
     #[test]
