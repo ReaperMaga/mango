@@ -1,5 +1,7 @@
 import type { Messages } from '../en/index.ts'
 
+import { mangoServer } from './mangoServer.ts'
+
 export const settings: Messages['settings'] = {
   title: 'Einstellungen',
   sections: 'Einstellungsbereiche',
@@ -22,6 +24,7 @@ export const settings: Messages['settings'] = {
     voice: 'Spracheingabe',
     shortcuts: 'Tastenkürzel',
     environments: 'Umgebungen',
+    server: 'Mango Server',
     vcs: 'Versionsverwaltung',
     terminal: 'Terminal',
     mcp: 'MCP-Server',
@@ -46,6 +49,7 @@ export const settings: Messages['settings'] = {
       projects: 'Name, Symbol, Vorgaben für neue Chats, .env-Dateien und MCP-Server jedes Projekts',
       vcs: 'GitHub, GitLab und Lore: ihre Kommandozeilenwerkzeuge und Anmeldungen',
       environments: 'Deine Rechner über SSH, Incus-Server und geteilte Umgebungen',
+      server: 'Dein eigener Server für gemeinsame Umgebungen, einen Lore-Server und die geteilten Boards des Planners',
       plugins: 'Installierte Plugins und der Katalog',
       archive: 'Archivierte Chats',
       changelog: 'Was sich in jeder Version geändert hat',
@@ -55,11 +59,13 @@ export const settings: Messages['settings'] = {
       projects: 'projekt name symbol farbe anheften archivieren entfernen agent modell aufwand berechtigungen env umgebungsvariablen dotenv mcp',
       vcs: 'git github gitlab lore gh glab cli anmelden pull requests merge requests issues releases server mergen branch pullen wechseln löschen',
       environments: 'remote ssh rechner server incus container vm teilen tailscale lore komponenten agent modell aufwand standard chats',
+      server: 'mango server verbinden synchronisieren teilen computer telefon team lore planner selbst hosten dashboard anmelden gerät',
       plugins: 'erweiterungen katalog installieren aktualisieren hinzufügen',
       archive: 'archivierte chats wiederherstellen löschen',
       changelog: 'versionshinweise versionen verlauf',
     },
   },
+  server: mangoServer,
   vcs: {
     description: 'Wo die Historie liegt und woher Pull Requests, Issues und Releases kommen. Jedes Tool meldet sich mit seinem eigenen Login an.',
     github: 'Pull Requests, Checks und Releases',

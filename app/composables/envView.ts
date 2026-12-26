@@ -19,6 +19,11 @@ import { GITHUB_COM, GITLAB_COM } from '~/utils/gitHosts'
 export const TOOL_ORDER: readonly EnvComponentId[] = [
   'claude', 'codex', 'opencode', 'gh', 'glab', 'lore', 'node', 'java', 'docker', 'chromium', 'desktop', 'gpu-desktop', 'unity', 'tailscale', 'lore-server',
 ]
+/**
+ * The tools to pick for an environment. A Lore server is not one: Mango Server has its own. One an older Mango set up in an
+ * environment or on a machine stays in the list of what is there, and is looked after as before.
+ */
+export const INSTALLABLE: readonly EnvComponentId[] = TOOL_ORDER.filter(id => id !== 'lore-server')
 const AGENT_TOOLS: readonly EnvComponentId[] = ['claude', 'codex', 'opencode']
 export const isAgentTool = (id: EnvComponentId) => AGENT_TOOLS.includes(id)
 
@@ -116,7 +121,7 @@ export function toolRows(at: EnvAt): ToolRow[] {
 export function toolsToAdd(at: EnvAt, rows = toolRows(at)): EnvComponentId[] {
   const machine = !!useEnvironments().host(at.hostId)?.machine
   const has = (id: EnvComponentId) => rows.some(r => r.id === id)
-  return TOOL_ORDER.filter((id) => {
+  return INSTALLABLE.filter((id) => {
     const c = ENV_COMPONENTS.find(x => x.id === id)!
     return !has(id) && (machine || !c.machineOnly) && !(c.excludes && has(c.excludes))
   })

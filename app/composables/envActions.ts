@@ -11,6 +11,7 @@ import { componentOfSection, SERVER_STEPS, serverStepOfSection } from '~/utils/e
 import { GITLAB_COM } from '~/utils/gitHosts'
 import { firstUserOf } from '~/utils/loreSignIn'
 import { setupFromDraft, type MachineLoreDraft } from '~/utils/machineLore'
+import { SURFACE } from '~/utils/surface'
 
 /**
  * What the user can have done to an environment or a server: each starts a job of stores/envJobs.ts and says what is
@@ -97,8 +98,8 @@ export function createEnvironment(input: EnvCreateInput): Promise<unknown> {
   })
 }
 
-/** Set a machine up: its agent user, Mango's key and what was picked; then its Lore server, when it is to have one. */
-export function setupMachine(hostId: string, ids: EnvComponentId[] = ['base'], versions: EnvVersions = {}, lore: MachineLoreDraft | null = null): Promise<unknown> {
+/** Set a machine up: its agent user, Mango's key and what was picked. */
+export function setupMachine(hostId: string, ids: EnvComponentId[] = ['base'], versions: EnvVersions = {}): Promise<unknown> {
   const envs = useEnvironments()
   const jobs = useEnvJobs()
   const host = envs.host(hostId)
@@ -116,10 +117,9 @@ export function setupMachine(hostId: string, ids: EnvComponentId[] = ['base'], v
     stepOf: componentOfSection,
     hint: host.machine.password ? t('lore.machine.runHintPassword') : t('lore.machine.runHint'),
     start: (cols, rows) => envs.setupMachine(hostId, own, cols, rows, versions),
-    again: () => setupMachine(hostId, ['base', ...remaining(place, own)], versions, lore),
-    after: async (code) => {
+    again: () => setupMachine(hostId, ['base', ...remaining(place, own)], versions),
+    after: async () => {
       await envs.refreshHost(hostId)
-      if (code === 0 && lore) void machineLore(hostId, 'setup', { draft: lore })
       return readTools(at)
     },
   })
@@ -266,7 +266,7 @@ export function machineLore(hostId: string, action: LoreMachineAction, opts: { d
           if (entry) await lore.remove(entry.id)
         } else if (action === 'setup' && d) {
           await envs.saveMachineLore(hostId, setup)
-          const saved = await lore.upsert({ id: loreEntry(at)?.id ?? null, name: d.name.trim(), url: d.url.trim(), insideUrl: null, origin: at })
+          const saved = SURFACE.loreClient && await lore.upsert({ id: loreEntry(at)?.id ?? null, name: d.name.trim(), url: d.url.trim(), insideUrl: null, origin: at })
           if (saved) void lore.check(saved.url)
         } else {
           const entry = loreEntry(at)

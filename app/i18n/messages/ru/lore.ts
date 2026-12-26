@@ -58,9 +58,9 @@ export const lore = {
     repos: 'Репозитории: {n}',
     dataUnchecked: 'UDP проверяется, когда на сервере есть репозиторий',
   },
+  /** Where setting up a Lore server used to be. `{server}` is a link to Settings > Mango Server. */
+  onServer: 'Серверы Lore устанавливаются на {server}.',
   machine: {
-    own: 'Свой сервер',
-    ownText: 'Mango настроит его в «Окружениях» на машине, доступной по SSH: в Docker или как службу на отдельной машине, либо в собственном контейнере на сервере Incus.',
     auth: 'Вход',
     authKeys: 'Ваши SSH-ключи',
     authKeyFile: 'Файл ключа',

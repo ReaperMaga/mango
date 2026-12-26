@@ -1,3 +1,5 @@
+import { mangoServer } from './mangoServer.ts'
+
 export const settings = {
   title: 'Settings',
   sections: 'Settings sections',
@@ -20,6 +22,7 @@ export const settings = {
     voice: 'Voice',
     shortcuts: 'Shortcuts',
     environments: 'Environments',
+    server: 'Mango Server',
     vcs: 'Version control',
     terminal: 'Terminal',
     mcp: 'MCP servers',
@@ -44,6 +47,7 @@ export const settings = {
       projects: 'Each project\'s name, icon, new-chat defaults, .env files and MCP servers',
       vcs: 'GitHub, GitLab and Lore: their command-line tools and sign-ins',
       environments: 'Your machines over SSH, Incus servers and shared environments',
+      server: 'Your own server for shared environments, a Lore server and the Planner’s shared boards',
       plugins: 'Installed plugins and the catalog',
       archive: 'Archived chats',
       changelog: 'What changed in each version',
@@ -53,11 +57,13 @@ export const settings = {
       projects: 'project name icon color pin archive remove agent model effort permissions env environment variables dotenv mcp',
       vcs: 'git github gitlab lore gh glab cli sign in pull requests merge requests issues releases server merge branch pull checkout delete',
       environments: 'remote ssh machine server incus container vm share tailscale lore server components agent model effort defaults chats',
+      server: 'mango server connect sync share computers phone team lore planner self-host dashboard sign in device',
       plugins: 'extensions catalog install update add',
       archive: 'archived chats restore delete',
       changelog: 'release notes versions history',
     },
   },
+  server: mangoServer,
   vcs: {
     description: 'Where history lives, and where pull requests, issues and releases come from. Each tool signs in with its own login.',
     github: 'Pull requests, checks and releases',

@@ -91,9 +91,9 @@ export interface EnvSelection { hostId: string; instance: string | null }
 /** Dialogs the Environments section owns. */
 export type EnvDialog =
   | { kind: 'host'; id: string } // id '' adds a server; a joined environment's id renames it
-  | { kind: 'create'; hostId: string; preset?: 'lore-server' } // preset: a Lore server in one go (name, components, publishing)
+  | { kind: 'create'; hostId: string }
   | { kind: 'join'; link: string } // link '' asks for one; a deep link fills it in
-  | { kind: 'machine'; preset?: 'lore-server' } // add a machine (an Incus server, or a single machine); preset: with a Lore server
+  | { kind: 'machine' } // add a machine (an Incus server, or a single machine)
   | { kind: 'machine-lore'; hostId: string } // set up or change a single machine's Lore server
 
 /**
