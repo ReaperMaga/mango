@@ -1,0 +1,14 @@
+[package]
+name = "mango-server"
+version = "0.62.1"
+description = "Mango Server: environments, Lore and the Planner in one self-hosted place"
+license = "MIT"
+edition = "2021"
+rust-version = "1.90"
+
+[dependencies]
+axum = { version = "0.8", features = ["ws", "macros"] }
+rusqlite = { version = "0.37", features = ["bundled", "backup"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
