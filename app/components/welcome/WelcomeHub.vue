@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AppWindow, GitBranch, Server, X } from 'lucide-vue-next'
+import { AppWindow, GitBranch, Layers, Server, X } from 'lucide-vue-next'
 import type { Component } from 'vue'
 import { useWorkspace } from '~/stores/workspace'
 import { useEnvironments } from '~/stores/environments'
@@ -8,16 +8,14 @@ import type { ProjectInfo } from '~/types/ipc'
 import { longAgo, shortAgo, useNow } from '~/utils/time'
 
 /**
- * Shown when no project is open: the ways in (open, new, clone, a remote environment), then the recent projects.
- * Arrow keys walk every row; Enter opens; Delete forgets the focused recent project. With environments saved,
- * "Where" beside the title says where open, new and clone put the project (this computer or an environment).
+ * Shown when no project is open: the ways in (open here or in an environment, new, clone, the environments
+ * themselves), then the recent projects.
+ * Arrow keys walk every row; Enter opens; Delete forgets the focused recent project.
  */
 const { t } = useI18n()
 const ws = useWorkspace()
 const envs = useEnvironments()
 const win = useWindows()
-const where = computed(() => projectWhere())
-const whereName = computed(() => (where.value ? envLabels(where.value.hostId, where.value.instance).label : null))
 
 const mod = modLabel()
 const ariaMod = mod === 'Ctrl' ? 'Control' : 'Meta'
@@ -35,30 +33,40 @@ const actions = computed<Action[]>(() => [
   {
     id: 'open',
     title: t('start.hub.open'),
-    description: whereName.value ? t('start.hub.openHintIn', { place: whereName.value }) : t('start.hub.openHint'),
+    description: t('start.hub.openHint'),
     icon: 'folder',
     keys: [mod, 'O'],
     run: () => guard(openFolderFlow),
   },
+  ...(envs.hosts.length
+    ? [{
+        id: 'open-env',
+        title: t('shell.project.openInEnv'),
+        description: t('start.hub.openEnvHint'),
+        icon: Layers,
+        keys: [],
+        run: () => ws.askProject('open-env'),
+      }]
+    : []),
   {
     id: 'new',
     title: t('start.hub.new'),
-    description: whereName.value ? t('start.hub.newHintIn', { place: whereName.value }) : t('start.hub.newHint'),
+    description: t('start.hub.newHint'),
     icon: 'folder-plus',
     keys: [mod, 'N'],
-    run: () => { ws.dialog = 'new' },
+    run: () => ws.askProject('new'),
   },
   {
     id: 'clone',
     title: t('start.hub.clone'),
-    description: whereName.value ? t('start.hub.cloneHintIn', { place: whereName.value }) : t('start.hub.cloneHint'),
+    description: t('start.hub.cloneHint'),
     icon: GitBranch,
     keys: [],
-    run: () => { ws.dialog = 'clone' },
+    run: () => ws.askProject('clone'),
   },
   {
     id: 'environments',
-    title: t('start.hub.remote'),
+    title: envs.hosts.length ? t('chat.place.manage') : t('start.hub.remote'),
     description: t('start.hub.remoteHint'),
     icon: Server,
     keys: [],
@@ -188,7 +196,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             <h1 class="m-h1">{{ t('start.hub.title') }}</h1>
             <p>{{ t('start.hub.lede') }}</p>
           </div>
-          <ProjectWhere v-if="envs.hosts.length" class="hub__where" :title="t('start.hub.where')" :model-value="where" @update:model-value="ws.setWhere" />
         </header>
 
         <div v-if="noAgents" class="m-strip hub__strip">
@@ -272,7 +279,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 .hub { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; }
 .hub__col { padding: max(48px, 14vh) 0 48px; }
 .hub ul { margin: 0; padding: 0; list-style: none; }
-.hub__where { flex: none; width: 200px; }
 .hub__strip { margin-bottom: 24px; }
 .hub__error { margin: 8px 0 0; }
 .hub__name { min-width: 0; }

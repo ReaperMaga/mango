@@ -3,6 +3,7 @@ import { t } from '~/i18n'
 import { directProblem, directState, instanceKey, machineProblem, machineState, useEnvironments } from '~/stores/environments'
 import { useWorkspace } from '~/stores/workspace'
 import { parseEnvPath } from '~/utils/envPath'
+import { placeForNew, placeToBrowse } from '~/utils/projectPlace'
 
 /** Where a remote project lives, for labels: its instance, server and folder. */
 export interface RemotePlace {
@@ -126,19 +127,37 @@ export async function refreshEnvs(opts: { once?: boolean } = {}) {
   await Promise.all(envs.hosts.filter(h => !opts.once || !checkedAt.has(h.id)).map(h => refreshEnv(h.id)))
 }
 
-/* ---------- where new projects go ---------- */
+/* ---------- where a project dialog starts ---------- */
 
-/**
- * The remembered place for Open folder, New project and Clone: an environment, or null for this
- * computer. One that is no longer saved counts as this computer.
- */
-export function projectWhere(): EnvRemote | null {
-  const ws = useWorkspace()
+/** Environments known to be usable right now, from what the store already has. */
+export function knownPlaces(): EnvRemote[] {
   const envs = useEnvironments()
-  const w = ws.where
-  if (!w) return null
-  if (envs.loaded && !envs.host(w.hostId)) return null
-  return w
+  const out: EnvRemote[] = []
+  for (const h of envs.servers) {
+    for (const i of envs.instances[h.id] ?? []) if (envState(h.id, i.name).tone === 'ready') out.push({ hostId: h.id, instance: i.name })
+  }
+  for (const h of [...envs.machines, ...envs.joined]) {
+    const only = h.machine?.instance ?? h.direct!.instance
+    if (envState(h.id, only).tone !== 'bad') out.push({ hostId: h.id, instance: only })
+  }
+  return out
+}
+
+/** Not known to be stopped, gone or out of reach. */
+const usable = (w: EnvRemote) => !['off', 'bad'].includes(envState(w.hostId, w.instance).tone)
+
+/** Where New project and Clone start: what they were opened for, else beside the project in view. Null: this computer. */
+export function newProjectWhere(): EnvRemote | null {
+  const ws = useWorkspace()
+  return ws.dialogWhere ?? placeForNew(ws.activeProjectPath, usable)
+}
+
+/** Where Open folder in environment starts; null when the user has to choose. */
+export function browseWhere(): EnvRemote | null {
+  const ws = useWorkspace()
+  // The list has pinned projects first; here the latest one counts.
+  const latest = [...ws.recent].sort((a, b) => b.lastOpened - a.lastOpened).map(p => p.path)
+  return ws.dialogWhere ?? placeToBrowse(ws.activeProjectPath, latest, knownPlaces(), usable)
 }
 
 export const samePlace = (a: EnvRemote | null | undefined, b: EnvRemote | null | undefined) =>

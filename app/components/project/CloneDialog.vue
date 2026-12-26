@@ -138,7 +138,7 @@ const cloning = computed(() => phase.value === 'cloning')
 
 watch(open, async (isOpen) => {
   if (!isOpen) return
-  where.value = projectWhere()
+  where.value = newProjectWhere()
   url.value = ''
   folder.value = ''
   touched.value = false
@@ -150,7 +150,6 @@ watch(open, async (isOpen) => {
 
 function changeWhere(w: EnvRemote | null) {
   where.value = w
-  ws.setWhere(w)
   browsing.value = false
   reset()
 }

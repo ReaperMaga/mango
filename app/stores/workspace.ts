@@ -352,14 +352,6 @@ const toolView = (v: unknown): ToolView | null => (v === 'env' || v === 'files' 
   // The Worktrees tool window became the titlebar's popup: a window saved with it open shows Changes, with its worktree strip.
   : v === 'worktrees' ? 'changes' : null)
 
-/** A remembered place for new projects: an environment, or null for this computer (and for anything unreadable). */
-const whereOf = (v: unknown): EnvRemote | null => {
-  const o = v as Partial<EnvRemote> | null
-  return o && typeof o.hostId === 'string' && o.hostId && typeof o.instance === 'string' && o.instance
-    ? { hostId: o.hostId, instance: o.instance }
-    : null
-}
-
 let tabSeq = 0
 
 /**
@@ -369,7 +361,7 @@ let tabSeq = 0
  */
 const WINDOW_KEYS = ['workbench', 'openProjects', 'activeProjectPath', 'sidebarOpen', 'sidebarWidth', 'sidebarFolds', 'sidebarPluginsCollapsed', 'sidebarOnly', 'terminalOpen', 'terminalHeight', 'panelPluginTab', 'panelOrder', 'panelTabPlaces', 'toolPanel', 'toolWidth', 'lastToolPanel', 'lastForgeTool', 'focusMode'] as const
 const SHARED_KEYS = ['locale', 'theme', 'scheme', 'textSize', 'corners', 'motion', 'fontUi', 'fontMono', 'diffView', 'filesView', 'terminalProfileId', 'terminalFontSize', 'terminalCursorStyle',
-  'terminalCursorBlink', 'defaultMode', 'chatDefaults', 'approvalRules', 'envEditMode', 'envExtraFiles', 'projectPrefs', 'envPrefs', 'sendKey', 'toolCalls', 'idleCompaction', 'agentCalls', 'chatOrchestrator', 'askModel', 'idleTokens', 'confirmArchive', 'confirmDelete', 'setupSeen', 'where',
+  'terminalCursorBlink', 'defaultMode', 'chatDefaults', 'approvalRules', 'envEditMode', 'envExtraFiles', 'projectPrefs', 'envPrefs', 'sendKey', 'toolCalls', 'idleCompaction', 'agentCalls', 'chatOrchestrator', 'askModel', 'idleTokens', 'confirmArchive', 'confirmDelete', 'setupSeen',
   'openProjectIn', 'gitLogWidth', 'editorAutoSave', 'editorSmoothCaret', 'editorLanguageServers', 'editorMinimap', 'editorPreviewTabs', 'fileOpeners',
   'updateBaseAfterMerge', 'deleteMergedBranch', 'removeMergedWorktree', 'worktreeBases'] as const
 /** Saved beside `panelTabPlaces` and, like it, per window: the built-in panel tabs those places know of. */
@@ -552,11 +544,8 @@ const initialState = () => {
        * "Get started" (setup) or the usage limits
        */
       dialog: null as null | 'new' | 'clone' | 'open-env' | 'setup' | 'usage',
-      /**
-       * Where Open folder, New project and Clone put a project: an environment, or null for this
-       * computer. The last choice, remembered.
-       */
-      where: whereOf(prefs.where),
+      /** The environment a project dialog was opened for (`askProject`); null: it starts where it sees fit. Not persisted. */
+      dialogWhere: null as EnvRemote | null,
       /**
        * The "Get started" dialog was shown and closed. Unset in prefs from older
        * builds, which already ran: only a first run starts out false.
@@ -682,7 +671,6 @@ export const useWorkspace = defineStore('workspace', {
           confirmArchive: this.confirmArchive,
           confirmDelete: this.confirmDelete,
           setupSeen: this.setupSeen,
-          where: this.where,
           openProjectIn: this.openProjectIn,
           openProjects: [...this.openProjects, ...this.lent].map(p => p.path),
           activeProjectPath: this.activeProjectPath,
@@ -1039,7 +1027,6 @@ export const useWorkspace = defineStore('workspace', {
       this.envPrefs = moveKeys(this.envPrefs)
       this.envExtraFiles = moveKeys(this.envExtraFiles)
       this.worktreeBases = moveKeys(this.worktreeBases)
-      if (this.where?.hostId === hostId && this.where.instance === from) this.where = { hostId, instance: to }
       for (const t of this.terminalTabs) {
         const cwd = movedEnvPath(t.cwd, hostId, from, to)
         if (!cwd) continue
@@ -1049,10 +1036,10 @@ export const useWorkspace = defineStore('workspace', {
       this.persist()
     },
 
-    /** Remember where new projects go (null: this computer). */
-    setWhere(where: EnvRemote | null) {
-      this.where = where ? { hostId: where.hostId, instance: where.instance } : null
-      this.persist()
+    /** Open a project dialog, in the environment it was asked for from (an environment's page) if any. */
+    askProject(dialog: 'new' | 'clone' | 'open-env', where: EnvRemote | null = null) {
+      this.dialogWhere = where && { hostId: where.hostId, instance: where.instance }
+      this.dialog = dialog
     },
 
     /**

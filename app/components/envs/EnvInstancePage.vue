@@ -124,10 +124,7 @@ async function openTerminal() {
 
 /** The projects there that Mango knows, then the ways to open another one. */
 const projects = computed(() => projectsAt(at.value))
-function ask(dialog: 'open-env' | 'new' | 'clone') {
-  ws.setWhere(at.value)
-  ws.dialog = dialog
-}
+const ask = (dialog: 'open-env' | 'new' | 'clone') => ws.askProject(dialog, at.value)
 const projectItems = computed<MenuItem[]>(() => [
   ...projects.value.map(p => ({ label: p.name, aside: p.loc.dir, asideMono: true, onSelect: () => void ws.openEnvProject(p.loc, p.name) })),
   { label: t('envs.menu.openFolder'), icon: FolderOpen, divider: projects.value.length > 0, onSelect: () => ask('open-env') },

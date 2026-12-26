@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ArrowLeft, ChevronDown, ChevronRight, FolderGit2, FolderOpen, PanelLeftClose, Plus, Search, SquarePen } from 'lucide-vue-next'
+import { ArrowLeft, ChevronDown, ChevronRight, FolderGit2, FolderOpen, Layers, PanelLeftClose, Plus, Search, SquarePen } from 'lucide-vue-next'
 import { SIDEBAR_WIDTH, useWorkspace } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
+import { useEnvironments } from '~/stores/environments'
 import { useOrchestrator } from '~/stores/orchestrator'
 import type { Thread } from '~/types/chat'
 import type { MenuItem } from '~/types/ui'
@@ -23,6 +24,7 @@ const { t } = useI18n()
 const ws = useWorkspace()
 const threads = useThreads()
 const orch = useOrchestrator()
+const envs = useEnvironments()
 const now = useNow()
 
 const projectNames = computed(() => {
@@ -96,6 +98,7 @@ const listMenuItems = computed<MenuItem[]>(() => {
   }
   items.push(
     { label: t('shell.project.openFolder'), icon: FolderOpen, kbd: ws.keyLabel('open-folder'), divider: items.length > 0, onSelect: openFolderFlow },
+    ...(envs.hosts.length ? [{ label: t('shell.project.openInEnv'), icon: Layers, onSelect: () => ws.askProject('open-env') }] : []),
     { label: t('shell.sidebar.hide'), icon: PanelLeftClose, kbd: ws.keyLabel('sidebar'), divider: true, onSelect: () => ws.toggleSidebar() },
   )
   return items

@@ -12,7 +12,6 @@ import { useRunConfigs } from '~/stores/run'
 import { useForge } from '~/stores/forge'
 import { useWindows } from '~/stores/windows'
 import { pickFolder } from '~/composables/useBackend'
-import { projectWhere } from '~/composables/envProjects'
 import { SHORTCUTS, eventCombo, ownsKey } from '~/utils/shortcuts'
 import { reg as pluginReg, report as reportPlugin } from '~/plugin-host/registry'
 import { vcsTerms } from '~/utils/vcs'
@@ -26,20 +25,10 @@ export const isMod = (e: KeyboardEvent | MouseEvent) =>
 export const modLabel = () => (/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl')
 
 /**
- * Open folder: where the user last chose (`ws.where`). On this computer that is the system's
- * folder picker; in an environment, Mango's own picker that browses the folders there.
+ * Open folder: the system's folder picker, then open what was picked. Always this computer; a folder in an
+ * environment is an entry of its own (`ws.askProject('open-env')`), as the system's picker can't see inside one.
  */
 export async function openFolderFlow() {
-  const ws = useWorkspace()
-  if (projectWhere()) {
-    ws.dialog = 'open-env'
-    return
-  }
-  await openLocalFolder()
-}
-
-/** The system's folder picker, then open what was picked. */
-export async function openLocalFolder() {
   const ws = useWorkspace()
   const path = await pickFolder(t('shell.shortcuts.labels.open-folder'))
   if (path) await ws.openProjectAsking(path)
@@ -84,7 +73,7 @@ export function useShortcuts() {
     'new-chat-worktree': () => { if (!inChatWindow() && ws.activeProjectPath) threads.createAwaitingWorktree(ws.activeProjectPath) },
     'new-chat': () => {
       if (inChatWindow()) return
-      ws.activeProjectPath ? threads.create(ws.activeProjectPath) : (ws.dialog = 'new')
+      ws.activeProjectPath ? threads.create(ws.activeProjectPath) : ws.askProject('new')
     },
     'open-folder': () => { void openFolderFlow() },
     // The configuration chosen in the titlebar's picker, in the working copy in view (a chat's worktree, or

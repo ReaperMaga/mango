@@ -6,10 +6,10 @@ import { t } from '~/i18n'
 import { envLabels, envState, refreshEnv, remotePlace, samePlace } from '~/composables/envProjects'
 
 /**
- * The places a project can go, for the "Where" choice in Open folder, New project and Clone:
- * this computer, every running environment on the user's servers (grouped by server), their single
- * machines, and the environments joined from a link ("Shared with you"). One that isn't running is listed but can't
- * be picked; starting it is Settings' job. Reactive: the list fills in as servers answer.
+ * The places a project can go, for the "Where" choice in the project dialogs: this computer (always first),
+ * every running environment on the user's servers (grouped by server), their single machines, and the
+ * environments joined from a link ("Shared with you"). One that isn't running is listed but can't be picked;
+ * starting it is Settings' job. Reactive: the list fills in as servers answer.
  */
 export function whereItems(current: EnvRemote | null, pick: (where: EnvRemote | null) => void, manage: () => void): MenuItem[] {
   const envs = useEnvironments()

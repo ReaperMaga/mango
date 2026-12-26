@@ -20,7 +20,6 @@ import { openOrchestrator, useOrchestratorWords } from '~/composables/orchestrat
 import { titleOf } from '~/utils/orchestration'
 import { redactCredentials } from '~/utils/runRedaction'
 import { AGENTS, hasUnreadResult } from '~/types/chat'
-import { openLocalFolder } from '~/composables/useShortcuts'
 import type { ThreadStatus } from '~/types/chat'
 import { useOverlay } from '~/composables/useOverlay'
 import { toggleWorktreesPopup, useWorktrees } from '~/composables/useWorktrees'
@@ -49,19 +48,6 @@ const now = useNow()
 const orch = useOrchestrator()
 const { personaName } = useOrchestratorWords()
 useOverlay(() => ws.paletteOpen)
-
-/** Environments known to be usable right now (from what the store already has). */
-function knownPlaces() {
-  const out: Array<{ hostId: string; instance: string }> = []
-  for (const h of envs.servers) {
-    for (const i of envs.instances[h.id] ?? []) if (envState(h.id, i.name).tone === 'ready') out.push({ hostId: h.id, instance: i.name })
-  }
-  for (const h of [...envs.machines, ...envs.joined]) {
-    const only = h.machine?.instance ?? h.direct!.instance
-    if (envState(h.id, only).tone !== 'bad') out.push({ hostId: h.id, instance: only })
-  }
-  return out
-}
 
 type Group = 'Threads' | 'Actions' | 'Projects'
 
@@ -139,9 +125,6 @@ const actions = computed<Item[]>(() => {
     }
     items.push({ id: 'new-browser', group: 'Actions', label: t('shell.tabs.newBrowser'), detail: ws.activeProject?.name, icon: Globe, keys: ws.keyParts('new-browser'), keywords: 'browser web page url localhost preview dev server open site', run: () => useBrowser().openNew() })
   }
-  // With environments around, say where these put the project (the remembered choice).
-  const where = projectWhere()
-  const whereDetail = envs.hosts.length ? (where ? envLabels(where.hostId, where.instance).where : t('shell.titlebar.thisComputer')) : undefined
   // Another window: on this project (it moves there), or a new one on the welcome screen.
   if (project && (win.isMain || ws.openProjects.length > 1)) {
     const blocked = win.moveBlocker(project)
@@ -156,16 +139,15 @@ const actions = computed<Item[]>(() => {
   }
   items.push({ id: 'new-window', group: 'Actions', label: t('shell.project.newWindow'), icon: AppWindow, keys: ws.keyParts('new-window'), keywords: 'window open another second monitor screen', run: () => win.openInNewWindow(null) })
   items.push(
-    { id: 'open-folder', group: 'Projects', label: t('shell.project.openFolder'), detail: whereDetail, icon: FolderOpen, keys: ws.keyParts('open-folder'), keywords: 'project directory', run: openFolderFlow },
-    { id: 'new-project', group: 'Projects', label: t('shell.project.new'), detail: whereDetail, icon: FolderPlus, keywords: 'create folder init', run: () => { ws.dialog = 'new' } },
-    { id: 'clone', group: 'Projects', label: t('shell.project.clone'), detail: whereDetail, icon: GitFork, keywords: 'git github gitlab remote', run: () => { ws.dialog = 'clone' } },
+    { id: 'open-folder', group: 'Projects', label: t('shell.project.openFolder'), icon: FolderOpen, keys: ws.keyParts('open-folder'), keywords: 'project directory', run: openFolderFlow },
+    { id: 'new-project', group: 'Projects', label: t('shell.project.new'), icon: FolderPlus, keywords: 'create folder init', run: () => ws.askProject('new') },
+    { id: 'clone', group: 'Projects', label: t('shell.project.clone'), icon: GitFork, keywords: 'git github gitlab remote', run: () => ws.askProject('clone') },
   )
-  // Straight into a known, usable environment: open a folder there (and make it the place for the next one).
-  if (where) {
-    items.push({ id: 'open-folder-local', group: 'Projects', label: t('shell.palette.openLocal'), icon: Laptop, keywords: 'project directory local disk', run: () => { ws.setWhere(null); return openLocalFolder() } })
+  if (envs.hosts.length) {
+    items.push({ id: 'open-folder-env', group: 'Projects', label: t('shell.project.openInEnv'), icon: Server, keywords: 'project directory remote server machine', run: () => ws.askProject('open-env') })
   }
+  // Straight into a known, usable environment.
   for (const p of knownPlaces()) {
-    if (samePlace(p, where)) continue
     const l = envLabels(p.hostId, p.instance)
     items.push({
       id: `open-folder-env:${p.hostId}/${p.instance}`,
@@ -174,7 +156,7 @@ const actions = computed<Item[]>(() => {
       detail: l.shared ? t('shell.palette.sharedWithYou') : l.host,
       icon: Server,
       keywords: `project directory remote environment ${l.where}`,
-      run: () => { ws.setWhere(p); ws.dialog = 'open-env' },
+      run: () => ws.askProject('open-env', p),
     })
   }
   items.push(

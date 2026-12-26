@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AppWindow, ExternalLink, FolderCog, FolderGit2, FolderOpen, FolderPlus, Focus, GitFork, Laptop, Layers, MapPin } from 'lucide-vue-next'
+import { AppWindow, ExternalLink, FolderCog, FolderGit2, FolderOpen, FolderPlus, Focus, GitFork, Laptop, Layers } from 'lucide-vue-next'
 import { activityWord, projectActivity } from '~/composables/projectActivity'
 import { pluginMenuItems } from '~/plugin-host/menus'
 import { useWorkspace } from '~/stores/workspace'
@@ -23,17 +23,9 @@ const { t } = useI18n()
 const ws = useWorkspace()
 const win = useWindows()
 
-/* Where Open folder, New project and Clone put a project: chosen from its own menu, opened from the project menu. */
 const envs = useEnvironments()
-const where = computed(() => projectWhere())
-const whereMenu = ref<{ show: () => void } | null>(null)
-const whereMenuItems = computed(() => whereItems(where.value, w => ws.setWhere(w), () => envs.openView()))
 // The saved servers name the places in the project menu (reading them is local and quick).
 onMounted(() => { if (!envs.loaded) envs.load().catch(() => {}) })
-function chooseWhere() {
-  whereMenu.value?.show()
-  void refreshEnvs()
-}
 
 /* Recent projects are reachable from every window; one open in another window brings that window forward. */
 const RECENT_IN_MENU = 8
@@ -77,12 +69,10 @@ function toggleProjects(toggle: () => void, open: boolean) {
 
 const adding = computed<MenuItem[]>(() => [
   { label: t('shell.project.openFolder'), icon: FolderOpen, kbd: ws.keyLabel('open-folder'), onSelect: openFolderFlow },
-  { label: t('shell.project.new'), icon: FolderPlus, onSelect: () => (ws.dialog = 'new') },
-  { label: t('shell.project.clone'), icon: GitFork, onSelect: () => (ws.dialog = 'clone') },
+  ...(envs.hosts.length ? [{ label: t('shell.project.openInEnv'), icon: Layers, onSelect: () => ws.askProject('open-env') }] : []),
+  { label: t('shell.project.new'), icon: FolderPlus, onSelect: () => ws.askProject('new') },
+  { label: t('shell.project.clone'), icon: GitFork, onSelect: () => ws.askProject('clone') },
   { label: t('shell.project.newWindow'), icon: AppWindow, kbd: ws.keyLabel('new-window'), onSelect: () => win.openInNewWindow(null) },
-  ...(envs.hosts.length
-    ? [{ label: t('shell.titlebar.goToItem'), aside: where.value ? envLabels(where.value.hostId, where.value.instance).label : t('shell.titlebar.thisComputer'), icon: MapPin, onSelect: chooseWhere }]
-    : []),
   ...recent.value,
 ])
 
@@ -121,14 +111,12 @@ const addMenu = ref<{ show: () => void } | null>(null)
 </script>
 
 <template>
-  <UiMenu ref="whereMenu" :items="whereMenuItems" :width="288" :label="t('shell.titlebar.goTo')">
-    <UiMenu v-if="kind === 'add'" v-slot="{ toggle, open }" :items="adding" placement="bottom-end" :width="264" :max-width="400" :label="t('shell.titlebar.projects')">
+  <UiMenu v-if="kind === 'add'" v-slot="{ toggle, open }" :items="adding" placement="bottom-end" :width="264" :max-width="400" :label="t('shell.titlebar.projects')">
+    <slot :toggle="() => toggleProjects(toggle, open)" :open="open" />
+  </UiMenu>
+  <UiMenu v-else ref="addMenu" :items="adding" :width="264" :max-width="400" :label="t('shell.titlebar.projects')">
+    <UiMenu v-slot="{ toggle, open }" :items="switching" :width="288" :max-width="440" :search="ws.openProjects.length > 9 ? t('shell.titlebar.findProject') : false" :label="t('shell.titlebar.projects')">
       <slot :toggle="() => toggleProjects(toggle, open)" :open="open" />
-    </UiMenu>
-    <UiMenu v-else ref="addMenu" :items="adding" :width="264" :max-width="400" :label="t('shell.titlebar.projects')">
-      <UiMenu v-slot="{ toggle, open }" :items="switching" :width="288" :max-width="440" :search="ws.openProjects.length > 9 ? t('shell.titlebar.findProject') : false" :label="t('shell.titlebar.projects')">
-        <slot :toggle="() => toggleProjects(toggle, open)" :open="open" />
-      </UiMenu>
     </UiMenu>
   </UiMenu>
 </template>

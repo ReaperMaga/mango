@@ -119,9 +119,9 @@ From the same page you can also:
 
 ## Projects in an environment
 
-**Open folder**, **New project** and **Clone repository** (project menu, welcome screen, command palette) have a **Where** choice: this computer or any running environment, grouped by server, with **Shared with you** last. Mango remembers the last choice.
+Once you have an environment, **Open folder in environment…** stands beside **Open folder…** wherever Mango offers it: the project menu, the **+** beside **Projects**, a right-click in the sidebar, the welcome screen and the command palette. **Open folder…** (<kbd>Ctrl</kbd> <kbd>O</kbd>) is always this computer. The dialogs have a **Where** choice of any running environment, grouped by server, with **Shared with you** last; **New project** and **Clone repository** offer this computer there too, and start with the place the project in view is in.
 
-- **Open folder** browses the environment's folders in Mango's own picker (git repositories are marked), or you type a path.
+- **Open folder in environment** starts in the environment of the project in view, or else the one you used last, and browses its folders in Mango's own picker (git repositories are marked), or you type a path.
 - **New project** makes the folder there, with `git init` if you want it.
 - **Clone** runs `git clone` inside the environment. Private repositories need the GitHub CLI signed in there.
 

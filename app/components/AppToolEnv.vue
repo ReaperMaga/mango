@@ -106,9 +106,9 @@ watch(path, (p) => {
   void catchUp(p)
 }, { immediate: true })
 
-/** Local project: open a folder in an environment instead (the Where flow). */
+/** Local project: open a folder in an environment instead. */
 function openInEnv() {
-  if (envs.hosts.length) ws.dialog = 'open-env'
+  if (envs.hosts.length) ws.askProject('open-env')
   else envs.openView()
 }
 </script>
