@@ -126,7 +126,8 @@ export const useEnvJobs = defineStore('envJobs', {
       starting++
       try {
         await subscribed
-        const pty = await spec.start(l.size.cols, l.size.rows)
+        const asked = l.size
+        const pty = await spec.start(asked.cols, asked.rows)
         if (!live.has(id)) {
           // Stopped before it had begun.
           call('pty_kill', { id: pty }).catch(() => {})
@@ -134,6 +135,8 @@ export const useEnvJobs = defineStore('envJobs', {
         }
         l.pty = pty
         byPty.set(pty, id)
+        // The page measured its terminal while the program was starting.
+        if (l.size !== asked) call('pty_resize', { id: pty, ...l.size }).catch(() => {})
         const mine = parked.filter(p => p.id === pty)
         parked = parked.filter(p => p.id !== pty)
         for (const p of mine) {
@@ -265,9 +268,9 @@ export const useEnvJobs = defineStore('envJobs', {
         write: data => this.write(id, data),
         resize: (cols, rows) => {
           const live = l()
-          if (!live?.pty || (live.size.cols === cols && live.size.rows === rows)) return
+          if (!live || (live.size.cols === cols && live.size.rows === rows)) return
           live.size = { cols, rows }
-          call('pty_resize', { id: live.pty, cols, rows }).catch(() => {})
+          if (live.pty) call('pty_resize', { id: live.pty, cols, rows }).catch(() => {})
         },
       }
     },
