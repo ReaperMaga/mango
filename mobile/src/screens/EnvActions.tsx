@@ -14,7 +14,10 @@ import {
 import { backend } from '@/remote'
 import type { AgentAuth } from '@/remote/auth'
 import type { Env } from '@/remote/types'
+import { hostOf } from '@/remote/mangoServer'
+import { isOwner } from '@/remote/shell'
 import { useEnvs } from '@/state/envs'
+import { isCutOff, useServer } from '@/state/server'
 import { useNetwork } from '@/state/network'
 import { ConfirmBox } from './ConfirmBox'
 import { envNext, instanceOf, type EnvStep } from './envNext'
@@ -31,6 +34,7 @@ export function useNextStep(env: Env | null, instance: string | null, retry: () 
   const status = useEnvs(st => st.status[id])
   const instances = useEnvs(st => st.instances[id])
   const online = useNetwork(st => st.online)
+  const cut = useServer(st => !!env && isCutOff(env, st))
   const [agents, setAgents] = useState<AgentAuth[] | null>(null)
   const [retrying, setRetrying] = useState(false)
   const [visit, setVisit] = useState(0)
@@ -46,7 +50,7 @@ export function useNextStep(env: Env | null, instance: string | null, retry: () 
     backend.agentAuth(env, at).then(setAgents, () => {})
   }, [up, env, at, visit])
 
-  const fresh = env ? envNext({ env, online, status, instances, instance, agents, now: Date.now() }) : null
+  const fresh = env ? envNext({ env, cut, online, status, instances, instance, agents, now: Date.now() }) : null
   // While it is tried again the line stays, with its button at work, instead of going and coming back.
   const last = useRef(fresh)
   if (!retrying) last.current = fresh
@@ -63,7 +67,7 @@ export function useNextStep(env: Env | null, instance: string | null, retry: () 
 }
 
 const DOT: Record<EnvStep['kind'], DotStatus> = {
-  offline: 'idle', reconnecting: 'running', unreachable: 'error', ended: 'waiting', gone: 'waiting', stopped: 'idle', moving: 'running', install: 'waiting', sign: 'waiting',
+  offline: 'idle', reconnecting: 'running', unreachable: 'error', ended: 'waiting', cut: 'waiting', gone: 'waiting', stopped: 'idle', moving: 'running', install: 'waiting', sign: 'waiting',
 }
 
 /** The one line that says what is next, with the button that does it (the desktop's `EnvStrip`). */
@@ -82,7 +86,7 @@ export function NextStrip({ env, instance, step, retrying, starting, onRetry, on
   const s = useStyles()
   const router = useRouter()
   const name = env.joined ? env.name : instance ?? env.name
-  const owner = !env.joined
+  const owner = isOwner(env)
   const from = env.joined?.sharedFrom
 
   const say = ((): { title: string; detail?: string } => {
@@ -91,6 +95,7 @@ export function NextStrip({ env, instance, step, retrying, starting, onRetry, on
       case 'reconnecting': return { title: reconnectingText([env.name]) }
       case 'unreachable': return { title: tr('envs.instance.unreachable', { name: env.name }) }
       case 'ended': return { title: tr('envs.instance.expired', { day: dayText(step.at) }), detail: from ? tr('m.envs.askNew', { from }) : undefined }
+      case 'cut': return { title: tr('m.server.cut'), detail: tr('m.server.cutHint', { host: hostOf(env.fromServer?.url ?? '') }) }
       case 'gone': return { title: tr('envs.instance.gone', { host: env.name }) }
       case 'stopped': return { title: tr(step.broken ? 'envs.next.broken' : 'envs.next.stopped') }
       case 'moving': return { title: tr(`envs.status.${step.to}`) }
@@ -111,6 +116,7 @@ export function NextStrip({ env, instance, step, retrying, starting, onRetry, on
       case 'unreachable':
       case 'gone': return <Button label={tr('envs.common.checkAgain')} size="sm" loading={retrying} onPress={onRetry} />
       case 'ended': return <Button label={tr('envs.instance.joinNew')} size="sm" variant="primary" onPress={() => router.push('/join')} />
+      case 'cut': return <Button label={tr('common.actions.open')} accessibilityHint={tr('settings.nav.server')} size="sm" variant="primary" onPress={() => router.push('/settings/server')} />
       case 'stopped': return owner ? <Button label={tr('envs.instance.start')} size="sm" variant="primary" loading={starting} onPress={() => onStart(step.instance)} /> : null
       case 'install': return owner ? <Button label={tr('common.actions.install')} size="sm" variant="primary" onPress={() => agents(step.instance)} /> : null
       case 'sign': return <Button label={tr('common.actions.signIn')} size="sm" variant="primary" onPress={() => agents(step.instance, step.agents.length === 1 ? step.agents[0] : undefined)} />
@@ -196,7 +202,7 @@ export function EnvActions({ envId, visible, onClose, onRemoved }: {
   useEffect(() => { if (visible) { setStep(null); setError(null) } }, [visible, envId])
 
   if (!env) return null
-  const shared = !!env.joined
+  const shared = !!env.joined && !env.fromServer
   const word = connectionWord(env, status)
   const gray = { size: icon.size, strokeWidth: icon.stroke, color: t.colors.fgSubtle }
 
@@ -288,7 +294,7 @@ export function EnvActions({ envId, visible, onClose, onRemoved }: {
           {error ? <Banner tone="error" message={error} /> : null}
           <ConfirmBox
             title={tr(shared ? 'envs.instance.leaveTitle' : 'envs.server.removeTitle', { name: env.name })}
-            message={shared ? `${tr('envs.instance.leaveBody')} ${tr('m.envs.leaveNote')}` : `${tr('envs.server.removeBody')} ${tr('m.envs.removeKey')}`}
+            message={env.fromServer ? tr('m.server.removeHint') : shared ? `${tr('envs.instance.leaveBody')} ${tr('m.envs.leaveNote')}` : `${tr('envs.server.removeBody')} ${tr('m.envs.removeKey')}`}
             actionLabel={tr(shared ? 'envs.instance.leave' : 'envs.server.remove')}
             busy={removing}
             onKeep={() => setStep(null)}
@@ -317,7 +323,7 @@ export function EnvActions({ envId, visible, onClose, onRemoved }: {
           disabled={status?.state === 'checking'}
           onPress={() => { void useEnvs.getState().check(env.id).catch(() => {}) }}
         />
-        {env.server ? <ListRow title={tr('m.envs.key')} leading={<KeyRound {...gray} />} onPress={() => void showKey()} /> : null}
+        {env.server && !env.fromServer ? <ListRow title={tr('m.envs.key')} leading={<KeyRound {...gray} />} onPress={() => void showKey()} /> : null}
       </ListSection>
       <ListSection>
         <ListRow

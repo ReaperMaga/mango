@@ -13,6 +13,8 @@ export type EnvStep =
   /** Mango can't reach it; `why` in the words of what failed. */
   | { kind: 'unreachable'; why: string | null }
   | { kind: 'ended'; at: number }
+  /** From a Mango Server this phone is not signed in to with that key any more. */
+  | { kind: 'cut' }
   /** It is not on its server any more. */
   | { kind: 'gone' }
   | { kind: 'stopped'; instance: string; broken: boolean }
@@ -24,6 +26,8 @@ export type EnvStep =
 
 export interface EnvFacts {
   env: Pick<Env, 'joined'>
+  /** Its key went with the sign-in at Mango Server (`isCutOff`). */
+  cut?: boolean
   /** Null until the phone has said whether it has a network. */
   online: boolean | null
   status: EnvStatus | undefined
@@ -53,6 +57,7 @@ export const startable = (state: InstanceState): boolean => state === 'stopped' 
  */
 export function envNext(f: EnvFacts): EnvStep | null {
   if (f.online === false) return { kind: 'offline' }
+  if (f.cut) return { kind: 'cut' }
   if (f.status?.state === 'reconnecting') return { kind: 'reconnecting' }
   const ended = accessEnded(f.env, f.now)
   if (f.status?.state === 'error' && !ended) return { kind: 'unreachable', why: f.status.message }

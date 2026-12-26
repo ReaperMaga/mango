@@ -14,7 +14,24 @@ In **Settings > Environments** (or on Home, while the phone has none), choose:
 - **Join a shared environment** to scan its share code or paste its link. On the desktop, both are under **Share…** on the environment's page; a [single machine](./environments#sharing-a-single-machine) is shared the same way. Opening a `mango://join/…` link works too.
 - **Add server** for a server of your own that runs Incus. Mango makes a key on the phone, and you put its line in the server's `authorized_keys`.
 
+- **Mango Server**, if you run one: connect the phone to it and pick from its environments. See [Mango Server](#mango-server) below.
+
 The same page lists your servers and what is shared with you. An environment's page starts with the one thing to do next, such as starting it or signing in to an agent. A server's page lists its instances: the **…** in an instance's row, or on its own page, starts and stops it, and **Add or update tools…** installs Node.js, Java, the GitHub CLI and the GitLab CLI. Mango asks before it stops or installs anything. The **…** at the top of a server's page, or of a shared environment's, renames it, checks its connection, shows this phone's key for a server, or removes it. An install runs the desktop's script as root in that instance. In an environment shared with you, only its owner can do this.
+
+**Sign in to Lore…** under **Tools** on an environment's page runs Lore's own sign-in inside it. Enter the Lore server's address, open the page it names and allow the code. The sign-in counts for everyone who uses that environment. Lore itself is installed from the desktop.
+
+## Mango Server
+
+With a [Mango Server](./mango-server) of your own, the phone gets its environments without copying a key.
+
+1. Open **Settings > Mango Server**, enter the address you open in a browser and tap **Connect**. It has to be `https`.
+2. Tap **Open browser** and sign in there. Allow the phone only if the page shows the same code as the phone. You can switch between the two apps. The code runs out after a while, and the phone says until when it waits.
+
+If you are an admin, the page then lists the server's environments. **Add** lets this phone's key in on that machine and adds the environment to **Settings > Environments**, with its host key already pinned. If the server knows no host key the phone can check, the phone refuses to add it. An environment you already have is recognized and not added twice. If one is removed from the server, the phone names it and leaves it to you to delete. New machines are added in the server's dashboard.
+
+A member sees who is signed in and what the account may use. The server's environments are for admins.
+
+If the phone is signed out in the dashboard, the page says so and offers **Connect again**. **Disconnect…** signs the phone out on the server and deletes its token and key. Environments you added from the server stay in the list but stop working, and Mango names them before you confirm.
 
 ## Chats
 

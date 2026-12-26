@@ -6,8 +6,10 @@ import { AGENTS } from '~/types/chat'
 import { useT } from '@/i18n'
 import { lookSummary, useAppearance, useTheme } from '@/theme'
 import { icon, ListRow, ListSection } from '@/ui'
+import { hostOf } from '@/remote/mangoServer'
 import { useEnvs } from '@/state/envs'
 import { usePrefs } from '@/state/prefs'
+import { useServer } from '@/state/server'
 import { useThreads } from '@/state/threads'
 import { languageLabel, useVoicePrefs } from '@/voice'
 import { ScreenScroll } from '@/screens/Screen'
@@ -24,9 +26,10 @@ export default function SettingsScreen() {
   const { appearance, look } = useAppearance()
   const prefs = usePrefs()
   const envCount = useEnvs(st => st.envs.length)
+  const account = useServer(st => st.account)
   const archived = useThreads(st => Object.values(st.threads).filter(c => c.archived && !c.parentId).length)
   const language = useVoicePrefs(st => st.language)
-  useEffect(() => { void useVoicePrefs.getState().load() }, [])
+  useEffect(() => { void useVoicePrefs.getState().load(); void useServer.getState().load() }, [])
 
   const mode = tr(`general.modes.${prefs.defaultMode}.label`)
   // What an agent is set to is in its environment: that row has nothing to say without asking there.
@@ -37,6 +40,7 @@ export default function SettingsScreen() {
     voice: languageLabel(language),
     chats: prefs.defaultAgent ? `${AGENTS[prefs.defaultAgent].name} · ${mode}` : mode,
     environments: envCount ? String(envCount) : undefined,
+    server: account ? (account.signedOut ? tr('agents.cli.notSignedIn') : hostOf(account.url)) : undefined,
     plugins: prefs.plugins.length ? tr('m.settings.enabled', undefined, prefs.plugins.length) : tr('m.kit.off'),
     archive: archived ? String(archived) : undefined,
     about: Constants.expoConfig?.version ?? undefined,

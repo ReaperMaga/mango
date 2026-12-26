@@ -29,6 +29,8 @@ export interface ButtonProps {
   /** A ghost button at the end (or start) of its line: its text, not its fill, meets the edge. */
   edge?: 'start' | 'end'
   haptic?: HapticKind
+  /** Read out instead of the label, where several buttons on a screen have the same one. */
+  accessibilityLabel?: string
   accessibilityHint?: string
   style?: StyleProp<ViewStyle>
 }
@@ -43,7 +45,7 @@ const ink: Record<Exclude<ButtonVariant, 'danger-solid'>, keyof Colors> = {
 /** On the filled danger button: dark ink on the dark theme's light red, white on the light theme's deeper one. */
 const onDanger = { dark: 'bgInset', light: 'bgCanvas' } as const
 
-export function Button({ label, onPress, variant = 'secondary', size = 'md', icon: Icon, loading = false, disabled = false, block = false, edge, haptic: kind, accessibilityHint, style }: ButtonProps) {
+export function Button({ label, onPress, variant = 'secondary', size = 'md', icon: Icon, loading = false, disabled = false, block = false, edge, haptic: kind, accessibilityLabel, accessibilityHint, style }: ButtonProps) {
   const t = useTheme()
   const s = useStyles()
   const off = disabled || loading
@@ -61,7 +63,7 @@ export function Button({ label, onPress, variant = 'secondary', size = 'md', ico
       disabled={off}
       hitSlop={(height.row - h) / 2}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel ?? label}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled: off, busy: loading }}
       style={({ pressed }) => [

@@ -43,8 +43,8 @@ export default function EnvironmentsSettings() {
       />
     )
   }
-  const own = envs.filter(e => !e.joined)
-  const shared = envs.filter(e => e.joined)
+  const own = envs.filter(e => !e.joined || e.fromServer)
+  const shared = envs.filter(e => e.joined && !e.fromServer)
 
   return (
     <SettingsPage id="environments">

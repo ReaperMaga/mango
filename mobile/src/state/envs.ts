@@ -6,6 +6,7 @@ import type { HostKeyInfo } from '@/ssh/types'
 import { backend } from '@/remote'
 import { MOCK_ENVS } from '@/remote/mockBackend'
 import { pageMockState } from '@/remote/mockStates'
+import { readEntries } from '~/utils/serverEnvs'
 import { checkNotExpired, decode, envFromToken, pickName, preview, type JoinPreview } from '@/remote/shareLink'
 import { hasControl, validEnvId, validRemote, validSshDest } from '@/remote/shell'
 import type { Env, Instance, RemoteProject } from '@/remote/types'
@@ -53,6 +54,9 @@ export interface NewServer {
   incusRemote?: string | null
 }
 
+/** What Mango Server's list and its answer make of an environment (`remote/serverEnvs.ts`). */
+export type TakenEnv = Pick<Env, 'endpoint' | 'joined' | 'server'> & { name: string; fromServer: NonNullable<Env['fromServer']> }
+
 export interface EnvsState {
   loaded: boolean
   envs: Env[]
@@ -76,7 +80,9 @@ export interface EnvsState {
   trustServer(draft: ServerDraft): Promise<Env>
   /** Drop a draft that will not be saved (its key goes). */
   cancelServer(draft: ServerDraft): Promise<void>
-  /** Forget an env: its key is deleted and its connection closed. */
+  /** Save an environment this phone was let in to by Mango Server, or how it is reached now when it was taken before. */
+  takeFromServer(taken: TakenEnv): Promise<Env>
+  /** Forget an env: its key is deleted and its connection closed. The key for a Mango Server stays: others use it. */
   remove(id: string): Promise<void>
   rename(id: string, name: string): Promise<void>
   /** Connect and run a trivial command. */
@@ -126,6 +132,9 @@ function normalize(raw: unknown): Env | null {
   } else {
     env.server = { incusRemote: typeof e.server?.incusRemote === 'string' && e.server.incusRemote ? e.server.incusRemote : null }
   }
+  const from = e.fromServer
+  const data = from && typeof from.url === 'string' && typeof from.envId === 'string' ? readEntries([{ id: from.envId, rev: 0, data: from.data }])[0]?.data : null
+  if (from && data) env.fromServer = { url: from.url, envId: from.envId, data }
   return env
 }
 
@@ -263,12 +272,26 @@ export const useEnvs = create<EnvsState>()((set, get) => {
       await ssh.deleteKey(draft.env.endpoint.keyId).catch(() => {})
     },
 
+    async takeFromServer({ name, endpoint, joined, server, fromServer }) {
+      await get().load()
+      const before = get().envs.find(e => e.fromServer?.url === fromServer.url && e.fromServer.envId === fromServer.envId) ?? null
+      // The same id as on every other computer that took it, unless this phone gave it to something else.
+      const id = before?.id ?? (get().byId(fromServer.envId) ? randomUUID() : fromServer.envId)
+      const label = [...name].filter(c => !hasControl(c)).slice(0, 60).join('').trim() || endpoint.host
+      const env = normalize({ id, name: before?.name ?? label, endpoint, joined, server, fromServer, addedAt: before?.addedAt ?? Date.now() })
+      if (!env?.fromServer) throw new Error(`The address of ${label} on Mango Server is not one this phone can use.`)
+      await save(before ? get().envs.map(e => (e.id === id ? env : e)) : [...get().envs, env])
+      if (before) await backend.reset(before)
+      setStatus(id, { state: 'unknown', message: null })
+      return env
+    },
+
     async remove(id) {
       const env = get().byId(id)
       if (!env) return
       await save(get().envs.filter(e => e.id !== id))
       await backend.reset(env)
-      await ssh.deleteKey(env.endpoint.keyId).catch(() => {})
+      if (!env.fromServer) await ssh.deleteKey(env.endpoint.keyId).catch(() => {})
       set((st) => {
         const drop = <T>(r: Record<string, T>) =>
           Object.fromEntries(Object.entries(r).filter(([k]) => k !== id && !k.startsWith(`${id}/`)))

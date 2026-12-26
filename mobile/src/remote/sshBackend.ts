@@ -21,7 +21,7 @@ import {
   type BatchCmd, type GitFile, type Numstat, type Output, type RawWorktree,
 } from './git'
 import {
-  AGENT_HOME, asAgent, asAgentPlain, inInstance, line, remotePrefix, target, utcText,
+  AGENT_HOME, asAgent, asAgentPlain, inInstance, isOwner, line, remotePrefix, target, utcText,
   validEnvKey, validInstance, validInstanceDir,
 } from './shell'
 import { AUTH_SCRIPT, parseAuthOutput } from './auth'
@@ -118,7 +118,10 @@ export function explain(env: Env, code: number | null, stderr: string, stdout: s
   const lines = text.split('\n').map(l => l.trim()).filter(Boolean)
   const tail = lines.slice(-4).join('\n')
   const withTail = (m: string) => (tail ? `${m}\n${tail}` : m)
-  if (env.joined) {
+  if (env.fromServer) {
+    const m = explainFromServer(env, code, text.toLowerCase())
+    if (m) return withTail(m)
+  } else if (env.joined) {
     const m = explainDirect(env, code, text.toLowerCase(), tail, now)
     if (m) return m
   }
@@ -140,6 +143,19 @@ export function explain(env: Env, code: number | null, stderr: string, stdout: s
   }
   if (!tail) return `The command on ${env.name} failed (exit ${code ?? '?'}).`
   return tail
+}
+
+/** `explain` for one taken from Mango Server: who lets this phone in, and who knows its host key, is that server. */
+function explainFromServer(env: Env, code: number | null, lower: string): string | null {
+  if (lower.includes('sudo: a password is required') || lower.includes('sudo: a terminal is required')) {
+    return `The agent user in ${env.name} may not use sudo without a password, which Mango needs for this. Set the machine up again in Mango Server's dashboard.`
+  }
+  if (code !== 255) return null
+  if (has(lower, HOST_KEY_CHANGED)) {
+    return `${env.name} has another identity than Mango Server told this phone, so Mango did not connect: it may have been reinstalled, or someone is in between. If you know why, remove it here and add it again in Settings > Mango Server.`
+  }
+  if (has(lower, SIGN_IN_REFUSED)) return `${env.name} does not let this phone in any more. See Settings > Mango Server.`
+  return null
 }
 
 /** `explain` for a joined environment, where the usual advice does not apply. `lower` is all of the output. */
@@ -1310,7 +1326,7 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
 
     async terminal(path, handlers, setup) {
       const p = placeOf(path)
-      if (setup?.action === 'install' && (p.env.joined || !p.env.server)) throw new Error('Only the server owner can install components.')
+      if (setup?.action === 'install' && !isOwner(p.env)) throw new Error('Only the server owner can install components.')
       const inner = asAgent(setup ? null : p.dir, [], sessionArgs(setup))
       return deps.ssh.exec(p.env.endpoint, line(inInstance(p.env, p.instance, 'batch', inner)), {
         ...handlers,

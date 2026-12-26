@@ -1,4 +1,5 @@
 import type { AgentId } from '~/types/chat'
+import type { SyncedEnvData } from '~/types/mangoServer'
 import type { SpawnFn } from '~/agents/types'
 import type { SshEndpoint } from '@/ssh/types'
 import type { GhJob, GhMergeMethod, GhOpenItems, GhRepoLink, GhRunAction, GhRunDetail } from '~/types/ipc'
@@ -45,6 +46,17 @@ export interface Env {
   server?: {
     /** The Incus remote on the master holding the instances; null = its default. */
     incusRemote: string | null
+  }
+  /**
+   * Taken from a Mango Server's list (Settings > Mango Server). It signs in with this phone's one key for that server,
+   * which `state/server.ts` owns. A server is `server` as usual; a machine is `joined` without a share: its one instance.
+   */
+  fromServer?: {
+    url: string
+    /** The entry's id there. */
+    envId: string
+    /** The entry as it was when this phone was let in. */
+    data: SyncedEnvData
   }
   addedAt: number
 }
