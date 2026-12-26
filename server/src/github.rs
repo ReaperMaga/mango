@@ -30,18 +30,18 @@ use crate::state::AppState;
 pub use api::Github;
 use api::{Membership, Tokens};
 
-pub const SCHEMA: &str = "
-CREATE TABLE IF NOT EXISTS github (id INTEGER PRIMARY KEY CHECK (id = 1), client_id TEXT NOT NULL, client_secret TEXT NOT NULL, orgs TEXT NOT NULL);
+pub const SCHEMA: crate::db::Schema = crate::db::Schema { module: "github", steps: &["
+CREATE TABLE github (id INTEGER PRIMARY KEY CHECK (id = 1), client_id TEXT NOT NULL, client_secret TEXT NOT NULL, orgs TEXT NOT NULL);
 -- People an organisation let in, with what it takes to ask GitHub again.
-CREATE TABLE IF NOT EXISTS github_members (
+CREATE TABLE github_members (
   person_id TEXT PRIMARY KEY REFERENCES people (id), access_token TEXT NOT NULL, expires_at INTEGER, refresh_token TEXT, check_at INTEGER NOT NULL);
 -- Someone who is at GitHub right now.
-CREATE TABLE IF NOT EXISTS github_flows (
+CREATE TABLE github_flows (
   state TEXT PRIMARY KEY, verifier TEXT NOT NULL, purpose TEXT NOT NULL, next TEXT NOT NULL, expires_at INTEGER NOT NULL);
 -- An organisation's member who has yet to pick a handle.
-CREATE TABLE IF NOT EXISTS github_joins (
+CREATE TABLE github_joins (
   hash TEXT PRIMARY KEY, github_id INTEGER NOT NULL, login TEXT NOT NULL, name TEXT NOT NULL, tokens TEXT NOT NULL, next TEXT NOT NULL, expires_at INTEGER NOT NULL);
-";
+"] };
 
 const FLOW_LIVES_MS: i64 = 10 * 60 * 1000;
 /// A little under the day the contract promises.

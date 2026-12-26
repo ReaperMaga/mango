@@ -14,20 +14,20 @@ use super::patch::{self, PatchOp};
 use crate::api::ApiError;
 use crate::auth::Refused;
 
-pub const SCHEMA: &str = "
-CREATE TABLE IF NOT EXISTS planner_space (id INTEGER PRIMARY KEY CHECK (id = 1), seq INTEGER NOT NULL DEFAULT 0, horizon INTEGER NOT NULL DEFAULT 0);
-INSERT OR IGNORE INTO planner_space (id) VALUES (1);
-CREATE TABLE IF NOT EXISTS planner_tokens (
+pub const SCHEMA: crate::db::Schema = crate::db::Schema { module: "planner", steps: &["
+CREATE TABLE planner_space (id INTEGER PRIMARY KEY CHECK (id = 1), seq INTEGER NOT NULL DEFAULT 0, horizon INTEGER NOT NULL DEFAULT 0);
+INSERT INTO planner_space (id) VALUES (1);
+CREATE TABLE planner_tokens (
   hash TEXT PRIMARY KEY, person_id TEXT NOT NULL, device_id TEXT NOT NULL UNIQUE REFERENCES devices (id) ON DELETE CASCADE,
   created_at INTEGER NOT NULL) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS planner_docs (
+CREATE TABLE planner_docs (
   kind TEXT NOT NULL, id TEXT NOT NULL, collection_id TEXT NOT NULL, seq INTEGER NOT NULL, created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL, data TEXT, PRIMARY KEY (kind, id)) WITHOUT ROWID;
-CREATE INDEX IF NOT EXISTS planner_docs_by_seq ON planner_docs (seq);
-CREATE INDEX IF NOT EXISTS planner_docs_by_collection ON planner_docs (kind, collection_id);
-CREATE TABLE IF NOT EXISTS planner_mutations (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, docs TEXT NOT NULL) WITHOUT ROWID;
-CREATE INDEX IF NOT EXISTS planner_mutations_by_age ON planner_mutations (created_at);
-";
+CREATE INDEX planner_docs_by_seq ON planner_docs (seq);
+CREATE INDEX planner_docs_by_collection ON planner_docs (kind, collection_id);
+CREATE TABLE planner_mutations (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, docs TEXT NOT NULL) WITHOUT ROWID;
+CREATE INDEX planner_mutations_by_age ON planner_mutations (created_at);
+"] };
 
 /// A document's data, as JSON.
 pub const MAX_DOC: usize = 1 << 20;
@@ -302,7 +302,7 @@ mod tests {
 
     fn open() -> Connection {
         let c = Connection::open_in_memory().unwrap();
-        c.execute_batch(SCHEMA).unwrap();
+        SCHEMA.steps.iter().for_each(|s| c.execute_batch(s).unwrap());
         c
     }
 

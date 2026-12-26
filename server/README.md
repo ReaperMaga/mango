@@ -79,7 +79,7 @@ Everything is in `/var/lib/mango-server`, readable by the service's user only.
 | | |
 |---|---|
 | `mango-server.sqlite3` | people, devices, invites, the shared list of environments, the Planner's boards, GitHub's settings |
-| `backups/` | copies of that database: one a day and those you ask for, 7 of each |
+| `backups/` | copies of that database: one a day, those you ask for and one before an update changes it, 7 of each |
 | `ssh/` | the server's own SSH key and the host keys it knows |
 | `environments/` | the environments as the server uses them |
 | `tls/` | the certificate |
@@ -92,6 +92,9 @@ them as safe as the server.
 
 To go back to a copy: stop the service, put the copy in the place of `mango-server.sqlite3` (owned by `mango-server`, mode 600),
 delete `mango-server.sqlite3-wal` and `mango-server.sqlite3-shm` beside it, and start the service.
+
+An update brings the database up to date by itself, all of it or nothing. An older Mango Server refuses a database a newer one has
+changed: to go back to the older version, also go back to the copy from before the update (`backups/update-…`).
 
 ## A machine was reinstalled
 

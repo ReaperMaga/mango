@@ -23,11 +23,11 @@ use crate::state::AppState;
 
 pub use keys::rotate;
 
-pub const SCHEMA: &str = "
-CREATE TABLE IF NOT EXISTS refresh_tokens (
+pub const SCHEMA: crate::db::Schema = crate::db::Schema { module: "oidc", steps: &["
+CREATE TABLE refresh_tokens (
   hash TEXT PRIMARY KEY, device_id TEXT NOT NULL REFERENCES devices (id) ON DELETE CASCADE, created_at INTEGER NOT NULL, spent_at INTEGER);
-CREATE INDEX IF NOT EXISTS refresh_tokens_device ON refresh_tokens (device_id);
-";
+CREATE INDEX refresh_tokens_device ON refresh_tokens (device_id);
+"] };
 
 pub const CLIENT_ID: &str = "lore-cli";
 const DEVICE_GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";

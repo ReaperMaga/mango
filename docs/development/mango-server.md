@@ -24,7 +24,7 @@ restarts, updates, publishes and removes it; only installing a new one is gone.
 crates/mango-envs/   the environments' backend, shared: the desktop's Tauri commands and the server both call it
 server/              mango-server (Rust, axum, SQLite): one binary, the dashboard embedded
   src/api.rs         ApiError, ApiResult          src/state.rs   AppState, Config
-  src/db.rs          Db: one SQLite file; each module owns its tables and exports SCHEMA
+  src/db.rs          Db: one SQLite file; each module owns its tables and exports SCHEMA (its steps, below)
   src/auth.rs        Person, Role, Caller, Admin (extractors); may become a folder
   src/oidc.rs        the OpenID Connect issuer the Lore CLI signs in with
   src/lore.rs        the Lore server: a pinned loreserver run as a child process
@@ -32,6 +32,16 @@ server/              mango-server (Rust, axum, SQLite): one binary, the dashboar
   src/envs.rs        /api/call, /api/events, /api/sync
   dashboard/         a Nuxt SPA that uses the desktop's tokens, controls and environment components through `~`
 ```
+
+### Changing the database
+
+People host this with data in it, so tables change by steps. A module's `SCHEMA` is a list of SQL steps, and `schema_versions` in the file
+says how many each module has had. To change a table, **add a step at the end; never edit, move or take out one that was in a release**.
+A new module brings a `SCHEMA` of its own and joins `AppState::schemas`.
+
+- When the program opens a file that lacks steps, it copies the database to `backups/update-…` first, then runs them all in one transaction: every one or none.
+- Foreign keys are not enforced during steps, so a table can be made anew under its old name, and are all checked before the end.
+- A file a newer version has changed is refused and left as it is.
 
 ## The shared crate
 
@@ -156,7 +166,7 @@ when it was shared from that computer. The same machine under two ids is recogni
 | | Who | |
 |---|---|---|
 | `GET /api/server` | signed in | `{ version, publicUrl, sshPublicKey, lore: { state, url }, planner: { url }, update: { latest, url } \| null }` |
-| `GET /api/backups` `POST /api/backups` | admin | the database's copies, 7 of the daily ones and 7 of those asked for; post makes one, both answer the list: `{ name, size, createdAt }[]` |
+| `GET /api/backups` `POST /api/backups` | admin | the database's copies, 7 each of the daily ones, those asked for and those made before an update; post makes one, both answer the list: `{ name, size, createdAt }[]` |
 | `GET /api/lore` | signed in | `LoreStatus` |
 | `POST /api/lore/{install,update,start,stop,restart}` | admin | → `LoreStatus`; long work goes on, `GET` follows it |
 | `POST /api/lore/remove` | admin | `{ deleteData: boolean }` |

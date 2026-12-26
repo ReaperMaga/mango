@@ -20,14 +20,14 @@ use crate::api::{ApiError, ApiResult};
 use crate::auth::{device_key, now_ms, Admin};
 use crate::state::AppState;
 
-pub const SCHEMA: &str = "
-CREATE TABLE IF NOT EXISTS env_sync (
+pub const SCHEMA: crate::db::Schema = crate::db::Schema { module: "envs", steps: &["
+CREATE TABLE env_sync (
   id TEXT PRIMARY KEY, rev INTEGER NOT NULL UNIQUE, updated_at INTEGER NOT NULL, updated_by TEXT NOT NULL, data TEXT);
 -- Which device's key this server put on which machine. `revoked_at`: it has to come off, and has not yet.
-CREATE TABLE IF NOT EXISTS env_access (
+CREATE TABLE env_access (
   env_id TEXT NOT NULL, env_name TEXT NOT NULL, public_key TEXT NOT NULL, created_at INTEGER NOT NULL, revoked_at INTEGER,
   PRIMARY KEY (env_id, public_key));
-";
+"] };
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

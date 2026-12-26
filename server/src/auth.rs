@@ -36,28 +36,28 @@ pub use people::{rename, reset_password, setup_code};
 pub(crate) use people::{accept_invite, add_person, add_session, after_end, end_sign_ins, find_invite, is_free, profile, signed_in, valid_handle, valid_name, NewPerson};
 pub(crate) use secrets::{hash, now_ms, token};
 
-pub const SCHEMA: &str = "
+pub const SCHEMA: crate::db::Schema = crate::db::Schema { module: "auth", steps: &["
 -- A deleted person's row stays: their handle is never given out again, and old boards still name them.
-CREATE TABLE IF NOT EXISTS people (
+CREATE TABLE people (
   id TEXT PRIMARY KEY, handle TEXT NOT NULL UNIQUE, name TEXT NOT NULL, role TEXT NOT NULL, password TEXT,
   via TEXT NOT NULL, github_id INTEGER UNIQUE, github_login TEXT,
   created_at INTEGER NOT NULL, last_seen_at INTEGER, deleted_at INTEGER);
-CREATE UNIQUE INDEX IF NOT EXISTS people_one_owner ON people (role) WHERE role = 'owner';
-CREATE TABLE IF NOT EXISTS sessions (
+CREATE UNIQUE INDEX people_one_owner ON people (role) WHERE role = 'owner';
+CREATE TABLE sessions (
   hash TEXT PRIMARY KEY, person_id TEXT NOT NULL REFERENCES people (id), created_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL);
 -- token_hash is empty for a `lore login`: it holds refresh tokens (oidc) and never calls the API.
-CREATE TABLE IF NOT EXISTS devices (
+CREATE TABLE devices (
   id TEXT PRIMARY KEY, person_id TEXT NOT NULL REFERENCES people (id), name TEXT NOT NULL, kind TEXT NOT NULL,
   token_hash TEXT UNIQUE, public_key TEXT, created_at INTEGER NOT NULL, last_seen_at INTEGER);
-CREATE TABLE IF NOT EXISTS device_requests (
+CREATE TABLE device_requests (
   device_code TEXT PRIMARY KEY, user_code TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, name TEXT NOT NULL, public_key TEXT,
   address TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, interval_ms INTEGER NOT NULL, polled_at INTEGER,
   status TEXT NOT NULL DEFAULT 'pending', person_id TEXT REFERENCES people (id));
-CREATE TABLE IF NOT EXISTS invites (
+CREATE TABLE invites (
   id TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, label TEXT NOT NULL, role TEXT NOT NULL,
   created_by TEXT NOT NULL REFERENCES people (id), created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS setup (id INTEGER PRIMARY KEY CHECK (id = 1), code TEXT NOT NULL);
-";
+CREATE TABLE setup (id INTEGER PRIMARY KEY CHECK (id = 1), code TEXT NOT NULL);
+"] };
 
 /// A session ends after this long without use.
 const IDLE: Duration = Duration::from_secs(30 * 24 * 60 * 60);

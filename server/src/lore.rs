@@ -34,10 +34,10 @@ use crate::auth::{self, Admin, Caller, Input};
 use crate::state::AppState;
 use supervisor::Order;
 
-pub const SCHEMA: &str = "
-CREATE TABLE IF NOT EXISTS lore (id INTEGER PRIMARY KEY CHECK (id = 1), version TEXT, port INTEGER NOT NULL, wanted INTEGER NOT NULL);
-INSERT OR IGNORE INTO lore (id, port, wanted) VALUES (1, 41337, 0);
-";
+pub const SCHEMA: crate::db::Schema = crate::db::Schema { module: "lore", steps: &["
+CREATE TABLE lore (id INTEGER PRIMARY KEY CHECK (id = 1), version TEXT, port INTEGER NOT NULL, wanted INTEGER NOT NULL);
+INSERT INTO lore (id, port, wanted) VALUES (1, 41337, 0);
+"] };
 
 const STORE_SIZE_EVERY: Duration = Duration::from_secs(60);
 

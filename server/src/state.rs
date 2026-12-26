@@ -7,7 +7,8 @@ use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use crate::db::Db;
+use crate::backup;
+use crate::db::{Db, Schema};
 use crate::tls::Certs;
 
 #[derive(Debug, Clone)]
@@ -63,12 +64,17 @@ pub struct AppState {
 
 impl AppState {
     /// Every module's tables, in one place for the server, the command line and tests.
-    pub fn schemas() -> Vec<&'static str> {
-        vec![crate::auth::SCHEMA, crate::github::SCHEMA, crate::oidc::SCHEMA, crate::lore::SCHEMA, crate::planner::SCHEMA, crate::envs::SCHEMA]
+    pub fn schemas() -> [&'static Schema; 6] {
+        [&crate::auth::SCHEMA, &crate::github::SCHEMA, &crate::oidc::SCHEMA, &crate::lore::SCHEMA, &crate::planner::SCHEMA, &crate::envs::SCHEMA]
     }
 
     pub fn new(config: Config, certs: Certs) -> Result<Self, String> {
-        let db = Db::open(&config.data_dir.join(crate::db::FILE), &Self::schemas())?;
+        let db = Db::open(&config.data_dir.join(crate::db::FILE), &Self::schemas(), || {
+            let name = backup::make(&config.data_dir, backup::Why::Update)?;
+            // Not on stdout: that is the answer of a command such as `setup-code`.
+            eprintln!("Copied the database to backups/{name} before updating it");
+            Ok(())
+        })?;
         crate::tls::use_ring();
         let http = reqwest::Client::builder()
             .user_agent("mango-server")

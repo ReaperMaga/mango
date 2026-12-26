@@ -1,4 +1,4 @@
-//! Copies of the database, once a day and when asked. Seven of each are kept, in `backups/` in the data folder.
+//! Copies of the database, once a day, when asked and before an update changes it. Seven of each are kept, in `backups/` in the data folder.
 //!
 //! Only the database: not Lore's store, and not the SSH key, the list of environments or the certificate beside it.
 
@@ -30,6 +30,8 @@ pub struct Backup {
 pub enum Why {
     Daily,
     Asked,
+    /// A newer version is about to change the tables.
+    Update,
 }
 
 impl Why {
@@ -37,6 +39,7 @@ impl Why {
         match self {
             Why::Daily => "daily-",
             Why::Asked => "manual-",
+            Why::Update => "update-",
         }
     }
 }
@@ -51,7 +54,7 @@ pub fn list(data_dir: &Path) -> Vec<Backup> {
     let mut all: Vec<Backup> = entries
         .filter_map(|e| {
             let name = e.file_name().into_string().ok()?;
-            let ours = [Why::Daily, Why::Asked].iter().any(|w| name.starts_with(w.prefix())) && name.ends_with(".sqlite3");
+            let ours = [Why::Daily, Why::Asked, Why::Update].iter().any(|w| name.starts_with(w.prefix())) && name.ends_with(".sqlite3");
             let meta = e.metadata().ok().filter(|m| ours && m.is_file())?;
             let created = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
             Some(Backup { name, size: meta.len(), created_at: created.as_millis() as i64 })
