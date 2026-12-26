@@ -128,7 +128,9 @@ get_program() {
   fi
   file="mango-server_${version}_linux_${arch}.tar.gz"
   if [ -n "$from" ]; then
-    [ -f "$from/$file" ] && [ -f "$from/$file.sha256" ] || die "$from has no $file with its .sha256."
+    if [ ! -f "$from/$file" ] || [ ! -f "$from/$file.sha256" ]; then
+      die "$from has no $file with its .sha256."
+    fi
     cp "$from/$file" "$work/$file"
     cp "$from/$file.sha256" "$work/$file.sha256"
   else
@@ -138,7 +140,9 @@ get_program() {
   fi
   want=$(cut -d ' ' -f 1 <"$work/$file.sha256")
   got=$(sha256sum "$work/$file" | cut -d ' ' -f 1)
-  [ "${#want}" -eq 64 ] && [ "$want" = "$got" ] || die 'The download does not match its checksum. Nothing was changed.'
+  if [ "${#want}" -ne 64 ] || [ "$want" != "$got" ]; then
+    die 'The download does not match its checksum. Nothing was changed.'
+  fi
   tar -xzf "$work/$file" -C "$work" --no-same-owner mango-server
   chmod 755 "$work/mango-server"
   # /tmp may not allow running programs: it is tried where it will live.
