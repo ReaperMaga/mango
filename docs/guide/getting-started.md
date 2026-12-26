@@ -29,6 +29,7 @@ To open it again, choose **Get started** in the command palette (<kbd>Ctrl</kbd>
 With no project open, Mango shows its start screen:
 
 - **Open folder** (<kbd>Ctrl</kbd> <kbd>O</kbd>): work on a project that is already on disk.
+- **Open folder in environment**: the same in one of your [environments](./environments), once you have one.
 - **New project** (<kbd>Ctrl</kbd> <kbd>N</kbd>): create an empty folder, with git if you want it.
 - **Clone repository**: clone from GitHub or any git remote.
 - **Recent**: projects you opened before, with their current branch. Remove one with the **×** on its row or the <kbd>Delete</kbd> key.

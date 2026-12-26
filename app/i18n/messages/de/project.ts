@@ -113,7 +113,7 @@ export const project: Messages['project'] = {
     ownSignIn: 'Nutzt deine eigene Git-Anmeldung.',
   },
   openEnv: {
-    title: 'Ordner öffnen',
+    title: 'Ordner in Umgebung öffnen',
     choose: 'Umgebung wählen',
     pick: 'Wähle unter „Ort“ eine Umgebung, um ihre Ordner zu durchsuchen.',
     hint: 'Wird als Projekt in {place} geöffnet. Agenten und Terminals laufen dort.',

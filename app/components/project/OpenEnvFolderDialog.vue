@@ -2,13 +2,11 @@
 import type { EnvRemote } from '~/types/ipc'
 import { useEnvironments } from '~/stores/environments'
 import { useWorkspace } from '~/stores/workspace'
-import { openLocalFolder } from '~/composables/useShortcuts'
 import ProjectEnvFolders from '~/components/project/ProjectEnvFolders.vue'
 
 /**
  * Open folder, in an environment: the system's folder picker can't see inside one, so this
  * browses its folders instead. Opens the selected folder, or the one being shown, or a typed path.
- * Choosing "This computer" under Where hands over to the system's picker.
  */
 const { t } = useI18n()
 const ws = useWorkspace()
@@ -27,25 +25,21 @@ watch(open, (o) => {
   if (!o) return
   dir.value = null
   path.value = ''
-  where.value = projectWhere()
+  where.value = browseWhere()
   busy.value = false
   error.value = null
   selected.value = null
-  if (!envs.loaded) envs.load().catch(() => {})
+  // Nothing to start from yet: once the servers have answered there may be just one environment.
+  if (!where.value) void refreshEnvs({ once: true }).then(() => { if (open.value && !where.value) where.value = browseWhere() })
+  else if (!envs.loaded) envs.load().catch(() => {})
 }, { immediate: true })
 
 /* The path field follows the list until the user types in it. */
 watch([dir, selected], ([d, s]) => { path.value = s ?? d ?? '' })
 
-async function changeWhere(w: EnvRemote | null) {
+function changeWhere(w: EnvRemote | null) {
   error.value = null
-  ws.setWhere(w)
-  if (w) {
-    where.value = w
-    return
-  }
-  ws.dialog = null
-  await openLocalFolder().catch(() => {})
+  where.value = w
 }
 
 const target = computed(() => path.value.trim().replace(/(.)\/+$/, '$1'))
@@ -96,7 +90,7 @@ const leaf = computed(() => {
   <UiDialog :open="open" :title="t('project.openEnv.title')" :width="560" :dismissible="!busy" @close="close">
     <form id="open-env-form" class="oe" novalidate @submit.prevent="submit">
       <UiField :label="t('project.where')" for="oe-where" :hint="where ? undefined : t('project.openEnv.pick')">
-        <ProjectWhere id="oe-where" :model-value="where" :placeholder="t('project.openEnv.choose')" :disabled="busy" @update:model-value="changeWhere" />
+        <ProjectWhere id="oe-where" remote :model-value="where" :placeholder="t('project.openEnv.choose')" :disabled="busy" @update:model-value="changeWhere" />
       </UiField>
       <template v-if="where">
         <ProjectEnvFolders

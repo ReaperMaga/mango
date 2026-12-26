@@ -4,14 +4,16 @@ import { useEnvironments } from '~/stores/environments'
 import { useWorkspace } from '~/stores/workspace'
 
 /**
- * "Where": this computer or an environment, for Open folder, New project and Clone. A select
+ * "Where": this computer or an environment, for New project, Clone and Open folder in environment. A select
  * that lists the environments by server (the ones joined from a link last), refreshed when it opens.
  */
 const props = defineProps<{
   modelValue: EnvRemote | null
   id?: string
   disabled?: boolean
-  /** Shown instead of "This computer" while nothing is chosen (a picker that needs an environment). */
+  /** Environments only, without this computer. */
+  remote?: boolean
+  /** Shown while nothing is chosen, with `remote`. */
   placeholder?: string
 }>()
 const emit = defineEmits<{ 'update:modelValue': [where: EnvRemote | null] }>()
@@ -23,7 +25,7 @@ const envs = useEnvironments()
 const state = computed(() => (props.modelValue ? envState(props.modelValue.hostId, props.modelValue.instance) : null))
 /** Its state is said only when something is wrong or changing: a running environment needs no word. */
 const text = computed(() => {
-  if (!props.modelValue && props.placeholder) return ''
+  if (!props.modelValue && props.remote) return ''
   const { label, sub } = whereLabel(props.modelValue)
   const off = state.value && ['off', 'moving', 'bad'].includes(state.value.tone) ? state.value.label : null
   return `${sub ? `${label} · ${sub}` : label}${off ? ` · ${off}` : ''}`
@@ -35,7 +37,7 @@ const items = computed(() => whereItems(
     ws.dialog = null
     envs.openView()
   },
-))
+).slice(props.remote ? 1 : 0))
 onMounted(() => { if (!envs.loaded) envs.load().catch(() => {}) })
 </script>
 

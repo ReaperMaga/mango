@@ -93,7 +93,7 @@ function openEnv() {
 
 watch(open, async (isOpen) => {
   if (!isOpen) return
-  where.value = projectWhere()
+  where.value = newProjectWhere()
   name.value = ''
   vcs.value = 'git'
   repoName.value = ''
@@ -108,7 +108,6 @@ watch(open, async (isOpen) => {
 
 function changeWhere(w: EnvRemote | null) {
   where.value = w
-  ws.setWhere(w)
   browsing.value = false
   error.value = null
 }

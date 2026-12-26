@@ -111,7 +111,7 @@ export const project = {
     ownSignIn: 'Uses your own git sign-in.',
   },
   openEnv: {
-    title: 'Open folder',
+    title: 'Open folder in environment',
     choose: 'Choose an environment',
     pick: 'Choose an environment under Where to browse its folders.',
     hint: 'Opens as a project in {place}. Agents and terminals run there.',
