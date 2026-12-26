@@ -347,3 +347,22 @@ async fn a_key_that_could_not_come_off_is_named_and_tried_again() {
     let left = s.state.db.blocking(|c| c.query_row("SELECT COUNT(*) FROM env_access WHERE revoked_at IS NOT NULL", [], |r| r.get::<_, i64>(0)).map_err(|e| e.to_string()));
     assert_eq!(left.unwrap(), 1);
 }
+
+#[tokio::test]
+async fn a_device_never_holds_the_servers_own_key() {
+    let s = Server::new();
+    let ada = s.person("ada", "Ada", "admin");
+    let own = s.state.envs.0.key.public.clone();
+    let sly = s.device(&ada, "dev_sly", Some(&own));
+    s.ask(&sly, "PUT", "/api/sync/envs/e1", json!({ "base": 0, "data": machine("Box") }).to_string()).await;
+    assert_eq!(s.ask(&sly, "POST", "/api/sync/envs/e1/access", "").await.0, 400);
+    let noted = s.state.db.blocking(|c| c.query_row("SELECT COUNT(*) FROM env_access", [], |r| r.get::<_, i64>(0)).map_err(|e| e.to_string()));
+    assert_eq!(noted.unwrap(), 0);
+}
+
+#[test]
+fn a_dashboard_terminal_can_not_talk_to_ssh_itself() {
+    let dir = tempfile::tempdir().unwrap();
+    super::prepare_ssh(dir.path(), "x").unwrap();
+    assert!(std::fs::read_to_string(dir.path().join("config")).unwrap().contains("\n  EscapeChar none\n"));
+}

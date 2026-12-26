@@ -311,13 +311,15 @@ struct Write {
     ops: Vec<store::Op>,
 }
 
-async fn write(State(state): State<AppState>, _who: Member, body: Result<Bytes, BytesRejection>) -> Result<Response, ApiError> {
+async fn write(State(state): State<AppState>, who: Member, body: Result<Bytes, BytesRejection>) -> Result<Response, ApiError> {
     let body = body.map_err(|e| match e.status() {
         StatusCode::PAYLOAD_TOO_LARGE => {
             ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large", format!("A request body is at most {MAX_BODY} bytes."))
         }
         _ => ApiError::invalid("The request did not arrive whole."),
     })?;
+    // The body may have taken its time: the token has to be good still.
+    authenticate(&state, &who.hash).await?;
     // Read before the database is taken: up to 64 MiB of JSON.
     let parsed = tokio::task::spawn_blocking(move || serde_json::from_slice::<Write>(&body)).await.map_err(|_| ApiError::internal())?;
     let write = parsed.map_err(|e| ApiError::invalid(format!("This write is not valid: {e}.")))?;

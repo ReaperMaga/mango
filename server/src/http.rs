@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use axum::extract::{ConnectInfo, FromRequestParts, MatchedPath, Request, State};
 use axum::http::request::Parts;
 use axum::http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode};
-use axum::middleware::{from_fn_with_state, Next};
+use axum::middleware::{from_fn, from_fn_with_state, Next};
 use axum::response::{IntoResponse, Response};
 use axum::Router;
 use hyper_util::rt::{TokioIo, TokioTimer};
@@ -30,6 +30,13 @@ const HEAD_TIMEOUT: Duration = Duration::from_secs(15);
 /// Between two pieces of a request's body.
 const BODY_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// All of a request's body, however steadily it comes.
+const WHOLE_BODY_TIMEOUT: Duration = Duration::from_secs(60);
+/// The largest body, for everything but [`LONG_BODIES`]: strangers may send these.
+const MAX_BODY: usize = 64 << 10;
+/// Routes with bodies of any size a limit of their own allows. They ask who is asking once more when the body is there.
+const LONG_BODIES: [&str; 2] = ["/api/call/{command}", "/planner/v1/write"];
+
 /// Every route of the server.
 pub fn router(state: AppState) -> Router {
     Router::new()
@@ -42,6 +49,7 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::backup::router())
         .merge(crate::server::router())
         .fallback(crate::web::serve)
+        .layer(from_fn(whole_body))
         .layer(RequestBodyTimeoutLayer::new(BODY_TIMEOUT))
         .layer(CatchPanicLayer::custom(|_| ApiError::internal().into_response()))
         .layer(from_fn_with_state(state.clone(), around))
@@ -68,6 +76,24 @@ fn forwarded(headers: &HeaderMap) -> Option<IpAddr> {
 /// Whether a request's `Origin` is this server's own page. A missing one is not.
 pub fn same_origin(headers: &HeaderMap, public_url: &str) -> bool {
     headers.get(header::ORIGIN).is_some_and(|o| o.as_bytes() == public_url.as_bytes())
+}
+
+/// Read a request's body before anyone looks at who sent it. Otherwise someone could open requests, hold their bodies back
+/// and finish them after being removed: who they are is asked when the head arrives.
+async fn whole_body(request: Request, next: Next) -> Response {
+    let route = request.extensions().get::<MatchedPath>().map_or("", MatchedPath::as_str);
+    if LONG_BODIES.contains(&route) {
+        return next.run(request).await;
+    }
+    let (parts, body) = request.into_parts();
+    match tokio::time::timeout(WHOLE_BODY_TIMEOUT, axum::body::to_bytes(body, MAX_BODY)).await {
+        Ok(Ok(body)) => next.run(Request::from_parts(parts, axum::body::Body::from(body))).await,
+        Ok(Err(e)) if std::error::Error::source(&e).is_some_and(|e| e.is::<http_body_util::LengthLimitError>()) => {
+            ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "That is more than Mango Server takes at once.").into_response()
+        }
+        Ok(Err(_)) => ApiError::invalid("The request did not arrive whole.").into_response(),
+        Err(_) => ApiError::new(StatusCode::REQUEST_TIMEOUT, "too_slow", "The request took too long to arrive.").into_response(),
+    }
 }
 
 async fn around(State(state): State<AppState>, mut request: Request, next: Next) -> Response {
@@ -208,5 +234,58 @@ mod tests {
             h.insert(header::ORIGIN, HeaderValue::from_static(origin));
             assert_eq!(same_origin(&h, ours), ok, "{origin}");
         }
+    }
+
+    /// Send a request's head, take its sender's rights away, then send its body. The answer's status.
+    async fn held(s: &crate::testing::Server, who: &crate::testing::As, method: &str, path: &str, text: String, meanwhile: impl FnOnce()) -> u16 {
+        let (send, rest) = tokio::sync::oneshot::channel::<String>();
+        let stream = axum::body::Body::from_stream(futures_util::stream::once(rest));
+        let answer = s.send(who, method, path, stream);
+        let later = async {
+            // Long enough for whatever looks at the head alone.
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            meanwhile();
+            let _ = send.send(text);
+        };
+        tokio::join!(answer, later).0.status().as_u16()
+    }
+
+    #[tokio::test]
+    async fn strangers_send_little() {
+        let s = crate::testing::Server::new();
+        let long = format!(r#"{{"handle":"{}"}}"#, "x".repeat(MAX_BODY));
+        let (status, answer) = s.ask(&crate::testing::As::Nobody, "POST", "/api/login", long).await;
+        assert_eq!((status.as_u16(), answer["error"]["code"].as_str()), (413, Some("too_large")));
+    }
+
+    #[tokio::test]
+    async fn a_request_held_back_does_not_outlive_its_senders_rights() {
+        use crate::testing::{As, Server};
+        let s = Server::new();
+        let invites = || s.state.db.blocking(|c| c.query_row("SELECT count(*) FROM invites", [], |r| r.get::<_, i64>(0)).map_err(|e| e.to_string())).unwrap();
+        let mut answers = Vec::new();
+        for (n, (method, path, body)) in [
+            ("POST", "/api/invites", r#"{"role":"admin","expiresInDays":7}"#),
+            ("PATCH", "/api/people/per_eve0", r#"{"role":"admin"}"#),
+            ("POST", "/api/call/env_hosts", "{}"),
+            ("PUT", "/api/sync/envs/a", r#"{"base":0,"data":{"kind":"incus","name":"a","ssh":"a.example.com"}}"#),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let eve = s.person(&format!("eve{n}"), "Eve", "admin");
+            let who = s.browser(&eve);
+            let demoted = || s.sql("UPDATE people SET role = 'member' WHERE id = ?1", &[&eve]);
+            answers.push((path, held(&s, &who, method, path, body.into(), demoted).await));
+        }
+
+        let mia = s.person("mia", "Mia", "member");
+        s.device(&mia, "dev_mia", None);
+        s.sql("INSERT INTO planner_tokens (hash, device_id, person_id, created_at) VALUES (?1, 'dev_mia', ?2, 1)", &[&crate::auth::hash("mgp_x"), &mia]);
+        let write = r#"{"mutationId":"m","ops":[]}"#.to_string();
+        let revoked = || s.sql("DELETE FROM planner_tokens", &[]);
+        answers.push(("write", held(&s, &As::Token("mgp_x".into()), "POST", "/planner/v1/write", write, revoked).await));
+        let refused = [("/api/invites", 403), ("/api/people/per_eve0", 403), ("/api/call/env_hosts", 401), ("/api/sync/envs/a", 403), ("write", 401)];
+        assert_eq!((answers, invites()), (refused.to_vec(), 0));
     }
 }

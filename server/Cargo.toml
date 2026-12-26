@@ -15,6 +15,7 @@ clap = { version = "4", features = ["derive", "env"] }
 flate2 = "1"
 futures-util = "0.3"
 hyper = { version = "1", features = ["server", "http1"] }
+http-body-util = "0.1"
 hyper-util = { version = "0.1", features = ["service", "tokio"] }
 libc = "0.2"
 jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto", "use_pem"] }

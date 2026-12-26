@@ -81,7 +81,8 @@ server's own. Admin means owner or admin.
 writes the handle on every revision.
 
 What decides who gets in later is the dashboard's alone: with a device's token, changing people, invites, passwords, GitHub's settings or other
-devices, and allowing another device, answers `403 dashboard_only`. A device may sign itself out. Too many tries answer `429 too_many`. Someone without a
+devices, and allowing another device, answers `403 dashboard_only`. A device may sign itself out. Too many tries answer `429 too_many`. A body has at most 64 KiB (`413 too_large`), except for `/api/call`
+(2 MiB) and `/planner/v1/write` (64 MiB); who is asking is decided once the whole body is there. Someone without a
 password (they came by GitHub) sets one without `currentPassword`. A new password ends every other browser session; devices stay, and are listed.
 
 **A device signs in** without a password ever reaching it, and each has a login of its own:

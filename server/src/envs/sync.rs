@@ -319,6 +319,10 @@ async fn access(Admin(caller): Admin, State(state): State<AppState>, Path(id): P
     let ctx = state.envs.0.ctx.clone();
     let host = hosts::load(&ctx).map_err(broken)?.into_iter().find(|h| h.id == id && h.direct.is_none());
     let host = host.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "not_found", "There is no such environment on this server."))?;
+    if bare(&key) == bare(&state.envs.0.key.public) || host.machine.as_ref().is_some_and(|m| bare(&key) == bare(&m.public_key)) {
+        // Revoking that device would take this server's own way in off the machine.
+        return Err(ApiError::invalid("This is Mango Server's own key. Sign the device in with a key of its own."));
+    }
 
     tokio::spawn(async move {
         // Written down first: a revoke in the meantime finds it, and one after a failure finds a key that may be there.

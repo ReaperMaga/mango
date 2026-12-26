@@ -117,10 +117,11 @@ fn prepare_ssh(dir: &Path, host: &str) -> Result<ServerKey, String> {
     if [&key, &known].iter().any(|p| p.to_string_lossy().contains(['"', '\n', '%', '$'])) {
         return Err(format!("ssh can't work with a folder named {}.", dir.display()));
     }
+    // No escape character: `~C` in a dashboard terminal would open port forwards from this server's own network.
     // accept-new: a machine's key is taken on the first connection and must stay the same from then on.
     let text = format!(
         "# Written by Mango Server on every start.\nHost *\n  IdentityFile \"{}\"\n  IdentitiesOnly yes\n  UserKnownHostsFile \"{}\"\n  \
-         GlobalKnownHostsFile /dev/null\n  StrictHostKeyChecking accept-new\n  HashKnownHosts no\n  ForwardAgent no\n",
+         GlobalKnownHostsFile /dev/null\n  StrictHostKeyChecking accept-new\n  HashKnownHosts no\n  ForwardAgent no\n  EscapeChar none\n",
         key.display(),
         known.display()
     );
@@ -376,6 +377,10 @@ async fn call(Admin(caller): Admin, State(state): State<AppState>, UrlPath(comma
         true => json!({}),
         false => serde_json::from_slice(&body).map_err(|e| ApiError::invalid(format!("The arguments are not JSON: {e}.")))?,
     };
+    // The arguments may have taken their time: who sent them is asked again.
+    if !is_alive(&state, &caller).await {
+        return Err(ApiError::unauthorized());
+    }
     if command.starts_with("pty_") {
         let id = args.get("id").and_then(Value::as_str).unwrap_or_default();
         if !state.envs.0.hub.owns(id, &caller.session) {
