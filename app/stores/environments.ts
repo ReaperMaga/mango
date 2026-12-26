@@ -344,6 +344,11 @@ export const useEnvironments = defineStore('environments', {
 
     async removeHost(id: string) {
       await call('env_host_remove', { id })
+      this.forgetHost(id)
+    },
+
+    /** It left the list: what its pages kept of it goes too. */
+    forgetHost(id: string) {
       this.hosts = this.hosts.filter(h => h.id !== id)
       delete this.probes[id]
       delete this.instances[id]

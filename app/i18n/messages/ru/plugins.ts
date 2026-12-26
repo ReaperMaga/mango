@@ -157,6 +157,7 @@ export const plugins: Messages['plugins'] = {
     tokens: '{n} токен | {n} токена | {n} токенов',
     schemes: '{n} цветовая схема | {n} цветовые схемы | {n} цветовых схем',
     mcpServers: '{n} MCP-сервер | {n} MCP-сервера | {n} MCP-серверов',
+    serverServices: '{n} сервис Mango Server | {n} сервиса Mango Server | {n} сервисов Mango Server',
     systemPrompts: '{n} системный промпт | {n} системных промпта | {n} системных промптов',
     hooks: '{n} хук | {n} хука | {n} хуков',
   },

@@ -9,6 +9,7 @@ import { previewRepo } from '~/utils/mockWorkflow'
 import { mockGhIssue, mockGhItem, mockGhJob, mockGhMerge, mockGhOpenItems, mockGhOwners, mockGhPrCreate, mockGhRepoCreate, mockGhRepoLink, mockGithubConsole, mockMadeRepoLink } from '~/composables/mockGithub'
 import { mockGhReleases, mockGhRun, mockGhRunAction, mockGhRuns, mockGhTagRun } from '~/composables/mockReleases'
 import { mockPlasticReviewCreate, mockPlasticReviews } from '~/composables/mockReviews'
+import { createMockServer } from '~/composables/mockServer'
 import { createMockEnvs } from '~/composables/mockEnvs'
 import { mockMcpSave, mockMcpServers } from '~/composables/mockMcp'
 import { mockProviderAuth, mockProviderBalance, mockProviderCustomSave, mockProviderKeyClear, mockProviderKeySave, mockProviderRemoteSet, mockProvidersList } from '~/composables/mockProviders'
@@ -419,7 +420,10 @@ const mock = (() => {
     },
   })
 
+  const server = createMockServer({ emit, call: (cmd, args) => call(cmd, args) })
+
   async function call(cmd: string, args: any): Promise<any> {
+    if (cmd.startsWith('mango_server_')) return server(cmd, args)
     // Saved at once, before the pretend latency: a window closing must not lose its last save.
     if (cmd === 'chats_save') {
       const raw = JSON.parse(localStorage.getItem(MOCK_CHATS) || 'null') ?? {}

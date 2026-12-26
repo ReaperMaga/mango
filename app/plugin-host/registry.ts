@@ -7,7 +7,7 @@ import type { ShortcutDef } from '~/utils/shortcuts'
 import type {
   AgentRunContext, BeforeSendContext, BeforeSendHook, MenuLocation, PluginColorScheme, PluginCodeBlockRenderer, PluginCommand,
   PluginFileCompanion, PluginFileFilter, PluginFileIconProvider, PluginFileLanguage,
-  PluginMcpServer, PluginMenuItem, PluginMessageAction, PluginNavItem, PluginPanelTab, PluginShortcut, PluginSlashCommand, PluginStatusItem,
+  PluginMcpServer, PluginMenuItem, PluginMessageAction, PluginNavItem, PluginPanelTab, PluginShortcut, PluginSlashCommand, PluginServerService, PluginStatusItem,
   PluginTabView, PluginToolWindow, Reactive,
 } from './types'
 import type { PluginTabEntry, SavedPluginTab } from './ids'
@@ -42,6 +42,8 @@ export const reg = {
   menus: shallowReactive<Array<Owned<PluginMenuItem> & { location: MenuLocation }>>([]),
   /** `fullId` is `plugin:<pluginId>.<id>`, the `scheme` value. */
   schemes: shallowReactive<Owned<PluginColorScheme>[]>([]),
+  /** `fullId` is `<pluginId>.<id>`: a row on Settings > Mango Server. */
+  serverServices: shallowReactive<Owned<PluginServerService>[]>([]),
   mcpServers: shallowReactive<Owned<PluginMcpServer>[]>([]),
   systemPrompts: shallowReactive<Array<{ pluginId: string; fullId: string; text: string | ((run: AgentRunContext) => string) }>>([]),
   /** `fullId` is `<pluginId>.<id>`: what `filesView.shown` keeps. */

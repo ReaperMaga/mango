@@ -685,6 +685,28 @@ try {
 
 Without `expectedRev` the last write wins.
 
+### Mango Server
+
+Since 0.63.0 (check `mango.server` before using it, or set `"minAppVersion": "0.63.0"`). Someone may run a
+[Mango Server](guide/mango-server.md) and connect this computer to it. `mango.server` says so, and lets a plugin use it
+without the person pasting an address or a token:
+
+```js
+mango.server.current()            // { url, host, person: { id, handle, name } }, or null; reactive
+await mango.server.plannerAccess()  // { url, token } for the server's Planner boards; rejects when it can't
+
+mango.server.registerService({    // a row on Settings > Mango Server
+  id: 'boards',
+  title: 'My boards',
+  description: () => 'What the person gets',
+  connected: () => connected.value,
+  connect: async () => null,       // the person pressed Connect: null, or why it did not work
+})
+```
+
+The computer's own sign-in is never handed out. `plannerAccess` makes a token of its own, for this person and this
+computer; it ends when the computer is disconnected or removed on the server.
+
 ### Open a draft in Orchestrator
 
 Use `mango.orchestrator.label` for the localized menu action. Call `openDraft` when someone chooses it. Mango shows a preview, asks for a destination when needed and requires confirmation before appending to an existing draft. It never starts an agent, switches branches or publishes anything. Older hosts lack this API, so check for it first.

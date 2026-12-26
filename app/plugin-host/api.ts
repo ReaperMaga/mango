@@ -24,6 +24,7 @@ import { useThreads } from '~/stores/threads'
 import { useGit } from '~/stores/git'
 import { useFiles } from '~/stores/files'
 import { useBrowser } from '~/stores/browser'
+import { useMangoServer } from '~/stores/mangoServer'
 import { usePlugins } from '~/stores/plugins'
 import { MANGO_COMMANDS } from '~/stores/commands'
 import { holdOverlay } from '~/composables/useOverlay'
@@ -696,6 +697,20 @@ export function createApi(host: ApiHost): MangoPluginApi {
         for (const h of [...(bus.get(name)?.values() ?? [])]) {
           try { h.fn(payload) } catch (e) { report(h.pluginId, e, `event "${name}"`) }
         }
+      },
+    },
+
+    server: {
+      current() {
+        const server = useMangoServer()
+        const a = server.account
+        return a && { url: a.url, host: server.host, person: { id: a.me.id, handle: a.me.handle, name: a.me.name } }
+      },
+      plannerAccess: () => call('mango_server_planner', {}),
+      registerService(service) {
+        checkId(service?.id, 'server.registerService')
+        needFn(service.connect, 'server.registerService: connect')
+        return track(reg.serverServices, owned(service, id, fullId(id, service.id)), 'serverServices')
       },
     },
 

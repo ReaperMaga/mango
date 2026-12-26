@@ -4,6 +4,7 @@ import { call } from '~/composables/useBackend'
 import { envLabels, envState } from '~/composables/envProjects'
 import { effectiveComponents, envComponentName, instanceKey, machineProblem, useEnvironments } from '~/stores/environments'
 import { useEnvJobs } from '~/stores/envJobs'
+import { useMangoServer } from '~/stores/mangoServer'
 import { useLore } from '~/stores/lore'
 import { useWorkspace } from '~/stores/workspace'
 import { typedSignIn } from '~/utils/agentCli'
@@ -344,15 +345,27 @@ export function askRemove(hostId: string) {
   if (!host) return
   const only = host.direct?.instance ?? host.machine?.instance ?? null
   const name = host.name
+  const server = useMangoServer()
+  // Taken from Mango Server: only this computer lets go of it. The user's own, shared there, goes from there too.
+  const taken = !!host.knownHosts
+  const shared = !taken && !!server.linkOf(hostId)
   useWorkspace().confirm = {
     title: t(host.direct ? 'envs.instance.leaveTitle' : 'envs.server.removeTitle', { name }),
-    body: t(host.direct ? 'envs.instance.leaveBody' : host.machine ? 'envs.machine.removeBody' : 'envs.server.removeBody'),
+    body: taken
+      ? t('settings.server.envs.removeHereBody', { server: server.host })
+      : [t(host.direct ? 'envs.instance.leaveBody' : host.machine ? 'envs.machine.removeBody' : 'envs.server.removeBody'), shared ? t('settings.server.envs.alsoThere', { server: server.host }) : ''].filter(Boolean).join(' '),
     label: host.direct ? t('envs.instance.leave') : t('envs.server.remove'),
     danger: true,
     run: async () => {
       try {
         if (only) await envs.closeDesktop(hostId, only)
-        await envs.removeHost(hostId)
+        if (taken) {
+          await server.removeHere(hostId)
+          if (server.errors[hostId]) throw new Error(server.errors[hostId])
+        } else {
+          await envs.removeHost(hostId)
+          await server.removed(hostId)
+        }
         useEnvJobs().drop(hostId)
       } catch (e) {
         envs.notes[only ? instanceKey(hostId, only) : hostId] = t(host.direct ? 'envs.instance.leaveFailed' : 'envs.machine.removeFailed', { error: reason(e) })

@@ -25,6 +25,7 @@ mod lore;
 mod lore_servers;
 mod local_site;
 mod lsp;
+mod mango_server;
 mod mcp;
 mod mcp_http;
 mod agents_mcp;
@@ -83,6 +84,7 @@ pub fn run() {
         .manage(windows::CloseState::default())
         .manage(mcp::McpState::default())
         .manage(providers::ProvidersState::default())
+        .manage(mango_server::MangoServerState::default())
         .manage(plugins::PluginsState::default())
         .manage(plugin_data::PluginDataState::default())
         .manage(browser_remote::RemoteBrowserState::default())
@@ -347,6 +349,18 @@ pub fn run() {
             agents_mcp::agent_call_answer,
             mcp::mcp_servers,
             mcp::mcp_servers_save,
+            mango_server::mango_server_account,
+            mango_server::mango_server_connect,
+            mango_server::mango_server_wait,
+            mango_server::mango_server_cancel,
+            mango_server::mango_server_disconnect,
+            mango_server::mango_server_look,
+            mango_server::mango_server_sync_save,
+            mango_server::mango_server_planner,
+            mango_server::mango_server_take,
+            mango_server::mango_server_drop,
+            mango_server::mango_server_put,
+            mango_server::mango_server_destinations,
             providers::providers_list,
             providers::provider_key_save,
             providers::provider_key_clear,

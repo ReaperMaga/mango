@@ -851,6 +851,20 @@ export function createMockEnvs(ctx: MockEnvContext) {
         return structuredClone(h.host)
       }
 
+      // The preview's own, for its Mango Server (mockServer.ts): an entry taken from there, reachable at once.
+      case 'env_mock_take': {
+        const host = args.host as EnvHost
+        const at = hosts.findIndex(h => h.host.id === host.id)
+        if (at >= 0) hosts[at]!.host = host
+        else {
+          hosts.push({
+            host, incusVersion: host.machine ? null : '6.0.4', os: 'Ubuntu 24.04.3 LTS', machineReady: true,
+            instances: [{ name: host.machine?.instance ?? 'dev', kind: 'container', status: 'running', image: 'Ubuntu 24.04.3 LTS', addr: '10.77.0.5', tsIp: null, cpus: 8, memory: '16GiB', createdAt: 0, installed: all(['base', 'node', 'claude', 'gh']) }],
+          })
+        }
+        return structuredClone(host)
+      }
+
       case 'env_host_remove': {
         await latency(60)
         const at = hosts.findIndex(h => h.host.id === args.id)
