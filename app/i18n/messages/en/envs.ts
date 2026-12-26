@@ -641,7 +641,7 @@ export const envs = {
     loreInSettings: 'Lore settings',
     loreUsersHint: 'Change… adds and removes who may sign in.',
     publicHint: 'Optional. Where people you share it with reach this machine, for share links. Defaults to the SSH host.',
-    removeBody: 'Its share links stop working and Mango’s key is taken off it. Everything else on the machine stays.',
+    removeBody: 'Its share links stop working and Mango’s key is taken off it. Everything else on the machine stays. If it can’t be reached now, its share links and Mango’s key stay on it.',
   },
   log: {
     label: 'Setup of {name}',

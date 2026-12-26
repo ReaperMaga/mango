@@ -643,7 +643,7 @@ export const envs: Messages['envs'] = {
     loreInSettings: 'Lore-Einstellungen',
     loreUsersHint: 'Ändern… fügt hinzu und entfernt, wer sich anmelden darf.',
     publicHint: 'Optional. Wo Personen, mit denen du sie teilst, diese Maschine erreichen, für Freigabe-Links. Standard ist der SSH-Host.',
-    removeBody: 'Ihre Freigabelinks enden und Mangos Schlüssel wird entfernt. Alles andere auf der Maschine bleibt.',
+    removeBody: 'Ihre Freigabelinks enden und Mangos Schlüssel wird entfernt. Alles andere auf der Maschine bleibt. Ist sie gerade nicht erreichbar, bleiben die Freigabelinks und Mangos Schlüssel darauf gültig.',
   },
   log: {
     label: 'Einrichtung von {name}',
