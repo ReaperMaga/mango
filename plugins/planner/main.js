@@ -1,4 +1,4 @@
-/* Built from src/ by `pnpm plugins:build`. Do not edit. c5cd5bbcb07011b16fa4145eba01c0c2 */
+/* Built from src/ by `pnpm plugins:build`. Do not edit. 21706616a600991b852d743f38a27da8 */
 
 let active = null
 
@@ -254,6 +254,13 @@ var __plugin = (function(exports, vue) {
 			tokenHint: "Made on the server with planner-server token add. It is sent only to this server.",
 			connect: "Connect",
 			disconnect: "Disconnect",
+			mango: (host) => `Your Mango Server, ${host}, has shared boards for this computer.`,
+			connectMango: "Connect with Mango Server",
+			orToken: "Or a planner server of its own:",
+			boards: "Boards shared with everyone on the server, live.",
+			elsewhere: (url) => `The Planner is connected to ${url}.`,
+			switchTitle: "Connect the Planner to Mango Server?",
+			switchBody: (url) => `It is connected to ${url} now and leaves it. The collections there stay on that server.`,
 			disconnectTitle: "Disconnect from the planner server?",
 			disconnectBody: "Its collections stay on the server and show again when you connect. Changes not sent yet are lost.",
 			space: "Space",
@@ -15651,7 +15658,7 @@ img.ProseMirror-separator {
 		]);
 	}
 	var s$6 = (e, t) => o$5(e, t);
-	// node_modules/.pnpm/@tiptap+extension-blockquot_e35ea30a2a17670379b3a9dc1d7978aa/node_modules/@tiptap/extension-blockquote/dist/index.js
+	// node_modules/.pnpm/@tiptap+extension-blockquote@3.35.0_@tiptap+core@3.35.0_@tiptap+pm@3.35.0__@tiptap+pm@3.35.0/node_modules/@tiptap/extension-blockquote/dist/index.js
 	var o$4 = (e, t) => {
 		let { state: n } = e, { selection: a } = n;
 		if (!a.empty) return !1;
@@ -15725,7 +15732,7 @@ img.ProseMirror-separator {
 			})];
 		}
 	});
-	// node_modules/.pnpm/@tiptap+extension-bold@3.35_2717a975dd206978ac5ff29f1386c2fb/node_modules/@tiptap/extension-bold/dist/index.js
+	// node_modules/.pnpm/@tiptap+extension-bold@3.35.0_@tiptap+core@3.35.0_@tiptap+pm@3.35.0_/node_modules/@tiptap/extension-bold/dist/index.js
 	var a$2 = /(?:^|\s)(\*\*(?!\s+\*\*)((?:[^*]+))\*\*(?!\s+\*\*))$/;
 	var o$3 = /(?:^|\s)(\*\*(?!\s+\*\*)((?:[^*]+))\*\*(?!\s+\*\*))/g;
 	var s$4 = /(?:^|\s)(__(?!\s+__)((?:[^_]+))__(?!\s+__))$/;
@@ -15797,7 +15804,7 @@ img.ProseMirror-separator {
 			})];
 		}
 	});
-	// node_modules/.pnpm/@tiptap+extension-code@3.35_65d5e0a73a5df0b41e4ff962f6c4d690/node_modules/@tiptap/extension-code/dist/index.js
+	// node_modules/.pnpm/@tiptap+extension-code@3.35.0_@tiptap+core@3.35.0_@tiptap+pm@3.35.0_/node_modules/@tiptap/extension-code/dist/index.js
 	var o$2 = (e) => {
 		let t = /`([^`]+)`(?!`)$/.exec(e);
 		return !t || t.index > 0 && e[t.index - 1] === "`" ? null : {
@@ -15872,7 +15879,7 @@ img.ProseMirror-separator {
 			})];
 		}
 	});
-	// node_modules/.pnpm/@tiptap+extension-code-bloc_7efec69be33d7b4a8d5e9223308b5bdd/node_modules/@tiptap/extension-code-block/dist/index.js
+	// node_modules/.pnpm/@tiptap+extension-code-block@3.35.0_@tiptap+core@3.35.0_@tiptap+pm@3.35.0__@tiptap+pm@3.35.0/node_modules/@tiptap/extension-code-block/dist/index.js
 	var s$2 = /^```([a-z]+)?[\s\n]$/;
 	var c$1 = /^~~~([a-z]+)?[\s\n]$/;
 	var l$1 = Ja.create({
@@ -16041,7 +16048,7 @@ img.ProseMirror-separator {
 			})];
 		}
 	});
-	// node_modules/.pnpm/@tiptap+extension-document@_5c60a3947ecc05438f9d6f2e0e0c1540/node_modules/@tiptap/extension-document/dist/index.js
+	// node_modules/.pnpm/@tiptap+extension-document@3.35.0_@tiptap+core@3.35.0_@tiptap+pm@3.35.0_/node_modules/@tiptap/extension-document/dist/index.js
 	var t$3 = Ja.create({
 		name: `doc`,
 		topNode: !0,
@@ -16050,7 +16057,7 @@ img.ProseMirror-separator {
 
 `) : ``
 	});
-	// node_modules/.pnpm/@tiptap+extension-hard-brea_68c3fc05655b7601b2960a205629e760/node_modules/@tiptap/extension-hard-break/dist/index.js
+	// node_modules/.pnpm/@tiptap+extension-hard-break@3.35.0_@tiptap+core@3.35.0_@tiptap+pm@3.35.0_/node_modules/@tiptap/extension-hard-break/dist/index.js
 	var n$2 = Ja.create({
 		name: `hardBreak`,
 		markdownTokenName: `br`,
@@ -16098,7 +16105,7 @@ img.ProseMirror-separator {
 			};
 		}
 	});
-	// node_modules/.pnpm/@tiptap+extension-heading@3_47e5fab0865adb422d880bd4879a2557/node_modules/@tiptap/extension-heading/dist/index.js
+	// node_modules/.pnpm/@tiptap+extension-heading@3.35.0_@tiptap+core@3.35.0_@tiptap+pm@3.35.0_/node_modules/@tiptap/extension-heading/dist/index.js
 	var r$2 = Ja.create({
 		name: `heading`,
 		addOptions() {
@@ -16164,7 +16171,7 @@ img.ProseMirror-separator {
 			}));
 		}
 	});
-	// node_modules/.pnpm/@tiptap+extension-horizonta_f636d9c7e71c7fd2a32cf793575b3ffa/node_modules/@tiptap/extension-horizontal-rule/dist/index.js
+	// node_modules/.pnpm/@tiptap+extension-horizontal-rule@3.35.0_@tiptap+core@3.35.0_@tiptap+pm@3.35.0__@tiptap+pm@3.35.0/node_modules/@tiptap/extension-horizontal-rule/dist/index.js
 	var s$1 = Ja.create({
 		name: `horizontalRule`,
 		addOptions() {
@@ -16208,7 +16215,7 @@ img.ProseMirror-separator {
 			})];
 		}
 	});
-	// node_modules/.pnpm/@tiptap+extension-italic@3._dca8cabe090d2baf74985e1423f88d88/node_modules/@tiptap/extension-italic/dist/index.js
+	// node_modules/.pnpm/@tiptap+extension-italic@3.35.0_@tiptap+core@3.35.0_@tiptap+pm@3.35.0_/node_modules/@tiptap/extension-italic/dist/index.js
 	var i$1 = /(?:^|\s)(\*(?!\s+\*)((?:[^*]+))\*(?!\s+\*))$/;
 	var a$1 = /(?:^|\s)(\*(?!\s+\*)((?:[^*]+))\*(?!\s+\*))/g;
 	var o$1 = /(?:^|\s)(_(?!\s+_)((?:[^_]+))_(?!\s+_))$/;
@@ -16278,7 +16285,7 @@ img.ProseMirror-separator {
 			})];
 		}
 	});
-	// node_modules/.pnpm/@tiptap+extension-list@3.35_e16b339ae7d232fcf048ce525afb71d4/node_modules/@tiptap/extension-list/dist/rolldown-runtime-D7D4PA-g.js
+	// node_modules/.pnpm/@tiptap+extension-list@3.35.0_@tiptap+core@3.35.0_@tiptap+pm@3.35.0__@tiptap+pm@3.35.0/node_modules/@tiptap/extension-list/dist/rolldown-runtime-D7D4PA-g.js
 	var e = Object.defineProperty;
 	var t$2 = (t, n) => {
 		let r = {};
@@ -16288,7 +16295,7 @@ img.ProseMirror-separator {
 		});
 		return n || e(r, Symbol.toStringTag, { value: `Module` }), r;
 	};
-	// node_modules/.pnpm/@tiptap+extension-list@3.35_e16b339ae7d232fcf048ce525afb71d4/node_modules/@tiptap/extension-list/dist/index.js
+	// node_modules/.pnpm/@tiptap+extension-list@3.35.0_@tiptap+core@3.35.0_@tiptap+pm@3.35.0__@tiptap+pm@3.35.0/node_modules/@tiptap/extension-list/dist/index.js
 	var y$2 = `textStyle`;
 	var b$2 = /^\s*([-+*])\s$/;
 	var x$2 = Ja.create({
@@ -17312,7 +17319,7 @@ img.ProseMirror-separator {
 			return this.options.bulletList !== !1 && e.push(x$2.configure(this.options.bulletList)), this.options.listItem !== !1 && e.push(I$2.configure(this.options.listItem)), this.options.listKeymap !== !1 && e.push(G$3.configure(this.options.listKeymap)), this.options.orderedList !== !1 && e.push(Te.configure(this.options.orderedList)), this.options.taskItem !== !1 && e.push(Oe$1.configure(this.options.taskItem)), this.options.taskList !== !1 && e.push($$2.configure(this.options.taskList)), e;
 		}
 	});
-	// node_modules/.pnpm/@tiptap+extension-paragraph_b3b0738add533b3fd5d9cda2ab73b3cb/node_modules/@tiptap/extension-paragraph/dist/index.js
+	// node_modules/.pnpm/@tiptap+extension-paragraph@3.35.0_@tiptap+core@3.35.0_@tiptap+pm@3.35.0_/node_modules/@tiptap/extension-paragraph/dist/index.js
 	var n$1 = `&nbsp;`;
 	var r$1 = Ja.create({
 		name: `paragraph`,
@@ -17355,7 +17362,7 @@ img.ProseMirror-separator {
 			return { "Mod-Alt-0": () => this.editor.commands.setParagraph() };
 		}
 	});
-	// node_modules/.pnpm/@tiptap+extension-strike@3._06f0fcb3399362676ad27eb25bb7bf56/node_modules/@tiptap/extension-strike/dist/index.js
+	// node_modules/.pnpm/@tiptap+extension-strike@3.35.0_@tiptap+core@3.35.0_@tiptap+pm@3.35.0_/node_modules/@tiptap/extension-strike/dist/index.js
 	var i = /(?:^|\s)(~~(?!\s+~~)((?:[^~]+))~~(?!\s+~~))$/;
 	var a = /(?:^|\s)(~~(?!\s+~~)((?:[^~]+))~~(?!\s+~~))/g;
 	var o = na.create({
@@ -18757,7 +18764,7 @@ img.ProseMirror-separator {
 			}
 		});
 	}
-	// node_modules/.pnpm/@tiptap+extension-table@3.3_56fac7794b91676622f0de6c002a257c/node_modules/@tiptap/extension-table/dist/index.js
+	// node_modules/.pnpm/@tiptap+extension-table@3.35.0_@tiptap+core@3.35.0_@tiptap+pm@3.35.0__@tiptap+pm@3.35.0/node_modules/@tiptap/extension-table/dist/index.js
 	function T$1(e) {
 		return e === `left` || e === `right` || e === `center` ? e : null;
 	}
@@ -19303,7 +19310,7 @@ img.ProseMirror-separator {
 			return this.options.table !== !1 && e.push($.configure(this.options.table)), this.options.tableCell !== !1 && e.push(P$1.configure(this.options.tableCell)), this.options.tableHeader !== !1 && e.push(F$1.configure(this.options.tableHeader)), this.options.tableRow !== !1 && e.push(I$1.configure(this.options.tableRow)), e;
 		}
 	});
-	// node_modules/.pnpm/@tiptap+extension-text@3.35_226b06f9a9e4b06c50a0372d2e0390ec/node_modules/@tiptap/extension-text/dist/index.js
+	// node_modules/.pnpm/@tiptap+extension-text@3.35.0_@tiptap+core@3.35.0_@tiptap+pm@3.35.0_/node_modules/@tiptap/extension-text/dist/index.js
 	var t$1 = Ja.create({
 		name: `text`,
 		group: `inline`,
@@ -24786,7 +24793,7 @@ img.ProseMirror-separator {
 		key: 1,
 		class: "pl-page__sub"
 	};
-	var _hoisted_14$4 = { class: "pl-page__sub" };
+	var _hoisted_14$5 = { class: "pl-page__sub" };
 	// plugins/planner/src/item/ItemPage.vue
 	var ItemPage_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
 		__name: "ItemPage",
@@ -25043,7 +25050,7 @@ img.ProseMirror-separator {
 					}))
 				], 64)) : state.value.status !== "ready" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_13$5, (0, vue.toDisplayString)((0, vue.unref)(strings$3).loading), 1)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 2 }, [
 					(0, vue.createElementVNode)("p", null, (0, vue.toDisplayString)((0, vue.unref)(strings$3).gone((0, vue.unref)(itemWord)(__props.collection, 1))), 1),
-					(0, vue.createElementVNode)("p", _hoisted_14$4, (0, vue.toDisplayString)((0, vue.unref)(strings$3).goneBody), 1),
+					(0, vue.createElementVNode)("p", _hoisted_14$5, (0, vue.toDisplayString)((0, vue.unref)(strings$3).goneBody), 1),
 					((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), { onClick: _cache[7] || (_cache[7] = ($event) => emit("close")) }, {
 						default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$3).backToCollection), 1)]),
 						_: 1
@@ -26138,9 +26145,9 @@ img.ProseMirror-separator {
 	var _hoisted_11$5 = ["data-rid", "onKeydown"];
 	var _hoisted_12$4 = ["title", "onPointerdown"];
 	var _hoisted_13$4 = ["title", "onClick"];
-	var _hoisted_14$3 = { class: "pl-panel__label" };
-	var _hoisted_15$3 = { class: "pl-panel__aside" };
-	var _hoisted_16$2 = { class: "pl-set__foot" };
+	var _hoisted_14$4 = { class: "pl-panel__label" };
+	var _hoisted_15$4 = { class: "pl-panel__aside" };
+	var _hoisted_16$3 = { class: "pl-set__foot" };
 	// plugins/planner/src/shell/CollectionSettings.vue
 	var CollectionSettings_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
 		__name: "CollectionSettings",
@@ -26403,8 +26410,8 @@ img.ProseMirror-separator {
 										onClick: ($event) => edit(p.id)
 									}, [
 										(0, vue.createVNode)(PropertyIcon_default, { type: p.type }, null, 8, ["type"]),
-										(0, vue.createElementVNode)("span", _hoisted_14$3, (0, vue.toDisplayString)(p.name || (0, vue.unref)(shell).unnamed), 1),
-										(0, vue.createElementVNode)("span", _hoisted_15$3, (0, vue.toDisplayString)((0, vue.unref)(strings$5).propertyTypes[p.type]), 1)
+										(0, vue.createElementVNode)("span", _hoisted_14$4, (0, vue.toDisplayString)(p.name || (0, vue.unref)(shell).unnamed), 1),
+										(0, vue.createElementVNode)("span", _hoisted_15$4, (0, vue.toDisplayString)((0, vue.unref)(strings$5).propertyTypes[p.type]), 1)
 									], 8, _hoisted_13$4),
 									(0, vue.createCommentVNode)(" No question first: it can be undone, and a second dialog would wait behind this one. "),
 									!readonly.value ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
@@ -26419,7 +26426,7 @@ img.ProseMirror-separator {
 								], 42, _hoisted_11$5);
 							}), 128))], 512)
 						]),
-						(0, vue.createElementVNode)("footer", _hoisted_16$2, [!readonly.value ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
+						(0, vue.createElementVNode)("footer", _hoisted_16$3, [!readonly.value ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
 							key: 0,
 							variant: "danger",
 							onClick: _cache[8] || (_cache[8] = ($event) => emit("remove"))
@@ -29514,11 +29521,11 @@ img.ProseMirror-separator {
 		"data-card",
 		"data-group"
 	];
-	var _hoisted_14$2 = {
+	var _hoisted_14$3 = {
 		key: 0,
 		class: "pl-col__foot"
 	};
-	var _hoisted_15$2 = ["data-group", "aria-label"];
+	var _hoisted_15$3 = ["data-group", "aria-label"];
 	var STEP = 60;
 	// plugins/planner/src/views/board/BoardColumn.vue
 	var BoardColumn_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
@@ -29743,7 +29750,7 @@ img.ProseMirror-separator {
 							])], 10, _hoisted_13$3);
 						}), 128))], 14, _hoisted_12$3)
 					], 544),
-					!__props.readonly ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("footer", _hoisted_14$2, [__props.adding === "end" ? ((0, vue.openBlock)(), (0, vue.createBlock)(InlineInput_default, {
+					!__props.readonly ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("footer", _hoisted_14$3, [__props.adding === "end" ? ((0, vue.openBlock)(), (0, vue.createBlock)(InlineInput_default, {
 						key: 0,
 						label: (0, vue.unref)(strings$1).newItemIn(one.value, __props.name),
 						placeholder: (0, vue.unref)(strings$1).itemTitle,
@@ -29763,7 +29770,7 @@ img.ProseMirror-separator {
 						"data-group": __props.group.key,
 						"aria-label": (0, vue.unref)(strings$1).newItemIn(one.value, __props.name),
 						onClick: _cache[11] || (_cache[11] = ($event) => emit("startAdd", "end"))
-					}, [(0, vue.createVNode)(Icon_default, { name: "plus" }), (0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$1).newItem(one.value)), 1)], 8, _hoisted_15$2))])) : (0, vue.createCommentVNode)("v-if", true)
+					}, [(0, vue.createVNode)(Icon_default, { name: "plus" }), (0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$1).newItem(one.value)), 1)], 8, _hoisted_15$3))])) : (0, vue.createCommentVNode)("v-if", true)
 				], 14, _hoisted_6$4));
 			};
 		}
@@ -30092,15 +30099,15 @@ img.ProseMirror-separator {
 		role: "status",
 		"aria-live": "polite"
 	};
-	var _hoisted_14$1 = {
+	var _hoisted_14$2 = {
 		key: 0,
 		class: "pl-ghost__count"
 	};
-	var _hoisted_15$1 = {
+	var _hoisted_15$2 = {
 		key: 1,
 		class: "pl-ghost__head"
 	};
-	var _hoisted_16$1 = { class: "pl-board__count" };
+	var _hoisted_16$2 = { class: "pl-board__count" };
 	// plugins/planner/src/views/board/BoardView.vue
 	var BoardView_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
 		__name: "BoardView",
@@ -31044,7 +31051,7 @@ img.ProseMirror-separator {
 						"collection",
 						"view",
 						"item"
-					]), draggedCount.value > 1 ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_14$1, (0, vue.toDisplayString)(draggedCount.value), 1)) : (0, vue.createCommentVNode)("v-if", true)], 6)) : draggedGroup.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_15$1, [(0, vue.createVNode)(OptionTag_default, { option: draggedGroup.value }, null, 8, ["option"]), (0, vue.createElementVNode)("span", _hoisted_16$1, (0, vue.toDisplayString)(draggedGroup.value.items.length), 1)])) : (0, vue.createCommentVNode)("v-if", true)], 4)) : (0, vue.createCommentVNode)("v-if", true)]))
+					]), draggedCount.value > 1 ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_14$2, (0, vue.toDisplayString)(draggedCount.value), 1)) : (0, vue.createCommentVNode)("v-if", true)], 6)) : draggedGroup.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_15$2, [(0, vue.createVNode)(OptionTag_default, { option: draggedGroup.value }, null, 8, ["option"]), (0, vue.createElementVNode)("span", _hoisted_16$2, (0, vue.toDisplayString)(draggedGroup.value.items.length), 1)])) : (0, vue.createCommentVNode)("v-if", true)], 4)) : (0, vue.createCommentVNode)("v-if", true)]))
 				]));
 			};
 		}
@@ -31513,19 +31520,19 @@ img.ProseMirror-separator {
 		"data-col",
 		"onMousedown"
 	];
-	var _hoisted_14 = ["title"];
-	var _hoisted_15 = [
+	var _hoisted_14$1 = ["title"];
+	var _hoisted_15$1 = [
 		"aria-label",
 		"title",
 		"onClick"
 	];
-	var _hoisted_16 = [
+	var _hoisted_16$1 = [
 		"disabled",
 		"aria-checked",
 		"aria-label",
 		"onClick"
 	];
-	var _hoisted_17 = {
+	var _hoisted_17$1 = {
 		key: 3,
 		class: "pl-td__text"
 	};
@@ -32564,7 +32571,7 @@ img.ProseMirror-separator {
 									(0, vue.createElementVNode)("span", {
 										class: (0, vue.normalizeClass)(["pl-title__text", { "is-untitled": !line.item.title }]),
 										title: line.item.title || void 0
-									}, (0, vue.toDisplayString)(line.item.title || (0, vue.unref)(strings).untitled), 11, _hoisted_14),
+									}, (0, vue.toDisplayString)(line.item.title || (0, vue.unref)(strings).untitled), 11, _hoisted_14$1),
 									line.item.chats.length ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(ThreadDot)), {
 										key: 1,
 										"thread-id": line.item.chats.at(-1),
@@ -32578,7 +32585,7 @@ img.ProseMirror-separator {
 										title: `${(0, vue.unref)(strings).open} (${(0, vue.unref)(openKey)})`,
 										onMousedown: _cache[2] || (_cache[2] = (0, vue.withModifiers)(() => {}, ["stop", "prevent"])),
 										onClick: (0, vue.withModifiers)(($event) => emit("open", line.item.id), ["stop"])
-									}, [(0, vue.createVNode)(Icon_default, { name: "panel-right-open" })], 40, _hoisted_15)
+									}, [(0, vue.createVNode)(Icon_default, { name: "panel-right-open" })], 40, _hoisted_15$1)
 								], 64)) : c.field.type === "checkbox" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("button", {
 									key: 2,
 									type: "button",
@@ -32592,7 +32599,7 @@ img.ProseMirror-separator {
 								}, [(0, vue.createElementVNode)("span", { class: (0, vue.normalizeClass)(["pl-box", { "is-on": (0, vue.unref)(valueOf)(line.item, c.field) === true }]) }, [(0, vue.unref)(valueOf)(line.item, c.field) === true ? ((0, vue.openBlock)(), (0, vue.createBlock)(Icon_default, {
 									key: 0,
 									name: "check"
-								})) : (0, vue.createCommentVNode)("v-if", true)], 2)], 8, _hoisted_16)) : c.field.type === "unsupported" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_17, (0, vue.toDisplayString)((0, vue.unref)(valueText)((0, vue.unref)(valueOf)(line.item, c.field), c.field)), 1)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_18, [(0, vue.createVNode)(ValueView_default, {
+								})) : (0, vue.createCommentVNode)("v-if", true)], 2)], 8, _hoisted_16$1)) : c.field.type === "unsupported" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_17$1, (0, vue.toDisplayString)((0, vue.unref)(valueText)((0, vue.unref)(valueOf)(line.item, c.field), c.field)), 1)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_18, [(0, vue.createVNode)(ValueView_default, {
 									property: c.field,
 									item: line.item
 								}, null, 8, ["property", "item"])]))], 46, _hoisted_13$1);
@@ -33684,6 +33691,7 @@ img.ProseMirror-separator {
 		return url ? {
 			url,
 			token: v.token,
+			...v.via === "mango-server" ? { via: v.via } : {},
 			...isObject(v.hello) ? { hello: v.hello } : {}
 		} : null;
 	}
@@ -33691,6 +33699,7 @@ img.ProseMirror-separator {
 		const url = (0, vue.shallowRef)(null);
 		const space = (0, vue.shallowRef)(null);
 		const me = (0, vue.shallowRef)(null);
+		const viaMango = (0, vue.shallowRef)(false);
 		let remote = null;
 		let unlisten = () => {};
 		function use(config, said) {
@@ -33715,36 +33724,52 @@ img.ProseMirror-separator {
 			routed.setServer(remote);
 		}
 		const start = saved(host);
-		if (start) use(start, start.hello ?? null);
+		if (start) {
+			viaMango.value = start.via === "mango-server";
+			use(start, start.hello ?? null);
+		}
+		async function connect(address, token, via) {
+			const at = serverUrl(address);
+			if (!at) return "That is not a web address. It looks like https://planner.example.com.";
+			const key = token.trim();
+			if (!key) return "Paste the access token the server gave you.";
+			let said;
+			try {
+				said = await hello({
+					url: at,
+					token: key
+				});
+			} catch (e) {
+				if (e instanceof SourceError && e.kind === "refused") return "The server did not accept that access token.";
+				return e instanceof Error ? e.message : String(e);
+			}
+			host.storage.set(KEY, {
+				url: at,
+				token: key,
+				hello: said,
+				...via ? { via } : {}
+			});
+			viaMango.value = !!via;
+			use({
+				url: at,
+				token: key
+			}, said);
+			return null;
+		}
 		return {
+			viaMango,
 			url,
 			space,
 			me,
-			async connect(address, token) {
-				const at = serverUrl(address);
-				if (!at) return "That is not a web address. It looks like https://planner.example.com.";
-				const key = token.trim();
-				if (!key) return "Paste the access token the server gave you.";
-				let said;
+			connect: (address, token) => connect(address, token),
+			async connectMango() {
+				if (!host.server?.current()) return "Connect this computer in Settings > Mango Server first.";
 				try {
-					said = await hello({
-						url: at,
-						token: key
-					});
+					const access = await host.server.plannerAccess();
+					return await connect(access.url, access.token, "mango-server");
 				} catch (e) {
-					if (e instanceof SourceError && e.kind === "refused") return "The server did not accept that access token.";
 					return e instanceof Error ? e.message : String(e);
 				}
-				host.storage.set(KEY, {
-					url: at,
-					token: key,
-					hello: said
-				});
-				use({
-					url: at,
-					token: key
-				}, said);
-				return null;
 			},
 			async rename(name) {
 				const r = remote;
@@ -33783,6 +33808,7 @@ img.ProseMirror-separator {
 				host.storage.delete(KEY);
 				url.value = null;
 				space.value = null;
+				viaMango.value = false;
 				routed.setServer(null);
 			}
 		};
@@ -34183,6 +34209,14 @@ img.ProseMirror-separator {
 	};
 	var _hoisted_12 = { class: "m-set" };
 	var _hoisted_13 = { class: "m-set__c m-second" };
+	var _hoisted_14 = { class: "m-set" };
+	var _hoisted_15 = {
+		key: 0,
+		class: "m-set__s is-fail",
+		role: "alert"
+	};
+	var _hoisted_16 = { class: "m-set__c" };
+	var _hoisted_17 = { class: "pl-server__or" };
 	// plugins/planner/src/shell/ServerSettings.vue
 	var ServerSettings_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
 		__name: "ServerSettings",
@@ -34262,6 +34296,18 @@ img.ProseMirror-separator {
 					busy.value = false;
 				}
 			}
+			const mangoServer = (0, vue.computed)(() => mango.server?.current() ?? null);
+			const asking = (0, vue.ref)(false);
+			const mangoError = (0, vue.ref)(null);
+			async function connectMango() {
+				if (asking.value) return;
+				asking.value = true;
+				try {
+					mangoError.value = await props.server.connectMango();
+				} finally {
+					asking.value = false;
+				}
+			}
 			async function disconnect() {
 				if (await mango.ui.confirm({
 					title: s.disconnectTitle,
@@ -34270,95 +34316,107 @@ img.ProseMirror-separator {
 				})) props.server.disconnect();
 			}
 			return (_ctx, _cache) => {
-				return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_1, [(0, vue.createElementVNode)("p", _hoisted_2, (0, vue.toDisplayString)((0, vue.unref)(s).intro), 1), url.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [
-					(0, vue.createElementVNode)("div", _hoisted_3, [(0, vue.createElementVNode)("div", null, [(0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)(said.value?.space.name ?? (0, vue.unref)(s).space), 1), (0, vue.createElementVNode)("span", _hoisted_4, (0, vue.toDisplayString)(url.value), 1)]), (0, vue.createElementVNode)("div", _hoisted_5, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), { onClick: disconnect }, {
-						default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(s).disconnect), 1)]),
-						_: 1
-					}))])]),
-					(0, vue.createElementVNode)("div", _hoisted_6, [(0, vue.createElementVNode)("div", null, [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(s).connection), 1), state.value && state.value.tone !== "good" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", {
-						key: 0,
-						class: (0, vue.normalizeClass)(["m-set__s", state.value.tone === "warn" ? "is-wait" : "is-fail"]),
-						role: "status"
-					}, (0, vue.toDisplayString)(state.value.text), 3)) : (0, vue.createCommentVNode)("v-if", true)]), (0, vue.createElementVNode)("div", _hoisted_7, [state.value?.tone === "good" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_8, (0, vue.toDisplayString)(state.value.text), 1)) : (0, vue.createCommentVNode)("v-if", true)])]),
-					(0, vue.createElementVNode)("form", {
-						class: (0, vue.normalizeClass)(["m-set", { "is-stacked": !!me.value }]),
-						onSubmit: (0, vue.withModifiers)(rename, ["prevent"])
-					}, [
-						(0, vue.createElementVNode)("div", null, [(0, vue.createElementVNode)("label", _hoisted_9, (0, vue.toDisplayString)((0, vue.unref)(s).yourName), 1), (0, vue.createElementVNode)("span", _hoisted_10, (0, vue.toDisplayString)(me.value ? (0, vue.unref)(s).yourNameHint(said.value?.space.name ?? (0, vue.unref)(s).space) : (0, vue.unref)(s).noName), 1)]),
-						me.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_11, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Input)), {
-							id: "pl-server-name",
-							modelValue: draft.value,
-							"onUpdate:modelValue": _cache[0] || (_cache[0] = ($event) => draft.value = $event),
-							maxlength: "64",
-							invalid: !!nameError.value,
-							"aria-describedby": "pl-server-name-note",
-							onInput: typed
-						}, null, 40, ["modelValue", "invalid"])), ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
-							type: "submit",
-							disabled: !changed.value,
-							loading: renaming.value
-						}, {
-							default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(s).rename), 1)]),
+				return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_1, [
+					(0, vue.createElementVNode)("p", _hoisted_2, (0, vue.toDisplayString)((0, vue.unref)(s).intro), 1),
+					url.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [
+						(0, vue.createElementVNode)("div", _hoisted_3, [(0, vue.createElementVNode)("div", null, [(0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)(said.value?.space.name ?? (0, vue.unref)(s).space), 1), (0, vue.createElementVNode)("span", _hoisted_4, (0, vue.toDisplayString)(url.value), 1)]), (0, vue.createElementVNode)("div", _hoisted_5, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), { onClick: disconnect }, {
+							default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(s).disconnect), 1)]),
 							_: 1
-						}, 8, ["disabled", "loading"]))])) : (0, vue.createCommentVNode)("v-if", true),
-						nameError.value || renamed.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", {
-							key: 1,
-							id: "pl-server-name-note",
-							class: (0, vue.normalizeClass)(["m-set__s", nameError.value ? "is-fail" : "is-done"]),
+						}))])]),
+						(0, vue.createElementVNode)("div", _hoisted_6, [(0, vue.createElementVNode)("div", null, [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(s).connection), 1), state.value && state.value.tone !== "good" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", {
+							key: 0,
+							class: (0, vue.normalizeClass)(["m-set__s", state.value.tone === "warn" ? "is-wait" : "is-fail"]),
 							role: "status"
-						}, (0, vue.toDisplayString)(nameError.value ?? (0, vue.unref)(s).renamed), 3)) : (0, vue.createCommentVNode)("v-if", true)
-					], 34),
-					(0, vue.createElementVNode)("div", _hoisted_12, [(0, vue.createElementVNode)("div", null, (0, vue.toDisplayString)((0, vue.unref)(s).access), 1), (0, vue.createElementVNode)("div", _hoisted_13, (0, vue.toDisplayString)(access.value), 1)])
-				], 64)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("form", {
-					key: 1,
-					class: "pl-server__form",
-					onSubmit: (0, vue.withModifiers)(connect, ["prevent"])
-				}, [
-					((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Field)), {
-						label: (0, vue.unref)(s).address,
-						for: "pl-server-address"
-					}, {
-						default: (0, vue.withCtx)(() => [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Input)), {
-							id: "pl-server-address",
-							modelValue: address.value,
-							"onUpdate:modelValue": _cache[1] || (_cache[1] = ($event) => address.value = $event),
-							type: "url",
-							inputmode: "url",
-							mono: "",
-							placeholder: "https://planner.example.com"
-						}, null, 8, ["modelValue"]))]),
-						_: 1
-					}, 8, ["label"])),
-					((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Field)), {
-						label: (0, vue.unref)(s).token,
-						hint: (0, vue.unref)(s).tokenHint,
-						error: error.value,
-						for: "pl-server-token"
-					}, {
-						default: (0, vue.withCtx)(() => [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Input)), {
-							id: "pl-server-token",
-							modelValue: token.value,
-							"onUpdate:modelValue": _cache[2] || (_cache[2] = ($event) => token.value = $event),
-							type: "password",
-							mono: "",
-							placeholder: "pls_…",
-							invalid: !!error.value
-						}, null, 8, ["modelValue", "invalid"]))]),
-						_: 1
-					}, 8, [
-						"label",
-						"hint",
-						"error"
-					])),
-					(0, vue.createElementVNode)("div", null, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
+						}, (0, vue.toDisplayString)(state.value.text), 3)) : (0, vue.createCommentVNode)("v-if", true)]), (0, vue.createElementVNode)("div", _hoisted_7, [state.value?.tone === "good" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_8, (0, vue.toDisplayString)(state.value.text), 1)) : (0, vue.createCommentVNode)("v-if", true)])]),
+						(0, vue.createElementVNode)("form", {
+							class: (0, vue.normalizeClass)(["m-set", { "is-stacked": !!me.value }]),
+							onSubmit: (0, vue.withModifiers)(rename, ["prevent"])
+						}, [
+							(0, vue.createElementVNode)("div", null, [(0, vue.createElementVNode)("label", _hoisted_9, (0, vue.toDisplayString)((0, vue.unref)(s).yourName), 1), (0, vue.createElementVNode)("span", _hoisted_10, (0, vue.toDisplayString)(me.value ? (0, vue.unref)(s).yourNameHint(said.value?.space.name ?? (0, vue.unref)(s).space) : (0, vue.unref)(s).noName), 1)]),
+							me.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_11, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Input)), {
+								id: "pl-server-name",
+								modelValue: draft.value,
+								"onUpdate:modelValue": _cache[0] || (_cache[0] = ($event) => draft.value = $event),
+								maxlength: "64",
+								invalid: !!nameError.value,
+								"aria-describedby": "pl-server-name-note",
+								onInput: typed
+							}, null, 40, ["modelValue", "invalid"])), ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
+								type: "submit",
+								disabled: !changed.value,
+								loading: renaming.value
+							}, {
+								default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(s).rename), 1)]),
+								_: 1
+							}, 8, ["disabled", "loading"]))])) : (0, vue.createCommentVNode)("v-if", true),
+							nameError.value || renamed.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", {
+								key: 1,
+								id: "pl-server-name-note",
+								class: (0, vue.normalizeClass)(["m-set__s", nameError.value ? "is-fail" : "is-done"]),
+								role: "status"
+							}, (0, vue.toDisplayString)(nameError.value ?? (0, vue.unref)(s).renamed), 3)) : (0, vue.createCommentVNode)("v-if", true)
+						], 34),
+						(0, vue.createElementVNode)("div", _hoisted_12, [(0, vue.createElementVNode)("div", null, (0, vue.toDisplayString)((0, vue.unref)(s).access), 1), (0, vue.createElementVNode)("div", _hoisted_13, (0, vue.toDisplayString)(access.value), 1)])
+					], 64)) : (0, vue.createCommentVNode)("v-if", true),
+					!url.value && mangoServer.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 1 }, [(0, vue.createElementVNode)("div", _hoisted_14, [(0, vue.createElementVNode)("div", null, [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(s).mango(mangoServer.value.host)), 1), mangoError.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_15, (0, vue.toDisplayString)(mangoError.value), 1)) : (0, vue.createCommentVNode)("v-if", true)]), (0, vue.createElementVNode)("div", _hoisted_16, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
 						variant: "primary",
-						type: "submit",
-						loading: busy.value
+						loading: asking.value,
+						onClick: connectMango
 					}, {
-						default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(s).connect), 1)]),
+						default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(s).connectMango), 1)]),
 						_: 1
-					}, 8, ["loading"]))])
-				], 32))]);
+					}, 8, ["loading"]))])]), (0, vue.createElementVNode)("p", _hoisted_17, (0, vue.toDisplayString)((0, vue.unref)(s).orToken), 1)], 64)) : (0, vue.createCommentVNode)("v-if", true),
+					!url.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("form", {
+						key: 2,
+						class: "pl-server__form",
+						onSubmit: (0, vue.withModifiers)(connect, ["prevent"])
+					}, [
+						((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Field)), {
+							label: (0, vue.unref)(s).address,
+							for: "pl-server-address"
+						}, {
+							default: (0, vue.withCtx)(() => [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Input)), {
+								id: "pl-server-address",
+								modelValue: address.value,
+								"onUpdate:modelValue": _cache[1] || (_cache[1] = ($event) => address.value = $event),
+								type: "url",
+								inputmode: "url",
+								mono: "",
+								placeholder: "https://planner.example.com"
+							}, null, 8, ["modelValue"]))]),
+							_: 1
+						}, 8, ["label"])),
+						((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Field)), {
+							label: (0, vue.unref)(s).token,
+							hint: (0, vue.unref)(s).tokenHint,
+							error: error.value,
+							for: "pl-server-token"
+						}, {
+							default: (0, vue.withCtx)(() => [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Input)), {
+								id: "pl-server-token",
+								modelValue: token.value,
+								"onUpdate:modelValue": _cache[2] || (_cache[2] = ($event) => token.value = $event),
+								type: "password",
+								mono: "",
+								placeholder: "pls_…",
+								invalid: !!error.value
+							}, null, 8, ["modelValue", "invalid"]))]),
+							_: 1
+						}, 8, [
+							"label",
+							"hint",
+							"error"
+						])),
+						(0, vue.createElementVNode)("div", null, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
+							variant: mangoServer.value ? "secondary" : "primary",
+							type: "submit",
+							loading: busy.value
+						}, {
+							default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(s).connect), 1)]),
+							_: 1
+						}, 8, ["variant", "loading"]))])
+					], 32)) : (0, vue.createCommentVNode)("v-if", true)
+				]);
 			};
 		}
 	}), [["__scopeId", "data-v-bce68b9e"]]);
@@ -36355,6 +36413,29 @@ img.ProseMirror-separator {
 				}
 			}
 		});
+		/** The Mango Server this computer is signed in to has a space for the planner: connecting takes a click, no token. */
+		mango.server?.registerService({
+			id: "boards",
+			title: strings$5.planner,
+			description: () => server.url.value && !server.viaMango.value ? strings$5.server.elsewhere(server.url.value) : strings$5.server.boards,
+			connected: () => server.viaMango.value,
+			async connect() {
+				const now = server.url.value;
+				if (now && !await mango.ui.confirm({
+					title: strings$5.server.switchTitle,
+					body: strings$5.server.switchBody(now),
+					confirmLabel: strings$5.server.connect
+				})) return null;
+				return server.connectMango();
+			}
+		});
+		const refused = (0, vue.computed)(() => {
+			const s = server.viaMango.value && mango.server?.current() ? store.places.value.find((p) => p.id === SERVER)?.status : null;
+			return !!s && !s.online && s.readonly;
+		});
+		mango.onDispose((0, vue.watch)(refused, (is) => {
+			if (is) server.connectMango();
+		}));
 		mango.ui.navItems.register({
 			id: "planner",
 			title: strings$5.planner,

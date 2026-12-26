@@ -1,10 +1,10 @@
-import { computed, type Component } from 'vue'
+import { computed, watch, type Component } from 'vue'
 import App from './App.vue'
 import { dueCount } from './due.ts'
 import { readRoute, TAB_KEY, VIEW_ID, type Planner, type Route } from './context.ts'
 import { createConnection } from './data/connection.ts'
 import { LocalSource } from './data/local.ts'
-import { RoutedSource } from './data/routed.ts'
+import { RoutedSource, SERVER } from './data/routed.ts'
 import type { MangoPluginApi } from './host.ts'
 import { askCollection, askNewCollection, askNewItem } from './shell/dialogs.ts'
 import ServerSettings from './shell/ServerSettings.vue'
@@ -92,6 +92,24 @@ export function activate(mango: MangoPluginApi) {
     icon: 'cloud',
     view: { component: ServerSettings as Component, props: { planner, server } },
   })
+  /** The Mango Server this computer is signed in to has a space for the planner: connecting takes a click, no token. */
+  mango.server?.registerService({
+    id: 'boards',
+    title: strings.planner,
+    description: () => (server.url.value && !server.viaMango.value ? strings.server.elsewhere(server.url.value) : strings.server.boards),
+    connected: () => server.viaMango.value,
+    async connect() {
+      const now = server.url.value
+      if (now && !await mango.ui.confirm({ title: strings.server.switchTitle, body: strings.server.switchBody(now), confirmLabel: strings.server.connect })) return null
+      return server.connectMango()
+    },
+  })
+  // Signing the computer in anew ended the token the planner had: it gets the new one, once.
+  const refused = computed(() => {
+    const s = server.viaMango.value && mango.server?.current() ? store.places.value.find(p => p.id === SERVER)?.status : null
+    return !!s && !s.online && s.readonly
+  })
+  mango.onDispose(watch(refused, (is) => { if (is) void server.connectMango() }))
   mango.ui.navItems.register({ id: 'planner', title: strings.planner, icon: ICON, shortcut: 'planner', info: () => due.value, active: isOpen, run: () => open() })
   mango.shortcuts.register({ id: 'planner', label: strings.commands.open, key: 'Mod+Shift+D', run: toggle })
 
