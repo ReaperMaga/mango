@@ -82,7 +82,7 @@ A provider shows up in a chat's agent menu once its key is saved. Providers need
 
 ## Chats
 
-- **New chats**: the **Agent** an empty chat starts with, the **Model** and **Effort** it uses (kept for each agent, so switching agent brings back that agent's own), and the [permission mode](./chats#permission-modes) every new chat starts with: Plan, Ask first, Accept edits or Full auto. You can still change them in any chat, and a project can set its own.
+- **New chats**: the **Agent and model** an empty chat starts with, effort included, in the same picker as in a chat (each agent keeps its own model and effort, so switching agent brings back that agent's own), and the [permission mode](./chats#permission-modes) every new chat starts with: Plan, Ask first, Accept edits or Full auto. You can still change them in any chat, and a project can set its own.
 - **[Approval rules](./chats#approval-rules)** apply to requests across all projects. Add, change or remove an allow or deny rule here. A deny takes priority, including over a project rule. The form says what a rule covers and what it can't.
 - **Send with**: Enter sends and <kbd>Shift</kbd> <kbd>Enter</kbd> breaks the line (the default), or <kbd>Ctrl/⌘</kbd> <kbd>Enter</kbd> sends and Enter breaks the line. While the agent works, the same key [queues ordinary messages](./chats#queueing-messages) and sends [quoted replies](./chats#reply-to-a-message) directly when supported.
 - **Tool calls**: **Show all**, **Hide successful** (failures stay), **Hide all**, or **Zen** (only the final answers). Approvals, questions and errors always show.
@@ -95,7 +95,7 @@ A list of your projects, open ones first. A project's row opens its page, and th
 - **Name**: shows the project under another name in Mango. The folder is not renamed.
 - **Pin**: pinned projects come first in the project lists.
 - **Archive**: hides the project from the Recent list and closes it. Its chats and folder are kept, and opening the project again brings it back.
-- **New chats**: the **Agent**, **Model**, **Effort** and **Permissions** a new chat in this project starts with, instead of the defaults in Chats.
+- **New chats**: the **Agent and model** (with its effort) and the **Permissions** a new chat in this project starts with. **Default** follows the environment's or Settings > Chats.
 - **[Approval rules](./chats#approval-rules)** apply to this project and its worktrees. They work alongside the rules in Chats.
 - **Environment variables**: the project's `.env` files, picked from a list. Every `.env`, `.env.*` and `*.env` at the project root shows up on its own; example files such as `.env.example` stay out unless you add them by name. **New file…** in the ⋯ menu creates one under any name, and **Delete** there removes the one shown (after asking). A file shows as rows of name and value; **Edit as text** in the same menu shows it as it is. Values stay hidden until you press **Show values**. Pasting `NAME=value` lines into a name adds them all, and lines you don't touch, comments and quoting are kept. Changes are drafts until you **Save** (<kbd>Ctrl/⌘</kbd> <kbd>S</kbd>) or **Revert**; if the file changed on disk in the meantime, Mango asks before overwriting it. A file git doesn't ignore gets a warning with **Add to .gitignore**. "Environment variables" in the command palette opens this part directly.
 - **Remove project**: asks first, then deletes the project's entry and its chats. Files on disk are not touched.

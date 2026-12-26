@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import type { AuthStatus } from '~/types/ipc'
-import { AGENTS, EFFORT_LABELS, cliOf, isProvider, type AgentId, type PermissionMode } from '~/types/chat'
+import { AGENTS, cliOf, isProvider, type AgentId, type PermissionMode } from '~/types/chat'
 import { call } from '~/composables/useBackend'
 import { useWorkspace, type SendKey, type ToolCalls } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
 import { useProviders } from '~/stores/providers'
 import { useModels } from '~/stores/models'
 import { isEnvPath } from '~/utils/envPath'
-import { listedModels, manyModels } from '~/utils/modelGroups'
 import { THRESHOLDS, type IdleCompaction } from '~/utils/idleCompaction'
 import { formatTokens } from '~/agents/context'
 import SettingsSection from './SettingsSection.vue'
@@ -28,39 +27,28 @@ const mod = modLabel()
 
 /* ---------- new chats ---------- */
 
-const agentOptions = computed(() => providers.offered(null, threads.defaultAgent)
-  .map(id => ({ value: id, label: AGENTS[id].name })))
-
-function setDefault(agent: AgentId) {
-  threads.defaultAgent = agent
-  threads.persistLayout()
-}
+const agents = computed(() => providers.offered(null, threads.defaultAgent))
 
 /** The default agent's model and effort, kept per agent. The lists are this computer's: environments choose on their own page. */
 const own = computed(() => ws.chatDefaults[threads.defaultAgent] ?? {})
-const modelOptions = computed(() => {
-  const list: Array<{ value: string; label: string; group?: string; find?: string }> = listedModels(threads.defaultAgent, models.list(threads.defaultAgent, null).filter(m => m.id !== 'default'))
-    .map(({ model: m, name, provider, head }) => ({ value: m.id, label: name, group: head, find: provider && `${m.id} ${provider}` }))
-  const saved = own.value.model
-  // A saved model the CLI no longer lists still shows as what it is.
-  if (saved && !list.some(m => m.value === saved)) list.push({ value: saved, label: models.label(threads.defaultAgent, saved, null) })
-  return [{ value: '', label: t('settings.projects.default') }, ...list]
-})
-const effortOptions = computed(() => {
-  const agent = threads.defaultAgent
-  const model = own.value.model ?? models.list(agent, null)[0]?.id ?? 'default'
-  return [
-    { value: '', label: t('settings.projects.default') },
-    ...models.efforts(agent, model, null).map(level => ({ value: level, label: EFFORT_LABELS[level] ? t(`chat.effort.levels.${level}`) : level })),
-  ]
-})
-/** An effort belongs to a model: another model starts from its own level. */
-const setModel = (model: string) => ws.setChatDefaults(threads.defaultAgent, model, '')
-const setEffort = (effort: string) => ws.setChatDefaults(threads.defaultAgent, own.value.model ?? '', effort)
+/** No model of its own: the agent's first, which is "Default" for a CLI. */
+const model = computed(() => own.value.model ?? models.list(threads.defaultAgent, null)[0]?.id ?? 'default')
 
-function refreshModels() {
+function pick(agent: AgentId, id: string) {
+  const kept = ws.chatDefaults[agent]
+  if (agent !== threads.defaultAgent) {
+    threads.defaultAgent = agent
+    threads.persistLayout()
+  }
+  const next = id === 'default' ? '' : id
+  // An effort belongs to a model: another model starts from its own level.
+  if (next !== (kept?.model ?? '')) ws.setChatDefaults(agent, next, '')
+}
+const setEffort = (effort: string | null) => ws.setChatDefaults(threads.defaultAgent, own.value.model ?? '', effort ?? '')
+
+function refreshModels(agent: AgentId = threads.defaultAgent) {
   const at = ws.activeProjectPath
-  void (at && !isEnvPath(at) ? models.refresh(threads.defaultAgent, at) : models.refreshHere(threads.defaultAgent))
+  return at && !isEnvPath(at) ? models.refresh(agent, at) : models.refreshHere(agent)
 }
 
 /** The default agent's sign-in, to say so when it can't answer yet. Asked again when the default changes. */
@@ -76,11 +64,11 @@ async function checkDefault() {
 onMounted(() => {
   void providers.load()
   void checkDefault()
-  refreshModels()
+  void refreshModels()
 })
 watch(() => threads.defaultAgent, () => {
   void checkDefault()
-  refreshModels()
+  void refreshModels()
 })
 
 /** A provider is Claude Code: its install is Claude Code's. */
@@ -141,7 +129,7 @@ function persist<K extends 'sendKey' | 'toolCalls' | 'idleCompaction' | 'idleTok
 <template>
   <SettingsSection :title="t('settings.nav.behavior')" :description="t('behavior.description')">
     <SettingsGroup :title="t('behavior.newChats')">
-      <SettingsRow v-if="agentOptions.length > 1" :label="t('behavior.agent.label')" :hint="t('behavior.agent.hint')">
+      <SettingsRow :label="t('settings.projects.agentAndModel')" :hint="t('behavior.agent.each')" :keywords="[t('settings.projects.agent'), t('settings.projects.model'), t('settings.projects.effort')].join(' ')">
         <template v-if="defaultProblem" #hint>
           <i18n-t :keypath="`behavior.agent.${defaultProblem.key}`" scope="global" tag="span" class="warn" role="status">
             <template #name>{{ defaultProblem.name }}</template>
@@ -149,31 +137,18 @@ function persist<K extends 'sendKey' | 'toolCalls' | 'idleCompaction' | 'idleTok
           </i18n-t>
         </template>
         <template #default="{ labelId }">
-          <UiSegmented
-            v-if="agentOptions.length <= 3"
-            :model-value="threads.defaultAgent"
-            :options="agentOptions"
+          <ModelField
+            :where="null"
+            :agents="agents"
+            :agent="threads.defaultAgent"
+            :model="model"
+            :effort="own.effort"
+            :kept="id => ws.chatDefaults[id]?.model"
+            :refresh="refreshModels"
             :labelledby="labelId"
-            @update:model-value="setDefault"
+            @pick="pick"
+            @effort="setEffort"
           />
-          <UiSelect
-            v-else
-            :model-value="threads.defaultAgent"
-            :options="agentOptions"
-            :labelledby="labelId"
-            :label="t('behavior.agent.label')"
-            @update:model-value="setDefault"
-          />
-        </template>
-      </SettingsRow>
-      <SettingsRow :label="t('settings.projects.model')" :hint="t('behavior.model.hint', { agent: AGENTS[threads.defaultAgent].name })">
-        <template #default="{ labelId }">
-          <UiSelect :model-value="own.model ?? ''" :options="modelOptions" :text="own.model ? models.label(threads.defaultAgent, own.model, null) : undefined" :search="manyModels(modelOptions.length) && t('chat.run.search')" :labelledby="labelId" :label="t('settings.projects.model')" @update:model-value="setModel" />
-        </template>
-      </SettingsRow>
-      <SettingsRow v-if="effortOptions.length > 1" :label="t('settings.projects.effort')">
-        <template #default="{ labelId }">
-          <UiSelect :model-value="own.effort ?? ''" :options="effortOptions" :labelledby="labelId" :label="t('settings.projects.effort')" @update:model-value="setEffort" />
         </template>
       </SettingsRow>
       <SettingsRow :label="t('behavior.permissions.label')" :hint="t(`general.modes.${ws.defaultMode}.hint`)" :keywords="modeWords">

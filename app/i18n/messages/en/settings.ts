@@ -106,6 +106,7 @@ export const settings = {
     breaksHint: 'How large a Claude Code chat of this project has to be, in tokens, before Mango asks to compact it after a break or does it.',
     breaksOff: 'Off for all projects in Chats.',
     newChats: 'New chats',
+    agentAndModel: 'Agent and model',
     agent: 'Agent',
     model: 'Model',
     effort: 'Effort',

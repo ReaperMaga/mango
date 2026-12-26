@@ -63,6 +63,7 @@ app/
   components/        AppTitlebar + AppProjectMenu, AppSidebar (projects as folders: AppSidebarProject, AppSidebarChats, AppSidebarThread, AppSidebarSub, AppSidebarOrchestrator, AppSidebarPlugins) + AppSidebarFoot (account, usage, help, settings),
                      AppToolPanel (the right tool window, its tabs) + AppToolButtons (its buttons while it is closed), AppWorkspace, ChatArea (tabs and panes), AppActivity (what needs you), AppStatusBar, AppFocusRail, CommandPalette
     chat/            ChatPane, ChatMessage, ChatTool, ChatApproval, ChatComposer, ChatWorking, ChatBreak (offers to compact a large chat after a break)
+    model/           ModelPicker (the one place an agent, model and effort are chosen: agents left, models right, effort below), ModelField (the field that opens it in settings and the Orchestrator)
     orchestrator/    the Orchestrator tab: OrchestratorPane (setup or a run), OrchestratorSetup + OrchestratorTeam + OrchestratorPersonaEditor + OrchestratorRunPicker
                      (goal, the team, a persona's agent and model), OrchestratorGenerateDialog (a team written by an agent); OrchestratorRun (a run in the reading column):
                      OrchestratorRunGraph + OrchestratorStep (its steps, drawn from utils/runSteps.ts with the lines of composables/runWires.ts), OrchestratorTimeline,
@@ -98,7 +99,7 @@ app/
                      providers.ts (Anthropic-compatible providers: whether a key is saved, never the key; the custom endpoint; DeepSeek's balance)
   plugin-host/       the plugin runtime: types.ts (the public plugin API, the contract), runtime.ts (loading, activating, safe mode), api.ts (the `mango` object),
                      registry.ts (everything plugins registered), fileHooks.ts (what plugins add to project files, as the app reads it), scope.ts, hooks.ts, ids.ts, semver.ts, data.ts (`mango.data`, saved documents) (plain-Node testable), ui/ (icons, toasts and dialogs, tool windows, tabs, status items)
-  types/             ipc.ts (the frontend <-> Rust contract), chat.ts (threads, messages, statuses), orchestration.ts (an Orchestrator run: personas, phases, reviews, findings)
+  types/             ipc.ts (the frontend <-> Rust contract), chat.ts (threads, messages, statuses), modelPicker.ts (what the model picker is given), orchestration.ts (an Orchestrator run: personas, phases, reviews, findings)
   utils/             chatTextRules.ts + timeText.ts + usageWords.ts (words made from any `t`, for the desktop's chatTexts.ts, time.ts and usageSummary.ts and for the phone), mockAgent.ts, demoThreads.ts, diffTabs.ts, commitDiffTabs.ts, gitLog.ts (lane layout, search; plain-Node testable), builtIns.ts (built-in panel tabs, plugins that became part of Mango), fileTabs.ts, decompiledTabs.ts (decompiled source tabs, the server's answer checked; plain-Node testable), browserTabs.ts (tab ids, address normalising), imageFiles.ts, editorModels.ts, autoSave.ts (when open files save themselves; plain-Node testable), reloadEdits.ts, time.ts, paths.ts,
                      shortcuts.ts (keyboard shortcuts as data: defaults, matching, conflicts), notifications.ts (what a notification says),
                      githubLinks.ts (find created PRs/issues), linkState.ts, linkPicker.ts (filtering the open ones to link), safeHtml.ts (sanitise outside HTML),

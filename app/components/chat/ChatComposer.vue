@@ -6,12 +6,14 @@ import { useVoice } from '~/stores/voice'
 import { useModels } from '~/stores/models'
 import { useCommands } from '~/stores/commands'
 import { useAgentCalls } from '~/stores/agentCalls'
+import { useProviders } from '~/stores/providers'
 import { askFor } from '~/utils/callAgent'
 import { useDictation } from '~/composables/useDictation'
 import { isMod, modLabel } from '~/composables/useShortcuts'
 import { AGENTS, EFFORT_LABELS, type AgentId, type Attachment, type ContextUsage, type Thread } from '~/types/chat'
 import { steerReply } from '~/utils/replies'
 import ChatCommandMenu, { type CommandMatch } from '~/components/chat/ChatCommandMenu.vue'
+import ModelPicker from '~/components/model/ModelPicker.vue'
 import ChatRunMenu, { type RunMenuFrom } from '~/components/chat/ChatRunMenu.vue'
 import { contextLevel, contextPercent, formatTokens } from '~/agents/context'
 
@@ -351,7 +353,12 @@ const where = computed(() => ws.activeProjectPath)
 watch(() => [props.agent, where.value] as const, ([agent, cwd]) => void models.refresh(agent, cwd), { immediate: true })
 watch(() => [props.agent, ws.activeProjectPath] as const, ([agent, cwd]) => void commands.refresh(agent, cwd), { immediate: true })
 
-/** A model picked in the run menu: the chat's own agent keeps its effort if the new model takes it. */
+/** The CLIs, and the providers that are set up (where they may run); the chat's own stays listed. */
+const providers = useProviders()
+onMounted(() => void providers.load())
+const agents = computed(() => providers.offered(where.value, props.agent))
+
+/** A model picked: the chat's own agent keeps its effort if the new model takes it. */
 function pickModel(agent: AgentId, id: string) {
   if (agent !== props.agent) {
     emit('update:agent', agent, id)
@@ -364,33 +371,46 @@ function pickModel(agent: AgentId, id: string) {
 const efforts = computed(() => models.efforts(props.agent, props.model, where.value))
 /** The level the CLI picks when none is chosen, when it says (both report it with their model lists). */
 const fallbackEffort = computed(() => models.find(props.agent, props.model, where.value)?.defaultEffort)
-/**
- * The level the chat runs at: the chosen one, else the CLI's default.
- * Until the CLI has answered (or for a model it gives no default for) that reads "Effort".
- */
+/** The level the chat runs at: the chosen one, else the CLI's default; empty until the CLI has answered (or when it gives none). */
 const effortText = computed(() => {
-  const level = props.effort ?? fallbackEffort.value
-  if (!level) return t('chat.effort.title')
-  return EFFORT_LABELS[level] ? t(`chat.effort.levels.${level}`) : level
+  const level = efforts.value.length ? props.effort ?? fallbackEffort.value : null
+  return !level ? '' : EFFORT_LABELS[level] ? t(`chat.effort.levels.${level}`) : level
 })
-const effortTitle = computed(() => {
-  if (props.effort) return t('chat.effort.is', { level: effortText.value })
+const modelTitle = computed(() => {
   const agent = AGENTS[props.agent].name
-  return fallbackEffort.value ? t('chat.effort.isDefaultLevel', { level: effortText.value, agent }) : t('chat.effort.isDefault', { agent })
+  const effort = !efforts.value.length ? '' : props.effort ? t('chat.effort.is', { level: effortText.value })
+    : fallbackEffort.value ? t('chat.effort.isDefaultLevel', { level: effortText.value, agent }) : t('chat.effort.isDefault', { agent })
+  return [`${agent}: ${models.label(props.agent, props.model, where.value)}`, effort].filter(Boolean).join('\n')
 })
+/** What picking another agent means for this chat. */
+function blocked(id: AgentId) {
+  return props.busy && id !== props.agent ? t('chat.run.stopToSwitch', { agent: AGENTS[props.agent].name, other: AGENTS[id].name }) : undefined
+}
+function pickNote(id: AgentId) {
+  if (id !== props.agent) return props.started ? t('chat.run.newConversation') : undefined
+  return props.busy ? t('chat.run.nextMessage') : props.started ? t('chat.picker.current') : undefined
+}
 const modeText = computed(() => t(`general.modes.${props.mode}.label`))
 
-/* ---------- the run menu: one for each button (ChatRunMenu) ---------- */
+/* ---------- the menus of the buttons: the model's picker, and ChatRunMenu for the others ---------- */
 
+const picker = ref<InstanceType<typeof ModelPicker> | null>(null)
+const picking = ref(false)
+const modelButton = ref<{ $el: HTMLElement } | null>(null)
 const runMenu = ref<InstanceType<typeof ChatRunMenu> | null>(null)
 /** Which button the menu is open over, for their pressed look and `aria-expanded`. */
 const menuFrom = ref<RunMenuFrom | null>(null)
-/** What a narrow pane leaves out of the row of buttons (the container queries below): the model menu has it then. */
-const hiddenButtons = ref<RunMenuFrom[]>([])
+/** A narrow pane has no room for the context reading (the container query below): the model picker leads to it then. */
+const narrow = ref(false)
+function openPicker(e: MouseEvent) {
+  narrow.value = (formEl.value?.clientWidth ?? 999) <= 480
+  picker.value?.toggle(e.currentTarget as HTMLElement)
+}
 function openMenu(from: RunMenuFrom, e: MouseEvent) {
-  const width = formEl.value?.clientWidth ?? 999
-  hiddenButtons.value = [...(width <= 400 && efforts.value.length ? ['effort' as const] : []), ...(width <= 480 && props.context ? ['context' as const] : [])]
   runMenu.value?.toggle(from, e.currentTarget as HTMLElement)
+}
+function openContext() {
+  if (modelButton.value) runMenu.value?.toggle('context', modelButton.value.$el)
 }
 
 const contextPct = computed(() => contextPercent(props.context))
@@ -463,28 +483,34 @@ const sendTitle = computed(() => (props.busy
     />
     <div class="m-comp__c">
       <UiButton
+        ref="modelButton"
         variant="ghost"
         size="sm"
         class="cp__model"
-        :title="`${AGENTS[agent].name}: ${models.label(agent, model, where)}`"
-        aria-haspopup="menu"
-        :aria-expanded="menuFrom === 'model'"
-        @click="openMenu('model', $event)"
-      >
-        <UiAgentIcon :agent="agent" /><span class="m-cut">{{ models.label(agent, model, where) }}</span><ChevronDown class="btn__chev" aria-hidden="true" />
-      </UiButton>
-      <UiButton
-        v-if="efforts.length"
-        variant="ghost"
-        size="sm"
-        class="cp__effort"
-        :title="effortTitle"
+        :title="modelTitle"
         aria-haspopup="dialog"
-        :aria-expanded="menuFrom === 'effort'"
-        @click="openMenu('effort', $event)"
+        :aria-expanded="picking"
+        @click="openPicker"
       >
-        {{ effortText }}<ChevronDown class="btn__chev" aria-hidden="true" />
+        <UiAgentIcon :agent="agent" /><span class="m-cut">{{ models.label(agent, model, where) }}</span><span v-if="effortText" class="cp__effort">· {{ effortText }}</span><ChevronDown class="btn__chev" aria-hidden="true" />
       </UiButton>
+      <ModelPicker
+        ref="picker"
+        :where="where"
+        :agents="agents"
+        :agent="agent"
+        :model="model"
+        :effort="effort"
+        :note="pickNote"
+        :blocked="blocked"
+        :context="narrow && contextText ? contextText : null"
+        asks
+        @pick="pickModel"
+        @effort="e => emit('update:effort', e)"
+        @ask="askAgent"
+        @context="openContext"
+        @open="o => (picking = o)"
+      />
       <UiButton
         variant="ghost"
         size="sm"
@@ -498,21 +524,12 @@ const sendTitle = computed(() => (props.busy
       <ChatRunMenu
         ref="runMenu"
         :agent="agent"
-        :model="model"
         :mode="mode"
-        :effort="effort"
-        :efforts="efforts"
-        :fallback-effort="fallbackEffort"
         :busy="busy"
-        :started="started"
         :context="context"
         :context-pending="contextPending"
-        :hidden="hiddenButtons"
-        @pick="pickModel"
-        @update:effort="e => emit('update:effort', e)"
         @update:mode="m => emit('update:mode', m)"
         @compact="emit('compact')"
-        @ask="askAgent"
         @open="f => (menuFrom = f)"
       />
 
@@ -570,6 +587,7 @@ const sendTitle = computed(() => (props.busy
 .cp.is-dropping { border-color: var(--focus-ring); }
 .cp__drop { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; margin: 0; border-radius: inherit; background: var(--bg-inset); pointer-events: none; }
 .cp__model { flex: 0 1 auto; min-width: 0; }
+.cp__effort { flex: none; margin-left: -4px; }
 .m-comp__c .cp__cx { padding: 0 4px; font-size: var(--text-xs); color: var(--fg-subtle); }
 .m-comp__c .cp__cx.is-run { color: var(--ripe-running-fg); }
 .m-comp__c .cp__cx.is-fail { color: var(--ripe-error-fg); }
@@ -590,7 +608,7 @@ const sendTitle = computed(() => (props.busy
 .cp__meter i.is-on { background: var(--fg-muted); }
 @media (prefers-reduced-motion: reduce) { .cp__rec { animation: none; } }
 
-/* Narrow panes (split view in a small window): the reading goes first, then the effort; the model menu leads to both. */
+/* Narrow panes (split view in a small window): the reading goes first, then the effort; the model picker leads to both. */
 @container (max-width: 480px) { .cp__cx { display: none; } }
 @container (max-width: 400px) { .cp__effort { display: none; } }
 </style>

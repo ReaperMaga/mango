@@ -108,6 +108,7 @@ export const settings: Messages['settings'] = {
     breaksHint: 'Насколько большим, в токенах, должен быть чат Claude Code в этом проекте, чтобы после перерыва Mango предложил сжать его или сжал сам.',
     breaksOff: 'Выключено для всех проектов в разделе «Чаты».',
     newChats: 'Новые чаты',
+    agentAndModel: 'Агент и модель',
     agent: 'Агент',
     model: 'Модель',
     effort: 'Усилие',

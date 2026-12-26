@@ -9,7 +9,6 @@ import { useProviders } from '~/stores/providers'
 import { baseName } from '~/utils/paths'
 import { resolveChatDefaults } from '~/utils/chatDefaults'
 import { isEnvPath, parseEnvPath, placeKey } from '~/utils/envPath'
-import { listedModels, manyModels } from '~/utils/modelGroups'
 import { remotePlace } from '~/composables/envProjects'
 import { THRESHOLDS, thresholdOf } from '~/utils/idleCompaction'
 import { formatTokens } from '~/agents/context'
@@ -141,11 +140,8 @@ function commitName() {
 /* ---------- new chats ---------- */
 
 type Choice<T extends string> = T | 'default'
-const agents = computed<Array<{ value: Choice<AgentId>; label: string }>>(() => [
-  { value: 'default', label: t('settings.projects.default') },
-  // Providers that are set up, and only for a project on this computer (they never run in an environment).
-  ...providers.offered(path.value, prefs.value.agent).map(id => ({ value: id, label: AGENTS[id].name })),
-])
+/** Providers that are set up too, where they may run. */
+const agents = computed(() => providers.offered(path.value, prefs.value.agent))
 const modeLabel = (m: PermissionMode) => t(`general.modes.${m}.label`)
 const modes = computed<Array<{ value: Choice<PermissionMode>; label: string }>>(() => [
   { value: 'default', label: t('settings.projects.defaultIs', { value: modeLabel(ws.defaultMode) }) },
@@ -153,35 +149,32 @@ const modes = computed<Array<{ value: Choice<PermissionMode>; label: string }>>(
 ])
 /** The agent new chats here start with: the project's own, else the global default. */
 const agent = computed<AgentId>(() => below.value.agent)
-/** What they start with when the project names no model or effort: its environment's choice, else Settings > Chats. */
-const below = computed(() => resolveChatDefaults({
-  project: { agent: prefs.value.agent },
+/** What they start with for one agent when the project names no model or effort: its environment's choice, else Settings > Chats. */
+const belowFor = (own?: AgentId) => resolveChatDefaults({
+  project: { agent: own },
   environment: path.value ? ws.envPrefs[placeKey(path.value)] : null,
   defaultAgent: threads.defaultAgent,
   own: ws.chatDefaults,
   remote: isEnvPath(path.value),
   models: a => models.list(a, path.value),
-}))
-const modelOptions = computed(() => [
-  { value: '', label: below.value.model === 'default' ? t('settings.projects.default') : t('settings.projects.defaultIs', { value: models.label(agent.value, below.value.model, path.value) }) },
-  ...listedModels(agent.value, models.list(agent.value, path.value).filter(m => m.id !== 'default'))
-    .map(({ model: m, name, provider, head }) => ({ value: m.id, label: name, group: head, find: provider && `${m.id} ${provider}` })),
-])
-/** The model the effort levels come from: the project's, else the one it falls back to. */
-const model = computed(() => prefs.value.model || below.value.model)
+})
+const below = computed(() => belowFor(prefs.value.agent))
+/** The project's own model; without one, "Default" where the agent has that row, else the model it comes to. */
+const model = computed(() => prefs.value.model || (models.list(agent.value, path.value).some(m => m.id === 'default') ? 'default' : below.value.model))
 const effortLabel = (level: string) => (EFFORT_LABELS[level] ? t(`chat.effort.levels.${level}`) : level)
-const effortOptions = computed(() => [
-  { value: '', label: !prefs.value.model && below.value.effort ? t('settings.projects.defaultIs', { value: effortLabel(below.value.effort) }) : t('settings.projects.default') },
-  ...models.efforts(agent.value, model.value, path.value).map(level => ({ value: level, label: effortLabel(level) })),
-])
-function setAgent(v: string) {
-  // The model belongs to an agent: a different agent starts from its own default.
-  set({ agent: v === 'default' ? null : v as AgentId, model: null, effort: null })
+/** Nothing of its own: new chats here follow the defaults. */
+const follow = computed(() => {
+  const d = belowFor()
+  return {
+    on: !prefs.value.agent && !prefs.value.model && !prefs.value.effort,
+    now: [AGENTS[d.agent].name, models.label(d.agent, d.model, path.value), d.effort && effortLabel(d.effort)].filter(Boolean).join(' · '),
+  }
+})
+function pick(id: AgentId, m: string) {
+  // The model belongs to an agent, and an effort to a model: another one starts from its own level.
+  set({ agent: id, model: m === 'default' ? null : m, effort: null })
 }
-function setModel(v: string) {
-  // An effort belongs to a model: another model starts from the agent's own level.
-  set({ model: v || null, effort: null })
-}
+const setEffort = (effort: string | null) => set({ agent: agent.value, effort })
 
 /* ---------- long breaks ---------- */
 
@@ -276,20 +269,21 @@ function askRemove() {
     </SettingsGroup>
 
     <SettingsGroup :title="t('settings.projects.newChats')">
-      <SettingsRow :label="t('settings.projects.agent')">
+      <SettingsRow :label="t('settings.projects.agentAndModel')">
         <template #default="{ labelId }">
-          <UiSegmented v-if="agents.length <= 3" :model-value="prefs.agent ?? 'default'" :options="agents" :labelledby="labelId" @update:model-value="setAgent" />
-          <UiSelect v-else :model-value="prefs.agent ?? 'default'" :options="agents" :labelledby="labelId" :label="t('settings.projects.agent')" @update:model-value="setAgent" />
-        </template>
-      </SettingsRow>
-      <SettingsRow :label="t('settings.projects.model')">
-        <template #default="{ labelId }">
-          <UiSelect :model-value="prefs.model ?? ''" :options="modelOptions" :text="prefs.model ? models.label(agent, prefs.model, path) : undefined" :search="manyModels(modelOptions.length) && t('chat.run.search')" :labelledby="labelId" :label="t('settings.projects.model')" @update:model-value="setModel" />
-        </template>
-      </SettingsRow>
-      <SettingsRow v-if="effortOptions.length > 1" :label="t('settings.projects.effort')">
-        <template #default="{ labelId }">
-          <UiSelect :model-value="prefs.effort ?? ''" :options="effortOptions" :labelledby="labelId" :label="t('settings.projects.effort')" @update:model-value="v => set({ effort: v || null })" />
+          <ModelField
+            :where="path"
+            :agents="agents"
+            :agent="agent"
+            :model="model"
+            :effort="prefs.effort"
+            :defaults="belowFor"
+            :follow="follow"
+            :labelledby="labelId"
+            @pick="pick"
+            @effort="setEffort"
+            @follow="set({ agent: null, model: null, effort: null })"
+          />
         </template>
       </SettingsRow>
       <SettingsRow :label="t('settings.projects.permissions')">

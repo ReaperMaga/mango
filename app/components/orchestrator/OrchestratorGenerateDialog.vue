@@ -75,7 +75,7 @@ async function generate() {
     <template v-else-if="open">
       <UiField :label="t('orchestrator.generate.description')" :hint="t('setupUI.quota')" :for="id"><OrchestratorComposer :id="id" v-model="description" v-model:attachments="files" v-model:busy="preparing" :run="run" :label="t('orchestrator.generate.description')" :rows="5" :disabled="busy" :maxlength="20000" @submit="generate" /></UiField>
       <UiField :label="t('setupUI.count')"><UiSelect v-model="count" :label="t('setupUI.count')" :options="counts" :disabled="busy" /></UiField>
-      <OrchestratorRunPicker columns :project-path="run.projectPath" :agent="pick.agent" :model="pick.model" :effort="pick.effort" :disabled="busy" @change="v => (pick = v)" />
+      <OrchestratorRunPicker :project-path="run.projectPath" :agent="pick.agent" :model="pick.model" :effort="pick.effort" :disabled="busy" @change="v => (pick = v)" @leave="emit('close')" />
       <p v-if="busy" role="status"><span class="is-run">{{ t('setupUI.working') }}</span> <span class="m-quiet">{{ t('orchestrator.generate.runningHint') }}</span></p>
       <p v-else-if="failed" class="is-fail" role="alert">{{ failed }}</p>
     </template>

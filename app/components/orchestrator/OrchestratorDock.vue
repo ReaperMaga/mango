@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { ArrowUp, ChevronDown, Ellipsis, FileText, X } from 'lucide-vue-next'
+import { AGENTS } from '~/types/chat'
 import type { MenuItem } from '~/types/ui'
+import ModelPicker from '~/components/model/ModelPicker.vue'
 import type { DecisionAction, FeedbackItem } from '~/types/orchestration'
 import { useRunAsk } from '~/composables/runAsk'
 import { runView, selectStep, TO_MANGO, TO_TEAM, type RunData, type RunLook } from '~/composables/runWorkspace'
 import { useStepWords } from '~/composables/runStepWords'
 import { leadOf } from '~/utils/orchestration'
-import { manyModels } from '~/utils/modelGroups'
 import { askTarget } from '~/utils/runWorkspace'
 import { resumable, runState } from '~/utils/orchestratorView'
 import {
@@ -32,6 +33,8 @@ const words = { t: lookup, personaName, who, stateText }
 const run = computed(() => props.data.run)
 const ui = runView(run.value)
 const asking = useRunAsk(() => props.data)
+const picker = ref<InstanceType<typeof ModelPicker> | null>(null)
+const picking = ref(false)
 
 const elsewhere = computed(() => orch.drivenElsewhere(run.value.id))
 const inEnvironment = computed(() => orch.drivenByEnvironment(run.value.id))
@@ -262,12 +265,27 @@ const line = computed(() => error.value || ui.askError || said.value || waiting.
       <UiMenu :items="toItems" :width="304" placement="top-start" :label="t('runUI.recipient')">
         <template #default="{ toggle, open }"><UiButton variant="ghost" size="sm" aria-haspopup="menu" :aria-expanded="open" @click="toggle"><span class="m-cut">{{ toLabel }}</span><ChevronDown class="btn__chev" aria-hidden="true" /></UiButton></template>
       </UiMenu>
-      <UiMenu v-if="isPrivate" :items="asking.modelItems.value" :width="264" :max-width="360" :max-height="420" :search="manyModels(asking.modelItems.value.length) && t('chat.run.search')" fixed-search placement="top-start" :label="t('orchestrator.picker.model')">
-        <template #default="{ toggle, open }"><UiButton variant="ghost" size="sm" aria-haspopup="menu" :aria-expanded="open" @click="toggle"><span class="m-cut">{{ asking.modelLabel.value }}</span><ChevronDown class="btn__chev" aria-hidden="true" /></UiButton></template>
-      </UiMenu>
+      <UiButton v-if="isPrivate" variant="ghost" size="sm" class="dk__model" :title="`${AGENTS[asking.target.value.agent].name}: ${asking.modelLabel.value}`" aria-haspopup="dialog" :aria-expanded="picking" @click="picker?.toggle($event.currentTarget as HTMLElement)">
+        <UiAgentIcon :agent="asking.target.value.agent" /><span class="m-cut">{{ asking.modelLabel.value }}</span><ChevronDown class="btn__chev" aria-hidden="true" />
+      </UiButton>
       <UiMenu v-else-if="canSteer" :items="whenItems" :width="304" placement="top-start" :label="t('teamUI.when.label')">
         <template #default="{ toggle, open }"><UiButton variant="ghost" size="sm" aria-haspopup="menu" :aria-expanded="open" @click="toggle"><span class="m-cut">{{ t(ui.now ? 'teamUI.when.now' : 'teamUI.when.after') }}</span><ChevronDown class="btn__chev" aria-hidden="true" /></UiButton></template>
       </UiMenu>
+      <ModelPicker
+        v-if="isPrivate"
+        ref="picker"
+        :where="null"
+        :agents="asking.agents.value"
+        :agent="asking.target.value.agent"
+        :model="asking.target.value.model"
+        :list="asking.listOf"
+        :note="id => t(id === 'opencode' ? 'runUI.opencodeOption' : 'runUI.modelOption')"
+        :refresh="() => {}"
+        no-effort
+        no-settings
+        @pick="asking.pick"
+        @open="o => (picking = o)"
+      />
       <span v-if="line" class="dk__line m-small m-cut" :class="error || ui.askError ? 'is-fail' : 'm-quiet'" :title="line" :role="error || ui.askError ? 'alert' : 'status'">{{ line }}</span>
     </template>
     <template #send>
@@ -286,6 +304,7 @@ const line = computed(() => error.value || ui.askError || said.value || waiting.
 .dk__look { display: none; }
 .dk__under { margin: 0; padding: 6px 23px; border-bottom: 1px solid var(--line-soft); overflow-wrap: anywhere; }
 .dk__opt { max-width: 200px; }
+.dk__model { flex: 0 1 auto; min-width: 0; }
 .dk__about { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px 23px 0; }
 .dk__chip { display: flex; align-items: center; gap: 8px; height: 32px; max-width: 280px; padding: 0 4px 0 7px; border: 1px solid var(--line); border-radius: var(--radius-sm); font-size: var(--text-sm); color: var(--fg); }
 .dk__chip > svg { flex: none; width: 16px; height: 16px; stroke-width: 1.75; color: var(--fg-subtle); }
