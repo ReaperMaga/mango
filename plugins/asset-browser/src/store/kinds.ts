@@ -9,6 +9,7 @@ const BY_KIND: Record<Exclude<Kind, 'other'>, string> = {
   video: 'mp4 webm mov m4v',
   text: 'txt md json xml yaml yml csv tsv glsl hlsl shader cginc hlsli frag vert geom comp wgsl metal usf ush gdshader gdshaderinc gd tscn tres mtl '
     + 'lua cs js mjs ts py rs c h cpp hpp java kt sh bat ini cfg conf toml log atlas fnt html css meta mat asset prefab unity anim controller asmdef uss uxml srt vtt',
+  package: 'unitypackage',
 }
 
 const KINDS = new Map<string, Kind>()

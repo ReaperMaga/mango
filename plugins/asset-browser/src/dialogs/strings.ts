@@ -141,6 +141,7 @@ export const en = {
     audio: (format: string) => `${format} sound`,
     video: (format: string) => `${format} video`,
     text: (format: string) => `${format} text`,
+    package: () => 'Unity package',
     other: (format: string) => (format ? `${format} file` : 'File'),
   } satisfies Record<Kind, (format: string) => string>,
   size: 'Size',

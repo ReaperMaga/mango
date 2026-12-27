@@ -21,7 +21,7 @@ const SEARCH_FROM = 9
 /** Longer lists draw only what is in view, and a little around it. */
 const WINDOW_FROM = 200
 const AROUND = 8
-const ICONS = { model: 'box', image: 'image', audio: 'audio-lines', video: 'film', text: 'file-text', other: 'file' } as const
+const ICONS = { model: 'box', image: 'image', audio: 'audio-lines', video: 'film', text: 'file-text', package: 'package', other: 'file' } as const
 
 const all = shallowRef<Deleted[] | null>(null)
 const error = ref<string | null>(null)
