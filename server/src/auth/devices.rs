@@ -304,8 +304,8 @@ pub async fn remove(State(state): State<AppState>, caller: Caller, Path(device):
     if caller.device.as_deref() != Some(&device) {
         caller.in_dashboard()?;
     }
-    let who = device.clone();
-    let key = write(&state.db, move |tx| {
+    let (who, asked) = (device.clone(), caller.person.id.clone());
+    write(&state.db, move |tx| {
         let caller = still(tx, &caller)?;
         let owner: Option<String> = tx.query_row("SELECT person_id FROM devices WHERE id = ?1", [&who], |r| r.get(0)).optional()?;
         // Someone else's looks to a member like one that isn't there.
@@ -317,51 +317,16 @@ pub async fn remove(State(state): State<AppState>, caller: Caller, Path(device):
     .await?;
     ended(&state);
     let planner = crate::planner::revoke_device(&state, &device).await;
-    let unreachable = forget_keys(&state, key.into_iter().collect()).await;
+    let unreachable = crate::envs::settle(&state, &asked).await;
     planner.map_err(broken)?;
     Ok(Json(json!({ "ok": true, "unreachable": unreachable })))
 }
 
-/// Take a device's row away, and with it its token and Lore refresh tokens. Answers its SSH key if that has to go too.
-pub(crate) fn end_device(c: &Connection, device: &str) -> Result<Option<String>, Refused> {
-    let key: Option<String> = c.query_row("SELECT public_key FROM devices WHERE id = ?1", [device], |r| r.get(0)).optional()?.flatten();
+/// Take a device's row away, and with it its token and Lore refresh tokens. Its SSH key has no business on a machine from then on:
+/// [`crate::envs::settle`] takes it off.
+pub(crate) fn end_device(c: &Connection, device: &str) -> Result<(), Refused> {
     c.execute("DELETE FROM devices WHERE id = ?1", [device])?;
-    Ok(match key {
-        Some(key) if !admin_has_key(c, &key, "")? => Some(key),
-        _ => None,
-    })
-}
-
-/// Whether some admin's device, other than those of `except`, signs in to machines with this key. A member's never does, so
-/// a member can't keep someone's key alive by claiming it.
-fn admin_has_key(c: &Connection, key: &str, except: &str) -> rusqlite::Result<bool> {
-    let sql = "SELECT EXISTS (SELECT 1 FROM devices d JOIN people p ON p.id = d.person_id
-               WHERE d.public_key = ?1 AND p.id <> ?2 AND p.role <> 'member' AND p.deleted_at IS NULL)";
-    c.query_row(sql, (key, except), |r| r.get(0))
-}
-
-/// The SSH keys of a person's devices that no other admin's device uses.
-pub(super) fn keys_nobody_else_has(c: &Connection, person: &str) -> Result<Vec<String>, Refused> {
-    let mut all = c.prepare("SELECT DISTINCT public_key FROM devices WHERE person_id = ?1 AND public_key IS NOT NULL")?;
-    let keys = all.query_map([person], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
-    let mut only = Vec::new();
-    for key in keys {
-        if !admin_has_key(c, &key, person)? {
-            only.push(key);
-        }
-    }
-    Ok(only)
-}
-
-/// Take keys off every machine; answers the names of those it could not reach.
-pub(super) async fn forget_keys(state: &AppState, keys: Vec<String>) -> Vec<String> {
-    let mut missed: Vec<String> = Vec::new();
-    for key in keys {
-        missed.extend(crate::envs::forget_device(state, &key).await);
-    }
-    missed.sort();
-    missed.dedup();
-    missed
+    Ok(())
 }
 
 /// A device's public key, for putting it on a machine.

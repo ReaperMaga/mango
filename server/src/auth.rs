@@ -3,7 +3,7 @@
 //!
 //! A browser signs in with a cookie, a device with a bearer token. Of both the database holds only the SHA-256.
 //! What decides who gets in later (people, invites, other devices, passwords) is for the dashboard's cookie alone: a stolen
-//! device's token must not be able to make a sign-in that outlives it.
+//! device's token must not be able to make a sign-in that outlives it. Who is in an environment is its owner's to say (`envs`).
 
 mod devices;
 mod limits;
@@ -69,9 +69,9 @@ const SEEN_EVERY_MS: i64 = 60_000;
 pub enum Role {
     /// Made at first setup. Everything an admin may, and can't be removed.
     Owner,
-    /// Environments, Lore, the Planner, people.
+    /// Brings environments to this server; Lore, the Planner, people.
     Admin,
-    /// Lore and the Planner. Never environments: those are shells on machines.
+    /// Lore, the Planner, and the environments someone let them in to.
     Member,
 }
 

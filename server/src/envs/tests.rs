@@ -73,7 +73,7 @@ async fn terminal(s: &Server, who: &As, script: &str) -> String {
     let id = mango_envs::pty::start(&s.state.envs.0.ctx, None, 80, 24, ["sh", "-c", script].map(String::from).to_vec(), &[]).unwrap();
     // It has spoken before anyone knows whose it is.
     tokio::time::sleep(Duration::from_millis(100)).await;
-    s.state.envs.0.hub.claim(&id, &caller(s, who).await);
+    s.state.envs.0.hub.claim(&id, &caller(s, who).await, None);
     id
 }
 
@@ -89,29 +89,27 @@ async fn caller(s: &Server, who: &As) -> crate::auth::Caller {
 }
 
 #[tokio::test]
-async fn members_other_pages_and_strangers_are_refused_everywhere() {
+async fn other_pages_and_strangers_are_refused_everywhere() {
     let s = Server::new();
     let at = listen(&s).await;
-    let (mia, ada) = (s.person("mia", "Mia", "member"), s.person("ada", "Ada", "admin"));
+    let ada = s.person("ada", "Ada", "admin");
     let As::Browser(cookie) = s.browser(&ada) else { unreachable!() };
-    for (who, status) in [
-        (As::Nobody, 401),
-        (As::Token("mgs_nope".into()), 401),
-        (s.browser(&mia), 403),
-        (s.device(&mia, "dev_mia", Some(KEY)), 403),
-        (As::Elsewhere(cookie), 403),
-    ] {
+    for (who, status) in [(As::Nobody, 401), (As::Token("mgs_nope".into()), 401), (As::Elsewhere(cookie), 403)] {
         for (method, path) in [
             ("POST", "/api/call/env_hosts"),
             ("POST", "/api/call/pty_spawn"),
             ("PUT", "/api/sync/envs/a"),
             ("POST", "/api/sync/envs/a/access"),
+            ("PUT", "/api/envs/a/people/per_ada"),
+            ("DELETE", "/api/envs/a/people/per_ada"),
         ] {
             assert_eq!(s.ask(&who, method, path, "{}").await.0, status, "{who:?} {path}");
         }
         assert_eq!(connect(&at, &who).await.err(), Some(status), "{who:?}");
         if !matches!(who, As::Elsewhere(_)) {
-            assert_eq!(s.ask(&who, "GET", "/api/sync/envs", "").await.0, status);
+            for path in ["/api/sync/envs", "/api/envs/a/people"] {
+                assert_eq!(s.ask(&who, "GET", path, "").await.0, status);
+            }
         }
     }
 }
@@ -126,7 +124,7 @@ async fn only_the_known_commands_run() {
     assert_eq!(s.ask(&ada, "POST", "/api/call/env_hosts", "").await, (200.try_into().unwrap(), json!([])));
     assert_eq!(s.ask(&ada, "POST", "/api/call/env_hosts", "{").await.0, 400);
     let (status, body) = s.ask(&ada, "POST", "/api/call/env_ping", r#"{"hostId":"gone"}"#).await;
-    assert_eq!((status.as_u16(), body["error"]["code"].as_str()), (422, Some("failed")));
+    assert_eq!((status.as_u16(), body["error"]["code"].as_str()), (404, Some("not_found")));
     // A key file on the server is not a request's to name.
     let host = json!({ "host": { "id": "", "name": "Forge", "ssh": "me@forge.test", "port": null, "identityFile": "/etc/hostname", "incusRemote": null, "tailscale": null } });
     let (_, saved) = s.ask(&ada, "POST", "/api/call/env_host_save", host.to_string()).await;
@@ -184,7 +182,8 @@ async fn everything_ends_with_the_sign_in() {
     let at = listen(&s).await;
     let ada = s.person("ada", "Ada", "admin");
     let (browser, laptop) = (s.browser(&ada), s.device(&ada, "dev_laptop", None));
-    for (who, end) in [(&browser, "DELETE FROM sessions"), (&laptop, "UPDATE people SET role = 'member'")] {
+    // An admin who becomes a member starts over: what they may do is another thing now.
+    for (who, end, over) in [(&browser, "DELETE FROM sessions", true), (&laptop, "UPDATE people SET role = 'member'", false)] {
         let mut ws = connect(&at, who).await.unwrap();
         let id = terminal(&s, who, "echo ready; exec sleep 100").await;
         hear(&mut ws, &id, "ready").await.unwrap();
@@ -198,7 +197,7 @@ async fn everything_ends_with_the_sign_in() {
         assert_eq!(closed, 4401);
         let ctx = s.state.envs.0.ctx.clone();
         assert!(mango_envs::pty::pty_write(ctx, id, "x".into()).await.is_err(), "still running");
-        assert!(connect(&at, who).await.is_err());
+        assert_eq!(connect(&at, who).await.is_err(), over);
     }
 }
 
@@ -209,7 +208,7 @@ async fn a_browser_that_does_not_listen_is_let_go() {
     let who = s.browser(&s.person("ada", "Ada", "admin"));
     let owner = caller(&s, &who).await;
     let (_, heard) = hub.connect(&owner.session);
-    hub.claim("t", &owner);
+    hub.claim("t", &owner, None);
     let fast = hub.clone();
     let started = std::time::Instant::now();
     tokio::task::spawn_blocking(move || {
@@ -327,6 +326,10 @@ async fn a_key_that_could_not_come_off_is_named_and_tried_again() {
     let s = Server::new();
     let ada = s.person("ada", "Ada", "admin");
     let laptop = s.device(&ada, "dev_laptop", Some(KEY));
+    let mut away = machine("Box");
+    away["ssh"] = json!("me@127.0.0.1");
+    away["port"] = json!(1);
+    s.ask(&laptop, "PUT", "/api/sync/envs/e1", json!({ "base": 0, "data": away }).to_string()).await;
     for (who, path, status) in [
         (s.browser(&ada), "/api/sync/envs/e1/access", 403),
         (s.device(&ada, "dev_keyless", None), "/api/sync/envs/e1/access", 403),
@@ -334,18 +337,23 @@ async fn a_key_that_could_not_come_off_is_named_and_tried_again() {
     ] {
         assert_eq!(s.ask(&who, "POST", path, "").await.0, status, "{who:?}");
     }
-    let mut away = machine("Box");
-    away["ssh"] = json!("me@127.0.0.1");
-    away["port"] = json!(1);
-    s.ask(&laptop, "PUT", "/api/sync/envs/e1", json!({ "base": 0, "data": away }).to_string()).await;
     let (status, body) = s.ask(&laptop, "POST", "/api/sync/envs/e1/access", "").await;
     assert_eq!(status, 422, "{body}");
     // It may have arrived before the connection broke: a revoke still goes there.
-    assert_eq!(super::forget_device(&s.state, KEY).await, ["Box"]);
-    assert_eq!(super::forget_device(&s.state, "ssh-ed25519 other").await, Vec::<String>::new());
+    let (_, gone) = s.ask(&s.browser(&ada), "DELETE", "/api/devices/dev_laptop", "").await;
+    assert_eq!(gone["unreachable"], json!(["Box"]));
     super::sync::try_again(&s.state).await;
-    let left = s.state.db.blocking(|c| c.query_row("SELECT COUNT(*) FROM env_access WHERE revoked_at IS NOT NULL", [], |r| r.get::<_, i64>(0)).map_err(|e| e.to_string()));
-    assert_eq!(left.unwrap(), 1);
+    assert_eq!(keys(&s), [("e1".into(), KEY.rsplit_once(' ').unwrap().0.into(), true)]);
+}
+
+/// Environment, key, and whether it has to come off.
+fn keys(s: &Server) -> Vec<(String, String, bool)> {
+    let read = |c: &mut rusqlite::Connection| {
+        let mut all = c.prepare("SELECT env_id, public_key, revoked_at IS NOT NULL FROM env_access ORDER BY env_id, public_key")?;
+        let all = all.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<Result<Vec<_>, _>>();
+        all
+    };
+    s.state.db.blocking(|c| read(c).map_err(|e: rusqlite::Error| e.to_string())).unwrap()
 }
 
 #[tokio::test]
@@ -365,4 +373,325 @@ fn a_dashboard_terminal_can_not_talk_to_ssh_itself() {
     let dir = tempfile::tempdir().unwrap();
     super::prepare_ssh(dir.path(), "x").unwrap();
     assert!(std::fs::read_to_string(dir.path().join("config")).unwrap().contains("\n  EscapeChar none\n"));
+}
+
+/* ---------- private, and let in ---------- */
+
+/// A machine where nothing listens: every try there fails at once.
+fn away(name: &str) -> Value {
+    let mut v = machine(name);
+    v["ssh"] = json!("me@127.0.0.1");
+    v["port"] = json!(1);
+    v
+}
+
+async fn share(s: &Server, who: &As, id: &str, data: Value) {
+    let (status, body) = s.ask(who, "PUT", &format!("/api/sync/envs/{id}"), json!({ "base": 0, "data": data }).to_string()).await;
+    assert_eq!(status, 200, "{body}");
+}
+
+/// `(id, name or none, whose)` of what changed after `since`.
+async fn heard(s: &Server, who: &As, since: i64) -> Vec<(String, Option<String>, Option<String>)> {
+    let (status, list) = s.ask(who, "GET", &format!("/api/sync/envs?since={since}"), "").await;
+    assert_eq!(status, 200);
+    let text = |v: &Value| v.as_str().map(String::from);
+    list["envs"].as_array().unwrap().iter().map(|e| (text(&e["id"]).unwrap(), text(&e["data"]["name"]), text(&e["access"]["owner"]["handle"]))).collect()
+}
+
+fn code(body: &Value) -> &str {
+    body["error"]["code"].as_str().unwrap_or("done")
+}
+
+#[tokio::test]
+async fn an_environment_is_its_owners_alone() {
+    let s = Server::new();
+    let (ada, boss, bob, mia) = (s.person("ada", "Ada", "admin"), s.person("boss", "Boss", "owner"), s.person("bob", "Bob", "admin"), s.person("mia", "Mia", "member"));
+    let hers = s.device(&ada, "dev_ada", None);
+    share(&s, &hers, "e1", away("Box")).await;
+    share(&s, &s.browser(&bob), "e2", away("Bob's")).await;
+    assert_eq!(heard(&s, &hers, 0).await, [("e1".into(), Some("Box".into()), None)]);
+
+    // Not the server's owner, not another admin, not a member: to them it isn't there.
+    for person in [&boss, &bob, &mia] {
+        let (browser, device) = (s.browser(person), s.device(person, &format!("dev_{person}"), Some(KEY)));
+        assert!(!heard(&s, &device, 0).await.iter().any(|(id, ..)| id == "e1"), "{person}");
+        let (_, hosts) = s.ask(&browser, "POST", "/api/call/env_hosts", "").await;
+        assert!(!hosts.to_string().contains("Box"), "{person}");
+        for (method, path, body) in [
+            ("POST", "/api/sync/envs/e1/access", json!({})),
+            ("PUT", "/api/sync/envs/e1", json!({ "base": 1, "data": null })),
+            ("GET", "/api/envs/e1/people", json!({})),
+            ("PUT", "/api/envs/e1/people/per_mia", json!({})),
+            ("DELETE", "/api/envs/e1/people/per_mia", json!({})),
+            ("POST", "/api/call/env_host_remove", json!({ "id": "e1" })),
+            ("POST", "/api/call/env_ping", json!({ "hostId": "e1" })),
+        ] {
+            let (status, body) = s.ask(&device, method, path, body.to_string()).await;
+            assert_eq!((status.as_u16(), code(&body)), (404, "not_found"), "{person} {method} {path}");
+        }
+        let taken = s.ask(&device, "PUT", "/api/sync/envs/e1", json!({ "base": 0, "data": away("Mine") }).to_string()).await.0;
+        assert_eq!(taken, if *person == mia { 403 } else { 404 });
+    }
+    assert_eq!(heard(&s, &hers, 0).await[0].1.as_deref(), Some("Box"));
+    assert_eq!(keys(&s), []);
+    // An id nobody has yet is as unknown as someone else's.
+    assert_eq!(s.ask(&s.browser(&bob), "GET", "/api/envs/nope/people", "").await.0, 404);
+}
+
+/// Every command, by someone who is not in the environment it names: refused before anything runs.
+#[tokio::test]
+async fn no_command_reaches_someone_elses_environment() {
+    let s = Server::new();
+    let (ada, bob, mia) = (s.person("ada", "Ada", "admin"), s.person("bob", "Bob", "admin"), s.person("mia", "Mia", "member"));
+    share(&s, &s.browser(&ada), "e1", away("Box")).await;
+    let args = json!({ "hostId": "e1", "id": "e1", "host": { "id": "e1" }, "input": { "hostId": "e1" }, "cols": 80, "rows": 24 }).to_string();
+    for (who, admin) in [(s.browser(&bob), true), (s.browser(&mia), false)] {
+        for command in mango_envs::COMMANDS {
+            // These name no environment. `env_versions` asks the web for what everyone may know.
+            if matches!(*command, "env_hosts" | "env_versions") || (admin && matches!(*command, "env_machine_add" | "env_join" | "env_join_preview")) {
+                continue;
+            }
+            let (status, body) = s.ask(&who, "POST", &format!("/api/call/{command}"), args.clone()).await;
+            assert!(matches!(status.as_u16(), 403 | 404), "{command}: {status} {body}");
+            // And without saying which environment, none of them runs either.
+            let (status, body) = s.ask(&who, "POST", &format!("/api/call/{command}"), "{}").await;
+            assert!(matches!(status.as_u16(), 403 | 404) || *command == "env_host_save" && admin, "{command}: {status} {body}");
+        }
+    }
+    assert!(super::needs("env_something_new", &json!({})).is_none(), "a command nobody thought of");
+}
+
+#[tokio::test]
+async fn its_owner_lets_people_in_and_takes_it_back() {
+    let s = Server::new();
+    let at = listen(&s).await;
+    let (ada, bob, mia) = (s.person("ada", "Ada", "admin"), s.person("bob", "Bob", "admin"), s.person("mia", "Mia", "member"));
+    let (hers, his, mias) = (s.device(&ada, "dev_ada", None), s.device(&bob, "dev_bob", None), s.device(&mia, "dev_mia", Some(KEY)));
+    share(&s, &hers, "e1", away("Box")).await;
+    let (_, before) = s.ask(&mias, "GET", "/api/sync/envs", "").await;
+    assert_eq!(before["envs"], json!([]));
+
+    let (_, who) = s.ask(&hers, "GET", "/api/envs/e1/people", "").await;
+    assert_eq!((&who["people"], who["others"][0]["handle"].as_str(), who["others"].as_array().unwrap().len()), (&json!([]), Some("bob"), 2));
+    let (status, who) = s.ask(&hers, "PUT", "/api/envs/e1/people/per_mia", "").await;
+    assert_eq!((status.as_u16(), who["people"][0]["name"].as_str(), who["others"].as_array().unwrap().len()), (200, Some("Mia"), 1));
+    // Once more changes nothing, and nobody can be let in who isn't here or owns it.
+    let (_, list) = s.ask(&hers, "GET", "/api/sync/envs", "").await;
+    s.ask(&hers, "PUT", "/api/envs/e1/people/per_mia", "").await;
+    assert_eq!(s.ask(&hers, "GET", "/api/sync/envs", "").await.1["rev"], list["rev"]);
+    for nobody in ["per_ada", "per_nobody"] {
+        assert_eq!(code(&s.ask(&hers, "PUT", &format!("/api/envs/e1/people/{nobody}"), "").await.1), "no_person");
+    }
+
+    // A member who was let in has it, though the entry itself did not change.
+    assert_eq!(heard(&s, &mias, before["rev"].as_i64().unwrap()).await, [("e1".into(), Some("Box".into()), Some("ada".into()))]);
+    let browser = s.browser(&mia);
+    let (_, hosts) = s.ask(&browser, "POST", "/api/call/env_hosts", "").await;
+    assert_eq!((hosts.as_array().unwrap().len(), &hosts[0]["access"]), (1, &json!({ "owner": { "handle": "ada", "name": "Ada" }, "people": [] })));
+    assert_eq!(s.ask(&hers, "POST", "/api/call/env_hosts", "").await.1[0]["access"], json!({ "owner": null, "people": ["Mia"] }));
+    // Her own computers hear who is in, on the entry as it was.
+    let (_, news) = s.ask(&hers, "GET", "/api/sync/envs?since=1", "").await;
+    assert_eq!((&news["envs"][0]["rev"], &news["envs"][0]["access"]["people"]), (&json!(1), &json!(["Mia"])));
+    // It is reached (and does not answer), but it stays Ada's.
+    assert_eq!(code(&s.ask(&browser, "POST", "/api/call/env_shares", json!({ "hostId": "e1", "instance": "box" }).to_string()).await.1), "failed");
+    for (method, path, body, why) in [
+        ("PUT", "/api/sync/envs/e1", json!({ "base": 1, "data": null }), "not_yours"),
+        ("GET", "/api/envs/e1/people", json!({}), "not_yours"),
+        ("PUT", "/api/envs/e1/people/per_bob", json!({}), "not_yours"),
+        ("DELETE", "/api/envs/e1/people/per_mia", json!({}), "not_yours"),
+        ("POST", "/api/call/env_host_remove", json!({ "id": "e1" }), "not_yours"),
+        ("POST", "/api/call/env_host_save", json!({ "host": hosts[0] }), "forbidden"),
+        ("POST", "/api/call/env_share_create", json!({ "hostId": "e1", "instance": "box", "label": "x", "via": "public" }), "not_yours"),
+        ("POST", "/api/call/env_machine_look", json!({ "access": { "ssh": "me@10.0.0.1" } }), "forbidden"),
+        ("PUT", "/api/sync/envs/mine", json!({ "base": 0, "data": away("Mine") }), "forbidden"),
+    ] {
+        assert_eq!(code(&s.ask(&browser, method, path, body.to_string()).await.1), why, "{method} {path}");
+    }
+    assert_eq!(heard(&s, &his, 0).await, [], "not for another admin");
+
+    // Her computer asks to be let in to the machine; its key is noted before it goes there.
+    assert_eq!(s.ask(&mias, "POST", "/api/sync/envs/e1/access", "").await.0, 422);
+    assert_eq!(keys(&s).len(), 1);
+    let id = terminal(&s, &browser, "echo ready; exec sleep 100").await;
+    let mine = caller(&s, &browser).await;
+    s.state.envs.0.hub.claim(&id, &mine, Some("e1"));
+    let mut ws = connect(&at, &browser).await.unwrap();
+    hear(&mut ws, &id, "ready").await.unwrap();
+
+    let rev = s.ask(&mias, "GET", "/api/sync/envs", "").await.1["rev"].as_i64().unwrap();
+    let (status, who) = s.ask(&hers, "DELETE", "/api/envs/e1/people/per_mia", "").await;
+    assert_eq!((status.as_u16(), &who["people"], &who["unreachable"]), (200, &json!([]), &json!(["Box"])));
+    // The terminal there ends, the sign-in does not.
+    hear(&mut ws, &id, "").await.unwrap();
+    assert!(mango_envs::pty::pty_write(s.state.envs.0.ctx.clone(), id, "x".into()).await.is_err(), "still running");
+    assert_eq!(heard(&s, &mias, rev).await, [("e1".into(), None, None)]);
+    assert_eq!(s.ask(&browser, "POST", "/api/call/env_hosts", "").await.1, json!([]));
+    assert_eq!(s.ask(&mias, "POST", "/api/sync/envs/e1/access", "").await.0, 404);
+    assert!(keys(&s)[0].2, "her key has to come off");
+    // And in again.
+    s.ask(&hers, "PUT", "/api/envs/e1/people/per_mia", "").await;
+    assert_eq!(heard(&s, &mias, rev).await[0].1.as_deref(), Some("Box"));
+}
+
+#[tokio::test]
+async fn a_removed_environment_is_private_when_it_comes_back() {
+    let s = Server::new();
+    let (ada, mia) = (s.person("ada", "Ada", "admin"), s.person("mia", "Mia", "member"));
+    let (hers, mias) = (s.device(&ada, "dev_ada", None), s.device(&mia, "dev_mia", None));
+    share(&s, &hers, "e1", away("Box")).await;
+    s.ask(&hers, "PUT", "/api/envs/e1/people/per_mia", "").await;
+    let (_, gone) = s.ask(&hers, "PUT", "/api/sync/envs/e1", r#"{"base":1,"data":null}"#).await;
+    assert_eq!(heard(&s, &mias, 1).await, [("e1".into(), None, None)]);
+    // How to reach it is kept: this server's own key is still there.
+    let leaving = || mango_envs::hosts::load(&s.state.envs.0.leaving).unwrap().len();
+    assert_eq!(leaving(), 1);
+    let again = json!({ "base": gone["rev"], "data": away("Box") }).to_string();
+    assert_eq!(s.ask(&hers, "PUT", "/api/sync/envs/e1", again).await.0, 200);
+    assert_eq!((leaving(), heard(&s, &mias, 0).await[0].1.as_deref()), (0, None));
+}
+
+/// One rule for all the ways a key loses its business on a machine.
+#[tokio::test]
+async fn whose_keys_come_off_the_machines() {
+    let s = Server::new();
+    let bare = |k: &str| k.rsplit_once(' ').unwrap().0.to_string();
+    let (one, two) = (bare(KEY), bare(&KEY.replace("HR4f", "HR4g")));
+    let ada = s.person("ada", "Ada", "admin");
+    for (person, role) in [("bob", "admin"), ("mia", "member"), ("eve", "member")] {
+        s.person(person, person, role);
+    }
+    let hers = s.device(&ada, "dev_ada", None);
+    share(&s, &hers, "e1", away("Box")).await;
+    let mut other = away("Other");
+    other["port"] = json!(2);
+    share(&s, &hers, "e2", other).await;
+    s.device("per_bob", "dev_bob", Some(&two));
+    s.device("per_mia", "dev_mia", Some(&one));
+    // Someone who is not in, claiming her key, keeps nothing alive.
+    s.device("per_eve", "dev_eve", Some(&one));
+    let reset = || {
+        s.sql("DELETE FROM env_access", &[]);
+        for env in ["e1", "e2"] {
+            for (key, person) in [(&one, "per_mia"), (&two, "per_bob")] {
+                s.sql("INSERT INTO env_access (env_id, env_name, public_key, created_at) VALUES (?1, ?1, ?2, 1)", &[&env, key]);
+                s.sql("INSERT OR REPLACE INTO env_people VALUES (?1, ?2, 1, 5, 1)", &[&env, &person]);
+            }
+        }
+    };
+    let due = async || {
+        super::settle(&s.state, &ada).await;
+        keys(&s).into_iter().filter(|k| k.2).map(|(env, key, _)| format!("{env} {}", if key == one { "mia" } else { "bob" })).collect::<Vec<_>>()
+    };
+    reset();
+    assert_eq!(due().await, [""; 0]);
+    for (end, off) in [
+        ("UPDATE env_people SET allowed = 0 WHERE env_id = 'e1' AND person_id = 'per_mia'", vec!["e1 mia"]),
+        ("UPDATE people SET deleted_at = 1 WHERE id = 'per_mia'", vec!["e1 mia", "e2 mia"]),
+        ("UPDATE people SET deleted_at = NULL WHERE id = 'per_mia'", vec![]),
+        // A role has nothing to do with it.
+        ("UPDATE people SET role = 'member' WHERE id = 'per_bob'", vec![]),
+        ("UPDATE env_sync SET data = NULL WHERE id = 'e2'", vec!["e2 mia", "e2 bob"]),
+        ("DELETE FROM devices WHERE id = 'dev_bob'", vec!["e1 bob", "e2 mia", "e2 bob"]),
+    ] {
+        reset();
+        s.sql(end, &[]);
+        let mut found = due().await;
+        found.sort();
+        let mut off = off;
+        off.sort_unstable();
+        assert_eq!(found, off, "{end}");
+    }
+
+    // Two entries for one machine: her key is still needed there for the other.
+    s.sql("UPDATE env_sync SET data = ?1 WHERE id = 'e2'", &[&away("Other").to_string()]);
+    mango_envs::hosts::update(&s.state.envs.0.ctx, |list| {
+        list.iter_mut().for_each(|h| h.port = Some(1));
+        Ok(())
+    })
+    .unwrap();
+    reset();
+    s.sql("UPDATE env_people SET allowed = 0 WHERE env_id = 'e1' AND person_id = 'per_mia'", &[]);
+    super::settle(&s.state, &ada).await;
+    assert!(!keys(&s).iter().any(|k| k.0 == "e1" && k.1 == one), "nothing left to do for e1");
+    assert!(keys(&s).contains(&("e2".into(), one.clone(), false)));
+}
+
+#[tokio::test]
+async fn what_was_someones_leaves_with_them() {
+    let s = Server::new();
+    let (ada, bob, mia) = (s.person("ada", "Ada", "owner"), s.person("bob", "Bob", "admin"), s.person("mia", "Mia", "member"));
+    let (boss, his, mias) = (s.browser(&ada), s.device(&bob, "dev_bob", None), s.device(&mia, "dev_mia", None));
+    share(&s, &boss, "e1", away("Ada's")).await;
+    share(&s, &his, "e2", away("Bob's")).await;
+    s.ask(&his, "PUT", "/api/envs/e2/people/per_mia", "").await;
+    assert_eq!(heard(&s, &mias, 0).await.len(), 1);
+    // A member keeps what they shared, and shares nothing new.
+    assert_eq!(s.ask(&boss, "PATCH", "/api/people/per_bob", r#"{"role":"member"}"#).await.0, 200);
+    assert_eq!(heard(&s, &his, 0).await[0].1.as_deref(), Some("Bob's"));
+    assert_eq!(s.ask(&his, "DELETE", "/api/envs/e2/people/per_mia", "").await.0, 200);
+    s.ask(&his, "PUT", "/api/envs/e2/people/per_mia", "").await;
+
+    assert_eq!(s.ask(&boss, "DELETE", "/api/people/per_bob", "").await.0, 200);
+    assert_eq!(heard(&s, &mias, 0).await, [("e2".into(), None, None)]);
+    let left = mango_envs::hosts::load(&s.state.envs.0.ctx).unwrap();
+    assert_eq!(left.iter().map(|h| h.id.as_str()).collect::<Vec<_>>(), ["e1"]);
+    assert_eq!(heard(&s, &boss, 0).await.len(), 1);
+}
+
+#[tokio::test]
+async fn an_invite_brings_environments_along() {
+    let s = Server::new();
+    let (ada, bob) = (s.person("ada", "Ada", "admin"), s.person("bob", "Bob", "admin"));
+    let (boss, his) = (s.browser(&ada), s.browser(&bob));
+    for (id, name) in [("e1", "Box"), ("e2", "Other")] {
+        share(&s, &boss, id, away(name)).await;
+    }
+    let invite = |envs: Value| json!({ "label": "Mia", "role": "member", "expiresInDays": 7, "envs": envs }).to_string();
+    // Only one's own can be given away, and a refused invite is no invite.
+    assert_eq!(s.ask(&his, "POST", "/api/invites", invite(json!(["e1"]))).await.0, 404);
+    let (_, made) = s.ask(&boss, "POST", "/api/invites", invite(json!(["e1", "e2"]))).await;
+    assert_eq!(made["invite"]["envs"], json!(["Box", "Other"]));
+    let envs = |list: Value| list.as_array().unwrap().iter().map(|i| i["envs"].clone()).collect::<Vec<_>>();
+    assert_eq!(envs(s.ask(&boss, "GET", "/api/invites", "").await.1), [json!(["Box", "Other"])]);
+    assert_eq!(envs(s.ask(&his, "GET", "/api/invites", "").await.1), [json!([])], "their names are Ada's alone");
+
+    // One of them is gone by the time the invite is used.
+    s.ask(&boss, "POST", "/api/call/env_host_remove", r#"{"id":"e2"}"#).await;
+    let token = made["url"].as_str().unwrap().split_once('#').unwrap().1;
+    let accept = json!({ "token": token, "handle": "mia", "name": "Mia", "password": "a long enough password" }).to_string();
+    let page = As::Browser("none".into());
+    let (status, me) = s.ask(&page, "POST", "/api/invites/accept", accept).await;
+    assert_eq!(status, 200, "{me}");
+    let mia = s.device(me["me"]["id"].as_str().unwrap(), "dev_mia", None);
+    assert_eq!(heard(&s, &mia, 0).await, [("e1".into(), Some("Box".into()), Some("ada".into()))]);
+    let left = s.state.db.blocking(|c| c.query_row("SELECT count(*) FROM env_invites", [], |r| r.get::<_, i64>(0)).map_err(|e| e.to_string()));
+    assert_eq!(left.unwrap(), 0);
+}
+
+/// From 0.63.0, where every admin had every environment.
+#[test]
+fn the_first_releases_list_finds_its_owners() {
+    let c = rusqlite::Connection::open_in_memory().unwrap();
+    for step in crate::auth::SCHEMA.steps.iter().chain(&super::SCHEMA.steps[..1]) {
+        c.execute_batch(step).unwrap();
+    }
+    for (id, role) in [("boss", "owner"), ("ada", "admin"), ("bob", "admin"), ("cyd", "admin"), ("mia", "member")] {
+        c.execute("INSERT INTO people (id, handle, name, role, via, created_at) VALUES ('per_' || ?1, ?1, ?1, ?2, 'invite', 1)", (id, role)).unwrap();
+        c.execute("INSERT INTO devices (id, person_id, name, kind, public_key, created_at) VALUES ('dev_' || ?1, 'per_' || ?1, 'x', 'desktop', 'key ' || ?1, 1)", [id]).unwrap();
+    }
+    let data = machine("Box").to_string();
+    for (n, (id, by, data)) in [("e1", "ada", Some(&data)), ("e2", "mango-cloud", Some(&data)), ("e3", "ada", None)].into_iter().enumerate() {
+        c.execute("INSERT INTO env_sync VALUES (?1, ?2, 1, ?3, ?4)", (id, n as i64 + 1, by, data)).unwrap();
+    }
+    c.execute_batch("INSERT INTO env_access VALUES ('e1', 'Box', 'key ada', 1, NULL), ('e1', 'Box', 'key bob', 1, NULL), ('e1', 'Box', 'key cyd', 1, 9)").unwrap();
+    c.execute_batch(super::SCHEMA.steps[1]).unwrap();
+    let seen = |person: &str| {
+        let list = super::sync::since(&c, &format!("per_{person}"), 0).unwrap();
+        list.iter().map(|e| format!("{} {}", serde_json::to_value(e).unwrap()["id"].as_str().unwrap(), serde_json::to_value(e).unwrap()["data"]["name"].as_str().unwrap_or("-"))).collect::<Vec<_>>()
+    };
+    assert_eq!(seen("ada"), ["e1 Box", "e3 -", "e2 -"]);
+    assert_eq!(seen("boss"), ["e2 Box", "e1 -"]);
+    assert_eq!(seen("bob"), ["e1 Box", "e2 -"], "on the machine already");
+    assert_eq!(seen("cyd"), ["e1 -", "e2 -"], "their key was taken off before");
+    assert_eq!(seen("mia"), [""; 0]);
 }

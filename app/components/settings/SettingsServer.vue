@@ -126,8 +126,7 @@ const menu = computed<MenuItem[]>(() => [
       </SettingsGroup>
 
       <SettingsServerServices v-if="server.look?.state === 'ok'" />
-      <SettingsServerEnvs v-if="server.isAdmin" />
-      <SettingsGroup v-else :title="t('settings.server.envs.title')" :note="t('settings.server.envs.member')" />
+      <SettingsServerEnvs />
     </template>
   </SettingsSection>
 </template>

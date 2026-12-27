@@ -114,7 +114,7 @@ function takeBack(i: Invite) {
         </SettingsGroup>
 
         <SettingsGroup :title="t('dashboard.people.invites')" :note="data.invites.length ? undefined : t('dashboard.people.noInvites')">
-          <SettingsItem v-for="i in data.invites" :key="i.id" :name="i.label || t(`dashboard.roles.${i.role}`)" :meta="[t(`dashboard.roles.${i.role}`), t('dashboard.people.expires', { when: fullDateTime(i.expiresAt) })]">
+          <SettingsItem v-for="i in data.invites" :key="i.id" :name="i.label || t(`dashboard.roles.${i.role}`)" :meta="[t(`dashboard.roles.${i.role}`), i.envs.length ? t('dashboard.people.gives', { names: i.envs.join(', ') }) : null, t('dashboard.people.expires', { when: fullDateTime(i.expiresAt) })]">
             <UiButton variant="ghost" :disabled="!!busy" @click="takeBack(i)">{{ t('dashboard.people.takeBack') }}</UiButton>
           </SettingsItem>
         </SettingsGroup>

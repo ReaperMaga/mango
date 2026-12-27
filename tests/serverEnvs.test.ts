@@ -11,7 +11,7 @@ import assert from 'node:assert/strict'
 import type { EnvHost } from '../app/types/ipc.ts'
 import type { EnvDestination, ServerSync, SyncedEnv, SyncedEnvData, SyncedEnvs } from '../app/types/mangoCloud.ts'
 import {
-  elsewhere, emptySync, markRemoved, normalizeSync, offers, planSync, readEntries, sameEnv, settle, takeIn, type SyncStep,
+  askFrom, elsewhere, emptySync, markRemoved, normalizeSync, offers, planSync, readEntries, sameEnv, settle, takeIn, type SyncStep,
 } from '../app/utils/serverEnvs.ts'
 
 const incus = (id: string, ssh: string, more: Partial<EnvHost> = {}): EnvHost => ({
@@ -25,16 +25,31 @@ class Server {
   list = new Map<string, SyncedEnv>()
   /** Whose key the server has where: it may only be asked to go where it was let in. */
   letIn = new Set<string>()
-  since(rev: number): SyncedEnvs {
-    return structuredClone({ rev: this.rev, envs: [...this.list.values()].filter(e => e.rev > (rev > this.rev ? 0 : rev)) })
+  owners = new Map<string, string>()
+  guests = new Map<string, { rev: number; allowed: boolean }>()
+  since(rev: number, person = 'ada'): SyncedEnvs {
+    const from = rev > this.rev ? 0 : rev
+    return structuredClone({
+      rev: this.rev,
+      envs: [...this.list.values()].flatMap((e): SyncedEnv[] => {
+        const [owner, guest] = [this.owners.get(e.id)!, this.guests.get(`${e.id} ${person}`)]
+        if (owner !== person && !guest) return []
+        if (owner !== person && !guest!.allowed) return guest!.rev > from ? [{ id: e.id, rev: guest!.rev, updatedAt: 0, updatedBy: '', data: null, access: null }] : []
+        const access = { owner: owner === person ? null : { handle: owner, name: owner }, people: [] }
+        return Math.max(e.rev, guest?.rev ?? 0) > from ? [{ ...e, access }] : []
+      }),
+    })
   }
-  put(id: string, base: number, data: SyncedEnvData | null) {
+  put(id: string, base: number, data: SyncedEnvData | null, person = 'ada') {
     const now = this.list.get(id) ?? null
+    if (now) assert.equal(this.owners.get(id), person, 'only the owner changes it')
     if (base !== (now?.rev ?? 0)) return { entry: structuredClone(now), conflict: true }
-    const e: SyncedEnv = { id, rev: ++this.rev, updatedAt: 0, updatedBy: 'ada', data: structuredClone(data) }
+    const e: SyncedEnv = { id, rev: ++this.rev, updatedAt: 0, updatedBy: person, data: structuredClone(data), access: { owner: null, people: [] } }
     this.list.set(id, e)
+    this.owners.set(id, person)
     return { entry: structuredClone(e), conflict: false }
   }
+  allow(id: string, person: string, allowed: boolean) { this.guests.set(`${id} ${person}`, { rev: ++this.rev, allowed }) }
   names() { return [...this.list.values()].filter(e => e.data).map(e => e.data!.name).sort() }
 }
 
@@ -44,6 +59,7 @@ class Computer {
   server: Server
   hosts: EnvHost[]
   config: Record<string, Partial<EnvDestination>>
+  person = 'ada'
   constructor(server: Server, hosts: EnvHost[], config: Record<string, Partial<EnvDestination>> = {}) {
     this.server = server
     this.hosts = hosts
@@ -55,7 +71,8 @@ class Computer {
   host(id: string) { return this.hosts.find(h => h.id === id)! }
   /** One look, as `stores/mangoCloud.ts` does it. */
   look() {
-    this.sync = takeIn(this.sync, this.server.since(this.sync.rev))
+    const from = askFrom(this.sync)
+    this.sync = takeIn(this.sync, this.server.since(from, this.person), from)
     const plan = planSync(this.sync, this.hosts, this.dests())
     this.sync = plan.sync
     this.did = plan.steps
@@ -74,7 +91,7 @@ class Computer {
   put(envId: string, base: number, data: SyncedEnvData | null, shared = false) {
     const link = this.sync.links.find(l => l.envId === envId)
     const h = data ? this.hosts.find(x => x.id === (link?.hostId ?? envId)) ?? null : null
-    const a = this.server.put(envId, base, data)
+    const a = this.server.put(envId, base, data, this.person)
     this.sync = settle(this.sync, envId, a.entry, a.conflict, h, shared)
   }
   offers() { return offers(this.sync, this.hosts, this.dests()) }
@@ -112,6 +129,64 @@ test('the first look shares and adds nothing by itself; a click does', () => {
   assert.deepEqual(b.look(), [])
   assert.deepEqual(b.offers(), { share: [], add: [] })
   assert.equal(b.sync.links[0]?.envId, 'forge')
+})
+
+/** A computer of someone who is let in, not of the owner. */
+const guest = (s: Server, hosts: EnvHost[]) => Object.assign(new Computer(s, hosts), { person: 'mia' })
+
+test('someone else\'s is there once they let one in, follows them, and goes when they take one out', () => {
+  const s = new Server()
+  const a = new Computer(s, [incus('forge', 'ops@forge.dev')])
+  a.share('forge')
+  const m = guest(s, [])
+  assert.deepEqual([m.look(), m.offers().add], [[], []])
+  s.allow('forge', 'mia', true)
+  m.look()
+  assert.deepEqual(m.offers().add.map(e => [e.id, e.access?.owner?.name]), [['forge', 'ada']])
+  m.add('forge'); m.look()
+
+  m.edit('forge', { name: 'Ada\'s' })
+  assert.deepEqual(m.look(), [], 'a name of one\'s own stays here')
+  a.edit('forge', { name: 'Forge' }); a.look()
+  assert.deepEqual([m.look(), m.host('forge').name], [['save'], 'Forge'])
+
+  s.allow('forge', 'mia', false)
+  assert.deepEqual([m.look(), m.hosts], [['drop'], []])
+  assert.deepEqual(m.offers(), { share: [], add: [] })
+  assert.deepEqual(a.look(), [])
+})
+
+test('someone else\'s entry for a machine of one\'s own changes nothing here, and hears nothing', () => {
+  const s = new Server()
+  const a = new Computer(s, [incus('forge', 'ops@forge.dev')])
+  a.share('forge')
+  s.allow('forge', 'mia', true)
+  const m = guest(s, [incus('mine', 'ops@forge.dev')])
+  assert.deepEqual([m.look(), m.host('mine').name, m.offers()], [[], 'mine', { share: [], add: [] }], 'met, not offered twice')
+  a.edit('forge', { name: 'Forge' }); a.look()
+  m.edit('mine', { name: 'Mine' })
+  assert.deepEqual([m.look(), m.host('mine').name], [[], 'Mine'])
+  const met = m.sync
+  m.remove('mine')
+  assert.deepEqual([m.look(), s.names(), m.offers().add.map(e => e.id)], [[], ['Forge'], ['forge']])
+
+  Object.assign(m, { sync: met, hosts: [incus('mine', 'ops@forge.dev')] })
+  a.edit('forge', { ssh: 'ops@new.dev' }); a.look()
+  assert.deepEqual([m.look(), m.host('mine').ssh, m.sync.links], [[], 'ops@forge.dev', []], 'two machines now')
+})
+
+test('a list read before entries had owners is read again, whole', () => {
+  const s = new Server()
+  const a = new Computer(s, [incus('forge', 'ops@forge.dev')])
+  a.share('forge')
+  const m = guest(s, [])
+  s.allow('forge', 'mia', true)
+  m.look()
+  const old = { ...m.sync, entries: [...m.sync.entries, { ...m.sync.entries[0]!, id: 'other' }].map(({ access, ...e }) => e) }
+  m.sync = normalizeSync(JSON.parse(JSON.stringify(old)))
+  assert.equal(askFrom(m.sync), 0)
+  m.look()
+  assert.deepEqual([askFrom(m.sync), m.sync.entries.map(e => e.id)], [s.rev, ['forge']])
 })
 
 test('an environment joined from a link is never offered', () => {
@@ -249,6 +324,7 @@ test('a server set back to an older copy takes nothing away', () => {
   const old = new Server()
   old.rev = s.rev
   old.list = structuredClone(s.list)
+  old.owners = new Map(s.owners)
   a.share('late')
   a.edit('forge', { name: 'Forge' })
   a.look()

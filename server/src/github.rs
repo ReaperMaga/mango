@@ -686,15 +686,18 @@ async fn check(state: &AppState, person: &str, member: Member) -> Result<bool, A
                 if tx.execute(sql, (&who, asked_with))? == 0 {
                     return Ok(None);
                 }
-                end_sign_ins(tx, &who).map(Some)
+                end_sign_ins(tx, &who)?;
+                Ok(Some(()))
             })
             .await?;
-            let Some(keys) = ended else { return Ok(true) };
+            if ended.is_none() {
+                return Ok(true);
+            }
             eprintln!("github: {person} is no longer let in by an organisation; everything they had here has ended");
             // Machines may take long to answer, and the person need not wait for it.
             let (state, person) = (state.clone(), person.to_string());
             state.tasks.clone().spawn(async move {
-                match after_end(&state, &person, keys).await {
+                match after_end(&state, &person, &person).await {
                     Ok(missed) if !missed.is_empty() => eprintln!("github: could not take {person}'s SSH keys off {}", missed.join(", ")),
                     Ok(_) => {}
                     Err(e) => eprintln!("github: {}", e.message),

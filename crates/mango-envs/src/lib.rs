@@ -57,7 +57,7 @@ pub mod text;
 pub mod token;
 
 pub use ctx::{Ctx, Shell};
-pub use dispatch::{dispatch, is_command};
+pub use dispatch::{dispatch, is_command, COMMANDS};
 
 use serde::{Deserialize, Serialize};
 

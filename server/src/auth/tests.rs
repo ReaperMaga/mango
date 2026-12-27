@@ -323,29 +323,6 @@ async fn codes_can_not_be_guessed_at_leisure_and_run_out() {
 }
 
 #[tokio::test]
-async fn whose_keys_come_off_the_machines() {
-    let s = Server::new();
-    let other = KEY.replace("Hh8g", "Hh8h");
-    for (person, role) in [("ada", "admin"), ("ben", "admin"), ("mel", "member")] {
-        s.person(person, person, role);
-    }
-    s.device("per_ada", "dev_1", Some(KEY));
-    s.device("per_ada", "dev_2", Some(&other));
-    s.device("per_ben", "dev_3", Some(&other));
-    // A member claiming someone's key keeps nothing alive.
-    s.device("per_mel", "dev_4", Some(KEY));
-    let keys = |person: &str| {
-        let person = person.to_string();
-        s.state.db.blocking(move |c| devices::keys_nobody_else_has(c, &person).map_err(|_| "no".to_string())).unwrap()
-    };
-    assert_eq!(keys("per_ada"), [KEY.to_string()]);
-    let one = |id: &str| s.state.db.blocking(|c| end_device(c, id).map_err(|_| "no".to_string())).unwrap();
-    assert_eq!(one("dev_1").as_deref(), Some(KEY));
-    assert_eq!(one("dev_2"), None);
-    assert_eq!(one("dev_3"), Some(other));
-}
-
-#[tokio::test]
 async fn long_connections_learn_that_a_sign_in_ended() {
     let s = Server::new();
     let ada = s.person("ada", "Ada", "admin");

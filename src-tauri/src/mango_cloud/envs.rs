@@ -267,6 +267,33 @@ pub async fn mango_cloud_put(app: AppHandle, id: String, base: i64, data: Option
     done
 }
 
+/* ---------- who else is let in ---------- */
+
+/// Who is let in to the person's own environment `id`, and who else is on the server.
+#[tauri::command]
+pub async fn mango_cloud_people(app: AppHandle, id: String) -> Result<Value, String> {
+    valid_id(&id)?;
+    let (http, _) = Http::of(&app).await?;
+    Ok(http.ask(Method::GET, &format!("/api/envs/{id}/people"), None).await?)
+}
+
+/// Let `person` in to it, or take them out again. Their computers' keys are the server's to take off the machine.
+#[tauri::command]
+pub async fn mango_cloud_let_in(app: AppHandle, id: String, person: String, allow: bool) -> Result<Value, String> {
+    valid_id(&id)?;
+    if !valid_person(&person) {
+        return Err("That is not a person's id.".into());
+    }
+    let (http, _) = Http::of(&app).await?;
+    let how = if allow { Method::PUT } else { Method::DELETE };
+    Ok(http.ask(how, &format!("/api/envs/{id}/people/{person}"), None).await?)
+}
+
+/// `per_…`: it goes into a path.
+fn valid_person(id: &str) -> bool {
+    (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
 /* ---------- where an entry really goes ---------- */
 
 #[derive(Debug, Serialize)]
@@ -327,6 +354,10 @@ mod tests {
         assert!(valid_id("0b1c-22").is_ok());
         for bad in ["", "../x", "a/b", "-x", "mango-cloud", "a.b"] {
             assert!(valid_id(bad).is_err(), "{bad}");
+        }
+        assert!(valid_person("per_0a1b2c3d4e5f"));
+        for bad in ["", "../x", "a/b", "per_1?x"] {
+            assert!(!valid_person(bad), "{bad}");
         }
         assert!(valid_pin(&pin(1)));
         for bad in ["", "ssh-ed25519", "ssh-dss AAAAB3NzaC1yc2EAAAADAQABAAABAQDAAAAAAAAAAAAAAAAA", &format!("{}\n* {}", pin(1), pin(2)), &format!("{} x", pin(1))] {

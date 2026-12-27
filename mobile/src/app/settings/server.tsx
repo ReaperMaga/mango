@@ -17,7 +17,7 @@ import { Banner, Button, EmptyState, haptic, icon, ListRow, ListSection, Sheet, 
 
 /**
  * Settings > Mango Cloud: this phone as a client of one. Its address and a code to compare in the browser; then who is
- * signed in and, for an admin, the server's environments to add to this phone. Everything else is the dashboard's, a tap away.
+ * signed in and the server's environments they may use, to add to this phone. Everything else is the dashboard's, a tap away.
  */
 export default function ServerSettings() {
   const tr = useT()
@@ -148,14 +148,12 @@ function Connected({ account }: { account: ServerAccount }) {
       {problem
         ? <Banner tone="error" message={sayText(problem, tr)} action={<Button label={tr('common.actions.retry')} size="sm" loading={looking} onPress={() => void useServer.getState().look()} />} />
         : null}
-      <ListSection title={hostOf(url)} footer={isAdmin(me) ? undefined : tr('m.server.forMembers')}>
+      <ListSection title={hostOf(url)} footer={seen && !seen.envs ? tr('m.server.forMembers') : undefined}>
         <ListRow title={me.name} subtitle={me.handle} leading={<User {...gray} />} detail={tr(ROLE[me.role])} />
         {seen?.lore ? <ListRow title={tr('m.server.lore')} subtitle={seen.lore} subtitleMono subtitleLines={2} /> : null}
         <ListRow title={tr('m.server.dashboard')} leading={<ExternalLink {...gray} />} accessory="none" onPress={() => { Linking.openURL(url).catch(() => {}) }} />
       </ListSection>
-      {isAdmin(me)
-        ? seen?.envs ? <Envs account={account} /> : problem ? null : <Status label={tr('m.server.asking')} tone="busy" />
-        : null}
+      {seen?.envs ? <Envs account={account} /> : seen || problem ? null : <Status label={tr('m.server.asking')} tone="busy" />}
       <Leave account={account} />
     </>
   )
@@ -184,19 +182,20 @@ function Envs({ account }: { account: ServerAccount }) {
       setFailed({ name: data.name, why: messageOf(e) })
     }
   }
+  const admin = isAdmin(account.me)
   const DO: Record<Exclude<ServerRow['state'], 'here'>, { label: Key; named: Key; hint?: Key }> = {
     add: { label: 'common.actions.add', named: 'm.server.addNamed' },
     again: { label: 'm.server.letIn', named: 'm.server.letInNamed', hint: 'm.server.letInHint' },
     moved: { label: 'agents.row.update', named: 'm.server.updateNamed', hint: 'm.server.movedHint' },
   }
 
-  if (!rows.length && !gone.length) return <EmptyState title={tr('m.server.noEnvs')} body={tr('m.server.noEnvsHint')} />
+  if (!rows.length && !gone.length) return <EmptyState title={tr('m.server.noEnvs')} body={tr(admin ? 'm.server.noEnvsHint' : 'm.server.noEnvsGiven')} />
   return (
     <>
       {failed ? <Banner tone="error" title={tr('m.server.failed', { name: failed.name })} message={failed.why} onDismiss={() => setFailed(null)} /> : null}
       {rows.length
         ? (
-            <ListSection title={tr('m.server.envs')} footer={tr('m.server.envsHint')}>
+            <ListSection title={tr('m.server.envs')} footer={[tr('m.server.envsHint'), admin ? tr('m.server.envsNew') : null].filter(Boolean).join(' ')}>
               {rows.map((row) => {
                 const Icon = row.data.kind === 'machine' ? Laptop : Server
                 const act = row.state === 'here' ? null : DO[row.state]
@@ -204,7 +203,7 @@ function Envs({ account }: { account: ServerAccount }) {
                   <ListRow
                     key={row.id}
                     title={row.data.name}
-                    subtitle={tr(act?.hint ?? (row.data.kind === 'machine' ? 'm.server.machine' : 'm.server.incus'))}
+                    subtitle={[tr(act?.hint ?? (row.data.kind === 'machine' ? 'm.server.machine' : 'm.server.incus')), row.owner && tr('m.server.by', { name: row.owner })].filter(Boolean).join(' · ')}
                     leading={<Icon {...gray} />}
                     detail={act ? undefined : tr('m.server.here')}
                     trailing={act

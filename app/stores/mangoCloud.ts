@@ -1,11 +1,11 @@
 import { defineStore } from 'pinia'
 import type { EnvHost } from '~/types/ipc'
-import type { EnvDestination, ServerAccount, ServerAsked, ServerLook, ServerSync, SyncedEnv } from '~/types/mangoCloud'
+import type { EnvDestination, EnvGuests, EnvGuestsChange, ServerAccount, ServerAsked, ServerLook, ServerSync, SyncedEnv } from '~/types/mangoCloud'
 import { t } from '~/i18n'
 import { call, on, openExternal } from '~/composables/useBackend'
 import { useEnvironments } from '~/stores/environments'
 import {
-  elsewhere, emptySync, markRemoved, normalizeSync, offers, planSync, settle, takeIn, unlink, type EnvOffers, type SyncStep,
+  askFrom, elsewhere, emptySync, isMine, markRemoved, normalizeSync, offers, planSync, settle, takeIn, unlink, type EnvOffers, type SyncStep,
 } from '~/utils/serverEnvs'
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -56,6 +56,9 @@ export const useMangoCloud = defineStore('mangoCloud', {
     isAdmin: s => !!s.account && s.account.me.role !== 'member',
     offers(): EnvOffers {
       return offers(this.sync, useEnvironments().hosts, this.destinations)
+    },
+    entryOf(): (envId: string) => SyncedEnv | null {
+      return envId => this.sync.entries.find(e => e.id === envId) ?? null
     },
     linkOf(): (hostId: string) => ServerSync['links'][number] | null {
       return hostId => this.sync.links.find(l => l.hostId === hostId) ?? null
@@ -160,7 +163,8 @@ export const useMangoCloud = defineStore('mangoCloud', {
         if (!this.account) return
         this.looking = true
         try {
-          this.look = await call('mango_cloud_look', { since: this.sync.rev })
+          const from = askFrom(this.sync)
+          this.look = await call('mango_cloud_look', { since: from })
           const read = this.look.envs
           if (this.look.me && this.account) this.account = { ...this.account, me: this.look.me }
           const envs = useEnvironments()
@@ -169,7 +173,7 @@ export const useMangoCloud = defineStore('mangoCloud', {
           if (this.look.state !== 'ok' || !read) return
           let steps: SyncStep[] = []
           await this.note((s) => {
-            const plan = planSync(takeIn(s, read), envs.hosts, this.destinations)
+            const plan = planSync(takeIn(s, read, from), envs.hosts, this.destinations)
             steps = plan.steps
             return plan.sync
           })
@@ -246,7 +250,7 @@ export const useMangoCloud = defineStore('mangoCloud', {
         await envs.load()
         // Known here under another name: in step from now on, with the server's last word on its name.
         await this.note(s => settle(s, envId, e, false, host))
-        if (known) await this.run({ kind: 'save', host: { ...host, name: e.data.name } })
+        if (known && isMine(e)) await this.run({ kind: 'save', host: { ...host, name: e.data.name } })
         await envs.load()
         void envs.refreshHost(host.id).catch(() => {})
       })
@@ -281,6 +285,20 @@ export const useMangoCloud = defineStore('mangoCloud', {
         if (answer.conflict) throw new Error(t(answer.entry?.data ? 'settings.server.envs.changedThere' : 'settings.server.envs.goneThere'))
         if (useEnvironments().host(hostId)?.knownHosts) await this.leave(hostId, true)
       })
+    },
+
+    /** Who is let in to one's own on the server, and who else is there. */
+    people(envId: string): Promise<EnvGuests> {
+      return call('mango_cloud_people', { id: envId })
+    },
+    /** Let someone in, or take them out again. */
+    async letIn(envId: string, person: string, allow: boolean): Promise<EnvGuestsChange> {
+      const now = await call('mango_cloud_let_in', { id: envId, person, allow })
+      // The names at its row, without waiting for the next look.
+      await inTurn(() => this.note(s => ({
+        ...s, entries: s.entries.map(e => (e.id === envId ? { ...e, access: { owner: null, people: now.people.map(p => p.name) } } : e)),
+      })))
+      return now
     },
 
     /** One's own entry was removed from Environments: the server is told, now or when it is back. */

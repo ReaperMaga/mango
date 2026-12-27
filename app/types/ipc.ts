@@ -5,7 +5,7 @@
  * Rust structs serialize with #[serde(rename_all = "camelCase")].
  */
 
-import type { EnvDestination, ServerAccount, ServerAsked, ServerLook, ServerPut, ServerSync, SyncedEnvData } from './mangoCloud'
+import type { EnvAccess, EnvDestination, EnvGuests, EnvGuestsChange, ServerAccount, ServerAsked, ServerLook, ServerPut, ServerSync, SyncedEnvData } from './mangoCloud'
 import type { TranscriptTail } from '~/agents/types'
 import type { AgentId, Attachment, CliAgentId, ProviderId } from '~/types/chat'
 
@@ -1308,6 +1308,8 @@ export interface EnvHost {
    * (`env_machine_setup`); everything else signs in as its agent user with a key Mango made for it.
    */
   machine?: EnvMachine | null
+  /** Who is in it. Only from Mango Cloud's dashboard, where someone else may own it: then they alone change it. */
+  access?: EnvAccess | null
 }
 
 /** A single machine (see `EnvHost.machine`). */
@@ -2384,6 +2386,10 @@ export interface Commands {
   mango_cloud_drop: [{ hostId: string; signOff: boolean }, void]
   /** Sends a change made on revision `base` (null removes the entry for everyone). `letIn`: first puts the server's key there, over host `letIn`. */
   mango_cloud_put: [{ id: string; base: number; data: SyncedEnvData | null; letIn?: string | null }, ServerPut]
+  /** Who is let in to one's own environment `id` there, and who else is on the server. */
+  mango_cloud_people: [{ id: string }, EnvGuests]
+  /** Lets `person` in to it, or takes them out again, with their computers' keys. */
+  mango_cloud_let_in: [{ id: string; person: string; allow: boolean }, EnvGuestsChange]
   /** Where each of the user's own servers and machines really goes (`ssh -G`; connects to nothing). */
   mango_cloud_destinations: [Record<string, never>, EnvDestination[]]
 

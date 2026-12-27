@@ -571,12 +571,14 @@ async fn look(app: &AppHandle, since: i64) -> Result<Look, Fail> {
     let (http, saved) = Http::of(app).await?;
     let about = http.ask(Method::GET, "/api/state", None).await?;
     let me = about.get("me").and_then(|m| Me::deserialize(m).ok()).ok_or(Fail::SignedOut)?;
-    let admin = matches!(me.role.as_str(), "owner" | "admin");
     let since = format!("/api/sync/envs?since={}", since.max(0));
-    let (server, envs) = tokio::join!(http.ask(Method::GET, "/api/server", None), async {
-        if admin { http.ask(Method::GET, &since, None).await.map(Some) } else { Ok(None) }
-    });
-    let (server, envs) = (server?, envs?);
+    let (server, envs) = tokio::join!(http.ask(Method::GET, "/api/server", None), http.ask(Method::GET, &since, None));
+    let envs = match envs {
+        // Before entries had owners, a server had none for its members.
+        Err(Fail::Refused { status: StatusCode::FORBIDDEN, .. }) => None,
+        all => Some(all?),
+    };
+    let server = server?;
     if me != saved.me {
         let (app, me) = (app.clone(), me.clone());
         blocking(move || update(&app, |s| s.me = me)).await.map_err(Fail::Offline)?;

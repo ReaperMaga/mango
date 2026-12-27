@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { ChevronRight, Plus, Server } from 'lucide-vue-next'
+import { accessWord, isGuest } from '~/composables/envAccess'
 import { type EnvAt, readTools } from '~/composables/envActions'
 import { envState } from '~/composables/envProjects'
-import { hostState, instanceKey, shareDay, shareExpired, useEnvironments } from '~/stores/environments'
+import { hostState, instanceKey, shareDay, shareExpired, singleOf, useEnvironments } from '~/stores/environments'
 import { useEnvJobs } from '~/stores/envJobs'
 import type { EnvHost } from '~/types/ipc'
+import { SURFACE } from '~/utils/surface'
 import { useNow } from '~/utils/time'
 import SettingsGroup from '~/components/settings/SettingsGroup.vue'
 import SettingsSection from '~/components/settings/SettingsSection.vue'
@@ -12,7 +14,7 @@ import EnvRow from './EnvRow.vue'
 
 /**
  * The first page of Settings > Environments: the user's machines, each server with its environments on its tree line and a
- * single machine as the one environment it is, then what others shared. Every environment says one thing: how it stands.
+ * single machine as the one environment it is, then what others let this person use on a server, then what others shared. Every environment says one thing: how it stands.
  */
 const props = defineProps<{ active: boolean }>()
 
@@ -21,7 +23,16 @@ const envs = useEnvironments()
 const jobs = useEnvJobs()
 const now = useNow()
 
-const own = computed(() => envs.hosts.filter(h => !h.direct))
+const adds = computed(() => SURFACE.adds())
+const own = computed(() => envs.hosts.filter(h => !h.direct && !isGuest(h)))
+const given = computed(() => envs.hosts.filter(isGuest))
+const joined = computed(() => envs.joined.filter(h => !isGuest(h)))
+const lists = computed(() => [
+  { key: 'own', title: t('envs.home.machines'), hosts: own.value },
+  { key: 'given', title: t('envs.access.given'), hosts: given.value },
+].filter(l => l.hosts.length))
+/** Who else has one, where that is known and there is someone. */
+const who = (h: EnvHost) => (h.access?.owner || h.access?.people.length ? accessWord(h.access) : null)
 /** Its environments, with those still being created that it does not list yet. */
 const kids = (h: EnvHost): EnvAt[] => {
   const listed = (envs.instances[h.id] ?? []).map(i => i.name)
@@ -78,7 +89,7 @@ const tried = new Set<string>()
 <template>
   <SettingsSection :title="t('envs.common.title')" :description="t('envs.home.description')">
     <template #title><span data-page-title tabindex="-1">{{ t('envs.common.title') }}</span></template>
-    <template #actions>
+    <template v-if="adds" #actions>
       <UiButton @click="envs.openJoin()">{{ t('envs.home.join') }}</UiButton>
       <UiButton variant="primary" @click="addMachine">{{ t('envs.home.addMachine') }}</UiButton>
     </template>
@@ -87,38 +98,43 @@ const tried = new Set<string>()
       <div v-for="n in 2" :key="n" class="m-it" aria-hidden="true"><i class="eh__bone" /><i class="eh__bone" /></div>
     </SettingsGroup>
 
-    <SettingsGroup v-else-if="own.length" :title="t('envs.home.machines')">
-      <template v-for="h in own" :key="h.id">
-        <EnvRow v-if="h.machine" :at="{ hostId: h.id, instance: h.machine.instance }" />
-        <div v-else class="mach">
-          <button type="button" class="m-it is-go" :data-row="h.id" @click="envs.select(h.id)">
-            <Server aria-hidden="true" />
-            <span class="m-cut">{{ h.name }}</span>
-            <span class="m-it__d m-cut">{{ sshLine(h) }}</span>
-            <span class="m-it__e">
-              <UiStatus v-if="serverWord(h)" :tone="serverWord(h)!.tone">{{ serverWord(h)!.label }}</UiStatus>
-              <ChevronRight aria-hidden="true" />
-            </span>
-          </button>
-          <template v-if="ready(h.id)">
-            <EnvRow v-for="(at, i) in kids(h)" :key="at.instance" :at="at" kid :first="i === 0" />
-            <button type="button" class="m-it is-kid is-go" :style="{ '--d': 1 }" aria-haspopup="dialog" @click="create(h.id)">
-              <UiTreeLines last :first="!kids(h).length" />
-              <Plus aria-hidden="true" /><span class="eh__new">{{ t('envs.home.new') }}</span>
+    <template v-else-if="lists.length">
+      <SettingsGroup v-for="l in lists" :key="l.key" :title="l.title">
+        <template v-for="h in l.hosts" :key="h.id">
+          <EnvRow v-if="singleOf(h)" :at="{ hostId: h.id, instance: singleOf(h)! }" :detail="who(h) ?? undefined" />
+          <div v-else class="mach">
+            <button type="button" class="m-it is-go" :data-row="h.id" @click="envs.select(h.id)">
+              <Server aria-hidden="true" />
+              <span class="m-cut">{{ h.name }}</span>
+              <span class="m-it__d m-cut">{{ [sshLine(h), who(h)].filter(Boolean).join(' · ') }}</span>
+              <span class="m-it__e">
+                <UiStatus v-if="serverWord(h)" :tone="serverWord(h)!.tone">{{ serverWord(h)!.label }}</UiStatus>
+                <ChevronRight aria-hidden="true" />
+              </span>
             </button>
-          </template>
-        </div>
-      </template>
-    </SettingsGroup>
+            <template v-if="ready(h.id)">
+              <EnvRow v-for="(at, i) in kids(h)" :key="at.instance" :at="at" kid :first="i === 0" />
+              <button type="button" class="m-it is-kid is-go" :style="{ '--d': 1 }" aria-haspopup="dialog" @click="create(h.id)">
+                <UiTreeLines last :first="!kids(h).length" />
+                <Plus aria-hidden="true" /><span class="eh__new">{{ t('envs.home.new') }}</span>
+              </button>
+            </template>
+          </div>
+        </template>
+      </SettingsGroup>
+    </template>
     <SettingsGroup v-else :title="t('envs.home.machines')">
       <div class="eh__empty">
-        <p>{{ t('envs.home.empty') }}</p>
-        <p>{{ t('envs.home.emptyNeeds') }}</p>
+        <template v-if="adds">
+          <p>{{ t('envs.home.empty') }}</p>
+          <p>{{ t('envs.home.emptyNeeds') }}</p>
+        </template>
+        <p v-else>{{ t('envs.access.nothing') }}</p>
       </div>
     </SettingsGroup>
 
-    <SettingsGroup v-if="envs.joined.length" :title="t('envs.common.sharedWithYou')">
-      <EnvRow v-for="h in envs.joined" :key="h.id" :at="{ hostId: h.id, instance: h.direct!.instance }" :detail="shareLine(h)" />
+    <SettingsGroup v-if="joined.length" :title="t('envs.common.sharedWithYou')">
+      <EnvRow v-for="h in joined" :key="h.id" :at="{ hostId: h.id, instance: h.direct!.instance }" :detail="shareLine(h)" />
     </SettingsGroup>
   </SettingsSection>
 </template>

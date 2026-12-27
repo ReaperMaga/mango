@@ -41,6 +41,10 @@ describe('the server\'s environments beside this phone\'s', () => {
     expect(serverRows([], [taken], AT)).toEqual({ rows: [], gone: [] })
     expect(serverRows([entry('srv-1', null)], [own({ id: 'srv-1' })], AT).gone).toEqual([])
   })
+  it('says whose one is when it is someone else\'s', () => {
+    const at = (access: SyncedEnv['access']) => serverRows([{ ...entry('srv-1', data()), access }], [], AT).rows[0]?.owner
+    expect([at({ owner: { handle: 'ada', name: 'Ada' }, people: [] }), at({ owner: null, people: ['Ben'] }), at(undefined)]).toEqual(['Ada', null, null])
+  })
   it('leaves out an id that cannot be part of a path', () => {
     expect(serverRows([entry('../x', data())], [], AT).rows).toEqual([])
   })

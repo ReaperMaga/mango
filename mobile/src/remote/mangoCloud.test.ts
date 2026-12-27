@@ -77,15 +77,17 @@ describe('asking a Mango Cloud', () => {
     expect(await server({ '/api/devices/d': [404, { error: { message: 'gone' } }] }).client.leave({ url: AT, token: 't' }, 'd')).toEqual([])
     await expect(server({ '/api/devices/d': [500, null] }).client.leave({ url: AT, token: 't' }, 'd')).rejects.toThrow('(500)')
   })
-  it('reads no list for a member, and none when it was refused', async () => {
+  it('reads the list for a member too, and none from an older server that refuses it', async () => {
     const lore = [200, { state: 'stopped', url: 'lores://x' }] as [number, unknown]
-    const member = server({ '/api/state': [200, { ...STATE, me: { ...ME, role: 'member' } }], '/api/lore': lore })
-    expect(await member.client.look({ url: AT, token: 't' })).toMatchObject({ envs: null, lore: null })
-    expect(member.asked.map(a => a.path)).not.toContain('/api/sync/envs?since=0')
-    const refused = server({ '/api/state': [200, { ...STATE, me: ME }], '/api/lore': lore, '/api/sync/envs?since=0': [403, { error: { message: 'no' } }] })
+    const member = { ...STATE, me: { ...ME, role: 'member' } }
+    const given = { id: 'e', rev: 1, updatedAt: 0, updatedBy: 'ada', data: { kind: 'incus', name: 'forge', ssh: 'ops@forge.dev' }, access: { owner: { handle: 'ada', name: 'Ada' }, people: [] } }
+    const list = [200, { rev: 1, envs: [given] }] as [number, unknown]
+    expect(await server({ '/api/state': [200, member], '/api/lore': lore, '/api/sync/envs?since=0': list }).client.look({ url: AT, token: 't' }))
+      .toMatchObject({ lore: null, envs: [{ id: 'e', access: { owner: { name: 'Ada' } } }] })
+    const refused = server({ '/api/state': [200, member], '/api/lore': lore, '/api/sync/envs?since=0': [403, { error: { message: 'no' } }] })
     expect(await refused.client.look({ url: AT, token: 't' })).toMatchObject({ envs: null })
     // An unknown role may do the least.
-    expect(await server({ '/api/state': [200, { ...STATE, me: { ...ME, role: 'root' } }], '/api/lore': lore }).client.look({ url: AT, token: 't' })).toMatchObject({ me: { role: 'member' } })
+    expect(await server({ '/api/state': [200, { ...STATE, me: { ...ME, role: 'root' } }], '/api/lore': lore, '/api/sync/envs?since=0': list }).client.look({ url: AT, token: 't' })).toMatchObject({ me: { role: 'member' } })
   })
   it('opens only its own page', () => {
     expect(allowPage(AT, 'ABCD-EFGH')).toBe(`${AT}/device?code=ABCD-EFGH`)

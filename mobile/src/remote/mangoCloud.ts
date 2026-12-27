@@ -30,7 +30,7 @@ export interface Seen {
   version: string
   /** Lore's address while its server runs there. */
   lore: string | null
-  /** Null for someone who is not an admin there. */
+  /** One's own and those one is let in to. Null from an older server, for someone who is not an admin there. */
   envs: SyncedEnv[] | null
 }
 
@@ -158,16 +158,14 @@ export function createServerClient(send: typeof fetch): ServerClient {
       const { me, version } = await state(url, token)
       if (!me) throw new SignedOut()
       const [envs, lore] = await Promise.all([
-        isAdmin(me)
-          ? ask(url, '/api/sync/envs?since=0', { token }).then(({ json }) => {
-              if (!isObject(json) || !Array.isArray(json.envs)) throw odd(url)
-              return readEntries(json.envs)
-            }, (e) => {
-              // Made a member between the two questions.
-              if (refused(e, 403)) return null
-              throw e
-            })
-          : null,
+        ask(url, '/api/sync/envs?since=0', { token }).then(({ json }) => {
+          if (!isObject(json) || !Array.isArray(json.envs)) throw odd(url)
+          return readEntries(json.envs)
+        }, (e) => {
+          // Before entries had owners, a server had none for its members.
+          if (refused(e, 403)) return null
+          throw e
+        }),
         // What it is for is said without it too.
         ask(url, '/api/lore', { token }).then(({ json }) => (isObject(json) && json.state === 'running' && isText(json.url) && /^lores?:\/\/\S+$/.test(json.url) ? json.url : null), (e) => {
           if (e instanceof SignedOut) throw e

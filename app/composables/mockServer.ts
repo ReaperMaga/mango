@@ -1,13 +1,13 @@
 import type { EnvHost } from '~/types/ipc'
-import type { ServerLook, ServerPerson, ServerSync, SyncedEnv, SyncedEnvData } from '~/types/mangoCloud'
+import type { EnvGuest, ServerLook, ServerPerson, ServerSync, SyncedEnv, SyncedEnvData } from '~/types/mangoCloud'
 
 /**
  * The browser preview's Mango Cloud (`mango_cloud_*`): a server in memory with an entry this computer has too (under
- * another id and an alias) and two it does not have, whose sign-in is allowed by itself after a moment. A word in the
+ * another id and an alias) and two it does not have, one of them someone else's, whose sign-in is allowed by itself after a moment. A word in the
  * address picks what it does:
  *
  * - `nowhere`: no server answers. `refused` / `late`: the sign-in is refused, or runs out.
- * - `member`: the person is no admin. `empty`: no Lore server and no environments. `down`: it goes away once connected.
+ * - `member`: the person is no admin, and let in to one environment (`old`: by a server that has none for members). `empty`: no Lore server and no environments. `down`: it goes away once connected.
  * - `revoked`: it forgets this computer once connected. `locked`: the machines there don't let anyone in.
  */
 interface Context {
@@ -19,6 +19,14 @@ const KEY = 'mango.mock.server'
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms))
 
 interface Kept { url: string; me: ServerPerson; sync: ServerSync | null; rev: number; envs: SyncedEnv[] }
+
+/** Everyone else with an account there. */
+const PEOPLE: EnvGuest[] = [
+  { id: 'per_ada', handle: 'ada', name: 'Ada Marsh' },
+  { id: 'per_ben', handle: 'ben', name: 'Ben Okafor' },
+  { id: 'per_mia', handle: 'mia', name: 'Mia Lindqvist' },
+  { id: 'per_noa', handle: 'noa', name: 'Noa Weiss' },
+]
 
 export function createMockServer(ctx: Context) {
   const read = (): Kept | null => { try { return JSON.parse(localStorage.getItem(KEY) ?? 'null') } catch { return null } }
@@ -34,7 +42,10 @@ export function createMockServer(ctx: Context) {
     data({ name: 'hetzner-ax41', ssh: 'root@203.0.113.24', port: 2222 }),
     data({ name: 'render-farm', ssh: 'ops@render.fruit.dev' }),
     data({ kind: 'machine', name: 'Unity box', ssh: 'ada@unity.fruit.dev', instance: 'unity-box' }),
-  ].map((d, i) => ({ id: `srv-${i + 1}`, rev: i + 1, updatedAt: Date.now(), updatedBy: 'ada', data: d }))
+  ].map((d, i) => ({
+    id: `srv-${i + 1}`, rev: i + 1, updatedAt: Date.now(), updatedBy: i === 2 ? 'ada' : 'you', data: d,
+    access: i === 2 ? { owner: { handle: 'ada', name: 'Ada Marsh' }, people: [] } : { owner: null, people: i ? [] : ['Mia Lindqvist'] },
+  }))
 
   const connected = (): Kept => {
     const k = read()
@@ -68,7 +79,7 @@ export function createMockServer(ctx: Context) {
         pending = null
         if (refused) return 'denied'
         if (late) return 'expired'
-        const envs = empty ? [] : first()
+        const envs = empty ? [] : first().filter(e => !member || e.access?.owner)
         write({ url, me: { id: 'per_0a1b2c3d4e5f', handle: 'you', name: 'You', role: member ? 'member' : 'owner' }, sync: null, rev: envs.length, envs })
         changed()
         return 'connected'
@@ -91,7 +102,8 @@ export function createMockServer(ctx: Context) {
         return {
           ...none, state: 'ok', me: k.me, version: '0.1.0',
           lore: is('empty') ? { state: 'absent', url: null } : { state: 'running', url: `lores://${new URL(k.url).hostname}:41337` },
-          envs: k.me.role === 'member' ? null : { rev: k.rev, envs: k.envs.filter(e => e.rev > args.since) },
+          // Who is in changes without a new revision of the entry: all of them, each time.
+          envs: is('old') && k.me.role === 'member' ? null : { rev: k.rev, envs: k.envs },
         } satisfies ServerLook
       }
       case 'mango_cloud_sync_save': {
@@ -125,9 +137,27 @@ export function createMockServer(ctx: Context) {
         if (args.letIn && is('locked')) throw new Error('fresh-vps refused the SSH sign-in.')
         const now = k.envs.find(e => e.id === args.id) ?? null
         if (args.base !== (now?.rev ?? 0)) return { entry: now, conflict: true }
-        const entry: SyncedEnv = { id: args.id, rev: k.rev + 1, updatedAt: Date.now(), updatedBy: 'you', data: args.data }
+        const entry: SyncedEnv = { id: args.id, rev: k.rev + 1, updatedAt: Date.now(), updatedBy: 'you', data: args.data, access: now?.access ?? { owner: null, people: [] } }
         write({ ...read()!, rev: entry.rev, envs: [...k.envs.filter(e => e.id !== args.id), entry] })
         return { entry, conflict: false }
+      }
+      case 'mango_cloud_people':
+      case 'mango_cloud_let_in': {
+        const k = connected()
+        await wait(300)
+        const env = k.envs.find(e => e.id === args.id)
+        if (!env?.data || env.access?.owner) throw new Error('That environment is not yours on Mango Cloud.')
+        const who = PEOPLE.find(p => p.id === args.person)
+        let inside = env.access?.people ?? []
+        if (who) {
+          inside = [...inside.filter(n => n !== who.name), ...(args.allow ? [who.name] : [])].sort()
+          write({ ...read()!, rev: k.rev + 1, envs: k.envs.map(e => (e === env ? { ...e, access: { owner: null, people: inside } } : e)) })
+        }
+        return {
+          people: PEOPLE.filter(p => inside.includes(p.name)).map(p => ({ ...p, since: Date.now() })),
+          others: PEOPLE.filter(p => !inside.includes(p.name)),
+          ...(who && !args.allow && is('locked') ? { unreachable: [env.data.name] } : {}),
+        }
       }
       case 'mango_cloud_destinations':
         return (await ctx.call('env_hosts', {}) as EnvHost[]).filter(h => !h.direct).map(h => ({

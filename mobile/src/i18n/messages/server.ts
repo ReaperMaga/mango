@@ -31,13 +31,16 @@ export const server = {
   member: ['Member', 'Mitglied', 'Участник'],
   dashboard: ['Open dashboard', 'Dashboard öffnen', 'Открыть панель'],
   lore: ['Lore server', 'Lore-Server', 'Сервер Lore'],
-  forMembers: ['Your account may use the server\'s Lore server and the Planner, in Mango on a computer. Its environments are for admins.', 'Mit deinem Konto kannst du den Lore-Server und den Planner dieses Servers nutzen, in Mango auf einem Computer. Seine Umgebungen sind für Admins.', 'Вашей учётной записи доступны сервер Lore и Planner этого сервера, в Mango на компьютере. Его окружения доступны администраторам.'],
+  forMembers: ['Your account may use the server\'s Lore server and the Planner, in Mango on a computer. This server has environments for admins only. In a newer version their owners can give you access.', 'Mit deinem Konto kannst du den Lore-Server und den Planner dieses Servers nutzen, in Mango auf einem Computer. Umgebungen hat dieser Server nur für Admins. In einer neueren Version können ihre Besitzer dir Zugang geben.', 'Вашей учётной записи доступны сервер Lore и Planner этого сервера, в Mango на компьютере. Окружения на нём доступны только администраторам. В новой версии их владельцы смогут дать вам доступ.'],
 
   /** Its environments. */
   envs: ['On the server', 'Auf dem Server', 'На сервере'],
-  envsHint: ['Adding one lets this phone\'s key in on that machine. New machines are added in the dashboard.', 'Beim Hinzufügen wird der Schlüssel dieses Geräts auf der Maschine zugelassen. Neue Maschinen fügst du im Dashboard hinzu.', 'При добавлении ключ этого телефона получает доступ к машине. Новые машины добавляются в панели.'],
+  envsHint: ['Adding one lets this phone\'s key in on that machine.', 'Beim Hinzufügen wird der Schlüssel dieses Geräts auf der Maschine zugelassen.', 'При добавлении ключ этого телефона получает доступ к машине.'],
+  envsNew: ['Add new machines, and choose who may use yours, in the dashboard.', 'Neue Maschinen und wer deine verwenden darf, legst du im Dashboard fest.', 'Новые машины и доступ к вашим настраиваются в панели.'],
+  by: ['From {name}', 'Von {name}', 'Владелец: {name}'],
   noEnvs: ['No environments on the server yet', 'Auf dem Server gibt es noch keine Umgebungen', 'На сервере пока нет окружений'],
   noEnvsHint: ['Add a machine in the dashboard, then pull down to refresh.', 'Füge im Dashboard eine Maschine hinzu und ziehe dann nach unten, um zu aktualisieren.', 'Добавьте машину в панели, затем потяните вниз, чтобы обновить.'],
+  noEnvsGiven: ['An environment appears here once its owner gives you access.', 'Eine Umgebung erscheint hier, sobald ihr Besitzer dir Zugang gibt.', 'Окружение появится здесь, когда его владелец даст вам доступ.'],
   incus: ['Incus server', 'Incus-Server', 'Сервер Incus'],
   machine: ['Machine', 'Maschine', 'Машина'],
   here: ['On this phone', 'Auf diesem Gerät', 'На этом телефоне'],
@@ -48,8 +51,8 @@ export const server = {
   letInNamed: ['Let this phone in to {name} again', 'Dieses Gerät auf {name} wieder zulassen', 'Вернуть телефону доступ: {name}'],
   updateNamed: ['Update {name}', '{name} aktualisieren', 'Обновить: {name}'],
   failed: ['{name} could not be added', '{name} konnte nicht hinzugefügt werden', 'Не удалось добавить: {name}'],
-  gone: ['Removed from the server', 'Vom Server entfernt', 'Удалены с сервера'],
-  goneHint: ['They stay on this phone until you remove them.', 'Sie bleiben auf diesem Gerät, bis du sie entfernst.', 'Они остаются на телефоне, пока вы их не удалите.'],
+  gone: ['No longer on the server', 'Nicht mehr auf dem Server', 'Больше не на сервере'],
+  goneHint: ['They were removed there, or you no longer have access. They stay on this phone until you remove them.', 'Sie wurden dort entfernt, oder du hast keinen Zugang mehr. Auf diesem Gerät bleiben sie, bis du sie entfernst.', 'Их удалили там, или у вас больше нет доступа. На телефоне они останутся, пока вы их не удалите.'],
 
   /** An environment that came from the server, on its own page. */
   from: ['From', 'Von', 'Откуда'],

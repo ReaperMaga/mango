@@ -10,7 +10,8 @@ use crate::Ctx;
 
 macro_rules! commands {
     ($($module:ident :: $name:ident ( $($arg:ident : $ty:ty),* );)*) => {
-        const COMMANDS: &[&str] = &[$(stringify!($name)),*];
+        /// Every command [`dispatch`] knows.
+        pub const COMMANDS: &[&str] = &[$(stringify!($name)),*];
 
         /// Run `command` with `args`. An unknown command, or arguments that do not fit, is an error a person can read.
         pub async fn dispatch(ctx: &Ctx, command: &str, args: Value) -> Result<Value, String> {
