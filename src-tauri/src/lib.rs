@@ -34,6 +34,7 @@ mod screen;
 mod notify;
 mod plastic;
 mod plugin_data;
+mod plugin_tools;
 mod plugins;
 mod projects;
 mod providers;
@@ -81,6 +82,7 @@ pub fn run() {
         .manage(envs::join::JoinLinkState::default())
         .manage(browser::BrowserState::default())
         .manage(agents_mcp::AgentsMcpState::default())
+        .manage(plugin_tools::PluginToolsState::default())
         .manage(chats::ChatsState::default())
         .manage(lsp::LspState::default())
         .manage(windows::CloseState::default())
@@ -368,6 +370,8 @@ pub fn run() {
             agents_mcp::agents_mcp,
             screen::screen_tool,
             agents_mcp::agent_call_answer,
+            plugin_tools::plugin_tools_mcp,
+            plugin_tools::plugin_tool_answer,
             mcp::mcp_servers,
             mcp::mcp_servers_save,
             mango_cloud::mango_cloud_account,

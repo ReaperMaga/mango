@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 
 use crate::browser::{self, BrowserState};
-use crate::mcp_http::{self, cap, text};
+use crate::mcp_http::{self, cap, text, Words};
 
 /// What a run is handed (`BrowserMcp` in ipc.ts).
 #[derive(Debug, Clone, Serialize)]
@@ -116,8 +116,8 @@ impl mcp_http::Service for Browser {
     fn session(&self, token: &str) -> Option<Session> {
         session_for(&self.app, token)
     }
-    fn info(&self, _session: &Self::Session) -> (&'static str, &'static str, &'static str) {
-        (SERVER_NAME, "Mango browser", INSTRUCTIONS)
+    fn info(&self, _session: &Self::Session) -> (Words, Words, Words) {
+        (SERVER_NAME.into(), "Mango browser".into(), INSTRUCTIONS.into())
     }
     fn tools(&self, _session: &Self::Session) -> Value {
         tools()

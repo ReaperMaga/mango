@@ -10,6 +10,7 @@ import { AGENTS } from '~/types/chat'
 import type {
   Disposable, MangoPluginApi, MenuLocation, PluginColorScheme, PluginDirEntry, PluginMenuItem, PluginSettingsPage, PluginView,
 } from './types'
+import { toolsProblem } from './agentTools'
 import { createPluginData } from './data'
 import { importModule, keptModules } from './modules'
 import { DisposableScope } from './scope'
@@ -153,6 +154,12 @@ export function createApi(host: ApiHost): MangoPluginApi {
     el.textContent = css
     document.head.appendChild(el)
     return scope.add(() => el.remove())
+  }
+
+  /** One MCP server per name, whichever way it is registered. */
+  function freeServerName(name: string) {
+    const taken = [...reg.mcpServers, ...reg.agentTools].find(s => s.name.toLowerCase() === name.toLowerCase())
+    if (taken) throw new Error(`An MCP server "${name}" is registered already${taken.pluginId === id ? '' : ` by ${taken.pluginId}`}.`)
   }
 
   const loadModule = keptModules(async path => importModule(await call('plugins_read', { id, path }), id, path))
@@ -640,9 +647,17 @@ export function createApi(host: ApiHost): MangoPluginApi {
         if (server.transport === 'stdio' ? typeof server.command !== 'string' || !server.command : server.transport === 'http' ? typeof server.url !== 'string' || !/^https?:\/\//i.test(server.url) : true) {
           throw new TypeError('registerMcpServer: a stdio server needs "command", an http server an http(s) "url".')
         }
-        const taken = reg.mcpServers.find(s => s.name.toLowerCase() === server.name.toLowerCase())
-        if (taken) throw new Error(`An MCP server "${server.name}" is registered already${taken.pluginId === id ? '' : ` by ${taken.pluginId}`}.`)
+        freeServerName(server.name)
         return track(reg.mcpServers, owned(server, id, fullId(id, server.name)), 'mcpServers')
+      },
+      registerTools(server) {
+        const problem = toolsProblem(server)
+        if (problem) throw new TypeError(`registerTools: ${problem}`)
+        freeServerName(server.name)
+        const gone = new AbortController()
+        const d = track(reg.agentTools, Object.assign(owned(server, id, fullId(id, server.name)), { gone }), 'agentTools')
+        const stop = scope.add(() => gone.abort())
+        return { dispose() { d.dispose(); stop.dispose() } }
       },
       appendSystemPrompt(text) {
         if (typeof text !== 'string' && typeof text !== 'function') throw new TypeError('appendSystemPrompt takes a string or a getter.')

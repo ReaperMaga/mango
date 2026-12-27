@@ -740,6 +740,8 @@ const mock = (() => {
       case 'screen_tool': return false
       case 'agents_mcp': throw new Error('Simulated agents do not use the agents tools.')
       case 'agent_call_answer': throw new Error('No call is waiting in the browser preview.')
+      case 'plugin_tools_mcp': throw new Error('Simulated agents do not use plugins\' tools.')
+      case 'plugin_tool_answer': throw new Error('No call is waiting in the browser preview.')
       case 'mcp_servers': return mockMcpServers()
       case 'mcp_servers_save': return mockMcpSave(args.servers)
       case 'voice_models': return voiceModels.map(m => ({ ...m }))

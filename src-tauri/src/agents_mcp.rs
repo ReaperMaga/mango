@@ -26,7 +26,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::mcp_http::{self, text};
+use crate::mcp_http::{self, text, Words};
 
 pub const SERVER_NAME: &str = "mango-agents";
 /// Tools that change nothing and spend nothing: they may run without asking.
@@ -43,13 +43,13 @@ const KEEP_ENDED: Duration = Duration::from_secs(30 * 60);
 /// dropped while it went back) can be asked for again with `wait_agent`.
 const KEEP_GIVEN: Duration = Duration::from_secs(10 * 60);
 /// The limit Mango sets on the clients it can (seconds): well above `wait_for`.
-const CLIENT_TIMEOUT_SECS: u64 = 600;
+pub(crate) const CLIENT_TIMEOUT_SECS: u64 = 600;
 
-/// How long one request may wait for the other agent, by the CLI that calls. Each is safely under
+/// How long one request may wait for its answer (`plugin_tools`' too), by the CLI that calls. Each is safely under
 /// that client's own limit with Mango's `CLIENT_TIMEOUT_SECS` set, and under its HTTP client's
 /// fixed cap (300 s for Claude Code's and OpenCode's fetch). Any other client gets 50 s, under the
 /// 60 s that Claude Code and Codex use by default.
-fn wait_for(client: &str) -> Duration {
+pub(crate) fn wait_for(client: &str) -> Duration {
     match client {
         "claude" | "codex" | "opencode" => Duration::from_secs(240),
         _ => Duration::from_secs(50),
@@ -447,7 +447,7 @@ impl mcp_http::Service for Agents {
     fn session(&self, token: &str) -> Option<Session> {
         self.hub.session(token)
     }
-    fn info(&self, session: &Self::Session) -> (&'static str, &'static str, &'static str) {
+    fn info(&self, session: &Self::Session) -> (Words, Words, Words) {
         static BOTH: std::sync::LazyLock<String> =
             std::sync::LazyLock::new(|| format!("{ORCHESTRATOR}\n{INSTRUCTIONS}"));
         let instructions = match (session.agents, session.orchestrator) {
@@ -455,7 +455,7 @@ impl mcp_http::Service for Agents {
             (false, true) => ORCHESTRATOR,
             _ => INSTRUCTIONS,
         };
-        (SERVER_NAME, "Mango agents", instructions)
+        (SERVER_NAME.into(), "Mango agents".into(), instructions.into())
     }
     fn tools(&self, session: &Self::Session) -> Value {
         let mut list = if session.agents { tools() } else { json!([]) };

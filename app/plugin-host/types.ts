@@ -634,8 +634,48 @@ export interface PluginMcpServer {
   headers?: Record<string, string>
 }
 
+/**
+ * Since 0.67.0. Tools that run in the plugin, in the window holding the chat. Agents see them as an MCP server called `name`:
+ * letters, digits, `-` and `_`, not `mango-…`; a server of the user's own by that name wins.
+ */
+export interface PluginAgentTools {
+  name: string
+  title?: string
+  /** When to use them, for the agent: every chat that has them carries this and the descriptions. At most 2000 bytes, as each description. */
+  instructions?: string
+  /**
+   * Whether a run gets them; every run when left out. Asked before each turn, for at most 3 seconds. Answer the same while
+   * nothing changed: other tools than the turn before start the chat's CLI anew.
+   */
+  available?(run: AgentRunContext): Awaitable<boolean>
+  tools: PluginAgentTool[]
+}
+
+export interface PluginAgentTool {
+  name: string
+  description: string
+  /** A JSON schema of `type: 'object'`. What comes is the agent's word for it: check it. */
+  input: Record<string, unknown>
+  /** It changes nothing: it runs without asking the user. */
+  readOnly?: boolean
+  /** What it throws is logged, and its message goes to the agent as the tool's error. */
+  run(args: Record<string, unknown>, call: PluginAgentCall): Awaitable<PluginAgentAnswer>
+}
+
+export interface PluginAgentCall extends AgentRunContext {
+  /** Aborted when the turn or the plugin ends, and at `endsAt`: what is answered within a few seconds of that still arrives. */
+  signal: AbortSignal
+  /** When the time a call has is over (as `Date.now()`): about 4 minutes in all, 40 seconds with some CLIs. */
+  endsAt: number
+}
+
+/** Text, or pictures and text in their order. A picture is PNG, JPEG, GIF or WebP, as a Blob or base64, under 3.7 MB; the chat shows 8 of them. */
+export type PluginAgentAnswer = string | (string | { image: Blob | string })[]
+
 export interface PluginAgentsApi {
   registerMcpServer(server: PluginMcpServer): Disposable
+  /** Since 0.67.0. Gives agents tools of the plugin's own, in remote projects too. */
+  registerTools(server: PluginAgentTools): Disposable
   /**
    * Text appended to the system prompt of every run (Claude `--append-system-prompt`, Codex instructions).
    * A function gets the run (since 0.1.41) and returns '' to add nothing to it. Keep it to one line: a

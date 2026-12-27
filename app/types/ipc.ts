@@ -1098,6 +1098,31 @@ export interface AgentCallRequest {
 /** A window's word on a call it took: taken, still working (also a heartbeat), or how it ended. */
 export type AgentCallState = 'started' | 'working' | 'done' | 'error' | 'stopped'
 
+/** A plugin's tools as an MCP server gives them to agents (`mango.agents.registerTools`, `src-tauri/src/plugin_tools.rs`). `input`: a JSON schema. */
+export interface PluginToolServer {
+  name: string
+  title: string
+  instructions: string
+  tools: { name: string; description: string; input: Record<string, unknown>; readOnly: boolean }[]
+}
+
+/** Where a run reaches a plugin's tools; as `AgentsMcp`. */
+export type PluginToolsMcp = AgentsMcp
+
+/** A call of a plugin's tool for the window that holds the chat (`plugin-tools://call`). */
+export interface PluginToolCall {
+  callId: string
+  threadId: string
+  /** `PluginToolServer.name` and the name of one of its tools. */
+  server: string
+  tool: string
+  args: Record<string, unknown>
+  /** How long the agent waits for the answer. */
+  waitMs: number
+}
+
+export type PluginToolContent = { type: 'text'; text: string } | { type: 'image'; data: string }
+
 /** A name and value of an MCP server: an environment variable of its command, or an HTTP header. Values are secrets. */
 export interface McpPair {
   name: string
@@ -2377,6 +2402,17 @@ export interface Commands {
    */
   agent_call_answer: [{ callId: string; state: AgentCallState; text?: string | null; activity?: string | null; label?: string | null }, void]
 
+  /**
+   * A plugin's tools for a run of `client` in the chat `threadId` of the project at `projectPath`, as `agents_mcp`. The same tools
+   * again give the same URL while Mango runs, other ones a new one. Rejects when a name or a size will not do.
+   */
+  plugin_tools_mcp: [{ threadId: string; client: CliAgentId; projectPath: string; server: PluginToolServer }, PluginToolsMcp]
+  /**
+   * The answer to a `plugin-tools://call`: `started` by the window that takes it (rejects for a second one), `working` at least
+   * every 30 s, then `done` with `content` or `error`. Rejects when the call is over: nobody waits for it any more.
+   */
+  plugin_tool_answer: [{ callId: string; state: 'started' | 'working' | 'done' | 'error'; content?: PluginToolContent[]; error?: string }, void]
+
   /** The Mango Cloud this computer is connected to, null for none. The token stays in the OS keychain and is never answered. */
   mango_cloud_account: [Record<string, never>, ServerAccount | null]
   /**
@@ -2755,6 +2791,8 @@ export interface Events {
   'browser://agent-open': BrowserAgentOpen
   /** A chat's agent called a `mango-agents` tool: the window holding that chat answers (`stores/agentCalls.ts`). */
   'agents://call': AgentCallRequest
+  /** An agent called a plugin's tool: the window holding that chat answers (`plugin-host/agentToolCalls.ts`). */
+  'plugin-tools://call': PluginToolCall
   /** The connection to Mango Cloud, or what is kept of its environments, changed: read it (and the list) again. */
   'mango-cloud://changed': null
   /** Of an `assets_save`, `assets_copy_in` or `mango_cloud_asset_save`, about 10 times a second. `total` 0: unknown. */

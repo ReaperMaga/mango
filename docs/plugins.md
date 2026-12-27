@@ -635,6 +635,37 @@ mango.agents.appendSystemPrompt(({ threadId, agent, projectPath, workdir }) => i
 Keep the text to one line: a CLI installed as a Windows batch file (`claude.cmd`) refuses arguments with line breaks,
 and the run does not start.
 
+Since 0.67.0 a plugin can give agents tools of its own, which run in the plugin. Agents see them as an MCP server called `name`:
+
+```js
+mango.agents.registerTools({
+  name: 'shelf',
+  instructions: 'The shelf holds the drawings of this project. Look here before drawing something new.',
+  available: ({ projectPath }) => hasShelf(projectPath),   // every run when left out
+  tools: [{
+    name: 'show_drawing',
+    description: 'Shows a drawing by its name.',
+    input: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] },
+    readOnly: true,                                        // runs without asking the person
+    async run({ name }, { threadId, projectPath, workdir, signal, endsAt }) {
+      const drawing = await find(String(name), signal)
+      return [`${name}, ${drawing.width} x ${drawing.height}`, { image: drawing.blob }]
+    },
+  }],
+})
+```
+
+- `run` answers with a text, or a list of texts and pictures (`{ image }`: PNG, JPEG, GIF or WebP, as a Blob or base64, under 3.7 MB;
+  11 MB in one answer). The chat shows 8 pictures of a call. What it throws is the tool's error for the agent and is logged to the plugin.
+- What an agent passes is not checked against `input`: check it yourself. A tool without `readOnly` asks the person first, as any other.
+- A call ends when the turn is stopped, when the plugin is turned off, and at `endsAt`: about four minutes, 40 seconds with some CLIs.
+  `signal` is aborted then; what is answered within a few seconds of `endsAt` still arrives, so say what is not done yet.
+- `available` is asked before each turn, for at most 3 seconds. Answer the same while nothing changed: other tools than the turn before
+  start the chat's CLI anew.
+- `name` is letters, digits, `-` and `_`, and not `mango-…`. A server of the person's own by that name wins.
+- Codex calls tools from scripts, where a picture reaches the model only when the script shows it (`image(part)`): say so in `description`.
+- Remote projects have the tools too. A run that is driven inside its environment (the Orchestrator's) has not: there is no plugin there.
+
 ### Settings and storage
 
 ```js
