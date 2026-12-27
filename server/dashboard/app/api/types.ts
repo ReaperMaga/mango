@@ -38,6 +38,7 @@ export interface LoreStatus {
 /** Who did something. `name`: null when nobody here has (or had) that handle; `handle` is then what Lore wrote. */
 export interface LorePerson { handle: string; name: string | null }
 export interface LoreRevision { rev: string; number: number; branch: string | null; message: string; at: number; by: LorePerson; merge: boolean }
+/** `defaultBranch`: its name. `latest`: the newest on any branch. */
 export interface LoreRepo { id: string; name: string; description: string; createdAt: number; createdBy: LorePerson; defaultBranch: string; latest: LoreRevision | null }
 export interface LoreRecent { repo: { id: string; name: string }; branch: { id: string; name: string }; revision: LoreRevision }
 export interface LoreBranch { id: string; name: string; isDefault: boolean; createdAt: number; createdBy: LorePerson; latest: LoreRevision | null }
