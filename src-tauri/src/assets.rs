@@ -6,6 +6,7 @@
 //! - `looks.rs`: what was found out by opening a file (a thumbnail, its size): a cache, in SQLite.
 //! - `copy.rs`: copying in and out, with progress and a way to stop; `mango_cloud/assets.rs` downloads with it too.
 
+//! - `write.rs`: files whose bytes come from the page (unpacked, pasted).
 mod copy;
 mod folders;
 mod looks;
@@ -14,6 +15,7 @@ mod tests;
 mod tree;
 
 use std::path::{Path, PathBuf};
+mod write;
 
 use serde::Serialize;
 use serde_json::Value;
@@ -35,6 +37,7 @@ pub struct AssetsState {
     looks: Looks,
     pub(crate) jobs: Jobs,
 }
+    writes: write::Writes,
 
 /// `AssetFolder` in ipc.ts.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -185,6 +188,19 @@ pub async fn assets_save(
     job_id: String,
     id: String,
     path: String,
+/// One piece of a file, packed as `write.rs` says: null, or the file after its last piece.
+#[tauri::command]
+pub async fn assets_write(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<Option<AssetFile>, String> {
+    let packed = write::bytes(request.body())?;
+    blocking(move || {
+        let (head, piece) = write::unpack(&packed)?;
+        app.state::<AssetsState>().writes.piece(&root(&app, &head.id)?, head, piece)
+    })
+    .await
+}
+
+/// `project`: `to` is a folder in it, and nothing leads out of it.
+#[allow(clippy::too_many_arguments)]
     to: String,
     name: String,
     replace: bool,
@@ -277,3 +293,4 @@ pub async fn assets_cancel(state: State<'_, AssetsState>, job_id: String) -> Res
     state.jobs.cancel(&job_id);
     Ok(())
 }
+    state.writes.cancel(&job_id);

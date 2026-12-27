@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, provide, ref, shallowRef, watch, type Component } from 'vue'
+import { SourceError, type Transfer } from '../data/source.ts'
 import type { Info, Kind } from '../model.ts'
 import { extension, formatSize } from '../ui/format.ts'
 import { ASSET_HOST } from '../ui/host.ts'
+import { listingOf } from '../unity/listings.ts'
 import AudioPreview from './AudioPreview.vue'
 import type { PreviewFile } from './file.ts'
 import ImagePreview from './ImagePreview.vue'
 import ModelPreview from './ModelPreview.vue'
+import PackagePreview from './PackagePreview.vue'
 import './preview.css'
 import { strings } from './strings.ts'
 import TextPreview from './TextPreview.vue'
@@ -31,7 +34,7 @@ const MB = 1024 ** 2
 /** Above this the side pane asks first. */
 const LARGE = (kind: Kind) => (kind === 'model' ? 150 : 100) * MB
 
-const KINDS: Partial<Record<Kind, Component>> = { model: ModelPreview, image: ImagePreview, audio: AudioPreview, video: VideoPreview, text: TextPreview }
+const KINDS: Partial<Record<Kind, Component>> = { model: ModelPreview, image: ImagePreview, audio: AudioPreview, video: VideoPreview, text: TextPreview, package: PackagePreview }
 
 type State = 'loading' | 'ready' | 'large' | 'none' | 'failed'
 const state = ref<State>('loading')
@@ -84,6 +87,12 @@ function begin(wait = 0) {
   else void open()
 }
 
+async function list(name: string, size: number, t: Transfer) {
+  if (props.pieces) return listingOf(props.pieces(), t)
+  const blob = await props.load(t)
+  return listingOf({ name, size, slice: async (at, length) => blob.slice(at, at + length) }, { signal: t.signal })
+}
+
 async function open() {
   stop()
   const now = (job = new AbortController())
@@ -95,21 +104,25 @@ async function open() {
   fetched.value = false
   lateTimer = setTimeout(() => { late.value = true; showing.value = false }, LATE)
   try {
-    const blob = await props.load({
+    const t: Transfer = {
       signal,
       progress: (n, of) => {
         if (signal.aborted) return
         done.value = n
         if (of) total.value = of
       },
-    })
+    }
+    const listing = kind === 'package' ? await list(name, size, t) : undefined
+    const blob = listing ? new Blob([]) : await props.load(t)
     if (signal.aborted) return
     fetched.value = true
-    file.value = { name, kind, size, blob, neighbour, signal }
+    file.value = { name, kind, size, blob, listing, neighbour, signal }
   } catch (e) {
     if (signal.aborted) return
     props.host.log(`No preview of ${name}`, e)
-    note('failed', (e instanceof Error && e.message) || strings.failed)
+    const text = (e instanceof Error && e.message) || strings.failed
+    note('failed', text)
+    if (kind === 'package' && e instanceof SourceError && e.kind === 'invalid') emit('info', { failed: text })
   }
 }
 
@@ -151,8 +164,10 @@ function again() {
       :file="file"
       :mode="mode"
       :active="visible && !away"
+      :importable="importable"
       @ready="onReady"
       @failed="onFailed"
+      @import="emit('import')"
     />
     <div v-if="away" class="ab-kind">
       <div class="ab-stage ab-note">

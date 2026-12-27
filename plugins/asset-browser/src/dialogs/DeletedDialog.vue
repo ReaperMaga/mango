@@ -40,7 +40,7 @@ async function read() {
   error.value = null
   if (!bin.value) return
   try {
-    const list = await bin.value.list(props.collectionKey.slice(props.collectionKey.indexOf(':') + 1))
+    const list = await store.deleted(props.collectionKey)
     if (mine !== turn) return
     all.value = list
     const there = new Set(list.map(d => d.id))

@@ -105,5 +105,7 @@ function key(e: KeyboardEvent) {
 .ab-scrub.is-quiet .ab-scrub__done { background: var(--fg-subtle); }
 .ab-scrub__grip { position: absolute; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--fg); opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); pointer-events: none; }
 .ab-scrub:hover:not(.is-off) .ab-scrub__grip, .ab-scrub.is-held .ab-scrub__grip, .ab-scrub:focus-visible .ab-scrub__grip { opacity: 1; }
+/* Nothing hovers here. */
+@media (hover: none) { .ab-scrub:not(.is-off) .ab-scrub__grip { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .ab-scrub__grip { transition: none; } }
 </style>

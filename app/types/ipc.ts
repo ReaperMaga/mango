@@ -2745,6 +2745,12 @@ export interface Commands {
   /** Copies a file of this computer to `path`, whose folders are made. `replace: false` refuses a taken name (`exists: …`). */
   assets_copy_in: [{ jobId: string; id: string; source: string; path: string; replace: boolean }, AssetFile]
   /** Copies a file of a collection out to a folder, as `mango_cloud_asset_save`. */
+  /**
+   * Writes a file whose bytes are here and not on the disk, a piece at a time (at most 32 MiB): 4 bytes (big endian) with the length of a JSON
+   * header, `{ jobId, id, path, replace, at, last }`, then the bytes that go at `at`. Null until the last piece, then the file.
+   * As `assets_copy_in` with a taken name; `assets_cancel` ends one that is not finished.
+   */
+  assets_write: [Uint8Array, AssetFile | null]
   assets_save: [{ jobId: string; id: string; path: string; to: string; name: string; replace: boolean }, 'saved' | 'exists']
   /** Bytes of a file, from `at` on, at most 32 MiB at once; shorter at its end. */
   assets_read: [{ id: string; path: string; at: number; length: number }, ArrayBuffer]

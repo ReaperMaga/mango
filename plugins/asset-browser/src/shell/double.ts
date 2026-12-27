@@ -7,16 +7,16 @@ const APART_PX = 5
 
 /**
  * Two quick presses on one spot open what the first one was on. The browser's own double click will not do: the first press brings the
- * preview in, and by the second another file may stand there, or the preview itself.
+ * preview in, and by the second another file may stand there, or the preview itself. `not`: presses that mean something else.
  */
-export function useDouble(host: Pick<AssetHost, 'mac'>, at: (index: number) => Entry | null, open: (entry: Entry) => void) {
+export function useDouble(host: Pick<AssetHost, 'mac'>, at: (index: number) => Entry | null, open: (entry: Entry) => void, not: (e: PointerEvent) => boolean = () => false) {
   let last: { entry: Entry; x: number; y: number; at: number } | null = null
   return {
     /** On the box around both, before anything in it. */
     onDown(e: PointerEvent) {
       const before = last
       last = null
-      if (e.button !== 0 || e.shiftKey || isMod(host, e)) return
+      if (e.button !== 0 || e.shiftKey || isMod(host, e) || not(e)) return
       if (before && e.timeStamp - before.at < APART_MS && Math.hypot(e.clientX - before.x, e.clientY - before.y) < APART_PX) {
         e.preventDefault()
         e.stopPropagation()

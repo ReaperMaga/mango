@@ -16,7 +16,6 @@ export const words = {
   shrunk: 'The file changed while it was read. Try again.',
   cancelled: 'Cancelled.',
 
-  noPath: 'Only files of this computer can be added to a folder on it.',
   cloudOnly: 'Only collections on a Mango Cloud can do that.',
   gone: 'It is no longer there.',
   noPlace: 'This collection cannot be reached now.',
@@ -36,6 +35,9 @@ export const words = {
   deleted: (count: number, name: string) => (count === 1 ? `${name} deleted` : `${n(count, 'item', 'items')} deleted`),
   trashed: (count: number, name: string) => (count === 1 ? `${name} moved to the trash` : `${n(count, 'item', 'items')} moved to the trash`),
   undo: 'Undo',
+  apart: (name: string, why: string) => `${why} ${name} and its .meta file may have different names now: look at both, as Unity needs them to match.`,
+  metaRestore: (name: string) => `Could not bring back the .meta file of ${name}`,
+  metaFailed: (why: string) => `The file was added, but not its .meta: ${why}`,
 
   lookSlow: 'It took too long to open.',
   lookFailed: 'It could not be opened.',

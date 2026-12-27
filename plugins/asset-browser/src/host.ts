@@ -32,9 +32,10 @@ export interface AssetHost {
   onDrop(el: HTMLElement, on: { over(inside: boolean): void; drop(files: UploadFile[]): void }): Disposable
   /**
    * Writes files to the person's computer. `folder` is where each goes below the place they choose (or the browser's
-   * downloads). Says where they went, or null when cancelled.
+   * downloads). Says where they went, or null when cancelled. A `.meta` is written only where what it is of was, and one that is
+   * there already stays: a Unity project refers to its files by the ids in its own.
    */
-  save(source: AssetSource, collection: Collection, files: { entry: Entry; folder: string }[], to: SavePlace, t?: Transfer): Promise<string | null>
+  save(source: AssetSource, collection: Collection, files: SaveFile[], to: SavePlace, t?: Transfer): Promise<string | null>
   /** Where `save` can write to, the usual one first. The desktop: the project in view, another folder. A browser: downloads. */
   savePlaces(): SavePlace[]
   /** Shows a file of this computer in its file manager; missing where there is none. */
@@ -46,6 +47,8 @@ export interface AssetHost {
   cloud?(): CloudAccount | null
   /** Opens where a computer is connected to a Mango Cloud; missing where there is nothing to connect. */
   connectCloud?(): void
+  /** Leads to where people get an account; missing where this person cannot invite anyone. */
+  invite?(): void
 
   /** The viewer, loaded the first time. */
   viewer(): Promise<Viewer>
@@ -54,3 +57,5 @@ export interface AssetHost {
 /** `host`: how people call the server, `url`: its dashboard. */
 export interface CloudAccount { host: string; url: string; me: Person }
 export interface SavePlace { id: string; label: string; icon: string }
+/** `store.filesOf` makes these. `metaOf`: it is the `.meta` of that entry, which comes before it; people count and name only the others. */
+export interface SaveFile { entry: Entry; folder: string; metaOf?: string }

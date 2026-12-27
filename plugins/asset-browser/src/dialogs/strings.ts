@@ -76,6 +76,7 @@ export const en = {
   adminsCan: 'Admins of this Mango Cloud can always manage it.',
   everyoneIn: 'Everyone who has an account here is in.',
   nobodyElse: 'Nobody else has an account here yet. An admin can invite people on the dashboard, under People:',
+  invite: 'Invite people',
   peopleFailed: 'Could not read who is in',
   notAdded: (person: string, why: string) => `${person} was not added: ${why}`,
   saving: 'Saving…',

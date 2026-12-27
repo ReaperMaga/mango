@@ -8,7 +8,7 @@ import { createUploads } from './uploads.ts'
 
 export type { CollectionsOptions, LoadState, PlaceState } from './collections.ts'
 export { Contents, type Filter, type Query, type Sort, type SortBy, type Tally } from './contents.ts'
-export type { ContentCache } from './content.ts'
+export type { ContentCache, Pieces } from './content.ts'
 export { formatOf, kindOf, mimeOf } from './kinds.ts'
 export { nameProblem } from './names.ts'
 export type { Thumb, Thumbs } from './thumbs.ts'

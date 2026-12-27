@@ -81,8 +81,8 @@ export interface Member extends Person { access: Access; since: number }
 
 export interface Version { id: string; at: number; by: string | null; size: number; current: boolean }
 
-/** What was deleted and can come back. `path`: where it was. */
-export interface Deleted { id: string; kind: 'folder' | 'file'; name: string; at: number; by: string | null; size: number }
+/** What was deleted and can come back. `parent`: the folder it was in. */
+export interface Deleted { id: string; kind: 'folder' | 'file'; name: string; parent: string | null; at: number; by: string | null; size: number }
 
 /** What happens to a file whose name is taken. */
 export type Exists = 'replace' | 'number' | 'refuse'

@@ -18,7 +18,7 @@ const session = useSession()
 const { host, store } = session
 const { Button } = host.components
 
-const actions = createActions({ session, key: () => props.collectionKey, ask: async () => null })
+const actions = createActions({ session, key: () => props.collectionKey })
 const contents = computed(() => store.contentsOf(props.collectionKey))
 const entry = computed(() => {
   const e = contents.value?.entry(props.file)

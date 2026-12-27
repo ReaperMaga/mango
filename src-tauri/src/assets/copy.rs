@@ -109,7 +109,7 @@ pub(crate) struct Beside {
 
 impl Beside {
     /// In a collection: `rel`'s folders are made. An `exists: ` error when the name is taken.
-    fn in_collection(root: &Path, rel: &str, replace: bool) -> Result<Self, String> {
+    pub(super) fn in_collection(root: &Path, rel: &str, replace: bool) -> Result<Self, String> {
         // Before any folder is made for a name that won't do.
         new_name(rel.rsplit('/').next().unwrap_or_default())?;
         let made = match rel.rsplit_once('/') {

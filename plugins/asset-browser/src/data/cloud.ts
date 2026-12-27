@@ -220,6 +220,7 @@ export class CloudSource implements AssetSource {
         id: text(e.id),
         kind: e.kind === 'folder' ? 'folder' : 'file',
         name: text(e.name),
+        parent: text(e.parent) || null,
         at: count(e.deletedAt),
         by: this.nameOf(e.deletedBy),
         size: count(e.size),
@@ -272,6 +273,19 @@ export class CloudSource implements AssetSource {
         await this.backoff(failed, t.signal)
       }
     }
+  }
+
+  async part(_id: string, entry: Entry, at: number, length: number, signal?: AbortSignal): Promise<Blob> {
+    const end = Math.min(entry.size, at + length)
+    if (at >= end) return new Blob([])
+    return this.insist(async () => {
+      const response = await this.ask('GET', `/files/${enc(entry.id)}/${enc(entry.version)}`, { signal, headers: { Range: `bytes=${at}-${end - 1}` } })
+      const bytes = await this.bytes(response, signal)
+      // Something between may have ignored the range.
+      const part = response.status === 206 ? bytes : bytes.slice(at, end)
+      if (part.byteLength !== end - at) throw new SourceError('offline', words.lost)
+      return new Blob([part])
+    }, signal)
   }
 
   async thumbs(id: string, entries: Entry[]): Promise<Map<string, Blob>> {

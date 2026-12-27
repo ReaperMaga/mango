@@ -2,8 +2,10 @@
 
 import { shallowRef, type ShallowRef } from 'vue'
 import type { Entry, Exists } from '../model.ts'
+import { numbered } from '../data/paths.ts'
 import { cancelled } from '../data/shape.ts'
 import { SourceError, type AssetSource, type UploadFile } from '../data/source.ts'
+import { META, ownerName } from './companions.ts'
 import type { Contents } from './contents.ts'
 import { words } from './words.ts'
 
@@ -58,6 +60,13 @@ interface Job {
   file: UploadFile
   parent: string | null
   exists: Exists
+  /** Its `.meta`: it goes right after it, under the name the file got there. */
+  meta: UploadFile | null
+  metaExists: Exists
+  /** The file is there, even if its `.meta` is not yet. */
+  landed: Entry | null
+  /** A folder's `.meta`: nobody is told of it unless it fails. */
+  quiet: boolean
   abort: AbortController | null
   sent: number
 }
@@ -70,7 +79,8 @@ export interface Uploads {
   readonly state: Readonly<ShallowRef<UploadsState>>
   /**
    * Adds files to a folder (null: the top); the folders that come along are made first. `ask` is called at most once, before anything
-   * is sent. Rejects when nothing could be begun; answers how many were.
+   * is sent. Rejects when nothing could be begun; answers how many were. A `.meta` that comes with its file or folder belongs to it: it
+   * is not counted or asked about, gets the same number, and one that is there already stays when its file is replaced.
    */
   add(key: string, parent: string | null, files: readonly UploadFile[], ask: AskTaken): Promise<number>
   cancel(id: number): void
@@ -111,15 +121,20 @@ export function createUploads(options: UploadsOptions): Uploads {
     const count = { waiting: 0, going: 0, done: 0, failed: 0 }
     let sent = 0
     let total = 0
+    let quiet = 0
     const items: UploadItem[] = []
     for (const job of jobs.values()) {
+      if (job.quiet && job.item.state !== 'failed') {
+        if (job.item.state !== 'done') quiet++
+        continue
+      }
       if (job.item.sent !== job.sent) job.item = { ...job.item, sent: job.sent }
       count[job.item.state]++
       sent += job.sent
       total += job.item.size
       items.push(job.item)
     }
-    const active = count.waiting + count.going > 0
+    const active = count.waiting + count.going + quiet > 0
     const now = Date.now()
     if (!active) samples = []
     else {
@@ -138,7 +153,7 @@ export function createUploads(options: UploadsOptions): Uploads {
     touch()
   }
 
-  const sizeOf = (job: Job) => (job.item.size > largeFrom ? 'large' : 'small')
+  const sizeOf = (job: Job) => (job.file.size > largeFrom && !job.file.inTurn ? 'large' : 'small')
 
   function pump() {
     for (const size of ['small', 'large'] as const) {
@@ -149,6 +164,11 @@ export function createUploads(options: UploadsOptions): Uploads {
     }
   }
 
+  function release(job: Job) {
+    job.file.release?.()
+    job.meta?.release?.()
+  }
+
   async function send(job: Job, size: 'small' | 'large') {
     going[size]++
     const abort = job.abort = new AbortController()
@@ -157,7 +177,13 @@ export function createUploads(options: UploadsOptions): Uploads {
       const { key } = job.item
       const source = options.sourceOf(key)
       if (!source) throw new SourceError('offline', words.noPlace)
-      const entry = await source.upload(key.slice(key.indexOf(':') + 1), job.parent, job.file, job.exists, {
+      const id = key.slice(key.indexOf(':') + 1)
+      const arrive = (entry: Entry) => {
+        const there = arrived.get(key)
+        if (there) there.push(entry)
+        else arrived.set(key, [entry])
+      }
+      job.landed ??= await source.upload(id, job.parent, job.file, job.exists, {
         signal: abort.signal,
         progress(done) {
           if (abort.signal.aborted) return
@@ -166,12 +192,19 @@ export function createUploads(options: UploadsOptions): Uploads {
           touch()
         },
       })
-      const there = arrived.get(key)
-      if (there) there.push(entry)
-      else arrived.set(key, [entry])
+      arrive(job.landed)
+      if (job.meta) {
+        // Even when it is cancelled now: the file is there, and must not be without it.
+        try {
+          arrive(await source.upload(id, job.landed.parent, { ...job.meta, name: job.landed.name + META }, job.metaExists))
+        } catch (e) {
+          // One is there already, and stays.
+          if (!(e instanceof SourceError) || e.kind !== 'exists') throw new SourceError(e instanceof SourceError ? e.kind : 'unknown', words.metaFailed(messageOf(e)))
+        }
+      }
       moved += Math.max(0, job.item.size - job.sent)
       job.sent = job.item.size
-      set(job, { state: 'done', entry: entry.id })
+      set(job, { state: 'done', entry: job.landed.id })
     } catch (e) {
       if (abort.signal.aborted) return
       job.sent = 0
@@ -183,6 +216,7 @@ export function createUploads(options: UploadsOptions): Uploads {
     } finally {
       going[size]--
       job.abort = null
+      release(job)
       pump()
     }
   }
@@ -215,32 +249,51 @@ export function createUploads(options: UploadsOptions): Uploads {
     }
 
     const pathOf = (f: UploadFile) => f.folder.split('/').filter(Boolean).join('/').toLowerCase()
+    const { metaOf, folderMetas, rest } = sortMetas(files, pathOf)
     const taken: { file: UploadFile; entry: Entry }[] = []
-    const how = new Map<UploadFile, Exists>()
+    const plans = new Map<UploadFile, Plan>()
     const seen = new Set<string>()
-    for (const file of files) {
+    for (const file of rest) {
       const path = pathOf(file)
       const full = `${path}/${file.name.toLowerCase()}`
       const folder = folders.get(path)
-      const entry = folder === undefined ? null : contents.named(folder, file.name)
-      if (entry?.kind === 'file' && !seen.has(full)) taken.push({ file, entry })
+      const meta = metaOf.get(file) ?? null
       // A number, too, when someone else adds the name meanwhile: nothing is lost then.
-      how.set(file, 'number')
+      const plan: Plan = { file, meta, exists: 'number', metaExists: 'refuse', there: null, only: false }
+      if (folder !== undefined && !seen.has(full)) {
+        const entry = contents.named(folder, file.name)
+        const left = !entry && meta ? contents.named(folder, meta.name) : null
+        if (entry?.kind === 'file') plan.there = entry
+        // Only a `.meta` was left there, of a file that is gone.
+        else if (left?.kind === 'file') Object.assign(plan, { there: left, only: true })
+        if (plan.there) taken.push({ file: plan.only ? meta! : file, entry: plan.there })
+      }
+      plans.set(file, plan)
       seen.add(full)
     }
     if (taken.length) {
-      const answer = await ask(taken, files.length)
+      const answer = await ask(taken, rest.length)
       if (!answer) return 0
-      for (const { file } of taken) {
-        if (answer === 'skip') how.delete(file)
-        else how.set(file, answer)
+      for (const plan of plans.values()) {
+        if (!plan.there) continue
+        if (answer === 'number') renumber(plan, contents, folders.get(pathOf(plan.file)) ?? null, seen, pathOf(plan.file))
+        else if (plan.only) {
+          if (answer === 'skip') plan.meta = null
+          else plan.metaExists = 'replace'
+        } else if (answer === 'skip') plans.delete(plan.file)
+        else {
+          plan.exists = 'replace'
+          if (contents.companion(plan.there.id)) plan.meta = null
+        }
       }
     }
-    const adding = files.filter(f => how.has(f))
+    const adding = rest.filter(f => plans.has(f))
 
     // Only what is needed, the deepest ones: those above them are made along the way.
     const needed = new Set(adding.map(pathOf))
-    const deepest = [...missing.keys()].filter(p => needed.has(p)).filter((p, _i, all) => !all.some(q => q.startsWith(`${p}/`)))
+    const above = new Set<string>()
+    for (const path of needed) for (let at = path.lastIndexOf('/'); at > 0; at = path.lastIndexOf('/', at - 1)) above.add(path.slice(0, at))
+    const deepest = [...missing.keys()].filter(p => needed.has(p) && !above.has(p))
     for (const lower of deepest) {
       const made = await source.folder(key.slice(key.indexOf(':') + 1), parent, missing.get(lower)!)
       options.apply(key, made)
@@ -248,19 +301,39 @@ export function createUploads(options: UploadsOptions): Uploads {
       made.slice(-names.length).forEach((e, i, all) => folders.set(names.slice(0, names.length - all.length + i + 1).join('/'), e.id))
     }
 
-    for (const file of adding) {
+    /** What is not sent is not waited for either. */
+    const using = new Set<UploadFile>()
+    const begin = (of: Pick<Job, 'file' | 'parent' | 'exists' | 'meta' | 'metaExists' | 'quiet'>, folder: string) => {
       const id = next++
+      const size = of.file.size + (of.meta?.size ?? 0)
       const job: Job = {
-        item: { id, key, name: file.name, folder: [contents.folderPath(parent), file.folder].filter(Boolean).join('/'), size: file.size, state: 'waiting', sent: 0, error: null, entry: null },
-        file,
-        parent: folders.get(pathOf(file)) ?? null,
-        exists: how.get(file)!,
+        ...of,
+        item: { id, key, name: of.file.name, folder: [contents.folderPath(parent), folder].filter(Boolean).join('/'), size, state: 'waiting', sent: 0, error: null, entry: null },
+        landed: null,
         abort: null,
         sent: 0,
       }
       jobs.set(id, job)
       queues[sizeOf(job)].push(job)
     }
+    for (const file of files) {
+      const path = pathOf(file)
+      const plan = plans.get(file)
+      if (plan) {
+        begin({ file: plan.as ?? file, parent: folders.get(path) ?? null, exists: plan.exists, meta: plan.meta, metaExists: plan.metaExists, quiet: false }, file.folder)
+        using.add(file)
+        if (plan.meta) using.add(plan.meta)
+      } else if (folderMetas.has(file)) {
+        const of = folderMetas.get(file)!
+        const id = needed.has(of) || above.has(of) ? folders.get(of) : undefined
+        const folder = id ? contents.entry(id) : null
+        // The folder's own stays: something here may refer to it.
+        if (!folder || contents.named(folder.parent, folder.name + META)) continue
+        begin({ file: { ...file, name: folder.name + META }, parent: folder.parent, exists: 'refuse', meta: null, metaExists: 'refuse', quiet: true }, file.folder)
+        using.add(file)
+      }
+    }
+    for (const f of files) if (!using.has(f)) f.release?.()
     show()
     pump()
     return adding.length
@@ -271,6 +344,8 @@ export function createUploads(options: UploadsOptions): Uploads {
     if (!job || job.item.state === 'done') return
     jobs.delete(id)
     job.abort?.abort(cancelled())
+    // What is on its way lets go by itself.
+    if (!job.abort) release(job)
     touch()
   }
 
@@ -292,10 +367,69 @@ export function createUploads(options: UploadsOptions): Uploads {
       show()
     },
     dispose() {
-      for (const job of jobs.values()) job.abort?.abort()
+      for (const job of jobs.values()) {
+        job.abort?.abort()
+        release(job)
+      }
       jobs.clear()
       clearTimeout(timer)
       clearTimeout(idle)
     },
+  }
+}
+
+/** What becomes of one file that is added. */
+interface Plan {
+  file: UploadFile
+  /** The same under another name. */
+  as?: UploadFile
+  meta: UploadFile | null
+  exists: Exists
+  metaExists: Exists
+  /** What has its name now; `only`: just the name of its `.meta`. */
+  there: Entry | null
+  only: boolean
+}
+
+/** Which `.meta` is of which file, which of a folder that comes along (by its path), and everything else. */
+function sortMetas(files: readonly UploadFile[], pathOf: (f: UploadFile) => string) {
+  const owners = new Map<string, UploadFile[]>()
+  const paths = new Set<string>()
+  for (const f of files) {
+    const path = pathOf(f)
+    for (let at = path; at && !paths.has(at); at = at.slice(0, Math.max(0, at.lastIndexOf('/')))) paths.add(at)
+    if (ownerName(f.name) !== null) continue
+    const full = `${path}/${f.name.toLowerCase()}`
+    const same = owners.get(full)
+    if (same) same.push(f)
+    else owners.set(full, [f])
+  }
+  const metaOf = new Map<UploadFile, UploadFile>()
+  const folderMetas = new Map<UploadFile, string>()
+  const rest: UploadFile[] = []
+  for (const f of files) {
+    const name = ownerName(f.name)
+    const path = pathOf(f)
+    const same = name === null ? [] : owners.get(`${path}/${name.toLowerCase()}`) ?? []
+    const free = same.filter(o => !metaOf.has(o))
+    const owner = free.find(o => o.name === name) ?? (same.length === 1 ? free[0] : undefined)
+    const folder = name === null ? '' : `${path ? `${path}/` : ''}${name.toLowerCase()}`
+    if (owner) metaOf.set(owner, f)
+    else if (folder && paths.has(folder)) folderMetas.set(f, folder)
+    else rest.push(f)
+  }
+  return { metaOf, folderMetas, rest }
+}
+
+/** A number that is free for the file and for its `.meta`: a place would number the two on their own, and part them. */
+function renumber(plan: Plan, contents: Contents, folder: string | null, seen: Set<string>, path: string) {
+  if (!plan.meta) return
+  for (let n = 2; ; n++) {
+    const name = numbered(plan.file.name, n)
+    const full = `${path}/${name.toLowerCase()}`
+    if (seen.has(full) || contents.named(folder, name) || contents.named(folder, name + META)) continue
+    seen.add(full)
+    plan.as = { ...plan.file, name }
+    return
   }
 }

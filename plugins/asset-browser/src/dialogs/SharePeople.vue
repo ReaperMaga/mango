@@ -102,7 +102,8 @@ const leave = (row: MemberRow) => emit('leave', row.access === 'manage' && !rows
       </div>
       <p v-else class="ab-share__say">
         {{ strings.nobodyElse }}
-        <span v-if="dashboard" class="ab-share__at selectable">{{ dashboard }}</span>
+        <span v-if="dashboard && host.where === 'desktop'" class="ab-share__at selectable">{{ dashboard }}</span>
+        <component :is="Button" v-if="host.invite" size="sm" class="ab-share__invite" @click="host.invite()">{{ strings.invite }}</component>
       </p>
       <p v-if="refused" class="ab-share__bad" role="alert">{{ strings.notAdded(refused.person.name, refused.why) }}</p>
     </template>
@@ -175,6 +176,8 @@ const leave = (row: MemberRow) => emit('leave', row.access === 'manage' && !rows
 .ab-share__can { flex: none; color: var(--fg-muted); }
 .ab-share__leave { margin-right: -8px; }
 .ab-share__say { color: var(--fg-muted); text-wrap: pretty; }
+/* On a line of its own. */
+.ab-share__invite { display: flex; margin-top: 8px; }
 .ab-share__at { display: block; color: var(--fg); overflow-wrap: anywhere; }
 .ab-share__more, .ab-share__bad, .ab-share__note { font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--fg-subtle); overflow-wrap: anywhere; }
 .ab-share__bad { color: var(--ripe-error-fg); }

@@ -4,9 +4,10 @@
  */
 
 import { computed, isRef, shallowRef, watch, type ComputedRef, type Ref, type ShallowRef } from 'vue'
-import type { AssetHost } from '../host.ts'
-import { keyOf, type Collection, type Entry, type Kind, type PlaceId } from '../model.ts'
+import type { AssetHost, SaveFile } from '../host.ts'
+import { keyOf, type Collection, type Deleted, type Entry, type Kind, type PlaceId } from '../model.ts'
 import { SourceError, type AssetSource, type SourceStatus } from '../data/source.ts'
+import { META, ownerName } from './companions.ts'
 import { Contents, type Pending, type Sort } from './contents.ts'
 import { nameProblem, sortKey } from './names.ts'
 import { words } from './words.ts'
@@ -71,6 +72,24 @@ const isSort = (v: unknown): v is Sort => typeof v === 'object' && v !== null &&
 
 export type CollectionsStore = ReturnType<typeof createCollections>
 
+/** Every file of these with the folders it is in below them, as `AssetHost.save` takes them: each with its `.meta`, folders' too. */
+export function filesIn(c: Contents, entries: readonly Entry[]): SaveFile[] {
+  const out = new Map<string, SaveFile>()
+  for (const top of entries) {
+    const above = c.folderPath(top.parent)
+    for (const id of c.below([top.id])) {
+      const entry = c.entry(id)
+      if (!entry || (id !== top.id && c.isCompanion(id))) continue
+      const path = c.folderPath(entry.parent)
+      const folder = above ? path.slice(above.length + 1) : path
+      if (entry.kind === 'file') out.set(id, { entry, folder })
+      const meta = c.companion(id)
+      if (meta) out.set(meta.id, { entry: meta, folder, metaOf: id })
+    }
+  }
+  return [...out.values()]
+}
+
 export function createCollections(options: CollectionsOptions) {
   const { host } = options
   const settleMs = options.settleMs ?? 150
@@ -80,6 +99,8 @@ export function createCollections(options: CollectionsOptions) {
   /** The last ones looked at, the latest at the end. */
   const loaded = new Map<string, Loaded>()
   const loadedChanged = shallowRef(0)
+  /** The `.meta` that was deleted with something, by what it belonged to (both as `key/id`). */
+  const wentWith = new Map<string, string>()
   const idListeners = new Set<(key: string, ids: Map<string, string>) => void>()
   let disposed = false
 
@@ -330,7 +351,10 @@ export function createCollections(options: CollectionsOptions) {
     const c = contents.value
     if (!c) return []
     const filter = { sort: sort.value, kinds: kinds.value }
-    if (!query.value.trim()) return c.children(folder.value, filter)
+    if (!query.value.trim()) {
+      // Of some kinds: all that are below it, as the folders between are not shown then.
+      return kinds.value.length ? c.search('', { ...filter, folder: folder.value }) : c.children(folder.value, filter)
+    }
     return c.search(query.value, { ...filter, folder: everywhere.value ? null : folder.value })
   })
 
@@ -357,21 +381,21 @@ export function createCollections(options: CollectionsOptions) {
   }
 
   /** `run` gets the source and what an id is by now. */
-  async function change<T>(key: string, title: string, pending: Pending | null, run: (l: Loaded, source: AssetSource, now: (id: string | null) => string | null) => Promise<T>): Promise<T | null> {
+  async function change<T>(key: string, title: string, pending: readonly Pending[], run: (l: Loaded, source: AssetSource, now: (id: string | null) => string | null) => Promise<T>): Promise<T | null> {
     const l = loaded.get(key)
     const source = places.get(split(key)[0])?.source
     if (!l || !source) {
       failed(title, new SourceError('offline', words.noPlace))
       return null
     }
-    if (pending) l.contents.begin(pending)
+    for (const p of pending) l.contents.begin(p)
     l.waiting++
     const turn = l.queue.then(() => run(l, source, id => (id === null ? null : l.renamed.get(id) ?? id)))
     l.queue = turn.catch(() => {})
     try {
       return await turn
     } catch (e) {
-      if (pending) l.contents.settle(pending)
+      for (const p of pending) l.contents.settle(p)
       failed(title, e)
       // Someone else may have been faster.
       soon(l)
@@ -394,6 +418,39 @@ export function createCollections(options: CollectionsOptions) {
     for (const fn of idListeners) fn(l.key, ids)
   }
 
+  /** With the `.meta` of each. Pairs first and side by side: a place that takes an even number of ids at once never parts them. */
+  function withMetas(c: Contents, ids: readonly string[]): string[] {
+    const paired: string[] = []
+    const single: string[] = []
+    for (const id of ids) {
+      const meta = c.companion(id)
+      if (meta) paired.push(id, meta.id)
+      else single.push(id)
+    }
+    return [...new Set([...paired, ...single])]
+  }
+
+  /** All of them, or none: one after another where the place has nothing better, and back again when one fails. */
+  async function renameTogether(l: Loaded, source: AssetSource, of: readonly { entry: string; name: string }[]): Promise<Entry[]> {
+    if (of.length > 1 && source.renameAll) return source.renameAll(l.id, of)
+    const before = of.map(o => l.contents.asRead(o.entry)?.name ?? '')
+    const done: Entry[] = []
+    try {
+      for (const o of of) done.push(await source.rename(l.id, o.entry, o.name))
+      return done
+    } catch (e) {
+      if (of.length < 2) throw e
+      // Without an answer it may have happened all the same.
+      const unsure = !(e instanceof SourceError) || e.kind === 'offline' || e.kind === 'unknown'
+      try {
+        for (const [i, o] of of.slice(0, done.length + (unsure ? 1 : 0)).entries()) if (before[i]) await source.rename(l.id, o.entry, before[i])
+      } catch {
+        throw new SourceError('unknown', words.apart(before[0]!, messageOf(e)))
+      }
+      throw e
+    }
+  }
+
   /** The renamed entry, or null (then a toast said why). */
   async function rename(key: string, id: string, name: string): Promise<Entry | null> {
     const c = loaded.get(key)?.contents
@@ -401,16 +458,19 @@ export function createCollections(options: CollectionsOptions) {
     if (!c || !entry) return null
     if (entry.name === name) return entry
     const title = words.renameFailed(entry.name)
-    const there = c.named(entry.parent, name)
-    const problem = nameProblem(name) ?? (there && there.id !== id ? words.taken(there.name) : null)
+    const meta = c.companion(id)
+    const both = [{ id, name }, ...(meta ? [{ id: meta.id, name: name + META }] : [])]
+    const ours = new Set(both.map(x => x.id))
+    const there = both.map(x => c.named(entry.parent, x.name)).find(e => e && !ours.has(e.id))
+    const problem = nameProblem(both.at(-1)!.name) ?? nameProblem(name) ?? (there ? words.taken(there.name) : null)
     if (problem) return refused(title, problem)
-    const pending: Pending = { ids: new Set([id]), patch: { name } }
+    const pending = both.map((x): Pending => ({ ids: new Set([x.id]), patch: { name: x.name } }))
     return change(key, title, pending, async (l, source, now) => {
-      const at = now(id)!
-      const done = await source.rename(l.id, at, name)
-      remap(l, at, done)
-      l.contents.settle(pending, [done])
-      return done
+      const at = both.map(x => ({ entry: now(x.id)!, name: x.name }))
+      const done = await renameTogether(l, source, at)
+      done.forEach((e, i) => remap(l, at[i]!.entry, e))
+      pending.forEach((p, i) => l.contents.settle(p, [done[i]!]))
+      return done[0]!
     })
   }
 
@@ -418,9 +478,10 @@ export function createCollections(options: CollectionsOptions) {
   async function move(key: string, ids: readonly string[], parent: string | null): Promise<boolean> {
     const c = loaded.get(key)?.contents
     if (!c) return false
-    const moving = c.outermost(ids).filter(id => c.entry(id)!.parent !== parent)
-    if (!moving.length) return true
-    const title = words.moveFailed(moving.length)
+    const chosen = c.outermost(ids).filter(id => c.entry(id)!.parent !== parent)
+    if (!chosen.length) return true
+    const title = words.moveFailed(chosen.length)
+    const moving = withMetas(c, chosen)
     const names = new Set<string>()
     const taken = moving.map(id => c.entry(id)!.name).find((name) => {
       const lower = name.toLowerCase()
@@ -432,7 +493,7 @@ export function createCollections(options: CollectionsOptions) {
       return false
     }
     const pending: Pending = { ids: new Set(moving), patch: { parent } }
-    return await change(key, title, pending, async (l, source, now) => {
+    return await change(key, title, [pending], async (l, source, now) => {
       const from = moving.map(id => now(id)!)
       const done = await source.move(l.id, from, now(parent))
       const known = new Set(done.map(e => e.id))
@@ -450,25 +511,62 @@ export function createCollections(options: CollectionsOptions) {
     const going = c.outermost(ids)
     if (!going.length) return true
     const name = c.entry(going[0]!)!.name
-    const pending: Pending = { ids: c.subtree(going), patch: null }
-    return await change(key, words.deleteFailed(going.length), pending, async (l, source, now) => {
-      const from = going.map(id => now(id)!)
+    const all = withMetas(c, going)
+    const metas = going.flatMap((id) => { const m = c.companion(id); return m ? [[id, m.id] as const] : [] })
+    const pending: Pending = { ids: c.below(all), patch: null }
+    return await change(key, words.deleteFailed(going.length), [pending], async (l, source, now) => {
+      const from = all.map(id => now(id)!)
+      const shown = going.map(id => now(id)!)
+      if (source.bin) for (const [id, meta] of metas) wentWith.set(`${key}/${now(id)}`, now(meta)!)
       await source.delete(l.id, from)
       l.contents.settle(pending, [], from)
-      if (source.bin) host.toast({ title: words.deleted(going.length, name), kind: 'info', action: { label: words.undo, run: () => void restore(key, from) } })
+      if (source.bin) host.toast({ title: words.deleted(going.length, name), kind: 'info', action: { label: words.undo, run: () => void restore(key, shown) } })
       else host.toast({ title: words.trashed(going.length, name), kind: 'info' })
       return true
     }) ?? false
+  }
+
+  /** What was deleted from a collection and can come back; a `.meta` that went with what it is of is not listed, but comes along. */
+  async function deleted(key: string): Promise<Deleted[]> {
+    const bin = sourceOf(key)?.bin
+    if (!bin) throw new SourceError('invalid', words.cloudOnly)
+    const all = await bin.list(split(key)[1])
+    const place = (d: Deleted, name: string) => `${d.at} ${d.parent ?? ''}/${name.toLowerCase()}`
+    const owners = new Map(all.filter(d => ownerName(d.name) === null).map(d => [place(d, d.name), d]))
+    return all.filter((d) => {
+      const name = d.kind === 'file' ? ownerName(d.name) : null
+      const owner = name === null ? undefined : owners.get(place(d, name))
+      if (owner) wentWith.set(`${key}/${owner.id}`, d.id)
+      return !owner
+    })
+  }
+
+  /** What comes back may have a number in its name now, as another took it meanwhile: its `.meta` follows. */
+  async function reunite(l: Loaded, source: AssetSource, entries: Entry[], metas: ReadonlyMap<string, string>): Promise<Entry[]> {
+    const byId = new Map(entries.map(e => [e.id, e]))
+    for (const [id, metaId] of metas) {
+      const [owner, meta] = [byId.get(id), byId.get(metaId)]
+      if (!owner || !meta || meta.name === owner.name + META) continue
+      try {
+        byId.set(metaId, await source.rename(l.id, metaId, owner.name + META))
+      } catch (e) {
+        failed(words.metaRestore(owner.name), e)
+      }
+    }
+    return [...byId.values()]
   }
 
   /** Brings back what was deleted (`Deleted.id`). */
   async function restore(key: string, ids: readonly string[]): Promise<Entry[] | null> {
     // The toast can outlive its collection being among the last few.
     if (!loaded.has(key)) await load(key).catch(() => {})
-    const back = await change(key, words.restoreFailed, null, async (l, source) => {
+    const metas = new Map(ids.flatMap((id) => { const m = wentWith.get(`${key}/${id}`); return m ? [[id, m] as const] : [] }))
+    const paired = [...metas].flat()
+    const back = await change(key, words.restoreFailed, [], async (l, source) => {
       if (!source.bin) throw new SourceError('invalid', words.cloudOnly)
-      const entries = await source.bin.restore(l.id, [...ids])
+      const entries = await reunite(l, source, await source.bin.restore(l.id, [...new Set([...paired, ...ids])]), metas)
       l.contents.apply(entries)
+      for (const id of ids) wentWith.delete(`${key}/${id}`)
       return entries
     })
     // What was in a folder came back with it.
@@ -484,7 +582,7 @@ export function createCollections(options: CollectionsOptions) {
     const there = names.length === 1 ? c?.named(parent, names[0]!) : null
     const problem = names.length ? names.map(nameProblem).find(Boolean) ?? (there ? words.taken(there.name) : null) : words.nameEmpty
     if (problem) return refused(words.folderFailed, problem)
-    return change(key, words.folderFailed, null, async (l, source, now) => {
+    return change(key, words.folderFailed, [], async (l, source, now) => {
       const made = await source.folder(l.id, now(parent), names.join('/'))
       l.contents.apply(made)
       return made.at(-1) ?? null
@@ -493,12 +591,17 @@ export function createCollections(options: CollectionsOptions) {
 
   /** An earlier version again, as a new one. */
   async function restoreVersion(key: string, id: string, version: string): Promise<Entry | null> {
-    return change(key, words.restoreFailed, null, async (l, source, now) => {
+    return change(key, words.restoreFailed, [], async (l, source, now) => {
       if (!source.history) throw new SourceError('invalid', words.cloudOnly)
       const entry = await source.history.restore(l.id, now(id)!, version)
       l.contents.apply([entry])
       return entry
     })
+  }
+
+  function filesOf(key: string, entries: readonly Entry[]): SaveFile[] {
+    const contents = loaded.get(key)?.contents
+    return contents ? filesIn(contents, entries) : []
   }
 
   /** What a source answered elsewhere (an upload, a thumbnail that was made). */
@@ -574,6 +677,8 @@ export function createCollections(options: CollectionsOptions) {
     move,
     remove,
     restore,
+    deleted,
+    filesOf,
     createFolder,
     restoreVersion,
     apply,

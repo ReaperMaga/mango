@@ -21,6 +21,8 @@ const noBytes = () => new Uint8Array()
 let made: Promise<Map<string, Kept>> | null = null
 let ids = 0
 const cancelled = new Set<string>()
+/** What `assets_write` got so far. */
+const writing = new Map<string, Uint8Array[]>()
 const running = new Set<string>()
 /** What was saved "to the disk", so a second time finds the name taken. */
 const saved = new Set<string>()
@@ -162,6 +164,7 @@ const kindOf = (b: Uint8Array) => (b[0] === 0x89 ? 'image/png' : b[0] === 0xFF ?
 export async function mockAssets(cmd: string, args: any, emit: Emit): Promise<unknown> {
   if (cmd === 'assets_cancel') {
     if (running.has(args.jobId)) cancelled.add(args.jobId)
+    writing.delete(args.jobId)
     return
   }
   const all = await (made ??= make())
@@ -258,6 +261,27 @@ export async function mockAssets(cmd: string, args: any, emit: Emit): Promise<un
       const item = { ...pickedItem(args.source), modifiedMs: Date.now() }
       put(items, args.path, item)
       return shown(args.path, item)
+    }
+    case 'assets_write': {
+      const packed = args as Uint8Array
+      const from = 4 + new DataView(packed.buffer, packed.byteOffset).getUint32(0)
+      const { jobId, id, path, replace, at: start, last } = JSON.parse(new TextDecoder().decode(packed.subarray(4, from)))
+      const { items } = of(id)
+      const there = items.get(checked(path))
+      if (there && (!replace || there.dir)) throw taken(path)
+      const parts = start ? writing.get(jobId) : []
+      if (!parts || parts.reduce((n, p) => n + p.length, 0) !== start) throw new Error(`${path} is no longer being written.`)
+      parts.push(packed.slice(from))
+      await wait(4)
+      if (!last) {
+        writing.set(jobId, parts)
+        return null
+      }
+      writing.delete(jobId)
+      const all = new Blob(parts as BlobPart[])
+      const item = fileItem(all.size, Date.now(), async () => new Uint8Array(await all.arrayBuffer()))
+      put(items, path, item)
+      return shown(path, item)
     }
     case 'assets_save': return save(args.jobId, at(of(args.id), args.path).size, args.to, args.name, args.replace)
     case 'mango_cloud_asset_save': return save(args.jobId, 1_500_000, args.to, args.name, args.replace)

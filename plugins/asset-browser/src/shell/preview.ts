@@ -3,6 +3,7 @@ import type { Transfer } from '../data/source.ts'
 import type { Entry, Info } from '../model.ts'
 import type { PreviewProps } from '../preview/types.ts'
 import { kindOf } from '../store/kinds.ts'
+import { isPackage } from '../unity/package.ts'
 import { useSession } from './session.ts'
 
 /** What `FilePreview` is given for an entry. Thumbnails wait while something is being opened: both want the same processor. */
@@ -48,6 +49,7 @@ export function usePreview(key: () => string, entry: () => Entry | null, mode: P
       name: e.name, kind: kindOf(e.name), size: e.size, version: `${e.id}@${e.version}`,
       load: t => load(e, t),
       neighbour: store.content.neighbourOf(key(), e),
+      ...(isPackage(e.name) ? { pieces: () => store.content.pieces(key(), e) } : {}),
     }
   })
   return {

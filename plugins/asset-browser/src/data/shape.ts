@@ -10,7 +10,7 @@ export const text = (v: unknown) => (typeof v === 'string' ? v : '')
 export const count = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0)
 export const list = (v: unknown): Json[] => (Array.isArray(v) ? v.filter(isObject) : [])
 
-const NUMBERS = ['width', 'height', 'duration', 'sampleRate', 'channels', 'triangles', 'vertices', 'meshes', 'materials', 'bones', 'clips'] as const
+const NUMBERS = ['width', 'height', 'duration', 'sampleRate', 'channels', 'triangles', 'vertices', 'meshes', 'materials', 'bones', 'clips', 'files'] as const
 
 /** Only what we know, and only as the type it has: any client may have written it. */
 export function infoOf(v: unknown): Info | null {

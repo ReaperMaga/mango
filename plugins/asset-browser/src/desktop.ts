@@ -1,7 +1,7 @@
 /** The Asset Browser's host in Mango's desktop app: everything through the plugin API, the disk through the `assets_*` commands. */
 
-import type { AssetHost, SavePlace } from './host.ts'
-import type { Collection, Entry } from './model.ts'
+import type { AssetHost, SaveFile, SavePlace } from './host.ts'
+import type { Collection } from './model.ts'
 import { SourceError, type Transfer, type UploadFile } from './data/source.ts'
 import type { CreateViewer, Viewer } from './viewer/types.ts'
 import type { MangoPluginApi } from '../../mango-plugin'
@@ -32,7 +32,7 @@ export function createDesktopHost(mango: MangoPluginApi): AssetHost & { dispose(
 
   const failed = (e: unknown) => mango.ui.toast({ title: strings.filesFailed, body: messageOf(e), kind: 'error' })
 
-  async function save(place: SavePlace, collection: Collection, files: { entry: Entry; folder: string }[], t?: Transfer): Promise<string | null> {
+  async function save(place: SavePlace, collection: Collection, files: SaveFile[], t?: Transfer): Promise<string | null> {
     const project = mango.workspace.activeProject()
     const from = place.id === PROJECT ? project : undefined
     const [root] = await mango.files.pick({ folder: true, title: strings.saveTo, ...(from ? { from } : {}) })
@@ -44,14 +44,18 @@ export function createDesktopHost(mango: MangoPluginApi): AssetHost & { dispose(
     let current = ''
     /** Asked once, then it holds for the rest. */
     let replace: boolean | null = null
+    const many = files.filter(f => !f.metaOf).length > 1
+    /** Files that were there and stay: their `.meta` is not ours to add. */
+    const kept = new Set<string>()
     const listening = await mango.backend.on('assets://progress' as never, ((p: { jobId: string; done: number }) => {
       if (p.jobId === current) t?.progress?.(before + p.done, total)
     }) as never)
     const stop = () => { if (current) void call('assets_cancel', { jobId: current }) }
     t?.signal?.addEventListener('abort', stop)
     try {
-      for (const { entry, folder } of files) {
+      for (const { entry, folder, metaOf } of files) {
         if (t?.signal?.aborted) throw new SourceError('cancelled', '')
+        if (metaOf && kept.has(metaOf)) continue
         const to = folder ? `${root}${sep}${folder.replaceAll('/', sep)}` : root
         const write = (over: boolean) => {
           current = jobId()
@@ -59,10 +63,13 @@ export function createDesktopHost(mango: MangoPluginApi): AssetHost & { dispose(
             ? call<'saved' | 'exists'>('mango_cloud_asset_save', { jobId: current, entry: entry.id, version: entry.version, to, name: entry.name, replace: over })
             : call<'saved' | 'exists'>('assets_save', { jobId: current, id: collection.id, path: entry.id, to, name: entry.name, replace: over })
         }
-        if (isTaken(await write(replace === true)) && replace === null) {
-          replace = await mango.ui.confirm({ title: strings.replaceTitle(entry.name), body: strings.replaceBody(files.length > 1), confirmLabel: strings.replace })
-          if (replace) await write(true)
-          else if (files.length === 1) return null
+        if (isTaken(await write(!metaOf && replace === true)) && !metaOf) {
+          if (replace === null) {
+            replace = await mango.ui.confirm({ title: strings.replaceTitle(entry.name), body: strings.replaceBody(many), confirmLabel: strings.replace })
+            if (replace) await write(true)
+            else if (!many) return null
+          }
+          if (!replace) kept.add(entry.id)
         }
         before += entry.size
         t?.progress?.(before, total)

@@ -95,7 +95,6 @@ test('adding copies from the disk, numbers a taken name, and can be cancelled', 
   assert.deepEqual([e.id, e.parent, seen[0]], ['Props/crate (2).png', 'Props', 1])
   await assert.rejects(source.upload('l1', 'Props', file, 'refuse'), (e: SourceError) => e.kind === 'exists')
   await source.upload('l1', 'Props', file, 'replace')
-  await assert.rejects(source.upload('l1', null, upload('a', 'b'), 'number'), (e: SourceError) => e.kind === 'invalid')
   s.hold = true
   const abort = new AbortController()
   const going = source.upload('l1', null, file, 'number', { signal: abort.signal })
@@ -103,6 +102,32 @@ test('adding copies from the disk, numbers a taken name, and can be cancelled', 
   abort.abort()
   await assert.rejects(going, (e: SourceError) => e.kind === 'cancelled')
   assert.ok(!s.files.has('crate.png'))
+})
+
+test('bytes without a path are written in pieces, with what they are in front', async () => {
+  const { source, s } = setUp()
+  const got: { head: any; bytes: Uint8Array }[] = []
+  const call = s.call
+  let refuse = 0
+  s.call = async (command: string, args: any) => {
+    if (command !== 'assets_write') return call(command, args)
+    const from = 4 + new DataView(args.buffer).getUint32(0)
+    const head = JSON.parse(new TextDecoder().decode(args.subarray(4, from)))
+    if (refuse-- > 0) throw new Error('exists: There is one.')
+    got.push({ head, bytes: args.subarray(from) })
+    return head.last ? { path: head.path, dir: false, size: head.at + args.length - from, modifiedMs: 5 } : null
+  }
+  const big = new Uint8Array(9 * 1024 * 1024).fill(7)
+  refuse = 1
+  const seen: number[] = []
+  const e = await source.upload('l1', 'Props', upload('big.bin', big), 'number', { progress: d => seen.push(d) })
+  assert.deepEqual([e.id, e.size, seen.length], ['Props/big (2).bin', big.length, 3])
+  assert.deepEqual(got.map(g => [g.head.at / 1024 / 1024, g.bytes.length / 1024 / 1024, g.head.last, g.head.replace]), [[0, 4, false, false], [4, 4, false, false], [8, 1, true, false]])
+  assert.equal(new Set(got.map(g => g.head.jobId)).size, 1)
+  await source.upload('l1', null, upload('empty', ''), 'replace')
+  assert.deepEqual([got.at(-1)!.bytes.length, got.at(-1)!.head.last, got.at(-1)!.head.replace], [0, true, true])
+  await assert.rejects(source.upload('l1', null, { ...upload('short', 'abc'), size: 9 }, 'number'), (e: SourceError) => e.kind === 'invalid')
+  assert.equal(s.calls.at(-1)![0], 'assets_cancel')
 })
 
 test('reading in pieces of 16 MiB, and thumbnails', async () => {

@@ -7,12 +7,13 @@ import DeletedDialog from '../dialogs/DeletedDialog.vue'
 import NewCollectionDialog from '../dialogs/NewCollectionDialog.vue'
 import ShareDialog from '../dialogs/ShareDialog.vue'
 import StartScreen from '../dialogs/StartScreen.vue'
-import type { OnTaken } from '../store/index.ts'
+import type { AskTaken, OnTaken } from '../store/index.ts'
 import { strings } from '../strings.ts'
 import Icon from '../ui/Icon.vue'
 import { keep } from '../ui/keep.ts'
 import { inTextField, isMod } from '../ui/keys.ts'
 import { anyLayerOpen } from '../ui/layers.ts'
+import PackageImport from '../unity/PackageImport.vue'
 import { createActions } from './actions.ts'
 import AssetsHeader from './AssetsHeader.vue'
 import { createDrags } from './drag.ts'
@@ -20,8 +21,11 @@ import FileGrid from './FileGrid.vue'
 import FilePage from './FilePage.vue'
 import FilesSkeleton from './FilesSkeleton.vue'
 import type { Mode, TileSize } from './layout.ts'
+import MoveDialog from './MoveDialog.vue'
+import { pastedFiles } from './paste.ts'
 import PathBar from './PathBar.vue'
 import ProgressStrip from './ProgressStrip.vue'
+import SelectBar from './SelectBar.vue'
 import SelectionPanel from './SelectionPanel.vue'
 import { useSession } from './session.ts'
 import SidePane from './SidePane.vue'
@@ -54,7 +58,7 @@ watch([key, () => route.value.folder ?? null] as const, ([now, folder]) => {
   } else if (store.folder.value !== folder) store.folder.value = folder
 }, { immediate: true })
 watch(store.folder, (folder) => {
-  if (store.openKey.value === key.value && folder !== (route.value.folder ?? null)) go({ folder })
+  if (store.openKey.value === key.value && folder !== (route.value.folder ?? null)) go({ folder }, true)
 })
 
 const here = computed(() => store.places.value.find(p => key.value?.startsWith(`${p.id}:`)) ?? null)
@@ -133,7 +137,7 @@ const stopIds = store.onIds((of, ids) => {
   if (of !== key.value) return
   selection.remap(ids)
   const open = route.value.file && ids.get(route.value.file)
-  if (open) go({ file: open })
+  if (open) go({ file: open }, true)
 })
 onBeforeUnmount(stopIds)
 
@@ -168,40 +172,79 @@ function open(e: Entry) {
   if (selection.index.value.has(e.id)) selection.only(e.id)
   go({ file: e.id })
 }
-function closeFile() {
-  go({ file: undefined })
+/** From one file to the next. */
+function turn(e: Entry) {
+  if (selection.index.value.has(e.id)) selection.only(e.id)
+  go({ file: e.id }, true)
+}
+function closeFile(gone = false) {
+  go({ file: undefined }, gone)
   void nextTick(() => {
     grid.value?.reveal(selection.active.value)
     grid.value?.focus()
   })
 }
-const removed = (next: Entry | null) => (next ? open(next) : closeFile())
+const removed = (next: Entry | null) => (next ? turn(next) : closeFile(true))
+// Deleted by someone else, or a link to what is no longer there.
+watch([what, () => route.value.file, file] as const, ([now, id, there]) => {
+  if (now !== 'files' || !id || there) return
+  host.toast({ title: strings.fileGone, body: strings.fileGoneBody })
+  closeFile(true)
+}, { immediate: true })
 
 /* ---------- what is selected, beside them */
 
 const picked = shallowRef<Entry[]>([])
-watch([selection.entries, () => grid.value?.pressed ?? false] as const, ([entries, pressed]) => {
-  // It comes and goes once the button is up: the files would move under the pointer.
-  if (!pressed || entries.length > 0 === picked.value.length > 0) picked.value = entries
+/** The menu of the files is open. It would close when they move. */
+const choosing = ref(false)
+watch([selection.entries, () => choosing.value || (grid.value?.pressed ?? false)] as const, ([entries, held]) => {
+  // It comes and goes once the button is up and the menu closed: the files would move under the pointer.
+  if (!held || entries.length > 0 === picked.value.length > 0) picked.value = entries
 }, { immediate: true })
 const cover = computed(() => width.value < 640)
-const beside = computed(() => pane.value && !file.value && picked.value.length > 0)
+/** A finger has neither a second button nor Ctrl: a tap opens, and several are selected in a mode of its own. The desktop has a mouse. */
+const touch = host.where === 'dashboard' && matchMedia('(pointer: coarse)').matches
+const finger = ref(false)
+const several = ref(false)
+function begin(e: Entry | null) {
+  selection.set(e ? [e.id] : [], e?.id)
+  several.value = true
+}
+function endSeveral() {
+  several.value = false
+  selection.clear()
+}
+// Taking the last one out ends it, and so does going somewhere else.
+watch(() => selection.ids.value.size, (n, was) => { if (!n && was) several.value = false })
+watch([place, file], () => { several.value = false }, { flush: 'sync' })
+const beside = computed(() => pane.value && !file.value && picked.value.length > 0 && !several.value && !(cover.value && finger.value))
 function closePane() {
   if (cover.value) selection.clear()
   else pane.value = false
   focusFiles()
 }
-const { onDown } = useDouble(host, i => shown.value[i] ?? null, open)
+const { onDown } = useDouble(host, i => shown.value[i] ?? null, open, (e) => {
+  finger.value = touch && e.pointerType === 'touch'
+  // One tap has opened it already, or a quick second one takes it out again.
+  return finger.value && (cover.value || several.value)
+})
 
 /* ---------- doing things with them */
 
 const taken = shallowRef<{ names: string[]; of: number; answer: (how: OnTaken | null) => void } | null>(null)
+const ask: AskTaken = (files, of) => new Promise((done) => {
+  taken.value = { names: files.map(f => [f.file.folder, f.file.name].filter(Boolean).join('/')), of, answer: done }
+})
+const packages = ref<InstanceType<typeof PackageImport> | null>(null)
+const moving = shallowRef<Entry[] | null>(null)
 const actions = createActions({
   session,
   key: () => key.value,
-  ask: (files, of) => new Promise((done) => {
-    taken.value = { names: files.map(f => [f.file.folder, f.file.name].filter(Boolean).join('/')), of, answer: done }
-  }),
+  asking: {
+    add: async (to, folder, files) => packages.value?.add(to, folder, files),
+    unpack: async (to, entry) => packages.value?.open(to, entry),
+    move: (entries) => { moving.value = [...entries] },
+  },
 })
 function answer(how: OnTaken | null) {
   taken.value?.answer(how)
@@ -219,9 +262,20 @@ function remove(ids: string[]) {
   void actions.remove(ids)
   focusFiles()
 }
+/** Out of what is in view, so it says where they went and leads there. */
+async function moveTo(entries: Entry[], folder: string | null) {
+  moving.value = null
+  focusFiles()
+  const to = key.value
+  if (to === null || !await store.move(to, entries.map(e => e.id), folder)) return
+  const name = (folder === null ? null : store.contentsOf(to)?.entry(folder)?.name) ?? store.collectionOf(to)?.name
+  if (!name || key.value !== to || (store.folder.value === folder && !finding.value)) return
+  host.toast({ title: strings.movedTo(name), kind: 'success', action: { label: strings.show, run: () => { if (key.value === to) enter(folder) } } })
+}
 const rows = () => actions.rows(selection.entries.value, { open, rename: e => grid.value?.rename(e.id) })
   .map(r => (r.label === strings.delete ? { ...r, onSelect: () => remove([...selection.ids.value]) } : r))
-async function menu(at: { x: number; y: number }) {
+async function menu(at: { x: number; y: number } | HTMLElement) {
+  choosing.value = true
   await host.menu(at, selection.ids.value.size ? rows() : [
     ...(editable.value ? [
       { label: strings.addFiles, icon: 'plus', onSelect: () => void actions.pick('files', store.folder.value) },
@@ -229,7 +283,7 @@ async function menu(at: { x: number; y: number }) {
       { label: strings.newFolder, icon: 'folder-plus', onSelect: () => void newFolder() },
     ] : []),
     { label: strings.refresh, icon: 'refresh-cw', divider: editable.value, onSelect: again },
-  ])
+  ]).finally(() => { choosing.value = false })
 }
 async function newFolder() {
   const made = await actions.newFolder(store.folder.value)
@@ -279,14 +333,21 @@ watch([root, editable], ([el, on]) => {
   if (el && on) zone = host.onDrop(el, { over: (inside) => { over.value = inside }, drop: files => void actions.add(files, store.folder.value) })
 }, { flush: 'post' })
 onBeforeUnmount(() => zone?.dispose())
+function onPaste(e: ClipboardEvent) {
+  if (e.defaultPrevented || !e.clipboardData || !editable.value || file.value || !mine(e.target) || inTextField(e.target) || anyLayerOpen()) return
+  const { files, folders } = pastedFiles(e.clipboardData)
+  if (files.length) void actions.add(files, store.folder.value)
+  else if (folders) host.toast({ title: strings.pasteFolder, body: strings.pasteFolderBody, kind: 'info' })
+  else return
+  e.preventDefault()
+}
 
 /* ---------- keys */
 
+/** In here, or nothing has the focus and this is what is in view. */
+const mine = (target: EventTarget | null) => target === document.body || !!root.value?.contains(target as Node | null)
 function onKey(e: KeyboardEvent) {
-  if (e.defaultPrevented || anyLayerOpen()) return
-  const target = e.target as Node | null
-  // Or nothing has the focus and this is what is in view.
-  if (!root.value?.contains(target) && target !== document.body) return
+  if (e.defaultPrevented || anyLayerOpen() || !mine(e.target)) return
   if (isMod(host, e) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') search()
   else if (e.key === 'Escape' && searching.value && !file.value) closeSearch()
   else return
@@ -297,10 +358,12 @@ function onKey(e: KeyboardEvent) {
 const free = () => !inTextField(document.activeElement) && !anyLayerOpen()
 onMounted(() => {
   window.addEventListener('keydown', onKey)
+  window.addEventListener('paste', onPaste)
   if (free()) focusFiles()
 })
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey)
+  window.removeEventListener('paste', onPaste)
   clearTimeout(searchTimer)
 })
 watch([what, grid], ([now, there]) => {
@@ -316,8 +379,16 @@ watch([what, grid], ([now, there]) => {
         <FilesSkeleton v-if="what === 'loading' && !collection" head />
         <StartScreen v-else-if="what === 'start'" @made="show" />
         <template v-else>
+          <SelectBar
+            v-if="several && what === 'files'"
+            :entries="selection.entries.value"
+            :actions="actions"
+            @close="endSeveral"
+            @all="selection.all()"
+            @menu="menu"
+          />
           <AssetsHeader
-            v-if="what !== 'unread'"
+            v-else-if="what !== 'unread'"
             :collection="collection"
             :current-key="key"
             :contents="what === 'files' ? contents : null"
@@ -328,6 +399,8 @@ watch([what, grid], ([now, there]) => {
             :mode="mode"
             :size="size"
             :pane="pane"
+            :touch="touch"
+            @select="begin(null)"
             @pick="show"
             @create="dialog = 'new'"
             @search="searching ? closeSearch() : search()"
@@ -379,6 +452,8 @@ watch([what, grid], ([now, there]) => {
                   :label="strings.contents(trail.at(-1)?.name ?? collection.name)"
                   :found="finding"
                   :by="collection.place === 'cloud'"
+                  :touch="touch ? { all: cover, selecting: several } : null"
+                  @several="begin"
                   @open="open"
                   @own="actions.openTab"
                   @menu="menu"
@@ -435,8 +510,8 @@ watch([what, grid], ([now, there]) => {
         :own="false"
         :width="width"
         :actions="actions"
-        @go="open"
-        @back="closeFile"
+        @go="turn"
+        @back="closeFile()"
         @removed="removed"
       />
       <div v-if="droppingInto" class="ab-drop" :class="{ 'is-whole': !held }" aria-hidden="true"><span class="pop ab-drop__say">{{ strings.dropInto(droppingInto) }}</span></div>
@@ -446,6 +521,8 @@ watch([what, grid], ([now, there]) => {
     <Teleport to="body">
       <div v-if="drags.now.value" class="pop ab-pulled tabular" :style="{ transform: `translate(${drags.now.value.x + 12}px, ${drags.now.value.y + 12}px)` }">{{ drags.now.value.count === 1 ? selection.entries.value[0]?.name : strings.dragging(drags.now.value.count) }}</div>
     </Teleport>
+    <PackageImport ref="packages" :ask="ask" />
+    <MoveDialog :entries="moving" :contents="contents" :collection="collection?.name ?? ''" @close="moving = null; focusFiles()" @move="moveTo" />
     <TakenDialog :names="taken?.names ?? null" :of="taken?.of ?? 0" @answer="answer" />
     <NewCollectionDialog :open="dialog === 'new'" @close="dialog = null" @made="show" />
     <template v-if="key && collection">

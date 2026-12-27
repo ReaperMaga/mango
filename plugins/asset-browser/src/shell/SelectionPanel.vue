@@ -58,7 +58,7 @@ function open(e: MouseEvent) {
 
 <template>
   <div class="ab-sel">
-    <div v-if="bound" class="ab-sel__preview"><FilePreview v-bind="bound" @info="learned" /></div>
+    <div v-if="bound" class="ab-sel__preview"><FilePreview v-bind="bound" :importable="!!one && actions.unpacks(one)" @info="learned" @import="one && actions.unpack(one)" /></div>
     <header class="ab-sel__head">
       <h2 v-if="one" class="ab-sel__name selectable">{{ one.name }}</h2>
       <h2 v-else class="ab-sel__name">{{ strings.selected(entries.length) }}</h2>
@@ -67,7 +67,7 @@ function open(e: MouseEvent) {
     <p v-if="!one" class="ab-sel__sum tabular">{{ strings.together(strings.files(together.files), formatSize(together.bytes)) }}</p>
     <div class="ab-sel__acts">
       <component :is="Button" v-if="one" size="sm" @click="open" @auxclick="open">{{ strings.open }}</component>
-      <component :is="Button" size="sm" aria-haspopup="menu" @click="actions.saveFrom($event.currentTarget, entries)">{{ strings.save }}</component>
+      <component :is="Button" size="sm" :aria-haspopup="actions.savesTo()" @click="actions.saveFrom($event.currentTarget, entries)">{{ strings.save }}</component>
       <component :is="Button" v-if="!one && actions.editable()" size="sm" variant="danger" @click="emit('remove')">{{ strings.delete }}</component>
       <component :is="IconButton" v-if="one" ref="more" :label="strings.more" aria-haspopup="menu" @click="menu"><Icon name="ellipsis" /></component>
     </div>

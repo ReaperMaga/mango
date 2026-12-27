@@ -155,6 +155,7 @@ pub fn run() {
             assets::assets_move,
             assets::assets_delete,
             assets::assets_copy_in,
+            assets::assets_write,
             assets::assets_save,
             assets::assets_read,
             assets::assets_look_put,

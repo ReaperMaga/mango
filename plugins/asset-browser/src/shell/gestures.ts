@@ -21,11 +21,24 @@ export interface GesturesOptions {
   move(ids: string[], folder: string): void
   /** The middle button. */
   own(entry: Entry): void
+  /** Where people use it with a finger (the dashboard on a phone); without it a finger only selects. */
+  touch?: {
+    /** A tap on it opens it. Otherwise it selects. */
+    opens(entry: Entry): boolean
+    open(entry: Entry): void
+    /** Several are being selected: a tap adds one or takes it out. */
+    selecting(): boolean
+    /** A long press: that begins with this one. */
+    begin(entry: Entry): void
+  }
 }
 
 const PULL = 5
 /** So close to an edge it scrolls by itself. */
 const NEAR = 36
+/** A finger that stays this long, and no further than so from where it began, means more than a tap. */
+const HOLD_MS = 450
+const STILL = 10
 
 export function useGestures(o: GesturesOptions) {
   const band = shallowRef<Rect | null>(null)
@@ -56,12 +69,15 @@ export function useGestures(o: GesturesOptions) {
     const add = isMod(o.host, e)
     // A finger scrolls: it only selects, once it is up.
     const finger = e.pointerType === 'touch'
+    const touch = finger ? o.touch : undefined
     const before = selection.ids.value
     /** What a press on something selected would do to the others waits: they may be pulled along. */
     let later: (() => void) | null = null
     if (entry) {
       const pick = () => {
-        if (e.shiftKey) selection.range(entry.id, add)
+        if (touch?.selecting()) selection.toggle(entry.id)
+        else if (touch?.opens(entry)) touch.open(entry)
+        else if (e.shiftKey) selection.range(entry.id, add)
         else if (add) selection.toggle(entry.id)
         else selection.only(entry.id)
       }
@@ -69,7 +85,8 @@ export function useGestures(o: GesturesOptions) {
         later = pick
         if (!finger) selection.focus(entry.id)
       } else pick()
-    } else if (!add && !e.shiftKey) later = () => selection.clear()
+    } else if (!add && !e.shiftKey && !touch?.selecting()) later = () => selection.clear()
+    const held = touch && entry && !touch.selecting() ? setTimeout(() => { later = null; touch.begin(entry) }, HOLD_MS) : undefined
 
     pressed.value = true
     const box = el.getBoundingClientRect()
@@ -128,6 +145,7 @@ export function useGestures(o: GesturesOptions) {
     }
     const end = stop = (drop = false) => {
       stop = null
+      clearTimeout(held)
       events.abort()
       cancelAnimationFrame(frame)
       band.value = null
@@ -139,6 +157,10 @@ export function useGestures(o: GesturesOptions) {
     const on = { signal: events.signal, capture: true }
     window.addEventListener('pointermove', (m) => {
       at = { x: m.clientX, y: m.clientY }
+      if (touch && Math.hypot(at.x - start.x, at.y - start.y) > STILL) {
+        clearTimeout(held)
+        later = null
+      }
       if (pull === 'none' && Math.hypot(at.x - start.x, at.y - start.y) >= PULL) begin()
       if (pull !== 'none') draw()
     }, on)

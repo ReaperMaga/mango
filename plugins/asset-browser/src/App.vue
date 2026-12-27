@@ -11,7 +11,8 @@ import { ASSET_HOST } from './ui/host.ts'
 const props = defineProps<{
   /** Made when the first tab shows: until then the plugin has read nothing. */
   session: () => Session
-  ctx: { readonly state: unknown; setState(state: unknown): void; setTitle(title: string): void; close(): void }
+  /** `replace`: nobody went there. Where a state is an address, going back must not lead to the one before. */
+  ctx: { readonly state: unknown; setState(state: unknown, replace?: boolean): void; setTitle(title: string): void; close(): void }
 }>()
 // eslint-disable-next-line vue/no-setup-props-reactivity-loss -- one session for as long as it is mounted
 const session = props.session()
@@ -27,13 +28,13 @@ const route = computed<Route>(() => {
   if (last && store.places.value.some(p => last.startsWith(`${p.id}:`) && !p.ready && !p.error && p.loading)) return r
   return { ...r, collection: all[0] ? `${all[0].place}:${all[0].id}` : null }
 })
-function go(next: Partial<Route>) {
+function go(next: Partial<Route>, replace = false) {
   const elsewhere = next.collection !== undefined && next.collection !== route.value.collection
-  props.ctx.setState({ ...(elsewhere ? {} : route.value), ...next })
+  props.ctx.setState({ ...(elsewhere ? {} : route.value), ...next }, replace)
 }
 // The one it began with stays: it must not turn into another when a collection comes or goes.
-watch(() => route.value.collection, (now) => {
-  if (now && !readRoute(props.ctx.state)?.collection) props.ctx.setState({ ...route.value })
+watch([() => route.value.collection, () => readRoute(props.ctx.state)?.collection], ([now, said]) => {
+  if (now && !said) props.ctx.setState({ ...route.value }, true)
 }, { immediate: true })
 provide(SESSION, session)
 provide(ASSET_HOST, host)

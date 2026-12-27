@@ -4,6 +4,7 @@
  */
 
 import type { Collection, Entry, Exists, Info } from '../model.ts'
+import { ownerName } from '../store/companions.ts'
 import { mimeOf } from '../store/kinds.ts'
 import { words } from '../store/words.ts'
 import { baseOf, joined, movedTo, numbered, outermost, parentOf } from './paths.ts'
@@ -17,6 +18,8 @@ export interface LocalBackend {
 }
 
 const PIECE = 16 * 1024 * 1024
+/** How much is written at once: the page packs it and hands it over in one go. */
+const WRITE = 4 * 1024 * 1024
 
 /** The backend rejects with a sentence; a taken name is told by how it begins. */
 function errorOf(e: unknown): SourceError {
@@ -162,7 +165,15 @@ export class LocalSource implements AssetSource {
     this.known.set(id, new Map(entries.map(e => [e.id, e])))
     let files = 0
     let bytes = 0
-    for (const e of entries) if (e.kind === 'file') { files++; bytes += e.size }
+    // As the store counts them: without the `.meta` of what is there.
+    const paths = new Set(entries.map(e => e.id.toLowerCase()))
+    for (const e of entries) {
+      if (e.kind !== 'file') continue
+      const owner = ownerName(e.name)
+      if (owner !== null && paths.has(joined(e.parent, owner).toLowerCase())) continue
+      files++
+      bytes += e.size
+    }
     this.counts.set(id, { files, bytes })
     return { entries, seq: 0, more: a.more === true }
   }
@@ -182,6 +193,10 @@ export class LocalSource implements AssetSource {
 
   async rename(id: string, entry: string, name: string): Promise<Entry> {
     return (await this.relocate(id, [{ from: entry, to: joined(parentOf(entry), name) }]))[0]!
+  }
+
+  async renameAll(id: string, of: readonly { entry: string; name: string }[]): Promise<Entry[]> {
+    return this.relocate(id, of.map(o => ({ from: o.entry, to: joined(parentOf(o.entry), o.name) })))
   }
 
   async move(id: string, entries: string[], parent: string | null): Promise<Entry[]> {
@@ -221,13 +236,12 @@ export class LocalSource implements AssetSource {
   /* ---- contents */
 
   async upload(id: string, parent: string | null, file: UploadFile, exists: Exists, t: Transfer = {}): Promise<Entry> {
-    const source = file.path
-    if (!source) throw new SourceError('invalid', words.noPath)
     checkAborted(t.signal)
-    this.progress ??= this.backend.on('assets://progress', (p) => {
+    const source = file.path
+    if (source) this.progress ??= this.backend.on('assets://progress', (p) => {
       if (isObject(p)) this.jobs.get(text(p.jobId))?.(count(p.done), count(p.total))
     })
-    await this.progress.catch(() => { this.progress = null })
+    await this.progress?.catch(() => { this.progress = null })
     for (let n = 1; ; n++) {
       const jobId = crypto.randomUUID()
       const stop = () => void this.backend.call('assets_cancel', { jobId }).catch(() => {})
@@ -236,7 +250,8 @@ export class LocalSource implements AssetSource {
       try {
         checkAborted(t.signal)
         const path = joined(parent, n === 1 ? file.name : numbered(file.name, n))
-        const answer = await this.call('assets_copy_in', { jobId, id, source, path, replace: exists === 'replace' })
+        const to = { jobId, id, path, replace: exists === 'replace' }
+        const answer = await (source ? this.call('assets_copy_in', { ...to, source }) : this.write(to, file, t))
         this.changed(id)
         return this.note(id, this.entryOf(isObject(answer) ? answer : { path, size: file.size, modifiedMs: Date.now() }))
       } catch (e) {
@@ -247,6 +262,36 @@ export class LocalSource implements AssetSource {
         t.signal?.removeEventListener('abort', stop)
       }
     }
+  }
+
+  /** Bytes that have no path on this computer, piece by piece; answers what the last one did. The bytes are the arguments: in an object they would travel as text. */
+  private async write(to: { jobId: string; id: string; path: string; replace: boolean }, file: UploadFile, t: Transfer): Promise<unknown> {
+    for (let at = 0; ;) {
+      const length = Math.min(WRITE, file.size - at)
+      const piece = length ? await file.slice(at, length) : new Blob([])
+      if (piece.size !== length) {
+        void this.backend.call('assets_cancel', { jobId: to.jobId }).catch(() => {})
+        throw new SourceError('invalid', words.shrunk)
+      }
+      checkAborted(t.signal)
+      const last = at + length >= file.size
+      const answer = await this.call('assets_write', await packWrite({ ...to, at, last }, piece) as never)
+      at += length
+      t.progress?.(at, file.size)
+      if (last) return answer
+    }
+  }
+
+  async part(id: string, entry: Entry, at: number, length: number, signal?: AbortSignal): Promise<Blob> {
+    const parts: ArrayBuffer[] = []
+    for (const end = Math.min(entry.size, at + length); at < end;) {
+      checkAborted(signal)
+      const piece = await this.bytes('assets_read', { id, path: entry.id, at, length: Math.min(PIECE, end - at) })
+      if (!piece.byteLength) break
+      parts.push(piece)
+      at += piece.byteLength
+    }
+    return new Blob(parts)
   }
 
   async read(id: string, entry: Entry, t: Transfer = {}): Promise<Blob> {
@@ -271,4 +316,14 @@ export class LocalSource implements AssetSource {
   async look(id: string, entry: Entry, look: { info: Info; thumb: Blob | null }): Promise<void> {
     await this.call('assets_look_put', { id, path: entry.id, size: entry.size, modifiedMs: entry.updatedAt, info: look.info, thumb: look.thumb && await base64(look.thumb) })
   }
+}
+
+/** As `assets_write` takes it: 4 bytes (big endian) with the length of a JSON header, the header, the bytes. */
+async function packWrite(head: Record<string, unknown>, piece: Blob): Promise<Uint8Array> {
+  const json = new TextEncoder().encode(JSON.stringify(head))
+  const out = new Uint8Array(4 + json.length + piece.size)
+  new DataView(out.buffer).setUint32(0, json.length)
+  out.set(json, 4)
+  out.set(new Uint8Array(await piece.arrayBuffer()), 4 + json.length)
+  return out
 }

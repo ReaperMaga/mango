@@ -27,6 +27,10 @@ export interface UploadFile {
   path?: string
   /** The bytes from `at`, up to `length` of them. Read from the disk as they are needed. */
   slice(at: number, length: number): Promise<Blob>
+  /** It comes out of one stream with others (a package that is unpacked): these are sent in the order they were given in. */
+  readonly inTurn?: boolean
+  /** Nobody needs its bytes for now: it is there, was cancelled or failed. After a failure `slice` may be asked again. */
+  release?(): void
 }
 
 export interface Listing {
@@ -77,6 +81,8 @@ export interface AssetSource {
   /** Makes what is missing of `path` under `parent`; the folders of that path, the last one last. */
   folder(id: string, parent: string | null, path: string): Promise<Entry[]>
   rename(id: string, entry: string, name: string): Promise<Entry>
+  /** Several in one go, all or none; missing where a place renames only one at a time. */
+  renameAll?(id: string, of: readonly { entry: string; name: string }[]): Promise<Entry[]>
   move(id: string, entries: string[], parent: string | null): Promise<Entry[]>
   delete(id: string, entries: string[]): Promise<void>
   /** Local files went to the system's trash: null, they come back from there. */
@@ -88,6 +94,8 @@ export interface AssetSource {
   upload(id: string, parent: string | null, file: UploadFile, exists: Exists, t?: Transfer): Promise<Entry>
   /** The whole content of the entry's version (or another one of it). */
   read(id: string, entry: Entry, t?: Transfer & { version?: string }): Promise<Blob>
+  /** Some of the bytes of a file that is read as it is needed, `length` of them from `at` on (fewer at its end). */
+  part(id: string, entry: Entry, at: number, length: number, signal?: AbortSignal): Promise<Blob>
   /** At most 64 at once; those without a picture are left out. */
   thumbs(id: string, entries: Entry[]): Promise<Map<string, Blob>>
   look(id: string, entry: Entry, look: { info: Info; thumb: Blob | null }): Promise<void>

@@ -25,9 +25,22 @@ interface Download {
 export interface ContentCache {
   /** The content of an entry, or of an earlier version of it. The download ends when the last one who asked gives up. */
   read(key: string, entry: Entry, t?: Transfer & { version?: string }): Promise<Blob>
+  /** An entry's bytes as they are asked for: a package need not be here as a whole to be looked into. `prepare` fetches what has to come first. */
+  pieces(key: string, entry: Entry): Pieces
   /** Finds what a model names (textures, `.bin`, `.mtl`): where it says, near it, or anywhere in the collection when there is only one. */
   neighbourOf(key: string, entry: Entry, signal?: AbortSignal): Neighbour
+  /** The file that `neighbourOf` reads for a path, without reading it. */
+  namedBy(key: string, entry: Entry): (path: string) => Entry | null
   clear(): void
+}
+
+export interface Pieces {
+  /** Of this content: another version has another one. */
+  readonly id: string
+  readonly name: string
+  readonly size: number
+  slice(at: number, length: number, signal?: AbortSignal): Promise<Blob>
+  prepare?(t: Transfer): Promise<void>
 }
 
 /** Folders beside a model that hold its textures. */
@@ -112,11 +125,18 @@ export function createContent(options: ContentOptions): ContentCache {
     })
   }
 
-  function neighbourOf(key: string, model: Entry, signal?: AbortSignal): Neighbour {
+  function namedBy(key: string, model: Entry): (path: string) => Entry | null {
     let byName: Map<string, Entry | null> | null = null
-    return async (path) => {
+    return (path) => {
       const contents = options.contentsOf(key)
-      const found = contents && find(contents, model, path, () => byName ??= namesOf(contents))
+      return contents && find(contents, model, path, () => byName ??= namesOf(contents))
+    }
+  }
+
+  function neighbourOf(key: string, model: Entry, signal?: AbortSignal): Neighbour {
+    const named = namedBy(key, model)
+    return async (path) => {
+      const found = named(path)
       if (!found) return null
       try {
         return await read(key, found, { signal })
@@ -128,9 +148,32 @@ export function createContent(options: ContentOptions): ContentCache {
     }
   }
 
+  function pieces(key: string, entry: Entry): Pieces {
+    const { name, size } = entry
+    const id = `${key}/${entry.id}@${entry.version}`
+    // From a server it is read more than once, and one download of it is quicker; what is on this computer is not fetched at all.
+    if (key.startsWith('cloud:') && size <= limit) {
+      return {
+        id, name, size,
+        slice: async (at, length, signal) => (await read(key, entry, { signal })).slice(at, at + length),
+        prepare: async (t) => { await read(key, entry, t) },
+      }
+    }
+    return {
+      id, name, size,
+      async slice(at, length, signal) {
+        const source = options.sourceOf(key)
+        if (!source) throw new SourceError('offline', words.noPlace)
+        return source.part(key.slice(key.indexOf(':') + 1), entry, at, length, signal)
+      },
+    }
+  }
+
   return {
     read,
+    pieces,
     neighbourOf,
+    namedBy,
     clear() {
       kept.clear()
       size = 0

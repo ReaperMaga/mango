@@ -11,6 +11,9 @@ export const LIST_ROW = 28
 const EDGE = 8
 const GAP = 4
 const FOLDER_H = 40
+/** For a finger. */
+const TOUCH_ROW = 44
+const TOUCH_FOLDER = 48
 const FOLDER_W = 200
 const PICTURE: Record<TileSize, number> = { s: 104, m: 144, l: 216 }
 /** Around the picture, and what is under it: a name and a quiet line. */
@@ -45,16 +48,18 @@ function section(first: number, count: number, width: number, least: number, hei
 
 const bottomOf = (s: Section) => (s.count ? s.top + s.rows * (s.h + s.gap) - s.gap : s.top)
 
-export function layoutOf(of: { folders: number; files: number; width: number; mode: Mode; size: TileSize }): Layout {
+export function layoutOf(of: { folders: number; files: number; width: number; mode: Mode; size: TileSize; touch?: boolean }): Layout {
   const { width, mode, size } = of
+  const row = of.touch ? TOUCH_ROW : LIST_ROW
+  const folder = of.touch ? TOUCH_FOLDER : FOLDER_H
   const list = mode === 'list'
   const everything = of.folders + of.files
   const folders = list
-    ? section(0, of.folders, width, Infinity, () => LIST_ROW, 0, 0)
-    : section(0, of.folders, width, FOLDER_W, () => FOLDER_H, GAP, EDGE)
+    ? section(0, of.folders, width, Infinity, () => row, 0, 0)
+    : section(0, of.folders, width, FOLDER_W, () => folder, GAP, EDGE)
   const below = bottomOf(folders) + (list || !of.folders ? 0 : EDGE)
   const files = list
-    ? section(of.folders, of.files, width, Infinity, () => LIST_ROW, 0, below)
+    ? section(of.folders, of.files, width, Infinity, () => row, 0, below)
     : section(of.folders, of.files, width, PICTURE[size] + TILE_PAD * 2, w => w + TILE_TEXT, GAP, below)
   const sections = [folders, files].filter(s => s.count)
   const sectionOf = (index: number) => (index < of.folders ? folders : files)

@@ -4,6 +4,7 @@ import type { Entry } from '../model.ts'
 import type { Contents, Sort } from '../store/index.ts'
 import type { UploadFile } from '../data/source.ts'
 import { strings } from '../strings.ts'
+import Icon from '../ui/Icon.vue'
 import { isMod } from '../ui/keys.ts'
 import { DROP, type Drags } from './drag.ts'
 import DropFolder from './DropFolder.vue'
@@ -41,6 +42,8 @@ const props = defineProps<{
   found: boolean
   /** Who added a file is known here. */
   by: boolean
+  /** Used with a finger: larger rows, and a tap opens (`all`: files too, not only folders). */
+  touch: { all: boolean; selecting: boolean } | null
 }>()
 const emit = defineEmits<{
   open: [entry: Entry]
@@ -53,6 +56,8 @@ const emit = defineEmits<{
   /** Files are held over a folder ('' when no longer). */
   held: [name: string]
   up: []
+  /** A long press: several are to be selected, beginning with this one. */
+  several: [entry: Entry]
   sort: [sort: Sort]
 }>()
 const session = useSession()
@@ -79,7 +84,7 @@ const folders = computed(() => {
   }
   return a
 })
-const layout = computed(() => layoutOf({ folders: folders.value, files: props.entries.length - folders.value, width: width.value, mode: props.mode, size: props.size }))
+const layout = computed(() => layoutOf({ folders: folders.value, files: props.entries.length - folders.value, width: width.value, mode: props.mode, size: props.size, touch: !!props.touch }))
 /** More than is seen, so a quick scroll finds tiles there; less for large ones, whose number counts. */
 const OVER = 160
 const slots = computed(() => layout.value.slots(view.value + OVER * 2))
@@ -200,12 +205,23 @@ const { band, pressed, down: press, indexOf } = useGestures({
   },
   move: (ids, folder) => emit('move', ids, folder || null),
   own: entry => emit('own', entry),
+  // eslint-disable-next-line vue/no-setup-props-reactivity-loss -- how the device is used does not change
+  touch: props.touch ? {
+    opens: entry => entry.kind === 'folder' || !!props.touch?.all,
+    open: entry => emit('open', entry),
+    selecting: () => !!props.touch?.selecting,
+    begin: entry => emit('several', entry),
+  } : undefined,
 })
+/** A long press is no right click: it selects. */
+let finger = false
 function down(e: PointerEvent) {
   keyed.value = false
+  finger = !!props.touch && e.pointerType === 'touch'
   press(e)
 }
 function onMenu(e: MouseEvent) {
+  if (finger) return
   const entry = props.entries[indexOf(e)]
   if (!entry) selection.clear()
   else if (!selection.ids.value.has(entry.id)) selection.only(entry.id)
@@ -298,7 +314,7 @@ defineExpose({ focus: () => scroller.value?.focus({ preventScroll: true }), reve
 </script>
 
 <template>
-  <div class="ab-files" :class="{ 'ab-list': mode === 'list', 'has-by': by }">
+  <div class="ab-files" :class="{ 'ab-list': mode === 'list', 'has-by': by, 'is-touch': touch, 'is-several': touch?.selecting }">
     <ListHead v-if="mode === 'list'" :sort="sort" :by="by" @sort="s => emit('sort', s)" />
     <div
       ref="scroller"
@@ -334,6 +350,7 @@ defineExpose({ focus: () => scroller.value?.focus({ preventScroll: true }), reve
           @held="inside => onHeld(s.entry, inside)"
           @files="f => emit('files', f, s.entry.id)"
         >
+          <span v-if="touch?.selecting" class="ab-item__tick" aria-hidden="true"><Icon v-if="selection.ids.value.has(s.entry.id)" name="check" /></span>
           <FileRow
             v-if="mode === 'list'"
             :collection-key="collectionKey"
@@ -372,4 +389,11 @@ defineExpose({ focus: () => scroller.value?.focus({ preventScroll: true }), reve
 /* On a selected ground the third grade of ink steps up to the second. */
 .ab-item.is-on :deep(:is(.ab-tile__detail, .ab-fold__n, .ab-row)) { color: var(--fg-muted); }
 .ab-band { position: absolute; left: 0; top: 0; border: 1px solid var(--line-strong); border-radius: var(--radius-xs); background: var(--bg-hover); pointer-events: none; }
+/* A held finger selects: no text, and no menu of the browser's. */
+.is-touch .ab-files__scroll { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.is-several :deep(:is(.ab-fold__n, .ab-row .ab-cols__size)) { visibility: hidden; }
+.ab-item__tick { position: absolute; top: 12px; right: 12px; z-index: 1; display: grid; place-items: center; width: 20px; height: 20px; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--bg-raised); color: var(--accent-fg); }
+.ab-item__tick:has(svg) { border-color: var(--accent); background: var(--accent); }
+.ab-item__tick svg { width: 14px; height: 14px; }
+@media (hover: none) { .ab-item:not(.is-on):hover { background: none; } }
 </style>

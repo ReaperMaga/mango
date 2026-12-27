@@ -85,11 +85,12 @@ defineExpose({ focus })
         </template>
         <component :is="IconButton" :label="strings.details" :active="details" @click="details = !details"><Icon name="info" /></component>
         <component :is="IconButton" ref="more" :label="strings.more" aria-haspopup="menu" @click="more && menu(more.$el)"><Icon name="ellipsis" /></component>
-        <component :is="Button" size="sm" class="ab-page__save" aria-haspopup="menu" @click="actions.saveFrom($event.currentTarget, [entry])">{{ strings.save }}</component>
+        <component :is="IconButton" v-if="host.where === 'dashboard' && !roomy" :label="strings.save" @click="actions.saveFrom($event.currentTarget, [entry])"><Icon name="download" /></component>
+        <component :is="Button" v-else size="sm" class="ab-page__save" :aria-haspopup="actions.savesTo()" @click="actions.saveFrom($event.currentTarget, [entry])">{{ strings.save }}</component>
       </div>
     </header>
     <div class="ab-page__body">
-      <div v-show="!(details && narrow)" class="ab-page__stage"><FilePreview v-if="bound" v-bind="bound" :visible="!(details && narrow)" @info="learned" /></div>
+      <div v-show="!(details && narrow)" class="ab-page__stage"><FilePreview v-if="bound" v-bind="bound" :visible="!(details && narrow)" :importable="actions.unpacks(entry)" @info="learned" @import="actions.unpack(entry)" /></div>
       <aside v-if="details" class="ab-page__details m-scroll" :class="{ 'is-all': narrow }" :aria-label="strings.details">
         <AssetDetails :collection-key="collectionKey" :entry="entry" />
       </aside>

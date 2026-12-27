@@ -23,8 +23,11 @@ export interface Assets {
   readonly host: AssetHost
   readonly store: AssetStore
   readonly route: ComputedRef<Route>
-  /** Changes what is given (`undefined` clears), keeps the rest; another collection starts at its top without a file. */
-  go(route: Partial<Route>): void
+  /**
+   * Changes what is given (`undefined` clears), keeps the rest; another collection starts at its top without a file. `replace`: not a
+   * step of the person's own, or one they would not want to go back through (from file to file).
+   */
+  go(route: Partial<Route>, replace?: boolean): void
 }
 
 export const ASSETS: InjectionKey<Assets> = Symbol('assets')

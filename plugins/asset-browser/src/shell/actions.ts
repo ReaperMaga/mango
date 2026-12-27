@@ -3,16 +3,24 @@
 import type { PluginMenuRow, SavePlace } from '../host.ts'
 import { canEdit, type Entry } from '../model.ts'
 import { SourceError, type UploadFile } from '../data/source.ts'
-import type { AskTaken } from '../store/index.ts'
 import { strings } from '../strings.ts'
+import { isPackage } from '../unity/package.ts'
+import { strings as unity } from '../unity/strings.ts'
 import type { Session } from './session.ts'
 
 export interface ActionsOptions {
   session: Session
   /** The collection of the tab. */
   key(): string | null
-  /** Asks what to do with names that are taken. */
-  ask: AskTaken
+  /** The three the tab has dialogs for; without them its menus do not offer these. */
+  asking?: {
+    /** Adds files once it is clear what to do with packages among them and with names that are taken. */
+    add(key: string, folder: string | null, files: readonly UploadFile[]): Promise<unknown>
+    /** Chooses what is taken out of a package. */
+    unpack(key: string, entry: Entry): Promise<unknown>
+    /** Chooses the folder these go to. */
+    move(entries: readonly Entry[]): void
+  }
 }
 export type Actions = ReturnType<typeof createActions>
 
@@ -20,57 +28,40 @@ const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
 /** The last part of a path of either system. */
 const lastOf = (path: string) => path.split(/[/\\]/).filter(Boolean).pop() ?? path
 
-export function createActions({ session, key, ask }: ActionsOptions) {
+export function createActions({ session, key, asking }: ActionsOptions) {
   const { host, store } = session
 
   const editable = () => {
     const c = key() === null ? null : store.collectionOf(key()!)
     return !!c && !c.missing && canEdit(c)
   }
-  const contents = () => (key() === null ? null : store.contentsOf(key()!))
 
-  async function add(files: readonly UploadFile[], folder: string | null) {
+  async function adding(what: (to: string) => Promise<unknown> | undefined) {
     const to = key()
-    if (!files.length || to === null || !editable()) return
+    if (to === null || !editable()) return
     try {
-      await store.uploads.add(to, folder, files, ask)
+      await what(to)
     } catch (e) {
       host.toast({ title: strings.addFailed, body: messageOf(e), kind: 'error' })
     }
   }
+  const add = async (files: readonly UploadFile[], folder: string | null) => { if (files.length) await adding(to => asking?.add(to, folder, files)) }
+  const unpack = (entry: Entry) => adding(to => asking?.unpack(to, entry))
+  /** Whether files can be taken out of it, into the collection. */
+  const unpacks = (entry: Entry) => !!asking && entry.kind === 'file' && isPackage(entry.name) && editable()
 
   async function pick(what: 'files' | 'folder', folder: string | null) {
     if (editable()) await add(await host.pick(what), folder)
-  }
-
-  /** Every file of these, with the folders they are in below them. */
-  function filesOf(entries: readonly Entry[]): { entry: Entry; folder: string }[] {
-    const c = contents()
-    if (!c) return []
-    const out = new Map<string, { entry: Entry; folder: string }>()
-    for (const top of entries) {
-      if (top.kind === 'file') out.set(top.id, { entry: top, folder: '' })
-      else {
-        const above = c.folderPath(top.parent)
-        for (const id of c.subtree([top.id])) {
-          const entry = c.entry(id)
-          if (entry?.kind !== 'file') continue
-          const path = c.folderPath(entry.parent)
-          out.set(id, { entry, folder: above ? path.slice(above.length + 1) : path })
-        }
-      }
-    }
-    return [...out.values()]
   }
 
   async function save(entries: readonly Entry[], place: SavePlace) {
     const at = key()
     const source = at === null ? null : store.sourceOf(at)
     const collection = at === null ? null : store.collectionOf(at)
-    const files = filesOf(entries)
+    const files = at === null ? [] : store.filesOf(at, entries)
     if (!source || !collection || !files.length || session.saving.value) return
     const abort = new AbortController()
-    const what = entries.length === 1 ? entries[0]!.name : strings.files(files.length)
+    const what = entries.length === 1 ? entries[0]!.name : strings.files(files.filter(f => !f.metaOf).length)
     let shown = 0
     try {
       const dir = await host.save(source, collection, files, place, {
@@ -153,8 +144,10 @@ export function createActions({ session, key, ask }: ActionsOptions) {
     const { open } = on
     if (one && open) out.push({ label: strings.open, icon: one.kind === 'folder' ? 'folder-open' : 'maximize-2', kbd: 'Enter', onSelect: () => open(one) })
     if (one?.kind === 'file' && session.openTab) out.push({ label: strings.openTab, icon: 'app-window', onSelect: () => openTab(one) })
+    if (one && unpacks(one)) out.push({ label: unity.importFrom, icon: 'package-open', onSelect: () => void unpack(one) })
     out.push(...saveRows(entries).map((r, i) => ({ ...r, divider: i === 0 && out.length > 0 })))
     if (one && editable()) out.push({ label: strings.rename, icon: 'pencil', kbd: 'F2', divider: true, onSelect: () => on.rename(one) })
+    if (asking && editable()) out.push({ label: strings.moveTo, icon: 'folder-output', divider: !one, onSelect: () => asking.move(entries) })
     if (one) out.push({ label: strings.copyName, icon: 'copy', divider: !editable(), onSelect: () => void copyName(one) })
     if (one && host.reveal && collection.place === 'local') out.push({ label: strings.reveal, icon: 'folder-search', onSelect: () => void reveal(one) })
     if (editable()) {
@@ -166,5 +159,8 @@ export function createActions({ session, key, ask }: ActionsOptions) {
     return out
   }
 
-  return { editable, add, pick, save, saveRows, saveFrom, newFolder, rename, remove, reveal, copyName, openTab, rows }
+  /** Whether the button of `saveFrom` opens a menu. */
+  const savesTo = () => (host.savePlaces().length > 1 ? 'menu' as const : undefined)
+
+  return { editable, add, pick, savesTo, unpack, unpacks, save, saveRows, saveFrom, newFolder, rename, remove, reveal, copyName, openTab, rows }
 }

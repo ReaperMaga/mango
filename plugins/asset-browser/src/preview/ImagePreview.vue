@@ -179,8 +179,26 @@ function onKey(e: KeyboardEvent) {
 
 let drag: { id: number; x: number; y: number; left: number; top: number } | null = null
 const dragging = ref(false)
+/** Two fingers: how far apart they were, and how large the picture was. */
+const fingers = new Map<number, { x: number; y: number }>()
+let pinch: { apart: number; scale: number } | null = null
+function spread() {
+  const [a, b] = [...fingers.values()]
+  return a && b ? { apart: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : null
+}
 function down(e: PointerEvent) {
   const el = stage.value!
+  if (e.pointerType === 'touch') {
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    el.setPointerCapture(e.pointerId)
+    const two = spread()
+    if (two) {
+      drag = null
+      dragging.value = false
+      pinch = { apart: two.apart, scale: scale.value }
+      return
+    }
+  }
   const box = el.getBoundingClientRect()
   // Not on the scrollbars.
   if (e.button || !larger.value || e.clientX - box.left > el.clientWidth || e.clientY - box.top > el.clientHeight) return
@@ -189,11 +207,18 @@ function down(e: PointerEvent) {
   el.setPointerCapture(e.pointerId)
 }
 function move(e: PointerEvent) {
+  if (fingers.has(e.pointerId)) {
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    const two = spread()
+    if (pinch && two) return void zoomTo(pinch.scale * two.apart / pinch.apart, two)
+  }
   if (drag?.id !== e.pointerId) return
   stage.value!.scrollLeft = drag.left - (e.clientX - drag.x)
   stage.value!.scrollTop = drag.top - (e.clientY - drag.y)
 }
 function up(e: PointerEvent) {
+  fingers.delete(e.pointerId)
+  if (fingers.size < 2) pinch = null
   if (drag?.id !== e.pointerId) return
   drag = null
   dragging.value = false
@@ -269,7 +294,7 @@ const tileRows = computed<PluginMenuRow[]>(() => ([1, 2, 3] as const).map(n => (
 </template>
 
 <style scoped>
-.ab-image { display: flex; padding: 24px; overflow: auto; }
+.ab-image { display: flex; padding: 24px; overflow: auto; touch-action: none; }
 .ab-image.is-larger { cursor: grab; }
 .ab-image.is-dragging { cursor: grabbing; }
 /* margin: auto centres it and still lets it scroll from its top left corner once it is larger. Transparent pixels sit on a quiet checkerboard. */

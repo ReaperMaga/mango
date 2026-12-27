@@ -6,6 +6,7 @@
 import { shallowRef } from 'vue'
 import type { Entry, Info, Kind } from '../model.ts'
 import { parentOf } from '../data/paths.ts'
+import { META, ownerName, pairs } from './companions.ts'
 import { formatOf, kindOf } from './kinds.ts'
 import { sortKey } from './names.ts'
 
@@ -35,6 +36,8 @@ interface Row {
   format: string
   /** Its path in lower case, for the search. Null: a folder above it has another name now. */
   path: string | null
+  /** The `.meta` of something that is there (`companions.ts`): neither shown, counted nor found. */
+  hidden: boolean
 }
 
 const BY_NAME: Sort = { by: 'name', down: false }
@@ -77,6 +80,9 @@ export class Contents {
   private truth = new Map<string, Entry>()
   private rows = new Map<string, Row>()
   private readonly inside = new Map<string | null, Set<string>>()
+  /** What is in a folder by its name in lower case; several where the disk tells cases apart. */
+  private readonly names = new Map<string | null, Map<string, string[]>>()
+  private hidden = 0
   private pending: Pending[] = []
   private readonly orders = new Map<string, { rows: Row[]; stale: Set<string> }>()
   private tallies: Map<string | null, Tally> | null = null
@@ -85,10 +91,13 @@ export class Contents {
 
   /** Grows with every change. */
   get version() { return this.changed.value }
-  get size() { return void this.changed.value, this.rows.size }
+  get size() { return void this.changed.value, this.rows.size - this.hidden }
 
+  /** Of any id, a companion's too. */
   entry(id: string): Entry | null { return void this.changed.value, this.rows.get(id)?.entry ?? null }
-  all(): Entry[] { return void this.changed.value, Array.from(this.rows.values(), r => r.entry) }
+  /** As the place has it, without a change that is still on its way there. */
+  asRead(id: string): Entry | null { return this.truth.get(id) ?? null }
+  all(): Entry[] { return void this.changed.value, Array.from(this.rows.values()).filter(r => !r.hidden).map(r => r.entry) }
 
   /** What is right in a folder (null: at the top). */
   children(folder: string | null, filter: Filter = {}): Entry[] {
@@ -97,6 +106,7 @@ export class Contents {
     const kinds = filter.kinds?.length ? filter.kinds : null
     for (const id of this.inside.get(folder) ?? []) {
       const row = this.rows.get(id)!
+      if (row.hidden) continue
       if (!kinds || (row.entry.kind === 'file' && kinds.includes(row.kind))) rows.push(row)
     }
     return rows.sort(comparer(filter.sort ?? BY_NAME)).map(r => r.entry)
@@ -115,6 +125,7 @@ export class Contents {
     const out: Entry[] = []
     const from = below.length
     next: for (const row of this.ordered(query.sort ?? BY_NAME)) {
+      if (row.hidden) continue
       if (kinds && (row.entry.kind !== 'file' || !kinds.has(row.kind))) continue
       const path = row.path ?? this.pathOfRow(row)
       if (below && !path.startsWith(below)) continue
@@ -145,7 +156,8 @@ export class Contents {
         if (!t) all.set(id, t = { files: 0, folders: 0, bytes: 0 })
         return t
       }
-      for (const { entry } of this.rows.values()) {
+      for (const { entry, hidden } of this.rows.values()) {
+        if (hidden) continue
         for (let up = entry.parent, deep = 0; deep < 100; deep++) {
           const t = of(up)
           if (entry.kind === 'folder') t.folders++
@@ -161,16 +173,27 @@ export class Contents {
   /** The entry of that name in a folder, whatever its case. */
   named(folder: string | null, name: string): Entry | null {
     void this.changed.value
-    const wanted = name.toLowerCase()
-    for (const id of this.inside.get(folder) ?? []) {
-      const { entry } = this.rows.get(id)!
-      if (entry.name.toLowerCase() === wanted) return entry
-    }
-    return null
+    const there = this.at(folder, name.toLowerCase())
+    return there.find(e => e.name === name) ?? there[0] ?? null
   }
 
-  /** These and everything in them. */
+  /** The `.meta` that belongs to an entry and goes where it goes. */
+  companion(id: string): Entry | null {
+    void this.changed.value
+    const e = this.rows.get(id)?.entry
+    return e ? this.pairsOf(e.parent, e.name.toLowerCase()).find(([owner]) => owner.id === id)?.[1] ?? null : null
+  }
+  isCompanion(id: string): boolean { return void this.changed.value, this.rows.get(id)?.hidden === true }
+
+  /** These and everything in them that is shown. */
   subtree(ids: Iterable<string>): Set<string> {
+    const out = this.below(ids)
+    if (this.hidden) for (const id of out) if (this.rows.get(id)?.hidden) out.delete(id)
+    return out
+  }
+
+  /** These and everything in them, with the companions there. */
+  below(ids: Iterable<string>): Set<string> {
     const out = new Set<string>()
     const next = [...ids]
     while (next.length) {
@@ -282,6 +305,8 @@ export class Contents {
   /** Brings the rows of these entries in line with `truth` and `pending`. */
   private refresh(ids: readonly string[]): boolean {
     let any = false
+    /** Names something came to or went from: who belongs to whom there may be another now. */
+    const names: [string | null, string][] = []
     for (const id of ids) {
       let now: Entry | null = this.truth.get(id) ?? null
       for (const p of this.pending) {
@@ -293,15 +318,23 @@ export class Contents {
         if (!row) continue
         this.rows.delete(id)
         this.inside.get(row.entry.parent)?.delete(id)
+        if (row.hidden) this.hidden--
+        names.push(this.unname(row.entry))
       } else if (!row) {
         this.rows.set(id, this.rowOf(now))
         this.put(now)
+        names.push(this.name(now))
       } else if (row.entry === now) continue
       else {
         const was = row.entry
         // A new row: an order that still has the old one drops it.
         const next = this.rowOf(now, row)
         this.rows.set(id, next)
+        if (was.name === now.name && was.parent === now.parent) next.hidden = row.hidden
+        else {
+          if (row.hidden) this.hidden--
+          names.push(this.unname(was), this.name(now))
+        }
         if (was.parent !== now.parent) {
           this.inside.get(was.parent)?.delete(id)
           this.put(now)
@@ -312,6 +345,7 @@ export class Contents {
       for (const order of this.orders.values()) order.stale.add(id)
     }
     if (any) {
+      for (const [folder, name] of names) this.match(folder, name)
       this.tallies = null
       this.changed.value++
     }
@@ -319,9 +353,55 @@ export class Contents {
   }
 
   private rowOf(entry: Entry, was?: Row): Row {
-    if (was && was.entry.name === entry.name) return { ...was, entry, path: was.entry.parent === entry.parent ? was.path : null }
+    if (was && was.entry.name === entry.name) return { ...was, entry, path: was.entry.parent === entry.parent ? was.path : null, hidden: false }
     const file = entry.kind === 'file'
-    return { entry, key: sortKey(entry.name), kind: file ? kindOf(entry.name) : 'other', format: file ? formatOf(entry.name) : '', path: null }
+    return { entry, key: sortKey(entry.name), kind: file ? kindOf(entry.name) : 'other', format: file ? formatOf(entry.name) : '', path: null, hidden: false }
+  }
+
+  private name(e: Entry): [string | null, string] {
+    const lower = e.name.toLowerCase()
+    let there = this.names.get(e.parent)
+    if (!there) this.names.set(e.parent, there = new Map())
+    const same = there.get(lower)
+    if (same) same.push(e.id)
+    else there.set(lower, [e.id])
+    return [e.parent, lower]
+  }
+
+  private unname(e: Entry): [string | null, string] {
+    const lower = e.name.toLowerCase()
+    const there = this.names.get(e.parent)
+    const same = there?.get(lower)?.filter(id => id !== e.id)
+    if (same?.length) there!.set(lower, same)
+    else there?.delete(lower)
+    return [e.parent, lower]
+  }
+
+  private at(folder: string | null, lower: string): Entry[] {
+    return this.names.get(folder)?.get(lower)?.map(id => this.rows.get(id)!.entry) ?? []
+  }
+
+  /** Those called `lower`, whatever their case, with their companions. */
+  private pairsOf(folder: string | null, lower: string): [Entry, Entry][] {
+    const metas = ownerName(lower + META) === null ? [] : this.at(folder, lower + META).filter(e => e.kind === 'file')
+    return metas.length ? pairs(this.at(folder, lower), metas) : []
+  }
+
+  /** Hides the companions of what has this name, or shows a `.meta` of this name whose owner is not there. */
+  private match(folder: string | null, lower: string) {
+    const there = this.names.get(folder)
+    const owner = ownerName(lower)
+    for (const name of owner === null ? [lower] : [lower, owner]) {
+      const metas = there?.get(name + META)
+      if (!metas) continue
+      const hidden = new Set(this.pairsOf(folder, name).map(([, meta]) => meta.id))
+      for (const id of metas) {
+        const row = this.rows.get(id)!
+        if (row.hidden === hidden.has(id)) continue
+        row.hidden = !row.hidden
+        this.hidden += row.hidden ? 1 : -1
+      }
+    }
   }
 
   private put(e: Entry) {
@@ -334,7 +414,7 @@ export class Contents {
 
   private forgetPaths(folder: string) {
     if (!this.inside.get(folder)?.size) return
-    for (const id of this.subtree([folder])) {
+    for (const id of this.below([folder])) {
       const row = this.rows.get(id)
       if (row) row.path = null
     }

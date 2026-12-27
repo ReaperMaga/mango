@@ -26,6 +26,8 @@ const props = defineProps<{
   mode: Mode
   size: TileSize
   pane: boolean
+  /** Used with a finger. */
+  touch: boolean
 }>()
 const emit = defineEmits<{
   pick: [key: string]
@@ -38,6 +40,8 @@ const emit = defineEmits<{
   pane: [on: boolean]
   people: []
   add: [what: 'files' | 'folder']
+  /** Several, with a finger. */
+  select: []
   do: [what: 'folder' | 'deleted' | 'save' | 'settings' | 'reveal' | 'refresh', at: HTMLElement]
 }>()
 const host = useHost()
@@ -52,6 +56,8 @@ const files = computed(() => props.collection?.files ?? null)
 /** Less room: how it shows goes into the menu, then the count, then the word on the button. */
 const wide = computed(() => props.width >= 620)
 const roomy = computed(() => props.width >= 520)
+/** On the dashboard, letting people in is what whoever manages a collection comes for: it has its word, or its place in the narrowest bar. */
+const shares = computed(() => cloud.value && host.where === 'dashboard' && props.collection?.access === 'manage')
 const open = (name: 'switch' | 'kinds', e: MouseEvent) => { pop.value = { name, anchor: e.currentTarget as HTMLElement } }
 
 const SORTS: SortBy[] = ['name', 'kind', 'size', 'date']
@@ -69,7 +75,8 @@ const viewRows = computed<PluginMenuRow[]>(() => [
   { label: strings.grid, checked: props.mode === 'grid', onSelect: () => emit('mode', 'grid') },
   { label: strings.list, checked: props.mode === 'list', onSelect: () => emit('mode', 'list') },
   ...(props.mode === 'grid' ? SIZES.map((s, i) => ({ label: strings.sizes[s], checked: props.size === s, group: i ? undefined : strings.tileSize, onSelect: () => emit('size', s) })) : []),
-  { label: strings.sidePane, checked: props.pane, divider: true, onSelect: () => emit('pane', !props.pane) },
+  // With a finger in a narrow page a file opens instead.
+  ...(props.touch && props.width < 640 ? [] : [{ label: strings.sidePane, checked: props.pane, divider: true, onSelect: () => emit('pane', !props.pane) }]),
 ])
 
 async function menu(at: HTMLElement) {
@@ -78,10 +85,11 @@ async function menu(at: HTMLElement) {
   const c = props.collection!
   const act = (what: 'folder' | 'deleted' | 'save' | 'settings' | 'reveal' | 'refresh') => () => emit('do', what, at)
   const rows: PluginMenuRow[] = [
+    ...(props.touch && files.value ? [{ label: strings.select, icon: 'list-checks', onSelect: () => emit('select') }] : []),
     ...(wide.value ? [] : [
       { label: strings.view, icon: props.mode === 'grid' ? 'layout-grid' : 'list', onSelect: then(viewRows.value) },
       { label: strings.sort, icon: 'arrow-up-down', aside: strings.sortBy[props.sort.by], onSelect: then(sortRows.value) },
-      ...(cloud.value ? [{ label: strings.people(0), icon: 'users', aside: c.people ? c.people.toLocaleString() : undefined, onSelect: () => emit('people') }] : []),
+      ...(cloud.value && !shares.value ? [{ label: strings.people(0), icon: 'users', aside: c.people ? c.people.toLocaleString() : undefined, onSelect: () => emit('people') }] : []),
     ]),
     ...(editable.value ? [
       { label: strings.newFolder, icon: 'folder-plus', divider: !wide.value, onSelect: act('folder') },
@@ -123,9 +131,11 @@ async function menu(at: HTMLElement) {
       <template v-if="wide">
         <component :is="IconButton" :label="strings.sortNamed(strings.sortBy[sort.by])" aria-haspopup="menu" @click="host.menu($event.currentTarget, sortRows)"><Icon name="arrow-up-down" /></component>
         <component :is="IconButton" :label="strings.view" aria-haspopup="menu" @click="host.menu($event.currentTarget, viewRows)"><Icon :name="mode === 'grid' ? 'layout-grid' : 'list'" /></component>
-        <component :is="IconButton" v-if="cloud" :label="strings.people(collection.people)" :count="collection.people" @click="emit('people')"><Icon name="users" /></component>
+        <component :is="IconButton" v-if="cloud && !shares" :label="strings.people(collection.people)" :count="collection.people" @click="emit('people')"><Icon name="users" /></component>
       </template>
+      <component :is="IconButton" v-if="shares && !wide" :label="strings.people(collection.people)" :count="collection.people" @click="emit('people')"><Icon name="users" /></component>
       <component :is="IconButton" ref="more" :label="strings.more" aria-haspopup="menu" @click="more && menu(more.$el)"><Icon name="ellipsis" /></component>
+      <component :is="Button" v-if="shares && wide" size="sm" class="ab-head__add" :title="strings.people(collection.people)" @click="emit('people')"><Icon name="users" />{{ strings.share }}</component>
       <template v-if="editable">
         <component :is="Button" v-if="roomy" variant="primary" size="sm" class="ab-head__add" @click="emit('add', 'files')">{{ strings.addFiles }}</component>
         <component :is="IconButton" v-else :label="strings.addFiles" @click="emit('add', 'files')"><Icon name="plus" /></component>

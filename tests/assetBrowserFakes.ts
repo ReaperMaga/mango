@@ -140,6 +140,7 @@ export class MemorySource implements AssetSource {
     await Promise.race([this.enter(`read ${e.id}`), new Promise((_, no) => t.signal?.addEventListener('abort', () => { this.asked.push(`abort ${e.id}`); no(new SourceError('cancelled', '')) }))])
     return this.blobs.get(e.id) ?? new Blob([e.name])
   }
+  async part(_id: string, e: Entry, at: number, length: number) { return (this.blobs.get(e.id) ?? new Blob([e.name])).slice(at, at + length) }
   async thumbs(_id: string, entries: Entry[]) {
     await this.enter(`thumbs ${entries.map(e => e.id).join(',')}`)
     return new Map(entries.flatMap((e) => { const p = this.pictures.get(e.id); return p ? [[e.id, p] as const] : [] }))
