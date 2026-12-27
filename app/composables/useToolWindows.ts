@@ -23,14 +23,17 @@ export interface ToolWindow {
   /** Something building or running (the forge's releases and runs), or failed. */
   mark: ForgeMark | null
   active: boolean
-  /** One of the project's own (files, changes, its forge): it keeps a button while the tool window is closed. */
+  /** One of the project's own (files, changes, its forge, its environment): it keeps a button while the tool window is closed. */
   pinned: boolean
+  /** Not a tool but where the project runs: its tab stands after a separator, with its icon. */
+  apart: boolean
   open: () => void
 }
 
 /**
  * The tool windows on offer, in the order of their tabs: the project's files, its changes and its forge, then
- * the Orchestrator run and the environment when the project has one, then the plugin's window that is open.
+ * the Orchestrator run when the project has one and the plugin's window that is open, then, apart from them, the
+ * environment it runs in.
  */
 export function useToolWindows() {
   const { t } = useI18n()
@@ -54,6 +57,7 @@ export function useToolWindows() {
       mark: null,
       active: ws.toolPanel === view,
       pinned: false,
+      apart: false,
       open: () => ws.openTool(view),
       ...more,
     }
@@ -99,15 +103,16 @@ export function useToolWindows() {
     ]
     if (forgeTool.value) out.push(forgeTool.value)
     if ((run.value && run.value.status !== 'draft') || ws.toolPanel === 'run') out.push(tool('run', t('shell.tools.run'), Network))
-    if (place.value || ws.toolPanel === 'env') {
-      const label = place.value?.label ?? t('shell.tools.thisComputer')
-      out.push(tool('env', label, place.value ? Layers : Laptop, { title: ws.withKey(t('shell.tools.place', { place: label }), 'env') }))
-    }
     if (plugin.value) {
       const w = plugin.value
       const badge = read(w.badge, w.pluginId, null, 'badge')
       const count = typeof badge === 'number' && badge > 0 ? Math.floor(badge) : 0
       out.push(tool(w.fullId as ToolView, w.title, iconComponent(w.icon)!, { count, aria: count ? t('shell.tools.items', { label: w.title }, count) : w.title }))
+    }
+    if (place.value || ws.toolPanel === 'env') {
+      const label = place.value?.label ?? t('shell.tools.thisComputer')
+      const name = t('shell.tools.place', { place: label })
+      out.push(tool('env', label, place.value ? Layers : Laptop, { title: ws.withKey(name, 'env'), aria: name, pinned: true, apart: true }))
     }
     return out
   })

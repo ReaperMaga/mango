@@ -141,7 +141,7 @@ The title bar shows the project's branch next to a server mark that opens the **
 
 ### The Environment tool window
 
-The tool window's last tab (<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>H</kbd>) is named after where the active project runs, with a mark when that environment is stopped or can't be reached.
+The tool window's last tab (<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>H</kbd>) is named after where the active project runs. It stands after a separator with the environment icon the sidebar uses. While the tool window is closed, that icon is at the end of the chat area's tab bar.
 
 It shows the same rows as the environment's page, smaller: what is next, the agents and tools with their sign-ins, **Add agents or tools…**, and the folder, size and addresses. Its ⋯ menu has the rest, and **Environment page** opens the full one. For a project on this computer it shows the folder, opens a terminal there and offers to open a folder in an environment. It checks the environment when it opens, never in the background.
 

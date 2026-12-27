@@ -183,7 +183,7 @@ From the left: the sidebar button, the project menu, the branch (with commits to
 
 ### Tool window
 
-One window on the right holds Files, Changes, GitHub or GitLab (pull requests, releases and actions), the Orchestrator run, the project's environment and plugins' tools, as text tabs. While it is closed, the same tools are icons at the end of the chat area's tab bar (`Ctrl/⌘ Alt B` opens the one used last). Each tool's own actions sit beside its search.
+One window on the right holds Files, Changes, GitHub or GitLab (pull requests, releases and actions), the Orchestrator run and plugins' tools, as text tabs, and after a separator the environment the project runs in, with its icon. While it is closed, the same tools are icons at the end of the chat area's tab bar (`Ctrl/⌘ Alt B` opens the one used last). Each tool's own actions sit beside its search.
 
 ### Get started
 

@@ -337,7 +337,7 @@ Primary is one per surface. Secondary is Raised with a line; ghost has no fill; 
 `m-bar` is every 40px header. `m-tab` is every tab: 28px, no underline, the chosen one filled with Active. `m-head` is a heading inside a panel, 12px and strong, with its count and actions.
 
 ### Tool window (`m-tool`)
-Text tabs in the bar (Files, Changes 9, GitHub, Run, the environment, a plugin's), then one row with a search and the tool's icons, then the content, then an optional foot. While it is closed its tools are icons at the end of the last pane's bar.
+Text tabs in the bar (Files, Changes 9, GitHub, Run, a plugin's), then after a separator where the project runs, with its icon and name because it is a place and not a tool; then one row with a search and the tool's icons, then the content, then an optional foot. While it is closed its tools are icons at the end of the last pane's bar.
 
 ### Reading page (`m-col`, `m-page`, `m-set`, `m-it`)
 A title, groups with a heading, settings as a row with the control at the end (200px for fields, 264px for the model field, which names a model and its effort), and known things as rows that open in place. Agent prose has no container; your message is a Quote box across the column.

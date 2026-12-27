@@ -9,7 +9,8 @@ import PluginToolWindow from '~/plugin-host/ui/PluginToolWindow.vue'
 
 /**
  * The tool window beside the chats. This draws its one bar, the same for every tool: a tab each and the button
- * that closes it. What a tool shows is a body below it (`m-tool`), whose own actions sit beside its search.
+ * that closes it. Where the project runs stands apart from the tools, with its icon. What a tool shows is a body
+ * below it (`m-tool`), whose own actions sit beside its search.
  */
 const { t } = useI18n()
 const ws = useWorkspace()
@@ -60,26 +61,29 @@ function endResize() {
   <aside ref="root" class="tp" :class="{ 'is-left': ws.placement.tools === 'left' }" :style="{ '--tool-w': `${ws.toolWidth}px` }" :aria-label="current?.label ?? t('shell.tools.fallback')">
     <header class="m-bar">
       <div ref="tabs" class="m-tabs tp__tabs" role="tablist" :aria-label="t('shell.tools.label')">
-        <button
-          v-for="(tool, i) in tools"
-          :id="`${uid}-${tool.key}`"
-          :key="tool.key"
-          type="button"
-          role="tab"
-          class="m-tab is-short"
-          :aria-selected="tool.active"
-          :aria-controls="`${uid}-body`"
-          :aria-label="tool.aria"
-          :tabindex="tool.active || (!current && i === 0) ? 0 : -1"
-          :title="tool.title"
-          @click="tool.open()"
-          @keydown="onKey($event, i)"
-        >
-          <span>{{ tool.label }}</span>
-          <span v-if="tool.count" class="m-n" aria-hidden="true">{{ tool.count > 999 ? '999+' : tool.count }}</span>
-          <CircleDashed v-if="tool.mark === 'running'" class="tp__mark is-run" aria-hidden="true" />
-          <X v-else-if="tool.mark" class="tp__mark is-fail" aria-hidden="true" />
-        </button>
+        <template v-for="(tool, i) in tools" :key="tool.key">
+          <span v-if="tool.apart" class="m-bar__sep tp__sep" aria-hidden="true" />
+          <button
+            :id="`${uid}-${tool.key}`"
+            type="button"
+            role="tab"
+            class="m-tab is-short"
+            :class="{ tp__place: tool.apart }"
+            :aria-selected="tool.active"
+            :aria-controls="`${uid}-body`"
+            :aria-label="tool.aria"
+            :tabindex="tool.active || (!current && i === 0) ? 0 : -1"
+            :title="tool.title"
+            @click="tool.open()"
+            @keydown="onKey($event, i)"
+          >
+            <component :is="tool.icon" v-if="tool.apart" aria-hidden="true" />
+            <span :class="{ 'm-cut': tool.apart }">{{ tool.label }}</span>
+            <span v-if="tool.count" class="m-n" aria-hidden="true">{{ tool.count > 999 ? '999+' : tool.count }}</span>
+            <CircleDashed v-if="tool.mark === 'running'" class="tp__mark is-run" aria-hidden="true" />
+            <X v-else-if="tool.mark" class="tp__mark is-fail" aria-hidden="true" />
+          </button>
+        </template>
       </div>
       <div class="m-bar__e">
         <UiIconButton :label="t('shell.tools.close')" :shortcut="ws.keyLabel('tool-panel')" @click="ws.closeTool()"><X /></UiIconButton>
@@ -121,6 +125,14 @@ function endResize() {
 }
 .tp.is-left { border-left: 0; border-right: 1px solid var(--line-soft); }
 .tp__tabs { overflow-x: auto; scrollbar-width: none; }
+.tp__sep { align-self: center; }
+/* A place can have a long name: it is cut before the tabs scroll, and in a narrow window its icon stands alone. */
+.m-tab.tp__place { flex: 0 1 auto; min-width: 56px; }
+@container tool (max-width: 320px) {
+  .tp__sep { margin: 0; }
+  .m-tab.tp__place { min-width: 32px; }
+  .tp__place > .m-cut { display: none; }
+}
 .tp__mark { width: 12px !important; height: 12px !important; margin-left: -2px; stroke-width: 2.2 !important; }
 .tp__mark.is-run { animation: tp-turn 2.4s linear infinite; }
 @keyframes tp-turn { to { transform: rotate(360deg); } }
