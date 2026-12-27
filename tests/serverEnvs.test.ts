@@ -1,5 +1,5 @@
 /**
- * Environments in step with a Mango Server (app/utils/serverEnvs.ts). Plain Node:
+ * Environments in step with a Mango Cloud (app/utils/serverEnvs.ts). Plain Node:
  *
  *   node --test tests/serverEnvs.test.ts      (or: pnpm test)
  *
@@ -9,7 +9,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { EnvHost } from '../app/types/ipc.ts'
-import type { EnvDestination, ServerSync, SyncedEnv, SyncedEnvData, SyncedEnvs } from '../app/types/mangoServer.ts'
+import type { EnvDestination, ServerSync, SyncedEnv, SyncedEnvData, SyncedEnvs } from '../app/types/mangoCloud.ts'
 import {
   elsewhere, emptySync, markRemoved, normalizeSync, offers, planSync, readEntries, sameEnv, settle, takeIn, type SyncStep,
 } from '../app/utils/serverEnvs.ts'
@@ -53,7 +53,7 @@ class Computer {
     return this.hosts.filter(h => !h.direct).map(h => ({ hostId: h.id, ssh: h.ssh, port: h.port ?? 22, proxied: false, ...this.config[h.ssh] }))
   }
   host(id: string) { return this.hosts.find(h => h.id === id)! }
-  /** One look, as `stores/mangoServer.ts` does it. */
+  /** One look, as `stores/mangoCloud.ts` does it. */
   look() {
     this.sync = takeIn(this.sync, this.server.since(this.sync.rev))
     const plan = planSync(this.sync, this.hosts, this.dests())

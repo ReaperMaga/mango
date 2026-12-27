@@ -1,7 +1,7 @@
 import type { Messages } from '../en/index.ts'
 
 export const dashboard: Messages['dashboard'] = {
-  title: 'Mango Server',
+  title: 'Mango Cloud',
   skip: 'Перейти к странице',
   nav: {
     label: 'Страницы',
@@ -24,7 +24,7 @@ export const dashboard: Messages['dashboard'] = {
     failed: 'Не получилось. Попробуйте ещё раз.',
     code: {
       wrong_login: 'Имя пользователя и пароль не подходят друг к другу.',
-      wrong_code: 'Это не код настройки. Команда mango-server setup-code на сервере покажет его снова.',
+      wrong_code: 'Это не код настройки. Команда mango-cloud setup-code на сервере покажет его снова.',
       wrong_password: 'Это не ваш текущий пароль.',
       handle_taken: 'Это имя пользователя занято. Выберите другое.',
       name_taken: 'Здесь уже есть человек с таким именем. Добавьте что-нибудь, чтобы вас различали.',
@@ -65,7 +65,7 @@ export const dashboard: Messages['dashboard'] = {
     passwordEmpty: 'Введите пароль.',
   },
   setup: {
-    title: 'Настройка Mango Server',
+    title: 'Настройка Mango Cloud',
     text: 'Вы станете его владельцем. Все остальные входят по вашему приглашению.',
     code: 'Код настройки',
     codeHint: 'Он выведен в терминале, где запущен сервер.',
@@ -91,7 +91,7 @@ export const dashboard: Messages['dashboard'] = {
     },
   },
   invite: {
-    title: 'Присоединиться к Mango Server',
+    title: 'Присоединиться к Mango Cloud',
     text: 'Вас пригласили на {host}. Роль: {role}.',
     action: 'Присоединиться',
     github: 'Присоединиться через GitHub',
@@ -144,7 +144,7 @@ export const dashboard: Messages['dashboard'] = {
     todo: 'Нужно сделать',
     running: 'Что здесь работает',
     connect: 'Подключить Mango',
-    connectText: 'На компьютере откройте Настройки > Mango Server. На телефоне выберите Mango Server. Введите там этот адрес и подтвердите вход здесь.',
+    connectText: 'На компьютере откройте Настройки > Mango Cloud. На телефоне выберите Mango Cloud. Введите там этот адрес и подтвердите вход здесь.',
     address: 'Адрес',
     lore: 'Сервер Lore',
     environments: 'Окружения',
@@ -158,7 +158,7 @@ export const dashboard: Messages['dashboard'] = {
     loreStopped: 'Сервер Lore остановлен',
     machineDown: '{name}: нет связи',
     machineSetup: '{name}: нужна настройка',
-    update: 'Доступен Mango Server {version}',
+    update: 'Доступна новая версия: Mango Cloud {version}',
     updateText: 'Сейчас установлен {version}.',
     noDevices: 'Ни одно ваше устройство не подключено',
     noDevicesText: 'Подключите Mango на компьютере или телефоне.',
@@ -206,7 +206,7 @@ export const dashboard: Messages['dashboard'] = {
     save: 'Сохранить',
     data: 'Данные',
     use: 'Как пользоваться',
-    useMango: 'В Mango подключитесь к этому серверу («Настройки > Mango Server») и добавьте там сервер Lore.',
+    useMango: 'В Mango подключитесь к этому серверу («Настройки > Mango Cloud») и добавьте там сервер Lore.',
     signIn: 'Вход',
     signInHint: 'Откроется эта панель, чтобы разрешить вход.',
     clone: 'Получить проект',
@@ -234,7 +234,7 @@ export const dashboard: Messages['dashboard'] = {
     text: 'Общие доски, таблицы и списки. Они хранятся на этом сервере и открываются в Mango.',
     connect: 'Как открыть в Mango',
     stepPlugin: 'В Mango на компьютере установите Planner: Настройки > Плагины.',
-    stepSignIn: 'В «Настройки > Mango Server» подключитесь к этому серверу и нажмите «Подключить» рядом с Planner.',
+    stepSignIn: 'В «Настройки > Mango Cloud» подключитесь к этому серверу и нажмите «Подключить» рядом с Planner.',
     stepOpen: 'Откройте Planner. Общие доски уже там.',
     address: 'Адрес',
     who: 'Кто его видит',
@@ -370,7 +370,7 @@ export const dashboard: Messages['dashboard'] = {
     sshKeyHint: 'С ним сервер входит на ваши машины.',
   },
   key: {
-    text: 'Mango Server входит со своим ключом SSH. Сначала добавьте эту строку в ~/.ssh/authorized_keys нужной учётной записи:',
+    text: 'Mango Cloud входит со своим ключом SSH. Сначала добавьте эту строку в ~/.ssh/authorized_keys нужной учётной записи:',
     refused: 'Машина не приняла SSH-ключ сервера. Добавьте эту строку в ~/.ssh/authorized_keys этой учётной записи и попробуйте снова:',
     name: 'открытый ключ сервера',
   },
@@ -381,13 +381,13 @@ export const dashboard: Messages['dashboard'] = {
       host: {
         sshEmpty: 'Введите user{\'@\'}host.',
         sshInvalid: 'Укажите user{\'@\'}host, без пробелов.',
-        sshHint: 'user{\'@\'}host, как его видит Mango Server.',
+        sshHint: 'user{\'@\'}host, как его видит Mango Cloud.',
       },
-      instance: { unreachableTailnet: 'Возможно, окружение остановлено, его сервер не в сети или Mango Server не в tailnet владельца. Проверьте чуть позже или спросите владельца.' },
-      lore: { reachable: 'Mango Server до него достаёт', unreachable: 'Порт недоступен для Mango Server. Проверьте файрволы между ними.' },
+      instance: { unreachableTailnet: 'Возможно, окружение остановлено, его сервер не в сети или Mango Cloud не в tailnet владельца. Проверьте чуть позже или спросите владельца.' },
+      lore: { reachable: 'Mango Cloud до него достаёт', unreachable: 'Порт недоступен для Mango Cloud. Проверьте файрволы между ними.' },
       machine: {
-        lede: 'Любая машина с Linux, доступная для Mango Server по ssh. Mango добавит там пользователя agent и будет запускать агентов от его имени.',
-        hostKeyText: 'Её ключ SSH не тот, который знает Mango Server, поэтому он не подключается. Если машину переустановили, удалите старый ключ на сервере командой ssh-keygen -R и настройте её снова.',
+        lede: 'Любая машина с Linux, доступная для Mango Cloud по ssh. Mango добавит там пользователя agent и будет запускать агентов от его имени.',
+        hostKeyText: 'Её ключ SSH не тот, который знает Mango Cloud, поэтому соединения нет. Если машину переустановили, удалите старый ключ на сервере командой ssh-keygen -R и настройте её снова.',
       },
       next: { password: 'Машина запрашивает пароль.' },
       rename: { moves: 'Проекты и чаты, открытые там в Mango на компьютерах, сохранят старое имя.' },

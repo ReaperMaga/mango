@@ -1,6 +1,6 @@
 import type { Ref } from 'vue'
 import { useEnvironments } from '~/stores/environments'
-import { useMangoServer } from '~/stores/mangoServer'
+import { useMangoCloud } from '~/stores/mangoCloud'
 import { useWindows } from '~/stores/windows'
 
 const EVERY_MS = 60_000
@@ -8,12 +8,12 @@ const EVERY_MS = 60_000
 const MIN_GAP_MS = 15_000
 
 /**
- * Keeps the environments in step with the Mango Server this computer is connected to, if any: at the start, when the
+ * Keeps the environments in step with the Mango Cloud this computer is connected to, if any: at the start, when the
  * window comes to the front, once a minute, and soon after an entry changed here. The main window does it; the others
  * follow what it saves. Call once, from setup.
  */
 export function useServerSync(ready: Ref<boolean>) {
-  const server = useMangoServer()
+  const server = useMangoCloud()
   const envs = useEnvironments()
   const win = useWindows()
   let last = 0

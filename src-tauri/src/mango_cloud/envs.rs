@@ -1,9 +1,9 @@
-//! The environments' side of Mango Server: sharing one with it, taking one from it, and passing changes on. What to do
+//! The environments' side of Mango Cloud: sharing one with it, taking one from it, and passing changes on. What to do
 //! is decided in the page (`app/utils/serverEnvs.ts`); here it is done.
 //!
 //! Private keys never travel. Sharing puts the server's public key on the machine, over this computer's own access.
 //! Taking has the server put this computer's public key there; the entry then signs in with this computer's key
-//! (`env-keys/mango-server`) and accepts only the host keys the server knows the machine by.
+//! (`env-keys/mango-cloud`) and accepts only the host keys the server knows the machine by.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -17,7 +17,7 @@ use tauri::AppHandle;
 use super::{blocking, connected, field, Fail, Http, KEY_FILE};
 
 /// The label the server's key gets in a machine's `authorized_keys`.
-const LABEL: &str = "mango-server";
+const LABEL: &str = "mango-cloud";
 
 /// `SyncedEnvData` of the contract, as the server has it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -142,19 +142,19 @@ pub struct Taken {
 /// Take environment `id` from the server: it lets this computer's key in, and the entry joins the list (or is brought up
 /// to date, when it was taken before).
 #[tauri::command]
-pub async fn mango_server_take(app: AppHandle, id: String, linked: Vec<String>) -> Result<Taken, String> {
+pub async fn mango_cloud_take(app: AppHandle, id: String, linked: Vec<String>) -> Result<Taken, String> {
     valid_id(&id)?;
     let (http, saved) = Http::of(&app).await?;
     let list = http.ask(Method::GET, "/api/sync/envs?since=0", None).await?;
     let data = field::<Vec<Entry>>(&list, "envs")
         .and_then(|l| l.into_iter().find(|e| e.id == id))
         .and_then(|e| e.data)
-        .ok_or("That environment is no longer on Mango Server.")?;
+        .ok_or("That environment is no longer on Mango Cloud.")?;
     let let_in = http.ask(Method::POST, &format!("/api/sync/envs/{id}/access"), None).await?;
     let user: String = field(&let_in, "user").ok_or_else(|| http.stranger())?;
     let pins: Vec<String> = field::<Vec<String>>(&let_in, "hostKeys").unwrap_or_default().into_iter().filter(|k| valid_pin(k)).collect();
     if pins.is_empty() {
-        return Err("Mango Server does not know this machine's SSH host key, so Mango can't tell it from another one. Check it in the dashboard first.".into());
+        return Err("Mango Cloud does not know this machine's SSH host key, so Mango can't tell it from another one. Check it in the dashboard first.".into());
     }
     let ctx = crate::envs::ctx(&app);
     blocking(move || take_in(&ctx, &id, data, &user, &saved.public_key, &pins, &linked)).await
@@ -194,7 +194,7 @@ fn take_in(ctx: &Ctx, id: &str, data: Data, user: &str, public_key: &str, pins: 
 /// Take entry `host_id` off this computer's list and nothing more: the machine, its shares and other computers' keys stay
 /// as they are. `sign_off` takes this computer's own key off it first, when it answers.
 #[tauri::command]
-pub async fn mango_server_drop(app: AppHandle, host_id: String, sign_off: bool) -> Result<(), String> {
+pub async fn mango_cloud_drop(app: AppHandle, host_id: String, sign_off: bool) -> Result<(), String> {
     let ctx = crate::envs::ctx(&app);
     if sign_off {
         let (at, id) = (ctx.clone(), host_id.clone());
@@ -216,7 +216,7 @@ fn drop_entry(ctx: &Ctx, host_id: &str) -> Result<(), String> {
         let at = list.iter().position(|h| h.id == host_id);
         // The user's own go only by their own hand (`env_host_remove`): the key of a machine goes with them.
         if at.is_some_and(|i| list[i].known_hosts.is_none()) {
-            return Err("That environment is this computer's own, not one from Mango Server.".into());
+            return Err("That environment is this computer's own, not one from Mango Cloud.".into());
         }
         Ok(at.map(|i| list.remove(i)))
     })?;
@@ -250,7 +250,7 @@ pub(super) async fn put(http: &Http, id: &str, base: i64, data: Option<&Data>) -
 /// Send a change made on revision `base`. `data` null removes the entry for everyone; the machine itself is never touched.
 /// `let_in`: a shared entry goes somewhere new, so the server's key goes there first (over host `let_in`'s access).
 #[tauri::command]
-pub async fn mango_server_put(app: AppHandle, id: String, base: i64, data: Option<Value>, let_in: Option<String>) -> Result<PutAnswer, String> {
+pub async fn mango_cloud_put(app: AppHandle, id: String, base: i64, data: Option<Value>, let_in: Option<String>) -> Result<PutAnswer, String> {
     valid_id(&id)?;
     let data = data.map(Data::deserialize).transpose().map_err(|e| format!("That is not an environment: {e}."))?;
     let (http, _) = Http::of(&app).await?;
@@ -283,7 +283,7 @@ pub struct Destination {
 /// Where each of the user's own servers and machines is, as another computer would have to write it: an alias of
 /// `~/.ssh/config` means nothing there. Looks at the configuration only; connects to nothing.
 #[tauri::command]
-pub async fn mango_server_destinations(app: AppHandle) -> Result<Vec<Destination>, String> {
+pub async fn mango_cloud_destinations(app: AppHandle) -> Result<Vec<Destination>, String> {
     let ctx = crate::envs::ctx(&app);
     blocking(move || Ok(hosts::load(&ctx)?.into_iter().filter(|h| h.direct.is_none()).map(destination).collect())).await
 }
@@ -325,7 +325,7 @@ mod tests {
     #[test]
     fn what_a_server_may_name() {
         assert!(valid_id("0b1c-22").is_ok());
-        for bad in ["", "../x", "a/b", "-x", "mango-server", "a.b"] {
+        for bad in ["", "../x", "a/b", "-x", "mango-cloud", "a.b"] {
             assert!(valid_id(bad).is_err(), "{bad}");
         }
         assert!(valid_pin(&pin(1)));
@@ -337,7 +337,7 @@ mod tests {
     /// Taking, taking again, dropping, and forgetting the server, in a scratch data folder.
     #[test]
     fn taking_and_leaving() {
-        let root = std::env::temp_dir().join(format!("mango-server-{}", uuid::Uuid::new_v4()));
+        let root = std::env::temp_dir().join(format!("mango-cloud-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
         let ctx = Ctx::new(Scratch(root.clone()));
         let keys = join::keys_dir(&ctx).unwrap();
@@ -377,7 +377,7 @@ mod tests {
 
     #[test]
     fn the_same_machine_by_its_host_key() {
-        let dir = std::env::temp_dir().join(format!("mango-server-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("mango-cloud-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(KEY_FILE), "").unwrap();
         let new = |kind| taken(&dir, "e1", data(kind), "ops", &pin(7)).unwrap();

@@ -85,7 +85,7 @@ pub fn start(state: &AppState) {
             match ask(&state).await {
                 Ok(found) => {
                     if let Some(u) = &found {
-                        println!("Mango Server {} is out: {}", u.latest, u.url);
+                        println!("Mango Cloud {} is out: {}", u.latest, u.url);
                     }
                     *state.updates.0.lock().unwrap_or_else(|e| e.into_inner()) = found;
                 }

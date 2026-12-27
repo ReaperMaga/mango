@@ -80,7 +80,7 @@ export const catchUp = createCatchUp({
 function catchUpAndRetry(): Promise<void> {
   return catchUp().then(() => {
     if (useNetwork.getState().online === false) return
-    // Whether this phone is still signed in at its Mango Server; a waiting sign-in asks by itself.
+    // Whether this phone is still signed in at its Mango Cloud; a waiting sign-in asks by itself.
     void useServer.getState().look()
     useLinks.getState().retryFailed()
     useReleases.getState().retryFailed()

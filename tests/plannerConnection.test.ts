@@ -1,5 +1,5 @@
 /**
- * The planner's connection to a server: by an address and a token typed in, or through Mango Server. Plain Node:
+ * The planner's connection to a server: by an address and a token typed in, or through Mango Cloud. Plain Node:
  *
  *   node --test tests/plannerConnection.test.ts      (or: pnpm test)
  */
@@ -26,7 +26,7 @@ function setUp(good: string) {
   return { kept, make, access: (f: typeof access) => { access = f }, current: (c: object | null) => { current = c }, done: () => { globalThis.fetch = before } }
 }
 
-test('through Mango Server: nothing is pasted, and it is known where the token came from', async () => {
+test('through Mango Cloud: nothing is pasted, and it is known where the token came from', async () => {
   const t = setUp('pls_one')
   try {
     const c = t.make()
@@ -40,7 +40,7 @@ test('through Mango Server: nothing is pasted, and it is known where the token c
     again.disconnect()
     assert.deepEqual([again.url.value, again.viaMango.value, t.kept.has('server')], [null, false, false])
     t.current(null)
-    assert.match((await again.connectMango())!, /Settings > Mango Server/)
+    assert.match((await again.connectMango())!, /Settings > Mango Cloud/)
   } finally { t.done() }
 })
 
@@ -51,6 +51,6 @@ test('by hand, as before', async () => {
     assert.match((await c.connect('planner.dev', 'wrong'))!, /did not accept/)
     assert.equal(await c.connect('planner.dev', 'pls_hand'), null)
     assert.equal(c.viaMango.value, false)
-    assert.ok(!JSON.stringify(t.kept.get('server')).includes('mango-server'))
+    assert.ok(!JSON.stringify(t.kept.get('server')).includes('mango-cloud'))
   } finally { t.done() }
 })

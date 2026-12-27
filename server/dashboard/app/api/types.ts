@@ -1,4 +1,4 @@
-/** What the server answers, as docs/development/mango-server.md has it. Times are unix ms. */
+/** What the server answers, as docs/development/mango-cloud.md has it. Times are unix ms. */
 
 export type Role = 'owner' | 'admin' | 'member'
 export interface Person { id: string; handle: string; name: string; role: Role }

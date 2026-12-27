@@ -90,7 +90,7 @@ fn bad(error: &str, description: &str) -> Response {
 
 fn broken(e: impl std::fmt::Display) -> Response {
     eprintln!("oidc: {e}");
-    refuse(StatusCode::INTERNAL_SERVER_ERROR, "server_error", "Something went wrong on Mango Server. Its log says more.")
+    refuse(StatusCode::INTERNAL_SERVER_ERROR, "server_error", "Something went wrong on Mango Cloud. Its log says more.")
 }
 
 fn no_store() -> [(header::HeaderName, &'static str); 2] {

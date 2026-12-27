@@ -58,7 +58,7 @@ export const lore = {
     repos: 'Репозитории: {n}',
     dataUnchecked: 'UDP проверяется, когда на сервере есть репозиторий',
   },
-  /** Where setting up a Lore server used to be. `{server}` is a link to Settings > Mango Server. */
+  /** Where setting up a Lore server used to be. `{server}` is a link to Settings > Mango Cloud. */
   onServer: 'Серверы Lore устанавливаются на {server}.',
   machine: {
     auth: 'Вход',

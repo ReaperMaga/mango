@@ -1,4 +1,4 @@
-import { mangoServer } from './mangoServer.ts'
+import { mangoCloud } from './mangoCloud.ts'
 
 export const settings = {
   title: 'Settings',
@@ -22,7 +22,7 @@ export const settings = {
     voice: 'Voice',
     shortcuts: 'Shortcuts',
     environments: 'Environments',
-    server: 'Mango Server',
+    server: 'Mango Cloud',
     vcs: 'Version control',
     terminal: 'Terminal',
     mcp: 'MCP servers',
@@ -57,13 +57,13 @@ export const settings = {
       projects: 'project name icon color pin archive remove agent model effort permissions env environment variables dotenv mcp',
       vcs: 'git github gitlab lore gh glab cli sign in pull requests merge requests issues releases server merge branch pull checkout delete',
       environments: 'remote ssh machine server incus container vm share tailscale lore server components agent model effort defaults chats',
-      server: 'mango server connect sync share computers phone team lore planner self-host dashboard sign in device',
+      server: 'mango cloud server connect sync share computers phone team lore planner self-host dashboard sign in device',
       plugins: 'extensions catalog install update add',
       archive: 'archived chats restore delete',
       changelog: 'release notes versions history',
     },
   },
-  server: mangoServer,
+  server: mangoCloud,
   vcs: {
     description: 'Where history lives, and where pull requests, issues and releases come from. Each tool signs in with its own login.',
     github: 'Pull requests, checks and releases',

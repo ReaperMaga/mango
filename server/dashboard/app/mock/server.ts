@@ -6,7 +6,7 @@ import type { Account, Backup, Device, GithubApp, Invite, Joining, LoreStatus, P
 import { createMockEnvs } from '~/composables/mockEnvs'
 
 /**
- * Mango Server simulated in the browser (`pnpm server:dev`): the endpoints of docs/development/mango-server.md with
+ * Mango Cloud simulated in the browser (`pnpm server:dev`): the endpoints of docs/development/mango-cloud.md with
  * made-up people and machines. Nothing leaves the browser and nothing is real.
  *
  * `?mock=` puts it in a state, kept for the tab: words separated by commas, `?mock=` alone for the usual one.
@@ -34,7 +34,7 @@ export function start() {
   const save = () => sessionStorage.setItem(KEY, [...flags].join(','))
   const has = (f: string) => flags.has(f)
 
-  const KEY_LINE = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ3kX0m2nQ7Zr5vH8yT4bWc1LpE6sUaD9gFhKjMoNqRt mango-server'
+  const KEY_LINE = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ3kX0m2nQ7Zr5vH8yT4bWc1LpE6sUaD9gFhKjMoNqRt mango-cloud'
   const url = 'https://mango.example.com'
   const people: PersonRow[] = [
     { id: 'p1', handle: 'ada', name: 'Ada Lovelace', role: 'owner', via: 'setup', password: true, github: { login: 'ada-l' }, createdAt: now - 90 * DAY, lastSeenAt: now },

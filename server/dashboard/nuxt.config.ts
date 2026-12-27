@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { join, relative, sep } from 'node:path'
 
 /**
- * Mango Server's dashboard. It is the desktop's interface where the two do the same thing: `~` is the desktop's `app/`,
+ * Mango Cloud's dashboard. It is the desktop's interface where the two do the same thing: `~` is the desktop's `app/`,
  * `@` this folder's. What differs on a server is replaced file by file: a file in `shims/` stands in for the one at the
  * same place in the desktop's `app/` (its backend bridge, its workspace store, what the place can do), for every import of it.
  */
@@ -39,8 +39,8 @@ const replace = {
   },
 }
 
-/** A real server to develop against, instead of the built-in simulation: MANGO_SERVER=http://127.0.0.1:8080. */
-const server = process.env.MANGO_SERVER || ''
+/** A real server to develop against, instead of the built-in simulation: MANGO_CLOUD=http://127.0.0.1:8080. */
+const server = process.env.MANGO_CLOUD || ''
 const version = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).version as string
 
 export default defineNuxtConfig({
@@ -69,7 +69,7 @@ export default defineNuxtConfig({
   ],
   app: {
     head: {
-      title: 'Mango Server',
+      title: 'Mango Cloud',
       meta: [
         { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' },
         { name: 'color-scheme', content: 'dark light' },

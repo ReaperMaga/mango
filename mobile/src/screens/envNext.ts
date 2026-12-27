@@ -13,7 +13,7 @@ export type EnvStep =
   /** Mango can't reach it; `why` in the words of what failed. */
   | { kind: 'unreachable'; why: string | null }
   | { kind: 'ended'; at: number }
-  /** From a Mango Server this phone is not signed in to with that key any more. */
+  /** From a Mango Cloud this phone is not signed in to with that key any more. */
   | { kind: 'cut' }
   /** It is not on its server any more. */
   | { kind: 'gone' }
@@ -26,7 +26,7 @@ export type EnvStep =
 
 export interface EnvFacts {
   env: Pick<Env, 'joined'>
-  /** Its key went with the sign-in at Mango Server (`isCutOff`). */
+  /** Its key went with the sign-in at Mango Cloud (`isCutOff`). */
   cut?: boolean
   /** Null until the phone has said whether it has a network. */
   online: boolean | null

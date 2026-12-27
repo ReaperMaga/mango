@@ -1,10 +1,10 @@
-import type { ServerPerson, SyncedEnv, SyncedEnvData } from '~/types/mangoServer'
+import type { ServerPerson, SyncedEnv, SyncedEnvData } from '~/types/mangoCloud'
 import type { Secrets } from '@/state/secrets'
-import type { ServerClient } from './mangoServer'
+import type { ServerClient } from './mangoCloud'
 import { answered, pageMockState } from './mockStates'
 
 /**
- * The preview's Mango Server: nothing is sent anywhere. `?server=admin|member|out|waiting` starts the page connected, signed
+ * The preview's Mango Cloud: nothing is sent anywhere. `?server=admin|member|out|waiting` starts the page connected, signed
  * out there, or with a sign-in under way; without it the phone knows no server. Any address answers, and lets this phone
  * in a few seconds after it was asked; one that begins with `denied.` or `expired.` ends that way, `down.` does not answer.
  */

@@ -5,14 +5,14 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
-import { createServerClient } from '@/remote/mangoServer'
+import { createServerClient } from '@/remote/mangoCloud'
 
 /**
- * This phone's side against a real Mango Server on this computer. Skipped unless `MANGO_SERVER` names the program:
+ * This phone's side against a real Mango Cloud on this computer. Skipped unless `MANGO_CLOUD` names the program:
  *
- *   (cd ../server && cargo build) && MANGO_SERVER=../server/target/debug/mango-server npx vitest run src/state/serverLive.test.ts
+ *   (cd ../server && cargo build) && MANGO_CLOUD=../server/target/debug/mango-cloud npx vitest run src/state/serverLive.test.ts
  */
-const BIN = process.env.MANGO_SERVER && resolve(process.env.MANGO_SERVER)
+const BIN = process.env.MANGO_CLOUD && resolve(process.env.MANGO_CLOUD)
 const keys = vi.hoisted(() => new Set<string>())
 vi.mock('expo-crypto', () => ({ randomUUID: () => crypto.randomUUID() }))
 vi.mock('@/ssh', () => ({ ssh: {
@@ -85,7 +85,7 @@ it.runIf(BIN)('signs in, lists, is refused what is not there, notices a revoke a
   const { secrets } = await import('./secrets')
   const { token } = JSON.parse((await secrets.get('account'))!) as { token: string }
   await expect(createServerClient(fetch).access({ url, token }, 'no-such-machine')).rejects.toThrow('There is no such environment on this server.')
-  await expect(st().take('no-such-machine')).rejects.toThrow('no longer on Mango Server')
+  await expect(st().take('no-such-machine')).rejects.toThrow('no longer on Mango Cloud')
 
   // Revoked in the dashboard.
   await dashboard('DELETE', `/api/devices/${devices[0]!.id}`)

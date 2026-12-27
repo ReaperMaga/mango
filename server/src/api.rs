@@ -20,7 +20,7 @@ impl ApiError {
         Self::new(StatusCode::BAD_REQUEST, "invalid", message)
     }
     pub fn unauthorized() -> Self {
-        Self::new(StatusCode::UNAUTHORIZED, "unauthorized", "Sign in to Mango Server first.")
+        Self::new(StatusCode::UNAUTHORIZED, "unauthorized", "Sign in to Mango Cloud first.")
     }
     pub fn internal() -> Self {
         Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Something went wrong on the server. Its log says more.")

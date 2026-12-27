@@ -197,9 +197,9 @@ export const RELEASES: readonly PhoneRelease[] = [
  */
 export const UNRELEASED: readonly WhatsNewItem[] = [
   { kind: 'new', text: [
-    'Connect the phone to your Mango Server in Settings and add its environments without copying a key.',
-    'Verbinde das Telefon in den Einstellungen mit deinem Mango Server und füge seine Umgebungen hinzu, ohne einen Schlüssel zu kopieren.',
-    'Подключите телефон к своему Mango Server в настройках и добавляйте его окружения, не копируя ключ.',
+    'Connect the phone to your Mango Cloud in Settings and add its environments without copying a key.',
+    'Verbinde das Telefon in den Einstellungen mit deiner Mango Cloud und füge seine Umgebungen hinzu, ohne einen Schlüssel zu kopieren.',
+    'Подключите телефон к своему Mango Cloud в настройках и добавляйте его окружения, не копируя ключ.',
   ] },
   { kind: 'new', text: [
     'Sign in to Lore inside an environment from its page.',

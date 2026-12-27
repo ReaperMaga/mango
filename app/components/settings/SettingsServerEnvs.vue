@@ -3,18 +3,18 @@ import { Ellipsis, HardDrive, LayoutDashboard, Server, Trash2 } from 'lucide-vue
 import type { MenuItem } from '~/types/ui'
 import type { EnvHost } from '~/types/ipc'
 import { useEnvironments } from '~/stores/environments'
-import { useMangoServer } from '~/stores/mangoServer'
+import { useMangoCloud } from '~/stores/mangoCloud'
 import { useWorkspace } from '~/stores/workspace'
 import SettingsGroup from './SettingsGroup.vue'
 import SettingsItem from './SettingsItem.vue'
 
 /**
- * Settings > Mango Server, its environments: those in step with the server, then what is only on one side. Sharing and
+ * Settings > Mango Cloud, its environments: those in step with the server, then what is only on one side. Sharing and
  * adding put a key on a machine, so each waits for its own click; nothing else on this page or elsewhere asks for it.
  */
 const { t } = useI18n()
 const envs = useEnvironments()
-const server = useMangoServer()
+const server = useMangoCloud()
 const ws = useWorkspace()
 
 /** The address without this computer's detours: what tells two machines apart. */

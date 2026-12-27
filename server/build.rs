@@ -1,5 +1,5 @@
 //! Puts the built dashboard into the binary. Without one (`pnpm --dir server/dashboard build` was not run) the server
-//! still builds and shows a small page that says so; a release sets `MANGO_SERVER_REQUIRE_DASHBOARD=1` and fails instead.
+//! still builds and shows a small page that says so; a release sets `MANGO_CLOUD_REQUIRE_DASHBOARD=1` and fails instead.
 
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -20,7 +20,7 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
 fn main() {
     let root = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     let public = root.join("dashboard/.output/public");
-    println!("cargo:rerun-if-env-changed=MANGO_SERVER_REQUIRE_DASHBOARD");
+    println!("cargo:rerun-if-env-changed=MANGO_CLOUD_REQUIRE_DASHBOARD");
     println!("cargo:rerun-if-changed=build.rs");
     let built = public.join("index.html").is_file();
     // A folder that is not there yet can't be watched by itself without rebuilding every time: its nearest parent is.
@@ -33,7 +33,7 @@ fn main() {
         println!("cargo:rerun-if-changed={}", root.join("dashboard/package.json").display());
         println!("cargo:rerun-if-changed={}", public.join("index.html").display());
     }
-    if !built && std::env::var_os("MANGO_SERVER_REQUIRE_DASHBOARD").is_some_and(|v| v == "1") {
+    if !built && std::env::var_os("MANGO_CLOUD_REQUIRE_DASHBOARD").is_some_and(|v| v == "1") {
         panic!("The dashboard has not been built: {} is missing.", public.join("index.html").display());
     }
 

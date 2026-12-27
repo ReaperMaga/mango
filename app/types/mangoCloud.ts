@@ -1,5 +1,5 @@
 /**
- * Mango Server as a client sees it (docs/development/mango-server.md): what it answers, and what a computer notes about
+ * Mango Cloud as a client sees it (docs/development/mango-cloud.md): what it answers, and what a computer notes about
  * the environments it shares through it. Types only, for the desktop and the phone.
  */
 
@@ -51,7 +51,7 @@ export interface ServerSync {
 /** The server this computer is connected to. */
 export interface ServerAccount { url: string; me: ServerPerson; sync: ServerSync | null }
 
-/** A look at the server (`mango_server_look`). */
+/** A look at the server (`mango_cloud_look`). */
 export interface ServerLook {
   state: 'ok' | 'offline' | 'signedOut'
   /** Why it could not be reached. */
@@ -66,7 +66,7 @@ export interface ServerLook {
 /** A sign-in that waits to be allowed in the browser. */
 export interface ServerAsked { userCode: string; verificationUrl: string; device: string }
 
-/** Where an entry really goes, without this computer's `~/.ssh/config` (`mango_server_destinations`). */
+/** Where an entry really goes, without this computer's `~/.ssh/config` (`mango_cloud_destinations`). */
 export interface EnvDestination { hostId: string; ssh: string | null; port: number; proxied: boolean }
 
 /** The server's answer to a change; `conflict`: it had a newer one, which is `entry`. */

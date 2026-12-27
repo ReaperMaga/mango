@@ -1,4 +1,4 @@
-//! The one SQLite file (`mango-server.sqlite3`). Each module owns its tables and hands its [`Schema`] to [`Db::open`].
+//! The one SQLite file (`mango-cloud.sqlite3`). Each module owns its tables and hands its [`Schema`] to [`Db::open`].
 //!
 //! A schema is a list of steps, and the file remembers how many of each module's it has had. To change tables that are out
 //! there, add a step to the end of the list; a step that was in a release is never edited, moved or taken out, or files made
@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use rusqlite::{Connection, TransactionBehavior};
 
-pub const FILE: &str = "mango-server.sqlite3";
+pub const FILE: &str = "mango-cloud.sqlite3";
 
 /// Only this user reads it: it holds GitHub's secrets. SQLite gives the files it makes beside it the same mode.
 fn private(file: &Path) -> std::io::Result<()> {
@@ -54,7 +54,7 @@ fn update(conn: &mut Connection, schemas: &[&Schema], copy: impl FnOnce() -> Res
         .map_err(failed)?;
     let known = |module: &str| schemas.iter().find(|s| s.module == module).map_or(0, |s| s.steps.len());
     if had.iter().any(|(module, version)| *version > known(module)) {
-        return Err("A newer Mango Server has used this database, and this version can't read it. Install the newer version again, or put \
+        return Err("A newer Mango Cloud has used this database, and this version can't read it. Install the newer version again, or put \
                     back a copy from before the update."
             .into());
     }
@@ -204,7 +204,7 @@ mod tests {
         let assets = &Schema { module: "assets", steps: &["CREATE TABLE assets (id)"] };
         drop(Db::open(&file, &[two, assets], no_copy).unwrap());
         for older in [&[one, assets][..], &[two][..]] {
-            assert!(Db::open(&file, older, no_copy).err().unwrap().contains("newer Mango Server"));
+            assert!(Db::open(&file, older, no_copy).err().unwrap().contains("newer Mango Cloud"));
         }
         drop(Db::open(&file, &[two, assets], no_copy).unwrap());
     }

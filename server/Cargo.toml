@@ -1,7 +1,7 @@
 [package]
-name = "mango-server"
+name = "mango-cloud"
 version = "0.62.1"
-description = "Mango Server: environments, Lore and the Planner in one self-hosted place"
+description = "Mango Cloud: environments, Lore and the Planner in one self-hosted place"
 license = "MIT"
 edition = "2021"
 rust-version = "1.90"

@@ -423,7 +423,7 @@ const mock = (() => {
   const server = createMockServer({ emit, call: (cmd, args) => call(cmd, args) })
 
   async function call(cmd: string, args: any): Promise<any> {
-    if (cmd.startsWith('mango_server_')) return server(cmd, args)
+    if (cmd.startsWith('mango_cloud_')) return server(cmd, args)
     // Saved at once, before the pretend latency: a window closing must not lose its last save.
     if (cmd === 'chats_save') {
       const raw = JSON.parse(localStorage.getItem(MOCK_CHATS) || 'null') ?? {}

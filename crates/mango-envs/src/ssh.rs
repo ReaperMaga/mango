@@ -90,7 +90,7 @@ pub fn ssh_bin() -> Result<PathBuf, String> {
 static CONFIG: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
 /// Read `path` instead of the user's `~/.ssh/config` for every ssh started from now on (once per process).
-/// OpenSSH takes the home folder from the password file, not from `$HOME`, so this is how Mango Server
+/// OpenSSH takes the home folder from the password file, not from `$HOME`, so this is how Mango Cloud
 /// gives it a key and known hosts of its own. The desktop app never calls it.
 pub fn use_config(path: PathBuf) {
     let _ = CONFIG.set(path);
@@ -125,7 +125,7 @@ fn ssh_args_for(host: &EnvHost, mode: Mode, config: Option<&Path>) -> Vec<String
         Mode::Tty => a.push("-tt".into()),
     }
     if config.is_some() && matches!(mode, Mode::Tty) {
-        // On Mango Server a terminal is typed into from a browser: `~C` in an older ssh opens ports on the server itself.
+        // On Mango Cloud a terminal is typed into from a browser: `~C` in an older ssh opens ports on the server itself.
         // Its config file says so too, but a joined entry reads none. On one's own computer `~.` stays.
         a.extend(["-o", "EscapeChar=none"].map(String::from));
     }
@@ -641,17 +641,17 @@ pub fn explain(host: &EnvHost, code: Option<i32>, stderr: &str, stdout: &str) ->
     }
 }
 
-/// [`explain`] for an entry taken from Mango Server: its key and host key came from there, and so does the way out.
+/// [`explain`] for an entry taken from Mango Cloud: its key and host key came from there, and so does the way out.
 fn explain_taken(host: &EnvHost, lower: &str, tail: &str) -> Option<String> {
     if lower.contains("remote host identification has changed") || lower.contains("host key verification failed") {
         return Some(format!(
-            "{}'s SSH host key changed: it is not the one Mango Server knows, so Mango did not connect. It may have been reinstalled, or someone is in between.\n{tail}",
+            "{}'s SSH host key changed: it is not the one Mango Cloud knows, so Mango did not connect. It may have been reinstalled, or someone is in between.\n{tail}",
             host.name
         ));
     }
     if lower.contains("permission denied") {
         return Some(format!(
-            "{} no longer lets this computer in with the key Mango Server gave it. Add it again under Settings > Mango Server.",
+            "{} no longer lets this computer in with the key Mango Cloud gave it. Add it again under Settings > Mango Cloud.",
             host.name
         ));
     }
@@ -882,7 +882,7 @@ mod tests {
     }
 
     #[test]
-    fn hosts_from_mango_server_pin_its_host_keys() {
+    fn hosts_from_mango_cloud_pin_its_host_keys() {
         let own = ssh_args(&host(), Mode::Batch);
         assert!(!own.iter().any(|a| a.starts_with("HostKeyAlias") || a.starts_with("StrictHostKeyChecking")));
         let h = EnvHost { id: "e-1".into(), known_hosts: Some("/my data/env-keys/e-1.known_hosts".into()), ..host() };
@@ -894,7 +894,7 @@ mod tests {
         assert_eq!(a.last(), own.last());
         let changed = explain(&h, Some(255), "@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @", "");
         assert!(changed.contains("host key changed"), "{changed}");
-        assert!(explain(&h, Some(255), "ops@h: Permission denied (publickey).", "").contains("Settings > Mango Server"));
+        assert!(explain(&h, Some(255), "ops@h: Permission denied (publickey).", "").contains("Settings > Mango Cloud"));
     }
 
     #[test]

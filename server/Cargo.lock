@@ -1557,26 +1557,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
-name = "mango-envs"
-version = "0.0.0"
-dependencies = [
- "base64 0.23.1",
- "dirs",
- "flate2",
- "portable-pty",
- "reqwest",
- "ring",
- "rustls",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tokio",
- "uuid",
- "windows",
-]
-
-[[package]]
-name = "mango-server"
+name = "mango-cloud"
 version = "0.62.1"
 dependencies = [
  "argon2",
@@ -1610,6 +1591,25 @@ dependencies = [
  "tower",
  "tower-http",
  "url",
+]
+
+[[package]]
+name = "mango-envs"
+version = "0.0.0"
+dependencies = [
+ "base64 0.23.1",
+ "dirs",
+ "flate2",
+ "portable-pty",
+ "reqwest",
+ "ring",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "uuid",
+ "windows",
 ]
 
 [[package]]

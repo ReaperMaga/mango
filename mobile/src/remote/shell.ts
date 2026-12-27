@@ -31,7 +31,7 @@ export function line(argv: readonly string[]): string {
 
 /**
  * Whether this phone's person runs the environment, so tools may be installed in it: a server of theirs, or a machine
- * they are an admin of on Mango Server. One someone shared is its owner's.
+ * they are an admin of on Mango Cloud. One someone shared is its owner's.
  */
 export const isOwner = (env: Pick<Env, 'joined' | 'server' | 'fromServer'>): boolean => !env.joined ? !!env.server : !!env.fromServer
 

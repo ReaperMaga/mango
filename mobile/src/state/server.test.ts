@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import type { SyncedEnv } from '~/types/mangoServer'
-import { SignedOut, type Polled, type ServerClient } from '@/remote/mangoServer'
+import type { SyncedEnv } from '~/types/mangoCloud'
+import { SignedOut, type Polled, type ServerClient } from '@/remote/mangoCloud'
 
 const HK = 'AAAAC3NzaC1lZDI1NTE5AAAAIAUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUF'
 const h = vi.hoisted(() => ({ keys: new Set<string>(), reset: vi.fn(async () => {}) }))
@@ -126,9 +126,9 @@ describe('signing this phone in', () => {
     expect(h.keys.size).toBe(0)
   })
   it('asks nobody before the address is right', async () => {
-    const m = make({ check: vi.fn(async () => { throw new Error('x is not a Mango Server.') }) })
+    const m = make({ check: vi.fn(async () => { throw new Error('x is not a Mango Cloud.') }) })
     await expect(m.use.getState().connect('http://mango.example.com')).rejects.toThrow(/https/)
-    await expect(m.use.getState().connect(URL_)).rejects.toThrow(/not a Mango Server/)
+    await expect(m.use.getState().connect(URL_)).rejects.toThrow(/not a Mango Cloud/)
     expect(m.client.start).not.toHaveBeenCalled()
     expect(h.keys.size).toBe(0)
   })

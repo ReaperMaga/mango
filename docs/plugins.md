@@ -685,17 +685,17 @@ try {
 
 Without `expectedRev` the last write wins.
 
-### Mango Server
+### Mango Cloud
 
 Since 0.63.0 (check `mango.server` before using it, or set `"minAppVersion": "0.63.0"`). Someone may run a
-[Mango Server](guide/mango-server.md) and connect this computer to it. `mango.server` says so, and lets a plugin use it
+[Mango Cloud](guide/mango-cloud.md) and connect this computer to it. `mango.server` says so, and lets a plugin use it
 without the person pasting an address or a token:
 
 ```js
 mango.server.current()            // { url, host, person: { id, handle, name } }, or null; reactive
 await mango.server.plannerAccess()  // { url, token } for the server's Planner boards; rejects when it can't
 
-mango.server.registerService({    // a row on Settings > Mango Server
+mango.server.registerService({    // a row on Settings > Mango Cloud
   id: 'boards',
   title: 'My boards',
   description: () => 'What the person gets',

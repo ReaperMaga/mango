@@ -104,9 +104,9 @@ jobs:
         shell: bash
         run: pnpm tauri build --no-bundle --config src-tauri/tauri.updater.conf.json ${TARGET:+--target "$TARGET"}
 
-  # The same for Mango Server. Its dependencies are what takes long, so it builds without the dashboard.
+  # The same for Mango Cloud. Its dependencies are what takes long, so it builds without the dashboard.
   server:
-    name: Warm cache (Mango Server ${{ matrix.arch }})
+    name: Warm cache (Mango Cloud ${{ matrix.arch }})
     strategy:
       fail-fast: false
       matrix:

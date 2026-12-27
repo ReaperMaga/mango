@@ -1,7 +1,7 @@
 import type { Messages } from '../en/index.ts'
 
 export const dashboard: Messages['dashboard'] = {
-  title: 'Mango Server',
+  title: 'Mango Cloud',
   skip: 'Zur Seite springen',
   nav: {
     label: 'Seiten',
@@ -24,7 +24,7 @@ export const dashboard: Messages['dashboard'] = {
     failed: 'Das hat nicht geklappt. Versuch es noch einmal.',
     code: {
       wrong_login: 'Handle und Passwort passen nicht zusammen.',
-      wrong_code: 'Das ist nicht der Einrichtungscode. mango-server setup-code zeigt ihn auf dem Server noch einmal.',
+      wrong_code: 'Das ist nicht der Einrichtungscode. mango-cloud setup-code zeigt ihn auf dem Server noch einmal.',
       wrong_password: 'Das ist nicht dein aktuelles Passwort.',
       handle_taken: 'Dieses Handle ist vergeben. Wähle ein anderes.',
       name_taken: 'So heißt hier schon jemand. Ergänze etwas, damit man euch unterscheiden kann.',
@@ -65,7 +65,7 @@ export const dashboard: Messages['dashboard'] = {
     passwordEmpty: 'Gib dein Passwort ein.',
   },
   setup: {
-    title: 'Mango Server einrichten',
+    title: 'Mango Cloud einrichten',
     text: 'Du wirst sein Besitzer. Alle anderen kommen mit einer Einladung von dir dazu.',
     code: 'Einrichtungscode',
     codeHint: 'Steht im Terminal, in dem der Server gestartet wurde.',
@@ -91,7 +91,7 @@ export const dashboard: Messages['dashboard'] = {
     },
   },
   invite: {
-    title: 'Mango Server beitreten',
+    title: 'Mango Cloud beitreten',
     text: 'Du wurdest als {role} zu {host} eingeladen.',
     action: 'Beitreten',
     github: 'Mit GitHub beitreten',
@@ -144,7 +144,7 @@ export const dashboard: Messages['dashboard'] = {
     todo: 'Zu tun',
     running: 'Was hier läuft',
     connect: 'Mango verbinden',
-    connectText: 'Öffne auf dem Computer Einstellungen > Mango Server. Wähle auf dem Handy Mango Server. Beide fragen nach dieser Adresse und dann hier nach deinem Einverständnis.',
+    connectText: 'Öffne auf dem Computer Einstellungen > Mango Cloud. Wähle auf dem Handy Mango Cloud. Beide fragen nach dieser Adresse und dann hier nach deinem Einverständnis.',
     address: 'Adresse',
     lore: 'Lore-Server',
     environments: 'Umgebungen',
@@ -158,7 +158,7 @@ export const dashboard: Messages['dashboard'] = {
     loreStopped: 'Der Lore-Server ist gestoppt',
     machineDown: '{name} ist nicht erreichbar',
     machineSetup: '{name} muss eingerichtet werden',
-    update: 'Mango Server {version} ist verfügbar',
+    update: 'Mango Cloud {version} ist verfügbar',
     updateText: 'Dieser hier ist {version}.',
     noDevices: 'Keines deiner Geräte ist verbunden',
     noDevicesText: 'Verbinde Mango auf deinem Computer oder Handy.',
@@ -206,7 +206,7 @@ export const dashboard: Messages['dashboard'] = {
     save: 'Speichern',
     data: 'Daten',
     use: 'Benutzen',
-    useMango: 'Verbinde dich in Mango unter Einstellungen > Mango Server mit diesem Server und füge den Lore-Server dort hinzu.',
+    useMango: 'Verbinde dich in Mango unter Einstellungen > Mango Cloud mit diesem Server und füge den Lore-Server dort hinzu.',
     signIn: 'Anmelden',
     signInHint: 'Öffnet dieses Dashboard, um es zuzulassen.',
     clone: 'Ein Projekt holen',
@@ -234,7 +234,7 @@ export const dashboard: Messages['dashboard'] = {
     text: 'Boards, Tabellen und Listen, die sich alle hier teilen. Sie liegen auf diesem Server und erscheinen in Mango.',
     connect: 'In Mango öffnen',
     stepPlugin: 'Installiere in Mango auf deinem Computer den Planner unter Einstellungen > Plugins.',
-    stepSignIn: 'Verbinde dich unter Einstellungen > Mango Server mit diesem Server und wähle dort neben Planner „Verbinden“.',
+    stepSignIn: 'Verbinde dich unter Einstellungen > Mango Cloud mit diesem Server und wähle dort neben Planner „Verbinden“.',
     stepOpen: 'Öffne den Planner. Die gemeinsamen Boards sind da.',
     address: 'Adresse',
     who: 'Wer ihn sieht',
@@ -370,7 +370,7 @@ export const dashboard: Messages['dashboard'] = {
     sshKeyHint: 'Damit meldet sich dieser Server bei deinen Maschinen an.',
   },
   key: {
-    text: 'Mango Server meldet sich mit seinem eigenen SSH-Schlüssel an. Füge diese Zeile zuerst in ~/.ssh/authorized_keys des Kontos dort ein:',
+    text: 'Mango Cloud meldet sich mit ihrem eigenen SSH-Schlüssel an. Füge diese Zeile zuerst in ~/.ssh/authorized_keys des Kontos dort ein:',
     refused: 'Die Maschine hat den SSH-Schlüssel des Servers abgelehnt. Füge diese Zeile in ~/.ssh/authorized_keys dieses Kontos ein und versuch es noch einmal:',
     name: 'Öffentlichen Schlüssel des Servers',
   },
@@ -381,13 +381,13 @@ export const dashboard: Messages['dashboard'] = {
       host: {
         sshEmpty: 'Gib user{\'@\'}host ein.',
         sshInvalid: 'Verwende user{\'@\'}host, ohne Leerzeichen.',
-        sshHint: 'user{\'@\'}host, so wie Mango Server die Maschine erreicht.',
+        sshHint: 'user{\'@\'}host, so wie Mango Cloud die Maschine erreicht.',
       },
-      instance: { unreachableTailnet: 'Sie ist vielleicht gestoppt, ihr Server offline oder Mango Server nicht im Tailnet des Besitzers. Prüf es gleich noch einmal oder frag den Besitzer.' },
-      lore: { reachable: 'Mango Server erreicht ihn', unreachable: 'Mango Server erreicht den Port nicht. Prüf die Firewalls dazwischen.' },
+      instance: { unreachableTailnet: 'Sie ist vielleicht gestoppt, ihr Server offline oder Mango Cloud nicht im Tailnet des Besitzers. Prüf es gleich noch einmal oder frag den Besitzer.' },
+      lore: { reachable: 'Mango Cloud erreicht ihn', unreachable: 'Mango Cloud erreicht den Port nicht. Prüf die Firewalls dazwischen.' },
       machine: {
-        lede: 'Jede Linux-Maschine, die Mango Server per ssh erreicht. Mango legt dort einen Benutzer namens agent an und führt Agents unter ihm aus.',
-        hostKeyText: 'Ihr SSH-Hostschlüssel ist nicht der, den Mango Server kennt, deshalb verbindet er sich nicht. Wurde die Maschine neu installiert, entferne den alten Schlüssel auf dem Server mit ssh-keygen -R und richte sie neu ein.',
+        lede: 'Jede Linux-Maschine, die Mango Cloud per ssh erreicht. Mango legt dort einen Benutzer namens agent an und führt Agents unter ihm aus.',
+        hostKeyText: 'Ihr SSH-Hostschlüssel ist nicht der, den Mango Cloud kennt, deshalb verbindet sie sich nicht. Wurde die Maschine neu installiert, entferne den alten Schlüssel auf dem Server mit ssh-keygen -R und richte sie neu ein.',
       },
       next: { password: 'Die Maschine fragt nach einem Passwort.' },
       rename: { moves: 'Projekte und Chats, die Mango auf einem Computer dort offen hat, behalten den alten Namen.' },

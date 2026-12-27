@@ -1,6 +1,6 @@
 import type { Area } from './area'
 
-/** Settings > Mango Server: signing this phone in, what the account may use, and the server's environments. */
+/** Settings > Mango Cloud: signing this phone in, what the account may use, and the server's environments. */
 export const server = {
   lede: ['A program for a Linux server of your own. Your computers, your phone and your team share its environments. Mango works fully without it.', 'Ein Programm für deinen eigenen Linux-Server. Deine Computer, dein Telefon und dein Team teilen sich seine Umgebungen. Mango funktioniert auch ohne ihn vollständig.', 'Программа для вашего собственного Linux-сервера. Его окружения общие для ваших компьютеров, телефона и команды. Mango полностью работает и без него.'],
   address: ['Address', 'Adresse', 'Адрес'],
@@ -55,7 +55,7 @@ export const server = {
   from: ['From', 'Von', 'Откуда'],
   cut: ['This phone\'s key for it is gone', 'Der Schlüssel dieses Geräts dafür ist weg', 'Ключа телефона для него больше нет'],
   cutHint: ['It came from {host}. Connect there and let this phone in again.', 'Sie kam von {host}. Verbinde dich dort und lass dieses Gerät wieder zu.', 'Оно с сервера {host}. Подключитесь к нему и верните телефону доступ.'],
-  removeHint: ['It stays on Mango Server, and you can add it again from there.', 'Auf dem Mango Server bleibt sie bestehen und lässt sich von dort wieder hinzufügen.', 'На Mango Server оно останется, и его можно будет добавить снова.'],
+  removeHint: ['It stays on Mango Cloud, and you can add it again from there.', 'In der Mango Cloud bleibt sie bestehen und lässt sich von dort wieder hinzufügen.', 'На Mango Cloud оно останется, и его можно будет добавить снова.'],
 
   /** Leaving the server. */
   disconnect: ['Disconnect…', 'Trennen …', 'Отключить…'],

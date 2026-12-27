@@ -1,5 +1,5 @@
 //! What this crate needs from the program around it: a folder to keep its files in and a way to send
-//! events. The desktop app gives it Tauri's, Mango Server its own folder and WebSocket.
+//! events. The desktop app gives it Tauri's, Mango Cloud its own folder and WebSocket.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};

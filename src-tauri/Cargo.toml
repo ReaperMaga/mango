@@ -28,9 +28,9 @@ tauri-plugin-deep-link = "2"
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# Environments over SSH, terminals: shared with Mango Server.
+# Environments over SSH, terminals: shared with Mango Cloud.
 mango-envs = { path = "../crates/mango-envs" }
-# Waiting while a sign-in to Mango Server is allowed in the browser (mango_server.rs).
+# Waiting while a sign-in to Mango Cloud is allowed in the browser (mango_cloud.rs).
 tokio = { version = "1", features = ["time", "macros"] }
 uuid = { version = "1", features = ["v4"] }
 dirs = "6"

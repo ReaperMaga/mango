@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Boxes, SquareKanban } from 'lucide-vue-next'
 import { useLore } from '~/stores/lore'
-import { useMangoServer } from '~/stores/mangoServer'
+import { useMangoCloud } from '~/stores/mangoCloud'
 import { useWorkspace } from '~/stores/workspace'
 import { read, reg } from '~/plugin-host/registry'
 import { normalizeLoreServer } from '~/utils/lore'
@@ -10,12 +10,12 @@ import SettingsGroup from './SettingsGroup.vue'
 import SettingsItem from './SettingsItem.vue'
 
 /**
- * Settings > Mango Server, what else the server has: its Lore server (saved among this computer's Lore servers, signed
+ * Settings > Mango Cloud, what else the server has: its Lore server (saved among this computer's Lore servers, signed
  * in to with the CLI's own flow), and what plugins do with it (`mango.server.registerService`), the Planner first.
  */
 const { t } = useI18n()
 const lore = useLore()
-const server = useMangoServer()
+const server = useMangoCloud()
 const ws = useWorkspace()
 
 /* ---------- Lore ---------- */

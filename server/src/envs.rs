@@ -90,7 +90,7 @@ impl Envs {
 
     /// The line that lets this server in, for a machine's `authorized_keys`.
     pub fn public_key(&self) -> String {
-        format!("{} mango-server", self.0.key.public)
+        format!("{} mango-cloud", self.0.key.public)
     }
 
     /// End every terminal.
@@ -106,7 +106,7 @@ fn prepare_ssh(dir: &Path, host: &str) -> Result<ServerKey, String> {
     let (key, public, known, config) = (dir.join("id_ed25519"), dir.join("id_ed25519.pub"), dir.join("known_hosts"), dir.join("config"));
     if !key.exists() {
         let seed = token::new_seed()?;
-        let comment = format!("mango-server@{host}");
+        let comment = format!("mango-cloud@{host}");
         // The public half first: with the private one there, both are.
         write_private(&public, format!("{}\n", token::public_line(&seed, &comment)?).as_bytes())?;
         write_private(&key, token::openssh_private_key(&seed, &comment)?.as_bytes())?;
@@ -120,7 +120,7 @@ fn prepare_ssh(dir: &Path, host: &str) -> Result<ServerKey, String> {
     // No escape character: `~C` in a dashboard terminal would open port forwards from this server's own network.
     // accept-new: a machine's key is taken on the first connection and must stay the same from then on.
     let text = format!(
-        "# Written by Mango Server on every start.\nHost *\n  IdentityFile \"{}\"\n  IdentitiesOnly yes\n  UserKnownHostsFile \"{}\"\n  \
+        "# Written by Mango Cloud on every start.\nHost *\n  IdentityFile \"{}\"\n  IdentitiesOnly yes\n  UserKnownHostsFile \"{}\"\n  \
          GlobalKnownHostsFile /dev/null\n  StrictHostKeyChecking accept-new\n  HashKnownHosts no\n  ForwardAgent no\n  EscapeChar none\n",
         key.display(),
         known.display()
@@ -371,7 +371,7 @@ fn without_files(command: &str, args: &mut Value) {
 /// `POST /api/call/{command}`: what `call()` does in the app.
 async fn call(Admin(caller): Admin, State(state): State<AppState>, UrlPath(command): UrlPath<String>, body: axum::body::Bytes) -> ApiResult<Value> {
     if !mango_envs::is_command(&command) {
-        return Err(ApiError::new(StatusCode::NOT_FOUND, "not_found", "Mango Server has no such command."));
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "not_found", "Mango Cloud has no such command."));
     }
     let mut args: Value = match body.is_empty() {
         true => json!({}),

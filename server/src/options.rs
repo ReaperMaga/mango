@@ -10,7 +10,7 @@ use crate::state::Config;
 use crate::tls::{Acme, Source};
 
 #[derive(Debug, Parser)]
-#[command(name = "mango-server", version, about = "Mango Server: environments, Lore and the Planner in one self-hosted place")]
+#[command(name = "mango-cloud", version, about = "Mango Cloud: environments, Lore and the Planner in one self-hosted place")]
 pub struct Cli {
     #[command(subcommand)]
     pub command: Command,
@@ -38,7 +38,7 @@ pub enum Command {
 #[derive(Debug, Args)]
 pub struct DataDir {
     /// The folder everything is kept in
-    #[arg(long, env = "MANGO_SERVER_DATA_DIR", default_value = "/var/lib/mango-server")]
+    #[arg(long, env = "MANGO_CLOUD_DATA_DIR", default_value = "/var/lib/mango-cloud")]
     pub data_dir: PathBuf,
 }
 
@@ -47,31 +47,31 @@ pub struct Serve {
     #[command(flatten)]
     pub data: DataDir,
     /// Where people reach it, e.g. https://mango.example.com
-    #[arg(long, env = "MANGO_SERVER_PUBLIC_URL", default_value = "http://localhost:8480")]
+    #[arg(long, env = "MANGO_CLOUD_PUBLIC_URL", default_value = "http://localhost:8480")]
     pub public_url: String,
     /// Address and port to listen on [default: every address on 443 with HTTPS, 127.0.0.1:8480 without]
-    #[arg(long, env = "MANGO_SERVER_LISTEN")]
+    #[arg(long, env = "MANGO_CLOUD_LISTEN")]
     pub listen: Option<SocketAddr>,
     /// A certificate of your own (PEM, with its chain), instead of one from Let's Encrypt; read again when it changes
-    #[arg(long, env = "MANGO_SERVER_TLS_CERT")]
+    #[arg(long, env = "MANGO_CLOUD_TLS_CERT")]
     pub tls_cert: Option<PathBuf>,
     /// The certificate's private key (PEM)
-    #[arg(long, env = "MANGO_SERVER_TLS_KEY")]
+    #[arg(long, env = "MANGO_CLOUD_TLS_KEY")]
     pub tls_key: Option<PathBuf>,
     /// Where Let's Encrypt may write to about the certificate
-    #[arg(long, env = "MANGO_SERVER_ACME_EMAIL")]
+    #[arg(long, env = "MANGO_CLOUD_ACME_EMAIL")]
     pub acme_email: Option<String>,
     /// Another ACME directory than Let's Encrypt's
-    #[arg(long, env = "MANGO_SERVER_ACME_DIRECTORY")]
+    #[arg(long, env = "MANGO_CLOUD_ACME_DIRECTORY")]
     pub acme_directory: Option<String>,
     /// The authority (PEM) to trust for that directory's own HTTPS
-    #[arg(long, env = "MANGO_SERVER_ACME_CA")]
+    #[arg(long, env = "MANGO_CLOUD_ACME_CA")]
     pub acme_ca: Option<PathBuf>,
     /// A proxy in front does HTTPS: listen with plain HTTP and trust its X-Forwarded-For
-    #[arg(long, env = "MANGO_SERVER_BEHIND_PROXY", value_parser = clap::builder::FalseyValueParser::new())]
+    #[arg(long, env = "MANGO_CLOUD_BEHIND_PROXY", value_parser = clap::builder::FalseyValueParser::new())]
     pub behind_proxy: bool,
     /// Never ask GitHub whether there is a newer release
-    #[arg(long, env = "MANGO_SERVER_NO_UPDATE_CHECK", value_parser = clap::builder::FalseyValueParser::new())]
+    #[arg(long, env = "MANGO_CLOUD_NO_UPDATE_CHECK", value_parser = clap::builder::FalseyValueParser::new())]
     pub no_update_check: bool,
 }
 
@@ -174,7 +174,7 @@ mod tests {
     use super::*;
 
     fn plan(args: &[&str]) -> Result<Plan, String> {
-        let cli = Cli::try_parse_from(["mango-server", "serve"].iter().chain(args)).map_err(|e| e.to_string())?;
+        let cli = Cli::try_parse_from(["mango-cloud", "serve"].iter().chain(args)).map_err(|e| e.to_string())?;
         match cli.command {
             Command::Serve(serve) => serve.plan(),
             _ => unreachable!(),

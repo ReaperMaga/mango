@@ -1,5 +1,5 @@
-//! One public key on a server or a machine: how Mango Server and each computer of a person get in with a
-//! key of their own (private keys never travel, docs/development/mango-server.md).
+//! One public key on a server or a machine: how Mango Cloud and each computer of a person get in with a
+//! key of their own (private keys never travel, docs/development/mango-cloud.md).
 //!
 //! The key goes into the `authorized_keys` of the account Mango signs in to there: an Incus host's SSH
 //! user, a machine's agent user. A key is known by itself, not by its comment, and no other line is touched.

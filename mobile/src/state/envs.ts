@@ -54,7 +54,7 @@ export interface NewServer {
   incusRemote?: string | null
 }
 
-/** What Mango Server's list and its answer make of an environment (`remote/serverEnvs.ts`). */
+/** What Mango Cloud's list and its answer make of an environment (`remote/serverEnvs.ts`). */
 export type TakenEnv = Pick<Env, 'endpoint' | 'joined' | 'server'> & { name: string; fromServer: NonNullable<Env['fromServer']> }
 
 export interface EnvsState {
@@ -80,9 +80,9 @@ export interface EnvsState {
   trustServer(draft: ServerDraft): Promise<Env>
   /** Drop a draft that will not be saved (its key goes). */
   cancelServer(draft: ServerDraft): Promise<void>
-  /** Save an environment this phone was let in to by Mango Server, or how it is reached now when it was taken before. */
+  /** Save an environment this phone was let in to by Mango Cloud, or how it is reached now when it was taken before. */
   takeFromServer(taken: TakenEnv): Promise<Env>
-  /** Forget an env: its key is deleted and its connection closed. The key for a Mango Server stays: others use it. */
+  /** Forget an env: its key is deleted and its connection closed. The key for a Mango Cloud stays: others use it. */
   remove(id: string): Promise<void>
   rename(id: string, name: string): Promise<void>
   /** Connect and run a trivial command. */
@@ -279,7 +279,7 @@ export const useEnvs = create<EnvsState>()((set, get) => {
       const id = before?.id ?? (get().byId(fromServer.envId) ? randomUUID() : fromServer.envId)
       const label = [...name].filter(c => !hasControl(c)).slice(0, 60).join('').trim() || endpoint.host
       const env = normalize({ id, name: before?.name ?? label, endpoint, joined, server, fromServer, addedAt: before?.addedAt ?? Date.now() })
-      if (!env?.fromServer) throw new Error(`The address of ${label} on Mango Server is not one this phone can use.`)
+      if (!env?.fromServer) throw new Error(`The address of ${label} on Mango Cloud is not one this phone can use.`)
       await save(before ? get().envs.map(e => (e.id === id ? env : e)) : [...get().envs, env])
       if (before) await backend.reset(before)
       setStatus(id, { state: 'unknown', message: null })

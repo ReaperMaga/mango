@@ -1,8 +1,8 @@
 import type { EnvHost } from '~/types/ipc'
-import type { ServerLook, ServerPerson, ServerSync, SyncedEnv, SyncedEnvData } from '~/types/mangoServer'
+import type { ServerLook, ServerPerson, ServerSync, SyncedEnv, SyncedEnvData } from '~/types/mangoCloud'
 
 /**
- * The browser preview's Mango Server (`mango_server_*`): a server in memory with an entry this computer has too (under
+ * The browser preview's Mango Cloud (`mango_cloud_*`): a server in memory with an entry this computer has too (under
  * another id and an alias) and two it does not have, whose sign-in is allowed by itself after a moment. A word in the
  * address picks what it does:
  *
@@ -24,7 +24,7 @@ export function createMockServer(ctx: Context) {
   const read = (): Kept | null => { try { return JSON.parse(localStorage.getItem(KEY) ?? 'null') } catch { return null } }
   const write = (k: Kept | null) => { if (k) localStorage.setItem(KEY, JSON.stringify(k)); else localStorage.removeItem(KEY) }
   let pending: { url: string } | null = null
-  const changed = () => ctx.emit('mango-server://changed', null)
+  const changed = () => ctx.emit('mango-cloud://changed', null)
   const is = (word: string) => !!(read()?.url ?? pending?.url)?.includes(word)
 
   const data = (o: Partial<SyncedEnvData>): SyncedEnvData => ({
@@ -38,18 +38,18 @@ export function createMockServer(ctx: Context) {
 
   const connected = (): Kept => {
     const k = read()
-    if (!k) throw new Error('This computer is not connected to a Mango Server. Connect it in Settings > Mango Server.')
+    if (!k) throw new Error('This computer is not connected to a Mango Cloud. Connect it in Settings > Mango Cloud.')
     if (is('down')) throw new Error(`${new URL(k.url).host} did not answer in time.`)
     return k
   }
 
   return async function call(cmd: string, args: any): Promise<unknown> {
     switch (cmd) {
-      case 'mango_server_account': {
+      case 'mango_cloud_account': {
         const k = read()
         return k && { url: k.url, me: k.me, sync: k.sync }
       }
-      case 'mango_server_connect': {
+      case 'mango_cloud_connect': {
         await wait(500)
         const typed = String(args.url).trim()
         let url: URL
@@ -59,7 +59,7 @@ export function createMockServer(ctx: Context) {
         pending = { url: url.origin }
         return { userCode: 'KMPX-4827', verificationUrl: `${url.origin}/device?code=KMPX-4827`, device: 'you-laptop' }
       }
-      case 'mango_server_wait': {
+      case 'mango_cloud_wait': {
         const mine = pending
         await wait(6000)
         if (!mine || pending !== mine) return 'cancelled'
@@ -73,8 +73,8 @@ export function createMockServer(ctx: Context) {
         changed()
         return 'connected'
       }
-      case 'mango_server_cancel': pending = null; return
-      case 'mango_server_disconnect': {
+      case 'mango_cloud_cancel': pending = null; return
+      case 'mango_cloud_disconnect': {
         await wait(400)
         const told = !is('down')
         for (const h of await ctx.call('env_hosts', {}) as EnvHost[]) if (h.knownHosts) await ctx.call('env_host_remove', { id: h.id })
@@ -82,7 +82,7 @@ export function createMockServer(ctx: Context) {
         changed()
         return { told, unreachable: [] }
       }
-      case 'mango_server_look': {
+      case 'mango_cloud_look': {
         await wait(350)
         const k = read()!
         const none = { problem: null, me: null, version: null, lore: null, envs: null }
@@ -94,32 +94,32 @@ export function createMockServer(ctx: Context) {
           envs: k.me.role === 'member' ? null : { rev: k.rev, envs: k.envs.filter(e => e.rev > args.since) },
         } satisfies ServerLook
       }
-      case 'mango_server_sync_save': {
+      case 'mango_cloud_sync_save': {
         const k = read()
         if (k) write({ ...k, sync: args.sync })
         changed()
         return
       }
-      case 'mango_server_planner': {
+      case 'mango_cloud_planner': {
         await wait(300)
         return { url: `${connected().url}/planner`, token: 'pls_preview' }
       }
-      case 'mango_server_take': {
+      case 'mango_cloud_take': {
         const k = connected()
         await wait(900)
         const e = k.envs.find(x => x.id === args.id)
-        if (!e?.data) throw new Error('That environment is no longer on Mango Server.')
+        if (!e?.data) throw new Error('That environment is no longer on Mango Cloud.')
         if (is('locked')) throw new Error(`${e.data.name} did not answer the server within 30 s.`)
         const d = e.data
         const host: EnvHost = {
           id: e.id, name: d.name, ssh: d.ssh, port: d.port, identityFile: null, incusRemote: d.incusRemote, publicAddress: d.publicAddress,
           tailscale: d.tailscaleTags ? { tags: d.tailscaleTags, authKeyFile: null } : null, knownHosts: `/preview/env-keys/${e.id}.known_hosts`,
-          machine: d.instance ? { instance: d.instance, keyFile: '/preview/env-keys/mango-server', publicKey: 'ssh-ed25519 AAAA', password: false, lore: null } : null,
+          machine: d.instance ? { instance: d.instance, keyFile: '/preview/env-keys/mango-cloud', publicKey: 'ssh-ed25519 AAAA', password: false, lore: null } : null,
         }
         return { host: await ctx.call('env_mock_take', { host }), known: false }
       }
-      case 'mango_server_drop': return ctx.call('env_host_remove', { id: args.hostId })
-      case 'mango_server_put': {
+      case 'mango_cloud_drop': return ctx.call('env_host_remove', { id: args.hostId })
+      case 'mango_cloud_put': {
         const k = connected()
         await wait(args.letIn ? 900 : 250)
         if (args.letIn && is('locked')) throw new Error('fresh-vps refused the SSH sign-in.')
@@ -129,7 +129,7 @@ export function createMockServer(ctx: Context) {
         write({ ...read()!, rev: entry.rev, envs: [...k.envs.filter(e => e.id !== args.id), entry] })
         return { entry, conflict: false }
       }
-      case 'mango_server_destinations':
+      case 'mango_cloud_destinations':
         return (await ctx.call('env_hosts', {}) as EnvHost[]).filter(h => !h.direct).map(h => ({
           // `forge` is an alias in the preview's ~/.ssh/config; the fresh server is behind a jump host.
           hostId: h.id, ssh: h.ssh.includes('@') ? h.ssh : `you@${h.ssh}.lan`, port: h.port ?? 22, proxied: h.id === 'h-fresh',

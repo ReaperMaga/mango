@@ -1,12 +1,12 @@
-import type { SyncedEnv, SyncedEnvData } from '~/types/mangoServer'
+import type { SyncedEnv, SyncedEnvData } from '~/types/mangoCloud'
 import { sameEnv, type EnvIdentity } from '~/utils/serverEnvs'
-import type { Access } from './mangoServer'
+import type { Access } from './mangoCloud'
 import { validHostKey } from './shareLink'
 import { AGENT_USER, validEnvId, validInstance, validRemote } from './shell'
 import type { Env } from './types'
 
 /**
- * The environments on a Mango Server beside those on this phone. Which two are the same is the desktop's to decide
+ * The environments on a Mango Cloud beside those on this phone. Which two are the same is the desktop's to decide
  * (`~/utils/serverEnvs`); the phone only reads the list: it takes what the person picks, and what is gone there it names.
  */
 
@@ -63,15 +63,15 @@ export function endpointFrom(data: SyncedEnvData, access: Access, keyId: string)
   const host = data.ssh.slice(data.ssh.lastIndexOf('@') + 1)
   const port = data.port ?? 22
   if (!/^[A-Za-z0-9](?:[A-Za-z0-9.:-]{0,252})$/.test(host) || !Number.isInteger(port) || port < 1 || port > 65535 || !/^[a-z_][a-z0-9_.-]{0,63}$/i.test(access.user)) {
-    throw new Error(`The address of ${data.name} on Mango Server is not one this phone can use.`)
+    throw new Error(`The address of ${data.name} on Mango Cloud is not one this phone can use.`)
   }
   const hostKey = pinnable(access.hostKeys)
-  if (!hostKey) throw new Error(`Mango Server knows no Ed25519 host key of ${data.name}, so this phone could not tell it from an impostor. It was not added.`)
+  if (!hostKey) throw new Error(`Mango Cloud knows no Ed25519 host key of ${data.name}, so this phone could not tell it from an impostor. It was not added.`)
   const endpoint = { host, port, user: access.user, keyId, hostKey }
   if (data.kind === 'machine') {
     const instance = data.instance ?? ''
     validInstance(instance)
-    if (access.user !== AGENT_USER) throw new Error(`${data.name} is not set up for agents yet. Finish its setup in Mango Server's dashboard first.`)
+    if (access.user !== AGENT_USER) throw new Error(`${data.name} is not set up for agents yet. Finish its setup in Mango Cloud's dashboard first.`)
     return { endpoint, joined: { instance, sharedFrom: '', shareId: '', expiresAt: null } }
   }
   const incusRemote = data.incusRemote?.trim() || null

@@ -1,10 +1,10 @@
 import type { EnvHost } from '~/types/ipc'
-import type { EnvDestination, ServerLink, ServerSync, SyncedEnv, SyncedEnvData, SyncedEnvs } from '~/types/mangoServer'
+import type { EnvDestination, ServerLink, ServerSync, SyncedEnv, SyncedEnvData, SyncedEnvs } from '~/types/mangoCloud'
 
 /**
- * Which environments a computer shares through Mango Server, and what to do so both sides stay in step: decided here,
- * from plain records, and done by whoever asks (`stores/mangoServer.ts`; the phone uses the matching). No Vue, Pinia or
- * Tauri. The rules (docs/development/mango-server.md):
+ * Which environments a computer shares through Mango Cloud, and what to do so both sides stay in step: decided here,
+ * from plain records, and done by whoever asks (`stores/mangoCloud.ts`; the phone uses the matching). No Vue, Pinia or
+ * Tauri. The rules (docs/development/mango-cloud.md):
  *
  * - Nothing goes onto a machine without a click: what is only on one side is offered (`offers`), never shared or added.
  * - The same machine under two ids is one environment (`sameEnv`): it is mapped, and each side keeps its own way there.

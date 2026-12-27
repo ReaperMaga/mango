@@ -4,7 +4,7 @@ import { on as listen } from '@/api/events'
 import { reason } from '@/api/errors'
 
 /**
- * The desktop's bridge to its backend, over the network: the same commands and events, run by Mango Server
+ * The desktop's bridge to its backend, over the network: the same commands and events, run by Mango Cloud
  * (`POST /api/call/{command}`, `GET /api/events`).
  */
 export const isTauri = () => false

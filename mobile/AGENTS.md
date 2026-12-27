@@ -65,8 +65,8 @@ src/remote/          the environment: auth.ts (agent sign-in status: the desktop
                      commit), branches.ts (branches, merge, rebase, delete), operation.ts (what stopped half way: `STATE` of git/operation.rs byte for byte; sides, abort, continue) and
                      graph.ts (the log) port the rest of git.rs and are proven on real repositories. The preview answers the same commands: *Preview.ts, all on the one history of
                      previewHistory.ts, so what one screen does the others show (`shop-api` has branches with a story, `?git=merge|rebase` stops it half way)
-                     mangoServer.ts (a Mango Server's API as the phone uses it: the device sign-in, who is signed in, the list of environments, `access`; the desktop's
-                     `src-tauri/src/mango_server.rs`), serverEnvs.ts (its list beside this phone's environments, on the desktop's `~/utils/serverEnvs`; which host key is pinned),
+                     mangoCloud.ts (a Mango Cloud's API as the phone uses it: the device sign-in, who is signed in, the list of environments, `access`; the desktop's
+                     `src-tauri/src/mango_cloud.rs`), serverEnvs.ts (its list beside this phone's environments, on the desktop's `~/utils/serverEnvs`; which host key is pinned),
                      mockServer.ts (the preview's server: `?server=admin|member|out|waiting`; an address starting with `denied.`, `expired.` or `down.` ends that way)
 src/attachments/     picking (Photos, camera, Files), previews, pictures fitted for the model, upload into the
                      environment (`~/.local/share/mango/attachments/<id>/`); input.ts: what a run gets (pure)
@@ -78,7 +78,7 @@ src/agents/          run.ts + turn.ts (app/agents/index.ts: drives the desktop's
                      usage.ts (plan limits through the adapters' `readUsage`), commands.ts
 src/state/           envs.ts, threads.ts, network.ts, prefs.ts (zustand), prefsModel.ts (Settings choices, pure),
                      chatHistory.ts + chatFiles*.ts (the phone's working copy of chats)
-                     server.ts (Settings > Mango Server: connecting, what the account sees, taking an environment, leaving) + secrets*.ts (its token, native: expo-secure-store)
+                     server.ts (Settings > Mango Cloud: connecting, what the account sees, taking an environment, leaving) + secrets*.ts (its token, native: expo-secure-store)
                      links.ts, releases.ts, teamRuns.ts: linked pull requests, a project's releases and its runs, as last read; undo.ts (the bar's offer)
                      commitDrafts.ts (commit messages per folder, over a restart), folderBusy.ts (nothing changes a folder while a chat works in it)
                      `threads.elsewhere`: a run another computer has going, read from the copy it saved (loading turns `running` into Working, so it is
@@ -131,12 +131,12 @@ agent adapters and chat types are shared, not copied. Only import types and plai
   HTML, opens only http(s) links and never fetches a picture from the web; a reply's `![alt](path)` is read only from a
   file inside the environment through `backend.chatImage`, the desktop's `chat_image` script, and shown only when its
   bytes are a raster image: `src/remote/images.ts`, `src/chat/ChatPicture.tsx`).
-- **Mango Server** (`docs/development/mango-server.md`, "The phone"): the token lives in `state/secrets.native.ts` only (Keychain or Keystore, this device,
+- **Mango Cloud** (`docs/development/mango-cloud.md`, "The phone"): the token lives in `state/secrets.native.ts` only (Keychain or Keystore, this device,
   while unlocked), never in a store that is saved, a log or an error. https only; http to the loopback address in development builds. Each sign-in makes one
   Ed25519 key in `mango-ssh` (`server-…`) that every environment taken from the server uses, and leaving deletes both. An environment is added only with
   an Ed25519 host key from `access` to pin. The phone reads the server's list and never writes it: what the server no longer has is named, not deleted.
   Polling stops in the background, because the server gives the token out once. After a change here, run the live test against a built server:
-  `MANGO_SERVER=<path>/server/target/debug/mango-server pnpm test src/state/serverLive.test.ts`.
+  `MANGO_CLOUD=<path>/server/target/debug/mango-cloud pnpm test src/state/serverLive.test.ts`.
 - **iOS kills sockets in the background, and networks come and go.** The lifecycle (`src/screens/lifecycle.ts`) flushes
   chats on the way out; on the way back, and whenever the network returns or changes interface (expo-network,
   `useNetworkWatch`, `screens/connectivity.ts`), it catches up: drops every connection (`backend.reset`), reattaches runs

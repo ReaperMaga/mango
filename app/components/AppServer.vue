@@ -2,16 +2,16 @@
 import { Cloud, CloudAlert, CloudCheck, CloudOff, LayoutDashboard, RefreshCw, RotateCw } from 'lucide-vue-next'
 import type { MenuItem } from '~/types/ui'
 import { openExternal } from '~/composables/useBackend'
-import { useMangoServer } from '~/stores/mangoServer'
+import { useMangoCloud } from '~/stores/mangoCloud'
 import { useWorkspace } from '~/stores/workspace'
 
 /**
- * The title bar's cloud: whether this computer is connected to a Mango Server, and the way there. Without one, or while
- * a sign-in waits for the browser, it opens Settings > Mango Server at once; connected, it opens a short menu.
+ * The title bar's cloud: whether this computer is connected to a Mango Cloud, and the way there. Without one, or while
+ * a sign-in waits for the browser, it opens Settings > Mango Cloud at once; connected, it opens a short menu.
  * It only shows what `useServerSync` found: it never asks the server by itself.
  */
 const { t } = useI18n()
-const server = useMangoServer()
+const server = useMangoCloud()
 const ws = useWorkspace()
 
 type State = 'none' | 'waiting' | 'looking' | 'ok' | 'offline' | 'signedOut'

@@ -78,7 +78,7 @@ async function connect() {
   }
 }
 
-const mangoServer = computed(() => mango.server?.current() ?? null)
+const mangoCloud = computed(() => mango.server?.current() ?? null)
 const asking = ref(false)
 const mangoError = ref<string | null>(null)
 async function connectMango() {
@@ -138,9 +138,9 @@ async function disconnect() {
       </div>
     </template>
 
-    <template v-if="!url && mangoServer">
+    <template v-if="!url && mangoCloud">
       <div class="m-set">
-        <div>{{ s.mango(mangoServer.host) }}<span v-if="mangoError" class="m-set__s is-fail" role="alert">{{ mangoError }}</span></div>
+        <div>{{ s.mango(mangoCloud.host) }}<span v-if="mangoError" class="m-set__s is-fail" role="alert">{{ mangoError }}</span></div>
         <div class="m-set__c"><component :is="Button" variant="primary" :loading="asking" @click="connectMango">{{ s.connectMango }}</component></div>
       </div>
       <p class="pl-server__or">{{ s.orToken }}</p>
@@ -153,7 +153,7 @@ async function disconnect() {
       <component :is="Field" :label="s.token" :hint="s.tokenHint" :error="error" for="pl-server-token">
         <component :is="Input" id="pl-server-token" v-model="token" type="password" mono placeholder="pls_…" :invalid="!!error" />
       </component>
-      <div><component :is="Button" :variant="mangoServer ? 'secondary' : 'primary'" type="submit" :loading="busy">{{ s.connect }}</component></div>
+      <div><component :is="Button" :variant="mangoCloud ? 'secondary' : 'primary'" type="submit" :loading="busy">{{ s.connect }}</component></div>
     </form>
   </div>
 </template>

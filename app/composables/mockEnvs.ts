@@ -851,7 +851,7 @@ export function createMockEnvs(ctx: MockEnvContext) {
         return structuredClone(h.host)
       }
 
-      // The preview's own, for its Mango Server (mockServer.ts): an entry taken from there, reachable at once.
+      // The preview's own, for its Mango Cloud (mockServer.ts): an entry taken from there, reachable at once.
       case 'env_mock_take': {
         const host = args.host as EnvHost
         const at = hosts.findIndex(h => h.host.id === host.id)

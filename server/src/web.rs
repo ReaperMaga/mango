@@ -18,8 +18,8 @@ pub struct File {
 
 include!(concat!(env!("OUT_DIR"), "/dashboard.rs"));
 
-const PLACEHOLDER: &str = "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>Mango Server</title>\
-<p>Mango Server is running, but this build has no dashboard. Run <code>pnpm --dir server/dashboard build</code> and build the server again.</p></html>";
+const PLACEHOLDER: &str = "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>Mango Cloud</title>\
+<p>Mango Cloud is running, but this build has no dashboard. Run <code>pnpm --dir server/dashboard build</code> and build the server again.</p></html>";
 
 static BY_PATH: LazyLock<HashMap<&'static str, &'static File>> = LazyLock::new(|| FILES.iter().map(|f| (f.path, f)).collect());
 

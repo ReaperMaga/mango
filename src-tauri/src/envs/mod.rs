@@ -1,5 +1,5 @@
 //! Remote environments in the desktop app. What they do lives in the `mango-envs` crate
-//! (`crates/mango-envs`), which Mango Server runs too; here are only their Tauri commands, the shell
+//! (`crates/mango-envs`), which Mango Cloud runs too; here are only their Tauri commands, the shell
 //! around them ([`context`]) and what needs a window: the `mango://` deep link.
 
 pub mod commands;

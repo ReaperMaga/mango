@@ -2,7 +2,7 @@
  * Mango's version. package.json is the single source: tauri.conf.json reads it
  * from there ("version": "../package.json") and the frontend bakes it in at
  * build time (nuxt.config.ts). Cargo needs copies of its own, which this script
- * keeps in step: the desktop's (src-tauri/) and Mango Server's (server/), which is
+ * keeps in step: the desktop's (src-tauri/) and Mango Cloud's (server/), which is
  * released with it. crates/mango-envs is never released by itself and stays 0.0.0.
  *
  *   node scripts/version.ts                 show the version and whether every copy agrees
@@ -34,7 +34,7 @@ const SEMVER = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/
 // The first `version = "…"` in Cargo.toml is the [package] one: it comes before any dependency table.
 const CARGO_VERSION = /^(\[package\][\s\S]*?^version\s*=\s*")([^"]+)(")/m
 const LOCK_VERSION = /(\[\[package\]\]\r?\nname = "mango"\r?\nversion = ")([^"]+)(")/
-const SERVER_LOCK_VERSION = /(\[\[package\]\]\r?\nname = "mango-server"\r?\nversion = ")([^"]+)(")/
+const SERVER_LOCK_VERSION = /(\[\[package\]\]\r?\nname = "mango-cloud"\r?\nversion = ")([^"]+)(")/
 
 const read = (path: string) => readFileSync(path, 'utf8')
 const pkgVersion = () => JSON.parse(read(files.pkg)).version as string

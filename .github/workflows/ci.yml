@@ -2,12 +2,12 @@
 # and passes its tests, the backend's tests pass with no warnings, Windows and macOS keep
 # compiling, the iOS app in mobile/ typechecks and passes its tests, the planner server
 # in plugins/planner/server/ is vetted, tested and builds for every platform it ships for,
-# and Mango Server (server/), its dashboard and the crate it shares with the desktop
+# and Mango Cloud (server/), its dashboard and the crate it shares with the desktop
 # (crates/mango-envs) are linted and tested.
 #
 # Only the parts a pull request touches run: a frontend-only change skips the Rust jobs
 # and the other way round, and the mobile job runs only for mobile/ and the desktop code
-# it imports. A change in crates/ runs everything built on it: the backend, Mango Server
+# it imports. A change in crates/ runs everything built on it: the backend, Mango Cloud
 # and the mobile app, which reads its list of components. "CI result" sums them up and is the one check to require.
 #
 # rust-cache.yml calls this workflow on main (warm-cache) so the Rust caches the
@@ -53,7 +53,7 @@ jobs:
       backend: ${{ steps.filter.outputs.backend == 'true' || github.event_name != 'pull_request' }}
       mobile: ${{ steps.filter.outputs.mobile == 'true' || github.event_name != 'pull_request' }}
       server: ${{ steps.filter.outputs.server == 'true' || github.event_name != 'pull_request' }}
-      mango-server: ${{ steps.filter.outputs.mango-server == 'true' || github.event_name != 'pull_request' }}
+      mango-cloud: ${{ steps.filter.outputs.mango-cloud == 'true' || github.event_name != 'pull_request' }}
       dashboard: ${{ steps.filter.outputs.dashboard == 'true' || github.event_name != 'pull_request' }}
     steps:
       - uses: actions/checkout@v7
@@ -85,8 +85,8 @@ jobs:
             server:
               - '{plugins/planner/server/**,.github/workflows/ci.yml}'
             # Its live test runs the planner's own client, and the crate's tests compare its commands with ipc.ts.
-            mango-server:
-              - '{server/src/**,server/Cargo.toml,server/Cargo.lock,server/build.rs,server/install.sh,server/Dockerfile,crates/**,claude-plugins/**,app/types/ipc.ts,plugins/planner/src/**,tests/mangoServerLive.test.ts,.github/workflows/ci.yml}'
+            mango-cloud:
+              - '{server/src/**,server/Cargo.toml,server/Cargo.lock,server/build.rs,server/install.sh,server/Dockerfile,crates/**,claude-plugins/**,app/types/ipc.ts,plugins/planner/src/**,tests/mangoCloudLive.test.ts,.github/workflows/ci.yml}'
             # Made of the desktop's own components, so nearly every change to app/ is one to it.
             dashboard:
               - '{server/dashboard/**,app/**,package.json,pnpm-lock.yaml,.github/workflows/ci.yml}'
@@ -168,10 +168,10 @@ jobs:
             GOOS=${target%/*} GOARCH=${target#*/} go build -o /dev/null . || exit 1
           done
 
-  # Mango Server's dashboard: a Nuxt app of its own that uses the desktop's components and
+  # Mango Cloud's dashboard: a Nuxt app of its own that uses the desktop's components and
   # the repository's node_modules.
   dashboard:
-    name: Mango Server (dashboard)
+    name: Mango Cloud (dashboard)
     needs: changes
     if: needs.changes.outputs.dashboard == 'true' && !inputs.warm-cache
     runs-on: ubuntu-latest
@@ -198,10 +198,10 @@ jobs:
 
   # The program and the crate it shares with the desktop. It builds without the dashboard
   # (a placeholder page stands in); release.yml builds it with, and fails without.
-  mango-server:
-    name: Mango Server
+  mango-cloud:
+    name: Mango Cloud
     needs: changes
-    if: needs.changes.outputs.mango-server == 'true'
+    if: needs.changes.outputs.mango-cloud == 'true'
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
@@ -245,7 +245,7 @@ jobs:
       - name: Test the running program
         run: |
           (cd server && cargo build --locked)
-          MANGO_SERVER=server/target/debug/mango-server node --test tests/mangoServerLive.test.ts
+          MANGO_CLOUD=server/target/debug/mango-cloud node --test tests/mangoCloudLive.test.ts
 
   # The iOS app: its own package and lockfile. mobile.yml builds it with EAS; this only
   # typechecks and tests, which needs no Mac.
@@ -408,7 +408,7 @@ jobs:
 
   result:
     name: CI result
-    needs: [changes, frontend, mobile, planner-server, dashboard, mango-server, backend-linux, backend-windows, backend-macos]
+    needs: [changes, frontend, mobile, planner-server, dashboard, mango-cloud, backend-linux, backend-windows, backend-macos]
     if: always()
     runs-on: ubuntu-latest
     steps:

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { SyncedEnv, SyncedEnvData } from '~/types/mangoServer'
+import type { SyncedEnv, SyncedEnvData } from '~/types/mangoCloud'
 import { endpointFrom, serverRows } from './serverEnvs'
 import { asAgent, inInstance, isOwner } from './shell'
 import type { Env } from './types'

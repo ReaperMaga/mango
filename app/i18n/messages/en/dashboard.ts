@@ -1,6 +1,6 @@
-/** Mango Server's dashboard (`server/dashboard`). `words` are the environment screens' own texts where a server says them differently. */
+/** Mango Cloud's dashboard (`server/dashboard`). `words` are the environment screens' own texts where a server says them differently. */
 export const dashboard = {
-  title: 'Mango Server',
+  title: 'Mango Cloud',
   skip: 'Skip to the page',
   nav: {
     label: 'Pages',
@@ -23,7 +23,7 @@ export const dashboard = {
     failed: 'That didn\'t work. Try again.',
     code: {
       wrong_login: 'That handle and password don\'t fit together.',
-      wrong_code: 'That is not the setup code. mango-server setup-code shows it again on the server.',
+      wrong_code: 'That is not the setup code. mango-cloud setup-code shows it again on the server.',
       wrong_password: 'That is not your current password.',
       handle_taken: 'That handle is taken. Pick another.',
       name_taken: 'Someone here has that name already. Add something to tell you apart.',
@@ -64,7 +64,7 @@ export const dashboard = {
     passwordEmpty: 'Enter your password.',
   },
   setup: {
-    title: 'Set up Mango Server',
+    title: 'Set up Mango Cloud',
     text: 'You become its owner. Everyone else joins with an invite from you.',
     code: 'Setup code',
     codeHint: 'Printed in the terminal where the server started.',
@@ -90,7 +90,7 @@ export const dashboard = {
     },
   },
   invite: {
-    title: 'Join Mango Server',
+    title: 'Join Mango Cloud',
     text: 'You were invited to {host} as {role}.',
     action: 'Join',
     github: 'Join with GitHub',
@@ -143,7 +143,7 @@ export const dashboard = {
     todo: 'To do',
     running: 'What runs here',
     connect: 'Connect Mango',
-    connectText: 'On a computer, open Settings > Mango Server. On a phone, choose Mango Server. Both ask for this address, then for your OK here.',
+    connectText: 'On a computer, open Settings > Mango Cloud. On a phone, choose Mango Cloud. Both ask for this address, then for your OK here.',
     address: 'Address',
     lore: 'Lore server',
     environments: 'Environments',
@@ -157,7 +157,7 @@ export const dashboard = {
     loreStopped: 'The Lore server is stopped',
     machineDown: '{name} isn\'t reachable',
     machineSetup: '{name} needs setting up',
-    update: 'Mango Server {version} is available',
+    update: 'Mango Cloud {version} is available',
     updateText: 'This one is {version}.',
     noDevices: 'No device of yours is connected',
     noDevicesText: 'Connect Mango on your computer or phone.',
@@ -205,7 +205,7 @@ export const dashboard = {
     save: 'Save',
     data: 'Data',
     use: 'Use it',
-    useMango: 'In Mango, connect to this server under Settings > Mango Server, then add the Lore server there.',
+    useMango: 'In Mango, connect to this server under Settings > Mango Cloud, then add the Lore server there.',
     signIn: 'Sign in',
     signInHint: 'Opens this dashboard to allow it.',
     clone: 'Get a project',
@@ -233,7 +233,7 @@ export const dashboard = {
     text: 'Boards, tables and lists that everyone here shares, kept on this server and shown in Mango.',
     connect: 'Open it in Mango',
     stepPlugin: 'In Mango on your computer, install the Planner under Settings > Plugins.',
-    stepSignIn: 'Under Settings > Mango Server, connect to this server, then choose Connect beside Planner.',
+    stepSignIn: 'Under Settings > Mango Cloud, connect to this server, then choose Connect beside Planner.',
     stepOpen: 'Open the Planner. The shared boards are there.',
     address: 'Address',
     who: 'Who can see it',
@@ -369,7 +369,7 @@ export const dashboard = {
     sshKeyHint: 'What this server signs in to your machines with.',
   },
   key: {
-    text: 'Mango Server signs in with its own SSH key. Add this line to ~/.ssh/authorized_keys of that account first:',
+    text: 'Mango Cloud signs in with its own SSH key. Add this line to ~/.ssh/authorized_keys of that account first:',
     refused: 'The machine refused the server\'s SSH key. Add this line to ~/.ssh/authorized_keys of that account, then try again:',
     name: 'the server\'s public key',
   },
@@ -380,13 +380,13 @@ export const dashboard = {
       host: {
         sshEmpty: 'Enter user{\'@\'}host.',
         sshInvalid: 'Use user{\'@\'}host, without spaces.',
-        sshHint: 'user{\'@\'}host, as Mango Server reaches it.',
+        sshHint: 'user{\'@\'}host, as Mango Cloud reaches it.',
       },
-      instance: { unreachableTailnet: 'It may be stopped, or its server offline, or Mango Server not on the owner\'s tailnet. Check again in a moment, or ask its owner.' },
-      lore: { reachable: 'Mango Server reaches it', unreachable: 'Mango Server can\'t reach the port. Check the firewalls between them.' },
+      instance: { unreachableTailnet: 'It may be stopped, or its server offline, or Mango Cloud not on the owner\'s tailnet. Check again in a moment, or ask its owner.' },
+      lore: { reachable: 'Mango Cloud reaches it', unreachable: 'Mango Cloud can\'t reach the port. Check the firewalls between them.' },
       machine: {
-        lede: 'Any Linux machine Mango Server reaches with ssh. Mango adds a user named agent and runs agents as that user.',
-        hostKeyText: 'Its SSH host key is not the one Mango Server knows, so it does not connect. If the machine was reinstalled, remove the old key on the server with ssh-keygen -R and set it up again.',
+        lede: 'Any Linux machine Mango Cloud reaches with ssh. Mango adds a user named agent and runs agents as that user.',
+        hostKeyText: 'Its SSH host key is not the one Mango Cloud knows, so it does not connect. If the machine was reinstalled, remove the old key on the server with ssh-keygen -R and set it up again.',
       },
       next: { password: 'The machine asks for a password.' },
       rename: { moves: 'Projects and chats that Mango on a computer has open there keep the old name.' },
