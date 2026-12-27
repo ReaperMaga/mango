@@ -32,6 +32,8 @@ export function createMockServer(ctx: Context) {
   const read = (): Kept | null => { try { return JSON.parse(localStorage.getItem(KEY) ?? 'null') } catch { return null } }
   const write = (k: Kept | null) => { if (k) localStorage.setItem(KEY, JSON.stringify(k)); else localStorage.removeItem(KEY) }
   let pending: { url: string } | null = null
+  let assets: { url: string; token: string } | null = null
+  let tokens = 0
   const changed = () => ctx.emit('mango-cloud://changed', null)
   const is = (word: string) => !!(read()?.url ?? pending?.url)?.includes(word)
 
@@ -90,6 +92,7 @@ export function createMockServer(ctx: Context) {
         const told = !is('down')
         for (const h of await ctx.call('env_hosts', {}) as EnvHost[]) if (h.knownHosts) await ctx.call('env_host_remove', { id: h.id })
         write(null)
+        assets = null
         changed()
         return { told, unreachable: [] }
       }
@@ -115,6 +118,14 @@ export function createMockServer(ctx: Context) {
       case 'mango_cloud_planner': {
         await wait(300)
         return { url: `${connected().url}/planner`, token: 'pls_preview' }
+      }
+      case 'mango_cloud_assets': {
+        const url = `${connected().url}/api/assets`
+        if (assets?.url !== url || assets.token === args.refused) {
+          await wait(300)
+          assets = { url, token: `mga_preview_${++tokens}` }
+        }
+        return { ...assets }
       }
       case 'mango_cloud_take': {
         const k = connected()

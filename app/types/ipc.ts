@@ -2398,8 +2398,11 @@ export interface Commands {
   mango_cloud_sync_save: [{ sync: ServerSync }, void]
   /** An address and access token for the Planner, made by the server for this person and computer. */
   mango_cloud_planner: [Record<string, never>, { url: string; token: string }]
-  /** The same for the Asset Browser's collections there (`/api/assets`). */
-  mango_cloud_assets: [Record<string, never>, { url: string; token: string }]
+  /**
+   * The same for the Asset Browser's collections there (`/api/assets`). Every window gets the same token, as a new one ends the
+   * one before: `refused` is the token the server did not take any more, null at first.
+   */
+  mango_cloud_assets: [{ refused: string | null }, { url: string; token: string }]
   /**
    * Downloads a file of an asset collection there straight to the disk: `to` is an absolute folder (made when missing), written beside its
    * place and renamed. `exists`: the name is taken and `replace` is false; nothing was written. Progress as `assets://progress`; `assets_cancel` ends it.

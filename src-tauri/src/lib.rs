@@ -1,5 +1,6 @@
 mod agent_proc;
 mod agent_sessions;
+mod assets;
 mod attachments;
 mod agents;
 mod auth;
@@ -88,6 +89,7 @@ pub fn run() {
         .manage(mango_cloud::MangoCloudState::default())
         .manage(plugins::PluginsState::default())
         .manage(plugin_data::PluginDataState::default())
+        .manage(assets::AssetsState::default())
         .manage(browser_remote::RemoteBrowserState::default())
         .setup(|app| {
             app.manage(envs::context(app.handle()));
@@ -142,6 +144,23 @@ pub fn run() {
             plugin_data::plugin_data_changes,
             plugin_data::plugin_data_write,
             plugin_data::plugin_data_clear,
+            assets::assets_folders,
+            assets::assets_folder_add,
+            assets::assets_folder_rename,
+            assets::assets_folder_remove,
+            assets::assets_list,
+            assets::assets_make_folder,
+            assets::assets_move,
+            assets::assets_delete,
+            assets::assets_copy_in,
+            assets::assets_save,
+            assets::assets_read,
+            assets::assets_look_put,
+            assets::assets_thumbs,
+            assets::assets_reveal,
+            assets::assets_outside,
+            assets::assets_outside_read,
+            assets::assets_cancel,
             agents::detect_agents,
             pty::pty_spawn,
             pty::pty_write,
@@ -359,6 +378,8 @@ pub fn run() {
             mango_cloud::mango_cloud_look,
             mango_cloud::mango_cloud_sync_save,
             mango_cloud::mango_cloud_planner,
+            mango_cloud::mango_cloud_assets,
+            mango_cloud::mango_cloud_asset_save,
             mango_cloud::mango_cloud_take,
             mango_cloud::mango_cloud_drop,
             mango_cloud::mango_cloud_put,
