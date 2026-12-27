@@ -1,0 +1,31 @@
+# Asset Browser
+
+Models, textures and sounds in collections, shared with your team on a [Mango Cloud](../../docs/guide/mango-cloud.md) or kept in a
+folder on this computer. One click shows a file beside the list; opening it gives it the whole tab.
+
+Open it from **Assets** under **Plugins** in the sidebar, with <kbd>Ctrl/⌘</kbd> <kbd>Shift</kbd> <kbd>L</kbd>, or from the command
+palette. The name at the top left switches between collections and makes new ones.
+
+- **Look:** folders first, then files as tiles in three sizes or as a list with sortable columns. Tiles show a picture of what is in
+  the file, and its triangles, dimensions or length. Filter by kind, or search with <kbd>Ctrl/⌘</kbd> <kbd>F</kbd> in one folder or everywhere.
+- **Open:** <kbd>Enter</kbd> or a double-click. <kbd>Alt</kbd> <kbd>←</kbd> and <kbd>→</kbd> go to the one before and the next,
+  <kbd>Escape</kbd> goes back to where the list was. <kbd>Ctrl/⌘</kbd> <kbd>Enter</kbd> or the middle button opens a tab of its own.
+- **Add:** drop files and folders anywhere, or on a folder, or use **Add files**. Names that are taken are asked about once: replace,
+  keep both or skip. What could not be added stays listed with the reason, to try again.
+- **Arrange:** drag files onto a folder or a part of the path to move them, <kbd>F2</kbd> renames, <kbd>Delete</kbd> deletes. Click,
+  <kbd>Ctrl/⌘</kbd>, <kbd>Shift</kbd>, the arrow keys, typing a name and dragging over empty ground select as in a file manager.
+- **Save:** to this project or any folder, one file, several, or a folder with everything in it.
+
+## Where files are
+
+- **On a Mango Cloud**, everyone with access sees changes as they happen. A person can view, edit or manage a collection. Without a
+  connection, what is loaded can still be looked at. Deleted files can be restored from **⋯ > Recently deleted** for 30 days.
+- **On this computer**, a collection is an ordinary folder: its files are the files on the disk, and deleting moves them to the
+  system's trash.
+
+Nothing is read or connected before the tab is opened for the first time.
+
+## Building
+
+The plugin is built from `src/`. Run `pnpm plugins:check` and `pnpm plugins:build` after a change, and commit the built files
+(`main.js`, `viewer.js`, `model.worker.js`, `styles.css`) too. What others made in it is listed in `THIRD-PARTY.txt`.

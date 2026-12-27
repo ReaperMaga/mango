@@ -1,0 +1,24 @@
+/* The list's columns, for its headings and its rows. What there is no room for goes, the least important first. */
+.ab-cols { display: grid; grid-template-columns: 20px minmax(0, 1fr) var(--ab-more, ); column-gap: 4px; align-items: center; padding: 0 8px; }
+.ab-list { --ab-more: 128px 68px 112px; }
+.ab-list.has-by { --ab-more: 128px 68px 112px 96px; }
+:is(.ab-cols__detail, .ab-cols__size, .ab-cols__date, .ab-cols__by) { margin-left: 8px; }
+.ab-cols__size { text-align: right; white-space: nowrap; }
+@container files (width < 720px) {
+  .ab-list.has-by { --ab-more: 128px 68px 112px; }
+  .ab-list .ab-cols .ab-cols__by { display: none; }
+}
+@container files (width < 560px) {
+  .ab-list, .ab-list.has-by { --ab-more: 128px 68px; }
+  .ab-list .ab-cols .ab-cols__date { display: none; }
+}
+@container files (width < 420px) {
+  .ab-list, .ab-list.has-by { --ab-more: 68px; }
+  .ab-list .ab-cols .ab-cols__detail { display: none; }
+}
+
+/* Instead of the files: what is wrong or missing, and the one thing to do about it. */
+.ab-state { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 0; padding: 24px; text-align: center; font-size: var(--text-sm); line-height: var(--lh-sm); }
+.ab-state__title { margin: 0; font-size: var(--text-sm); line-height: var(--lh-sm); font-weight: var(--strong); }
+.ab-state__body { max-width: 52ch; margin: 0; color: var(--fg-muted); text-wrap: pretty; overflow-wrap: anywhere; }
+.ab-state > .btn { margin-top: 12px; }

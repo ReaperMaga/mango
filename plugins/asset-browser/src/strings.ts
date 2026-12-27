@@ -1,9 +1,18 @@
 /** What the Asset Browser says. One object per language, so the dashboard shows the person's own. */
 
+import type { Kind } from './model.ts'
+
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`
 
 export const en = {
   title: 'Assets',
+  loading: 'Loading',
+  retry: 'Retry',
+  cancel: 'Cancel',
+  close: 'Close',
+  more: 'More',
+
+  // Files of this computer
   tooManyFiles: 'That is a lot of files',
   tooManyFilesBody: (n: number) => `Only the first ${n.toLocaleString()} are taken. Add the rest folder by folder.`,
   filesFailed: 'Could not read those files',
@@ -17,6 +26,126 @@ export const en = {
   replaceBody: (many: boolean) => (many ? 'A file with that name is there already. Your answer holds for every file that is there.' : 'A file with that name is there already.'),
   pickCollectionFolder: 'Use a folder as a collection',
   files: (n: number) => plural(n, 'file', 'files'),
+
+  // Mango around it
+  commands: { open: 'Open assets', newCollection: 'New asset collection', addFiles: 'Add files to assets' },
+  noProject: 'Open a project first',
+  noProjectBody: 'Assets open in a tab of the project you work in.',
+  service: 'Collections of models, textures and sounds that everyone on this server can use.',
+  serviceIdle: 'Connects by itself when you open Assets.',
+  serviceSlow: 'Mango Cloud did not answer yet. It is tried again by itself.',
+
+  // Header
+  switchCollection: 'Switch collection',
+  viewOnly: 'View only',
+  search: 'Search',
+  searchIn: (name: string) => `Search ${name}`,
+  filter: 'Filter by kind',
+  kinds: { model: 'Models', image: 'Pictures', audio: 'Sounds', video: 'Videos', text: 'Text', package: 'Packages', other: 'Other' } satisfies Record<Kind, string>,
+  allKinds: 'Show all kinds',
+  sort: 'Sort',
+  sortBy: { name: 'Name', kind: 'Kind', size: 'Size', date: 'Changed' },
+  sortNamed: (by: string) => `Sort by ${by.toLowerCase()}`,
+  ascending: 'Ascending',
+  descending: 'Descending',
+  view: 'View',
+  grid: 'Grid',
+  list: 'List',
+  tileSize: 'Tile size',
+  sizes: { s: 'Small', m: 'Medium', l: 'Large' },
+  sidePane: 'Preview beside the files',
+  people: (n: number) => (n ? `Who can use it (${n.toLocaleString()} added by name)` : 'Who can use it'),
+  newFolder: 'New folder',
+  newFolderPlaceholder: 'Name',
+  addFolderMenu: 'Add a folder of files…',
+  deleted: 'Recently deleted',
+  saveAll: 'Save all to this computer…',
+  settings: 'Collection settings…',
+  reveal: 'Show on this computer',
+  revealFailed: 'Could not show it',
+  refresh: 'Refresh',
+
+  // Path and search
+  path: 'Folder',
+  inFolder: (name: string) => `In ${name}`,
+  everywhere: 'Everywhere',
+  found: (n: number) => (n ? `${n.toLocaleString()} found` : 'Nothing found'),
+  closeSearch: 'Close search',
+
+  // Grid and list
+  name: 'Name',
+  details: 'Details',
+  size: 'Size',
+  changed: 'Changed',
+  by: 'By',
+  contents: (name: string) => `Files in ${name}`,
+  triangles: (count: string) => `${count} tris`,
+  rename: 'Rename',
+  newName: 'New name',
+  dragging: (n: number) => plural(n, 'item', 'items'),
+  dropInto: (name: string) => `Add to ${name}`,
+
+  // States
+  empty: 'No files yet. Drop some here, or add them.',
+  emptyFolder: 'This folder is empty. Drop files here, or add them.',
+  emptyView: 'No files yet.',
+  emptyFolderView: 'This folder is empty.',
+  noMatches: (text: string) => `Nothing here matches “${text}”.`,
+  noMatchesKind: 'No files of these kinds here.',
+  clearSearch: 'Clear search',
+  searchEverywhere: 'Search everywhere',
+  clearFilter: 'Clear filter',
+  offline: 'Offline.',
+  offlineBody: 'What is loaded can still be looked at. Adding and changing files works again once the server answers.',
+  failed: 'Could not open this collection',
+  listFailed: 'Could not read your collections',
+  gone: 'This collection is gone',
+  goneBody: 'It was deleted, or you may no longer use it.',
+  missing: 'The folder of this collection is not there now',
+  missingBody: (dir: string) => `${dir} was moved, or its drive is not connected.`,
+  otherCollection: 'Choose another collection',
+  tooMany: (n: number) => `This collection is very large. The first ${plural(n, 'entry shows', 'entries show')}.`,
+
+  // One file, or several
+  sidePreview: 'Selected file',
+  resizePane: 'Resize the preview',
+  open: 'Open',
+  openTab: 'Open in a tab of its own',
+  save: 'Save…',
+  selected: (n: number) => `${n.toLocaleString()} selected`,
+  together: (files: string, size: string) => `${files} · ${size}`,
+  copyName: 'Copy name',
+  copied: 'Name copied',
+  delete: 'Delete',
+  fileGone: 'This file is gone',
+  fileGoneBody: 'It was deleted or moved to another collection.',
+  back: 'Back to the files',
+  showInCollection: 'Show in its collection',
+  previous: 'Previous file',
+  next: 'Next file',
+  position: (at: number, of: number) => `${at.toLocaleString()} of ${of.toLocaleString()}`,
+
+  // On the way
+  adding: (at: number, of: number) => `Adding ${at.toLocaleString()} of ${of.toLocaleString()}`,
+  added: (n: number) => `${plural(n, 'file', 'files')} added`,
+  bytes: (done: string, total: string) => `${done} of ${total}`,
+  addFailed: 'Could not add the files',
+  notAdded: (n: number) => `${plural(n, 'file', 'files')} could not be added`,
+  showFailures: 'Show',
+  hideFailures: 'Hide',
+  retryAll: 'Retry all',
+  dismiss: 'Dismiss',
+  saving: (what: string) => `Saving ${what}`,
+  savedTo: (place: string) => `Saved to ${place}`,
+  saveFailed: 'Could not save',
+  show: 'Show',
+
+  // Names that are taken
+  takenTitle: (n: number) => (n === 1 ? 'A file with this name is already here' : `${n.toLocaleString()} files with these names are already here`),
+  takenBody: (taken: number, of: number) => (of === taken ? '' : of - taken === 1 ? 'The other file is added either way.' : `The other ${(of - taken).toLocaleString()} files are added either way.`),
+  takenMore: (n: number) => `and ${n.toLocaleString()} more`,
+  keepBoth: 'Keep both',
+  skip: 'Skip',
 }
 
 export type Strings = typeof en

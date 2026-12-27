@@ -120,6 +120,9 @@ export function createMockServer(ctx: Context) {
         return { url: `${connected().url}/planner`, token: 'pls_preview' }
       }
       case 'mango_cloud_assets': {
+        // A real server's, for trying the Asset Browser against one: `{ url, token }`.
+        const real = localStorage.getItem('mango.mock.assets')
+        if (real) return JSON.parse(real)
         const url = `${connected().url}/api/assets`
         if (assets?.url !== url || assets.token === args.refused) {
           await wait(300)

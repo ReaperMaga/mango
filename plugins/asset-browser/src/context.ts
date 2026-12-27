@@ -15,6 +15,8 @@ export interface Route {
   folder?: string | null
   /** A file open as a page. */
   file?: string
+  /** The tab is this file's own: a page and no list. */
+  own?: true
 }
 
 export interface Assets {
@@ -36,7 +38,7 @@ export function useAssets(): Assets {
 /** A tab's state as a route, whatever an older version kept there. */
 export function readRoute(state: unknown): Route | null {
   if (!state || typeof state !== 'object') return null
-  const { collection, folder, file } = state as Record<string, unknown>
+  const { collection, folder, file, own } = state as Record<string, unknown>
   const text = (v: unknown) => (typeof v === 'string' && v ? v : undefined)
-  return { collection: text(collection) ?? null, folder: text(folder) ?? null, ...(text(file) ? { file: text(file) } : {}) }
+  return { collection: text(collection) ?? null, folder: text(folder) ?? null, ...(text(file) ? { file: text(file), ...(own === true ? { own } : {}) } : {}) }
 }
