@@ -2,6 +2,14 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.63.0
+
+### New
+
+- Add [Mango Cloud](./guide/mango-cloud), an optional server of your own with a dashboard. It shares environments, a Lore server and the Planner's boards between your computers, your phone and your team. Connect in **Settings > Mango Cloud**.
+- Install new Lore servers on Mango Cloud, no longer from the desktop. Servers already set up in an environment or on a machine keep working from their pages.
+- Set the environment's tab apart from the tools, with its icon.
+
 ## 0.62.1
 
 ### Fixes
