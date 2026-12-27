@@ -179,7 +179,7 @@ Open a project in a window of its own, for example on a second screen: the windo
 
 ### Title bar
 
-From the left: the sidebar button, the project menu, the branch (with commits to push or pull) and the worktrees. At the right: an update when one is ready, **N need you** while chats wait on an approval or an answer or a run waits on a decision (one opens at once, several open a list), the run configuration, and the terminal button. The theme is in Settings > Appearance and the command palette.
+From the left: the sidebar button, the project menu, the branch (with commits to push or pull) and the worktrees. At the right: an update when one is ready, **N need you** while chats wait on an approval or an answer or a run waits on a decision (one opens at once, several open a list), the run configuration, the terminal button, and in the main window a cloud for your [Mango Server](./mango-server). The theme is in Settings > Appearance and the command palette.
 
 ### Tool window
 

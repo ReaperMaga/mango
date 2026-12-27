@@ -180,6 +180,7 @@ export const shell = {
     minimize: 'Minimize',
     restore: 'Restore',
     maximize: 'Maximize',
+    serverNone: 'Not connected',
   },
   project: {
     newWindow: 'New window',

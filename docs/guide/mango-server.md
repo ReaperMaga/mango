@@ -17,13 +17,15 @@ It prints an address and a setup code. Open the address and make your account wi
 
 ## Connect this computer
 
-1. Open **Settings > Mango Server**, enter the server's address and choose **Connect**. The address must be `https`, except for a server on this same computer.
+1. Click the cloud at the right of the title bar, or open **Settings > Mango Server**. Enter the server's address and choose **Connect**. The address must be `https`, except for a server on this same computer.
 2. Your browser opens the server's page. Sign in there, with your password or GitHub.
 3. Compare the code on the page with the one in Mango. If they match, allow this computer.
 
 Mango never sees your password. It gets a sign-in of its own, kept in your system's keychain, and you can take it back at any time under the devices in the dashboard. **Cancel** in Mango stops waiting.
 
 The page then shows the server, who you are there, and its services. **Open dashboard** opens it in the browser.
+
+The cloud in the main window's title bar shows the connection at a glance: a check while connected, a crossed-out cloud when the server can't be reached, and a warning when this computer was signed out. Click it for the dashboard, a new check, or the server's page in Settings.
 
 ## Environments
 
