@@ -16,6 +16,7 @@ import type { EnvHost } from '~/types/ipc'
  *   lore-absent · lore-installing · lore-failed · lore-trying · lore-install-fails · lore-stopped · update · offline · slow · broken (every read fails)
  *   lore-none (it runs, without a repository) · lore-slow (it doesn't answer in time what is asked about a repository)
  *   with update: update-fails, update-byhand (not set up by the installer) · admin (you are not the owner)
+ *   update-unseen (checking finds one) · update-unchecked (not looked yet) · check-fails · check-off (it never looks)
  *   gh-denied, gh-not-invited, gh-not-member, gh-org-blocked, gh-failed, gh-taken, gh-join: how the next trip to GitHub ends
  * In the console: `mango.set('offline')`, `mango.unset('offline')`, `mango.endSession()`.
  * Any password signs in but "wrong"; any setup code works but "wrong". Device codes: ABCD-EFGH (a computer), PHNE-CODE, LORE-CODE.
@@ -71,7 +72,8 @@ export function start() {
   const version = () => (has('updated') ? '0.64.0' : '0.63.0')
   let updating: UpdateInfo['run'] = null
   let auto = false
-  const updateInfo = (): UpdateInfo => ({ version: version(), update: newest(), possible: !has('update-byhand'), checks: true, auto, run: updating && { ...updating } })
+  let checkedAt: number | null = has('update-unchecked') ? null : now - 7 * 60 * MIN
+  const updateInfo = (): UpdateInfo => ({ version: version(), update: newest(), possible: !has('update-byhand'), checks: !has('check-off'), checkedAt, auto, run: updating && { ...updating } })
   const requests = new Map([
     ['ABCD-EFGH', { userCode: 'ABCD-EFGH', kind: 'desktop', name: 'studio-mac', createdAt: now - 20_000, address: '203.0.113.7' }],
     ['PHNE-CODE', { userCode: 'PHNE-CODE', kind: 'phone', name: 'Pixel 10', createdAt: now - 50_000, address: '198.51.100.24' }],
@@ -240,6 +242,13 @@ export function start() {
       case 'GET /api/devices': { const m = signed(); return devices.filter(d => d.person.id === m.id || (path.endsWith('all=1') && m.role !== 'member')) }
       case 'GET /api/server': signed(); return { version: version(), publicUrl: url, sshPublicKey: KEY_LINE, lore: { state: lore.state, url: lore.url }, planner: { url: `${url}/planner` }, update: newest() }
       case 'GET /api/update': admin(); return updateInfo()
+      case 'POST /api/update/check':
+        admin()
+        await wait(700)
+        if (has('check-fails')) throw new Refuse(502, 'no_answer', 'GitHub did not say which version is the newest. Try again in a while.')
+        if (has('update-unseen')) { flags.delete('update-unseen'); flags.add('update'); save() }
+        checkedAt = Date.now()
+        return updateInfo()
       case 'PUT /api/update': admin(); auto = b.auto; return updateInfo()
       case 'POST /api/update': {
         admin()

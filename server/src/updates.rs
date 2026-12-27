@@ -1,7 +1,7 @@
 //! Newer releases: finding them, and having one installed.
 //!
-//! Once a day the server asks GitHub for the newest release and compares. It sends nothing about this server or its people,
-//! and `--no-update-check` turns it off.
+//! Once a day, and when an admin says so, the server asks GitHub for the newest release and compares. It sends nothing about
+//! this server or its people, and `--no-update-check` turns both off.
 //!
 //! This program can't replace itself: its service may write to its data folder and nowhere else, and that stays so. It leaves
 //! a note there (`update-wanted`). A service of root's sees the note, and its content means nothing to it: it finds, checks
@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -30,6 +30,8 @@ pub const SCHEMA: crate::db::Schema =
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const LATEST: &str = "https://api.github.com/repos/ReaperMaga/mango/releases/latest";
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+/// An answer this new is not asked for again: GitHub answers an address only so often in an hour.
+const FRESH_MS: i64 = 60 * 1000;
 /// The note root's service waits for (`install.sh` names it too).
 const WANTED: &str = "update-wanted";
 /// That service starts at once. When it has said nothing by then, it will not.
@@ -70,13 +72,15 @@ struct Run {
 #[derive(Default)]
 struct Seen {
     found: Option<Update>,
+    /// When GitHub last answered. Nothing is known about newer releases before.
+    checked: Option<i64>,
     /// The version someone asked for since this program started, and when.
     asked: Option<(String, i64)>,
 }
 
 /// The newer release the last check found, and what was asked for.
 #[derive(Clone, Default)]
-pub struct Updates(Arc<Mutex<Seen>>);
+pub struct Updates(Arc<Mutex<Seen>>, /** Held while GitHub is asked. */ Arc<tokio::sync::Mutex<()>>);
 
 impl Updates {
     fn seen(&self) -> MutexGuard<'_, Seen> {
@@ -103,10 +107,25 @@ fn newer(tag: &str, than: &str) -> Option<Update> {
     (new > own || pre && new == own).then(|| Update { latest: latest.into(), url: format!("https://github.com/ReaperMaga/mango/releases/tag/{tag}") })
 }
 
-async fn ask(state: &AppState) -> Result<Option<Update>, reqwest::Error> {
-    let answer = state.http.get(LATEST).header("accept", "application/vnd.github+json").timeout(Duration::from_secs(20)).send().await?;
+async fn ask(http: &reqwest::Client, from: &str) -> Result<Option<Update>, reqwest::Error> {
+    let answer = http.get(from).header("accept", "application/vnd.github+json").timeout(Duration::from_secs(20)).send().await?;
     let release: Value = answer.error_for_status()?.json().await?;
     Ok(release["tag_name"].as_str().and_then(|tag| newer(tag, VERSION)))
+}
+
+/// Ask, one at a time, and remember the answer. What was found before stays when there is none.
+async fn check(state: &AppState, from: &str) -> Result<(), reqwest::Error> {
+    let _one = state.updates.1.lock().await;
+    if state.updates.seen().checked.is_some_and(|at| (0..FRESH_MS).contains(&(now_ms() - at))) {
+        return Ok(());
+    }
+    let found = ask(&state.http, from).await.map_err(|e| e.without_url()).inspect_err(|e| eprintln!("Could not look for a newer release: {e}"))?;
+    let mut seen = state.updates.seen();
+    if let Some(u) = found.as_ref().filter(|_| seen.found != found) {
+        println!("Mango Cloud {} is out: {}", u.latest, u.url);
+    }
+    (seen.found, seen.checked) = (found, Some(now_ms()));
+    Ok(())
 }
 
 /// Look once a day, the first time a little after the start; and at night, install what was found when the owner wants that.
@@ -126,16 +145,8 @@ pub fn start(state: &AppState) {
                 () = tokio::time::sleep(wait) => {}
             }
             wait = DAY;
-            match ask(&state).await {
-                Ok(found) => {
-                    if let Some(u) = &found {
-                        println!("Mango Cloud {} is out: {}", u.latest, u.url);
-                    }
-                    state.updates.seen().found = found;
-                }
-                // No internet is not worth more than a line.
-                Err(e) => eprintln!("Could not look for a newer release: {}", e.without_url()),
-            }
+            // No internet is not worth more than the line it wrote.
+            let _ = check(&state, LATEST).await;
         }
     });
 }
@@ -185,7 +196,7 @@ fn ask_for_it(state: &AppState) -> Result<String, ApiError> {
 }
 
 pub fn router() -> Router<AppState> {
-    Router::new().route("/api/update", get(look).post(now).put(settings))
+    Router::new().route("/api/update", get(look).post(now).put(settings)).route("/api/update/check", post(check_now))
 }
 
 /// It replaces the program everyone here uses: the owner's to do, and in the dashboard only.
@@ -200,17 +211,28 @@ fn owner(caller: &Caller) -> Result<(), ApiError> {
 
 async fn shown(state: &AppState) -> ApiResult<Value> {
     let auto = state.db.run(|c| auto(c).map_err(|e| e.to_string())).await?;
+    let checked = state.updates.seen().checked;
     Ok(Json(json!({
         "version": VERSION,
         "update": state.updates.found(),
         "possible": state.config.updater.is_some(),
         "checks": state.config.update_check,
+        "checkedAt": checked,
         "auto": auto,
         "run": last_run(state),
     })))
 }
 
 async fn look(_: Admin, State(state): State<AppState>) -> ApiResult<Value> {
+    shown(&state).await
+}
+
+async fn check_now(Admin(caller): Admin, State(state): State<AppState>) -> ApiResult<Value> {
+    caller.in_dashboard()?;
+    if !state.config.update_check {
+        return Err(ApiError::new(StatusCode::CONFLICT, "no_checks", "This server was told not to look for newer versions."));
+    }
+    check(&state, LATEST).await.map_err(|_| ApiError::new(StatusCode::BAD_GATEWAY, "no_answer", "GitHub did not say which version is the newest. Try again in a while."))?;
     shown(&state).await
 }
 
@@ -324,6 +346,58 @@ mod tests {
         }
         assert!(!time(3, Some(&a_run(How::Running, "", 1))));
         assert!((0..24).contains(&hour()));
+    }
+
+    #[tokio::test]
+    async fn an_answer_is_kept_and_not_asked_for_again_at_once() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        let s = Server::new();
+        let asked = Arc::new(AtomicUsize::new(0));
+        let count = asked.clone();
+        // Refuses the third time.
+        let app = Router::new().route("/", get(move || async move {
+            let n = count.fetch_add(1, SeqCst);
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            if n == 2 { Err(StatusCode::FORBIDDEN) } else { Ok(Json(json!({ "tag_name": if n == 0 { "v99.0.0" } else { "v0.0.1" } }))) }
+        }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let from = format!("http://{}/", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let old = || s.state.updates.seen().checked = Some(now_ms() - FRESH_MS);
+
+        let (a, b) = tokio::join!(check(&s.state, &from), check(&s.state, &from));
+        assert!(a.is_ok() && b.is_ok());
+        assert_eq!((asked.load(SeqCst), s.state.updates.found().unwrap().latest.as_str()), (1, "99.0.0"));
+        old();
+        check(&s.state, &from).await.unwrap();
+        assert_eq!((asked.load(SeqCst), s.state.updates.found()), (2, None));
+        // No answer changes nothing, and the next try asks again.
+        s.state.updates.seen().found = newer("v99.0.0", VERSION);
+        old();
+        let before = s.state.updates.seen().checked;
+        assert!(check(&s.state, &from).await.is_err());
+        assert_eq!(s.state.updates.seen().checked, before);
+        assert!(s.state.updates.found().is_some());
+        check(&s.state, &from).await.unwrap();
+        assert_eq!((asked.load(SeqCst), s.state.updates.found()), (4, None));
+    }
+
+    #[tokio::test]
+    async fn admins_have_it_look_unless_that_is_off() {
+        let mut s = Server::new();
+        let (ada, bob, mia) = (s.person("ada", "Ada", "owner"), s.person("bob", "Bob", "admin"), s.person("mia", "Mia", "member"));
+        let (phone, bob, mia) = (s.device(&ada, "d1", None), s.browser(&bob), s.browser(&mia));
+        assert_eq!(s.ask(&mia, "POST", "/api/update/check", "").await.0, 403);
+        assert_eq!(s.ask(&phone, "POST", "/api/update/check", "").await.1["error"]["code"], "dashboard_only");
+        assert_eq!(s.ask(&bob, "POST", "/api/update/check", "").await.1["error"]["code"], "no_checks");
+        assert_eq!(s.ask(&bob, "GET", "/api/update", "").await.1["checkedAt"], Value::Null);
+        s.with_update_check();
+        // Looked a moment ago, so GitHub is not asked.
+        let at = now_ms();
+        s.state.updates.seen().checked = Some(at);
+        let (status, body) = s.ask(&bob, "POST", "/api/update/check", "").await;
+        assert_eq!(status, 200);
+        assert_eq!((&body["checkedAt"], &body["checks"], &body["update"]), (&json!(at), &json!(true), &Value::Null));
     }
 
     #[tokio::test]
