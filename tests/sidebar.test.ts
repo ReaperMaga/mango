@@ -4,7 +4,7 @@ import type { Thread } from '../app/types/chat.ts'
 import { projectLabel } from '../app/utils/paths.ts'
 import { demoDraft } from '../app/utils/orchestration.ts'
 import { orchestratorTabId } from '../app/utils/orchestratorTabs.ts'
-import { chatsByProject, sidebarActivity, sidebarFoldsOf, sidebarRun, sidebarSections, sidebarShown, sidebarTeam } from '../app/utils/sidebar.ts'
+import { chatsByProject, sidebarActivity, sidebarFoldsOf, sidebarRun, sidebarSections, sidebarShown, sidebarSubsOf, sidebarTeam } from '../app/utils/sidebar.ts'
 
 const local = 'C:\\work\\api'
 const remote = 'env://host/dev/home/agent/api'
@@ -142,6 +142,11 @@ test('workspace folds tolerate absent and malformed preferences and preserve exp
   assert.deepEqual(folds[local], { open: false, settled: true })
   assert.deepEqual(folds[remote], { open: true, archived: false })
   assert.equal(folds.old, undefined)
+})
+
+test('what is under a chat keeps the choice to fold or open it, and tolerates malformed preferences', () => {
+  for (const bad of [null, undefined, [], 42, 'chat']) assert.equal(Object.keys(sidebarSubsOf(bad)).length, 0)
+  assert.deepEqual({ ...sidebarSubsOf({ a: false, b: true, c: 'yes', d: null }) }, { a: false, b: true })
 })
 
 test('a project shows its first chats and every one with something going on, and never hides a single one', () => {

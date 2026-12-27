@@ -21,7 +21,7 @@ import { notifyPrefsOf, type NotifyPrefs } from '~/utils/notifications'
 import { DEFAULT_THRESHOLD, thresholdOf, type IdleCompaction } from '~/utils/idleCompaction'
 import { cleanOverrides, comboLabel, comboParts, resolveBindings } from '~/utils/shortcuts'
 import { chatAccess } from '~/utils/chatOrchestrator'
-import { sidebarFoldsOf } from '~/utils/sidebar'
+import { sidebarFoldsOf, sidebarSubsOf } from '~/utils/sidebar'
 import { openProjectInOf, whereToOpen, type OpenProjectIn } from '~/utils/openWhere'
 import { filesViewOf, type FilesView } from '~/utils/fileTree'
 import {
@@ -359,7 +359,7 @@ let tabSeq = 0
  * storage; another window (`stores/windows.ts`) keeps its own in memory and leaves the stored ones
  * alone. Every other pref is shared: a change in one window reaches the others (`syncShared`).
  */
-const WINDOW_KEYS = ['workbench', 'openProjects', 'activeProjectPath', 'sidebarOpen', 'sidebarWidth', 'sidebarFolds', 'sidebarPluginsCollapsed', 'sidebarOnly', 'terminalOpen', 'terminalHeight', 'panelPluginTab', 'panelOrder', 'panelTabPlaces', 'toolPanel', 'toolWidth', 'lastToolPanel', 'lastForgeTool', 'focusMode'] as const
+const WINDOW_KEYS = ['workbench', 'openProjects', 'activeProjectPath', 'sidebarOpen', 'sidebarWidth', 'sidebarFolds', 'sidebarSubs', 'sidebarPluginsCollapsed', 'sidebarOnly', 'terminalOpen', 'terminalHeight', 'panelPluginTab', 'panelOrder', 'panelTabPlaces', 'toolPanel', 'toolWidth', 'lastToolPanel', 'lastForgeTool', 'focusMode'] as const
 const SHARED_KEYS = ['locale', 'theme', 'scheme', 'textSize', 'corners', 'motion', 'fontUi', 'fontMono', 'diffView', 'filesView', 'terminalProfileId', 'terminalFontSize', 'terminalCursorStyle',
   'terminalCursorBlink', 'defaultMode', 'chatDefaults', 'approvalRules', 'envEditMode', 'envExtraFiles', 'projectPrefs', 'envPrefs', 'sendKey', 'toolCalls', 'idleCompaction', 'agentCalls', 'chatOrchestrator', 'askModel', 'idleTokens', 'confirmArchive', 'confirmDelete', 'setupSeen',
   'openProjectIn', 'gitLogWidth', 'editorAutoSave', 'editorSmoothCaret', 'editorLanguageServers', 'editorMinimap', 'editorPreviewTabs', 'fileOpeners',
@@ -404,6 +404,8 @@ const initialState = () => {
       workbench: workbenchOf(prefs.workbench),
       layoutDraft: null as Workbench | null,
       sidebarFolds: sidebarFoldsOf(prefs.sidebarFolds),
+      /** Chats whose sub-chats the user folded (false) or opened (true) in the sidebar, by chat id. */
+      sidebarSubs: sidebarSubsOf(prefs.sidebarSubs),
       sidebarPluginsCollapsed: prefs.sidebarPluginsCollapsed === true,
       /** The one project the sidebar shows ("Show only this project"), by path; null lists every open project. */
       sidebarOnly: (typeof prefs.sidebarOnly === 'string' ? prefs.sidebarOnly : null) as string | null,
@@ -620,6 +622,7 @@ export const useWorkspace = defineStore('workspace', {
           fontMono: this.fontMono,
           workbench: this.workbench,
           sidebarFolds: this.sidebarFolds,
+          sidebarSubs: this.sidebarSubs,
           sidebarPluginsCollapsed: this.sidebarPluginsCollapsed,
           sidebarOnly: this.sidebarOnly,
           sidebarOpen: this.sidebarOpen,
@@ -747,6 +750,7 @@ export const useWorkspace = defineStore('workspace', {
       const win = useWindows()
       this.openProjects = []
       this.sidebarFolds = {}
+      this.sidebarSubs = {}
       this.sidebarOnly = null
       this.activeProjectPath = null
       const path = win.spec.kind === 'main' ? null : win.spec.path

@@ -54,6 +54,13 @@ function setFold(path: string, key: keyof SidebarFolds, value: boolean) {
   ws.persist()
 }
 
+function foldSubs(id: string, open: boolean) {
+  // Choices for chats that are gone go with them, once every chat is loaded.
+  const kept = Object.entries(ws.sidebarSubs).filter(([chat]) => threads.loading || hasChildren.value.has(chat))
+  ws.sidebarSubs = { ...Object.fromEntries(kept), [id]: open }
+  ws.persist()
+}
+
 const visibleIds = computed(() => new Set(threads.panes.map(p => p.threadId)))
 
 function newChat(path?: string) {
@@ -229,7 +236,7 @@ provide(SIDEBAR_ROWS, {
   now,
   visible: visibleIds,
   hasChildren,
-  subsChoice: reactive(new Map<string, boolean>()),
+  foldSubs,
   more: reactive(new Set<string>()),
   fold: setFold,
   press: onRowPointerDown,

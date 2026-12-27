@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronDown, Ellipsis, Plus } from 'lucide-vue-next'
+import { ChevronDown, ChevronRight, Ellipsis, Plus } from 'lucide-vue-next'
 import { useWorkspace } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
 import { useOrchestrator } from '~/stores/orchestrator'
@@ -26,8 +26,9 @@ const rows = useSidebarRows()
 type Row = { key: string; depth: number; lines: TreeLine[] } & (
   | { kind: 'head'; title: string; count?: number }
   | { kind: 'run' }
-  | { kind: 'chat' | 'sub'; chat: Thread; group: string }
-  | { kind: 'subs'; chat: Thread; count: number; working: number }
+  | { kind: 'chat'; chat: Thread; group: string }
+  | { kind: 'sub'; chat: Thread; top: string }
+  | { kind: 'subs'; chat: Thread; count: number; working: number; open: boolean }
   | { kind: 'more'; count: number }
   | { kind: 'less' }
   | { kind: 'fold'; id: 'settled' | 'archived'; title: string; count: number }
@@ -43,15 +44,15 @@ const alive = (c: Thread) => busy(c) || c.status === 'waiting' || hasUnreadResul
 function family(id: string, depth: number): Array<{ chat: Thread; depth: number }> {
   return threads.childrenOf(id).flatMap(chat => [{ chat, depth }, ...family(chat.id, depth + 1)])
 }
-/** A chat and what is under it. Several finished ones fold into one row; the person's own choice holds. */
+/** A chat and what is under it. Several get a row that folds and opens them; finished ones start folded, the person's own choice holds. */
 function withFamily(chat: Thread, depth: number, group: string): Loose[] {
   const out: Loose[] = [{ kind: 'chat', key: chat.id, depth, chat, group }]
   if (!rows.hasChildren.value.has(chat.id)) return out
   const under = family(chat.id, depth + 1)
   const working = under.filter(x => busy(x.chat)).length
-  const open = rows.subsChoice.get(chat.id) ?? (under.length < 2 || working > 0 || under.some(x => rows.visible.value.has(x.chat.id)))
-  if (open) out.push(...under.map(x => ({ kind: 'sub' as const, key: x.chat.id, depth: x.depth, chat: x.chat, group: '' })))
-  else out.push({ kind: 'subs', key: `${chat.id}:subs`, depth: depth + 1, chat, count: under.length, working })
+  const open = ws.sidebarSubs[chat.id] ?? (under.length < 2 || working > 0 || under.some(x => rows.visible.value.has(x.chat.id)))
+  if (!open || under.length > 1) out.push({ kind: 'subs', key: `${chat.id}:subs`, depth: depth + 1, chat, count: under.length, working, open })
+  if (open) out.push(...under.map(x => ({ kind: 'sub' as const, key: x.chat.id, depth: x.depth, chat: x.chat, top: chat.id })))
   return out
 }
 
@@ -113,10 +114,10 @@ function same(a: Row, b: Row) {
     </template>
     <AppSidebarOrchestrator v-else-if="r.kind === 'run'" :project-path="path" :depth="r.depth" :lines="r.lines" />
     <AppSidebarThread v-else-if="r.kind === 'chat'" :chat="r.chat" :group="r.group" :depth="r.depth" :lines="r.lines" />
-    <AppSidebarSub v-else-if="r.kind === 'sub'" :chat="r.chat" :depth="r.depth" :lines="r.lines" />
-    <button v-else-if="r.kind === 'subs'" type="button" class="m-row is-kid" :style="{ '--d': r.depth }" aria-expanded="false" @click="rows.subsChoice.set(r.chat.id, true)">
-      <Ellipsis aria-hidden="true" /><span class="m-cut">{{ t('shell.sidebar.under', r.count) }}</span>
-      <span class="m-row__e"><span v-if="r.working" class="is-run">{{ t('shell.sidebar.runningCount', { n: r.working }) }}</span></span>
+    <AppSidebarSub v-else-if="r.kind === 'sub'" :chat="r.chat" :top="r.top" :depth="r.depth" :lines="r.lines" />
+    <button v-else-if="r.kind === 'subs'" type="button" class="m-row is-kid" :style="{ '--d': r.depth }" :aria-expanded="r.open" @click="rows.foldSubs(r.chat.id, !r.open)">
+      <ChevronDown v-if="r.open" aria-hidden="true" /><ChevronRight v-else aria-hidden="true" /><span class="m-cut">{{ t('shell.sidebar.under', r.count) }}</span>
+      <span class="m-row__e"><span v-if="r.working && !r.open" class="is-run">{{ t('shell.sidebar.runningCount', { n: r.working }) }}</span></span>
       <UiTreeLines :lines="r.lines" />
     </button>
     <button v-else-if="r.kind === 'more' || r.kind === 'less'" type="button" class="m-row m-row--end0 is-kid" :style="{ '--d': r.depth }" @click="r.kind === 'more' ? rows.more.add(path) : rows.more.delete(path)">

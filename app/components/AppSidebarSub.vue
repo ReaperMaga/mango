@@ -10,7 +10,7 @@ import { shortAgo } from '~/utils/time'
 import { useSidebarRows } from '~/composables/sidebarRows'
 
 /** A sub-agent's chat, a fork or a called agent, under the chat it belongs to: its mark, its title and how it went. */
-const props = defineProps<{ chat: Thread; depth: number; lines: TreeLine[] }>()
+const props = defineProps<{ chat: Thread; /** The chat in the list that all of this is under. */ top: string; depth: number; lines: TreeLine[] }>()
 
 const { t } = useI18n()
 const threads = useThreads()
@@ -36,10 +36,9 @@ const items = computed<MenuItem[]>(() => {
   const chat = props.chat
   // A fork or a called agent is a chat of its own; a sub-agent's chat belongs to its parent's run.
   const own = !!(chat.forkOf || chat.callOf)
-  const above = chat.parentId ?? chat.forkOf ?? chat.callOf
   return [
     { label: t('shell.chat.toSide'), icon: Columns2, onSelect: () => threads.split(chat.id) },
-    ...(above ? [{ label: t('shell.sidebar.hideUnder'), onSelect: () => { rows.subsChoice.set(above, false) } }] : []),
+    { label: t('shell.sidebar.hideUnder'), onSelect: () => rows.foldSubs(props.top, false) },
     { label: own ? t('shell.chat.delete') : t('shell.chat.deleteSub'), icon: Trash2, danger: true, divider: true, disabled: busy.value, onSelect: () => ws.confirmThen('delete', { title: own ? t('shell.chat.deleteTitle') : t('shell.chat.deleteSubTitle'), body: t('shell.chat.deleteBody', { title: chat.title }), label: t('shell.chat.delete'), danger: true, subject: chat.id }, () => threads.remove(chat.id)) },
   ]
 })

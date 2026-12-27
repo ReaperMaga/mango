@@ -19,6 +19,14 @@ export function sidebarFoldsOf(value: unknown): Record<string, SidebarFolds> {
   return out
 }
 
+/** Window-local choices per chat: what is under it shown (true) or folded (false). */
+export function sidebarSubsOf(value: unknown): Record<string, boolean> {
+  const out: Record<string, boolean> = Object.create(null)
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return out
+  for (const [id, open] of Object.entries(value)) if (typeof open === 'boolean') out[id] = open
+  return out
+}
+
 /** Setup follows its project's tab. Once started, the team stays reachable even with the tab closed. */
 export function sidebarRun(run: Orchestration | null, tabs: readonly string[]) {
   return run?.status === 'draft' && !tabs.includes(orchestratorTabId(run.projectPath)) ? null : run

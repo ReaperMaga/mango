@@ -186,8 +186,8 @@ function threadMenu(): MenuItem[] {
       { label: t('shell.chat.moveUp'), icon: ArrowUp, kbd: 'Alt+↑', divider: true, disabled: order.indexOf(chat.id) <= 0, onSelect: () => threads.move(chat.id, -1) },
       { label: t('shell.chat.moveDown'), icon: ArrowDown, kbd: 'Alt+↓', disabled: order.indexOf(chat.id) === order.length - 1, onSelect: () => threads.move(chat.id, 1) },
     ]),
-    ...(rows.hasChildren.value.has(chat.id) && rows.subsChoice.get(chat.id) !== false
-      ? [{ label: t('shell.sidebar.hideUnder'), onSelect: () => { rows.subsChoice.set(chat.id, false) } }]
+    ...(rows.hasChildren.value.has(chat.id) && ws.sidebarSubs[chat.id] !== false
+      ? [{ label: t('shell.sidebar.hideUnder'), onSelect: () => rows.foldSubs(chat.id, false) }]
       : []),
     // Status: one of a set.
     { group: t('shell.chat.statusGroup'), label: t('shell.status.working'), check: 'radio', icon: statusMark.working, checked: shownNow === 'working' || shownNow === 'waiting', disabled: busyNow, onSelect: () => threads.setStatus(chat.id, 'working') },
