@@ -3,7 +3,7 @@
  * plugin API) and Mango Cloud's dashboard (`server/dashboard`, in a browser). Components and stores use this, never `mango` itself.
  */
 
-import type { Collection, Entry } from './model.ts'
+import type { Collection, Entry, Person } from './model.ts'
 import type { AssetSource, Transfer, UploadFile } from './data/source.ts'
 import type { Viewer } from './viewer/types.ts'
 import type { Disposable, PluginMenuRow, PluginUiComponents } from '../../mango-plugin'
@@ -42,8 +42,15 @@ export interface AssetHost {
   /** Asks for a folder of this computer to use as a collection; missing where there is none. */
   pickFolder?(): Promise<string | null>
 
+  /** The Mango Cloud collections are shared on, and who the person is there; null (or missing) when there is none. Reactive. */
+  cloud?(): CloudAccount | null
+  /** Opens where a computer is connected to a Mango Cloud; missing where there is nothing to connect. */
+  connectCloud?(): void
+
   /** The viewer, loaded the first time. */
   viewer(): Promise<Viewer>
 }
 
+/** `host`: how people call the server, `url`: its dashboard. */
+export interface CloudAccount { host: string; url: string; me: Person }
 export interface SavePlace { id: string; label: string; icon: string }

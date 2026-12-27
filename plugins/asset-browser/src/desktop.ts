@@ -118,6 +118,12 @@ export function createDesktopHost(mango: MangoPluginApi): AssetHost & { dispose(
       return dir ?? null
     },
 
+    cloud() {
+      const now = mango.server.current()
+      return now && { host: now.host, url: now.url, me: now.person }
+    },
+    connectCloud: () => mango.ui.openSettings('server'),
+
     viewer() {
       viewer ??= mango.assets.module<{ createViewer: CreateViewer }>('viewer.js').then(({ createViewer }) => createViewer({
         async worker() {

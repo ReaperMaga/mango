@@ -57,6 +57,8 @@ export interface AssetSource {
   status(): SourceStatus
   listen(fn: (e: SourceEvent) => void): () => void
   dispose(): void
+  /** Who is asking there; missing where there are no people. */
+  hello?(): Promise<{ me: Person & { readonly role: string } }>
   /** The collection someone looks at, or null: a place that hears of no changes reads that one again by itself. */
   watch?(id: string | null): void
 
