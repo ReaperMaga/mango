@@ -22,6 +22,8 @@ pub struct Config {
     pub behind_proxy: bool,
     /// Whether to look for a newer release once a day.
     pub update_check: bool,
+    /// Where root's update service says how it went; none when there is no such service. See [`crate::updates`].
+    pub updater: Option<PathBuf>,
 }
 
 impl Config {
@@ -54,8 +56,8 @@ pub struct AppState {
     pub lore: crate::lore::Lore,
     /// The environments: servers and machines, their terminals, this server's SSH key.
     pub envs: crate::envs::Envs,
-    /// What the last update check found.
-    pub updates: crate::server::Updates,
+    /// What the last update check found, and what was asked for.
+    pub updates: crate::updates::Updates,
     /// The Planner's event streams.
     pub planner: crate::planner::Live,
     /// Background work the server waits for (up to 20 s) after `shutdown`: spawn on it what must end properly.
@@ -64,8 +66,8 @@ pub struct AppState {
 
 impl AppState {
     /// Every module's tables, in one place for the server, the command line and tests.
-    pub fn schemas() -> [&'static Schema; 6] {
-        [&crate::auth::SCHEMA, &crate::github::SCHEMA, &crate::oidc::SCHEMA, &crate::lore::SCHEMA, &crate::planner::SCHEMA, &crate::envs::SCHEMA]
+    pub fn schemas() -> [&'static Schema; 7] {
+        [&crate::auth::SCHEMA, &crate::github::SCHEMA, &crate::oidc::SCHEMA, &crate::lore::SCHEMA, &crate::planner::SCHEMA, &crate::envs::SCHEMA, &crate::updates::SCHEMA]
     }
 
     pub fn new(config: Config, certs: Certs) -> Result<Self, String> {
@@ -107,6 +109,7 @@ impl AppState {
             public_url: "http://localhost:8480".into(),
             behind_proxy: false,
             update_check: false,
+            updater: None,
         };
         Self::new(config, Certs::none()).expect("a state for tests")
     }

@@ -44,6 +44,14 @@ impl Server {
         this
     }
 
+    /// One the installer set up: root's update service writes to this folder.
+    pub fn with_updater(&mut self, folder: &std::path::Path) {
+        let mut config = (*self.state.config).clone();
+        config.updater = Some(folder.to_path_buf());
+        self.state.config = std::sync::Arc::new(config);
+        self.router = crate::http::router(self.state.clone());
+    }
+
     /// Someone new; their id.
     pub fn person(&self, handle: &str, name: &str, role: &str) -> String {
         let id = format!("per_{handle}");

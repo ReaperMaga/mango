@@ -68,6 +68,12 @@ None of these deletes a container or anything else on a machine; only keys are t
 
 With the [Planner plugin](https://github.com/ReaperMaga/mango/tree/main/plugins/planner/) installed, **Connect** in its row connects it to the server's shared boards. There is no token to paste. A planner server of its own still works with an address and a token, under **Settings > Planner server**.
 
+## Updates
+
+When there is a newer version, the dashboard's **Overview** and **Settings** say so. The owner can choose **Update now**, or turn on **Update by itself at night** (between 3 and 5, by the server's clock). The server restarts for it, which cuts off open terminals and Lore transfers. The database is copied first, and if the new version doesn't start, the one from before comes back.
+
+The desktop and phone apps update on their own, as before.
+
 ## When something is wrong
 
 - **Can't reach**: the page says why. Your environments keep working, since Mango reaches them directly, and changes you make are sent once the server answers.

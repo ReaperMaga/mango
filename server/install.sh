@@ -14,6 +14,11 @@ SETTINGS=/etc/mango-cloud
 ENV_FILE=$SETTINGS/env
 DATA=/var/lib/mango-cloud
 SERVICE_USER=mango-cloud
+# Updates asked for in the dashboard: this script, run by a service of root's that waits for the server's note.
+INSTALLER=/usr/local/lib/mango-cloud/install.sh
+UPDATE_SERVICE=/etc/systemd/system/mango-cloud-update.service
+UPDATE_PATH=/etc/systemd/system/mango-cloud-update.path
+REPORTS=/var/lib/mango-cloud-update
 LOCAL_URL=http://localhost:8480
 
 say() { printf '%s\n' "$*"; }
@@ -35,6 +40,8 @@ Installs or updates Mango Cloud. Run it as root.
   --local             no domain and no HTTPS, for this computer only (http://localhost:8480)
   --version X.Y.Z     this release instead of the newest
   --from FOLDER       take the release's files from a folder instead of downloading them
+  --update            only when there is a newer release, and back to this one if that does not answer. What the dashboard's
+                      "Update now" runs
   --uninstall         take the program and its service away; data and settings stay
   --help
 
@@ -155,7 +162,7 @@ get_program() {
   if [ "${#want}" -ne 64 ] || [ "$want" != "$got" ]; then
     die 'The download does not match its checksum. Nothing was changed.'
   fi
-  tar -xzf "$work/$file" -C "$work" --no-same-owner mango-cloud
+  tar -xzf "$work/$file" -C "$work" --no-same-owner mango-cloud install.sh
   chmod 755 "$work/mango-cloud"
   # /tmp may not allow running programs: it is tried where it will live.
 }
@@ -171,10 +178,14 @@ place_program() {
   fi
   if [ -f "$BINARY" ] && [ -f "$DATA/mango-cloud.sqlite3" ]; then
     say 'Copying the database first'
-    "$BINARY" backup --data-dir "$DATA" || { rm -f "$BINARY.new"; die 'Could not copy the database. Nothing was changed.'; }
+    "$BINARY" backup --before-update --data-dir "$DATA" || { rm -f "$BINARY.new"; die 'Could not copy the database. Nothing was changed.'; }
   fi
   # In place in one step: a running server keeps the old file until it is restarted.
   mv -f "$BINARY.new" "$BINARY"
+  # The one that came with this release. In one step too: an update may be running the old one.
+  install -d -m 755 "${INSTALLER%/*}" "$REPORTS"
+  install -m 755 "$work/install.sh" "$INSTALLER.new"
+  mv -f "$INSTALLER.new" "$INSTALLER"
 }
 
 # --- The service --------------------------------------------------------------------------------------------------------
@@ -217,7 +228,11 @@ write_settings() {
   mv -f "$ENV_FILE.new" "$ENV_FILE"
 }
 
-write_unit() {
+write_units() {
+  # Someone turned updates from the dashboard off here: they stay off.
+  if [ -f "$UPDATE_PATH" ] && ! systemctl is-enabled --quiet mango-cloud-update.path; then updates=no; fi
+  reports=
+  [ "$updates" = no ] || reports="Environment=MANGO_CLOUD_UPDATER=$REPORTS"
   cat >"$UNIT.new" <<EOF
 # Written by Mango Cloud's installer, again at every update. Changes of your own: systemctl edit mango-cloud
 [Unit]
@@ -230,6 +245,7 @@ After=network-online.target
 User=$SERVICE_USER
 Group=$SERVICE_USER
 EnvironmentFile=$ENV_FILE
+$reports
 ExecStart=$BINARY serve --data-dir $DATA
 Restart=on-failure
 RestartSec=5
@@ -271,8 +287,39 @@ SystemCallErrorNumber=EPERM
 [Install]
 WantedBy=multi-user.target
 EOF
-  chmod 644 "$UNIT.new"
-  mv -f "$UNIT.new" "$UNIT"
+  cat >"$UPDATE_SERVICE.new" <<EOF
+# Written by Mango Cloud's installer, again at every update.
+[Unit]
+Description=Update of Mango Cloud
+Documentation=$REPO/tree/main/server
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+# As root, unlike Mango Cloud itself. It takes nothing from the server but the wish: which release, from where and how is
+# decided in this script.
+Type=oneshot
+ExecStart=/bin/sh $INSTALLER --update
+TimeoutStartSec=20min
+TimeoutStopSec=5min
+PrivateTmp=yes
+ProtectHome=yes
+EOF
+  cat >"$UPDATE_PATH.new" <<EOF
+# Written by Mango Cloud's installer, again at every update.
+[Unit]
+Description=Updates of Mango Cloud asked for in its dashboard
+
+[Path]
+PathChanged=$DATA/update-wanted
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  for unit in "$UNIT" "$UPDATE_SERVICE" "$UPDATE_PATH"; do
+    chmod 644 "$unit.new"
+    mv -f "$unit.new" "$unit"
+  done
 }
 
 # --- Looking before and after -------------------------------------------------------------------------------------------
@@ -295,28 +342,36 @@ look_ahead() {
   esac
 }
 
-# Answers on the address people use, asked from here.
-answers() {
+# What the server says about itself on the address people use, asked from here.
+state_page() {
   case $mode in
     # With its real certificate: that it came is part of what is checked (not for one of the owner's own, maybe from an authority of theirs).
     https)
       trusted=
       [ "$own_cert" = no ] || trusted=--insecure
-      curl -fsS $trusted --max-time 5 --noproxy '*' --connect-to "::127.0.0.1:$port" -o /dev/null "$url/api/state" 2>/dev/null
+      curl -fsS $trusted --max-time 5 --noproxy '*' --connect-to "::127.0.0.1:$port" "$url/api/state" 2>/dev/null
       ;;
-    *) curl -fsS --max-time 5 --noproxy '*' -o /dev/null "http://127.0.0.1:$port/api/state" 2>/dev/null ;;
+    *) curl -fsS --max-time 5 --noproxy '*' "http://127.0.0.1:$port/api/state" 2>/dev/null ;;
   esac
 }
+
+answers() { state_page >/dev/null; }
 
 start() {
   systemctl daemon-reload
   systemctl enable --quiet mango-cloud
+  if [ "$updates" = yes ]; then
+    systemctl enable --quiet mango-cloud-update.path
+    systemctl restart mango-cloud-update.path || warn 'Updates from the dashboard do not work: journalctl -u mango-cloud-update.path'
+  fi
   systemctl restart mango-cloud || true
   [ "$mode" != https ] || [ "$own_cert" = yes ] || say 'Starting, and getting the HTTPS certificate'
   tries=0
   limit=30
   [ "$mode" != https ] || limit=90
-  while [ "$tries" -lt "$limit" ]; do
+  # By the clock: a server that takes a question and says nothing costs 5 seconds each time.
+  limit=$(($(date +%s) + limit))
+  while [ "$(date +%s)" -lt "$limit" ]; do
     sleep 1
     tries=$((tries + 1))
     if ! systemctl is-active --quiet mango-cloud; then
@@ -361,7 +416,113 @@ finish() {
   say "Data: $DATA   Settings: $ENV_FILE   Log: journalctl -u mango-cloud"
 }
 
+# --- Updating by itself ---------------------------------------------------------------------------------------------------
+
+# For the dashboard. Everything in it is this script's own or a checked version.
+report() {
+  install -d -m 755 "$REPORTS"
+  printf '{"state":"%s","from":"%s","to":"%s","reason":"%s","at":%s000}\n' "$1" "$old" "$new" "${2:-}" "$(date +%s)" >"$REPORTS/status.json.new"
+  chmod 644 "$REPORTS/status.json.new"
+  mv -f "$REPORTS/status.json.new" "$REPORTS/status.json"
+}
+
+# Whether $1 is a newer version than $2.
+is_newer() {
+  # A prerelease is older than the release it leads to, which sort sees the other way round.
+  case $2 in "$1"-*) return 0 ;; esac
+  [ "$1" != "$2" ] && [ "$(printf '%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]
+}
+
+# Whether version $1 runs now. One that people could not reach before either (no certificate yet, say) only has to stay up.
+works() {
+  steady=0
+  limit=$(($(date +%s) + 30))
+  while [ "$(date +%s)" -lt "$limit" ]; do
+    sleep 1
+    if [ "$was_up" = yes ]; then
+      case $(state_page) in *"\"version\":\"$1\""*) return 0 ;; esac
+    elif systemctl is-active --quiet mango-cloud; then
+      steady=$((steady + 1))
+      [ "$steady" -lt 10 ] || return 0
+    else
+      steady=0
+    fi
+  done
+  return 1
+}
+
+put_back() {
+  say "Going back to Mango Cloud $old"
+  systemctl stop mango-cloud || true
+  for file in "$BINARY" "$INSTALLER" "$UNIT" "$UPDATE_SERVICE" "$UPDATE_PATH"; do
+    cp -p "$work/before/${file##*/}" "$file.new"
+    mv -f "$file.new" "$file"
+  done
+  systemctl daemon-reload
+  # The newer version may have changed the database.
+  "$BINARY" go-back --data-dir "$DATA" || warn 'The database could not be put back.'
+  systemctl reset-failed mango-cloud 2>/dev/null || true
+  systemctl start mango-cloud || true
+  if works "$old"; then
+    say "Mango Cloud $old runs again"
+  else
+    warn "Mango Cloud $old does not answer: journalctl -u mango-cloud"
+  fi
+}
+
+# However the update ends, a stop half way too: the new version runs, or the one from before.
+update_ended() {
+  code=$?
+  trap - EXIT
+  trap '' HUP INT TERM
+  set +e
+  if [ "$settled" = no ]; then
+    if [ "$placing" = yes ]; then
+      if cmp -s "$work/before/mango-cloud" "$BINARY"; then why=other; else put_back; fi
+    fi
+    report failed "$why"
+  fi
+  rm -rf "$work"
+  exit "$code"
+}
+
+update() {
+  if [ "$keep" = no ] || [ ! -x "$BINARY" ]; then die 'There is no Mango Cloud here to update.'; fi
+  old=$("$BINARY" --version) && old=${old#mango-cloud }
+  valid_version "$old" || die 'The version that runs now is not known.'
+  new='' why=download settled=no placing=no was_up=no
+  trap update_ended EXIT
+  report running
+  newest_version
+  if ! is_newer "$version" "$old"; then
+    settled=yes
+    new=$old
+    report 'done'
+    say "Mango Cloud $old is the newest already."
+    return
+  fi
+  new=$version
+  report running
+  get_program
+  mkdir "$work/before"
+  cp -p "$BINARY" "$INSTALLER" "$UNIT" "$UPDATE_SERVICE" "$UPDATE_PATH" "$work/before/"
+  if answers; then was_up=yes; fi
+  why=start
+  placing=yes
+  # The new release's own installer: it knows what that version needs.
+  sh "$work/install.sh" --version "$new" --from "$work" || die "Mango Cloud $new could not be installed."
+  works "$new" || die "Mango Cloud $new does not answer."
+  settled=yes
+  report 'done'
+  say "Updated Mango Cloud from $old to $new"
+}
+
 uninstall() {
+  if [ -f "$UPDATE_PATH" ]; then
+    systemctl disable --now --quiet mango-cloud-update.path || true
+    rm -f "$UPDATE_PATH" "$UPDATE_SERVICE"
+  fi
+  rm -rf "${INSTALLER%/*}" "$REPORTS"
   if [ -f "$UNIT" ]; then
     systemctl disable --now --quiet mango-cloud || true
     rm -f "$UNIT"
@@ -377,7 +538,7 @@ uninstall() {
 
 # In a function, so a download that broke off half way runs nothing.
 main() {
-  domain='' email='' mode='' version='' from='' listen='' up=no own_cert=no action=install
+  domain='' email='' mode='' version='' from='' listen='' up=no own_cert=no updates=yes action=install
   while [ "$#" -gt 0 ]; do
     case $1 in
       --domain | --email | --version | --from)
@@ -392,6 +553,7 @@ main() {
         ;;
       --behind-proxy) mode=proxy ;;
       --local) mode=local ;;
+      --update) action=update ;;
       --uninstall) action=uninstall ;;
       --help | -h) usage && exit 0 ;;
       *) die "Unknown option $1. --help lists them." ;;
@@ -402,6 +564,7 @@ main() {
   [ -z "$email" ] || valid_email "$email" || die "$email is not an email address."
   [ -z "$version" ] || valid_version "$version" || die "$version is not a version."
   [ "$mode" != local ] || [ -z "$domain$email" ] || die '--local goes without a domain.'
+  [ "$action" != update ] || [ -z "$domain$email$mode$version$from" ] || die '--update goes alone: it keeps the settings and takes the newest release.'
   [ "$(id -u)" = 0 ] || die 'Run it as root: sudo sh install.sh'
   check_system
   if [ "$action" = uninstall ]; then
@@ -441,12 +604,16 @@ main() {
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT
   trap 'exit 1' HUP INT TERM
+  if [ "$action" = update ]; then
+    update
+    return
+  fi
   get_program
   make_user
   place_program
   [ "$keep" = yes ] || [ -n "$domain" ] || [ "$mode" = local ] || set_up_domain
   [ "$keep" = yes ] || write_settings
-  write_unit
+  write_units
   start
   finish
 }

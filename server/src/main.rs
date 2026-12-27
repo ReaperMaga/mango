@@ -16,6 +16,7 @@ mod state;
 #[cfg(test)]
 mod testing;
 mod tls;
+mod updates;
 mod web;
 
 use std::net::{Ipv4Addr, SocketAddr};
@@ -36,7 +37,8 @@ fn main() -> ExitCode {
         Command::SetupCode(dir) => setup_code(&dir.data_dir),
         Command::ResetPassword { data, handle } => reset_password(&data.data_dir, &handle),
         Command::RotateKey(dir) => rotate_key(&dir.data_dir),
-        Command::Backup(dir) => backup(&dir.data_dir),
+        Command::Backup { data, before_update } => backup(&data.data_dir, if before_update { backup::Why::Update } else { backup::Why::Asked }),
+        Command::GoBack(dir) => go_back(&dir.data_dir),
         Command::Domain { domain, write } => runtime().and_then(|r| domain::run(r, domain, write.as_deref())),
     };
     match result {
@@ -81,7 +83,7 @@ fn is_server(dir: &Path) -> Result<(), String> {
 fn existing(dir: &Path) -> Result<AppState, String> {
     become_owner(dir)?;
     is_server(dir)?;
-    let config = Config { data_dir: dir.to_path_buf(), public_url: "http://localhost".into(), behind_proxy: false, update_check: false };
+    let config = Config { data_dir: dir.to_path_buf(), public_url: "http://localhost".into(), behind_proxy: false, update_check: false, updater: None };
     AppState::new(config, tls::Certs::none())
 }
 
@@ -94,10 +96,20 @@ fn setup_code(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn backup(dir: &Path) -> Result<(), String> {
+fn backup(dir: &Path, why: backup::Why) -> Result<(), String> {
     become_owner(dir)?;
     is_server(dir)?;
-    println!("{}", dir.join("backups").join(backup::make(dir, backup::Why::Asked)?).display());
+    println!("{}", dir.join("backups").join(backup::make(dir, why)?).display());
+    Ok(())
+}
+
+fn go_back(dir: &Path) -> Result<(), String> {
+    become_owner(dir)?;
+    is_server(dir)?;
+    match backup::go_back(dir)? {
+        Some(name) => println!("Put back the copy {name}. What the newer version had is in backups/ too."),
+        None => println!("This version can read the database as it is."),
+    }
     Ok(())
 }
 
@@ -150,7 +162,7 @@ async fn run(plan: Plan) -> Result<(), String> {
     planner::start(&state);
     envs::start(&state);
     backup::start(&state);
-    server::start(&state);
+    updates::start(&state);
 
     let answering = tokio::spawn(http::serve(listener, tls, state.clone(), router));
     tokio::select! {

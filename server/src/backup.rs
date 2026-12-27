@@ -30,8 +30,10 @@ pub struct Backup {
 pub enum Why {
     Daily,
     Asked,
-    /// A newer version is about to change the tables.
+    /// A newer version is about to be installed, or to change the tables.
     Update,
+    /// An update was taken back, and with it what the newer version had changed.
+    Undone,
 }
 
 impl Why {
@@ -40,6 +42,7 @@ impl Why {
             Why::Daily => "daily-",
             Why::Asked => "manual-",
             Why::Update => "update-",
+            Why::Undone => "undone-",
         }
     }
 }
@@ -54,7 +57,7 @@ pub fn list(data_dir: &Path) -> Vec<Backup> {
     let mut all: Vec<Backup> = entries
         .filter_map(|e| {
             let name = e.file_name().into_string().ok()?;
-            let ours = [Why::Daily, Why::Asked, Why::Update].iter().any(|w| name.starts_with(w.prefix())) && name.ends_with(".sqlite3");
+            let ours = [Why::Daily, Why::Asked, Why::Update, Why::Undone].iter().any(|w| name.starts_with(w.prefix())) && name.ends_with(".sqlite3");
             let meta = e.metadata().ok().filter(|m| ours && m.is_file())?;
             let created = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
             Some(Backup { name, size: meta.len(), created_at: created.as_millis() as i64 })
@@ -91,6 +94,32 @@ pub fn make(data_dir: &Path, why: Why) -> Result<String, String> {
         let _ = std::fs::remove_file(dir.join(&old.name));
     }
     Ok(name)
+}
+
+/// After an update was taken back, with the server stopped: when a newer version changed the database, put the newest copy in its
+/// place that this version can read. Answers which.
+pub fn go_back(data_dir: &Path) -> Result<Option<String>, String> {
+    let (db, schemas) = (data_dir.join(crate::db::FILE), AppState::schemas());
+    if crate::db::can_read(&db, &schemas)? {
+        return Ok(None);
+    }
+    let readable = |b: &Backup| crate::db::can_read(&folder(data_dir).join(&b.name), &schemas).unwrap_or(false);
+    let copy = list(data_dir).into_iter().find(readable).ok_or("There is no copy of the database from before the update.")?;
+    // What was written meanwhile is not lost.
+    make(data_dir, Why::Undone)?;
+    let failed = |e: std::io::Error| format!("Could not put the copy {} back: {e}", copy.name);
+    let new = data_dir.join(format!(".{}.new", crate::db::FILE));
+    crate::files::write_private(&new, b"")?;
+    std::fs::copy(folder(data_dir).join(&copy.name), &new).and_then(|_| std::fs::File::open(&new)?.sync_all()).map_err(failed)?;
+    // What SQLite still has beside the old file must not be taken for the new one's.
+    for end in ["-wal", "-shm"] {
+        match std::fs::remove_file(data_dir.join(format!("{}{end}", crate::db::FILE))) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(failed(e)),
+            _ => {}
+        }
+    }
+    std::fs::rename(&new, &db).map_err(failed)?;
+    Ok(Some(copy.name))
 }
 
 /// Whether the last daily copy is a day old.
@@ -159,6 +188,36 @@ mod tests {
         assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
         let people: i64 = Connection::open(&file).unwrap().query_row("SELECT COUNT(*) FROM people", [], |r| r.get(0)).unwrap();
         assert_eq!(people, 2);
+    }
+
+    #[test]
+    fn a_taken_back_update_leaves_a_database_this_version_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        let open = || crate::db::Db::open(&dir.join(crate::db::FILE), &AppState::schemas(), || Ok(())).map(drop);
+        let sql = |sql: &str| Connection::open(dir.join(crate::db::FILE)).unwrap().execute_batch(sql).unwrap();
+        let people = |file: &Path| -> i64 { Connection::open(file).unwrap().query_row("SELECT COUNT(*) FROM people", [], |r| r.get(0)).unwrap() };
+        let add = |id: &str| sql(&format!("INSERT INTO people (id, handle, name, role, password, via, created_at) VALUES ('{id}', '{id}', '{id}', 'member', 'x', 'invite', 1)"));
+        open().unwrap();
+        add("ada");
+        assert_eq!(go_back(dir), Ok(None));
+        let before = make(dir, Why::Update).unwrap();
+        // What a newer version does: another step, and someone new. The connection stays open, so there is a -wal.
+        let newer = Connection::open(dir.join(crate::db::FILE)).unwrap();
+        newer.execute_batch("UPDATE schema_versions SET version = version + 1 WHERE module = 'auth'").unwrap();
+        add("mia");
+        let of_the_newer = make(dir, Why::Asked).unwrap();
+        assert!(open().is_err());
+        drop(newer);
+
+        assert_eq!(go_back(dir), Ok(Some(before)));
+        open().unwrap();
+        assert_eq!(people(&dir.join(crate::db::FILE)), 1);
+        assert_eq!(std::fs::metadata(dir.join(crate::db::FILE)).unwrap().permissions().mode() & 0o777, 0o600);
+        let undone = list(dir).into_iter().find(|b| b.name.starts_with("undone-")).unwrap();
+        assert_eq!(people(&folder(dir).join(undone.name)), 2);
+        assert!(list(dir).iter().any(|b| b.name == of_the_newer));
+        assert_eq!(go_back(dir), Ok(None));
     }
 
     #[test]

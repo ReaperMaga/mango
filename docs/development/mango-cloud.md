@@ -31,6 +31,7 @@ server/              mango-cloud (Rust, axum, SQLite): one binary, the dashboard
   src/planner.rs     plugins/planner/server/PROTOCOL.md, under /planner
   src/domain.rs      `mango-cloud domain`: the questions, Cloudflare's API, where a name leads
   src/envs.rs        /api/call, /api/events, /api/sync
+  src/updates.rs     looking for a newer release, asking root's update service for it, the switch for the night
   dashboard/         a Nuxt SPA that uses the desktop's tokens, controls and environment components through `~`
 ```
 
@@ -167,6 +168,8 @@ when it was shared from that computer. The same machine under two ids is recogni
 | | Who | |
 |---|---|---|
 | `GET /api/server` | signed in | `{ version, publicUrl, sshPublicKey, lore: { state, url }, planner: { url }, update: { latest, url } \| null }` |
+| `GET /api/update` | admin | `{ version, update, possible, checks, auto, run: { state: 'running' \| 'done' \| 'failed', from, to, reason, at } \| null }`. `possible`: the installer's update service is there; `checks`: it looks for releases at all; `reason`: `download`, `start`, `not_started`, `other` or empty |
+| `POST /api/update` `PUT …` | owner, in the dashboard | install the newer release now (`409` `no_update`, `no_updater`, `updating`); `{ auto }`: by itself at night. Both answer as the `GET` |
 | `GET /api/backups` `POST /api/backups` | admin | the database's copies, 7 each of the daily ones, those asked for and those made before an update; post makes one, both answer the list: `{ name, size, createdAt }[]` |
 | `GET /api/lore` | signed in | `LoreStatus` |
 | `POST /api/lore/{install,update,start,stop,restart}` | admin | → `LoreStatus`; long work goes on, `GET` follows it |
@@ -209,6 +212,13 @@ reached as its `agent` user. It reads the list only: adding machines and everyth
 `server/install.sh` (released as `mango-cloud-install.sh`) installs and updates it as a systemd service; [`server/README.md`](https://github.com/ReaperMaga/mango/blob/main/server/README.md)
 is the page for people who run one. Without `--domain` it runs `mango-cloud domain --write FILE` for the name and its DNS record. A Cloudflare token
 typed there stays in that process: never in a file, a log, an error or a command line. `/planner` is a page of the dashboard, everything below it the Planner's protocol.
+
+**Updates.** The program never gets a right to replace itself. It writes `update-wanted` into its data folder; `mango-cloud-update.path` starts
+`mango-cloud-update.service`, which runs the installed `install.sh --update` as root. That note's content is never read: which release, from where and
+whether it is newer is the script's own to find out. It hands over to the *new* release's `install.sh` (in the archive beside the program), then waits until
+the new version answers. If not, it puts back the program, the units and, with the hidden `mango-cloud go-back`, a database the old version reads.
+It reports to `/var/lib/mango-cloud-update/status.json`, which only root writes. So `--version X --from FOLDER`, `--version`'s output, `/api/state`'s `version`,
+`backup --before-update` and `go-back` are what releases use of each other: keep them working.
 
 Everything is in one folder (`/var/lib/mango-cloud`), under a user of its own, without root: Lore's server is a child process, not a system
 service. HTTPS is built in: a Let's Encrypt certificate over port 443 (TLS-ALPN, so port 80 is not needed), a certificate

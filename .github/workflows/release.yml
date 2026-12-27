@@ -281,8 +281,10 @@ jobs:
           mkdir -p pack out
           cp server/target/release/mango-cloud LICENSE pack/
           cp server/README.md pack/README.md
+          # The one that updates from the dashboard use.
+          cp server/install.sh pack/install.sh
           file="mango-cloud_${VERSION}_linux_${ARCH}.tar.gz"
-          tar -C pack --owner=0 --group=0 --numeric-owner -czf "out/$file" mango-cloud LICENSE README.md
+          tar -C pack --owner=0 --group=0 --numeric-owner -czf "out/$file" mango-cloud install.sh LICENSE README.md
           (cd out && sha256sum "$file" > "$file.sha256")
           # One is enough for both platforms.
           [ "$ARCH" != x86_64 ] || cp server/install.sh out/mango-cloud-install.sh
@@ -295,6 +297,7 @@ jobs:
           sudo sh server/install.sh --local --version "$VERSION" --from out
           curl -fsS http://localhost:8480/api/state
           curl -fsS http://localhost:8480/ | grep -q /_nuxt/
+          systemctl is-active mango-cloud-update.path
           sudo sh server/install.sh --uninstall
 
       # A re-run replaces what an earlier one uploaded.

@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 
 pub const FILE: &str = "mango-cloud.sqlite3";
 
@@ -40,6 +40,22 @@ pub struct Schema {
 /// How many steps of each module the file has had.
 const VERSIONS: &str = "CREATE TABLE IF NOT EXISTS schema_versions (module TEXT PRIMARY KEY, version INTEGER NOT NULL) WITHOUT ROWID";
 
+fn steps_had(c: &Connection) -> rusqlite::Result<HashMap<String, usize>> {
+    c.prepare("SELECT module, version FROM schema_versions")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
+}
+
+fn is_newer(had: &HashMap<String, usize>, schemas: &[&Schema]) -> bool {
+    let known = |module: &str| schemas.iter().find(|s| s.module == module).map_or(0, |s| s.steps.len());
+    had.iter().any(|(module, version)| *version > known(module))
+}
+
+/// Whether a version with these schemas can go on with the file: it is a database of ours, and no newer version changed it.
+pub fn can_read(file: &Path, schemas: &[&Schema]) -> Result<bool, String> {
+    let failed = |e: rusqlite::Error| format!("Could not read {}: {e}", file.display());
+    let c = Connection::open_with_flags(file, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX).map_err(failed)?;
+    Ok(!is_newer(&steps_had(&c).map_err(failed)?, schemas))
+}
+
 /// Bring the file up to these schemas: every step it has not had, all of them or none. `copy` runs first when there is something to
 /// lose, and nothing changes if it fails. A file a newer version has changed is refused as it is.
 fn update(conn: &mut Connection, schemas: &[&Schema], copy: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
@@ -48,12 +64,8 @@ fn update(conn: &mut Connection, schemas: &[&Schema], copy: impl FnOnce() -> Res
     // Held from the first look on: the command line may open the same file at this moment.
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(failed)?;
     tx.execute_batch(VERSIONS).map_err(failed)?;
-    let had: HashMap<String, usize> = tx
-        .prepare("SELECT module, version FROM schema_versions")
-        .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
-        .map_err(failed)?;
-    let known = |module: &str| schemas.iter().find(|s| s.module == module).map_or(0, |s| s.steps.len());
-    if had.iter().any(|(module, version)| *version > known(module)) {
+    let had = steps_had(&tx).map_err(failed)?;
+    if is_newer(&had, schemas) {
         return Err("A newer Mango Cloud has used this database, and this version can't read it. Install the newer version again, or put \
                     back a copy from before the update."
             .into());

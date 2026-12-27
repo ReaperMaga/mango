@@ -41,4 +41,16 @@ export interface ServerInfo {
   update: { latest: string; url: string } | null
 }
 
+/** `GET /api/update`, for admins. */
+export interface UpdateInfo {
+  version: string
+  update: { latest: string; url: string } | null
+  /** The installer's update service is there: "Update now" works. */
+  possible: boolean
+  /** It looks for newer releases at all. */
+  checks: boolean
+  auto: boolean
+  run: { state: 'running' | 'done' | 'failed'; from: string; to: string; reason: string; at: number } | null
+}
+
 export interface Backup { name: string; size: number; createdAt: number }

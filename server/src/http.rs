@@ -48,6 +48,7 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::envs::router())
         .merge(crate::backup::router())
         .merge(crate::server::router())
+        .merge(crate::updates::router())
         .fallback(crate::web::serve)
         .layer(from_fn(whole_body))
         .layer(RequestBodyTimeoutLayer::new(BODY_TIMEOUT))

@@ -2,7 +2,7 @@ import type { Send } from '@/api/http'
 import { setSend } from '@/api/http'
 import { emit, simulateEvents } from '@/api/events'
 import { setLeave } from '@/api/leave'
-import type { Account, Backup, Device, GithubApp, Invite, Joining, LoreStatus, PersonRow, Role } from '@/api/types'
+import type { Account, Backup, Device, GithubApp, Invite, Joining, LoreStatus, PersonRow, Role, UpdateInfo } from '@/api/types'
 import { createMockEnvs } from '~/composables/mockEnvs'
 
 /**
@@ -12,6 +12,7 @@ import { createMockEnvs } from '~/composables/mockEnvs'
  * `?mock=` puts it in a state, kept for the tab: words separated by commas, `?mock=` alone for the usual one.
  *   fresh (needs setup) · signedout · member · empty (nothing set up yet) · nogithub · github-only (you have no password)
  *   lore-absent · lore-installing · lore-failed · lore-install-fails · lore-stopped · update · offline · slow · broken (every read fails)
+ *   with update: update-fails, update-byhand (not set up by the installer) · admin (you are not the owner)
  *   gh-denied, gh-not-invited, gh-not-member, gh-org-blocked, gh-failed, gh-taken, gh-join: how the next trip to GitHub ends
  * In the console: `mango.set('offline')`, `mango.unset('offline')`, `mango.endSession()`.
  * Any password signs in but "wrong"; any setup code works but "wrong". Device codes: ABCD-EFGH (a computer), PHNE-CODE, LORE-CODE.
@@ -47,7 +48,7 @@ export function start() {
   const row = (id: string) => people.find(p => p.id === id)!
   const account = (p: PersonRow): Account => ({ id: p.id, handle: p.handle, name: p.name, role: p.role, github: p.github, via: p.via, password: p.password })
   const person = (p: PersonRow) => ({ id: p.id, handle: p.handle, name: p.name, role: p.role })
-  let me: PersonRow | null = has('fresh') || has('signedout') ? null : has('member') ? people[3] ?? people[0]! : people[0]!
+  let me: PersonRow | null = has('fresh') || has('signedout') ? null : has('member') ? people[3] ?? people[0]! : has('admin') ? people[1] ?? people[0]! : people[0]!
   let needsSetup = has('fresh')
 
   let invites: Invite[] = has('empty') ? [] : [{ id: 'i1', label: 'Rosalind, build team', role: 'member', createdAt: now - DAY, expiresAt: now + 6 * DAY }]
@@ -63,6 +64,11 @@ export function start() {
     ? { clientId: '', orgs: [], hasSecret: false, callbackUrl: `${url}/api/auth/github/callback` }
     : { clientId: 'Ov23liExample4Client', orgs: ['acme-games'], hasSecret: true, callbackUrl: `${url}/api/auth/github/callback` }
   let joining: Joining | null = null
+  const newest = () => (has('update') ? { latest: '0.64.0', url: 'https://example.com/update' } : null)
+  const version = () => (has('updated') ? '0.64.0' : '0.63.0')
+  let updating: UpdateInfo['run'] = null
+  let auto = false
+  const updateInfo = (): UpdateInfo => ({ version: version(), update: newest(), possible: !has('update-byhand'), checks: true, auto, run: updating && { ...updating } })
   const requests = new Map([
     ['ABCD-EFGH', { userCode: 'ABCD-EFGH', kind: 'desktop', name: 'studio-mac', createdAt: now - 20_000, address: '203.0.113.7' }],
     ['PHNE-CODE', { userCode: 'PHNE-CODE', kind: 'phone', name: 'Pixel 10', createdAt: now - 50_000, address: '198.51.100.24' }],
@@ -195,7 +201,19 @@ export function start() {
         return { invite, url: `${url}/invite#mgi_${rid()}${rid()}${rid()}` }
       }
       case 'GET /api/devices': { const m = signed(); return devices.filter(d => d.person.id === m.id || (path.endsWith('all=1') && m.role !== 'member')) }
-      case 'GET /api/server': signed(); return { version: '0.63.0', publicUrl: url, sshPublicKey: KEY_LINE, lore: { state: lore.state, url: lore.url }, planner: { url: `${url}/planner` }, update: has('update') ? { latest: '0.64.0', url: 'https://example.com/update' } : null }
+      case 'GET /api/server': signed(); return { version: version(), publicUrl: url, sshPublicKey: KEY_LINE, lore: { state: lore.state, url: lore.url }, planner: { url: `${url}/planner` }, update: newest() }
+      case 'GET /api/update': admin(); return updateInfo()
+      case 'PUT /api/update': admin(); auto = b.auto; return updateInfo()
+      case 'POST /api/update': {
+        admin()
+        const at = { from: version(), to: '0.64.0', at: Date.now() }
+        updating = { ...at, state: 'running', reason: '' }
+        setTimeout(() => {
+          updating = has('update-fails') ? { ...at, state: 'failed', reason: 'start' } : { ...at, state: 'done', reason: '' }
+          if (!has('update-fails')) { flags.delete('update'); flags.add('updated'); save() }
+        }, 4000)
+        return updateInfo()
+      }
       case 'GET /api/backups': admin(); return backups
       case 'POST /api/backups': admin(); await wait(600); backups = [{ name: `mango-${new Date().toISOString().slice(0, 10)}-now.db`, size: 4_820_000, createdAt: Date.now() }, ...backups].slice(0, 7); return backups
       case 'GET /api/lore': signed(); return { ...lore }

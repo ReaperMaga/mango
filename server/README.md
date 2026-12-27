@@ -26,10 +26,30 @@ else comes by an invite, or with GitHub once you turned that on.
 | `--local` | try it on this computer, at `http://localhost:8480`, without a domain |
 | `--version X.Y.Z` | this release instead of the newest |
 
-**Update:** run the same two lines again. The database is copied first; data and settings stay.
+**Update:** in the dashboard, under **Settings**, or by running the same two lines again. The database is copied first; data and
+settings stay. [More below](#updates).
 
 **Uninstall:** `sudo sh install.sh --uninstall`. The program and the service go. `/var/lib/mango-cloud` and
 `/etc/mango-cloud` stay, and installing again goes on with them.
+
+## Updates
+
+Once a day the server asks GitHub whether there is a newer release. The dashboard shows it, and its owner can choose **Update now** under
+**Settings**, or have it done **by itself at night** (between 3 and 5, by the server's clock; off at first). The server restarts for an
+update, which cuts off open terminals and Lore transfers.
+
+Mango Cloud runs without root and can't replace itself. It leaves a note that an update is wanted, and a small service of root's
+(`mango-cloud-update`) does the rest: it finds the newest release on GitHub itself, checks it against its checksum, copies the database, installs it and waits until the
+new version answers. When it doesn't, the version from before comes back, with a copy of the database it can read. A
+release that failed is not tried again at night.
+
+```bash
+journalctl -u mango-cloud-update                          # how the last updates went
+sudo sh /usr/local/lib/mango-cloud/install.sh --update    # the same from a terminal
+sudo systemctl disable --now mango-cloud-update.path      # no updates from the dashboard on this server, now and later
+```
+
+In a container, or when the program was put there by hand, the dashboard only says that there is a newer version.
 
 ## The domain
 
@@ -96,7 +116,7 @@ Everything is in `/var/lib/mango-cloud`, readable by the service's user only.
 | | |
 |---|---|
 | `mango-cloud.sqlite3` | people, devices, invites, the shared list of environments, the Planner's boards, GitHub's settings |
-| `backups/` | copies of that database: one a day, those you ask for and one before an update changes it, 7 of each |
+| `backups/` | copies of that database: one a day (`daily-`), those you ask for (`manual-`), those from before an update (`update-`) and what a newer version had when it was taken back (`undone-`), 7 of each |
 | `ssh/` | the server's own SSH key and the host keys it knows |
 | `environments/` | the environments as the server uses them |
 | `tls/` | the certificate |

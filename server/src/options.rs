@@ -32,7 +32,17 @@ pub enum Command {
     /// Sign Lore's tokens with a new key; the old one stays valid for a day
     RotateKey(DataDir),
     /// Copy the database into the backups folder now, beside a running server
-    Backup(DataDir),
+    Backup {
+        #[command(flatten)]
+        data: DataDir,
+        /// For the installer: not one of those someone asked for
+        #[arg(long, hide = true)]
+        before_update: bool,
+    },
+    /// For the installer, when it took an update back and the server is stopped: put back the newest copy this version can read,
+    /// if it can't read the database any more
+    #[command(hide = true)]
+    GoBack(DataDir),
     /// Get a domain to lead to this server: adds the record at Cloudflare, or shows the one to add
     Domain {
         /// Asked for when left out
@@ -81,6 +91,9 @@ pub struct Serve {
     /// Never ask GitHub whether there is a newer release
     #[arg(long, env = "MANGO_CLOUD_NO_UPDATE_CHECK", value_parser = clap::builder::FalseyValueParser::new())]
     pub no_update_check: bool,
+    /// Where the installer's update service says how an update went
+    #[arg(long, env = "MANGO_CLOUD_UPDATER", hide = true)]
+    pub updater: Option<PathBuf>,
 }
 
 /// What `serve` runs with, checked.
@@ -170,6 +183,7 @@ impl Serve {
                 public_url: url.as_str().trim_end_matches('/').to_string(),
                 behind_proxy: self.behind_proxy,
                 update_check: !self.no_update_check,
+                updater: given(self.updater, |p| p.as_os_str().is_empty()),
             },
             listen,
             tls,

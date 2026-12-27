@@ -72,7 +72,7 @@ The release carries these files (for version `X.Y.Z`):
 | Linux | `Mango_X.Y.Z_amd64.AppImage`, `Mango_X.Y.Z_amd64.deb`, `Mango-X.Y.Z-1.x86_64.rpm` |
 | Mango Cloud | `mango-cloud_X.Y.Z_linux_x86_64.tar.gz`, `mango-cloud_X.Y.Z_linux_aarch64.tar.gz` (each with a `.sha256`), `mango-cloud-install.sh` |
 
-`server/install.sh` downloads the server's files by these names: change them in both places together. The checksum proves the download is whole, not who made it; both come from the same release.
+`server/install.sh` downloads the server's files by these names: change them in both places together. The archive also holds that release's own `install.sh`: a server that updates itself hands over to it. The checksum proves the download is whole, not who made it; both come from the same release.
 
 The [install page](../guide/install) links to these names for the version in `package.json`, so they are right as soon as the release is published.
 
