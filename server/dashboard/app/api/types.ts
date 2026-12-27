@@ -75,6 +75,8 @@ export interface UpdateInfo {
   possible: boolean
   /** It looks for newer releases at all. */
   checks: boolean
+  /** When GitHub last said which one is the newest. */
+  checkedAt: number | null
   auto: boolean
   run: { state: 'running' | 'done' | 'failed'; from: string; to: string; reason: string; at: number } | null
 }

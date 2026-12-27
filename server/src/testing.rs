@@ -52,6 +52,14 @@ impl Server {
         self.router = crate::http::router(self.state.clone());
     }
 
+    /// One that looks for newer releases.
+    pub fn with_update_check(&mut self) {
+        let mut config = (*self.state.config).clone();
+        config.update_check = true;
+        self.state.config = std::sync::Arc::new(config);
+        self.router = crate::http::router(self.state.clone());
+    }
+
     /// Someone new; their id.
     pub fn person(&self, handle: &str, name: &str, role: &str) -> String {
         let id = format!("per_{handle}");

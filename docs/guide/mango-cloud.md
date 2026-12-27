@@ -105,7 +105,7 @@ With the [Planner plugin](https://github.com/ReaperMaga/mango/tree/main/plugins/
 
 ## Updates
 
-When there is a newer version, the dashboard's **Overview** and **Settings** say so. The owner can choose **Update now**, or turn on **Update by itself at night** (between 3 and 5, by the server's clock). The server restarts for it, which cuts off open terminals and Lore transfers. The database is copied first, and if the new version doesn't start, the one from before comes back.
+When there is a newer version, the dashboard's **Overview** and **Settings** say so. The server looks once a day; **Check now** beside the version in **Settings** looks at once. The owner can choose **Update now**, or turn on **Update by itself at night** (between 3 and 5, by the server's clock). The server restarts for it, which cuts off open terminals and Lore transfers. The database is copied first, and if the new version doesn't start, the one from before comes back.
 
 The desktop and phone apps update on their own, as before.
 

@@ -20,7 +20,7 @@ pub struct Config {
     pub public_url: String,
     /// A proxy in front does HTTPS and names the visitor in `X-Forwarded-For`.
     pub behind_proxy: bool,
-    /// Whether to look for a newer release once a day.
+    /// Whether to look for a newer release, once a day and when an admin says so.
     pub update_check: bool,
     /// Where root's update service says how it went; none when there is no such service. See [`crate::updates`].
     pub updater: Option<PathBuf>,

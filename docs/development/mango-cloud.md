@@ -234,7 +234,8 @@ hand-written part of Lore's published `.proto` files: changing `LORE_V` means ru
 | | Who | |
 |---|---|---|
 | `GET /api/server` | signed in | `{ version, publicUrl, sshPublicKey, lore: { state, url }, planner: { url }, update: { latest, url } \| null }` |
-| `GET /api/update` | admin | `{ version, update, possible, checks, auto, run: { state: 'running' \| 'done' \| 'failed', from, to, reason, at } \| null }`. `possible`: the installer's update service is there; `checks`: it looks for releases at all; `reason`: `download`, `start`, `not_started`, `other` or empty |
+| `GET /api/update` | admin | `{ version, update, possible, checks, checkedAt, auto, run: { state: 'running' \| 'done' \| 'failed', from, to, reason, at } \| null }`. `possible`: the installer's update service is there; `checks`: it looks for releases at all; `checkedAt`: when GitHub last answered, `null` before; `reason`: `download`, `start`, `not_started`, `other` or empty |
+| `POST /api/update/check` | admin, in the dashboard | ask GitHub now, answered as the `GET`; an answer less than a minute old is used again. `409 no_checks` with `--no-update-check`, `502 no_answer` when GitHub gave none (what was known stays) |
 | `POST /api/update` `PUT …` | owner, in the dashboard | install the newer release now (`409` `no_update`, `no_updater`, `updating`); `{ auto }`: by itself at night. Both answer as the `GET` |
 | `GET /api/backups` `POST /api/backups` | admin | the database's copies, 7 each of the daily ones, those asked for and those made before an update; post makes one, both answer the list: `{ name, size, createdAt }[]` |
 | `GET /api/lore` | signed in | `LoreStatus` |

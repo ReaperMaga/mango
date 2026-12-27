@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import SettingsRow from '~/components/settings/SettingsRow.vue'
 import EnvFact from '~/components/envs/EnvFact.vue'
+import { longAgo, useNow } from '~/utils/time'
 import { useWorkspace } from '~/stores/workspace'
 import { api } from '@/api/http'
 import type { UpdateInfo } from '@/api/types'
 import { useSession } from '@/stores/session'
 
 /**
- * Which version runs, and getting a newer one: the owner has the server do it, now or by itself at night. The server restarts
+ * Which version runs, looking for a newer one, and getting it: the owner has the server do it, now or by itself at night. The server restarts
  * for it, so for a moment nothing answers; once another version does, the page loads anew, as its own code is the old one's.
  */
 const { t } = useI18n()
@@ -15,6 +16,7 @@ const session = useSession()
 const ws = useWorkspace()
 const { data: info, error: readError, loading, load } = useRead(() => api<UpdateInfo>('GET', '/api/update'))
 const { busy, error, run } = useDo()
+const now = useNow()
 const owner = computed(() => session.me?.role === 'owner')
 
 const going = computed(() => info.value?.run?.state === 'running')
@@ -46,19 +48,24 @@ const ask = () => {
     run: () => void run('update', async () => { info.value = await api<UpdateInfo>('POST', '/api/update') }),
   }
 }
+const check = () => run('check', async () => { info.value = await api<UpdateInfo>('POST', '/api/update/check') })
 const setAuto = (auto: boolean) => run('auto', async () => { info.value = await api<UpdateInfo>('PUT', '/api/update', { auto }) })
 </script>
 
 <template>
   <PageState v-if="!info" :error="readError" :busy="loading" @retry="load" />
   <template v-else>
-    <EnvFact :label="t('dashboard.settings.version')" :value="info.update || !info.checks ? info.version : t('dashboard.settings.newest', { version: info.version })">
-      <template v-if="going || info.update" #end>
+    <EnvFact :label="t('dashboard.settings.version')" :value="info.update || !info.checks || !info.checkedAt ? info.version : t('dashboard.settings.newest', { version: info.version })">
+      <template v-if="going || info.update || info.checks" #end>
         <UiStatus v-if="going" tone="busy" role="status">{{ info.run?.to ? t('dashboard.settings.updatingTo', { version: info.run.to }) : t('dashboard.settings.updating') }}</UiStatus>
         <template v-else-if="info.update">
           <UiStatus tone="warn">{{ t('dashboard.settings.updateTo', { latest: info.update.latest }) }}</UiStatus>
           <UiButton v-if="info.possible && owner" size="sm" :loading="busy === 'update'" @click="ask">{{ t('dashboard.settings.updateNow') }}</UiButton>
           <a class="btn btn--ghost btn--sm" :href="info.update.url" target="_blank" rel="noopener noreferrer">{{ info.possible ? t('dashboard.settings.updateNews') : t('dashboard.settings.updateHow') }}</a>
+        </template>
+        <template v-else>
+          <span class="ago" role="status">{{ info.checkedAt ? t('dashboard.settings.checked', { ago: longAgo(info.checkedAt, now) }) : '' }}</span>
+          <UiButton variant="ghost" size="sm" :loading="busy === 'check'" @click="check">{{ t('dashboard.settings.check') }}</UiButton>
         </template>
       </template>
       <template v-if="failed || (info.update && info.possible && !owner && !going)" #below>
@@ -75,6 +82,7 @@ const setAuto = (auto: boolean) => run('auto', async () => { info.value = await 
 
 <style scoped>
 .up { max-width: 72ch; margin: 0; padding: 0 24px 12px; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--fg-muted); text-wrap: pretty; }
+.ago { font-size: var(--text-xs); color: var(--fg-muted); }
 .up--bad { color: var(--ripe-error-fg); }
 @media (max-width: 720px) { .up { padding: 0 16px 12px; } }
 </style>

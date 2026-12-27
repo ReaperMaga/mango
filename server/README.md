@@ -34,9 +34,9 @@ settings stay. [More below](#updates).
 
 ## Updates
 
-Once a day the server asks GitHub whether there is a newer release. The dashboard shows it, and its owner can choose **Update now** under
-**Settings**, or have it done **by itself at night** (between 3 and 5, by the server's clock; off at first). The server restarts for an
-update, which cuts off open terminals and Lore transfers.
+Once a day the server asks GitHub whether there is a newer release, and at once when an admin chooses **Check now** under
+**Settings**. The dashboard shows it, and its owner can choose **Update now** there, or have it done **by itself at night** (between 3
+and 5, by the server's clock; off at first). The server restarts for an update, which cuts off open terminals and Lore transfers.
 
 Mango Cloud runs without root and can't replace itself. It leaves a note that an update is wanted, and a small service of root's
 (`mango-cloud-update`) does the rest: it finds the newest release on GitHub itself, checks it against its checksum, copies the database, installs it and waits until the
