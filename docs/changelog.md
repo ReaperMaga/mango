@@ -2,6 +2,12 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.66.0
+
+### New
+
+- Mango Cloud: check for a new version from the dashboard, with **Check now** in its settings.
+
 ## 0.65.0
 
 ### New
