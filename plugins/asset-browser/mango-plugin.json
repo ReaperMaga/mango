@@ -1,0 +1,11 @@
+{
+  "id": "asset-browser",
+  "name": "Asset Browser",
+  "version": "1.0.0",
+  "description": "Share models, textures and sounds with your team, and look at them without another program.",
+  "author": "Mango",
+  "homepage": "https://github.com/ReaperMaga/mango/tree/main/plugins/asset-browser",
+  "main": "main.js",
+  "styles": "styles.css",
+  "minAppVersion": "0.67.0"
+}
