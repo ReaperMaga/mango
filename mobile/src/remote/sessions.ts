@@ -1,6 +1,9 @@
 import type { CliAgentId } from '~/types/chat'
 
-export type Setup = { agent: CliAgentId; action: 'install' | 'login' }
+export type Setup =
+  | { agent: CliAgentId; action: 'install' | 'login' }
+  /** Lore's own sign-in, for the server at `lore`. */
+  | { lore: string; action: 'login' }
 
 // Same vendor installers as the desktop environment recipes. No command text from a route or chat.
 const install = {
@@ -10,9 +13,30 @@ const install = {
 }
 const login = { claude: ['claude', 'auth', 'login'], codex: ['codex', 'login', '--device-auth'], opencode: ['opencode', 'auth', 'login'] }
 
+const LORE_LOGIN = 'command -v lore >/dev/null 2>&1 || { echo "The Lore CLI is not installed in this environment. Install it from the environment\'s components first."; exit 1; }; exec lore login --no-browser "$1"'
+
+/**
+ * A Lore server's address as a person types it, `lore://` optional: `lore://host[:port]` or `lores://…` (ported from
+ * `parse_server_url` in crates/mango-envs/src/lore_url.rs). Throws for anything else.
+ */
+export function loreServer(typed: string): string {
+  const m = /^(?:(lores?):\/\/)?([a-z0-9.-]+|\[[0-9a-f:.]+\])(?::(\d{1,5}))?\/?$/i.exec(typed.trim())
+  const scheme = (m?.[1] ?? 'lore').toLowerCase()
+  const host = m?.[2]?.toLowerCase() ?? ''
+  const name = host.startsWith('[')
+    ? host.includes(':')
+    : host.length <= 253 && host.split('.').every(l => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(l))
+  const port = m?.[3] ? Number(m[3]) : null
+  if (!m || !name || (port !== null && (port < 1 || port > 65535))) throw new Error('That is not a Lore server address. Use one like lores://lore.example.com:41337.')
+  return `${scheme}://${host}${port === null || port === (scheme === 'lores' ? 443 : 41337) ? '' : `:${port}`}`
+}
+
 export function sessionArgs(setup?: Setup) {
   let args = ['bash', '--noprofile', '--norc', '-i']
-  if (setup) {
+  if (setup && 'lore' in setup) {
+    // No browser there: the CLI prints its page and the code (the desktop's `login_line`). The address is checked and an argument of its own.
+    args = ['bash', '-c', LORE_LOGIN, 'mango-lore', loreServer(setup.lore)]
+  } else if (setup) {
     if (!Object.hasOwn(login, setup.agent)) throw new Error('Unsupported CLI')
     args = setup.action === 'install' ? ['bash', '-o', 'pipefail', '-c', install[setup.agent]] : login[setup.agent]
   }

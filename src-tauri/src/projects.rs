@@ -11,6 +11,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+pub(crate) use mango_envs::lore_url::{is_lore_url, lore_target, LoreNew};
+
 use crate::git::Vcs;
 
 const MAX_RECENT: usize = 30;
@@ -311,27 +313,6 @@ pub async fn forget_project(
         save_recent(&app, &list)?;
     }
     Ok(())
-}
-
-/// A new project's Lore repository: on `server` (`lore://host[:port]`), or only on this computer
-/// (`server` null, `lore repository create --offline`).
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LoreNew {
-    #[serde(default)]
-    pub server: Option<String>,
-    pub repository: String,
-}
-
-/// `lore` (validated) as what to run: the server, if any, and the repository name.
-pub(crate) fn lore_target(lore: &LoreNew) -> Result<(Option<crate::lore_servers::ServerUrl>, String), String> {
-    let server = match lore.server.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        Some(s) => Some(crate::lore_servers::parse_server_url(s)?),
-        None => None,
-    };
-    let name = lore.repository.trim();
-    crate::lore_servers::valid_repo_name(name)?;
-    Ok((server, name.to_string()))
 }
 
 /// `lore repository create` in `dir` (new and empty).
@@ -642,11 +623,6 @@ pub async fn git_clone(
         open_dir(&app, &dir)
     })
     .await
-}
-
-/// A `lore://` or `lores://` address (any case), cloned with `lore` rather than git.
-pub(crate) fn is_lore_url(url: &str) -> bool {
-    crate::lore_servers::strip_scheme(url.trim()).is_some()
 }
 
 /// `lore clone <url> <dir>`, its lines streamed as `clone://progress`. A failed clone leaves no folder

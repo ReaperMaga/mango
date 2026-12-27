@@ -31,16 +31,15 @@ const note = computed(() => {
 function submit() {
   if (!adding.value.length || busy.value) return
   emit('close')
-  // Unity asks which editor, a machine's Lore server where it listens: alone, their own dialog comes instead.
+  // Unity asks which editor: alone, its own dialog comes instead.
   if (adding.value.length === 1 && adding.value[0] === 'unity') return emit('unity')
   void installTools(props.at, adding.value, { versions: Object.fromEntries(Object.entries(versions.value).filter(([id]) => adding.value.includes(id as EnvComponentId))) })
-  if (adding.value.length > 1 && adding.value.includes('lore-server') && envs.host(props.at.hostId)?.machine) envs.dialog = { kind: 'machine-lore', hostId: props.at.hostId }
 }
 </script>
 
 <template>
   <UiDialog :open="open" :title="t('envs.kit.addTo', { name: envLabels(at.hostId, at.instance).label })" :width="560" @close="emit('close')">
-    <EnvToolPicker v-model:picked="picked" v-model:versions="versions" :installed="installed" :machine="!!envs.host(at.hostId)?.machine" />
+    <EnvToolPicker v-model:picked="picked" v-model:versions="versions" :installed="installed" :machine="!!envs.host(at.hostId)?.machine" @away="emit('close')" />
     <template v-if="note" #note>{{ note }}</template>
     <template #footer>
       <UiButton variant="ghost" @click="emit('close')">{{ t('common.actions.cancel') }}</UiButton>

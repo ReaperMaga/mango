@@ -475,7 +475,7 @@ fn user(id: &str) -> String {
 }
 
 /// A keychain error a person can act on. Never the secret: variants that carry its bytes are not shown.
-fn keychain_error(what: &str, e: keyring::Error) -> String {
+pub(crate) fn keychain_error(what: &str, e: keyring::Error) -> String {
     use keyring::Error as E;
     let why = match e {
         E::NoDefaultStore => {
@@ -1182,7 +1182,7 @@ mod tests {
         // The ssh command line of such a run (as `agent_spawn` builds it) has no key either.
         let host = crate::envs::EnvHost {
             id: "h".into(), name: "Lab".into(), ssh: "me@lab".into(), port: None, identity_file: None, incus_remote: None,
-            tailscale: None, public_address: None, direct: None, machine: None,
+            tailscale: None, public_address: None, known_hosts: None, direct: None, machine: None,
         };
         let (program, rest) = start.argv.split_first().unwrap();
         let line = crate::agent_proc::remote::start_line(&host, "dev", "/home/agent/shop", None, "run-1", program, rest).unwrap();

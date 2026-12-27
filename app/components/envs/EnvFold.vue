@@ -21,7 +21,7 @@ const id = useId()
 <style scoped>
 .fold { border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg-inset); }
 .fold:hover { border-color: var(--line-strong); }
-.fold__h { display: grid; grid-template-columns: minmax(0, 1fr) 16px; gap: 8px; align-items: center; width: 100%; height: 30px; padding: 0 7px; border-radius: var(--radius-sm); text-align: left; }
+.fold__h { display: grid; grid-template-columns: minmax(0, 1fr) 16px; gap: 8px; align-items: center; width: 100%; height: calc(var(--h-ctl) - 2px); padding: 0 7px; border-radius: var(--radius-sm); text-align: left; }
 .fold__h svg { width: 16px; height: 16px; stroke-width: 1.75; color: var(--fg-subtle); }
 .is-open .fold__h svg { transform: rotate(180deg); }
 .fold__b { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 12px 11px; border-top: 1px solid var(--line-soft); }

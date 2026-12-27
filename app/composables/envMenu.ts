@@ -6,6 +6,7 @@ import { envState } from '~/composables/envProjects'
 import { toolRows } from '~/composables/envView'
 import { useEnvironments } from '~/stores/environments'
 import { useEnvJobs } from '~/stores/envJobs'
+import { SURFACE } from '~/utils/surface'
 
 /** What opens over an environment's page and over the tool window (EnvDialogs.vue). */
 export type EnvDialogKind = 'tools' | 'unity' | 'share' | 'rename' | 'resize' | 'delete'
@@ -21,7 +22,7 @@ export function envMenu(at: EnvAt, on: { dialog: (kind: EnvDialogKind) => void; 
   const installing = !!jobs.running(placeOf(at), 'setup')
   const up = envState(at.hostId, at.instance).tone === 'ready' && !busy
   const rows = toolRows(at)
-  const desktop = rows.some(r => (r.id === 'desktop' || r.id === 'gpu-desktop') && r.component)
+  const desktop = SURFACE.desktopViewer && rows.some(r => (r.id === 'desktop' || r.id === 'gpu-desktop') && r.component)
   const updateAll = () => installTools(at, rows.filter(r => r.component).map(r => r.id))
 
   const items: MenuItem[] = [

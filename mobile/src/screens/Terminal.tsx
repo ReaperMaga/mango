@@ -30,7 +30,13 @@ function commandsFrom(json: string | null): string[] {
  * A shell in a project's folder, or with `setup` an agent's own installer or sign-in. A project's fills the screen: the
  * output, and at the bottom the keys a phone lacks and one line to type in. A setup's stands in the flow of its sheet.
  */
-export function Terminal({ path, setup, onEnd }: { path: string; setup?: Setup; onEnd?: () => void }) {
+export function Terminal({ path, setup, onEnd, onOutput }: {
+  path: string
+  setup?: Setup
+  onEnd?: (code: number | null) => void
+  /** Each piece of output as it came. */
+  onOutput?: (data: string) => void
+}) {
   const tr = useT()
   const s = useStyles()
   const router = useRouter()
@@ -47,7 +53,12 @@ export function Terminal({ path, setup, onEnd }: { path: string; setup?: Setup; 
   const atEnd = useRef(true)
   const key = 'commands.' + path
 
-  const append = (data: string) => setOutput(old => (old + data).replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '').replace(/\r\n?/g, '\n').slice(-32000))
+  const heard = useRef(onOutput)
+  heard.current = onOutput
+  const append = (data: string) => {
+    heard.current?.(data)
+    setOutput(old => (old + data).replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '').replace(/\r\n?/g, '\n').slice(-32000))
+  }
   useEffect(() => {
     if (setup) return
     let live = true
@@ -68,7 +79,7 @@ export function Terminal({ path, setup, onEnd }: { path: string; setup?: Setup; 
         session.current = null
         setState('disconnected')
         if (code != null) setNote({ code })
-        onEnd?.()
+        onEnd?.(code)
       },
     }, setup).then(proc => {
       if (closed) return proc.kill()

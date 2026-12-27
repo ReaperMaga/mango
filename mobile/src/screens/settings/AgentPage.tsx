@@ -10,7 +10,7 @@ import { useT, type Translate } from '@/i18n'
 import { sayText } from '@/i18n/ofText'
 import { makeStyles, space } from '@/theme'
 import { backend } from '@/remote'
-import { AGENT_HOME } from '@/remote/shell'
+import { AGENT_HOME, isOwner } from '@/remote/shell'
 import type { Setup } from '@/remote/sessions'
 import { Badge, Banner, Button, edge, EmptyState, line, ListRow, ListSection, Select, Sheet, Status, Text } from '@/ui'
 import { ScreenScroll } from '@/screens/Screen'
@@ -24,6 +24,7 @@ import {
 } from './AgentPlaces'
 import { settingsHref } from './sections'
 
+type AgentSetup = Extract<Setup, { agent: CliAgentId }>
 type Shown = ReturnType<typeof useAgentPlace>
 
 /** Which environment's agents are shown, when there are several. */
@@ -121,7 +122,7 @@ export function AgentPage({ agent, wanted }: { agent: CliAgentId; wanted: Wanted
   const known = useAgentStates(st => (place ? st.agents[placeId(place)] : undefined))
   const limits = useAgentStates(st => (place ? st.limits[limitsId(place, agent)] : undefined))
   const [refreshing, setRefreshing] = useState(false)
-  const [setup, setSetup] = useState<Setup | null>(null)
+  const [setup, setSetup] = useState<AgentSetup | null>(null)
 
   const name = AGENTS[agent].name
   const view = agentView(known, agent)
@@ -132,8 +133,8 @@ export function AgentPage({ agent, wanted }: { agent: CliAgentId; wanted: Wanted
   }
   const signIn = () => setSetup({ agent, action: 'login' })
   const install = () => setSetup({ agent, action: 'install' })
-  // A joined environment is someone else's: what is installed there is the owner's to decide.
-  const owner = !!place && !place.env.joined
+  // One someone shared is theirs: what is installed there is the owner's to decide.
+  const owner = !!place && isOwner(place.env)
 
   return (
     <ScreenScroll refreshing={refreshing} onRefresh={() => { void refresh() }}>
@@ -257,7 +258,7 @@ function Limits({ place, agent }: { place: Place; agent: AgentId }) {
 }
 
 /** The vendor's installer or sign-in: first what it will do and the command, then its terminal, then how it went. */
-function SetupSheet({ setup, place, onClose }: { setup: Setup; place: Place; onClose: () => void }) {
+function SetupSheet({ setup, place, onClose }: { setup: AgentSetup; place: Place; onClose: () => void }) {
   const tr = useT()
   const s = useStyles()
   /** Counts the tries, so that each has a terminal of its own; 0 before the first. */

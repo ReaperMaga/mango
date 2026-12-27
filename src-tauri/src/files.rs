@@ -1949,6 +1949,7 @@ mod tests {
             incus_remote: None,
             tailscale: None,
             public_address: None,
+            known_hosts: None,
             direct: Some(EnvDirect {
                 instance: "bench".into(),
                 host_key: String::new(),

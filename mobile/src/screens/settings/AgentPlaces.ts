@@ -205,6 +205,7 @@ export function agentLine(a: AgentAuth | undefined, limits: LimitsAt | undefined
 
 /** The command a setup runs, as it is shown before it starts. */
 export function setupCommand(setup: Setup): string {
+  if ('lore' in setup) return `lore login --no-browser ${setup.lore}`
   const args = sessionArgs(setup)
   return setup.action === 'install' ? args.at(-1)! : args.slice(args.indexOf(setup.agent)).join(' ')
 }

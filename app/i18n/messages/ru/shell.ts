@@ -182,6 +182,7 @@ export const shell: Messages['shell'] = {
     minimize: 'Свернуть',
     restore: 'Восстановить',
     maximize: 'Развернуть',
+    serverNone: 'Не подключено',
   },
   project: {
     newWindow: 'Новое окно',

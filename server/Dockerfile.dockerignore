@@ -1,0 +1,14 @@
+# Only what the image is built from.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!.npmrc
+!app
+!claude-plugins
+!crates
+!server
+**/target
+**/node_modules
+**/.nuxt
+**/.output

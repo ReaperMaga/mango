@@ -1,7 +1,7 @@
 /**
  * The Unity Editor a Unity environment installs (`env_install`'s `unity`): the values checked as the
  * backend checks them (`valid_unity_version`, `valid_unity_changeset`, `UNITY_MODULES` in
- * src-tauri/src/envs/mod.rs), for messages while typing, and what a project or a link says. Plain
+ * crates/mango-envs/src/lib.rs), for messages while typing, and what a project or a link says. Plain
  * Node, no imports but types.
  */
 

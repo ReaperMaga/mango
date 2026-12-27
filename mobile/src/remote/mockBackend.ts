@@ -28,7 +28,7 @@ import { runPreview, type PreviewRepo } from './gitBatch/preview'
 import { createMockRuns, pageMockRuns, type MockRun } from './mockRuns'
 import { pageMockState, withMockState, type MockState } from './mockStates'
 import { parseProjectPath } from './sshBackend'
-import { validInstance, validInstanceDir } from './shell'
+import { isOwner, validInstance, validInstanceDir } from './shell'
 import { safeRef, worktreeFolder } from './git'
 import type {
   Env, EnvRemote, GitChange, GitState, GitWorktree, Instance, InstanceState, RemoteBackend, RemoteChatEntry, RemoteProject, RemotePut,
@@ -378,7 +378,7 @@ export function createMockBackend(
 
     async installComponent(envId, instance, id) {
       const env = envOf(envId)
-      if (!env.server || env.joined) throw new Error('Only the server owner can install components.')
+      if (!isOwner(env)) throw new Error('Only the server owner can install components.')
       if (!Object.hasOwn(components, id)) throw new Error('Unsupported component')
       running(env, instance)
       await wait(2000, 3000)
@@ -475,7 +475,10 @@ export function createMockBackend(
     async forward() { throw new Error('SSH preview requires the mobile app.') },
     async terminal(path, handlers, setup) {
       handlers.onLine('Simulated shell · commands are not executed\n')
-      if (setup) setTimeout(() => handlers.onExit?.(0), 500)
+      if (setup && 'lore' in setup) {
+        setTimeout(() => handlers.onLine('Login at: https://lore.example.com/oidc/device\nCode: KTRW-MHXP\n'), 200)
+        setTimeout(() => handlers.onExit?.(0), 6000)
+      } else if (setup) setTimeout(() => handlers.onExit?.(0), 500)
       return { write: async data => handlers.onLine('$ ' + data.trim() + '\n'), kill: async () => handlers.onExit?.(0), closeStdin: async () => handlers.onExit?.(0) }
     },
     async projectFile(path, tool) {

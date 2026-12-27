@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { ChevronDown } from 'lucide-vue-next'
 import type { EnvComponentId, EnvVersions } from '~/types/ipc'
-import { isAgentTool, TOOL_ORDER } from '~/composables/envView'
+import { INSTALLABLE, isAgentTool, TOOL_ORDER } from '~/composables/envView'
 import { ENV_COMPONENTS, effectiveComponents, envComponentName, envDefaultVersion } from '~/stores/environments'
+import { SURFACE } from '~/utils/surface'
+import SettingsLoreOnServer from '~/components/settings/SettingsLoreOnServer.vue'
 import EnvVersionPicker from './EnvVersionPicker.vue'
 
 /**
@@ -11,6 +13,8 @@ import EnvVersionPicker from './EnvVersionPicker.vue'
  * Node.js and Java have a version to pick. `machine` adds what only a single machine can have.
  */
 const props = defineProps<{ machine?: boolean; installed?: readonly EnvComponentId[] }>()
+/** `away`: a link in it leads to another page of Settings; the dialog around it closes. */
+const emit = defineEmits<{ away: [] }>()
 const picked = defineModel<Set<EnvComponentId>>('picked', { required: true })
 const versions = defineModel<EnvVersions>('versions', { required: true })
 
@@ -18,7 +22,7 @@ const { t } = useI18n()
 const effective = computed(() => new Set(effectiveComponents(picked.value)))
 const has = (id: EnvComponentId) => !!props.installed?.includes(id)
 const groups = computed(() => {
-  const all = TOOL_ORDER.filter(id => props.machine || !ENV_COMPONENTS.find(c => c.id === id)?.machineOnly)
+  const all = TOOL_ORDER.filter(id => (has(id) || INSTALLABLE.includes(id)) && (props.machine || !ENV_COMPONENTS.find(c => c.id === id)?.machineOnly))
   return [
     { title: t('envs.kit.agents'), ids: all.filter(isAgentTool) },
     { title: t('envs.kit.tools'), ids: all.filter(id => !isAgentTool(id)) },
@@ -85,6 +89,7 @@ const versionLabel = (id: EnvComponentId) => versions.value[id] ?? envDefaultVer
         </li>
       </ul>
     </fieldset>
+    <SettingsLoreOnServer v-if="SURFACE.loreClient" class="pick__note" @go="emit('away')" />
   </div>
 </template>
 
@@ -95,6 +100,7 @@ const versionLabel = (id: EnvComponentId) => versions.value[id] ?? envDefaultVer
 .pick__g { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 16px; margin: 0; padding: 0; list-style: none; }
 .pick__g li { position: relative; display: flex; align-items: flex-start; gap: 6px; }
 .pick__g li > :first-child { flex: 0 1 auto; }
+.pick__note { margin: 0; }
 .pick__v { position: absolute; right: 0; top: 2px; }
 .pick__v button { display: inline-flex; align-items: center; gap: 2px; border-radius: var(--radius-xs); font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--fg-subtle); white-space: nowrap; }
 .pick__v button:hover { color: var(--fg); }

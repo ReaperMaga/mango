@@ -34,6 +34,11 @@ describe('what is next for an environment', () => {
     expect(next({ ...all, online: true, status: OK, env: {}, instances: [inst('dev', 'running')] })).toEqual({ kind: 'install', instance: 'dev' })
   })
 
+  it('says that its key is gone before that it cannot be reached', () => {
+    expect(next({ cut: true, status: ERROR })).toEqual({ kind: 'cut' })
+    expect(next({ cut: true, online: false })).toEqual({ kind: 'offline' })
+  })
+
   it('names ended access as the reason it cannot be reached', () => {
     expect(next({ env: shared(NOW), status: ERROR })).toEqual({ kind: 'ended', at: NOW })
     expect(next({ env: shared(NOW + 1), status: ERROR })?.kind).toBe('unreachable')

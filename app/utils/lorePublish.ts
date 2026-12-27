@@ -1,7 +1,7 @@
 /**
  * Publishing a Lore server outside its Incus server (`env_lore_publish`, and the create dialog's
  * `lorePublish`): which address to offer first, and checking what the user typed the way the
- * backend will (`valid_listen_address`, `valid_publish_port` in src-tauri/src/envs/mod.rs).
+ * backend will (`valid_listen_address`, `valid_publish_port` in crates/mango-envs/src/lib.rs).
  * Plain TypeScript, no Vue: tested in tests/lorePublish.test.ts.
  */
 import type { EnvHostAddress } from '../types/ipc'

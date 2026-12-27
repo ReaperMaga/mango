@@ -9,6 +9,7 @@ import { useLore } from '~/stores/lore'
 import { copyText } from '~/utils/clipboard'
 import { ALL_V4, LORE_PORT, defaultLoreAddress, validListenAddress, validPublishPort } from '~/utils/lorePublish'
 import { type LoreSignInDraft, draftFrom, draftValid, firstUserOf, signInFrom, signInWays, validEmail } from '~/utils/loreSignIn'
+import { SURFACE } from '~/utils/surface'
 import EnvFact from './EnvFact.vue'
 import EnvLoreJob from './EnvLoreJob.vue'
 import EnvLorePublishFields from './EnvLorePublishFields.vue'
@@ -165,7 +166,7 @@ const jobRunning = computed(() => !!jobs.running(key.value, 'lore'))
 function run(action: LoreSignInAction, who: string | null = null) {
   if (jobRunning.value) return
   // After a setup or turning it off, the saved entry follows the new address; the page stays, where signing in comes next.
-  void loreSignIn({ hostId: props.hostId, instance: props.instance }, action, { signIn: action === 'setup' ? signInFrom(draft.value) : null, email: who, saved: () => use(false) })
+  void loreSignIn({ hostId: props.hostId, instance: props.instance }, action, { signIn: action === 'setup' ? signInFrom(draft.value) : null, email: who, saved: () => (SURFACE.loreClient ? use(false) : null) })
   signInForm.value = null
 }
 
@@ -183,7 +184,7 @@ function submitUser() {
 /* ---------- this computer's sign-in ---------- */
 
 /** The address this computer signs in to: the published one, once sign-in is on. */
-const hereUrl = computed(() => (signedIn.value ? published.value?.url ?? null : null))
+const hereUrl = computed(() => (SURFACE.loreClient && signedIn.value ? published.value?.url ?? null : null))
 const hereState = computed(() => (hereUrl.value ? loreServers.checkOf(hereUrl.value) : null))
 watch(hereUrl, (url) => { if (url && !loreServers.checkOf(url)) void loreServers.check(url) }, { immediate: true })
 /** What the row says about this computer, and whether it offers to sign in. */
@@ -271,7 +272,7 @@ const outsideAddress = computed(() => {
 <template>
   <SettingsGroup :title="t('envs.lore.title')">
     <template #actions>
-      <UiButton variant="ghost" size="sm" :disabled="!lore?.installed || using" :loading="using" :title="t('envs.lore.useTitle')" @click="use()">{{ t('envs.lore.use') }}</UiButton>
+      <UiButton v-if="SURFACE.loreClient" variant="ghost" size="sm" :disabled="!lore?.installed || using" :loading="using" :title="t('envs.lore.useTitle')" @click="use()">{{ t('envs.lore.use') }}</UiButton>
       <UiMenu :items="moreItems" placement="bottom-end" :width="220" :label="t('envs.machine.loreMore')">
         <template #default="{ toggle, open }">
           <UiIconButton class="ls__menu" size="sm" :label="t('envs.machine.loreMore')" :active="open" aria-haspopup="menu" :aria-expanded="open" @click="toggle"><Ellipsis /></UiIconButton>

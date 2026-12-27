@@ -16,6 +16,7 @@ import SettingsMaintenance from './SettingsMaintenance.vue'
 import SettingsMcp from './SettingsMcp.vue'
 import SettingsNotifications from './SettingsNotifications.vue'
 import SettingsPlugins from './SettingsPlugins.vue'
+import SettingsServer from './SettingsServer.vue'
 import SettingsSearchPage from './SettingsSearchPage.vue'
 import SettingsSearchResults from './SettingsSearchResults.vue'
 import SettingsSection from './SettingsSection.vue'
@@ -52,7 +53,7 @@ type BuiltIn = Exclude<Section, `plugin:${string}`>
 const groups: Array<{ id: 'app' | 'ai' | 'code' | 'mango'; items: BuiltIn[] }> = [
   { id: 'app', items: ['general', 'appearance', 'editor', 'terminal', 'shortcuts', 'notifications', 'voice'] },
   { id: 'ai', items: ['agents', 'behavior', 'mcp'] },
-  { id: 'code', items: ['projects', 'vcs', 'environments'] },
+  { id: 'code', items: ['projects', 'vcs', 'environments', 'server'] },
   { id: 'mango', items: ['plugins', 'archive', 'maintenance'] },
 ]
 
@@ -109,7 +110,7 @@ const searching = computed(() => query.value.trim().length > 0)
 /** Pages searched in place: their matching rows show with their real controls. */
 const liveSections: BuiltIn[] = ['general', 'appearance', 'editor', 'terminal', 'shortcuts', 'notifications', 'voice', 'behavior', 'mcp', 'maintenance']
 /** Pages that only come up as links (lists of things, or work that runs when they open). */
-const linkSections: BuiltIn[] = ['agents', 'projects', 'vcs', 'environments', 'plugins', 'archive', 'changelog']
+const linkSections: BuiltIn[] = ['agents', 'projects', 'vcs', 'environments', 'server', 'plugins', 'archive', 'changelog']
 watch(searching, async (on) => {
   if (!on) return
   await nextTick()
@@ -301,6 +302,7 @@ onBeforeUnmount(() => {
                 <SettingsProjects v-else-if="page === 'projects'" />
                 <SettingsBehavior v-else-if="page === 'behavior'" />
                 <SettingsGeneral v-else-if="page === 'general'" />
+                <SettingsServer v-else-if="page === 'server'" />
                 <SettingsPlugins v-else-if="page === 'plugins'" />
                 <SettingsSection
                   v-else-if="page && pluginPage"

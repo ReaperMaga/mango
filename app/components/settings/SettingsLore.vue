@@ -2,11 +2,11 @@
 import { RefreshCw } from 'lucide-vue-next'
 import { call, openExternal } from '~/composables/useBackend'
 import { useLore } from '~/stores/lore'
-import { useEnvironments } from '~/stores/environments'
 import SettingsGroup from './SettingsGroup.vue'
 import SettingsRow from './SettingsRow.vue'
 import SettingsCliJob from './SettingsCliJob.vue'
 import SettingsLoreForm from './SettingsLoreForm.vue'
+import SettingsLoreOnServer from './SettingsLoreOnServer.vue'
 import SettingsLoreServer from './SettingsLoreServer.vue'
 
 /**
@@ -22,13 +22,6 @@ const props = defineProps<{ active: boolean }>()
 
 const { t } = useI18n()
 const lore = useLore()
-const envs = useEnvironments()
-
-/** A server of one's own: a machine in Environments, with the Lore server picked (Incus or a single machine). */
-function setUpOwn() {
-  envs.dialog = { kind: 'machine', preset: 'lore-server' }
-  envs.openView()
-}
 
 const view = computed<'checking' | 'error' | 'missing' | 'ready'>(() => {
   if (!lore.cli) return lore.cliError && !lore.cliLoading ? 'error' : 'checking'
@@ -135,7 +128,6 @@ async function add(name: string, url: string) {
 <template>
   <SettingsGroup title="Lore" :aside="t('settings.vcs.lore')">
     <template #actions>
-      <UiButton size="sm" variant="ghost" :title="t('lore.machine.ownText')" @click="setUpOwn">{{ t('lore.machine.own') }}</UiButton>
       <UiButton v-if="!adding" size="sm" variant="ghost" @click="startAdd">{{ t('lore.servers.addMore') }}</UiButton>
     </template>
 
@@ -215,12 +207,14 @@ async function add(name: string, url: string) {
       <i18n-t keypath="lore.servers.envNote" scope="global">
         <template #command><span class="m-mono">lore login</span></template>
       </i18n-t>
+      <SettingsLoreOnServer class="own" />
     </template>
   </SettingsGroup>
 </template>
 
 <style scoped>
 .path { font-size: var(--text-xs); }
+.own { margin: 4px 0 0; }
 .bad { color: var(--ripe-error-fg); }
 /* The installer, under the row it belongs to. */
 .under { padding: 0 24px 16px; }

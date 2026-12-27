@@ -10,7 +10,7 @@ import { asAgent, asAgentPlain, inInstance, line } from './shell'
  * like any shared environment, with no change on this side. The link is the same format; the
  * environment is the machine itself, reached at its own SSH server as the agent user. The command
  * lines below are the ones the desktop runs on the machine as its own entry and as a joined link
- * (`src-tauri/src/envs/join.rs`, `a_machine_link_runs_what_the_machine_runs`, asserts the same lines).
+ * (`crates/mango-envs/src/join.rs`, `a_machine_link_runs_what_the_machine_runs`, asserts the same lines).
  */
 
 const hostKey = () =>

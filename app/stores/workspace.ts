@@ -233,7 +233,7 @@ export interface OpenWhereAsk { name: string; answer: (choice: 'this' | 'new' | 
 /** The parts of Settings > Version control. */
 export type VcsPart = 'github' | 'gitlab' | 'lore'
 /** Built-in sections, plus `plugin:<pluginId>.<pageId>` for a settings page a plugin registered (Settings > Plugins when it is gone). */
-export type SettingsSection = 'agents' | 'environments' | 'vcs' | 'terminal' | 'mcp' | 'voice' | 'appearance' | 'general' | 'editor' | 'projects' | 'behavior' | 'notifications' | 'shortcuts' | 'maintenance' | 'archive' | 'changelog' | 'plugins' | `plugin:${string}`
+export type SettingsSection = 'agents' | 'environments' | 'server' | 'vcs' | 'terminal' | 'mcp' | 'voice' | 'appearance' | 'general' | 'editor' | 'projects' | 'behavior' | 'notifications' | 'shortcuts' | 'maintenance' | 'archive' | 'changelog' | 'plugins' | `plugin:${string}`
 /** How Settings > Projects > Environment variables edits a file: as key/value rows or as plain text. */
 export type EnvEditMode = 'fields' | 'raw'
 

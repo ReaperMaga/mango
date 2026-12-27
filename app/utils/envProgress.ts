@@ -2,7 +2,7 @@ import type { EnvComponentId } from '~/types/ipc'
 
 /**
  * How far an install inside an environment is, read from what its script prints: every recipe starts with one
- * section line of its own (`==> Claude Code (install or update)`, `RECIPES` in src-tauri/src/envs/recipes.rs),
+ * section line of its own (`==> Claude Code (install or update)`, `RECIPES` in crates/mango-envs/src/recipes.rs),
  * and setting up a server or launching a container has such lines too. Plain Node, tested in tests/envProgress.test.ts,
  * which holds this table to the scripts.
  */

@@ -21,6 +21,9 @@
     "plugins:check": "vue-tsc --noEmit -p plugins/planner/tsconfig.json",
     "coordinator:build": "node scripts/build-coordinator.ts",
     "coordinator:check": "tsc --noEmit -p app/coordinator/tsconfig.json",
+    "server:dev": "pnpm --dir server/dashboard dev",
+    "server:check": "pnpm --dir server/dashboard typecheck",
+    "server:dashboard": "pnpm --dir server/dashboard build",
     "docs:dev": "vitepress dev docs",
     "docs:build": "vitepress build docs",
     "docs:preview": "vitepress preview docs"

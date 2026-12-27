@@ -537,8 +537,7 @@ pub async fn lsp_install(app: AppHandle, server: String, cols: u16, rows: u16, r
         let plan = servers::plan_for(server, this_os(), installed, &find).ok_or_else(cannot)?;
         let Installer { argv, env } = installer(&search, &plan).ok_or_else(cannot)?;
         let env: Vec<(&str, &str)> = env.iter().map(|(key, value)| (*key, value.as_str())).collect();
-        let state = app.state::<crate::pty::PtyState>();
-        crate::pty::start(app.clone(), &state, None, cols, rows, Some(argv), &env)
+        crate::pty::start(&crate::envs::ctx(&app), None, cols, rows, argv, &env)
     })
     .await
 }

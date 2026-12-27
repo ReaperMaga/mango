@@ -4,9 +4,7 @@ import { createEnvironment } from '~/composables/envActions'
 import { listNames, TOOL_ORDER } from '~/composables/envView'
 import { ENV_IMAGES, effectiveComponents, envComponentName, instanceKey, useEnvironments } from '~/stores/environments'
 import { useEnvJobs } from '~/stores/envJobs'
-import { LORE_PORT, defaultLoreAddress, validListenAddress, validPublishPort } from '~/utils/lorePublish'
 import EnvFold from './EnvFold.vue'
-import EnvLorePublishFields from './EnvLorePublishFields.vue'
 import EnvToolPicker from './EnvToolPicker.vue'
 
 /**
@@ -39,37 +37,25 @@ const sizeOpen = ref(false)
 const toolsOpen = ref(false)
 
 watch(open, (isOpen) => { if (isOpen) init() })
-// Asked for before this page mounted (adding a machine with Incus for a Lore server): start from it too.
+// Asked for before this page mounted: start from it too.
 onMounted(() => { if (open.value) init() })
 function init() {
   const d = envs.dialog?.kind === 'create' ? envs.dialog : null
   hostId.value = d?.hostId ?? ''
-  preset.value = d?.preset ?? null
-  name.value = preset.value ? freeName('lore') : ''
+  name.value = ''
   image.value = ENV_IMAGES[0].id
   customImage.value = ''
   kind.value = 'container'
   cpus.value = memory.value = disk.value = ''
-  const ids: EnvComponentId[] = preset.value ? ['base', 'lore-server'] : ['base', 'claude', 'gh', 'node']
-  if (host.value?.tailscale && !preset.value) ids.push('tailscale')
+  const ids: EnvComponentId[] = ['base', 'claude', 'gh', 'node']
+  if (host.value?.tailscale) ids.push('tailscale')
   picked.value = new Set(ids)
   versions.value = {}
-  // A Lore server made in one go is meant to be reached from this computer too.
-  publish.value = !!preset.value
-  loreAddress.value = ''
-  lorePort.value = String(LORE_PORT)
   touched.value = false
   sizeOpen.value = toolsOpen.value = false
 }
 
 const taken = (n: string) => (envs.instances[hostId.value] ?? []).some(i => i.name === n) || !!jobs.running(instanceKey(hostId.value, n), 'setup')
-/** "lore", or "lore-2" when that is taken. */
-function freeName(base: string) {
-  if (!taken(base)) return base
-  let n = 2
-  while (taken(`${base}-${n}`)) n++
-  return `${base}-${n}`
-}
 
 /* ---------- what it is, and what goes on it ---------- */
 
@@ -97,30 +83,6 @@ const tools = computed(() => {
   return names.length ? listNames(names) : t('envs.create.noTools')
 })
 
-/* ---------- a Lore server: publishing it outside the server ---------- */
-
-const preset = ref<'lore-server' | null>(null)
-const publish = ref(false)
-const loreAddress = ref('')
-const lorePort = ref(String(LORE_PORT))
-const addresses = computed(() => envs.hostAddresses[hostId.value]?.addresses ?? [])
-const addressesNote = ref<string | null>(null)
-const hasLore = computed(() => effective.value.includes('lore-server'))
-const publishing = computed(() => hasLore.value && publish.value)
-
-/** Read the host's addresses once the Lore server is to be published, and offer the safest. */
-watch([open, publishing, hostId], async ([isOpen, pub, id]) => {
-  if (!isOpen || !pub || !id) return
-  try {
-    const a = await envs.loadHostAddresses(id)
-    if (hostId.value !== id) return
-    addressesNote.value = a.note
-    if (!loreAddress.value) loreAddress.value = defaultLoreAddress(a.addresses)
-  } catch {
-    addressesNote.value = t('envs.lore.addressesFailed')
-  }
-})
-
 /* ---------- checking, creating ---------- */
 
 const nameError = computed(() => {
@@ -145,13 +107,12 @@ const cpusError = computed(() => sizeError(cpus.value, 512))
 const memoryError = computed(() => sizeError(memory.value, 4096))
 const diskError = computed(() => sizeError(disk.value, 65536))
 const systemError = computed(() => !!(imageError.value || cpusError.value || memoryError.value || diskError.value))
-const publishError = computed(() => publishing.value && !(validListenAddress(loreAddress.value) && validPublishPort(lorePort.value)))
 const num = (v: string) => (v.trim() ? Number(v) : null)
 
 function submit() {
   touched.value = true
   if (systemError.value) sizeOpen.value = true
-  if (nameError.value || systemError.value || publishError.value || !host.value) return
+  if (nameError.value || systemError.value || !host.value) return
   const at = { hostId: hostId.value, instance: name.value.trim() }
   void createEnvironment({
     hostId: at.hostId,
@@ -165,7 +126,7 @@ function submit() {
     components: effective.value,
     // Only for what gets installed.
     versions: Object.fromEntries(Object.entries(versions.value).filter(([id]) => effective.value.includes(id as EnvComponentId))),
-    lorePublish: publishing.value ? { address: loreAddress.value.trim(), port: Number(lorePort.value.trim()) } : null,
+    lorePublish: null,
   })
   envs.dialog = null
   envs.select(at.hostId, at.instance)
@@ -173,9 +134,8 @@ function submit() {
 </script>
 
 <template>
-  <UiDialog :open="open" :title="preset ? t('envs.create.loreTitle') : t('envs.common.newEnvironment')" :width="560" @close="envs.dialog = null">
+  <UiDialog :open="open" :title="t('envs.common.newEnvironment')" :width="560" @close="envs.dialog = null">
     <form id="env-create-form" class="ec" novalidate @submit.prevent="submit">
-      <p v-if="preset" class="ec__say">{{ t('envs.create.loreLede', { host: host?.name ?? '' }) }}</p>
       <UiField :label="t('envs.common.name')" for="ec-name" :error="touched ? nameError : null">
         <UiInput id="ec-name" v-model="name" data-autofocus placeholder="feature-lab" :invalid="touched && !!nameError" autocomplete="off" autocapitalize="off" spellcheck="false" />
       </UiField>
@@ -210,14 +170,9 @@ function submit() {
       </EnvFold>
 
       <EnvFold v-model:open="toolsOpen" :label="t('envs.create.tools')" :summary="tools">
-        <EnvToolPicker v-model:picked="picked" v-model:versions="versions" />
+        <EnvToolPicker v-model:picked="picked" v-model:versions="versions" @away="envs.dialog = null" />
         <p v-if="effective.includes('tailscale') && !host?.tailscale" class="ec__hint">{{ t('envs.create.tailscaleTags') }}</p>
       </EnvFold>
-
-      <template v-if="hasLore">
-        <UiCheckbox v-model="publish" :hint="`${t('envs.create.publishHint', { host: host?.name ?? '' })} ${t('envs.lore.cloud', { port: lorePort || LORE_PORT })}`">{{ t('envs.create.publish') }}</UiCheckbox>
-        <EnvLorePublishFields v-if="publish" v-model:address="loreAddress" v-model:port="lorePort" id-prefix="ec-lore" :addresses="addresses" :note="addressesNote" :touched="touched" />
-      </template>
     </form>
     <template #note>{{ t('envs.create.signInsLater') }}</template>
     <template #footer>
@@ -229,7 +184,6 @@ function submit() {
 
 <style scoped>
 .ec { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
-.ec__say { margin: 0; color: var(--fg-muted); text-wrap: pretty; }
 .ec__two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .ec__three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .ec__hint { margin: 0; color: var(--fg-subtle); font-size: var(--text-xs); line-height: var(--lh-xs); text-wrap: pretty; }

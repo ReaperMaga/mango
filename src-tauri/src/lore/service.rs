@@ -77,15 +77,7 @@ pub(crate) fn is_unavailable(out: &Output) -> bool {
     !out.ok() && is_unavailable_text(&out.combined())
 }
 
-pub(crate) fn is_unavailable_text(text: &str) -> bool {
-    let text = text.to_ascii_lowercase();
-    text.contains("lore service unavailable")
-        || text.contains("failed to send command to lore service")
-        || text.contains("service is not running")
-        || text.contains("no service is running")
-        || text.contains("no service could be reached or started")
-        || (text.contains("lore service") && (text.contains("not running") || text.contains("unavailable")))
-}
+pub(crate) use mango_envs::lore_url::is_unavailable_text;
 
 fn run(bin: &Path, args: &[&str], timeout: Duration) -> Result<Output, String> {
     let mut cmd = lore_servers::command(bin);

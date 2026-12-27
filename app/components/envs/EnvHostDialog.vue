@@ -2,6 +2,7 @@
 import { isTauri, pickFiles } from '~/composables/useBackend'
 import { sshHostName, sshUser, useEnvironments } from '~/stores/environments'
 import type { EnvHost } from '~/types/ipc'
+import { SURFACE } from '~/utils/surface'
 
 /**
  * Add or edit a master server: how to reach it over SSH, which Incus remote
@@ -264,7 +265,8 @@ function close() {
       <UiField :label="t('envs.common.name')" for="hf-name" :error="errorFor('name')">
         <UiInput id="hf-name" v-model="name" :placeholder="publicPlaceholder" :invalid="!!errorFor('name')" autocomplete="off" spellcheck="false" />
       </UiField>
-      <UiField :label="t('envs.host.keyFile')" for="hf-key" :hint="t('envs.host.keyFileHint')" :error="errorFor('identityFile')">
+      <component :is="SURFACE.keyNote" v-if="SURFACE.keyNote && !password" />
+      <UiField v-if="SURFACE.keyFiles" :label="t('envs.host.keyFile')" for="hf-key" :hint="t('envs.host.keyFileHint')" :error="errorFor('identityFile')">
         <template v-if="canBrowse" #action><UiButton size="sm" variant="ghost" :disabled="password" @click="browseKey">{{ t('envs.host.browse') }}</UiButton></template>
         <UiInput id="hf-key" v-model="identityFile" mono placeholder="~/.ssh/id_ed25519" :invalid="!!errorFor('identityFile')" autocomplete="off" spellcheck="false" :disabled="password" />
       </UiField>

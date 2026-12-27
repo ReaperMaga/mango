@@ -1,7 +1,7 @@
 /**
  * A single machine in Environments (`env_machine_add`) and the Lore server on it (`env_machine_lore`):
- * the SSH destination checked as the backend does (`valid_ssh_dest` in src-tauri/src/envs/mod.rs), the
- * machine's environment name (`instance_name` in src-tauri/src/envs/machine.rs: keep them in step), and
+ * the SSH destination checked as the backend does (`valid_ssh_dest` in crates/mango-envs/src/lib.rs), the
+ * machine's environment name (`instance_name` in crates/mango-envs/src/machine.rs: keep them in step), and
  * the address clients use. Plain TypeScript, no Vue: tested in tests/loreMachine.test.ts.
  */
 import { ALL_V4, ALL_V6, LORE_PORT } from './lorePublish.ts'

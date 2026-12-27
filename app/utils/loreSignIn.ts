@@ -4,7 +4,7 @@ import { LORE_SECURE_DEFAULT_PORT } from './lore.ts'
 /**
  * A Lore server's sign-in as typed (Settings > Version control > Lore > Set up a server, and an environment's Lore server):
  * checked the way the backend does (`valid_domain`, `valid_email`, `valid_github_org`,
- * `valid_github_client_id` and `clean` in src-tauri/src/lore_auth.rs; keep them in step). The backend
+ * `valid_github_client_id` and `clean` in crates/mango-envs/src/lore_auth.rs; keep them in step). The backend
  * checks again: this is for messages while typing. Plain Node testable (tests/loreSignIn.test.ts).
  */
 

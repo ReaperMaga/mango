@@ -35,7 +35,7 @@ function read(path: string): Source {
   }
 }
 
-const app = [...walk(join(root, 'app')), ...walk(join(root, 'plugins/planner/src'))].map(read)
+const app = ['app', 'plugins/planner/src', 'server/dashboard/app', 'server/dashboard/shims'].flatMap(d => walk(join(root, d))).map(read)
 
 /** File -> why it may break the rule. */
 const ALLOWED: Record<string, Record<string, string>> = {
@@ -56,6 +56,7 @@ const ALLOWED: Record<string, Record<string, string>> = {
   },
   sizes: {
     'app/assets/css/tokens.css': 'where sizes are defined',
+    'server/dashboard/app/assets/dashboard.css': 'a phone zooms into a focused field whose text is under 16px',
   },
   shapes: {
     'app/assets/css/tokens.css': 'where shapes are defined',

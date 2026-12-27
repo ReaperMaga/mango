@@ -2,13 +2,19 @@ import { expect, it } from 'vitest'
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:net'
 import { once } from 'node:events'
-import { previewPorts, sessionArgs, tunnelArgs, validPort } from './sessions'
+import { loreServer, previewPorts, sessionArgs, tunnelArgs, validPort } from './sessions'
 
 it('only suggests explicit local HTTP ports and never forwards arbitrary hosts or arguments', () => {
   expect(previewPorts('http://localhost:3000/ http://0.0.0.0:3000 http://127.0.0.1:8081 http://example.com:3030')).toEqual([3000, 8081])
   for (const arg of ['22', '8080;ls', '3000/path', '65536', '', 'hostname:8000']) expect(() => validPort(arg)).toThrow()
   expect(() => tunnelArgs(NaN)).toThrow()
   expect(sessionArgs({ agent: 'codex', action: 'login' }).slice(-3)).toEqual(['codex', 'login', '--device-auth'])
+})
+
+it('signs in to Lore at a checked address, given as an argument of its own', () => {
+  expect(sessionArgs({ lore: 'lores://Lore.example.com:41337', action: 'login' }).slice(-2)).toEqual(['mango-lore', 'lores://lore.example.com:41337'])
+  expect(['lore.example.com:41337', 'lores://h:443', 'lore://[::1]:5', ' h/ '].map(loreServer)).toEqual(['lore://lore.example.com', 'lores://h', 'lore://[::1]:5', 'lore://h'])
+  for (const bad of ['', 'lore://', 'https://h', 'lore://h/repo', 'lore://h;id', 'lore://u@h', '$(id)', '--help', 'h:0', 'lore://-h', 'h?x']) expect(() => loreServer(bad), bad).toThrow(/not a Lore server/)
 })
 
 it.runIf(process.platform === 'linux')('forwards binary bytes through the SSH relay and closes on EOF', async () => {

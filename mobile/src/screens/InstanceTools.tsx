@@ -1,13 +1,15 @@
 import { useState } from 'react'
 import { View } from 'react-native'
-import { CircleStop, Play, Wrench } from 'lucide-react-native'
+import { CircleStop, KeyRound, Play, Wrench } from 'lucide-react-native'
 import { useT } from '@/i18n'
 import { space, useTheme } from '@/theme'
 import { Banner, haptic, icon, ListRow, ListSection, Sheet } from '@/ui'
 import { backend } from '@/remote'
 import { components, type ComponentId } from '@/remote/components'
+import { isOwner } from '@/remote/shell'
 import type { Env, Instance } from '@/remote/types'
 import { ConfirmBox } from './ConfirmBox'
+import { LoreSignIn } from './LoreSignIn'
 import { startable } from './envNext'
 import { messageOf } from './names'
 
@@ -44,7 +46,7 @@ export function usePower(env: Env | null, after: () => Promise<void>): Power {
 }
 
 /** The names of the tools, for the row that offers them: "Node.js, Java, GitHub, GitLab". */
-export function useToolNames(): string {
+function useToolNames(): string {
   const tr = useT()
   return TOOLS.map(id => tr(`envs.components.${id}.name`)).join(', ')
 }
@@ -170,6 +172,24 @@ export function InstanceMenu({ env, inst, power, tools = false, onClose }: {
           : null}
       </ListSection>
     </Sheet>
+  )
+}
+
+/** What can be put into an instance or signed in to there: its tools for who runs it, Lore's sign-in for everyone. */
+export function ToolRows({ env, instance, onTools }: { env: Env; instance: string; onTools: () => void }) {
+  const t = useTheme()
+  const tr = useT()
+  const names = useToolNames()
+  const [lore, setLore] = useState(false)
+  const gray = { size: icon.size, strokeWidth: icon.stroke, color: t.colors.fgSubtle }
+  return (
+    <>
+      <ListSection title={tr('envs.kit.tools')}>
+        {isOwner(env) ? <ListRow title={tr('m.envs.tools')} titleLines={2} leading={<Wrench {...gray} />} accessibilityHint={names} onPress={onTools} /> : null}
+        <ListRow title={tr('m.server.loreSignIn')} leading={<KeyRound {...gray} />} onPress={() => setLore(true)} />
+      </ListSection>
+      {lore ? <LoreSignIn env={env} instance={instance} onClose={() => setLore(false)} /> : null}
+    </>
   )
 }
 
