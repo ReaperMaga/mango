@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
-import { join, relative, sep } from 'node:path'
+import { join, posix } from 'node:path'
 
 /**
  * Mango Cloud's dashboard. It is the desktop's interface where the two do the same thing: `~` is the desktop's `app/`,
@@ -25,16 +25,19 @@ const REPLACED = [
 ]
 const named = Object.fromEntries(REPLACED.map(f => [`~/${f.replace(/\.ts$/, '')}`, join(shims, f)]))
 
+/** As Vite writes paths, on Windows too. */
+const slashed = (path: string) => path.replaceAll('\\', '/')
+
 /** However the desktop's code names a replaced file (`~/…`, `./…`), it gets the shim. */
 const replace = {
   name: 'mango-dashboard-shims',
   enforce: 'pre' as const,
   async resolveId(this: any, source: string, importer: string | undefined, options: any) {
-    if (!/^[./~]/.test(source) && !source.startsWith(shared)) return null
+    if (!/^[./~]/.test(source) && !slashed(source).startsWith(slashed(shared))) return null
     const found = await this.resolve(source, importer, { ...options, skipSelf: true })
-    const file = found?.id.split('?')[0]
-    if (!file?.startsWith(shared + sep)) return found
-    const shim = join(shims, relative(shared, file))
+    const file = found && slashed(found.id.split('?')[0])
+    if (!file?.startsWith(`${slashed(shared)}/`)) return found
+    const shim = slashed(join(shims, posix.relative(slashed(shared), file)))
     return existsSync(shim) ? { ...found, id: shim + found.id.slice(file.length) } : found
   },
 }
