@@ -15,8 +15,8 @@ export interface SidebarRows {
   visible: ComputedRef<Set<string | null>>
   /** Chats with sub-agent chats, forks or called agents under them. */
   hasChildren: ComputedRef<Set<string>>
-  /** The user's own choice per chat: what is under it shown or folded. */
-  subsChoice: Map<string, boolean>
+  /** Show or fold what is under a chat. The choice is kept (`ws.sidebarSubs`). */
+  foldSubs: (id: string, open: boolean) => void
   /** Projects showing all of their chats, not the first few. */
   more: Set<string>
   /** Open or fold a project, or its settled or archived chats. */
