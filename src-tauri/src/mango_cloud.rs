@@ -1,12 +1,12 @@
-//! This computer as a client of a Mango Server someone runs (`server/`, docs/development/mango-server.md): signing it
+//! This computer as a client of a Mango Cloud someone runs (`server/`, docs/development/mango-cloud.md): signing it
 //! in, what the server has, and the calls the page and the environments' sync make. Mango works fully without one.
 //!
 //! The token lives in the OS keychain under the app's identifier, like a provider's key (`providers.rs`), and goes
 //! nowhere but to the server: not to a file, a log, a message or the webview, except the Planner's own token, which the
-//! server makes for the plugin (`mango_server_planner`). Every request is made here, over https (plain http only to this
+//! server makes for the plugin (`mango_cloud_planner`). Every request is made here, over https (plain http only to this
 //! computer), and never follows a redirect, which could carry the token elsewhere.
 //!
-//! What is not secret is in `mango-server.json`: the address, who signed in, this computer's public key and the sync's
+//! What is not secret is in `mango-cloud.json`: the address, who signed in, this computer's public key and the sync's
 //! notes, which belong to the page (`app/utils/serverEnvs.ts`) and are only kept here.
 
 mod envs;
@@ -25,17 +25,17 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 pub use envs::*;
 
-const FILE: &str = "mango-server.json";
+const FILE: &str = "mango-cloud.json";
 /// This computer's own key for the machines a server lets it in to, in Mango's key folder. One server at a time, one key.
-const KEY_FILE: &str = "mango-server";
-const SECRET: &str = "mango-server";
+const KEY_FILE: &str = "mango-cloud";
+const SECRET: &str = "mango-cloud";
 /// The answer is JSON about at most a few hundred environments.
 const ANSWER_MAX: usize = 4 << 20;
 const SYNC_MAX: usize = 4 << 20;
 
 #[derive(Default)]
-pub struct MangoServerState {
-    /// Held while `mango-server.json` changes.
+pub struct MangoCloudState {
+    /// Held while `mango-cloud.json` changes.
     file: Mutex<()>,
     pending: Mutex<Option<Pending>>,
 }
@@ -61,7 +61,7 @@ pub struct Me {
     pub role: String,
 }
 
-/// `mango-server.json`.
+/// `mango-cloud.json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Saved {
@@ -113,7 +113,7 @@ fn save(app: &AppHandle, saved: &Saved) -> Result<(), String> {
 
 /// Change what is saved, under the lock; nothing when this computer is not connected.
 fn update(app: &AppHandle, change: impl FnOnce(&mut Saved)) -> Result<(), String> {
-    let state = app.state::<MangoServerState>();
+    let state = app.state::<MangoCloudState>();
     let _guard = state.file.lock().unwrap_or_else(|e| e.into_inner());
     let Some(mut saved) = load(app)? else { return Ok(()) };
     change(&mut saved);
@@ -121,24 +121,24 @@ fn update(app: &AppHandle, change: impl FnOnce(&mut Saved)) -> Result<(), String
 }
 
 fn connected(app: &AppHandle) -> Result<Saved, String> {
-    load(app)?.ok_or_else(|| "This computer is not connected to a Mango Server. Connect it in Settings > Mango Server.".into())
+    load(app)?.ok_or_else(|| "This computer is not connected to a Mango Cloud. Connect it in Settings > Mango Cloud.".into())
 }
 
 fn secret(app: &AppHandle) -> Result<keyring::Entry, String> {
-    keyring::Entry::new(&app.config().identifier, SECRET).map_err(|e| crate::providers::keychain_error("open the keychain for the Mango Server sign-in", e))
+    keyring::Entry::new(&app.config().identifier, SECRET).map_err(|e| crate::providers::keychain_error("open the keychain for the Mango Cloud sign-in", e))
 }
 
 fn token(app: &AppHandle) -> Result<Option<String>, String> {
     match secret(app)?.get_password() {
         Ok(t) => Ok(Some(t)),
         Err(keyring::Error::NoEntry) => Ok(None),
-        Err(e) => Err(crate::providers::keychain_error("read the Mango Server sign-in from the keychain", e)),
+        Err(e) => Err(crate::providers::keychain_error("read the Mango Cloud sign-in from the keychain", e)),
     }
 }
 
 /// Every window hears that the connection or the shared list changed.
 fn changed(app: &AppHandle) {
-    let _ = app.emit("mango-server://changed", ());
+    let _ = app.emit("mango-cloud://changed", ());
 }
 
 /* ---------- talking to it ---------- */
@@ -175,7 +175,7 @@ fn safe(url: &Url) -> bool {
 
 #[derive(Debug)]
 enum Fail {
-    /// No answer, or one that is not Mango Server's.
+    /// No answer, or one that is not Mango Cloud's.
     Offline(String),
     /// The token is not good any more: revoked, or the person is gone.
     SignedOut,
@@ -186,7 +186,7 @@ impl From<Fail> for String {
     fn from(f: Fail) -> String {
         match f {
             Fail::Offline(m) => m,
-            Fail::SignedOut => "Mango Server no longer knows this computer. Connect it again in Settings > Mango Server.".into(),
+            Fail::SignedOut => "Mango Cloud no longer knows this computer. Connect it again in Settings > Mango Cloud.".into(),
             Fail::Refused { message, .. } => message,
         }
     }
@@ -213,7 +213,7 @@ impl Http {
             // Letting a computer in to a machine is an SSH connection from the server.
             .timeout(Duration::from_secs(60))
             .build()
-            .map_err(|e| format!("Could not reach Mango Server: {e}"))?;
+            .map_err(|e| format!("Could not reach Mango Cloud: {e}"))?;
         Ok(Http { client, url: url.into(), token })
     }
 
@@ -257,13 +257,13 @@ impl Http {
         let error = answer.as_ref().and_then(|a| a.get("error"));
         match error.and_then(|e| e.get("message")).and_then(Value::as_str).map(str::to_string) {
             Some(message) => Err(Fail::Refused { status, message, body: answer.unwrap_or_default() }),
-            None if status.is_server_error() => Err(Fail::Offline(format!("{} answered {status}. Mango Server may be starting, or stopped.", self.host()))),
+            None if status.is_server_error() => Err(Fail::Offline(format!("{} answered {status}. Mango Cloud may be starting, or stopped.", self.host()))),
             None => Err(self.stranger()),
         }
     }
 
     fn stranger(&self) -> Fail {
-        Fail::Offline(format!("{} answers, but not like a Mango Server.", self.host()))
+        Fail::Offline(format!("{} answers, but not like a Mango Cloud.", self.host()))
     }
 
     fn unreachable(&self, e: &reqwest::Error) -> String {
@@ -348,9 +348,9 @@ fn valid_page(page: &str, public_url: &str) -> bool {
 }
 
 /// Start signing this computer in to the server at `url`. The page opens `verificationUrl` and waits with
-/// `mango_server_wait`; no password comes near Mango.
+/// `mango_cloud_wait`; no password comes near Mango.
 #[tauri::command]
-pub async fn mango_server_connect(app: AppHandle, state: State<'_, MangoServerState>, url: String) -> Result<Asked, String> {
+pub async fn mango_cloud_connect(app: AppHandle, state: State<'_, MangoCloudState>, url: String) -> Result<Asked, String> {
     let url = clean_url(&url)?;
     {
         // Before anyone is sent to the browser: without a keychain the sign-in could not be kept.
@@ -390,7 +390,7 @@ pub async fn mango_server_connect(app: AppHandle, state: State<'_, MangoServerSt
 
 /// Wait for the sign-in to be allowed: `connected`, `denied`, `expired`, or `cancelled`.
 #[tauri::command]
-pub async fn mango_server_wait(app: AppHandle, state: State<'_, MangoServerState>) -> Result<&'static str, String> {
+pub async fn mango_cloud_wait(app: AppHandle, state: State<'_, MangoCloudState>) -> Result<&'static str, String> {
     let now = || state.pending.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let Some(asked) = now() else { return Ok("cancelled") };
     let http = Http::new(&asked.url, None)?;
@@ -457,10 +457,10 @@ pub async fn mango_server_wait(app: AppHandle, state: State<'_, MangoServerState
 async fn keep(app: &AppHandle, asked: &Pending, token: String, me: Me, device_id: String) -> Result<(), String> {
     let (app, asked) = (app.clone(), asked.clone());
     blocking(move || {
-        let state = app.state::<MangoServerState>();
+        let state = app.state::<MangoCloudState>();
         let _guard = state.file.lock().unwrap_or_else(|e| e.into_inner());
         let before = load(&app)?;
-        secret(&app)?.set_password(&token).map_err(|e| crate::providers::keychain_error("save the Mango Server sign-in in the keychain", e))?;
+        secret(&app)?.set_password(&token).map_err(|e| crate::providers::keychain_error("save the Mango Cloud sign-in in the keychain", e))?;
         let public_key = envs::write_key(&crate::envs::ctx(&app), &asked.seed)?;
         // The same person on the same server signs in again: what was in step still is.
         let sync = before.filter(|b| b.url == asked.url && b.me.id == me.id).map_or(Value::Null, |b| b.sync);
@@ -475,7 +475,7 @@ fn device_path(id: &str) -> Option<String> {
 }
 
 #[tauri::command]
-pub async fn mango_server_cancel(state: State<'_, MangoServerState>) -> Result<(), String> {
+pub async fn mango_cloud_cancel(state: State<'_, MangoCloudState>) -> Result<(), String> {
     *state.pending.lock().unwrap_or_else(|e| e.into_inner()) = None;
     Ok(())
 }
@@ -492,7 +492,7 @@ pub struct Left {
 /// Sign this computer out. The environments it took from the server go from its list: their key goes with the sign-in.
 /// The user's own stay as they are. Works without the server too.
 #[tauri::command]
-pub async fn mango_server_disconnect(app: AppHandle) -> Result<Left, String> {
+pub async fn mango_cloud_disconnect(app: AppHandle) -> Result<Left, String> {
     let left = match Http::of(&app).await {
         Ok((http, saved)) => match device_path(&saved.device_id) {
             Some(path) => match http.ask(Method::DELETE, &path, None).await {
@@ -507,11 +507,11 @@ pub async fn mango_server_disconnect(app: AppHandle) -> Result<Left, String> {
     };
     let at = app.clone();
     blocking(move || {
-        let state = at.state::<MangoServerState>();
+        let state = at.state::<MangoCloudState>();
         let _guard = state.file.lock().unwrap_or_else(|e| e.into_inner());
         match secret(&at)?.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => {}
-            Err(e) => return Err(crate::providers::keychain_error("remove the Mango Server sign-in from the keychain", e)),
+            Err(e) => return Err(crate::providers::keychain_error("remove the Mango Cloud sign-in from the keychain", e)),
         }
         envs::forget_all(&crate::envs::ctx(&at))?;
         match fs::remove_file(file(&at)?) {
@@ -526,13 +526,13 @@ pub async fn mango_server_disconnect(app: AppHandle) -> Result<Left, String> {
 
 /// The server this computer is connected to, or null. Never the token.
 #[tauri::command]
-pub async fn mango_server_account(app: AppHandle) -> Result<Option<Account>, String> {
+pub async fn mango_cloud_account(app: AppHandle) -> Result<Option<Account>, String> {
     blocking(move || Ok(load(&app)?.map(Account::from))).await
 }
 
 /// Keep the sync's notes (`ServerSync` in the page's `serverEnvs.ts`); every window reads them again.
 #[tauri::command]
-pub async fn mango_server_sync_save(app: AppHandle, sync: Value) -> Result<(), String> {
+pub async fn mango_cloud_sync_save(app: AppHandle, sync: Value) -> Result<(), String> {
     if sync.to_string().len() > SYNC_MAX {
         return Err("The list of shared environments is too long to keep.".into());
     }
@@ -559,7 +559,7 @@ pub struct Look {
 
 /// Look at the server: who this computer is there, its services, and the environments that changed after `since`.
 #[tauri::command]
-pub async fn mango_server_look(app: AppHandle, since: i64) -> Result<Look, String> {
+pub async fn mango_cloud_look(app: AppHandle, since: i64) -> Result<Look, String> {
     match look(&app, since).await {
         Ok(l) => Ok(l),
         Err(Fail::SignedOut) => Ok(Look { state: "signedOut", ..Look::default() }),
@@ -586,7 +586,7 @@ async fn look(app: &AppHandle, since: i64) -> Result<Look, Fail> {
 
 /// An address and a token for the Planner plugin: the server's own for this person and computer, revoked with it.
 #[tauri::command]
-pub async fn mango_server_planner(app: AppHandle) -> Result<Value, String> {
+pub async fn mango_cloud_planner(app: AppHandle) -> Result<Value, String> {
     let (http, _) = Http::of(&app).await?;
     let a = http.ask(Method::POST, "/api/planner/token", None).await?;
     match (field::<String>(&a, "url"), field::<String>(&a, "token")) {

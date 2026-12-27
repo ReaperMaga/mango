@@ -322,7 +322,7 @@ export interface PluginUiComponents {
   Markdown: Component
 }
 
-/** What a plugin does with the Mango Server this computer is connected to: a row on Settings > Mango Server. */
+/** What a plugin does with the Mango Cloud this computer is connected to: a row on Settings > Mango Cloud. */
 export interface PluginServerService {
   id: string
   title: string
@@ -334,7 +334,7 @@ export interface PluginServerService {
   connect(): Awaitable<string | null | void>
 }
 
-/** Since 0.63.0. The Mango Server someone runs, when this computer is connected to it (Settings > Mango Server). */
+/** Since 0.63.0. The Mango Cloud someone runs, when this computer is connected to it (Settings > Mango Cloud). */
 export interface PluginServerApi {
   /** The server and who this computer is signed in as there, or null. Reactive. */
   current(): { url: string; host: string; person: { id: string; handle: string; name: string } } | null

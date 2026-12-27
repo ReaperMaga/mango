@@ -4,7 +4,7 @@ import { call } from '~/composables/useBackend'
 import { envLabels, envState } from '~/composables/envProjects'
 import { effectiveComponents, envComponentName, instanceKey, machineProblem, useEnvironments } from '~/stores/environments'
 import { useEnvJobs } from '~/stores/envJobs'
-import { useMangoServer } from '~/stores/mangoServer'
+import { useMangoCloud } from '~/stores/mangoCloud'
 import { useLore } from '~/stores/lore'
 import { useWorkspace } from '~/stores/workspace'
 import { typedSignIn } from '~/utils/agentCli'
@@ -345,8 +345,8 @@ export function askRemove(hostId: string) {
   if (!host) return
   const only = host.direct?.instance ?? host.machine?.instance ?? null
   const name = host.name
-  const server = useMangoServer()
-  // Taken from Mango Server: only this computer lets go of it. The user's own, shared there, goes from there too.
+  const server = useMangoCloud()
+  // Taken from Mango Cloud: only this computer lets go of it. The user's own, shared there, goes from there too.
   const taken = !!host.knownHosts
   const shared = !taken && !!server.linkOf(hostId)?.shared
   useWorkspace().confirm = {

@@ -14,7 +14,7 @@ import {
 import { backend } from '@/remote'
 import type { AgentAuth } from '@/remote/auth'
 import type { Env } from '@/remote/types'
-import { hostOf } from '@/remote/mangoServer'
+import { hostOf } from '@/remote/mangoCloud'
 import { isOwner } from '@/remote/shell'
 import { useEnvs } from '@/state/envs'
 import { isCutOff, useServer } from '@/state/server'

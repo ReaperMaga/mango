@@ -3,7 +3,7 @@ import { CloudCog, Ellipsis, LogOut, RefreshCw } from 'lucide-vue-next'
 import type { MenuItem } from '~/types/ui'
 import { openExternal } from '~/composables/useBackend'
 import { useEnvironments } from '~/stores/environments'
-import { useMangoServer } from '~/stores/mangoServer'
+import { useMangoCloud } from '~/stores/mangoCloud'
 import { useWorkspace } from '~/stores/workspace'
 import SettingsGroup from './SettingsGroup.vue'
 import SettingsItem from './SettingsItem.vue'
@@ -13,13 +13,13 @@ import SettingsServerEnvs from './SettingsServerEnvs.vue'
 import SettingsServerServices from './SettingsServerServices.vue'
 
 /**
- * Settings > Mango Server: the server someone runs for their computers and their team, when there is one. Without it the
+ * Settings > Mango Cloud: the server someone runs for their computers and their team, when there is one. Without it the
  * page is a sentence and an address; connected, it shows the server, its services and the environments shared through it.
  */
-const GUIDE = 'https://github.com/ReaperMaga/mango/blob/main/docs/guide/mango-server.md'
+const GUIDE = 'https://github.com/ReaperMaga/mango/blob/main/docs/guide/mango-cloud.md'
 
 const { t } = useI18n()
-const server = useMangoServer()
+const server = useMangoCloud()
 const envs = useEnvironments()
 const ws = useWorkspace()
 
@@ -44,7 +44,7 @@ const status = computed(() => {
 })
 const meta = computed(() => {
   const me = server.account?.me
-  return me ? [`${me.name} (@${me.handle})`, t(`settings.server.roles.${me.role}`), server.look?.version && `Mango Server ${server.look.version}`] : []
+  return me ? [`${me.name} (@${me.handle})`, t(`settings.server.roles.${me.role}`), server.look?.version && `Mango Cloud ${server.look.version}`] : []
 })
 
 const disconnectError = ref<string | null>(null)

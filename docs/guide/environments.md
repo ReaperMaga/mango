@@ -2,7 +2,7 @@
 
 Run agents on your own Linux machines, reached over SSH: a single machine as one environment, or [Incus](https://linuxcontainers.org/incus/) containers and VMs on a server. A project in an environment works like one on your computer: chats, the terminal, Changes, Files, Pull requests and the browser all work there. Other computers and the [phone app](./ios) can pick up the same chats.
 
-Nothing of Mango's keeps running there. Every action is one `ssh` call, and Mango never sees a password. To have the same list on all your computers, and share it with your team, there is the optional [Mango Server](./mango-server#environments).
+Nothing of Mango's keeps running there. Every action is one `ssh` call, and Mango never sees a password. To have the same list on all your computers, and share it with your team, there is the optional [Mango Cloud](./mango-cloud#environments).
 
 Everything starts in **Settings > Environments** (also **Environments** in the command palette and on the welcome screen). The page lists your machines with their environments under them, and what others share with you under **Shared with you**. Each row says how it stands: ready, stopped, or how many sign-ins are missing.
 
@@ -195,4 +195,4 @@ Apart from that one port, which only your click adds, nothing on the machine is 
 
 ## Lore servers
 
-Lore servers are installed on [Mango Server](./mango-server). One an older Mango set up on a machine or in an environment keeps running, with its own section on that page: see [Lore](./lore#lore-servers-set-up-by-an-older-mango).
+Lore servers are installed on [Mango Cloud](./mango-cloud). One an older Mango set up on a machine or in an environment keeps running, with its own section on that page: see [Lore](./lore#lore-servers-set-up-by-an-older-mango).

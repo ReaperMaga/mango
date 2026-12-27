@@ -1,4 +1,4 @@
-# Mango Server
+# Mango Cloud
 
 One program people may install on a Linux server of their own. It has a dashboard in the browser and holds what is worth
 having in one place: the list of environments, a Lore server, and the Planner's shared boards. **Mango works fully without it.**
@@ -12,7 +12,7 @@ This page is the contract its parts are built against. Change it in the same com
 | Environments: add machine, create, components, sign-ins, shares, terminals | yes, by itself | the same, from the server | as before |
 | Install, update, publish a **Lore server** | no | yes, a page of its own | no |
 | `lore login` on this device | yes | no | inside an environment |
-| Sign in to Mango Server, take its environments | yes | | yes |
+| Sign in to Mango Cloud, take its environments | yes | | yes |
 | People, invites, devices, backups | no | yes | no |
 
 A Lore server an older Mango put in an environment or on a machine keeps running. The desktop still shows it, signs in to it,
@@ -22,14 +22,14 @@ restarts, updates, publishes and removes it; only installing a new one is gone.
 
 ```
 crates/mango-envs/   the environments' backend, shared: the desktop's Tauri commands and the server both call it
-server/              mango-server (Rust, axum, SQLite): one binary, the dashboard embedded
+server/              mango-cloud (Rust, axum, SQLite): one binary, the dashboard embedded
   src/api.rs         ApiError, ApiResult          src/state.rs   AppState, Config
   src/db.rs          Db: one SQLite file; each module owns its tables and exports SCHEMA (its steps, below)
   src/auth.rs        Person, Role, Caller, Admin (extractors); may become a folder
   src/oidc.rs        the OpenID Connect issuer the Lore CLI signs in with
   src/lore.rs        the Lore server: a pinned loreserver run as a child process
   src/planner.rs     plugins/planner/server/PROTOCOL.md, under /planner
-  src/domain.rs      `mango-server domain`: the questions, Cloudflare's API, where a name leads
+  src/domain.rs      `mango-cloud domain`: the questions, Cloudflare's API, where a name leads
   src/envs.rs        /api/call, /api/events, /api/sync
   dashboard/         a Nuxt SPA that uses the desktop's tokens, controls and environment components through `~`
 ```
@@ -108,7 +108,7 @@ password (they came by GitHub) sets one without `currentPassword`. A new passwor
 
 `lore login` uses the same page (`kind: 'lore'`) through the OIDC endpoints.
 
-**Signing in with GitHub** proves who someone is to Mango Server; everything after it (sessions, devices, Lore, the Planner) is the same.
+**Signing in with GitHub** proves who someone is to Mango Cloud; everything after it (sessions, devices, Lore, the Planner) is the same.
 The owner registers a GitHub OAuth app of their own with the callback `<publicUrl>/api/auth/github/callback`.
 
 | | Who | |
@@ -190,7 +190,7 @@ The OIDC issuer is `<publicUrl>/oidc`. Access tokens are ES256 JWTs for one hour
 `aud: ["https://<host>"]` (the CLI sends a token only to a host its `aud` names). Every `lore login` gets a refresh token of its own, rotated on use;
 a second login never ends the first. A login unused for 90 days ends. Revoking a device stops its renewals at once, but an access token it already holds is good until it
 runs out: up to an hour. Admins' tokens also carry `lore: ["admin", "push-protected", "obliterate"]`, Lore's own rights beyond reading and writing.
-`mango-server rotate-key` signs with a new key; the old one stays published for a day.
+`mango-cloud rotate-key` signs with a new key; the old one stays published for a day.
 
 Lore's server answers a push before it is on the disk and writes 1 to 2 seconds later (its default is 10). Stopped or restarted it writes everything first; killed
 outright or without power in that moment, it forgets the push, and the computer that pushed may not be able to push on by itself.
@@ -206,11 +206,11 @@ reached as its `agent` user. It reads the list only: adding machines and everyth
 
 ## Running it
 
-`server/install.sh` (released as `mango-server-install.sh`) installs and updates it as a systemd service; [`server/README.md`](https://github.com/ReaperMaga/mango/blob/main/server/README.md)
-is the page for people who run one. Without `--domain` it runs `mango-server domain --write FILE` for the name and its DNS record. A Cloudflare token
+`server/install.sh` (released as `mango-cloud-install.sh`) installs and updates it as a systemd service; [`server/README.md`](https://github.com/ReaperMaga/mango/blob/main/server/README.md)
+is the page for people who run one. Without `--domain` it runs `mango-cloud domain --write FILE` for the name and its DNS record. A Cloudflare token
 typed there stays in that process: never in a file, a log, an error or a command line. `/planner` is a page of the dashboard, everything below it the Planner's protocol.
 
-Everything is in one folder (`/var/lib/mango-server`), under a user of its own, without root: Lore's server is a child process, not a system
+Everything is in one folder (`/var/lib/mango-cloud`), under a user of its own, without root: Lore's server is a child process, not a system
 service. HTTPS is built in: a Let's Encrypt certificate over port 443 (TLS-ALPN, so port 80 is not needed), a certificate
 given as files, or plain HTTP on loopback for trying it out and behind a proxy. Lore uses the same certificate. The server refuses to
 listen on anything but loopback without HTTPS, unless a flag says a proxy in front does it.

@@ -1,9 +1,9 @@
 /**
- * The planner's own client against a real Mango Server: set up, two computers signed in, a board they share, and one of them
- * revoked. Skipped unless `MANGO_SERVER` names the program:
+ * The planner's own client against a real Mango Cloud: set up, two computers signed in, a board they share, and one of them
+ * revoked. Skipped unless `MANGO_CLOUD` names the program:
  *
  *   (cd server && cargo build)
- *   MANGO_SERVER=server/target/debug/mango-server node --test tests/mangoServerLive.test.ts
+ *   MANGO_CLOUD=server/target/debug/mango-cloud node --test tests/mangoCloudLive.test.ts
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -16,7 +16,7 @@ import { join, resolve } from 'node:path'
 import { RemoteSource } from '../plugins/planner/src/data/remote.ts'
 import type { SourceDoc, SourceOp } from '../plugins/planner/src/data/source.ts'
 
-const BIN = process.env.MANGO_SERVER && resolve(process.env.MANGO_SERVER)
+const BIN = process.env.MANGO_CLOUD && resolve(process.env.MANGO_CLOUD)
 
 async function until(what: () => boolean, ms = 5000) {
   const end = Date.now() + ms
@@ -40,8 +40,8 @@ function publicKey(): string {
   return `ssh-ed25519 ${Buffer.concat([field(Buffer.from('ssh-ed25519')), field(raw)]).toString('base64')}`
 }
 
-test('two computers share boards through Mango Server', { skip: !BIN && 'MANGO_SERVER is not set' }, async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'mango-server-'))
+test('two computers share boards through Mango Cloud', { skip: !BIN && 'MANGO_CLOUD is not set' }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'mango-cloud-'))
   const port = await freePort()
   const url = `http://localhost:${port}`
   const server = spawn(BIN!, ['serve', '--data-dir', dir, '--public-url', url, '--listen', `127.0.0.1:${port}`, '--no-update-check'], { stdio: ['ignore', 'pipe', 'pipe'] })
@@ -71,7 +71,7 @@ test('two computers share boards through Mango Server', { skip: !BIN && 'MANGO_S
   }
 
   for (let i = 0; !await fetch(`${url}/api/state`).then(r => r.ok, () => false); i++) {
-    if (i > 100 || server.exitCode !== null) throw new Error(`Mango Server did not start.\n${log}`)
+    if (i > 100 || server.exitCode !== null) throw new Error(`Mango Cloud did not start.\n${log}`)
     await new Promise(r => setTimeout(r, 50))
   }
   const code = execFileSync(BIN!, ['setup-code', '--data-dir', dir], { encoding: 'utf8' }).trim()

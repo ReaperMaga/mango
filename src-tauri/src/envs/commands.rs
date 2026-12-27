@@ -1,5 +1,5 @@
 //! The environments' Tauri commands: each hands its arguments to the same function in `mango_envs`, which
-//! Mango Server runs too.
+//! Mango Cloud runs too.
 
 use mango_envs::Ctx;
 use tauri::State;

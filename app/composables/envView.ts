@@ -20,7 +20,7 @@ export const TOOL_ORDER: readonly EnvComponentId[] = [
   'claude', 'codex', 'opencode', 'gh', 'glab', 'lore', 'node', 'java', 'docker', 'chromium', 'desktop', 'gpu-desktop', 'unity', 'tailscale', 'lore-server',
 ]
 /**
- * The tools to pick for an environment. A Lore server is not one: Mango Server has its own. One an older Mango set up in an
+ * The tools to pick for an environment. A Lore server is not one: Mango Cloud has its own. One an older Mango set up in an
  * environment or on a machine stays in the list of what is there, and is looked after as before.
  */
 export const INSTALLABLE: readonly EnvComponentId[] = TOOL_ORDER.filter(id => id !== 'lore-server')

@@ -13,7 +13,7 @@ const FILES = [
   'src-tauri/tauri.conf.json', 'src-tauri/Cargo.toml', 'src-tauri/Cargo.lock', 'server/Cargo.toml', 'server/Cargo.lock',
 ]
 
-test('a bump sets every copy of the version, Mango Server\'s included', (t) => {
+test('a bump sets every copy of the version, Mango Cloud\'s included', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'mango-version-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   for (const file of FILES) {
@@ -33,7 +33,7 @@ test('a bump sets every copy of the version, Mango Server\'s included', (t) => {
 
   assert.equal(run('987.6.5').status, 0)
   assert.equal(run('--check').status, 0)
-  for (const [file, name] of [['src-tauri/Cargo.lock', 'mango'], ['server/Cargo.lock', 'mango-server']]) {
+  for (const [file, name] of [['src-tauri/Cargo.lock', 'mango'], ['server/Cargo.lock', 'mango-cloud']]) {
     assert.ok(read(file!).includes(`name = "${name}"\nversion = "987.6.5"`), file)
   }
   // One line of each lock file, so no dependency was taken for Mango.

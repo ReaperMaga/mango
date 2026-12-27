@@ -6,9 +6,9 @@
 //! IncusOS hosts through an Incus remote). Sign-in is the user's own SSH
 //! setup (keys, agent, `~/.ssh/config`); Mango never sees a password.
 //!
-//! Shared by the desktop app (`src-tauri/src/envs/`, thin Tauri commands) and Mango Server (`server/`), so
+//! Shared by the desktop app (`src-tauri/src/envs/`, thin Tauri commands) and Mango Cloud (`server/`), so
 //! there is no Tauri here: what a command needs from the program around it is its [`Ctx`].
-//! [`dispatch()`] runs a command by name; docs/development/mango-server.md is the contract.
+//! [`dispatch()`] runs a command by name; docs/development/mango-cloud.md is the contract.
 //!
 //! - `ssh`:     building and running `ssh … incus …` command lines, quoting
 //! - `hosts`:   the saved masters (`environments.json`), validation, probing
@@ -84,7 +84,7 @@ pub struct EnvHost {
     /// port (a machine's: its SSH server's port); `None` uses the host name of `ssh`.
     #[serde(default)]
     pub public_address: Option<String>,
-    /// Set for one taken from Mango Server: a `known_hosts` file of Mango's own with the host keys the server
+    /// Set for one taken from Mango Cloud: a `known_hosts` file of Mango's own with the host keys the server
     /// knows it by (under the name `ssh::pin_name`). Nothing else is accepted, and ssh never asks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub known_hosts: Option<String>,

@@ -76,7 +76,7 @@ pub struct LoreStatus {
     pub progress: Option<Progress>,
 }
 
-/// What survives a restart of Mango Server.
+/// What survives a restart of Mango Cloud.
 #[derive(Debug, Clone, PartialEq)]
 struct Saved {
     /// The installed release; none when there is no Lore server.
@@ -210,7 +210,7 @@ async fn order(state: &AppState, admin: Caller, make: impl FnOnce(oneshot::Sende
         return Err(ApiError::new(StatusCode::CONFLICT, "installing", "The Lore server is being installed. Wait until that is done."));
     }
     let (done, answer) = oneshot::channel();
-    let gone = || ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "stopping", "Mango Server is stopping.");
+    let gone = || ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "stopping", "Mango Cloud is stopping.");
     state.lore.0.orders.send((admin.clone(), make(done))).await.map_err(|_| gone())?;
     match answer.await {
         Ok(answer) => answer?,

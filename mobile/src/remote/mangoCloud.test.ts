@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { allowPage, createServerClient, serverAddress, SignedOut } from './mangoServer'
+import { allowPage, createServerClient, serverAddress, SignedOut } from './mangoCloud'
 
 const AT = 'https://mango.example.com'
 const ME = { id: 'per_1', handle: 'maria', name: 'Maria', role: 'admin' }
@@ -18,7 +18,7 @@ function server(answers: Record<string, [number, unknown] | (() => [number, unkn
   return { asked, client: createServerClient(send as unknown as typeof fetch) }
 }
 
-describe('the address of a Mango Server', () => {
+describe('the address of a Mango Cloud', () => {
   it('is cleaned up from what a person types or copies', () => {
     expect(serverAddress(' Mango.Example.com ')).toBe(AT)
     expect(serverAddress('https://mango.example.com:443/devices?all=1#x')).toBe(AT)
@@ -39,7 +39,7 @@ describe('the address of a Mango Server', () => {
   })
 })
 
-describe('asking a Mango Server', () => {
+describe('asking a Mango Cloud', () => {
   it('sends the token only with what needs it, refuses redirects and sends no cookies', async () => {
     const { client, asked } = server({
       '/api/state': [200, { ...STATE, me: ME }], '/api/sync/envs?since=0': [200, { rev: 1, envs: [] }], '/api/lore': [200, { state: 'running', url: 'lores://mango.example.com:41337' }],
@@ -61,10 +61,10 @@ describe('asking a Mango Server', () => {
     const e = await broken.look({ url: AT, token: 'mgs_secret' }).catch(x => x as Error)
     expect(`${(e as Error).message} ${(e as Error).stack}`).not.toContain('mgs_secret')
   })
-  it('tells a Mango Server from anything else, and from one at another address', async () => {
+  it('tells a Mango Cloud from anything else, and from one at another address', async () => {
     await expect(server({ '/api/state': [200, STATE] }).client.check(AT)).resolves.toBeUndefined()
-    await expect(server({ '/api/state': [200, '<html>'] }).client.check(AT)).rejects.toThrow('mango.example.com is not a Mango Server.')
-    await expect(server({ '/api/state': [404, 'nope'] }).client.check(AT)).rejects.toThrow('is not a Mango Server')
+    await expect(server({ '/api/state': [200, '<html>'] }).client.check(AT)).rejects.toThrow('mango.example.com is not a Mango Cloud.')
+    await expect(server({ '/api/state': [404, 'nope'] }).client.check(AT)).rejects.toThrow('is not a Mango Cloud')
     await expect(server({ '/api/state': [502, 'bad gateway'] }).client.check(AT)).rejects.toThrow('answered with an error (502)')
     await expect(server({ '/api/state': [200, { ...STATE, needsSetup: true }] }).client.check(AT)).rejects.toThrow('not set up yet')
     await expect(server({ '/api/state': [200, { ...STATE, publicUrl: 'https://other.example' }] }).client.check(AT)).rejects.toThrow('reached at https://other.example.')

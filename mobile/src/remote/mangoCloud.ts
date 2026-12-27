@@ -1,9 +1,9 @@
-import type { ServerPerson, SyncedEnv } from '~/types/mangoServer'
+import type { ServerPerson, SyncedEnv } from '~/types/mangoCloud'
 import { readEntries } from '~/utils/serverEnvs'
 import { hasControl } from './shell'
 
 /**
- * Mango Server as the phone asks it (docs/development/mango-server.md): signing the phone in, who is signed in, the
+ * Mango Cloud as the phone asks it (docs/development/mango-cloud.md): signing the phone in, who is signed in, the
  * environments' list and access to one. Plain requests, no state: that is `state/server.ts`.
  *
  * The token goes nowhere but to the server's own address: over https only (plain http is for this device itself, in
@@ -12,7 +12,7 @@ import { hasControl } from './shell'
 
 /** The server's own word that this phone is not signed in there (any more). */
 export class SignedOut extends Error {
-  constructor() { super('This phone is no longer signed in to Mango Server.') }
+  constructor() { super('This phone is no longer signed in to Mango Cloud.') }
 }
 
 /** Where the server is, and the token that opens it. */
@@ -38,7 +38,7 @@ export interface Seen {
 export interface Access { user: string; hostKeys: string[] }
 
 export interface ServerClient {
-  /** Whether a Mango Server answers there, at this very address. */
+  /** Whether a Mango Cloud answers there, at this very address. */
   check(url: string): Promise<void>
   start(url: string, name: string, publicKey: string): Promise<Started>
   poll(url: string, deviceCode: string): Promise<Polled>
@@ -62,7 +62,7 @@ export function serverAddress(typed: string, loopback = false): string {
   if (!m || text.length > 500 || (port !== null && (port < 1 || port > 65535))) throw new Error('That is not an address. Use one like https://mango.example.com.')
   const scheme = (m[1] ?? 'https').toLowerCase()
   const host = m[2]!.toLowerCase()
-  if (scheme === 'http' && !(loopback && LOOPBACK.test(host))) throw new Error('Mango Server needs https here, so that nobody can read the sign-in on its way.')
+  if (scheme === 'http' && !(loopback && LOOPBACK.test(host))) throw new Error('Mango Cloud needs https here, so that nobody can read the sign-in on its way.')
   return `${scheme}://${host}${port === null || port === (scheme === 'https' ? 443 : 80) ? '' : `:${port}`}`
 }
 
@@ -121,7 +121,7 @@ export function createServerClient(send: typeof fetch): ServerClient {
     throw Object.assign(notMango(url), { status })
   }
 
-  const notMango = (url: string) => new Error(`${hostOf(url)} is not a Mango Server.`)
+  const notMango = (url: string) => new Error(`${hostOf(url)} is not a Mango Cloud.`)
   const odd = (url: string) => new Error(`${hostOf(url)} gave an answer this version of Mango does not understand. Update Mango.`)
   const refused = (e: unknown, ...statuses: number[]) => statuses.includes((e as { status?: number }).status ?? 0)
 
@@ -135,7 +135,7 @@ export function createServerClient(send: typeof fetch): ServerClient {
     async check(url) {
       const s = await state(url)
       if (s.needsSetup) throw new Error(`${hostOf(url)} is not set up yet. Open it in a browser first.`)
-      if (s.publicUrl !== url) throw new Error(`This Mango Server is reached at ${s.publicUrl}. Use that address.`)
+      if (s.publicUrl !== url) throw new Error(`This Mango Cloud is reached at ${s.publicUrl}. Use that address.`)
     },
 
     async start(url, name, publicKey) {

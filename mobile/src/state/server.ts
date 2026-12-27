@@ -1,8 +1,8 @@
 import { randomUUID } from 'expo-crypto'
 import { create } from 'zustand'
-import type { ServerPerson } from '~/types/mangoServer'
+import type { ServerPerson } from '~/types/mangoCloud'
 import { backend } from '@/remote'
-import { createServerClient, readPerson, serverAddress, SignedOut, type Polled, type Seen, type ServerClient } from '@/remote/mangoServer'
+import { createServerClient, readPerson, serverAddress, SignedOut, type Polled, type Seen, type ServerClient } from '@/remote/mangoCloud'
 import { mockServer, seedServer } from '@/remote/mockServer'
 import { endpointFrom } from '@/remote/serverEnvs'
 import type { Env } from '@/remote/types'
@@ -11,7 +11,7 @@ import { useEnvs } from './envs'
 import { secrets } from './secrets'
 
 /**
- * This phone as a client of a Mango Server (Settings > Mango Server): signing it in, what the server has for it, and the
+ * This phone as a client of a Mango Cloud (Settings > Mango Cloud): signing it in, what the server has for it, and the
  * environments taken from there. The token and what a waiting sign-in needs are in the Keychain (`secrets`), never in
  * this state; the phone's one key for the server is `ssh`'s. Whoever draws this sees neither.
  */
@@ -231,7 +231,7 @@ export function createServerStore({ client, loopback, deviceName }: ServerDeps) 
 
       async connect(typed) {
         await get().load()
-        if (account?.token) throw new Error('This phone is connected to a Mango Server already. Disconnect it first.')
+        if (account?.token) throw new Error('This phone is connected to a Mango Cloud already. Disconnect it first.')
         const url = serverAddress(typed, loopback)
         const mine = ++attempt
         if (waiting) await stopWaiting(null)
@@ -297,7 +297,7 @@ export function createServerStore({ client, loopback, deviceName }: ServerDeps) 
         const at = signedIn()
         const { keyId } = account!
         const data = get().seen?.envs?.find(e => e.id === envId)?.data
-        if (!data) throw new Error('That environment is no longer on Mango Server. Pull down to refresh the list.')
+        if (!data) throw new Error('That environment is no longer on Mango Cloud. Pull down to refresh the list.')
         if (get().taking) throw new Error('Mango is still adding another environment.')
         set({ taking: envId })
         try {
@@ -351,7 +351,7 @@ export const nameDevice = (label: () => string) => { deviceLabel = label }
 if (!real) void seedServer(secrets)
 
 /**
- * An environment from Mango Server this phone can't open any more: it was disconnected, or signed in anew and not let in
+ * An environment from Mango Cloud this phone can't open any more: it was disconnected, or signed in anew and not let in
  * again since. False while that is not known, and while a sign-in that ended may still be a door left open.
  */
 export function isCutOff(env: Env, st: Pick<ServerState, 'loaded' | 'account'>): boolean {

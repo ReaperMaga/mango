@@ -1,6 +1,6 @@
-# Mango Server
+# Mango Cloud
 
-Mango Server is a program you can install on a Linux server of your own. It keeps in one place what is worth sharing between your computers, your phone and your team: the list of [environments](./environments), a [Lore](./lore) server, and the Planner's shared boards. It has a dashboard in the browser.
+Mango Cloud is a program you can install on a Linux server of your own. It keeps in one place what is worth sharing between your computers, your phone and your team: the list of [environments](./environments), a [Lore](./lore) server, and the Planner's shared boards. It has a dashboard in the browser.
 
 **It is optional.** Mango works fully without it, and everything on your computer keeps working while the server can't be reached.
 
@@ -9,7 +9,7 @@ Mango Server is a program you can install on a Linux server of your own. It keep
 You need a Linux server with systemd, a domain, and port 443 open:
 
 ```bash
-curl -fsSL https://github.com/ReaperMaga/mango/releases/latest/download/mango-server-install.sh -o install.sh
+curl -fsSL https://github.com/ReaperMaga/mango/releases/latest/download/mango-cloud-install.sh -o install.sh
 sudo sh install.sh
 ```
 
@@ -17,13 +17,15 @@ It asks for the domain and helps you point it at the server: if Cloudflare manag
 
 ## Connect this computer
 
-1. Open **Settings > Mango Server**, enter the server's address and choose **Connect**. The address must be `https`, except for a server on this same computer.
+1. Click the cloud at the right of the title bar, or open **Settings > Mango Cloud**. Enter the server's address and choose **Connect**. The address must be `https`, except for a server on this same computer.
 2. Your browser opens the server's page. Sign in there, with your password or GitHub.
 3. Compare the code on the page with the one in Mango. If they match, allow this computer.
 
 Mango never sees your password. It gets a sign-in of its own, kept in your system's keychain, and you can take it back at any time under the devices in the dashboard. **Cancel** in Mango stops waiting.
 
 The page then shows the server, who you are there, and its services. **Open dashboard** opens it in the browser.
+
+The cloud in the main window's title bar shows the connection at a glance: a check while connected, a crossed-out cloud when the server can't be reached, and a warning when this computer was signed out. Click it for the dashboard, a new check, or the server's page in Settings.
 
 ## Environments
 
@@ -60,7 +62,7 @@ None of these deletes a container or anything else on a machine; only keys are t
 
 ## Lore
 
-**Add to this computer** saves the server's Lore server under **Settings > Version control > Lore**, and **Sign in** runs `lore login`, which uses your Mango Server account in the browser. The Lore server is installed, updated and removed on the dashboard's Lore page.
+**Add to this computer** saves the server's Lore server under **Settings > Version control > Lore**, and **Sign in** runs `lore login`, which uses your Mango Cloud account in the browser. The Lore server is installed, updated and removed on the dashboard's Lore page.
 
 ## Planner
 

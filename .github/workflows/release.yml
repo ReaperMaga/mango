@@ -1,4 +1,4 @@
-# Builds the Windows, macOS and Linux installers and Mango Server, and publishes them as a GitHub release.
+# Builds the Windows, macOS and Linux installers and Mango Cloud, and publishes them as a GitHub release.
 #
 #   Tag push vX.Y.Z  ->  draft release, build every platform, upload installers, publish.
 #   Manual run       ->  build every platform and keep the installers as workflow
@@ -222,11 +222,11 @@ jobs:
           uploadWorkflowArtifacts: ${{ github.ref_type != 'tag' }}
           workflowArtifactNamePattern: '[name]_[version]_[platform]_[arch]_[bundle]'
 
-  # Mango Server: one program for Linux with its dashboard inside. Built on the oldest Ubuntu GitHub
+  # Mango Cloud: one program for Linux with its dashboard inside. Built on the oldest Ubuntu GitHub
   # has, so it runs on every distribution with glibc 2.35 or newer (Debian 12, Ubuntu 22.04, Fedora 36).
   # server/install.sh downloads these files by name: change a name here and there together.
   server:
-    name: Mango Server (${{ matrix.arch }})
+    name: Mango Cloud (${{ matrix.arch }})
     needs: prepare
     strategy:
       fail-fast: false
@@ -269,7 +269,7 @@ jobs:
       - name: Build
         working-directory: server
         env:
-          MANGO_SERVER_REQUIRE_DASHBOARD: 1
+          MANGO_CLOUD_REQUIRE_DASHBOARD: 1
         run: cargo build --release --locked
 
       - name: Pack
@@ -277,15 +277,15 @@ jobs:
           ARCH: ${{ matrix.arch }}
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          test "$(server/target/release/mango-server --version)" = "mango-server $VERSION"
+          test "$(server/target/release/mango-cloud --version)" = "mango-cloud $VERSION"
           mkdir -p pack out
-          cp server/target/release/mango-server LICENSE pack/
+          cp server/target/release/mango-cloud LICENSE pack/
           cp server/README.md pack/README.md
-          file="mango-server_${VERSION}_linux_${ARCH}.tar.gz"
-          tar -C pack --owner=0 --group=0 --numeric-owner -czf "out/$file" mango-server LICENSE README.md
+          file="mango-cloud_${VERSION}_linux_${ARCH}.tar.gz"
+          tar -C pack --owner=0 --group=0 --numeric-owner -czf "out/$file" mango-cloud LICENSE README.md
           (cd out && sha256sum "$file" > "$file.sha256")
           # One is enough for both platforms.
-          [ "$ARCH" != x86_64 ] || cp server/install.sh out/mango-server-install.sh
+          [ "$ARCH" != x86_64 ] || cp server/install.sh out/mango-cloud-install.sh
 
       # What people will run: an installed service on this runner, from the files just made.
       - name: Install it
@@ -309,7 +309,7 @@ jobs:
         if: github.ref_type != 'tag'
         uses: actions/upload-artifact@v7
         with:
-          name: mango-server_${{ needs.prepare.outputs.version }}_linux_${{ matrix.arch }}
+          name: mango-cloud_${{ needs.prepare.outputs.version }}_linux_${{ matrix.arch }}
           path: out/
 
   publish:

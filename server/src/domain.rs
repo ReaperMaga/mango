@@ -1,4 +1,4 @@
-//! `mango-server domain`: getting a name to lead to this server, asked and shown in the terminal. The installer runs it before the first
+//! `mango-cloud domain`: getting a name to lead to this server, asked and shown in the terminal. The installer runs it before the first
 //! start. It either adds the record at Cloudflare or shows the one to add, then waits until the internet sees it.
 
 mod cloudflare;
@@ -135,7 +135,7 @@ pub fn run(runtime: Runtime, given: Option<String>, write: Option<&Path>) -> Res
     let given = given.map(|d| domain_name(&d)).transpose()?;
     crate::tls::use_ring();
     let http = reqwest::Client::builder()
-        .user_agent("mango-server")
+        .user_agent("mango-cloud")
         .connect_timeout(Duration::from_secs(8))
         // Nobody asked here has a reason to send the token elsewhere.
         .redirect(reqwest::redirect::Policy::none())
@@ -162,7 +162,7 @@ pub fn run(runtime: Runtime, given: Option<String>, write: Option<&Path>) -> Res
 
 impl Setup {
     fn ask(&self, given: Option<String>) -> Result<String, String> {
-        intro("Mango Server: your domain").map_err(told)?;
+        intro("Mango Cloud: your domain").map_err(told)?;
         let domain = match given {
             Some(domain) => domain,
             None => {
@@ -230,7 +230,7 @@ impl Setup {
              2. Under the zones, choose only the domain {domain} belongs to.\n\
              3. Under the expiration, choose Custom and {}: it stops working when that day begins (UTC).\n\
              4. Create the token and copy it.\n\
-             Mango Server uses it now and does not keep it.",
+             Mango Cloud uses it now and does not keep it.",
             last_day(now)
         ))
         .map_err(told)?;

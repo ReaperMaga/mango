@@ -92,7 +92,7 @@ export function activate(mango: MangoPluginApi) {
     icon: 'cloud',
     view: { component: ServerSettings as Component, props: { planner, server } },
   })
-  /** The Mango Server this computer is signed in to has a space for the planner: connecting takes a click, no token. */
+  /** The Mango Cloud this computer is signed in to has a space for the planner: connecting takes a click, no token. */
   mango.server?.registerService({
     id: 'boards',
     title: strings.planner,

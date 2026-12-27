@@ -16,11 +16,11 @@ window.addEventListener('error', function (e) {
   var say = function () {
     var root = document.getElementById('__nuxt')
     if (!root || root.childElementCount) return
-    var words = { de: 'Mango Server ist nicht erreichbar. Neue Versuche laufen von selbst.', ru: 'Mango Server недоступен. Повторные попытки идут сами.' }
+    var words = { de: 'Mango Cloud ist nicht erreichbar. Neue Versuche laufen von selbst.', ru: 'Mango Cloud недоступен. Повторные попытки идут сами.' }
     var p = document.createElement('p')
     p.setAttribute('role', 'status')
     p.style.cssText = 'margin: 0; padding: 40vh 24px 0; text-align: center; color: var(--fg-muted)'
-    p.textContent = words[(navigator.language || '').slice(0, 2)] || 'Can\u2019t reach Mango Server. Trying again by itself.'
+    p.textContent = words[(navigator.language || '').slice(0, 2)] || 'Can\u2019t reach Mango Cloud. Trying again by itself.'
     root.appendChild(p)
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', say)

@@ -1,5 +1,5 @@
 //! Keeps `loreserver` as it should be. One task owns the process, so there is never a second one by accident; a lock on the
-//! folder keeps another Mango Server away from it.
+//! folder keeps another Mango Cloud away from it.
 
 use std::path::Path;
 use std::process::{Command, ExitStatus};
@@ -127,7 +127,7 @@ impl Supervisor {
     }
 
     fn note(&self, line: &str) {
-        self.state.lore.0.log.add(format!("Mango Server: {line}"));
+        self.state.lore.0.log.add(format!("Mango Cloud: {line}"));
     }
 
     fn look_in(&mut self, wait: Duration) {
@@ -279,12 +279,12 @@ impl Supervisor {
         Ok(())
     }
 
-    /// Only one Mango Server may have this folder's Lore server. Held until the program ends.
+    /// Only one Mango Cloud may have this folder's Lore server. Held until the program ends.
     fn locked(&mut self, lore: &Path) -> Result<(), String> {
         if self.lock.is_none() {
             private_dir(lore)?;
             let file = std::fs::File::create(lore.join("lock")).map_err(|e| format!("Could not lock {}: {e}", lore.display()))?;
-            file.try_lock().map_err(|_| "Another Mango Server is using this data folder.".to_string())?;
+            file.try_lock().map_err(|_| "Another Mango Cloud is using this data folder.".to_string())?;
             self.lock = Some(file);
         }
         Ok(())
@@ -334,7 +334,7 @@ impl Supervisor {
         let cert = self.certs.borrow_and_update().clone();
         if self.state.config.is_https() && cert.is_none() && !own_certificate {
             let problem = if self.state.config.behind_proxy {
-                "Lore needs a certificate of its own here, because a proxy does HTTPS for Mango Server. Name one in lore/config/local.toml under [server.quic.certificate] and [server.grpc.certificate]."
+                "Lore needs a certificate of its own here, because a proxy does HTTPS for Mango Cloud. Name one in lore/config/local.toml under [server.quic.certificate] and [server.grpc.certificate]."
             } else {
                 "Waiting for this server's HTTPS certificate, which Lore uses too."
             };
@@ -463,7 +463,7 @@ fn quoted(s: impl AsRef<str>) -> String {
 
 pub(super) const LOCAL: &str = "\
 # Your own settings for this Lore server: they load after mango.toml and win over it.
-# Mango Server wrote this file once and never changes it. Restart Lore in the dashboard after a change.
+# Mango Cloud wrote this file once and never changes it. Restart Lore in the dashboard after a change.
 # The port is set in the dashboard, not here.
 ";
 
@@ -478,8 +478,8 @@ pub(super) fn settings(state: &AppState, port: u16, lore: &Path, cert: Option<&C
         None => String::new(),
     };
     format!(
-        r#"# Written by Mango Server before every start. Put your own settings in local.toml next to this file:
-# it loads after it, and Mango Server never changes it.
+        r#"# Written by Mango Cloud before every start. Put your own settings in local.toml next to this file:
+# it loads after it, and Mango Cloud never changes it.
 
 [server.quic]
 host = "{host}"
@@ -492,7 +492,7 @@ port = {port}
 [server.http]
 enabled = false
 {certificate}
-# People sign in through Mango Server. Everyone there may read and write; its admins may also protect branches,
+# People sign in through Mango Cloud. Everyone there may read and write; its admins may also protect branches,
 # push to protected ones, delete any repository and obliterate content.
 [server.auth]
 jwt_issuer = {issuer}

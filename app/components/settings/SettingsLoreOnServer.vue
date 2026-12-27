@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useWorkspace } from '~/stores/workspace'
 
-/** One quiet line where a Lore server used to be set up: they are installed on Mango Server now, whose page it leads to. */
+/** One quiet line where a Lore server used to be set up: they are installed on Mango Cloud now, whose page it leads to. */
 const emit = defineEmits<{ go: [] }>()
 
 const { t } = useI18n()

@@ -1,7 +1,7 @@
 import type { Component } from 'vue'
 
 /**
- * What the place the shared screens run in can do. The desktop can do all of it; Mango Server's dashboard runs the same
+ * What the place the shared screens run in can do. The desktop can do all of it; Mango Cloud's dashboard runs the same
  * environment components in a browser, on a computer that is not the one signing in to the machines, and has its own copy
  * of this file (`server/dashboard/shims/utils/surface.ts`). Ask here instead of asking where the code runs.
  */

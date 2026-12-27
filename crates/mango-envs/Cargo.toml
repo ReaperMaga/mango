@@ -2,7 +2,7 @@
 name = "mango-envs"
 # Not versioned on its own: whoever uses it says which Mango it is (`Shell::version`).
 version = "0.0.0"
-description = "Mango's environments: Incus servers and single machines over SSH, shared by the desktop app and Mango Server"
+description = "Mango's environments: Incus servers and single machines over SSH, shared by the desktop app and Mango Cloud"
 license = "MIT"
 edition = "2021"
 rust-version = "1.90"

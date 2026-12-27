@@ -1,5 +1,5 @@
 {
-  "name": "mango-server-dashboard",
+  "name": "mango-cloud-dashboard",
   "private": true,
   "type": "module",
   "scripts": {

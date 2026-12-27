@@ -13,7 +13,7 @@ use crate::tls::Certs;
 
 #[derive(Debug, Clone)]
 pub struct Config {
-    /// Everything Mango Server keeps: the database, SSH keys, certificates, Lore's binary and store.
+    /// Everything Mango Cloud keeps: the database, SSH keys, certificates, Lore's binary and store.
     pub data_dir: PathBuf,
     /// Where people reach it, without a trailing slash: `https://mango.example.com`, or a loopback `http://` address
     /// while trying it out. The OIDC issuer, invite links and Lore's address are all made from it.
@@ -77,7 +77,7 @@ impl AppState {
         })?;
         crate::tls::use_ring();
         let http = reqwest::Client::builder()
-            .user_agent("mango-server")
+            .user_agent("mango-cloud")
             .connect_timeout(std::time::Duration::from_secs(15))
             .https_only(!cfg!(test))
             .build()

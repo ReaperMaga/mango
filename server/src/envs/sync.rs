@@ -204,7 +204,7 @@ struct Since {
 async fn list(_: Admin, State(state): State<AppState>, axum::extract::Query(q): axum::extract::Query<Since>) -> ApiResult<Value> {
     let _list = state.envs.0.list.lock().await;
     // Someone may have changed the file by hand, or restored it from a backup.
-    record(&state, "mango-server").await.map_err(broken)?;
+    record(&state, "mango-cloud").await.map_err(broken)?;
     let from = q.since.unwrap_or(0);
     let read = move |c: &mut Connection| {
         let rev: i64 = c.query_row("SELECT COALESCE(MAX(rev), 0) FROM env_sync", [], |r| r.get(0))?;
@@ -234,7 +234,7 @@ async fn save(Admin(caller): Admin, State(state): State<AppState>, Path(id): Pat
     tokio::spawn(async move {
         let by = caller.person.handle;
         let _list = state.envs.0.list.lock().await;
-        record(&state, "mango-server").await.map_err(broken)?;
+        record(&state, "mango-cloud").await.map_err(broken)?;
         let now = current(&state, &id).await?;
         if put.base != now.as_ref().map_or(0, |e| e.rev) {
             let message = "Another computer changed this environment meanwhile.";
@@ -321,7 +321,7 @@ async fn access(Admin(caller): Admin, State(state): State<AppState>, Path(id): P
     let host = host.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "not_found", "There is no such environment on this server."))?;
     if bare(&key) == bare(&state.envs.0.key.public) || host.machine.as_ref().is_some_and(|m| bare(&key) == bare(&m.public_key)) {
         // Revoking that device would take this server's own way in off the machine.
-        return Err(ApiError::invalid("This is Mango Server's own key. Sign the device in with a key of its own."));
+        return Err(ApiError::invalid("This is Mango Cloud's own key. Sign the device in with a key of its own."));
     }
 
     tokio::spawn(async move {

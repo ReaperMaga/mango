@@ -1,4 +1,4 @@
-//! The pinned Lore release as values, for whoever downloads it without a shell (Mango Server runs `loreserver` itself). Read
+//! The pinned Lore release as values, for whoever downloads it without a shell (Mango Cloud runs `loreserver` itself). Read
 //! from [`crate::recipes::LORE_COMMON`], so the version and sums are written down once.
 
 use crate::recipes::LORE_COMMON;

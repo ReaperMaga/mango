@@ -89,7 +89,7 @@ async fn whole_body(request: Request, next: Next) -> Response {
     match tokio::time::timeout(WHOLE_BODY_TIMEOUT, axum::body::to_bytes(body, MAX_BODY)).await {
         Ok(Ok(body)) => next.run(Request::from_parts(parts, axum::body::Body::from(body))).await,
         Ok(Err(e)) if std::error::Error::source(&e).is_some_and(|e| e.is::<http_body_util::LengthLimitError>()) => {
-            ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "That is more than Mango Server takes at once.").into_response()
+            ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "That is more than Mango Cloud takes at once.").into_response()
         }
         Ok(Err(_)) => ApiError::invalid("The request did not arrive whole.").into_response(),
         Err(_) => ApiError::new(StatusCode::REQUEST_TIMEOUT, "too_slow", "The request took too long to arrive.").into_response(),

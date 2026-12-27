@@ -1,6 +1,6 @@
 # Lore
 
-[Lore](https://github.com/EpicGames/lore) is Epic Games' version control for large projects. Mango works with Lore repositories in the same [Changes view](./changes), diffs, branch popup and Git log it uses for git, through your own `lore` command-line client. A Lore server of your own comes with [Mango Server](./mango-server).
+[Lore](https://github.com/EpicGames/lore) is Epic Games' version control for large projects. Mango works with Lore repositories in the same [Changes view](./changes), diffs, branch popup and Git log it uses for git, through your own `lore` command-line client. A Lore server of your own comes with [Mango Cloud](./mango-cloud).
 
 ## Requirements
 
@@ -50,7 +50,7 @@ In an environment, creating and cloning run the Lore CLI inside it, signed in th
 
 ## Your own Lore server
 
-Install it with [Mango Server](./mango-server), on the Lore page of its dashboard. People sign in to it with their Mango Server account, and it uses the same domain and certificate, on port 41337 (TCP and UDP). On each computer, **Settings > Mango Server** adds it to the saved servers with one click.
+Install it with [Mango Cloud](./mango-cloud), on the Lore page of its dashboard. People sign in to it with their Mango Cloud account, and it uses the same domain and certificate, on port 41337 (TCP and UDP). On each computer, **Settings > Mango Cloud** adds it to the saved servers with one click.
 
 Mango on your computer no longer installs Lore servers. One you already run elsewhere works as before: save its address under **Settings > Version control > Lore**.
 

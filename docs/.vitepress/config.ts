@@ -56,7 +56,7 @@ export default defineConfigWithTheme<ThemeConfig>({
           { text: 'Terminal', link: '/guide/terminal' },
           { text: 'Browser', link: '/guide/browser' },
           { text: 'Remote environments', link: '/guide/environments' },
-          { text: 'Mango Server', link: '/guide/mango-server' },
+          { text: 'Mango Cloud', link: '/guide/mango-cloud' },
           { text: 'Phone app', link: '/guide/ios' },
           { text: 'Settings', link: '/guide/settings' },
           { text: 'Updates', link: '/guide/updates' },

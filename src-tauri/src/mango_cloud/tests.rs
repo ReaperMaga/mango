@@ -104,11 +104,11 @@ impl Drop for Running {
 }
 
 /// This side against the real program on this computer, without the keychain and without any machine:
-/// `(cd ../server && cargo build)`, then `MANGO_SERVER=$PWD/../server/target/debug/mango-server cargo test real_server -- --ignored`.
+/// `(cd ../server && cargo build)`, then `MANGO_CLOUD=$PWD/../server/target/debug/mango-cloud cargo test real_server -- --ignored`.
 #[tokio::test]
-#[ignore = "needs MANGO_SERVER, the mango-server program"]
+#[ignore = "needs MANGO_CLOUD, the mango-cloud program"]
 async fn real_server() {
-    let bin = std::env::var("MANGO_SERVER").expect("MANGO_SERVER names the program");
+    let bin = std::env::var("MANGO_CLOUD").expect("MANGO_CLOUD names the program");
     let dir = std::env::temp_dir().join(format!("mango-desktop-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();

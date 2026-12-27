@@ -115,7 +115,7 @@ pub async fn env_host_save(ctx: Ctx, host: EnvHost) -> Result<EnvHost, String> {
         let mut h = clean(host)?;
         let _guard = ctx.hosts_lock();
         let mut list = load(&ctx)?;
-        // Never from the page: it is what Mango Server said when the entry was taken.
+        // Never from the page: it is what Mango Cloud said when the entry was taken.
         h.known_hosts = list.iter().find(|x| x.id == h.id).and_then(|x| x.known_hosts.clone());
         if h.id.trim().is_empty() {
             if h.direct.is_some() {
@@ -164,7 +164,7 @@ pub async fn env_host_remove(ctx: Ctx, id: String) -> Result<(), String> {
         if let Some(h) = load(&ctx)?.into_iter().find(|h| h.id == id && h.machine.is_some()) {
             if h.known_hosts.is_some() {
                 // The machine's shares are not this computer's to end, nor is another computer's key there.
-                return Err("This machine came from Mango Server. Remove it there, or take it off this computer's list.".into());
+                return Err("This machine came from Mango Cloud. Remove it there, or take it off this computer's list.".into());
             }
             super::machine::forget(&ctx, &h);
         }

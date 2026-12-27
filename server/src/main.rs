@@ -42,7 +42,7 @@ fn main() -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("mango-server: {e}");
+            eprintln!("mango-cloud: {e}");
             ExitCode::FAILURE
         }
     }
@@ -74,7 +74,7 @@ fn is_server(dir: &Path) -> Result<(), String> {
     if dir.join(db::FILE).is_file() {
         return Ok(());
     }
-    Err(format!("There is no Mango Server in {}. Start it once, or name its folder with --data-dir.", dir.display()))
+    Err(format!("There is no Mango Cloud in {}. Start it once, or name its folder with --data-dir.", dir.display()))
 }
 
 /// The state of a server that has been started before, for a command beside it.
@@ -142,7 +142,7 @@ async fn run(plan: Plan) -> Result<(), String> {
     let (mut term, mut int) =
         (signal(SignalKind::terminate()).map_err(|e| e.to_string())?, signal(SignalKind::interrupt()).map_err(|e| e.to_string())?);
 
-    println!("Mango Server {} on {}, reached at {}", env!("CARGO_PKG_VERSION"), plan.listen, state.config.public_url);
+    println!("Mango Cloud {} on {}, reached at {}", env!("CARGO_PKG_VERSION"), plan.listen, state.config.public_url);
     if let Some(code) = auth::setup_code(&state).await? {
         println!("Not set up yet. Open {} and use the setup code {code}", state.config.public_url);
     }

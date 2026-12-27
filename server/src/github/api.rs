@@ -1,4 +1,4 @@
-//! What Mango Server asks GitHub: who someone is, and whether they are in an organisation. Errors name what went wrong and
+//! What Mango Cloud asks GitHub: who someone is, and whether they are in an organisation. Errors name what went wrong and
 //! never hold a token or the secret.
 
 use std::time::Duration;

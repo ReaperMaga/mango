@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import type { EnvHost } from '~/types/ipc'
-import type { EnvDestination, ServerAccount, ServerAsked, ServerLook, ServerSync, SyncedEnv } from '~/types/mangoServer'
+import type { EnvDestination, ServerAccount, ServerAsked, ServerLook, ServerSync, SyncedEnv } from '~/types/mangoCloud'
 import { t } from '~/i18n'
 import { call, on, openExternal } from '~/composables/useBackend'
 import { useEnvironments } from '~/stores/environments'
@@ -25,12 +25,12 @@ function inTurn<T>(job: () => Promise<T>): Promise<T> {
 }
 
 /**
- * This computer as a client of a Mango Server (Settings > Mango Server; docs/development/mango-server.md): the
+ * This computer as a client of a Mango Cloud (Settings > Mango Cloud; docs/development/mango-cloud.md): the
  * connection, what the server has, and the environments kept in step with it. What to do is decided in
  * `utils/serverEnvs.ts`; every request is made by the backend, which alone has the token. Everything here is optional:
  * without a server, or while it is away, Mango's own lists work as ever.
  */
-export const useMangoServer = defineStore('mangoServer', {
+export const useMangoCloud = defineStore('mangoCloud', {
   state: () => ({
     account: null as ServerAccount | null,
     loaded: false,
@@ -71,7 +71,7 @@ export const useMangoServer = defineStore('mangoServer', {
 
     async load() {
       try {
-        const a = await call('mango_server_account', {})
+        const a = await call('mango_cloud_account', {})
         this.account = a && { ...a, sync: normalizeSync(a.sync) }
       } catch (e) {
         this.connectError = message(e)
@@ -83,7 +83,7 @@ export const useMangoServer = defineStore('mangoServer', {
     /** Reads the connection and follows it in every window. Answers how to stop. */
     async follow() {
       await this.load()
-      return on('mango-server://changed', () => {
+      return on('mango-cloud://changed', () => {
         void this.load()
         void useEnvironments().load().catch(() => {})
       })
@@ -98,9 +98,9 @@ export const useMangoServer = defineStore('mangoServer', {
       this.connectError = null
       this.refusal = null
       try {
-        this.asked = await call('mango_server_connect', { url })
+        this.asked = await call('mango_cloud_connect', { url })
         await this.openPage()
-        const end = await call('mango_server_wait', {})
+        const end = await call('mango_cloud_wait', {})
         if (end === 'denied' || end === 'expired') this.refusal = end
         if (end !== 'connected') return
         await this.load()
@@ -122,13 +122,13 @@ export const useMangoServer = defineStore('mangoServer', {
     },
     async cancel() {
       this.asked = null
-      await call('mango_server_cancel', {})
+      await call('mango_cloud_cancel', {})
     },
     /** Sign out. Answers what is left to do by hand: the server not told, or machines that still hold the key. */
     async disconnect() {
       this.disconnecting = true
       try {
-        const left = await inTurn(() => call('mango_server_disconnect', {}))
+        const left = await inTurn(() => call('mango_cloud_disconnect', {}))
         this.errors = {}
         await this.load()
         await useEnvironments().load()
@@ -145,12 +145,12 @@ export const useMangoServer = defineStore('mangoServer', {
      * could still be lost; the next look finds both sides the same again by their ids.
      */
     async note(change: (sync: ServerSync) => ServerSync) {
-      const a = await call('mango_server_account', {})
+      const a = await call('mango_cloud_account', {})
       if (!a) return
       const before = normalizeSync(a.sync)
       const sync = change(before)
       this.account = { ...a, sync }
-      if (JSON.stringify(sync) !== JSON.stringify(a.sync)) await call('mango_server_sync_save', { sync })
+      if (JSON.stringify(sync) !== JSON.stringify(a.sync)) await call('mango_cloud_sync_save', { sync })
     },
 
     /** A look at the server, and both sides brought in step. */
@@ -160,12 +160,12 @@ export const useMangoServer = defineStore('mangoServer', {
         if (!this.account) return
         this.looking = true
         try {
-          this.look = await call('mango_server_look', { since: this.sync.rev })
+          this.look = await call('mango_cloud_look', { since: this.sync.rev })
           const read = this.look.envs
           if (this.look.me && this.account) this.account = { ...this.account, me: this.look.me }
           const envs = useEnvironments()
           await envs.load()
-          this.destinations = await call('mango_server_destinations', {})
+          this.destinations = await call('mango_cloud_destinations', {})
           if (this.look.state !== 'ok' || !read) return
           let steps: SyncStep[] = []
           await this.note((s) => {
@@ -188,7 +188,7 @@ export const useMangoServer = defineStore('mangoServer', {
       try {
         if (step.kind === 'save') await call('env_host_save', { host: plain(step.host) })
         else if (step.kind === 'drop') await this.leave(step.hostId, false)
-        else if (step.kind === 'take') await call('mango_server_take', { id: step.envId, linked: this.sync.links.map(l => l.hostId) })
+        else if (step.kind === 'take') await call('mango_cloud_take', { id: step.envId, linked: this.sync.links.map(l => l.hostId) })
         else await this.put(step.envId, step.base, step.data, step.letIn)
         delete this.errors[id]
       } catch (e) {
@@ -198,7 +198,7 @@ export const useMangoServer = defineStore('mangoServer', {
     },
 
     async put(envId: string, base: number, data: SyncedEnv['data'], letIn: string | null, /** Shared by a click just now. */ host?: EnvHost) {
-      const answer = await call('mango_server_put', { id: envId, base, data, letIn })
+      const answer = await call('mango_cloud_put', { id: envId, base, data, letIn })
       const link = this.sync.links.find(l => l.envId === envId)
       const h = data ? host ?? useEnvironments().hosts.find(x => x.id === link?.hostId) ?? null : null
       await this.note(s => settle(s, envId, answer.entry, answer.conflict, h, !!host))
@@ -207,7 +207,7 @@ export const useMangoServer = defineStore('mangoServer', {
 
     /** Off this computer's list, with what its pages keep of it. */
     async leave(hostId: string, signOff: boolean) {
-      await call('mango_server_drop', { hostId, signOff })
+      await call('mango_cloud_drop', { hostId, signOff })
       useEnvironments().forgetHost(hostId)
     },
 
@@ -241,7 +241,7 @@ export const useMangoServer = defineStore('mangoServer', {
       return this.at(envId, async () => {
         const e = this.sync.entries.find(x => x.id === envId)
         if (!e?.data) return
-        const { host, known } = await call('mango_server_take', { id: envId, linked: this.sync.links.filter(l => l.envId !== envId).map(l => l.hostId) })
+        const { host, known } = await call('mango_cloud_take', { id: envId, linked: this.sync.links.filter(l => l.envId !== envId).map(l => l.hostId) })
         const envs = useEnvironments()
         await envs.load()
         // Known here under another name: in step from now on, with the server's last word on its name.
@@ -267,7 +267,7 @@ export const useMangoServer = defineStore('mangoServer', {
         if (!link || !host || host.knownHosts) return
         await call('env_host_save', { host: plain({ ...host, ssh: link.data.ssh, port: link.data.port }) })
         await useEnvironments().load()
-        this.destinations = await call('mango_server_destinations', {})
+        this.destinations = await call('mango_cloud_destinations', {})
         void this.refresh()
       })
     },

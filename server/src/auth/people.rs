@@ -178,7 +178,7 @@ fn has_owner(c: &Connection) -> rusqlite::Result<bool> {
     c.query_row("SELECT EXISTS (SELECT 1 FROM people WHERE role = 'owner')", [], |r| r.get(0))
 }
 
-/// The code the first owner is made with, for `mango-server setup-code` and the start-up line. None once there is an owner.
+/// The code the first owner is made with, for `mango-cloud setup-code` and the start-up line. None once there is an owner.
 pub async fn setup_code(state: &AppState) -> Result<Option<String>, String> {
     write(&state.db, |tx| {
         if has_owner(tx)? {
@@ -215,7 +215,7 @@ pub async fn setup(State(state): State<AppState>, _page: OwnPage, Near(from): Ne
         (true, _) => return Err(done()),
         // Compared as hashes, so how long it takes says nothing about how much of it fits.
         (false, Some(code)) if hash(&code) == hash(&typed) => state.auth.give_back_from("setup", from),
-        _ => return Err(ApiError::new(StatusCode::FORBIDDEN, "wrong_code", "That is not the setup code. The server printed it in its own terminal; mango-server setup-code shows it again.")),
+        _ => return Err(ApiError::new(StatusCode::FORBIDDEN, "wrong_code", "That is not the setup code. The server printed it in its own terminal; mango-cloud setup-code shows it again.")),
     }
     let (handle, name) = (valid_handle(&body.handle)?, valid_name(&body.name)?);
     valid_password(&body.password)?;
@@ -356,7 +356,7 @@ pub async fn rename(state: &AppState, person: &str, name: &str) -> Result<String
     Ok(name)
 }
 
-/// `mango-server reset-password <handle>`, for whoever has the server's own terminal: a new random password, which ends every
+/// `mango-cloud reset-password <handle>`, for whoever has the server's own terminal: a new random password, which ends every
 /// browser session. Devices stay signed in; the dashboard lists them.
 pub async fn reset_password(state: &AppState, handle: &str) -> Result<String, String> {
     let handle = valid_handle(handle).map_err(|e| e.message)?;

@@ -145,16 +145,16 @@ export function explain(env: Env, code: number | null, stderr: string, stdout: s
   return tail
 }
 
-/** `explain` for one taken from Mango Server: who lets this phone in, and who knows its host key, is that server. */
+/** `explain` for one taken from Mango Cloud: who lets this phone in, and who knows its host key, is that server. */
 function explainFromServer(env: Env, code: number | null, lower: string): string | null {
   if (lower.includes('sudo: a password is required') || lower.includes('sudo: a terminal is required')) {
-    return `The agent user in ${env.name} may not use sudo without a password, which Mango needs for this. Set the machine up again in Mango Server's dashboard.`
+    return `The agent user in ${env.name} may not use sudo without a password, which Mango needs for this. Set the machine up again in Mango Cloud's dashboard.`
   }
   if (code !== 255) return null
   if (has(lower, HOST_KEY_CHANGED)) {
-    return `${env.name} has another identity than Mango Server told this phone, so Mango did not connect: it may have been reinstalled, or someone is in between. If you know why, remove it here and add it again in Settings > Mango Server.`
+    return `${env.name} has another identity than Mango Cloud told this phone, so Mango did not connect: it may have been reinstalled, or someone is in between. If you know why, remove it here and add it again in Settings > Mango Cloud.`
   }
-  if (has(lower, SIGN_IN_REFUSED)) return `${env.name} does not let this phone in any more. See Settings > Mango Server.`
+  if (has(lower, SIGN_IN_REFUSED)) return `${env.name} does not let this phone in any more. See Settings > Mango Cloud.`
   return null
 }
 

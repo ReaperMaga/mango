@@ -73,7 +73,7 @@ cargo install cargo-xwin
 pnpm tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc
 ```
 
-## Mango Server
+## Mango Cloud
 
 `server/` is a program of its own (Rust, no Tauri), and `server/dashboard/` its interface, which uses the desktop's components and the root's `node_modules`:
 
@@ -85,10 +85,10 @@ cd server && cargo test && cargo clippy --all-targets && cargo build
 cd crates/mango-envs && cargo test      # the environments' backend, shared with the desktop
 
 # The planner's own client against the real program
-MANGO_SERVER=server/target/debug/mango-server node --test tests/mangoServerLive.test.ts
+MANGO_CLOUD=server/target/debug/mango-cloud node --test tests/mangoCloudLive.test.ts
 ```
 
-`cargo run -- serve --data-dir /tmp/mango-server` runs it at `http://localhost:8480`. [Mango Server](./mango-server) is the contract between its parts, `server/README.md` the page for people who run one.
+`cargo run -- serve --data-dir /tmp/mango-cloud` runs it at `http://localhost:8480`. [Mango Cloud](./mango-cloud) is the contract between its parts, `server/README.md` the page for people who run one.
 
 ## The documentation site
 

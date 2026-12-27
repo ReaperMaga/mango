@@ -1,19 +1,19 @@
 #!/bin/sh
-# Installs or updates Mango Server on a Linux server with systemd (Debian, Ubuntu, Fedora and their like; x86_64 or arm64).
+# Installs or updates Mango Cloud on a Linux server with systemd (Debian, Ubuntu, Fedora and their like; x86_64 or arm64).
 #
-#   curl -fsSL https://github.com/ReaperMaga/mango/releases/latest/download/mango-server-install.sh -o install.sh
+#   curl -fsSL https://github.com/ReaperMaga/mango/releases/latest/download/mango-cloud-install.sh -o install.sh
 #   sudo sh install.sh
 #
 # Run it again to update: data and settings stay. `sudo sh install.sh --help` lists the options.
 set -eu
 
 REPO=https://github.com/ReaperMaga/mango
-BINARY=/usr/local/bin/mango-server
-UNIT=/etc/systemd/system/mango-server.service
-SETTINGS=/etc/mango-server
+BINARY=/usr/local/bin/mango-cloud
+UNIT=/etc/systemd/system/mango-cloud.service
+SETTINGS=/etc/mango-cloud
 ENV_FILE=$SETTINGS/env
-DATA=/var/lib/mango-server
-SERVICE_USER=mango-server
+DATA=/var/lib/mango-cloud
+SERVICE_USER=mango-cloud
 LOCAL_URL=http://localhost:8480
 
 say() { printf '%s\n' "$*"; }
@@ -26,7 +26,7 @@ have() { command -v "$1" >/dev/null 2>&1; }
 
 usage() {
   cat <<'EOF'
-Installs or updates Mango Server. Run it as root.
+Installs or updates Mango Cloud. Run it as root.
 
   --domain NAME       the address people use, e.g. mango.example.com. Left out, the setup asks for it and helps with its
                       DNS record: at Cloudflare it can add it for you
@@ -38,7 +38,7 @@ Installs or updates Mango Server. Run it as root.
   --uninstall         take the program and its service away; data and settings stay
   --help
 
-An update keeps the settings in /etc/mango-server/env. Giving --domain, --behind-proxy or --local again replaces them.
+An update keeps the settings in /etc/mango-cloud/env. Giving --domain, --behind-proxy or --local again replaces them.
 EOF
 }
 
@@ -70,7 +70,7 @@ ask_domain() {
   done
 }
 
-# With the program's own setup, which also gets the name to lead here (sudo mango-server domain does it again).
+# With the program's own setup, which also gets the name to lead here (sudo mango-cloud domain does it again).
 set_up_domain() {
   if "$BINARY" domain --help >/dev/null 2>&1; then
     "$BINARY" domain --write "$work/domain" </dev/tty 2>/dev/tty || die 'The setup was not finished, and nothing runs yet. Run this installer again to go on.'
@@ -83,17 +83,17 @@ set_up_domain() {
 }
 
 # One of the settings there already.
-setting() { sed -n "s/^MANGO_SERVER_$1=//p" "$ENV_FILE" | tail -n 1; }
+setting() { sed -n "s/^MANGO_CLOUD_$1=//p" "$ENV_FILE" | tail -n 1; }
 
 # --- What this computer has ---------------------------------------------------------------------------------------------
 
 check_system() {
-  [ "$(uname -s)" = Linux ] || die 'Mango Server runs on Linux.'
+  [ "$(uname -s)" = Linux ] || die 'Mango Cloud runs on Linux.'
   [ -d /run/systemd/system ] || die 'This installer needs systemd. Without it, run the program by hand or in a container (see server/README.md).'
   case $(uname -m) in
     x86_64 | amd64) arch=x86_64 ;;
     aarch64 | arm64) arch=aarch64 ;;
-    *) die "There is no Mango Server for $(uname -m), only for x86_64 and arm64." ;;
+    *) die "There is no Mango Cloud for $(uname -m), only for x86_64 and arm64." ;;
   esac
 }
 
@@ -132,13 +132,13 @@ newest_version() {
   valid_version "$version" || die 'Could not find the newest release. Name one with --version.'
 }
 
-# Leaves the checked program at $work/mango-server.
+# Leaves the checked program at $work/mango-cloud.
 get_program() {
   if [ -z "$version" ]; then
     [ -z "$from" ] || die '--from needs --version.'
     newest_version
   fi
-  file="mango-server_${version}_linux_${arch}.tar.gz"
+  file="mango-cloud_${version}_linux_${arch}.tar.gz"
   if [ -n "$from" ]; then
     if [ ! -f "$from/$file" ] || [ ! -f "$from/$file.sha256" ]; then
       die "$from has no $file with its .sha256."
@@ -146,8 +146,8 @@ get_program() {
     cp "$from/$file" "$work/$file"
     cp "$from/$file.sha256" "$work/$file.sha256"
   else
-    say "Downloading Mango Server $version for $arch"
-    fetch "$REPO/releases/download/v$version/$file" "$work/$file" || die "Release $version has no Mango Server for $arch, or GitHub can't be reached."
+    say "Downloading Mango Cloud $version for $arch"
+    fetch "$REPO/releases/download/v$version/$file" "$work/$file" || die "Release $version has no Mango Cloud for $arch, or GitHub can't be reached."
     fetch "$REPO/releases/download/v$version/$file.sha256" "$work/$file.sha256" || die 'Could not download the checksum.'
   fi
   want=$(cut -d ' ' -f 1 <"$work/$file.sha256")
@@ -155,21 +155,21 @@ get_program() {
   if [ "${#want}" -ne 64 ] || [ "$want" != "$got" ]; then
     die 'The download does not match its checksum. Nothing was changed.'
   fi
-  tar -xzf "$work/$file" -C "$work" --no-same-owner mango-server
-  chmod 755 "$work/mango-server"
+  tar -xzf "$work/$file" -C "$work" --no-same-owner mango-cloud
+  chmod 755 "$work/mango-cloud"
   # /tmp may not allow running programs: it is tried where it will live.
 }
 
 place_program() {
   install -d -m 755 /usr/local/bin
-  install -m 755 "$work/mango-server" "$BINARY.new"
+  install -m 755 "$work/mango-cloud" "$BINARY.new"
   if have restorecon; then restorecon "$BINARY.new" || true; fi
-  if [ "$("$BINARY.new" --version 2>&1)" != "mango-server $version" ]; then
+  if [ "$("$BINARY.new" --version 2>&1)" != "mango-cloud $version" ]; then
     "$BINARY.new" --version >&2 || true
     rm -f "$BINARY.new"
     die 'The program does not run here: it needs glibc 2.35 or newer (Debian 12, Ubuntu 22.04, Fedora 36). Nothing was changed.'
   fi
-  if [ -f "$BINARY" ] && [ -f "$DATA/mango-server.sqlite3" ]; then
+  if [ -f "$BINARY" ] && [ -f "$DATA/mango-cloud.sqlite3" ]; then
     say 'Copying the database first'
     "$BINARY" backup --data-dir "$DATA" || { rm -f "$BINARY.new"; die 'Could not copy the database. Nothing was changed.'; }
   fi
@@ -195,20 +195,20 @@ write_settings() {
   (
     umask 027
     {
-      say '# Mango Server. After a change: systemctl restart mango-server'
-      say '# Every setting: mango-server serve --help'
-      say "MANGO_SERVER_PUBLIC_URL=$url"
+      say '# Mango Cloud. After a change: systemctl restart mango-cloud'
+      say '# Every setting: mango-cloud serve --help'
+      say "MANGO_CLOUD_PUBLIC_URL=$url"
       case $mode in
         https)
           say "# Where Let's Encrypt may write to about the certificate."
-          say "MANGO_SERVER_ACME_EMAIL=$email"
-          say "# A certificate of your own instead (PEM; the mango-server user must be able to read both)."
-          say '#MANGO_SERVER_TLS_CERT='
-          say '#MANGO_SERVER_TLS_KEY='
+          say "MANGO_CLOUD_ACME_EMAIL=$email"
+          say "# A certificate of your own instead (PEM; the mango-cloud user must be able to read both)."
+          say '#MANGO_CLOUD_TLS_CERT='
+          say '#MANGO_CLOUD_TLS_KEY='
           ;;
         proxy)
-          say 'MANGO_SERVER_BEHIND_PROXY=true'
-          say 'MANGO_SERVER_LISTEN=127.0.0.1:8480'
+          say 'MANGO_CLOUD_BEHIND_PROXY=true'
+          say 'MANGO_CLOUD_LISTEN=127.0.0.1:8480'
           ;;
       esac
     } >"$ENV_FILE.new"
@@ -219,9 +219,9 @@ write_settings() {
 
 write_unit() {
   cat >"$UNIT.new" <<EOF
-# Written by Mango Server's installer, again at every update. Changes of your own: systemctl edit mango-server
+# Written by Mango Cloud's installer, again at every update. Changes of your own: systemctl edit mango-cloud
 [Unit]
-Description=Mango Server
+Description=Mango Cloud
 Documentation=$REPO/tree/main/server
 Wants=network-online.target
 After=network-online.target
@@ -236,7 +236,7 @@ RestartSec=5
 # It ends its Lore server and running work by itself; whatever is left after that is killed.
 KillMode=mixed
 TimeoutStopSec=40
-StateDirectory=mango-server
+StateDirectory=mango-cloud
 StateDirectoryMode=0700
 WorkingDirectory=$DATA
 UMask=0077
@@ -279,17 +279,17 @@ EOF
 
 port_is_free() {
   have ss || return 0
-  systemctl is-active --quiet mango-server && return 0
+  systemctl is-active --quiet mango-cloud && return 0
   [ -z "$(ss -Hltn "sport = :$1" 2>/dev/null)" ]
 }
 
 look_ahead() {
   case $mode in
     https)
-      port_is_free "$port" || die 'Something else on this server uses port 443 already. Let that web server pass the domain on to Mango Server and install with --behind-proxy.'
+      port_is_free "$port" || die 'Something else on this server uses port 443 already. Let that web server pass the domain on to Mango Cloud and install with --behind-proxy.'
       # Not asked while it is still to be set up: a "no such name" would be remembered.
       [ -z "$domain" ] || getent ahosts "$domain" >/dev/null 2>&1 ||
-        warn "$domain has no address in DNS yet. The certificate comes once it points to this server. This helps: sudo mango-server domain $domain"
+        warn "$domain has no address in DNS yet. The certificate comes once it points to this server. This helps: sudo mango-cloud domain $domain"
       ;;
     *) port_is_free "$port" || die "Something else on this server uses port $port already." ;;
   esac
@@ -310,8 +310,8 @@ answers() {
 
 start() {
   systemctl daemon-reload
-  systemctl enable --quiet mango-server
-  systemctl restart mango-server || true
+  systemctl enable --quiet mango-cloud
+  systemctl restart mango-cloud || true
   [ "$mode" != https ] || [ "$own_cert" = yes ] || say 'Starting, and getting the HTTPS certificate'
   tries=0
   limit=30
@@ -319,11 +319,11 @@ start() {
   while [ "$tries" -lt "$limit" ]; do
     sleep 1
     tries=$((tries + 1))
-    if ! systemctl is-active --quiet mango-server; then
+    if ! systemctl is-active --quiet mango-cloud; then
       # Between two tries of systemd's own it is not active for a moment.
       [ "$tries" -ge 8 ] || continue
-      journalctl -u mango-server -n 15 --no-pager -o cat >&2 || true
-      die 'Mango Server does not start. The lines above say why; journalctl -u mango-server has the rest.'
+      journalctl -u mango-cloud -n 15 --no-pager -o cat >&2 || true
+      die 'Mango Cloud does not start. The lines above say why; journalctl -u mango-cloud has the rest.'
     fi
     if answers; then
       up=yes
@@ -344,32 +344,32 @@ firewall_hint() {
 finish() {
   say ''
   if [ "$up" = yes ]; then
-    say "Mango Server $version runs at $url"
+    say "Mango Cloud $version runs at $url"
   elif [ "$mode" = https ]; then
-    warn "Mango Server $version runs, but $url has no certificate yet. The domain must point to this server and port 443 must be open to the internet. It keeps trying; journalctl -u mango-server says how it goes."
-    why=$(journalctl -u mango-server -n 200 --no-pager -o cat 2>/dev/null | grep "^certificate for .* tried again" | tail -n 1) || true
+    warn "Mango Cloud $version runs, but $url has no certificate yet. The domain must point to this server and port 443 must be open to the internet. It keeps trying; journalctl -u mango-cloud says how it goes."
+    why=$(journalctl -u mango-cloud -n 200 --no-pager -o cat 2>/dev/null | grep "^certificate for .* tried again" | tail -n 1) || true
     [ -z "$why" ] || say "Last answer: $why"
   else
-    warn "Mango Server $version was started but does not answer yet: journalctl -u mango-server"
+    warn "Mango Cloud $version was started but does not answer yet: journalctl -u mango-cloud"
   fi
   firewall_hint
   if code=$("$BINARY" setup-code --data-dir "$DATA" 2>/dev/null); then
     say "Open $url and make your account with this setup code: $code"
-    say '(To see it again: sudo mango-server setup-code)'
+    say '(To see it again: sudo mango-cloud setup-code)'
   fi
   [ "$mode" != proxy ] || say "Let your proxy pass $url on to http://127.0.0.1:$port, WebSockets included."
-  say "Data: $DATA   Settings: $ENV_FILE   Log: journalctl -u mango-server"
+  say "Data: $DATA   Settings: $ENV_FILE   Log: journalctl -u mango-cloud"
 }
 
 uninstall() {
   if [ -f "$UNIT" ]; then
-    systemctl disable --now --quiet mango-server || true
+    systemctl disable --now --quiet mango-cloud || true
     rm -f "$UNIT"
     systemctl daemon-reload
-    systemctl reset-failed mango-server 2>/dev/null || true
+    systemctl reset-failed mango-cloud 2>/dev/null || true
   fi
   rm -f "$BINARY"
-  say 'Mango Server is gone from this computer. These stay, and installing it again goes on with them:'
+  say 'Mango Cloud is gone from this computer. These stay, and installing it again goes on with them:'
   say "  $DATA      accounts, environments, boards, Lore's store, backups"
   say "  $SETTINGS      settings"
   say "To delete them for good: rm -r $DATA $SETTINGS && userdel $SERVICE_USER"
@@ -422,7 +422,7 @@ main() {
     domain=${domain%%:*}
     listen=$(setting LISTEN)
     if [ -n "$(setting TLS_CERT)" ]; then own_cert=yes; fi
-    ! grep -Eq '^MANGO_SERVER_BEHIND_PROXY=(true|1|yes|on)' "$ENV_FILE" || mode=proxy
+    ! grep -Eq '^MANGO_CLOUD_BEHIND_PROXY=(true|1|yes|on)' "$ENV_FILE" || mode=proxy
   elif [ "$mode" = local ]; then
     url=$LOCAL_URL
   else

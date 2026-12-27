@@ -42,7 +42,7 @@ export const reg = {
   menus: shallowReactive<Array<Owned<PluginMenuItem> & { location: MenuLocation }>>([]),
   /** `fullId` is `plugin:<pluginId>.<id>`, the `scheme` value. */
   schemes: shallowReactive<Owned<PluginColorScheme>[]>([]),
-  /** `fullId` is `<pluginId>.<id>`: a row on Settings > Mango Server. */
+  /** `fullId` is `<pluginId>.<id>`: a row on Settings > Mango Cloud. */
   serverServices: shallowReactive<Owned<PluginServerService>[]>([]),
   mcpServers: shallowReactive<Owned<PluginMcpServer>[]>([]),
   systemPrompts: shallowReactive<Array<{ pluginId: string; fullId: string; text: string | ((run: AgentRunContext) => string) }>>([]),

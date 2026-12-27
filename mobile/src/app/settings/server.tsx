@@ -5,7 +5,7 @@ import * as Linking from 'expo-linking'
 import { ExternalLink, Laptop, LogOut, Server, User } from 'lucide-react-native'
 import { formatLocale, useT, type Key } from '@/i18n'
 import { sayText } from '@/i18n/ofText'
-import { allowPage, hostOf, isAdmin } from '@/remote/mangoServer'
+import { allowPage, hostOf, isAdmin } from '@/remote/mangoCloud'
 import { serverRows, type ServerRow } from '@/remote/serverEnvs'
 import { ConfirmBox } from '@/screens/ConfirmBox'
 import { messageOf } from '@/screens/names'
@@ -16,7 +16,7 @@ import { makeStyles, space, useTheme } from '@/theme'
 import { Banner, Button, EmptyState, haptic, icon, ListRow, ListSection, Sheet, Status, Text, TextField } from '@/ui'
 
 /**
- * Settings > Mango Server: this phone as a client of one. Its address and a code to compare in the browser; then who is
+ * Settings > Mango Cloud: this phone as a client of one. Its address and a code to compare in the browser; then who is
  * signed in and, for an admin, the server's environments to add to this phone. Everything else is the dashboard's, a tap away.
  */
 export default function ServerSettings() {

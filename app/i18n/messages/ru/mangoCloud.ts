@@ -1,5 +1,5 @@
-/** Settings > Mango Server. */
-export const mangoServer = {
+/** Settings > Mango Cloud. */
+export const mangoCloud = {
   about: 'Программа, которую можно установить на свой Linux-сервер. Ваши компьютеры и команда получают общие окружения, сервер Lore и доски Planner. Mango полностью работает и без неё.',
   address: 'Адрес сервера',
   addressHint: 'Где находится его панель, например https://mango.example.com. Вход выполняется в браузере.',

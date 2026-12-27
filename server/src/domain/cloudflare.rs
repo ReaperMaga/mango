@@ -18,7 +18,7 @@ pub const TOKENS: &str = "https://dash.cloudflare.com/profile/api-tokens";
 pub fn token_link() -> String {
     let permissions = r#"[{"key":"zone","type":"read"},{"key":"dns","type":"edit"}]"#;
     let query = url::form_urlencoded::Serializer::new(String::new())
-        .extend_pairs([("permissionGroupKeys", permissions), ("accountId", "*"), ("zoneId", "all"), ("name", "Mango Server setup")])
+        .extend_pairs([("permissionGroupKeys", permissions), ("accountId", "*"), ("zoneId", "all"), ("name", "Mango Cloud setup")])
         .finish();
     // Its page reads `+` as a plus.
     format!("{TOKENS}?{}", query.replace('+', "%20"))

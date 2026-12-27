@@ -215,7 +215,7 @@ impl FromRequestParts<AppState> for Member {
 fn hello_of(me: &Me, seq: i64) -> Value {
     json!({
         "protocol": 1,
-        "server": concat!("mango-server ", env!("CARGO_PKG_VERSION")),
+        "server": concat!("mango-cloud ", env!("CARGO_PKG_VERSION")),
         "space": { "id": "mango", "name": "Mango" },
         "role": "write",
         "me": me,

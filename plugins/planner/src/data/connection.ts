@@ -23,11 +23,11 @@ export interface ServerConnection {
   /** Checks the address and token with the server, then connects. The reason it could not, or null. */
   connect(address: string, token: string): Promise<string | null>
   /**
-   * The same with what Mango Server gives this computer (`mango.server`), nothing to paste. Asked for again by itself
+   * The same with what Mango Cloud gives this computer (`mango.server`), nothing to paste. Asked for again by itself
    * once that token is refused: signing the computer in anew ends the old one.
    */
   connectMango(): Promise<string | null>
-  /** Connected through the Mango Server this computer is signed in to. */
+  /** Connected through the Mango Cloud this computer is signed in to. */
   readonly viaMango: Readonly<ShallowRef<boolean>>
   disconnect(): void
   /** Gives this computer's person a new name, for everyone in the space. The reason it could not, or null. */
@@ -36,11 +36,11 @@ export interface ServerConnection {
 
 type Host = Pick<MangoPluginApi, 'storage' | 'log'> & Partial<Pick<MangoPluginApi, 'server'>>
 
-function saved(host: Host): (RemoteConfig & { hello?: RemoteHello; via?: 'mango-server' }) | null {
+function saved(host: Host): (RemoteConfig & { hello?: RemoteHello; via?: 'mango-cloud' }) | null {
   const v = host.storage.get<unknown>(KEY)
   if (!isObject(v) || typeof v.url !== 'string' || typeof v.token !== 'string') return null
   const url = serverUrl(v.url)
-  return url ? { url, token: v.token, ...(v.via === 'mango-server' ? { via: v.via } : {}), ...(isObject(v.hello) ? { hello: v.hello as unknown as RemoteHello } : {}) } : null
+  return url ? { url, token: v.token, ...(v.via === 'mango-cloud' ? { via: v.via } : {}), ...(isObject(v.hello) ? { hello: v.hello as unknown as RemoteHello } : {}) } : null
 }
 
 export function createConnection(host: Host, routed: RoutedSource): ServerConnection {
@@ -73,11 +73,11 @@ export function createConnection(host: Host, routed: RoutedSource): ServerConnec
 
   const start = saved(host)
   if (start) {
-    viaMango.value = start.via === 'mango-server'
+    viaMango.value = start.via === 'mango-cloud'
     use(start, start.hello ?? null)
   }
 
-  async function connect(address: string, token: string, via?: 'mango-server') {
+  async function connect(address: string, token: string, via?: 'mango-cloud') {
     const at = serverUrl(address)
     if (!at) return 'That is not a web address. It looks like https://planner.example.com.'
     const key = token.trim()
@@ -102,10 +102,10 @@ export function createConnection(host: Host, routed: RoutedSource): ServerConnec
     me,
     connect: (address, token) => connect(address, token),
     async connectMango() {
-      if (!host.server?.current()) return 'Connect this computer in Settings > Mango Server first.'
+      if (!host.server?.current()) return 'Connect this computer in Settings > Mango Cloud first.'
       try {
         const access = await host.server.plannerAccess()
-        return await connect(access.url, access.token, 'mango-server')
+        return await connect(access.url, access.token, 'mango-cloud')
       } catch (e) {
         return e instanceof Error ? e.message : String(e)
       }

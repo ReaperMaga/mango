@@ -1,4 +1,4 @@
-/* Built from src/ by `pnpm plugins:build`. Do not edit. 21706616a600991b852d743f38a27da8 */
+/* Built from src/ by `pnpm plugins:build`. Do not edit. cb5ccab7214bcddf51e032de46b56be1 */
 
 let active = null
 
@@ -254,12 +254,12 @@ var __plugin = (function(exports, vue) {
 			tokenHint: "Made on the server with planner-server token add. It is sent only to this server.",
 			connect: "Connect",
 			disconnect: "Disconnect",
-			mango: (host) => `Your Mango Server, ${host}, has shared boards for this computer.`,
-			connectMango: "Connect with Mango Server",
+			mango: (host) => `Your Mango Cloud, ${host}, has shared boards for this computer.`,
+			connectMango: "Connect with Mango Cloud",
 			orToken: "Or a planner server of its own:",
 			boards: "Boards shared with everyone on the server, live.",
 			elsewhere: (url) => `The Planner is connected to ${url}.`,
-			switchTitle: "Connect the Planner to Mango Server?",
+			switchTitle: "Connect the Planner to Mango Cloud?",
 			switchBody: (url) => `It is connected to ${url} now and leaves it. The collections there stay on that server.`,
 			disconnectTitle: "Disconnect from the planner server?",
 			disconnectBody: "Its collections stay on the server and show again when you connect. Changes not sent yet are lost.",
@@ -33691,7 +33691,7 @@ img.ProseMirror-separator {
 		return url ? {
 			url,
 			token: v.token,
-			...v.via === "mango-server" ? { via: v.via } : {},
+			...v.via === "mango-cloud" ? { via: v.via } : {},
 			...isObject(v.hello) ? { hello: v.hello } : {}
 		} : null;
 	}
@@ -33725,7 +33725,7 @@ img.ProseMirror-separator {
 		}
 		const start = saved(host);
 		if (start) {
-			viaMango.value = start.via === "mango-server";
+			viaMango.value = start.via === "mango-cloud";
 			use(start, start.hello ?? null);
 		}
 		async function connect(address, token, via) {
@@ -33763,10 +33763,10 @@ img.ProseMirror-separator {
 			me,
 			connect: (address, token) => connect(address, token),
 			async connectMango() {
-				if (!host.server?.current()) return "Connect this computer in Settings > Mango Server first.";
+				if (!host.server?.current()) return "Connect this computer in Settings > Mango Cloud first.";
 				try {
 					const access = await host.server.plannerAccess();
-					return await connect(access.url, access.token, "mango-server");
+					return await connect(access.url, access.token, "mango-cloud");
 				} catch (e) {
 					return e instanceof Error ? e.message : String(e);
 				}
@@ -34296,7 +34296,7 @@ img.ProseMirror-separator {
 					busy.value = false;
 				}
 			}
-			const mangoServer = (0, vue.computed)(() => mango.server?.current() ?? null);
+			const mangoCloud = (0, vue.computed)(() => mango.server?.current() ?? null);
 			const asking = (0, vue.ref)(false);
 			const mangoError = (0, vue.ref)(null);
 			async function connectMango() {
@@ -34358,7 +34358,7 @@ img.ProseMirror-separator {
 						], 34),
 						(0, vue.createElementVNode)("div", _hoisted_12, [(0, vue.createElementVNode)("div", null, (0, vue.toDisplayString)((0, vue.unref)(s).access), 1), (0, vue.createElementVNode)("div", _hoisted_13, (0, vue.toDisplayString)(access.value), 1)])
 					], 64)) : (0, vue.createCommentVNode)("v-if", true),
-					!url.value && mangoServer.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 1 }, [(0, vue.createElementVNode)("div", _hoisted_14, [(0, vue.createElementVNode)("div", null, [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(s).mango(mangoServer.value.host)), 1), mangoError.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_15, (0, vue.toDisplayString)(mangoError.value), 1)) : (0, vue.createCommentVNode)("v-if", true)]), (0, vue.createElementVNode)("div", _hoisted_16, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
+					!url.value && mangoCloud.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 1 }, [(0, vue.createElementVNode)("div", _hoisted_14, [(0, vue.createElementVNode)("div", null, [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(s).mango(mangoCloud.value.host)), 1), mangoError.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_15, (0, vue.toDisplayString)(mangoError.value), 1)) : (0, vue.createCommentVNode)("v-if", true)]), (0, vue.createElementVNode)("div", _hoisted_16, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
 						variant: "primary",
 						loading: asking.value,
 						onClick: connectMango
@@ -34408,7 +34408,7 @@ img.ProseMirror-separator {
 							"error"
 						])),
 						(0, vue.createElementVNode)("div", null, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
-							variant: mangoServer.value ? "secondary" : "primary",
+							variant: mangoCloud.value ? "secondary" : "primary",
 							type: "submit",
 							loading: busy.value
 						}, {
@@ -36413,7 +36413,7 @@ img.ProseMirror-separator {
 				}
 			}
 		});
-		/** The Mango Server this computer is signed in to has a space for the planner: connecting takes a click, no token. */
+		/** The Mango Cloud this computer is signed in to has a space for the planner: connecting takes a click, no token. */
 		mango.server?.registerService({
 			id: "boards",
 			title: strings$5.planner,

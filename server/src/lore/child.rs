@@ -1,4 +1,4 @@
-//! One `loreserver` process: starting it, its output, ending it, and finding one an earlier Mango Server left behind.
+//! One `loreserver` process: starting it, its output, ending it, and finding one an earlier Mango Cloud left behind.
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read};
@@ -62,7 +62,7 @@ pub struct Child {
 }
 
 /// Start it. A thread of its own starts and waits for it: Linux ends a child (`PR_SET_PDEATHSIG`) when the *thread* that made
-/// it ends, so that must be one that lives exactly as long. When Mango Server is killed, that is how its child goes too.
+/// it ends, so that must be one that lives exactly as long. When Mango Cloud is killed, that is how its child goes too.
 pub async fn spawn(mut command: Command, log: &Log) -> Result<Child, String> {
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0);
     let parent = rustix::process::getpid();
@@ -146,7 +146,7 @@ fn is_ours(pid: Pid, bin: &Path) -> bool {
     named && exe.parent() == Some(bin)
 }
 
-/// End every `loreserver` an earlier Mango Server left on our store. An error when one won't go: two must never share a store.
+/// End every `loreserver` an earlier Mango Cloud left on our store. An error when one won't go: two must never share a store.
 pub async fn end_leftovers(bin: &Path, log: &Log) -> Result<(), String> {
     let bin = bin.canonicalize().unwrap_or_else(|_| bin.to_path_buf());
     for pid in leftovers(&bin) {
@@ -155,7 +155,7 @@ pub async fn end_leftovers(bin: &Path, log: &Log) -> Result<(), String> {
         if !is_ours(pid, &bin) {
             continue;
         }
-        log.add(format!("Mango Server: ending a Lore server left over from before (process {})", pid.as_raw_nonzero()));
+        log.add(format!("Mango Cloud: ending a Lore server left over from before (process {})", pid.as_raw_nonzero()));
         let _ = pidfd_send_signal(&handle, Signal::TERM);
         for i in 0..150 {
             if !is_ours(pid, &bin) {

@@ -1,4 +1,4 @@
-//! Running a command by its name, as Mango Server's `POST /api/call/{command}` does: the same names,
+//! Running a command by its name, as Mango Cloud's `POST /api/call/{command}` does: the same names,
 //! arguments (camelCase, as the frontend sends them) and answers as the desktop's `call()`.
 //!
 //! Left out on purpose: `pty_spawn`, a shell on the computer Mango runs on, and `env_desktop_open`,

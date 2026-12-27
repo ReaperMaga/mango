@@ -203,6 +203,8 @@ const branchTitle = computed(() => {
         <RunWidget v-if="!chatWindow" />
         <UiIconButton :label="t('shell.tools.terminal')" :shortcut="ws.keyLabel('terminal')" :active="ws.terminalOpen" @click="ws.toggleTerminal()"><SquareTerminal /></UiIconButton>
       </template>
+      <!-- The main window alone looks at the server (useServerSync). -->
+      <AppServer v-if="win.isMain" />
 
       <div v-if="native && !mac" class="tb__win">
         <button type="button" :aria-label="t('shell.titlebar.minimize')" @click="appWindow.minimize()"><Minus /></button>
