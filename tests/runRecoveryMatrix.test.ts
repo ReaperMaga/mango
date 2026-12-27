@@ -25,7 +25,7 @@ import { answerDecision } from '../app/utils/runDecisions.ts'
 import { setWorkerGroups } from '../app/utils/runWorkflow.ts'
 import { mockTeamReply } from '../app/utils/mockTeam.ts'
 import {
-  PATH, REPO, control, createControl, handOver, home, inbox, readRun, reload, runCoordinator, runLocal, world,
+  NO_HURRY_MS, PATH, REPO, control, createControl, handOver, home, inbox, readRun, reload, runCoordinator, runLocal, soon, world,
   type Hit, type Script, type World,
 } from './runDrivers.ts'
 
@@ -59,7 +59,7 @@ function record(base: Base): Orchestration {
   } else {
     o.goal = ['Always create PRs.', 'Commit and push all changes.', 'CI must pass. Automatically merge the PRs'].join('\n')
     o.tracker = { kind: 'github', repo: REPO }
-    o.settings.ciWaitMs = 300
+    o.settings.ciWaitMs = NO_HURRY_MS
     // A phase closes only with a current, passing test the team ran (the build's `pnpm test`).
     o.settings.requireTests = true
   }
@@ -214,7 +214,7 @@ async function local(c: Case): Promise<Outcome> {
   let answered: { id: string; revision: number } | undefined
   let processes = 0
   for (let i = 0; i < 8; i++) {
-    const r = await runLocal(o, w, { script, commit: true, control: ctl, disk, during })
+    const r = await runLocal(o, w, { script, commit: true, sleep: soon, control: ctl, disk, during })
     processes++
     if (r.end === 'done') break
     if (r.end === 'crashed') o = reload(disk)
@@ -270,7 +270,7 @@ async function environment(c: Case, t: { after(f: () => void): void }): Promise<
   let o = first
   let processes = 0
   for (let i = 0; i < 8; i++) {
-    const r = await runCoordinator(h, id, w, { script, commit: true, during, watch })
+    const r = await runCoordinator(h, id, w, { script, commit: true, sleep: soon, during, watch })
     processes++
     h = r.h
     o = r.o
@@ -289,7 +289,7 @@ async function environment(c: Case, t: { after(f: () => void): void }): Promise<
     inbox(h, id, { id: 'answer-again', payload: { kind: 'answer', id: plan, revision, answer: '', action: 'approve' } })
     resume(before)
     handOver(h, before)
-    const again = await runCoordinator(h, id, w, { script, commit: true })
+    const again = await runCoordinator(h, id, w, { script, commit: true, sleep: soon })
     o = again.o
     revisions.push(o.revision ?? 0)
     repeated = !!o.receipts?.some(x => x.id === 'answer-again' && x.accepted)
