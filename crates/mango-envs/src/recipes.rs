@@ -204,7 +204,7 @@ pub(crate) const RECIPES: &[Recipe] = &[
     Recipe {
         id: "desktop",
         name: "Desktop",
-        description: "An XFCE desktop you can open from Mango (VNC and noVNC, reachable only through Mango). Claude Code gets a Screenshot tool that shows the picture in the chat.",
+        description: "An XFCE desktop you can open from Mango (VNC and noVNC, reachable only through Mango). Agents get a screenshot tool that shows the picture in the chat.",
         requires: &["base"],
         script: DESKTOP,
         version_var: None,
@@ -212,7 +212,7 @@ pub(crate) const RECIPES: &[Recipe] = &[
     Recipe {
         id: "gpu-desktop",
         name: "GPU desktop",
-        description: "The machine's own screen, drawn by its NVIDIA GPU, to open from Mango (x11vnc and noVNC, reachable only through Mango). Single machines with Ubuntu Desktop 22.04 or 24.04 and a working NVIDIA driver: GDM logs the agent user in on X11. Without a monitor it needs an HDMI or DisplayPort dummy plug. Claude Code gets a Screenshot tool that shows the picture in the chat. Takes the Desktop's place.",
+        description: "The machine's own screen, drawn by its NVIDIA GPU, to open from Mango (x11vnc and noVNC, reachable only through Mango). Single machines with Ubuntu Desktop 22.04 or 24.04 and a working NVIDIA driver: GDM logs the agent user in on X11. Without a monitor it needs an HDMI or DisplayPort dummy plug. Agents get a screenshot tool that shows the picture in the chat. Takes the Desktop's place.",
         requires: &["base"],
         script: GPU_DESKTOP,
         version_var: None,
@@ -353,56 +353,45 @@ register_opencode_chromium() {
 }
 "##;
 
-/// The screenshot plugin for Claude Code (`claude-plugins/screenshot` in this repository, also a
-/// marketplace of its own there): a Screenshot tool that captures the machine's X display, and the
-/// pictures drawn on their tool call's row. Installed with a desktop, as a marketplace folder
-/// Claude Code reads in place, so an install that brings a newer Mango's files updates it. Its
-/// capture script is on PATH too (`mango-screenshot`). Line endings are stripped of `\r`, as a
-/// Windows checkout hands `include_str!` CRLF.
+/// What starts the screenshot tool of an environment with a desktop. Mango gives it to every agent it runs there
+/// when this file exists (`app/agents/screen.ts` names the same path).
+pub const SCREEN_LAUNCHER: &str = "/usr/local/bin/mango-screen-mcp";
+
+/// The screenshot tool for agents, installed with a desktop: a script that captures the machine's X display
+/// (`mango-screenshot` on PATH) and serves that over MCP (`SCREEN_LAUNCHER`). Nothing is registered with a CLI:
+/// Mango hands the server to each run, so an agent it learns later needs nothing here. Earlier versions installed
+/// a Claude Code plugin with the same tool instead; it goes, or Claude Code would have two. (The plugin itself,
+/// `claude-plugins/screenshot`, is still there for machines without Mango.) Line endings are stripped of `\r`, as
+/// a Windows checkout hands `include_str!` CRLF.
 const SCREENSHOT: &str = concat!(
-    r##"# The capture tools and the plugin's files. Only with a desktop: there is no screen without one.
-SHOT_DIR=/usr/local/share/mango/claude-plugins
-install_screenshot() {
-  say "Screenshots for agents: xwd, Pillow and the screenshot plugin for Claude Code"
+    r##"install_screenshot() {
+  say "Screenshots for agents: xwd, Pillow and the screenshot tool"
   local gnome=
   [ -x /usr/bin/gnome-shell ] && gnome=gnome-screenshot
   apt_install x11-apps x11-utils python3 python3-pil $gnome
-  install -d -m 0755 /usr/local/share/mango "$SHOT_DIR" "$SHOT_DIR/.claude-plugin" "$SHOT_DIR/screenshot" \
-    "$SHOT_DIR/screenshot/.claude-plugin" "$SHOT_DIR/screenshot/hooks" "$SHOT_DIR/screenshot/bin"
-  tr -d '\r' <<'MANGO_PLUGIN_EOF' | put "$SHOT_DIR/.claude-plugin/marketplace.json" 0644 || true
-{
-  "name": "mango",
-  "owner": { "name": "Mango" },
-  "description": "Claude Code plugins Mango installs in remote environments.",
-  "plugins": [{ "name": "screenshot", "source": "./screenshot" }]
-}
-MANGO_PLUGIN_EOF
-  tr -d '\r' <<'MANGO_PLUGIN_EOF' | put "$SHOT_DIR/screenshot/.claude-plugin/plugin.json" 0644 || true
-"##,
-    include_str!("../../../claude-plugins/screenshot/.claude-plugin/plugin.json"),
-    r##"MANGO_PLUGIN_EOF
-  tr -d '\r' <<'MANGO_PLUGIN_EOF' | put "$SHOT_DIR/screenshot/hooks/hooks.json" 0644 || true
-"##,
-    include_str!("../../../claude-plugins/screenshot/hooks/hooks.json"),
-    r##"MANGO_PLUGIN_EOF
-  tr -d '\r' <<'MANGO_PLUGIN_EOF' | put "$SHOT_DIR/screenshot/hooks/register.tsx" 0644 || true
-"##,
-    include_str!("../../../claude-plugins/screenshot/hooks/register.tsx"),
-    r##"MANGO_PLUGIN_EOF
-  tr -d '\r' <<'MANGO_PLUGIN_EOF' | put "$SHOT_DIR/screenshot/bin/mango-screenshot" 0755 || true
+  install -d -m 0755 /usr/local/lib/mango
+  tr -d '\r' <<'MANGO_SCREENSHOT_EOF' | put /usr/local/lib/mango/mango-screenshot 0755 || true
 "##,
     include_str!("../../../claude-plugins/screenshot/bin/mango-screenshot"),
-    r##"MANGO_PLUGIN_EOF
-  ln -sfn "$SHOT_DIR/screenshot/bin/mango-screenshot" /usr/local/bin/mango-screenshot
-  register_screenshot
+    r##"MANGO_SCREENSHOT_EOF
+  ln -sfn /usr/local/lib/mango/mango-screenshot /usr/local/bin/mango-screenshot
+  drop_screenshot_plugin
+  put /usr/local/bin/mango-screen-mcp 0755 <<'EOF' || true
+#!/bin/sh
+# Added by Mango: the screenshot tool (MCP) Mango gives the agents it runs here.
+exec /usr/bin/python3 /usr/local/lib/mango/mango-screenshot --mcp
+EOF
+  echo "Agents can take screenshots of this desktop: ask one, and the picture shows in the chat."
 }
-# Add the plugin (when its files are here) to the agent user's Claude Code, on for every session.
-register_screenshot() {
-  [ -f "$SHOT_DIR/.claude-plugin/marketplace.json" ] || return 0
-  as_agent 'command -v claude' >/dev/null 2>&1 || return 0
-  as_agent 'claude plugin marketplace add /usr/local/share/mango/claude-plugins && claude plugin install screenshot@mango --scope user' \
-    || fail "could not add the screenshot plugin to Claude Code."
-  echo "Claude Code has the screenshot plugin: ask it for a screenshot, and the picture shows in the chat."
+# The Claude Code plugin earlier versions installed, from a marketplace folder of Mango's own.
+drop_screenshot_plugin() {
+  local dir=/usr/local/share/mango/claude-plugins
+  [ -d "$dir" ] || return 0
+  if as_agent 'command -v claude' >/dev/null 2>&1; then
+    as_agent 'claude plugin uninstall screenshot@mango --scope user; claude plugin marketplace remove mango' >/dev/null 2>&1 \
+      || echo "Claude Code kept its screenshot plugin; remove it there with: claude plugin uninstall screenshot@mango"
+  fi
+  rm -rf "$dir"
 }
 "##
 );
@@ -737,7 +726,6 @@ const CLAUDE: &str = r##"say "Claude Code (install or update)"
 as_agent 'curl -fsSL https://claude.ai/install.sh | bash'
 as_agent 'claude --version'
 register_chromium
-register_screenshot
 "##;
 
 const CODEX: &str = r##"say "Codex (install or update)"
@@ -1875,32 +1863,23 @@ mod tests {
     }
 
     #[test]
-    fn desktops_bring_the_screenshot_plugin() {
-        let files: [(&str, &str); 4] = [
-            ("plugin.json", include_str!("../../../claude-plugins/screenshot/.claude-plugin/plugin.json")),
-            ("hooks.json", include_str!("../../../claude-plugins/screenshot/hooks/hooks.json")),
-            ("register.tsx", include_str!("../../../claude-plugins/screenshot/hooks/register.tsx")),
-            ("mango-screenshot", include_str!("../../../claude-plugins/screenshot/bin/mango-screenshot")),
-        ];
-        for (name, text) in files {
-            // Each lands whole in its heredoc: it ends a line, and never holds the end marker.
-            assert!(text.ends_with('\n'), "{name} must end with a newline");
-            assert!(!text.lines().any(|l| l.trim_end_matches('\r') == "MANGO_PLUGIN_EOF"), "{name}");
-            assert!(SCREENSHOT.contains(text), "{name}");
-        }
+    fn desktops_bring_the_screenshot_tool() {
+        // The script lands whole in its heredoc: it ends a line, and never holds the end marker.
+        let tool = include_str!("../../../claude-plugins/screenshot/bin/mango-screenshot");
+        assert!(tool.ends_with('\n') && SCREENSHOT.contains(tool));
+        assert!(!tool.lines().any(|l| l.trim_end_matches('\r') == "MANGO_SCREENSHOT_EOF"));
+        // The file Mango looks for before it gives a run the tool.
+        assert!(SCREENSHOT.contains(&format!("put {SCREEN_LAUNCHER} 0755")));
         for (target, ids_) in [(host(None), ids(&["desktop"])), (machine(), ids(&["gpu-desktop"]))] {
             let p = install_plan(&target, "dev", &ids_, &Versions::new()).unwrap();
             assert!(p.script.contains("apt_install x11-apps x11-utils python3 python3-pil $gnome"));
             assert!(p.script.contains("install_screenshot\necho \"The"), "installed once the desktop runs");
             assert!(p.script.find("install_screenshot() {").unwrap() < p.script.find("install_screenshot\necho").unwrap());
         }
-        // Claude Code installed later still gets it, and adds it in place for every session.
+        // No CLI is told about it, and Claude Code's earlier plugin goes before the launcher is there.
+        assert!(!SCREENSHOT.contains("plugin install") && !SCREENSHOT.contains("mcp add"));
+        assert!(SCREENSHOT.find("\n  drop_screenshot_plugin\n").unwrap() < SCREENSHOT.find("put /usr/local/bin/mango-screen-mcp").unwrap());
         let p = install_plan(&host(None), "dev", &ids(&["claude"]), &Versions::new()).unwrap();
-        assert!(p.script.contains("register_chromium\nregister_screenshot\n"));
-        assert!(p.script.contains(
-            "claude plugin marketplace add /usr/local/share/mango/claude-plugins && claude plugin install screenshot@mango --scope user"
-        ));
-        assert!(SCREENSHOT.contains("SHOT_DIR=/usr/local/share/mango/claude-plugins\n"));
         assert!(!p.script.contains("install_screenshot\necho"));
     }
 

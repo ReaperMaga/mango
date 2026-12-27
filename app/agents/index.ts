@@ -11,6 +11,7 @@ import { KeptProcesses, type KeptFor } from '~/agents/keeper'
 import { forAgent, forRemoteAgent, makeThumb, type DroppedAttachment } from '~/utils/attachments'
 import { envPath, parseEnvPath } from '~/utils/envPath'
 import { mcpServersForRun } from '~/utils/mcpServers'
+import { screenFinder } from '~/agents/screen'
 import { resolveIn, worktreeCommands } from '~/agents/workdir'
 import { t } from '~/i18n'
 import { emitAgentEvent, pluginMcpFor, pluginSystemPrompt } from '~/plugin-host/registry'
@@ -416,6 +417,17 @@ async function userMcpFor(agent: AgentId, projectPath: string) {
   }
 }
 
+const findScreen = screenFinder()
+
+/**
+ * The screenshot tool for a run in the remote environment of `projectPath`, when it has a desktop (`agents/screen.ts`).
+ * Undefined on this computer.
+ */
+async function screenToolFor(projectPath: string): Promise<AgentMcpServer | undefined> {
+  const env = parseEnvPath(projectPath)
+  return env ? findScreen(`${env.hostId}/${env.instance}`, () => call('screen_tool', { projectPath })) : undefined
+}
+
 /**
  * Run one turn to its end. `attachments`: files sent with `text`, already in the attachment store.
  * `idle`: Mango compacts the chat by itself, in a message that says so.
@@ -773,17 +785,18 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
     const readOnly = !!teamRun && (teamRun.workflow?.readOnly || teamRun.settings.planFirst && thread.team?.persona !== 'casting' &&
       (!teamRun.plan || teamRun.plan.approved !== teamRun.plan.revision))
     if (readOnly && !enforcesReadOnly(thread)) throw new Error('Choose Codex for read-only execution.')
-    const [browserMcp, userMcp, agentsMcp] = readOnly ? [null, [], null] as const : await Promise.all([
+    const [browserMcp, userMcp, agentsMcp, screenMcp] = readOnly ? [null, [], null, null] as const : await Promise.all([
       browserToolsFor(store, threadId),
       userMcpFor(thread.agent, (store.rootOf(threadId) ?? thread).projectPath),
       agentsToolsFor(thread),
+      screenToolFor(workdir),
     ])
     // Plugins' servers come after the user's (a name the user has, or the browser's, stays theirs). Their
     // env values and headers are secrets like the user's: the adapters put them in the CLI's environment.
     // A remote project gets none: like the user's global servers, they would start in the wrong place.
     const pluginMcp = place.remote || readOnly ? [] : pluginMcpFor(thread.agent, [...userMcp.map(s => s.name), ...(browserMcp ? [browserMcp.name] : []), ...(agentsMcp ? [agentsMcp.name] : [])])
     // `mango-…` names are Mango's own: no user server can take this one's.
-    const mcpServers = [...(agentsMcp ? [agentsMcp] : []), ...userMcp, ...pluginMcp]
+    const mcpServers = [...(agentsMcp ? [agentsMcp] : []), ...(screenMcp ? [screenMcp] : []), ...userMcp, ...pluginMcp]
     const pluginPrompt = readOnly ? '' : pluginSystemPrompt({
       threadId, agent: thread.agent, projectPath: (store.rootOf(threadId) ?? thread).projectPath, workdir,
     })

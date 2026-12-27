@@ -29,6 +29,7 @@ mod mango_cloud;
 mod mcp;
 mod mcp_http;
 mod agents_mcp;
+mod screen;
 mod notify;
 mod plastic;
 mod plugin_data;
@@ -346,6 +347,7 @@ pub fn run() {
             browser::browser_local_file,
             browser_mcp::browser_mcp,
             agents_mcp::agents_mcp,
+            screen::screen_tool,
             agents_mcp::agent_call_answer,
             mcp::mcp_servers,
             mcp::mcp_servers_save,

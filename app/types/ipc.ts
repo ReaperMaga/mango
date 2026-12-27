@@ -2343,6 +2343,11 @@ export interface Commands {
    */
   agents_mcp: [{ agents: boolean; orchestrator: boolean; threadId: string; client: CliAgentId; projectPath: string }, AgentsMcp]
   /**
+   * Whether the environment of the remote project at `projectPath` (`env://…`) has the screenshot tool
+   * (`mango-screen`, installed with a desktop), which a run there then gets. False for a project on this computer.
+   */
+  screen_tool: [{ projectPath: string }, boolean]
+  /**
    * The answer to an `agents://call`: `started` once taken, `working` with what the other agent does now (at least
    * every 30 s, or the call counts as lost), then `done` with the reply, or `error` / `stopped` with the reason.
    * `label` names who was asked ("Codex (gpt-5.5)"). Rejects when the call is unknown or over.

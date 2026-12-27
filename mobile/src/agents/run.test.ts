@@ -7,11 +7,13 @@ vi.mock('@/remote', async () => {
   return {
     backend: {
       real: false,
+      hasScreen: async (path: string) => (globalThis as { hasScreen?: (path: string) => Promise<boolean> }).hasScreen?.(path) ?? false,
       spawnFor: (agent: AgentId, path: string) => {
         const spawn = simulatedSpawn(agent, path, { pace: 0 })
         // Each run's handlers, so a test can drop its connection.
         return async (args: string[], h: { onConnection?(s: 'lost' | 'back'): void }, env?: Record<string, string>) => {
           ;(globalThis as { lastRun?: typeof h }).lastRun = h
+          ;(globalThis as { lastArgs?: string[] }).lastArgs = args
           return spawn(args, h as never, env)
         }
       },
@@ -175,4 +177,33 @@ it('/clear starts a fresh conversation without running the agent', async () => {
   expect('carry' in done).toBe(false)
   expect(done.title).toBe('New chat')
   expect(done.messages[1]!.parts[0]).toMatchObject({ type: 'notice', level: 'info' })
+})
+
+describe('the screenshot tool of an environment with a desktop', () => {
+  const g = globalThis as { hasScreen?: (path: string) => Promise<boolean>; lastArgs?: string[] }
+  afterEach(() => { g.hasScreen = undefined })
+
+  it('goes with the run', async () => {
+    g.hasScreen = async () => true
+    const t = store().create({ projectPath: 'env://h1/screen/home/agent/shop', agent: 'claude', mode: 'auto' })
+    await store().send(t.id, 'Take a screenshot')
+    expect(g.lastArgs!.join(' ')).toContain('mcp__mango-screen__screenshot')
+    expect(store().byId(t.id)!.messages[1]!.outcome).toBe('done')
+  })
+
+  it('can be stopped while the environment is asked: the agent never starts', async () => {
+    let answer = (_: boolean) => {}
+    g.hasScreen = () => new Promise((resolve) => { answer = resolve })
+    g.lastArgs = undefined
+    const t = store().create({ projectPath: 'env://h1/slow/home/agent/shop', agent: 'claude', mode: 'auto' })
+    const sent = store().send(t.id, 'Fix it')
+    await vi.waitFor(() => expect(isRunning(t.id)).toBe(true))
+    store().stop(t.id)
+    expect(isRunning(t.id)).toBe(false)
+    answer(true)
+    await sent
+    expect(g.lastArgs).toBeUndefined()
+    expect(store().byId(t.id)!.status).toBe('working')
+    expect(store().byId(t.id)!.messages[1]!.outcome).toBe('stopped')
+  })
 })

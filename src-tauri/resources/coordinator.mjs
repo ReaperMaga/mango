@@ -1,5 +1,5 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. 6694f8cdd933b5a2296385966bc1b1df
-// Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/verificationContext.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/coordinator/workspaceRunner.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/chatSaves.ts app/utils/criterionEvidence.ts app/utils/envPath.ts app/utils/envShared.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/orchestratorView.ts app/utils/runAssignments.ts app/utils/runCapabilities.ts app/utils/runCi.ts app/utils/runDecisions.ts app/utils/runEvidence.ts app/utils/runFacts.ts app/utils/runInbox.ts app/utils/runKnowledge.ts app/utils/runObservations.ts app/utils/runRecord.ts app/utils/runRedaction.ts app/utils/runReviewImpact.ts app/utils/runTasks.ts app/utils/runUnattended.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
+// Built from app/ by `pnpm coordinator:build`. Do not edit. 0a96eb3abe9da511095aca0d32886cb7
+// Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/screen.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/verificationContext.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/coordinator/workspaceRunner.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/chatSaves.ts app/utils/criterionEvidence.ts app/utils/envPath.ts app/utils/envShared.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/orchestratorView.ts app/utils/runAssignments.ts app/utils/runCapabilities.ts app/utils/runCi.ts app/utils/runDecisions.ts app/utils/runEvidence.ts app/utils/runFacts.ts app/utils/runInbox.ts app/utils/runKnowledge.ts app/utils/runObservations.ts app/utils/runRecord.ts app/utils/runRedaction.ts app/utils/runReviewImpact.ts app/utils/runTasks.ts app/utils/runUnattended.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { accessSync, chmodSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, statfsSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -147,7 +147,7 @@ function claudeMcp(servers, browser) {
 		env
 	};
 	const args = ["--mcp-config", JSON.stringify({ mcpServers: config })];
-	const readOnly = [...(browser?.readOnlyTools ?? []).map((t) => `mcp__${browser.name}__${t}`), ...servers.flatMap((s) => s.transport === "http" && config[s.name] && (!browser || s.name !== browser.name) ? (s.readOnlyTools ?? []).map((t) => `mcp__${s.name}__${t}`) : [])];
+	const readOnly = [...(browser?.readOnlyTools ?? []).map((t) => `mcp__${browser.name}__${t}`), ...servers.flatMap((s) => config[s.name] && (!browser || s.name !== browser.name) ? (s.readOnlyTools ?? []).map((t) => `mcp__${s.name}__${t}`) : [])];
 	if (readOnly.length) args.push("--allowedTools", readOnly.join(","));
 	return {
 		args,
@@ -4813,6 +4813,17 @@ function contentText(content) {
 	if (!Array.isArray(content)) return "";
 	return content.map((c) => c?.type === "content" && c.content?.type === "text" ? str$3(c.content.text) : "").filter(Boolean).join("\n");
 }
+/** The pictures in a tool call's content: an MCP server's screenshot, an image file OpenCode read. */
+function contentImages(content) {
+	if (!Array.isArray(content)) return [];
+	return content.flatMap((c) => {
+		const img = c?.type === "content" ? c.content : null;
+		return img?.type === "image" && typeof img.data === "string" && str$3(img.mimeType).startsWith("image/") ? [{
+			mime: img.mimeType,
+			data: img.data
+		}] : [];
+	});
+}
 /** The file diffs in a tool call's content (`{type:'diff', path, oldText, newText}`). */
 function contentDiffs(content) {
 	if (!Array.isArray(content)) return [];
@@ -5463,6 +5474,7 @@ function run$1(options) {
 			if (!openTools.has(id)) return;
 			openTools.delete(id);
 			const text = contentText(u.content);
+			const images = contentImages(u.content);
 			const output = capTail(text || str$3(call.rawOutput?.output));
 			const failed = u.status === "failed";
 			const meta = call.rawOutput?.metadata;
@@ -5480,6 +5492,7 @@ function run$1(options) {
 				} : {},
 				...output ? { output } : {},
 				...summary ? { summary } : {},
+				...images.length ? { images } : {},
 				...scoped(tool.scope)
 			});
 		} else if (u.status === "in_progress" && tool.started) {
@@ -6215,6 +6228,33 @@ var opencodeAdapter = {
 	readUsage,
 	listCommands
 };
+// app/agents/screen.ts
+/**
+* The screenshot tool of a remote environment with a desktop (`mango-screen`): an MCP server the CLI starts
+* itself, inside the environment, so every agent gets it the same way and it needs no way back to this
+* computer. Added to a run by whoever starts it: the desktop (`agents/index.ts`), the phone
+* (`mobile/src/agents/run.ts`) and the coordinator (`coordinator/coordinator.ts`).
+*
+* Runs in plain Node with type stripping: type-only imports, erasable syntax.
+*/
+/** The server's name (names starting with `mango-` are Mango's own, see `mcpNameProblem`). */
+var SCREEN_SERVER = "mango-screen";
+/**
+* What starts it: a launcher the Desktop and GPU desktop components install (`SCREENSHOT` in
+* crates/mango-envs/src/recipes.rs). An environment with this file has the tool. One set up by an older Mango
+* has no launcher but a Claude Code plugin with the same tool, so no agent ever sees two.
+*/
+var SCREEN_LAUNCHER = "/usr/local/bin/mango-screen-mcp";
+function screenServer() {
+	return {
+		name: SCREEN_SERVER,
+		transport: "stdio",
+		command: SCREEN_LAUNCHER,
+		args: [],
+		env: {},
+		readOnlyTools: ["screenshot"]
+	};
+}
 // app/types/chat.ts
 var PROVIDER_IDS = [
 	"deepseek",
@@ -16061,6 +16101,7 @@ async function run(opts, control, active, stopNow, terminated) {
 				needContext: !(t.context && t.context.max > 0),
 				...sys ? { appendSystemPrompt: cli === "claude" ? sys.replace(/\s*\n\s*/g, " ") : sys } : {},
 				...provider ? { provider: provider.name } : {},
+				...!topts.readOnly && opts.hasScreen?.() ? { mcpServers: [screenServer()] } : {},
 				spawn,
 				onSteerReady: () => {
 					steerable = true;
@@ -17790,6 +17831,7 @@ async function main() {
 			opencode: opencodeAdapter
 		},
 		spawnFor: spawnFor(a.dir, path),
+		hasScreen: () => existsSync(SCREEN_LAUNCHER),
 		workspace: workspaceRunner(a.dir, (data) => new Worker(new URL(import.meta.url), { workerData: data })),
 		gh: commandExec("gh", path),
 		workflow: environmentWorkflow(commandExec("git", path, a.dir), commandExec("gh", path)),

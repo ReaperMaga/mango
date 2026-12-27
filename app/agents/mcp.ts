@@ -85,7 +85,7 @@ export function claudeMcp(servers: AgentMcpServer[], browser?: BrowserMcpServer)
   const args = ['--mcp-config', JSON.stringify({ mcpServers: config })]
   const readOnly = [
     ...(browser?.readOnlyTools ?? []).map(t => `mcp__${browser!.name}__${t}`),
-    ...servers.flatMap(s => (s.transport === 'http' && config[s.name] && (!browser || s.name !== browser.name) ? (s.readOnlyTools ?? []).map(t => `mcp__${s.name}__${t}`) : [])),
+    ...servers.flatMap(s => (config[s.name] && (!browser || s.name !== browser.name) ? (s.readOnlyTools ?? []).map(t => `mcp__${s.name}__${t}`) : [])),
   ]
   if (readOnly.length) args.push('--allowedTools', readOnly.join(','))
   return { args, env }

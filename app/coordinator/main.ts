@@ -8,7 +8,7 @@
  */
 
 import { execFile, spawn } from 'node:child_process'
-import { utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, utimesSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads'
@@ -16,6 +16,7 @@ import type { AgentTransport, SpawnFn } from '../agents/types.ts'
 import claudeAdapter from '../agents/claude.ts'
 import codexAdapter from '../agents/codex.ts'
 import opencodeAdapter from '../agents/opencode.ts'
+import { SCREEN_LAUNCHER } from '../agents/screen.ts'
 import { startCoordinator } from './coordinator.ts'
 import { parseHandoff, providerSpawn, type Handoff, type HandoffProvider } from './providers.ts'
 import { diskStore, diskTemp } from './shared.ts'
@@ -171,6 +172,7 @@ async function main() {
     handoff,
     adapters: { claude: claudeAdapter, codex: codexAdapter, opencode: opencodeAdapter },
     spawnFor: spawnFor(a.dir, path),
+    hasScreen: () => existsSync(SCREEN_LAUNCHER),
     // Git work in a worker thread: Pause, Stop, the inbox and the heartbeat are read while it runs.
     workspace: workspaceRunner(a.dir, data => new Worker(new URL(import.meta.url), { workerData: data })),
     gh: commandExec('gh', path),

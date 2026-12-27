@@ -534,6 +534,22 @@ test('only a foreground shell completion with an explicit exit reports the exit 
   }
 })
 
+test('pictures a tool hands back reach its row; anything else that calls itself an image does not', async () => {
+  const t = turn(agent(INIT_V2, m => [
+    update({ sessionUpdate: 'tool_call', toolCallId: 'shot', title: 'execute', kind: 'other', status: 'pending', locations: [], rawInput: { code: 'screenshot()' } }),
+    update({ sessionUpdate: 'tool_call_update', toolCallId: 'shot', status: 'completed', locations: [], content: [
+      { type: 'content', content: { type: 'text', text: 'Screenshot of the whole screen' } },
+      { type: 'content', content: { type: 'image', mimeType: 'image/png', data: 'iVBORw0K' } },
+      { type: 'content', content: { type: 'image', mimeType: 'text/html', data: 'PHN2Zz4=' } },
+    ] }),
+    result(m.id!, { stopReason: 'end_turn' }),
+  ]))
+  await t.finished
+  const end = t.events.find(e => e.type === 'tool-end') as any
+  assert.deepEqual(end.images, [{ mime: 'image/png', data: 'iVBORw0K' }])
+  assert.equal(end.output, 'Screenshot of the whole screen')
+})
+
 test('a shell command starts once it has its command; the plan becomes a row', async () => {
   const t = turn(agent(INIT_V2, m => [
     update({ sessionUpdate: 'tool_call', toolCallId: 'c1', name: 'shell', title: 'shell', kind: 'execute', status: 'pending', locations: [{ path: '/p' }], rawInput: { cwd: '/p' } }),
