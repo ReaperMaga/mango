@@ -23,6 +23,8 @@ export interface UploadFile {
   /** The folders above it that come along, with `/`: `Props/Crates`, or empty. */
   folder: string
   size: number
+  /** Where it is on this computer, when that is known (the desktop): a local collection copies it without reading it here. */
+  path?: string
   /** The bytes from `at`, up to `length` of them. Read from the disk as they are needed. */
   slice(at: number, length: number): Promise<Blob>
 }

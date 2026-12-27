@@ -1840,6 +1840,27 @@ export interface PluginRepoListing {
   error: string | null
 }
 
+/** A collection of the Asset Browser on this computer: a folder. */
+export interface AssetFolder {
+  id: string
+  name: string
+  dir: string
+  /** Mango made it, in its own data folder. */
+  managed: boolean
+  /** The folder is not there now (another disk, moved away). */
+  missing: boolean
+}
+
+export interface AssetFile {
+  path: string
+  dir: boolean
+  size: number
+  modifiedMs: number
+  /** Null until `assets_look_put` said what it is, or when it changed since. */
+  look: { info: Record<string, unknown>; thumb: boolean } | null
+}
+
+
 export interface Commands {
   /** Recent projects, most recent first. Missing folders are filtered out. */
   recent_projects: [Record<string, never>, ProjectInfo[]]
@@ -2377,6 +2398,13 @@ export interface Commands {
   mango_cloud_sync_save: [{ sync: ServerSync }, void]
   /** An address and access token for the Planner, made by the server for this person and computer. */
   mango_cloud_planner: [Record<string, never>, { url: string; token: string }]
+  /** The same for the Asset Browser's collections there (`/api/assets`). */
+  mango_cloud_assets: [Record<string, never>, { url: string; token: string }]
+  /**
+   * Downloads a file of an asset collection there straight to the disk: `to` is an absolute folder (made when missing), written beside its
+   * place and renamed. `exists`: the name is taken and `replace` is false; nothing was written. Progress as `assets://progress`; `assets_cancel` ends it.
+   */
+  mango_cloud_asset_save: [{ jobId: string; entry: string; version: string; to: string; name: string; replace: boolean }, 'saved' | 'exists']
   /**
    * Takes environment `id` from the server, which puts this computer's public key on the machine. `known`: the machine
    * was here already (same SSH host key, and none of `linked`): `host` is that entry, and nothing was added.
@@ -2660,6 +2688,37 @@ export interface Commands {
   plugins_reveal: [{ id: string | null }, void]
   /** The folder plugins are installed in (for "Open plugins folder"). */
   plugins_dir: [Record<string, never>, string]
+
+  /* The Asset Browser's collections on this computer: folders the person chose, or ones Mango made. `path`: in the collection, with `/`. */
+  assets_folders: [Record<string, never>, AssetFolder[]]
+  /** `dir` null: a new folder in Mango's data folder. A folder that is a collection already answers that one. */
+  assets_folder_add: [{ name: string; dir: string | null }, AssetFolder]
+  assets_folder_rename: [{ id: string; name: string }, AssetFolder]
+  /** Off the list. `files`: its folder goes to the trash too. */
+  assets_folder_remove: [{ id: string; files: boolean }, void]
+  /** The whole tree, folders before what is in them; hidden files, version control's and links are left out. `more`: over 50 000, the rest is missing. */
+  assets_list: [{ id: string }, { files: AssetFile[]; more: boolean }]
+  assets_make_folder: [{ id: string; path: string }, void]
+  /** Renames and moves, all or none; a taken name is refused (`exists: …`). */
+  assets_move: [{ id: string; moves: { from: string; to: string }[] }, void]
+  /** To the system's trash. */
+  assets_delete: [{ id: string; paths: string[] }, void]
+  /** Copies a file of this computer to `path`, whose folders are made. `replace: false` refuses a taken name (`exists: …`). */
+  assets_copy_in: [{ jobId: string; id: string; source: string; path: string; replace: boolean }, AssetFile]
+  /** Copies a file of a collection out to a folder, as `mango_cloud_asset_save`. */
+  assets_save: [{ jobId: string; id: string; path: string; to: string; name: string; replace: boolean }, 'saved' | 'exists']
+  /** Bytes of a file, from `at` on, at most 32 MiB at once; shorter at its end. */
+  assets_read: [{ id: string; path: string; at: number; length: number }, ArrayBuffer]
+  /** What was found out by opening a file: kept in the cache folder while its size and time stay. `thumb`: base64 PNG, JPEG or WebP, at most 256 KiB. */
+  assets_look_put: [{ id: string; path: string; size: number; modifiedMs: number; info: Record<string, unknown>; thumb: string | null }, void]
+  /** Thumbnails of at most 64 files, packed as `/api/assets/…/thumbs` answers them (`id`: the path, `version`: the time). */
+  assets_thumbs: [{ id: string; paths: string[] }, ArrayBuffer]
+  /** In the system's file manager; `path` null is the collection's own folder. */
+  assets_reveal: [{ id: string; path: string | null }, void]
+  /** Files dropped or picked: every file in and under these, with the folders above it that come along. At most 20 000. */
+  assets_outside: [{ paths: string[] }, { files: { path: string; name: string; folder: string; size: number }[]; more: boolean }]
+  assets_outside_read: [{ path: string; at: number; length: number }, ArrayBuffer]
+  assets_cancel: [{ jobId: string }, void]
   /** A plugin's saved documents (`app/plugin-host/data.ts`): a collection's, without the deleted ones. */
   plugin_data_list: [{ pluginId: string; collection: string }, PluginDataRow[]]
   plugin_data_get: [{ pluginId: string; collection: string; id: string }, PluginDataRow | null]
@@ -2695,6 +2754,8 @@ export interface Events {
   'agents://call': AgentCallRequest
   /** The connection to Mango Cloud, or what is kept of its environments, changed: read it (and the list) again. */
   'mango-cloud://changed': null
+  /** Of an `assets_save`, `assets_copy_in` or `mango_cloud_asset_save`, about 10 times a second. `total` 0: unknown. */
+  'assets://progress': { jobId: string; done: number; total: number }
   /** A `mango://join/…` link was opened (deep link): show the join dialog for it. */
   'envs://join': { link: string }
   /** One of Mango's windows is gone (closed, or crashed): what it held goes back (`stores/windows.ts`). */
