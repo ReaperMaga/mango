@@ -442,6 +442,18 @@ el.addEventListener('contextmenu', (e) => {
 A browser tab's page is a native view drawn over all HTML. Mango's menus and dialogs make it step aside; for a popover
 or a drag of your own, hold it: `const hold = mango.ui.holdOverlay()`, then `hold.dispose()` when the layer is gone.
 
+**Files dropped from the system** (since 0.67.0) reach a plugin through `onFileDrop`, not HTML5 drag and drop, which the
+desktop's webview takes over. The innermost such element that is visible under the pointer gets them, and the chat's
+composer then leaves them alone:
+
+```js
+const drop = mango.ui.onFileDrop(el, {
+  over: inside => el.classList.toggle('is-over', inside),   // files are held over it, or not any more
+  drop: paths => add(paths),                                // absolute paths; a folder comes as itself
+})
+drop.dispose()   // when the element goes away
+```
+
 **Status items** are small text-and-icon buttons in the titlebar or the sidebar foot. Location `project` (since
 0.1.41) is beside the project and branch, for what kind of project it is; in a narrow window it keeps only the icon,
 so give it one. Text, icon and tooltip may be getters, so they update by themselves:
@@ -591,6 +603,9 @@ await mango.files.write(path, content)       // creates the file when it is not 
 await mango.files.list(dir)                  // [{ name, path, isDir }]
 await mango.files.list(dir, { children: true })  // since 0.1.41: some subfolders come with their `children`, in one call
 
+await mango.files.pick({ title: 'Choose textures' })  // since 0.67.0: the system's dialog; absolute paths anywhere, [] when cancelled
+await mango.files.pick({ folder: true, from: dir })    // one folder, the dialog opened at `from`
+
 mango.files.onChange(projectPath => {})      // since 0.1.41: files may have changed (Files view, agent turn, branch or commit)
 
 await mango.git.status(path)                 // the working copy's status, or null outside version control
@@ -694,18 +709,22 @@ without the person pasting an address or a token:
 ```js
 mango.server.current()            // { url, host, person: { id, handle, name } }, or null; reactive
 await mango.server.plannerAccess()  // { url, token } for the server's Planner boards; rejects when it can't
+await mango.server.assetsAccess()   // since 0.67.0: the same for its asset collections
+await mango.server.assetsAccess(token)  // that token was refused (401): a new one
 
 mango.server.registerService({    // a row on Settings > Mango Cloud
   id: 'boards',
   title: 'My boards',
+  icon: 'square-kanban',           // since 0.67.0; a board when left out
   description: () => 'What the person gets',
   connected: () => connected.value,
   connect: async () => null,       // the person pressed Connect: null, or why it did not work
 })
 ```
 
-The computer's own sign-in is never handed out. `plannerAccess` makes a token of its own, for this person and this
-computer; it ends when the computer is disconnected or removed on the server.
+The computer's own sign-in is never handed out. `plannerAccess` and `assetsAccess` make a token of their own, for this person and this
+computer; it ends when the computer is disconnected or removed on the server. A new token for the assets ends the one
+before, so all windows share one: pass the refused token to get another, and never ask for one without need.
 
 ### Open a draft in Orchestrator
 
@@ -736,11 +755,15 @@ Names are free; prefix them with your plugin id.
 ```js
 const css = await mango.assets.text('extra.css')    // a file of the plugin as text
 img.src = await mango.assets.url('logo.png')         // as a blob: URL (revoked when the plugin goes away)
+const { open } = await mango.assets.module('viewer.js')  // since 0.67.0: another ES module of the plugin, its exports
 
 mango.log.info('Registered', n, 'templates')         // shown in the plugin's log in Settings > Plugins
 mango.log.warn('…')
 mango.log.error('…', error)
 ```
+
+`module` loads the file the first time it is asked for and keeps it while the plugin runs: put what is heavy and seldom
+needed there, so Mango starts without it. Like the entry module, it can't import anything.
 
 The log is shown in Settings and mirrored to the developer console. Never log secrets or the text of people's
 messages.

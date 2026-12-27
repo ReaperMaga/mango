@@ -18,7 +18,8 @@ How to write a plugin is in [docs/plugins.md](../docs/plugins.md).
 | [planner](planner/) | Boards, tables and pages of your own items, linked to chats | `data`, navigation, own-drawn tabs, Vue components, a build |
 
 The official plugins are plain JavaScript with no build step, except `planner`: its `main.js` and `styles.css` are built
-from `planner/src/` with `pnpm plugins:build` and committed (`pnpm plugins:check` typechecks it). `pnpm test` checks them
+from `planner/src/` with `pnpm plugins:build` and committed (`pnpm plugins:check` typechecks it). Beside `src/main.ts`, a
+`src/<name>.module.ts` is built into `<name>.js` (for `mango.assets.module`) and a `src/<name>.worker.ts` into `<name>.worker.js`. `pnpm test` checks them
 and the catalog (`tests/officialPlugins.test.ts`). In `pnpm dev` the mock backend serves them straight from this folder.
 
 ## Adding a plugin to the catalog

@@ -312,6 +312,8 @@ export interface PluginUiComponents {
 export interface PluginServerService {
   id: string
   title: string
+  /** Since 0.67.0. Beside the title; a board when left out. */
+  icon?: PluginIcon
   /** What the person gets, or how it is right now. */
   description: Reactive<string>
   /** True once it uses the server: the row says so and offers no Connect. */
@@ -326,6 +328,11 @@ export interface PluginServerApi {
   current(): { url: string; host: string; person: { id: string; handle: string; name: string } } | null
   /** An address and access token for the Planner's shared boards, for this person and computer; the server revokes them with the computer. Rejects when not connected or not reachable. */
   plannerAccess(): Promise<{ url: string; token: string }>
+  /**
+   * Since 0.67.0. The same for the asset collections kept there. All windows share one token: ask again with the one the server
+   * refused (401), and there is a new one.
+   */
+  assetsAccess(refused?: string): Promise<{ url: string; token: string }>
   registerService(service: PluginServerService): Disposable
 }
 
@@ -442,6 +449,11 @@ export interface PluginUiApi {
   contextMenu(at: { x: number; y: number } | HTMLElement, rows: PluginMenuRow[]): Promise<void>
   /** Since 0.4.2. Call while a layer of your own floats over the workspace; dispose it after. */
   holdOverlay(): Disposable
+  /**
+   * Since 0.67.0. Files dropped from the system on `el`, where it or something in it is what is visible. `drop` gets their
+   * absolute paths, a folder as itself; `over` says whether files are held over it. The chat's composer does not get them too.
+   */
+  onFileDrop(el: HTMLElement, handlers: { over?(inside: boolean): void; drop(paths: string[]): void }): Disposable
   statusItems: { register(item: PluginStatusItem): Disposable }
   settingsPages: { register(page: PluginSettingsPage): Disposable }
   menus: { register<L extends MenuLocation>(location: L, item: PluginMenuItem<L>): Disposable }
@@ -485,6 +497,11 @@ export interface PluginWorkspaceApi {
 }
 
 export interface PluginFilesApi {
+  /**
+   * Since 0.67.0. Asks the person for files, or for a folder (`folder`), with the system's dialog, opened at `from`. Absolute
+   * paths on this computer, anywhere; empty when cancelled.
+   */
+  pick(opts?: { folder?: boolean; title?: string; from?: string }): Promise<string[]>
   read(path: string): Promise<string>
   write(path: string, content: string): Promise<void>
   /** Since 0.1.41: a folder's files may have changed (Files view, agent turn, branch or commit). */
@@ -637,7 +654,15 @@ export interface MangoPluginApi {
     on(name: string, handler: (payload: unknown) => void): Disposable
     emit(name: string, payload?: unknown): void
   }
-  assets: { text(path: string): Promise<string>; url(path: string): Promise<string> }
+  assets: {
+    text(path: string): Promise<string>
+    url(path: string): Promise<string>
+    /**
+     * Since 0.67.0. Another ES module of the plugin: its exports. Loaded the first time it is asked for and kept while the
+     * plugin runs, for what is heavy and seldom needed. Like the entry module it can't import anything.
+     */
+    module<T = Record<string, unknown>>(path: string): Promise<T>
+  }
   log: { info(...args: unknown[]): void; warn(...args: unknown[]): void; error(...args: unknown[]): void }
   /**
    * Since 0.4.2. Awaited before the window closes or hides, Mango quits, or restarts for an update: save what is not

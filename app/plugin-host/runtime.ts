@@ -6,6 +6,7 @@ import { DisposableScope } from './scope'
 import { devVersion, incompatibility } from './semver'
 import { capped, logText } from './hooks'
 import { createApi } from './api'
+import { importModule } from './modules'
 import { emitStatusChange, hooks, pluginNames, pluginTabs, setReporter } from './registry'
 import { dropPluginLayers } from './uiState'
 import { parsePluginTab } from './ids'
@@ -332,20 +333,6 @@ function closeOrphans() {
     // A running one closes its tabs when it has stopped (`afterGone`).
     if (!id || instances.has(id)) continue
     if (!plugins.byId(id)?.enabled || builtInPluginNote(id)) threads.closeTab(tab)
-  }
-}
-
-/**
- * The entry module from its text: a blob URL imported as an ES module. The `sourceURL` names it in
- * stack traces and the devtools.
- */
-async function importModule(code: string, id: string, main: string): Promise<Record<string, unknown>> {
-  const src = `${code}\n//# sourceURL=mango-plugin://${encodeURIComponent(id)}/${main.replace(/[^\w./-]/g, '_')}\n`
-  const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))
-  try {
-    return await import(/* @vite-ignore */ url) as Record<string, unknown>
-  } finally {
-    URL.revokeObjectURL(url)
   }
 }
 

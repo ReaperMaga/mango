@@ -11,6 +11,7 @@ import type {
   Disposable, MangoPluginApi, MenuLocation, PluginColorScheme, PluginDirEntry, PluginMenuItem, PluginSettingsPage, PluginView,
 } from './types'
 import { createPluginData } from './data'
+import { importModule, keptModules } from './modules'
 import { DisposableScope } from './scope'
 import { PART_ID, fullId, jsonState, parsePluginTab, pluginRef, pluginTabId, schemeCss, tokenDeclarations } from './ids'
 import {
@@ -18,7 +19,8 @@ import {
 } from './registry'
 import { closeDialog, layers, openDialog, openMenu, toast } from './uiState'
 import { pluginComponents } from './ui/components'
-import { call, isTauri, on } from '~/composables/useBackend'
+import { addFileDrop } from './ui/fileDrops'
+import { call, isTauri, on, pickPaths } from '~/composables/useBackend'
 import { useWorkspace } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
 import { useGit } from '~/stores/git'
@@ -152,6 +154,8 @@ export function createApi(host: ApiHost): MangoPluginApi {
     document.head.appendChild(el)
     return scope.add(() => el.remove())
   }
+
+  const loadModule = keptModules(async path => importModule(await call('plugins_read', { id, path }), id, path))
 
   const api: MangoPluginApi = {
     plugin: { id, manifest: info.manifest, dir: info.dir, info },
@@ -426,6 +430,12 @@ export function createApi(host: ApiHost): MangoPluginApi {
         return openMenu({ pluginId: id, at: place, rows })
       },
       holdOverlay: () => scope.add(holdOverlay()),
+      onFileDrop(el, handlers) {
+        if (!(el instanceof HTMLElement)) throw new TypeError('ui.onFileDrop: an element is needed.')
+        needFn(handlers?.drop, 'ui.onFileDrop: drop')
+        if (handlers.over !== undefined) needFn(handlers.over, 'ui.onFileDrop: over')
+        return scope.add(addFileDrop(el, handlers, e => report(id, e, 'ui.onFileDrop')))
+      },
       statusItems: {
         register(item) {
           checkId(item?.id, 'statusItems.register')
@@ -557,6 +567,7 @@ export function createApi(host: ApiHost): MangoPluginApi {
     },
 
     files: {
+      pick: (opts = {}) => pickPaths({ folder: opts.folder === true, title: opts.title, from: opts.from }),
       async read(path) {
         const { root, file } = locate(path)
         const c = await call('fs_read_file', { root, file })
@@ -707,6 +718,7 @@ export function createApi(host: ApiHost): MangoPluginApi {
         return a && { url: a.url, host: server.host, person: { id: a.me.id, handle: a.me.handle, name: a.me.name } }
       },
       plannerAccess: () => call('mango_cloud_planner', {}),
+      assetsAccess: refused => call('mango_cloud_assets', { refused: refused ?? null }),
       registerService(service) {
         checkId(service?.id, 'server.registerService')
         needFn(service.connect, 'server.registerService: connect')
@@ -723,6 +735,7 @@ export function createApi(host: ApiHost): MangoPluginApi {
         scope.add(() => URL.revokeObjectURL(url))
         return url
       },
+      module: <T>(path: string) => loadModule(path) as Promise<T>,
     },
 
     log: {

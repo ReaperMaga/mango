@@ -12,6 +12,8 @@ import {
   effectiveScheme, fullId, jsonState, normalizePluginTabs, savedPluginTabs, isPanelEditorTab, isPanelTabRef, isPluginRef, isPluginTab, normalizePanelOrder, normalizePanelPlaces,
   panelEditorTabId, panelStrip, parsePanelEditorTab, parsePluginTab, pluginRef, pluginTabId, schemeCss, tokenDeclarations,
 } from '../app/plugin-host/ids.ts'
+import { createDropZones, type DropNode } from '../app/plugin-host/fileDrop.ts'
+import { keptModules } from '../app/plugin-host/modules.ts'
 import { capped, emitAll, logText, parseSlash, runBeforeClose, runBeforeSend } from '../app/plugin-host/hooks.ts'
 
 test('a dev build runs plugins written for the next release, no further', () => {
@@ -303,4 +305,66 @@ test('a tab state that is not JSON, or is too large, is not kept', () => {
   assert.equal(jsonState('x'.repeat(300_000)), undefined)
   assert.equal(jsonState(null), null)
   assert.deepEqual(jsonState({ a: [1, undefined] }), { a: [1, null] })
+})
+
+/* ---------- modules and dropped files */
+
+test('assets.module: loaded once, also when asked for twice at once, and tried again after a failure', async () => {
+  const asked: string[] = []
+  let works = false
+  const load = keptModules(async (path) => {
+    asked.push(path)
+    if (path === 'late.js' && !works) throw new Error('not there')
+    return { path }
+  })
+  const [a, b] = await Promise.all([load('viewer.js'), load('viewer.js')])
+  assert.equal(a, b)
+  assert.equal(await load('viewer.js'), a)
+  await assert.rejects(load('late.js'), /not there/)
+  works = true
+  assert.deepEqual(await load('late.js'), { path: 'late.js' })
+  assert.deepEqual(asked, ['viewer.js', 'late.js', 'late.js'])
+})
+
+test('ui.onFileDrop: the innermost place under the pointer takes the files, and hears them come and go', () => {
+  const node = (parentElement: DropNode | null = null): DropNode => ({ parentElement })
+  const page = node()
+  const [chat, outer] = [node(page), node(page)]
+  const inner = node(outer)
+  const deep = node(inner)
+  const said: string[] = []
+  const failed: unknown[] = []
+  const zone = (name: string) => ({ over: (on: boolean) => { said.push(`${name} ${on}`) }, drop: (paths: string[]) => { said.push(`${name} ${paths.join()}`) } })
+  const zones = createDropZones()
+  const offOuter = zones.add(outer, zone('outer'), e => failed.push(e))
+  const offInner = zones.add(inner, zone('inner'), e => failed.push(e))
+  assert.ok(zones.takes(deep) && zones.takes(outer) && !zones.takes(chat) && !zones.takes(null))
+
+  zones.over(outer)
+  zones.over(outer)
+  zones.over(deep)
+  zones.drop(deep, ['/a', '/b'])
+  assert.deepEqual(said, ['outer true', 'outer false', 'inner true', 'inner false', 'inner /a,/b'])
+
+  said.length = 0
+  zones.over(deep)
+  zones.over(null)
+  zones.drop(chat, ['/a'])
+  zones.drop(deep, [])
+  assert.deepEqual(said, ['inner true', 'inner false'], 'nothing for a drop elsewhere, or of nothing')
+
+  // Gone while files are over it: it hears nothing more, and what is around it takes over.
+  said.length = 0
+  zones.over(deep)
+  offInner()
+  offInner()
+  zones.over(deep)
+  assert.deepEqual(said, ['inner true', 'outer true'])
+  offOuter()
+  assert.equal(zones.size, 0)
+
+  zones.add(outer, { drop: () => { throw new Error('boom') } }, e => failed.push(e))
+  zones.over(outer)
+  zones.drop(outer, ['/a'])
+  assert.equal((failed[0] as Error).message, 'boom')
 })

@@ -18,7 +18,7 @@
     "version:check": "node scripts/version.ts --check",
     "icons:generate": "node scripts/icons.ts",
     "plugins:build": "node scripts/build-plugin.ts",
-    "plugins:check": "vue-tsc --noEmit -p plugins/planner/tsconfig.json",
+    "plugins:check": "vue-tsc --noEmit -p plugins/planner/tsconfig.json && vue-tsc --noEmit -p plugins/asset-browser/tsconfig.json",
     "coordinator:build": "node scripts/build-coordinator.ts",
     "coordinator:check": "tsc --noEmit -p app/coordinator/tsconfig.json",
     "server:dev": "pnpm --dir server/dashboard dev",
