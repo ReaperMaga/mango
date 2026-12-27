@@ -13,7 +13,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::folders::absolute;
-use super::{tree, AssetFile, AssetsState};
+use super::{tree, AssetFile, AssetsState, Target};
 use crate::file_ops::{failed, is_repo_data, move_no_replace, new_name};
 use crate::files::modified_ms;
 
@@ -127,13 +127,23 @@ impl Beside {
 
     /// In a folder of this computer, made when it is missing.
     pub(crate) fn in_folder(dir: &str, name: &str, replace: bool) -> Result<Self, String> {
+        Self::made_for(&absolute(dir)?, None, name, replace)
+    }
+
+    /// In `folder`, made when it is missing, which has to be in `root` (links resolved).
+    pub(super) fn in_folder_of(root: &Path, folder: &Path, name: &str, replace: bool) -> Result<Self, String> {
+        Self::made_for(folder, Some(root), name, replace)
+    }
+
+    fn made_for(folder: &Path, root: Option<&Path>, name: &str, replace: bool) -> Result<Self, String> {
         new_name(name)?;
-        let folder = absolute(dir)?;
-        let made = make_all(&folder)?;
+        let made = make_all(folder)?;
+        let dir = folder.display();
         // Folders and names of a shared collection are other people's: none may reach a repository's hooks or settings.
         let real = folder.canonicalize().map_err(|e| failed(&format!("open {dir}"), &e));
         let real = real.and_then(|real| match real.components().any(|c| is_repo_data(&c.as_os_str().to_string_lossy())) {
             true => Err(format!("{dir} belongs to a repository's own data; Mango saves nothing there.")),
+            false if root.is_some_and(|root| !real.starts_with(root)) => Err(format!("{dir} leads to a place outside the project.")),
             false => Ok(real),
         });
         match real {
@@ -210,7 +220,7 @@ fn make_all(dir: &Path) -> Result<Vec<PathBuf>, String> {
 }
 
 /// Copies all of `from` into `to`.
-fn pour(job: &Job, from: &Path, shown: &str, to: &mut Beside) -> Result<(), String> {
+pub(super) fn pour(job: &Job, from: &Path, shown: &str, to: &mut Beside) -> Result<(), String> {
     let unread = |e: std::io::Error| failed(&format!("read {shown}"), &e);
     let mut input = File::open(from).map_err(unread)?;
     let total = input.metadata().map_err(unread)?.len();
@@ -243,12 +253,8 @@ pub(super) fn copy_in(job: &Job, root: &Path, source: &str, rel: &str, replace: 
 }
 
 /// False: the name is taken, and nothing was written.
-pub(super) fn save(job: &Job, root: &Path, rel: &str, to: &str, name: &str, replace: bool) -> Result<bool, String> {
-    let from = tree::file(root, rel)?;
-    saved(Beside::in_folder(to, name, replace).and_then(|mut new| {
-        pour(job, &from, rel, &mut new)?;
-        new.keep()
-    }))
+pub(super) fn save(job: &Job, root: &Path, rel: &str, to: impl Into<Target>, name: &str, replace: bool) -> Result<bool, String> {
+    to.into().take(job, &tree::file(root, rel)?, rel, name, replace)
 }
 
 /// A taken name is an answer here, not an error.

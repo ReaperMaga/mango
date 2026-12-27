@@ -4,7 +4,7 @@
 use tauri::{AppHandle, Manager, State};
 
 use super::*;
-use crate::assets::{said, saved, AssetsState, Beside, Job, PIECE};
+use crate::assets::{said, saved, AssetsState, Beside, Between, Job, Target, PIECE};
 
 /// A server that sends nothing for this long is not sending any more.
 const STALLED: Duration = Duration::from_secs(60);
@@ -59,7 +59,8 @@ pub async fn mango_cloud_assets(app: AppHandle, state: State<'_, MangoCloudState
     Ok(state.assets.get(Who::from(&saved), refused.as_deref(), ask).await?)
 }
 
-/// Downloads version `version` of file `entry` to `name` in the folder `to`.
+/// Downloads version `version` of file `entry` to `name` in the folder `to`, which is in `project` when there is one.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn mango_cloud_asset_save(
     app: AppHandle,
@@ -69,11 +70,24 @@ pub async fn mango_cloud_asset_save(
     to: String,
     name: String,
     replace: bool,
+    project: Option<String>,
 ) -> Result<&'static str, String> {
     let job = app.state::<AssetsState>().jobs.start(&app, &job_id);
     let path = file_path(&entry, &version).ok_or("That is not a file of a collection.")?;
     let (http, _) = Http::of(&app).await?;
-    save(&http, &job, &path, to, name, replace).await.map(said)
+    let to = Target::of(&app, to, project)?;
+    if !matches!(to, Target::Env { .. }) {
+        return save(&http, &job, &path, to, name, replace).await.map(said);
+    }
+    // Through this computer's disk: only this one is signed in to the server, and the file can be larger than the memory.
+    let between = Between::new(&app)?;
+    let file = fetch(&http, &job, &path, between.file()?).await?;
+    blocking(move || {
+        let result = to.take(&job, &file.keep()?, &name, &name, replace);
+        drop(between);
+        result.map(said)
+    })
+    .await
 }
 
 pub(super) fn file_path(entry: &str, version: &str) -> Option<String> {
@@ -81,9 +95,9 @@ pub(super) fn file_path(entry: &str, version: &str) -> Option<String> {
 }
 
 /// False: the name is taken, and nothing was written.
-pub(super) async fn save(http: &Http, job: &Job, path: &str, to: String, name: String, replace: bool) -> Result<bool, String> {
+pub(super) async fn save(http: &Http, job: &Job, path: &str, to: Target, name: String, replace: bool) -> Result<bool, String> {
     // The place first: a taken name costs no download.
-    let new = match blocking(move || Beside::in_folder(&to, &name, replace)).await {
+    let new = match blocking(move || to.beside(&name, replace)).await {
         Ok(new) => new,
         Err(e) => return saved(Err(e)),
     };

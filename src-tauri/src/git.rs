@@ -8,6 +8,7 @@ use std::fs;
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -797,6 +798,62 @@ pub(crate) fn run_process(
     Ok(Output { code: status.code(), stdout, stderr, truncated })
 }
 
+const NO_SSH: &str = "ssh was not found. Install the OpenSSH client.";
+
+/// [`EnvAt::send`]'s process: fed by a thread of its own, so that one which takes nothing can still be stopped.
+fn send_to(mut cmd: Command, from: &mut (impl Read + Send), timeout: Duration, go_on: &mut impl FnMut(u64) -> Result<(), String>) -> Result<Output, String> {
+    let mut child = cmd.spawn().map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => NO_SSH.to_string(),
+        _ => format!("Could not run ssh: {e}"),
+    })?;
+    let (mut pipe, stdout, stderr) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
+    let sent = AtomicU64::new(0);
+    let deadline = Instant::now() + timeout;
+    std::thread::scope(|s| {
+        let out = s.spawn(move || stdout.map(|o| read_capped(o, STDERR_CAP, true).0).unwrap_or_default());
+        let err = s.spawn(move || stderr.map(|e| read_capped(e, STDERR_CAP, true).0).unwrap_or_default());
+        let feed = s.spawn(|| {
+            let mut piece = vec![0; 256 * 1024];
+            // Taken: its end is the script's end of input.
+            let Some(mut pipe) = pipe.take() else { return Ok(()) };
+            loop {
+                let n = match from.read(&mut piece) {
+                    Ok(0) => return Ok(()),
+                    Ok(n) => n,
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(e) => return Err(format!("Could not read the file: {e}")),
+                };
+                // A script that ended early closes the pipe; its answer says why.
+                if pipe.write_all(&piece[..n]).is_err() {
+                    return Ok(());
+                }
+                sent.fetch_add(n as u64, Ordering::Relaxed);
+            }
+        });
+        let ended = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break Ok(status),
+                Ok(None) if Instant::now() >= deadline => break Err(format!("ssh did not finish within {} seconds and was stopped", timeout.as_secs())),
+                Ok(None) => {}
+                Err(e) => break Err(format!("Could not wait for ssh: {e}")),
+            }
+            if let Err(e) = go_on(sent.load(Ordering::Relaxed)) {
+                break Err(e);
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        if ended.is_err() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        let fed = feed.join().unwrap_or(Ok(()));
+        let (stdout, stderr) = (out.join().unwrap_or_default(), err.join().unwrap_or_default());
+        let status = ended?;
+        fed?;
+        Ok(Output { code: status.code(), stdout, stderr, truncated: false })
+    })
+}
+
 /// The git binary and a PATH on which it can find its helpers (ssh,
 /// credential helpers, hooks' interpreters) when the app was started from a
 /// launcher with a minimal environment.
@@ -957,7 +1014,30 @@ impl EnvAt {
         timeout: Duration,
     ) -> Result<Output, String> {
         let cmd = ssh::command(&ssh::batch_argv(&self.host, &self.remote(login, env, argv)?, timeout)?);
-        let out = run_process(cmd, stdin, cap, timeout, "ssh", "ssh was not found. Install the OpenSSH client.")?;
+        self.settled(run_process(cmd, stdin, cap, timeout, "ssh", NO_SSH)?)
+    }
+
+    /// Run a fixed `sh` script in this folder with `from` as its stdin, a piece at a time: a file larger than the memory.
+    /// `go_on` hears how many bytes went, now and then; its error ends the script, whose stdin is cut short then.
+    pub(crate) fn send(
+        &self,
+        script: &str,
+        args: &[&str],
+        mut from: impl Read + Send,
+        timeout: Duration,
+        mut go_on: impl FnMut(u64) -> Result<(), String>,
+    ) -> Result<Output, String> {
+        let mut argv: Vec<String> = ["sh", "-c", script, "sh"].map(String::from).to_vec();
+        argv.extend(args.iter().map(|a| a.to_string()));
+        // A connection of its own: a large file would hold up what else goes over the shared one.
+        let mut cmd = ssh::command(&ssh::argv(&self.host, Mode::Batch, &self.remote(self.needs_profile(), &[], &argv)?)?);
+        cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let out = send_to(cmd, &mut from, timeout, &mut go_on)?;
+        self.settled(out)
+    }
+
+    /// A connection or environment problem as an error; anything else is the command's own result.
+    fn settled(&self, out: Output) -> Result<Output, String> {
         if out.ok() {
             return Ok(out);
         }
@@ -3750,6 +3830,29 @@ pub(crate) fn init(at: &At) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_large_input_goes_in_pieces_and_can_be_stopped() {
+        let sh = |script: &str| {
+            let mut cmd = Command::new("sh");
+            cmd.args(["-c", script]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+            cmd
+        };
+        let limit = Duration::from_secs(20);
+        let size = 5_000_000;
+        let whole = |script: &str| send_to(sh(script), &mut std::io::repeat(7).take(size), limit, &mut |_| Ok(())).unwrap();
+        assert_eq!(whole("wc -c").text().trim(), size.to_string());
+        assert_eq!(whole("echo exists; exit 3").code, Some(3), "one that does not read says why");
+        // Takes nothing, so the pipe is full: it can be stopped all the same.
+        let since = Instant::now();
+        let mut asked = 0;
+        let stopped = send_to(sh("exec sleep 20"), &mut std::io::repeat(7), limit, &mut |_| {
+            asked += 1;
+            if asked > 5 { Err("Cancelled.".into()) } else { Ok(()) }
+        });
+        assert_eq!((stopped.err(), since.elapsed() < Duration::from_secs(10)), (Some("Cancelled.".into()), true));
+    }
 
     #[test]
     fn attaching_a_new_github_repository_runs_init_remote_and_push_in_order() {

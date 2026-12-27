@@ -4,18 +4,20 @@
 //! - `folders.rs`: the list of collections (`asset-folders.json`). A collection is its folder; nothing of Mango's is in it.
 //! - `tree.rs`: what is in one: every path is confined to it, acts on the entry itself and never replaces silently.
 //! - `looks.rs`: what was found out by opening a file (a thumbnail, its size): a cache, in SQLite.
+//! - `target.rs`: where a file is saved: a folder of the person's, or one in a project, also in a remote environment.
 //! - `copy.rs`: copying in and out, with progress and a way to stop; `mango_cloud/assets.rs` downloads with it too.
-
 //! - `write.rs`: files whose bytes come from the page (unpacked, pasted).
+
 mod copy;
 mod folders;
 mod looks;
+mod target;
 #[cfg(test)]
 mod tests;
 mod tree;
+mod write;
 
 use std::path::{Path, PathBuf};
-mod write;
 
 use serde::Serialize;
 use serde_json::Value;
@@ -23,21 +25,21 @@ use tauri::ipc::Response;
 use tauri::{AppHandle, Manager, State};
 
 pub(crate) use copy::{said, saved, Beside, Job, Jobs, PIECE};
-pub(crate) use folders::absolute;
+pub(crate) use target::{Between, Target};
 
 use crate::file_ops::{failed, show};
 use crate::git::blocking;
 use crate::trash_bin::move_to_trash;
-use folders::{Folders, Saved};
+use folders::{absolute, Folders, Saved};
 use looks::Looks;
 
 #[derive(Default)]
 pub struct AssetsState {
     folders: Folders,
     looks: Looks,
+    writes: write::Writes,
     pub(crate) jobs: Jobs,
 }
-    writes: write::Writes,
 
 /// `AssetFolder` in ipc.ts.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -98,8 +100,12 @@ fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
     app.path().app_data_dir().map_err(|e| format!("Could not locate the app data folder: {e}"))
 }
 
+fn cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path().app_cache_dir().map_err(|e| format!("Could not locate the cache folder: {e}"))
+}
+
 fn looks_file(app: &AppHandle) -> Result<PathBuf, String> {
-    app.path().app_cache_dir().map(|d| d.join(looks::FILE)).map_err(|e| format!("Could not locate the cache folder: {e}"))
+    Ok(cache_dir(app)?.join(looks::FILE))
 }
 
 /// The folder of collection `id`, links resolved.
@@ -182,12 +188,6 @@ pub async fn assets_copy_in(app: AppHandle, job_id: String, id: String, source: 
     blocking(move || copy::copy_in(&job, &root(&app, &id)?, &source, &path, replace)).await
 }
 
-#[tauri::command]
-pub async fn assets_save(
-    app: AppHandle,
-    job_id: String,
-    id: String,
-    path: String,
 /// One piece of a file, packed as `write.rs` says: null, or the file after its last piece.
 #[tauri::command]
 pub async fn assets_write(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<Option<AssetFile>, String> {
@@ -201,12 +201,19 @@ pub async fn assets_write(app: AppHandle, request: tauri::ipc::Request<'_>) -> R
 
 /// `project`: `to` is a folder in it, and nothing leads out of it.
 #[allow(clippy::too_many_arguments)]
+#[tauri::command]
+pub async fn assets_save(
+    app: AppHandle,
+    job_id: String,
+    id: String,
+    path: String,
     to: String,
     name: String,
     replace: bool,
+    project: Option<String>,
 ) -> Result<&'static str, String> {
     let job = app.state::<AssetsState>().jobs.start(&app, &job_id);
-    blocking(move || copy::save(&job, &root(&app, &id)?, &path, &to, &name, replace).map(said)).await
+    blocking(move || copy::save(&job, &root(&app, &id)?, &path, Target::of(&app, to, project)?, &name, replace).map(said)).await
 }
 
 /// Raw bytes, so the page gets an `ArrayBuffer` and no base64.
@@ -291,6 +298,6 @@ pub async fn assets_outside_read(path: String, at: u64, length: u64) -> Result<R
 #[tauri::command]
 pub async fn assets_cancel(state: State<'_, AssetsState>, job_id: String) -> Result<(), String> {
     state.jobs.cancel(&job_id);
+    state.writes.cancel(&job_id);
     Ok(())
 }
-    state.writes.cancel(&job_id);

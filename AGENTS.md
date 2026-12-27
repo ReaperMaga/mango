@@ -98,7 +98,7 @@ app/
                      agentCalls.ts (which agents a chat can call, and this window's side of the `mango-agents` server)
                      providers.ts (Anthropic-compatible providers: whether a key is saved, never the key; the custom endpoint; DeepSeek's balance)
   plugin-host/       the plugin runtime: types.ts (the public plugin API, the contract), runtime.ts (loading, activating, safe mode), api.ts (the `mango` object),
-                     registry.ts (everything plugins registered), fileHooks.ts (what plugins add to project files, as the app reads it), scope.ts, hooks.ts, ids.ts, semver.ts, data.ts (`mango.data`, saved documents), modules.ts (a plugin's ES modules from their text), fileDrop.ts (who takes files dropped from the system) (plain-Node testable), ui/ (icons, toasts and dialogs, tool windows, tabs, status items)
+                     registry.ts (everything plugins registered), fileHooks.ts (what plugins add to project files, as the app reads it), scope.ts, hooks.ts, ids.ts, semver.ts, data.ts (`mango.data`, saved documents), modules.ts (a plugin's ES modules from their text), fileDrop.ts (who takes files dropped from the system), agentTools.ts (`registerTools`: what is allowed, a call that always ends) + agentToolCalls.ts (a run's servers, taking calls) (plain-Node testable), ui/ (icons, toasts and dialogs, tool windows, tabs, status items)
   types/             ipc.ts (the frontend <-> Rust contract), chat.ts (threads, messages, statuses), modelPicker.ts (what the model picker is given), orchestration.ts (an Orchestrator run: personas, phases, reviews, findings)
   utils/             chatTextRules.ts + timeText.ts + usageWords.ts (words made from any `t`, for the desktop's chatTexts.ts, time.ts and usageSummary.ts and for the phone), mockAgent.ts, demoThreads.ts, diffTabs.ts, commitDiffTabs.ts, gitLog.ts (lane layout, search; plain-Node testable), builtIns.ts (built-in panel tabs, plugins that became part of Mango), fileTabs.ts, decompiledTabs.ts (decompiled source tabs, the server's answer checked; plain-Node testable), browserTabs.ts (tab ids, address normalising), imageFiles.ts, editorModels.ts, autoSave.ts (when open files save themselves; plain-Node testable), reloadEdits.ts, time.ts, paths.ts,
                      shortcuts.ts (keyboard shortcuts as data: defaults, matching, conflicts), notifications.ts (what a notification says),
@@ -151,10 +151,11 @@ src-tauri/src/
   screen.rs          `screen_tool`: whether an environment has the screenshot tool
   coordinator.rs     the Orchestrator's coordinator in an environment (`coordinator_*`): uploads the embedded script when it changed, starts it detached,
                      hands provider keys over on stdin, pause and stop through a control file, whether it is alive
+  plugin_tools.rs    tools plugins give agents (`plugin_tools_mcp`, `plugin_tool_answer`): an MCP server per plugin and chat; the plugin runs the call in the chat's window
   mcp.rs             the user's own MCP servers (`mcp_servers`, `mcp_servers_save`): mcp-servers.json, owner-only, checked on save
   plugins/           plugins (`plugins_*`): install from a git repository (or a folder in one) or a local folder, updates, confined file reads, the official catalog
   assets.rs, assets/ the Asset Browser's collections on this computer (`assets_*`): the list (folders.rs), what is in one, confined to it (tree.rs),
-                     thumbnails and facts cached in SQLite (looks.rs), copying in and out with progress (copy.rs; `mango_cloud/assets.rs` downloads with it)
+                     thumbnails and facts cached in SQLite (looks.rs), copying in and out with progress (copy.rs; target.rs: where to, for agents confined to the project, also in an environment; `mango_cloud/assets.rs` downloads with it)
   plugin_data.rs     plugins' saved documents (`mango.data`, `plugin_data_*`): a SQLite file, a rev per document, a seq per plugin, tombstones; kept when a plugin is removed unless asked
   browser_remote.rs  a remote project's browser: SSH tunnels to the environment's localhost, and the reverse forward for its agents
   local_site.rs      local HTML files in the built-in browser: a read-only loopback server for the project (or file's folder), token-protected, alive while its tab is
@@ -343,6 +344,10 @@ mobile/              the phone app for iOS and Android (Expo SDK 58, React Nativ
   folder. An official plugin is a folder in `plugins/` plus its entry in `plugins/catalog.json` (`tests/officialPlugins.test.ts` checks them).
   `planner` is built from `plugins/planner/src/`: edit there, never its `main.js` or `styles.css`, then run `pnpm plugins:check` and
   `pnpm plugins:build` and commit the built files too (`tests/plannerBuild.test.ts` compares them). Its interface changes data only through `src/store.ts`.
+- Plugins' tools for agents (`mango.agents.registerTools`, `plugin_tools.rs`): served as `mango-agents` is, on 127.0.0.1 with a secret URL per chat
+  and server, kept while the tools stay the same (a new one would restart a kept CLI). Arguments and answers are bounded, only real raster
+  pictures pass, and every way a call can go silent ends it. The Asset Browser's (`plugins/asset-browser/src/agent/`) never change what the
+  person's tab shows; `save_assets` writes only through `assets/target.rs`, which lets nothing out of the chat's folder.
 - Plugins' file hooks (`ui.files`, `plugin-host/fileHooks.ts`) run per row inside computeds: call them only through
   that file, which guards them and reports outside the computed. A companion (Unity's `.meta`) must never be separated
   from its entry: whatever in Mango renames or deletes project entries goes through `stores/files.ts` (`renameEntry`, `companionPaths` + `deleteEntry`), which uses `utils/companions.ts`.

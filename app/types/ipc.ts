@@ -2442,8 +2442,9 @@ export interface Commands {
   /**
    * Downloads a file of an asset collection there straight to the disk: `to` is an absolute folder (made when missing), written beside its
    * place and renamed. `exists`: the name is taken and `replace` is false; nothing was written. Progress as `assets://progress`; `assets_cancel` ends it.
+   * With `project` (a project's folder or worktree, also `env://…`) `to` is a folder in it, with `/`, and nothing leads out of it.
    */
-  mango_cloud_asset_save: [{ jobId: string; entry: string; version: string; to: string; name: string; replace: boolean }, 'saved' | 'exists']
+  mango_cloud_asset_save: [{ jobId: string; entry: string; version: string; to: string; name: string; replace: boolean; project?: string }, 'saved' | 'exists']
   /**
    * Takes environment `id` from the server, which puts this computer's public key on the machine. `known`: the machine
    * was here already (same SSH host key, and none of `linked`): `host` is that entry, and nothing was added.
@@ -2744,14 +2745,14 @@ export interface Commands {
   assets_delete: [{ id: string; paths: string[] }, void]
   /** Copies a file of this computer to `path`, whose folders are made. `replace: false` refuses a taken name (`exists: …`). */
   assets_copy_in: [{ jobId: string; id: string; source: string; path: string; replace: boolean }, AssetFile]
-  /** Copies a file of a collection out to a folder, as `mango_cloud_asset_save`. */
   /**
    * Writes a file whose bytes are here and not on the disk, a piece at a time (at most 32 MiB): 4 bytes (big endian) with the length of a JSON
    * header, `{ jobId, id, path, replace, at, last }`, then the bytes that go at `at`. Null until the last piece, then the file.
    * As `assets_copy_in` with a taken name; `assets_cancel` ends one that is not finished.
    */
   assets_write: [Uint8Array, AssetFile | null]
-  assets_save: [{ jobId: string; id: string; path: string; to: string; name: string; replace: boolean }, 'saved' | 'exists']
+  /** Copies a file of a collection out to a folder, as `mango_cloud_asset_save`. */
+  assets_save: [{ jobId: string; id: string; path: string; to: string; name: string; replace: boolean; project?: string }, 'saved' | 'exists']
   /** Bytes of a file, from `at` on, at most 32 MiB at once; shorter at its end. */
   assets_read: [{ id: string; path: string; at: number; length: number }, ArrayBuffer]
   /** What was found out by opening a file: kept in the cache folder while its size and time stay. `thumb`: base64 PNG, JPEG or WebP, at most 256 KiB. */

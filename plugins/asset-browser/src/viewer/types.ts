@@ -51,7 +51,11 @@ export interface ViewerHost {
   vendor(file: string): Promise<string>
 }
 
-export interface Look { info: Info; thumb: Blob | null }
+/** `missing`: what a model names and nobody has. */
+export interface Look { info: Info; thumb: Blob | null; missing?: string[] }
+
+/** `sheet`: a model as one picture from four sides (the thumbnail's, the one opposite, from +z, from +x), each so many pixels wide. */
+export interface LookOptions { sheet?: number }
 
 /** A picture as something an `<img>` shows, whatever the format was. */
 export interface Picture {
@@ -68,7 +72,7 @@ export interface Viewer {
   /** Pictures the browser cannot show itself: TGA, DDS, PSD, EXR, HDR, TIFF, KTX2. Also measures those it can. */
   picture(name: string, blob: Blob, signal?: AbortSignal): Promise<Picture>
   /** What a tile shows of a file, and what is known of it: made off screen, one at a time. */
-  look(source: ModelSource, signal?: AbortSignal): Promise<Look>
+  look(source: ModelSource, signal?: AbortSignal, opts?: LookOptions): Promise<Look>
   /** The loudest of each of `buckets` parts of a sound, 0 to 1, and what is known of it. */
   peaks(blob: Blob, buckets: number, signal?: AbortSignal): Promise<{ peaks: Float32Array; info: Info }>
   dispose(): void

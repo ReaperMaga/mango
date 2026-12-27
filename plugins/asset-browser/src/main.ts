@@ -1,6 +1,7 @@
 import { computed, effectScope, shallowRef, watch, type Component, type EffectScope } from 'vue'
 import type { MangoPluginApi } from '../../mango-plugin'
 import App from './App.vue'
+import { registerAgentTools } from './agent/index.ts'
 import { readRoute, TAB_KEY, VIEW_ID, type Route } from './context.ts'
 import { createConnection, type CloudConnection } from './data/connection.ts'
 import { LocalSource } from './data/local.ts'
@@ -89,6 +90,8 @@ export function activate(mango: MangoPluginApi) {
   mango.commands.register({ id: 'open', title: strings.commands.open, icon: ICON, keywords: KEYWORDS, run: () => { open() } })
   mango.commands.register({ id: 'new-collection', title: strings.commands.newCollection, icon: ICON, keywords: KEYWORDS, run: () => { if (open()) start().session.wish.value = 'new' } })
   mango.commands.register({ id: 'add-files', title: strings.commands.addFiles, icon: ICON, keywords: `${KEYWORDS} upload`, run: () => { if (open()) start().session.wish.value = 'add' } })
+
+  registerAgentTools(mango, () => start().session)
 
   /** The row in Settings > Mango Cloud. There is nothing to set up: it connects with the first tab. */
   const online = () => !!running.value?.cloud.source.value && running.value.session.store.places.value.some(p => p.id === 'cloud' && p.online)

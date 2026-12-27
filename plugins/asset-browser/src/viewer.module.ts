@@ -43,7 +43,7 @@ export const createViewer: CreateViewer = host => {
         throw isAbort(error) ? error : new ViewerError(sentence(error))
       }
     },
-    look: (source, signal) => looks.look(source, signal),
+    look: (source, signal, opts) => looks.look(source, signal, opts),
     peaks: peaksOf,
     dispose() {
       for (const view of [...views]) view.dispose()

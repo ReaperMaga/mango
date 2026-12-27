@@ -7,5 +7,14 @@
   "homepage": "https://github.com/ReaperMaga/mango/tree/main/plugins/asset-browser",
   "main": "main.js",
   "styles": "styles.css",
-  "minAppVersion": "0.67.0"
+  "minAppVersion": "0.67.0",
+  "settings": [
+    {
+      "key": "agents",
+      "type": "boolean",
+      "label": "Agents can use your collections",
+      "description": "Agents in your chats can search your collections, look at files in them and save copies into the project. What an agent looks at goes to its model's provider.",
+      "default": true
+    }
+  ]
 }
