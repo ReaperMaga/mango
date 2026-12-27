@@ -1,6 +1,6 @@
 /**
  * The Mango Cloud this computer is signed in to, as a place for collections. It connects by itself: there is nothing to paste and
- * nothing to press. The token is only ever in memory; Mango gives a new one whenever it is asked.
+ * nothing to press. The token is only ever in memory; Mango gives a new one when this one was refused.
  */
 
 import { shallowRef, watch, type ShallowRef } from 'vue'
@@ -11,8 +11,8 @@ import { SourceError, type SourceStatus } from './source.ts'
 /** What is used of `mango.server`. */
 export interface CloudServer {
   current(): { url: string; person: { id: string } } | null
-  /** Missing in a Mango older than assets. */
-  assetsAccess?(): Promise<{ url: string; token: string }>
+  /** One token for all windows; another one only for a refused one. Missing in a Mango older than assets. */
+  assetsAccess?(refused?: string): Promise<{ url: string; token: string }>
 }
 
 export interface CloudConnection {
@@ -64,7 +64,7 @@ export function createConnection(host: { server?: CloudServer; log(message: stri
         headers: () => ({ Authorization: `Bearer ${access.token}` }),
         async renew() {
           try {
-            const next = await server.assetsAccess!()
+            const next = await server.assetsAccess!(access.token)
             // The token is only for the server it came from.
             if (mine !== turn || next.url.replace(/\/+$/, '') !== base) return false
             access = next
