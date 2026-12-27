@@ -244,3 +244,76 @@ async fn a_download_that_breaks_off_is_an_error() {
     assert!(bytes.len() == 40_000 && (0..40).all(|n| bytes[n * 1000 + 999] == n as u8));
     assert!(download("holed").await.is_err());
 }
+
+#[tokio::test]
+async fn waiting_downloads_do_not_hold_up_the_rest() {
+    let s = Server::new();
+    let ada = s.browser(&s.person("ada", "Ada", "member"));
+    serve(&s, game(|_, _| some(Vec::<wire::TreeItem>::new()))).await;
+    let _all = s.state.lore.0.browse.downloads.clone().acquire_many_owned(DOWNLOADS_AT_ONCE as u32).await.unwrap();
+    let path = at("/raw?path=a");
+    let waiting = futures_util::future::join_all((0..REQUESTS_AT_ONCE + 1).map(|_| s.ask(&ada, "GET", &path, "")));
+    let other = async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        tokio::time::timeout(Duration::from_secs(5), s.ask(&ada, "GET", &at("/tree"), "")).await
+    };
+    tokio::select! {
+        _ = waiting => panic!("there was no room for them"),
+        answer = other => assert_eq!(answer.expect("its turn").0, StatusCode::OK),
+    }
+}
+
+#[tokio::test]
+async fn one_lost_revision_does_not_hide_the_rest() {
+    let s = Server::new();
+    let ada = s.browser(&s.person("ada", "Ada", "member"));
+    let game = game(|path, _| match path {
+        call::REPOSITORIES => {
+            let record = wire::Repository { id: id(1), name: "game".into(), default_branch_id: id(2), ..Default::default() };
+            some(vec![wire::OneRepository { repository: Some(record) }])
+        }
+        // Not the default one, which must be asked for by itself; and this one's newest is lost.
+        call::BRANCHES => some(vec![wire::OneBranch { branch: Some(wire::Branch { id: id(4), name: "lost".into(), latest: sig(7), ..Default::default() }) }]),
+        _ => Err((12, "unknown")),
+    });
+    serve(&s, move |path, headers, body| match path {
+        call::REVISION if messages::<wire::BySignature>(body.clone())[0].signature == Some(sig(7)) => Err((5, "none")),
+        _ => game(path, headers, body),
+    })
+    .await;
+    let (status, all) = s.ask(&ada, "GET", "/api/lore/repos", "").await;
+    assert_eq!((status, all["repos"][0]["latest"]["message"].as_str()), (StatusCode::OK, Some("n9")));
+    assert_eq!(all["recent"].as_array().unwrap().iter().map(|r| r["revision"]["message"].as_str().unwrap()).collect::<Vec<_>>(), ["n9", "n8"]);
+    let (_, one) = s.ask(&ada, "GET", &at(""), "").await;
+    assert_eq!((column(&one["branches"], "name"), one["branches"][1]["latest"].is_null()), (vec!["main", "lost"], true));
+}
+
+#[tokio::test]
+async fn half_an_answer_is_not_kept() {
+    let s = Server::new();
+    let ada = s.browser(&s.person("ada", "Ada", "member"));
+    let broken = Arc::new(AtomicUsize::new(1));
+    let now = broken.clone();
+    let game = game(|_, _| {
+        let revision = wire::Revision { signature: sig(5), committed_by: "someone".into(), ..Default::default() };
+        let known = wire::TreeItem { revision: Some(wire::TreeRevision { index: 1, revision: Some(revision), partition: 0 }), ..Default::default() };
+        let node = |path: String, last_revision| wire::TreeItem { node: Some(wire::Node { path, kind: wire::FILE, last_revision, ..Default::default() }), ..Default::default() };
+        some(vec![known, node("a".into(), 1), node("unknown".into(), 0), node("x".repeat(MAX_PATH + 1), 1)])
+    });
+    serve(&s, move |path, headers, body| match path {
+        call::REVISION if now.load(Ordering::Relaxed) == 1 && messages::<wire::BySignature>(body.clone())[0].signature == Some(sig(5)) => Err((13, "broke")),
+        _ => game(path, headers, body),
+    })
+    .await;
+    let caller = crate::auth::tests::caller(&s, &ada).await;
+    let repo = open(&s.state, caller, &"01".repeat(16)).await.unwrap();
+    for (state, by) in [(1, "someone"), (0, "ada")] {
+        broken.store(state, Ordering::Relaxed);
+        assert_eq!(repo.entry([9; 32], "a").await.unwrap().unwrap().last.as_ref().unwrap().by, by);
+        let folder = repo.folder([9; 32], "").await.unwrap();
+        assert_eq!((folder.entries.len(), folder.more, folder.entries[0].last.as_ref().unwrap().by.as_str()), (2, true, by));
+    }
+    // It is there, though nobody knows since when.
+    let (status, history) = s.ask(&ada, "GET", &at("/history?path=unknown"), "").await;
+    assert_eq!((status, history), (StatusCode::OK, json!({ "revisions": [], "next": null })));
+}

@@ -424,7 +424,7 @@ async fn real_lore_browse() {
     println!("{merge:#}");
     assert_eq!((merge["merge"].clone(), merge["parents"].as_array().unwrap().len()), (json!(true), 2));
     assert_eq!(changes(&merge), owned(&[("modify", "src/main.rs", "")]));
-    println!("main.rs after the merge: {:?}", of("path=src/main.rs").await);
+    assert_eq!(of("path=src/main.rs").await, ["Merged", "Ten, and one less", "First"]);
 
     // --- many revisions: pages that fit together
     for n in 0..(PAGE + 8) {
@@ -446,6 +446,30 @@ async fn real_lore_browse() {
         let counted: Vec<String> = (0..PAGE + 8).rev().map(|n| format!("n{n}")).collect();
         assert_eq!(seen[..PAGE + 8], counted);
         assert_eq!(seen.len(), PAGE + 8 + if rest.is_empty() { 6 } else { 0 });
+    }
+
+    assert_eq!(of("path=src/main.rs").await, ["Merged", "Ten, and one less", "First"], "from a later revision too");
+
+    // --- the first revision of a branch that is gone, read anew
+    let on_branch = branched["revisions"][0]["rev"].as_str().unwrap();
+    lab.lore("ada", "game", &["branch", "archive", "feature"]);
+    lab.s.state.lore.0.browse.forget();
+    let one = lab.get(&ada, &at(&format!("/revisions/{on_branch}"))).await;
+    assert_eq!(changes(&one), owned(&[("modify", "src/main.rs", "")]));
+
+    // --- a folder in a file's place, and a file in a folder's
+    put(&a, "one", b"a file\n");
+    put(&a, "two/in", b"in a folder\n");
+    lab.push("ada", "game", "Places");
+    std::fs::remove_file(a.join("one")).unwrap();
+    std::fs::remove_dir_all(a.join("two")).unwrap();
+    lab.lore("ada", "game", &["stage", "--scan", "."]);
+    put(&a, "one/in", b"in a folder\n");
+    put(&a, "two", b"a file\n");
+    lab.push("ada", "game", "Replaced");
+    let rev = lab.get(&ada, &at("/history")).await["revisions"][0]["rev"].as_str().unwrap().to_string();
+    for (path, text) in [("one", "@@ -1 +0,0 @@\n-a file\n"), ("two", "@@ -0,0 +1 @@\n+a file\n")] {
+        assert_eq!(lab.get(&ada, &at(&format!("/revisions/{rev}/diff?path={path}"))).await["text"], text);
     }
 
     // --- a folder moved, a file that may be run now, a folder too full to show, another repository linked in

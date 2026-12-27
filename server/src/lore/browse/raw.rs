@@ -14,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::client::slow;
 use super::content::{Reader, Source};
-use super::{asked, file_at, open, read, within, AskedFor, MAX_PICTURE};
+use super::{asked, file_at, open, read, within, AskedFor, MAX_PICTURE, PATIENCE};
 use crate::api::ApiError;
 use crate::auth::Caller;
 use crate::state::AppState;
@@ -68,12 +68,15 @@ pub fn disposition(how: &str, path: &str) -> HeaderValue {
 }
 
 pub async fn raw(State(state): State<AppState>, caller: Caller, Path(repo): Path<String>, query: AskedFor) -> Result<Response, ApiError> {
-    let (path, download, kind, reader, place) = within(&state, async {
+    // Waited for before the request's own turn: slow downloads must not take the turns of everything else too.
+    let places = state.lore.0.browse.downloads.clone();
+    let place = tokio::time::timeout(PATIENCE, places.acquire_owned()).await.ok().and_then(Result::ok).ok_or_else(slow)?;
+    let (path, download, kind, reader) = within(&state, async {
         let asked = asked(query)?;
         let repo = open(&state, caller, &repo).await?;
-        let (_, _, place) = file_at(&repo, &asked).await?;
+        let (_, _, content) = file_at(&repo, &asked).await?;
         let download = asked.download.as_deref().is_some_and(|d| d != "0");
-        let mut reader = read(&repo.client, &place).await?;
+        let mut reader = read(&repo.client, &content).await?;
         let kind = reader.peek().await?.and_then(|start| picture(start)).filter(|_| reader.size <= MAX_PICTURE);
         let kind = match kind {
             _ if download => "application/octet-stream",
@@ -83,8 +86,7 @@ pub async fn raw(State(state): State<AppState>, caller: Caller, Path(repo): Path
                 return Err(ApiError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "not_a_picture", message));
             }
         };
-        let place = state.lore.0.browse.downloads.clone().acquire_owned().await.map_err(|_| slow())?;
-        Ok((asked.path, download, kind, reader, place))
+        Ok((asked.path, download, kind, reader))
     })
     .await?;
     let headers = [

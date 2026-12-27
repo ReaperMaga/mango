@@ -410,13 +410,26 @@ impl Tips {
     async fn of(repo: Repo, most: usize) -> Result<Self, Fail> {
         let default = repo.record.default_branch_id.clone();
         let mut branches = repo.branches(MAX_BRANCHES).await?;
+        // Of more branches than are read the default one may be among the others.
+        if branches.iter().all(|b| b.id != default) {
+            match repo.branch(&default).await {
+                Ok(b) => branches.push(b),
+                Err(Fail::Missing) => {}
+                Err(e) => return Err(e),
+            }
+        }
         branches.sort_by_key(|b| (b.id != default, std::cmp::Reverse(b.created)));
         branches.truncate(most);
         let each: Vec<_> = branches.into_iter().map(|b| {
             let repo = &repo;
             async move {
                 let latest = match exact(&b.latest) {
-                    Some(sig) => Some(repo.revision(sig).await?),
+                    Some(sig) => match repo.revision(sig).await {
+                        Ok(rev) => Some(rev),
+                        // Lost there. The other branches are still to be seen.
+                        Err(Fail::Missing) => None,
+                        Err(e) => return Err(e),
+                    },
                     None => None,
                 };
                 Ok::<_, Fail>((b, latest))
@@ -489,9 +502,15 @@ async fn recent(all: &[Tips]) -> Result<Vec<(&Repo, &wire::Branch, Arc<Rev>)>, F
         }
         let Some(rev) = known.get(&(tips.repo.id, sig)).cloned() else { continue };
         if let Some(parent) = rev.parent {
-            let before = tips.repo.revision(parent).await?;
-            heap.push((before.at, std::cmp::Reverse((n, b)), parent));
-            known.insert((tips.repo.id, parent), before);
+            match tips.repo.revision(parent).await {
+                Ok(before) => {
+                    heap.push((before.at, std::cmp::Reverse((n, b)), parent));
+                    known.insert((tips.repo.id, parent), before);
+                }
+                // One that can't be read must not hide the others.
+                Err(Fail::Missing | Fail::Broken) => {}
+                Err(e) => return Err(e),
+            }
         }
         // The branch it was made on, if that is still there; otherwise the one it was found on.
         let made_on = tips.branches.iter().find(|(b, _)| rev.branch.is_some_and(|id| b.id == id[..]));
@@ -629,7 +648,8 @@ async fn history(State(state): State<AppState>, caller: Caller, Path(repo): Path
             }
             Some(start) => {
                 let (found, next) = path_history(&repo, start, &asked.path).await?;
-                if found.is_empty() && asked.before.is_none() {
+                // Lore may not know who changed something that is there.
+                if found.is_empty() && asked.before.is_none() && repo.entry(start, &asked.path).await?.is_none() {
                     return Err(no_file());
                 }
                 (found, next)
@@ -722,7 +742,7 @@ async fn revision_diff(
         let asked = asked(query)?;
         let repo = open(&state, caller, &repo).await?;
         let rev = known(&repo, &rev).await?;
-        let change = repo.change(&rev, &asked.path).await?.filter(|c| c.kind != Kind::Dir);
+        let change = repo.change(&rev, &asked.path).await?;
         let change = change.ok_or_else(|| no("no_file", "This revision did not change a file at this path."))?;
         Ok(Json(diff_of(&repo.client, change).await?))
     })

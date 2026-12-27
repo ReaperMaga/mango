@@ -13,7 +13,7 @@ use super::cache::Cache;
 use super::client::{Client, Fail};
 use super::content::{Piece, Source};
 use super::wire::{self, call};
-use super::{Id, Sig, NO_SIG};
+use super::{Id, Sig, MAX_PATH, NO_SIG};
 
 /// Entries of a folder that are answered.
 pub const MAX_ENTRIES: usize = 2000;
@@ -24,7 +24,7 @@ const MAX_SEARCHED: usize = 1_000_000;
 /// Revisions remembered while a folder is read. Entries that name one after those are told without.
 const MAX_REVISIONS: usize = 20_000;
 pub const MAX_CHANGES: usize = 2000;
-/// A message longer than this is cut.
+/// A message, or the name of who made a revision, longer than this is cut.
 const MAX_MESSAGE: usize = 8 << 10;
 /// Questions to Lore at once, for one request.
 const AT_ONCE: usize = 16;
@@ -71,22 +71,25 @@ pub fn exact<const N: usize>(bytes: &[u8]) -> Option<[u8; N]> {
     bytes.try_into().ok().filter(|b| *b != [0; N])
 }
 
+fn cut(mut text: String) -> String {
+    if text.len() > MAX_MESSAGE {
+        let end = (0..=MAX_MESSAGE).rev().find(|i| text.is_char_boundary(*i)).unwrap_or_default();
+        text.truncate(end);
+        text.push('…');
+    }
+    text
+}
+
 impl Rev {
     pub fn read(r: wire::Revision) -> Option<Self> {
-        let mut message = r.message;
-        if message.len() > MAX_MESSAGE {
-            let end = (0..=MAX_MESSAGE).rev().find(|i| message.is_char_boundary(*i)).unwrap_or_default();
-            message.truncate(end);
-            message.push('…');
-        }
         let parent = |p: Option<wire::Parent>| p.and_then(|p| exact(&p.signature));
         Some(Self {
             sig: exact(&r.signature)?,
             number: r.number,
             branch: r.identifier.and_then(|i| exact(&i.branch_id)),
-            message,
+            message: cut(r.message),
             at: r.timestamp as i64,
-            by: if r.created_by.is_empty() { r.committed_by } else { r.created_by },
+            by: cut(if r.created_by.is_empty() { r.committed_by } else { r.created_by }),
             parent: parent(r.parent),
             merged: parent(r.merged),
         })
@@ -213,10 +216,14 @@ impl Repo {
         Ok(branches.take(most).try_collect().await?)
     }
 
+    pub async fn branch(&self, id: &[u8]) -> Result<wire::Branch, Fail> {
+        let answer: wire::OneBranch = self.client.one(call::BRANCH, Some(self.id), wire::ById { id: Some(sent(id)) }).await?;
+        answer.branch.filter(|b| !b.deleted).ok_or(Fail::Missing)
+    }
+
     /// A branch's newest revision; none when nothing was ever pushed to it.
     pub async fn tip(&self, branch: &[u8]) -> Result<Option<Sig>, Fail> {
-        let answer: wire::OneBranch = self.client.one(call::BRANCH, Some(self.id), wire::ById { id: Some(Bytes::copy_from_slice(branch)) }).await?;
-        Ok(exact(&answer.branch.filter(|b| !b.deleted).ok_or(Fail::Missing)?.latest))
+        Ok(exact(&self.branch(branch).await?.latest))
     }
 
     pub async fn revision(&self, sig: Sig) -> Result<Arc<Rev>, Fail> {
@@ -263,12 +270,16 @@ impl Repo {
         let (mut folder, _) = self.read(at, path, None).await?;
         let named: HashMap<(Id, Sig), Arc<Rev>> = folder.entries.iter().filter_map(|e| e.last.clone().map(|r| ((e.repo, r.sig), r))).collect();
         let each: Vec<_> = named.into_iter().map(|(key, known)| async move { Ok::<_, Fail>((key, self.in_full(key.0, known).await?)) }).collect();
-        let last: HashMap<(Id, Sig), Arc<Rev>> = futures_util::stream::iter(each).buffer_unordered(AT_ONCE).try_collect().await?;
+        let last: HashMap<(Id, Sig), (Arc<Rev>, bool)> = futures_util::stream::iter(each).buffer_unordered(AT_ONCE).try_collect().await?;
+        // Only what was told in full is kept: Lore may know more the next time.
+        let mut full = true;
         for entry in &mut folder.entries {
-            entry.last = entry.last.take().and_then(|r| last.get(&(entry.repo, r.sig)).cloned());
+            let found = entry.last.take().and_then(|r| last.get(&(entry.repo, r.sig)).cloned());
+            full &= found.as_ref().is_some_and(|f| f.1);
+            entry.last = found.map(|f| f.0);
         }
         let (weight, folder) = (300 + folder.entries.iter().map(Entry::weight).sum::<usize>(), Arc::new(folder));
-        if folder.entries.iter().all(|e| self.owns(e)) {
+        if full && folder.entries.iter().all(|e| self.owns(e)) {
             self.kept.folders.put(key, folder.clone(), weight);
         }
         Ok(folder)
@@ -279,11 +290,11 @@ impl Repo {
         e.kind == Kind::Link || e.repo == self.id && e.place.as_ref().is_none_or(|p| p.repo == self.id)
     }
 
-    /// What a tree says of a revision leaves out who created it and what it merged.
-    async fn in_full(&self, repo: Id, known: Arc<Rev>) -> Result<Arc<Rev>, Fail> {
+    /// What a tree says of a revision leaves out who created it and what it merged. False when no more than that could be had.
+    async fn in_full(&self, repo: Id, known: Arc<Rev>) -> Result<(Arc<Rev>, bool), Fail> {
         match self.revision_in(repo, known.sig).await {
-            Err(Fail::Missing | Fail::Broken) => Ok(known),
-            other => other,
+            Err(Fail::Missing | Fail::Broken) => Ok((known, false)),
+            other => Ok((other?, true)),
         }
     }
 
@@ -302,20 +313,24 @@ impl Repo {
         }
         let found = match self.read(at, parent, Some(name)).await {
             Ok((_, found)) => found,
-            Err(Fail::Missing) => None,
+            // Not kept: it is also the answer for a linked repository this person may not see.
+            Err(Fail::Missing) => return Ok(None),
             Err(e) => return Err(e),
         };
+        let mut full = true;
         let found = match found {
             Some(mut entry) => {
+                full = false;
                 if let Some(last) = entry.last.take() {
-                    entry.last = Some(self.in_full(entry.repo, last).await?);
+                    let (last, all) = self.in_full(entry.repo, last).await?;
+                    (entry.last, full) = (Some(last), all);
                 }
                 Some(Arc::new(entry))
             }
             None => None,
         };
         let weight = 200 + path.len() + found.as_ref().map_or(0, |e| e.weight());
-        if found.as_ref().is_none_or(|e| self.owns(e)) {
+        if full && found.as_ref().is_none_or(|e| self.owns(e)) {
             self.kept.entries.put(key, found.clone(), weight);
         }
         Ok(found)
@@ -359,6 +374,11 @@ impl Repo {
             }
             let Some(node) = item.node else { continue };
             seen += 1;
+            if node.path.len() > MAX_PATH {
+                // Nobody could ask for it, and names have no limit in Lore.
+                more = true;
+                continue;
+            }
             let (parent, name) = node.path.rsplit_once('/').unwrap_or(("", &node.path));
             if name.is_empty() || link && parent != path || wanted.is_some_and(|w| w != name) {
                 if seen >= MAX_SEARCHED {
@@ -403,11 +423,13 @@ impl Repo {
         }
         let (mut list, mut more) = (Vec::new(), false);
         self.each_change(rev, |change| {
-            more = list.len() == MAX_CHANGES;
-            if !more {
+            let full = list.len() == MAX_CHANGES;
+            if full || change.path.len() > MAX_PATH || change.from.as_ref().is_some_and(|f| f.len() > MAX_PATH) {
+                more = true;
+            } else {
                 list.push(change);
             }
-            !more
+            !full
         })
         .await?;
         pair_moves(&mut list);
@@ -420,13 +442,14 @@ impl Repo {
         Ok(changes)
     }
 
-    /// What a revision did to one path.
+    /// What a revision did to the file or link at a path. A folder there may have taken its place, or made room for it.
     pub async fn change(&self, rev: &Rev, path: &str) -> Result<Option<Change>, Fail> {
+        let is = |c: &Change| c.path == path && c.kind != Kind::Dir;
         let changes = self.changes(rev).await?;
-        let mut found = changes.list.iter().find(|c| c.path == path).cloned();
+        let mut found = changes.list.iter().find(|c| is(c)).cloned();
         if found.is_none() && changes.more {
             self.each_change(rev, |change| {
-                if change.path == path {
+                if is(&change) {
                     found = Some(change);
                 }
                 found.is_none()
@@ -592,6 +615,7 @@ mod tests {
         let rev = Rev::read(r.clone()).unwrap();
         assert_eq!((rev.by.as_str(), rev.branch, rev.parent, rev.message.len()), ("ben", None, None, MAX_MESSAGE + 3));
         assert_eq!(Rev::read(wire::Revision { created_by: "ada".into(), ..r.clone() }).unwrap().by, "ada");
+        assert_eq!(Rev::read(wire::Revision { created_by: "a".repeat(1 << 20), ..r.clone() }).unwrap().by.len(), MAX_MESSAGE + 3);
         assert_eq!(Rev::read(wire::Revision { signature: vec![0; 32].into(), ..r.clone() }), None);
         assert_eq!(Rev::read(wire::Revision { signature: vec![1; 31].into(), ..r }), None);
     }
