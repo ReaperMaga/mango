@@ -1,4 +1,4 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. 6694f8cdd933b5a2296385966bc1b1df
+// Built from app/ by `pnpm coordinator:build`. Do not edit. f036c48ffc07625a08794b6da1b7d31e
 // Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/verificationContext.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/coordinator/workspaceRunner.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/chatSaves.ts app/utils/criterionEvidence.ts app/utils/envPath.ts app/utils/envShared.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/orchestratorView.ts app/utils/runAssignments.ts app/utils/runCapabilities.ts app/utils/runCi.ts app/utils/runDecisions.ts app/utils/runEvidence.ts app/utils/runFacts.ts app/utils/runInbox.ts app/utils/runKnowledge.ts app/utils/runObservations.ts app/utils/runRecord.ts app/utils/runRedaction.ts app/utils/runReviewImpact.ts app/utils/runTasks.ts app/utils/runUnattended.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { accessSync, chmodSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, statfsSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
@@ -4813,6 +4813,17 @@ function contentText(content) {
 	if (!Array.isArray(content)) return "";
 	return content.map((c) => c?.type === "content" && c.content?.type === "text" ? str$3(c.content.text) : "").filter(Boolean).join("\n");
 }
+/** The pictures in a tool call's content: an MCP server's screenshot, an image file OpenCode read. */
+function contentImages(content) {
+	if (!Array.isArray(content)) return [];
+	return content.flatMap((c) => {
+		const img = c?.type === "content" ? c.content : null;
+		return img?.type === "image" && typeof img.data === "string" && str$3(img.mimeType).startsWith("image/") ? [{
+			mime: img.mimeType,
+			data: img.data
+		}] : [];
+	});
+}
 /** The file diffs in a tool call's content (`{type:'diff', path, oldText, newText}`). */
 function contentDiffs(content) {
 	if (!Array.isArray(content)) return [];
@@ -5463,6 +5474,7 @@ function run$1(options) {
 			if (!openTools.has(id)) return;
 			openTools.delete(id);
 			const text = contentText(u.content);
+			const images = contentImages(u.content);
 			const output = capTail(text || str$3(call.rawOutput?.output));
 			const failed = u.status === "failed";
 			const meta = call.rawOutput?.metadata;
@@ -5480,6 +5492,7 @@ function run$1(options) {
 				} : {},
 				...output ? { output } : {},
 				...summary ? { summary } : {},
+				...images.length ? { images } : {},
 				...scoped(tool.scope)
 			});
 		} else if (u.status === "in_progress" && tool.started) {

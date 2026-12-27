@@ -1,4 +1,4 @@
-import type { AgentAdapter, AgentEvent, ApprovalAsk, AgentRun, AgentRunOptions, AgentTransport, AgentUsage, PermissionMode, SpawnFn, UsageWindow } from '~/agents/types'
+import type { AgentAdapter, AgentEvent, ApprovalAsk, AgentRun, AgentRunOptions, AgentTransport, AgentUsage, PermissionMode, SpawnFn, ToolImage, UsageWindow } from '~/agents/types'
 import type { AgentCommand, AgentModel, DiffLine, ToolKind } from '~/types/chat'
 import { opencodeMcp } from './mcp.ts'
 
@@ -208,6 +208,15 @@ function contentText(content: Json): string {
     .map((c: Json) => (c?.type === 'content' && c.content?.type === 'text' ? str(c.content.text) : ''))
     .filter(Boolean)
     .join('\n')
+}
+
+/** The pictures in a tool call's content: an MCP server's screenshot, an image file OpenCode read. */
+function contentImages(content: Json): ToolImage[] {
+  if (!Array.isArray(content)) return []
+  return content.flatMap((c: Json): ToolImage[] => {
+    const img = c?.type === 'content' ? c.content : null
+    return img?.type === 'image' && typeof img.data === 'string' && str(img.mimeType).startsWith('image/') ? [{ mime: img.mimeType, data: img.data }] : []
+  })
 }
 
 /** The file diffs in a tool call's content (`{type:'diff', path, oldText, newText}`). */
@@ -794,6 +803,7 @@ function run(options: AgentRunOptions): AgentRun {
       if (!openTools.has(id)) return
       openTools.delete(id)
       const text = contentText(u.content)
+      const images = contentImages(u.content)
       const output = capTail(text || str(call.rawOutput?.output))
       const failed = u.status === 'failed'
       const meta = call.rawOutput?.metadata
@@ -803,7 +813,7 @@ function run(options: AgentRunOptions): AgentRun {
       const summary = failed && output ? output.split('\n')[0]!.slice(0, 160) : background ? 'in background' : undefined
       emit({ type: 'tool-end', id, status: failed ? 'error' : 'ok',
         ...(tool.kind === 'execute' && !background && Number.isSafeInteger(meta?.exit) ? { exitCode: meta.exit, final: true as const } : {}),
-        ...(output ? { output } : {}), ...(summary ? { summary } : {}), ...scoped(tool.scope) })
+        ...(output ? { output } : {}), ...(summary ? { summary } : {}), ...(images.length ? { images } : {}), ...scoped(tool.scope) })
     }
     else if (u.status === 'in_progress' && tool.started) {
       const live = contentText(u.content)
