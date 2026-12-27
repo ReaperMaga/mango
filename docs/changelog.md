@@ -2,6 +2,12 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.65.0
+
+### New
+
+- See what is in your Lore repositories on [Mango Cloud](./guide/mango-cloud#lore)'s dashboard: browse the files of any branch, read them, see who changed what and when, open a change with its diffs, and look at the files as they were then. Update the server to get it.
+
 ## 0.64.0
 
 ### Environments
