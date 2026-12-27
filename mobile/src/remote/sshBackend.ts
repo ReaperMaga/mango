@@ -6,6 +6,7 @@ import { COORDINATOR_CHECK, parseCheck } from './coordinatorCheck'
 import type { AgentId } from '~/types/chat'
 import type { Orchestration } from '~/types/orchestration'
 import type { AgentTransport, SpawnFn } from '~/agents/types'
+import { SCREEN_LAUNCHER } from '~/agents/screen'
 import { sessionArgs, tunnelArgs } from './sessions'
 import { fileArgs } from './workspace'
 import { envPath } from '~/utils/envPath'
@@ -1548,6 +1549,11 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
         { argv: ['sh', '-c', IMAGE_READ, 'sh', file, String(MAX_IMAGE_BYTES)], cap: MAX_IMAGE_BYTES + 256 },
       ])
       return parsePicture(file, o!)
+    },
+
+    async hasScreen(projectPath) {
+      const [o] = await runAll(placeOf(projectPath), [{ argv: ['test', '-x', SCREEN_LAUNCHER], cap: 256 }])
+      return o!.code === 0
     },
 
     async ghDetail(projectPath, ref) {

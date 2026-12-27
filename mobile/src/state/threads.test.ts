@@ -8,7 +8,7 @@ const remote = vi.hoisted(() => ({
   gitWorktrees: vi.fn(async (_path: string): Promise<{ worktrees: { path: string; branch: string | null; isMain: boolean }[]; branches: string[] }> => ({ worktrees: [], branches: [] })),
   gitWorktreeAdd: vi.fn(async (_path: string, branch: string): Promise<{ path: string; branch: string | null; isMain: boolean }> => ({ path: `env://h1/dev/home/agent/shop.worktrees/${branch}`, branch, isMain: false })),
 }))
-vi.mock('@/remote', () => ({ backend: { real: true, gitState: async () => ({ branch: null }), ...remote } }))
+vi.mock('@/remote', () => ({ backend: { real: true, gitState: async () => ({ branch: null }), hasScreen: async () => false, ...remote } }))
 vi.mock('@/remote/chatSync', () => ({ attachRemoteChats: vi.fn(), noteSaved: vi.fn() }))
 
 const { setStatusHook, useThreads } = await import('@/state/threads')

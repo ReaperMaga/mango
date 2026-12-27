@@ -9,6 +9,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AgentAdapter, AgentRunOptions } from '../app/agents/types.ts'
+import { screenServer } from '../app/agents/screen.ts'
 import type { Orchestration } from '../app/types/orchestration.ts'
 import { addMessage, newOrchestration, newPersona, nextJob, normalizeOrchestration, requestRecheck, resume, startRun } from '../app/utils/orchestration.ts'
 import { createControl, drive } from '../app/utils/orchestrationEngine.ts'
@@ -121,6 +122,20 @@ function options(h: string, o: Orchestration, adapter: AgentAdapter, more: Parti
 
 const readRun = (h: string, id: string) => JSON.parse(readFileSync(join(h, '.local/share/mango/runs', `${id}.json`), 'utf8'))
 const coordFile = (h: string, name: string) => join(h, '.local/share/mango/coordinator', name)
+
+test('the team gets the screenshot tool when the environment has one', async () => {
+  for (const has of [true, false]) {
+    const h = home()
+    const o = team(0, 0)
+    o.settings.where = 'environment'
+    startRun(o)
+    handOver(h, o)
+    const seen: AgentRunOptions[] = []
+    await startCoordinator(options(h, o, fake({ seen }), { hasScreen: () => has })).done
+    assert.ok(seen.length)
+    for (const run of seen) assert.deepEqual(run.mcpServers, has ? [screenServer()] : undefined)
+  }
+})
 
 test('every checkpoint of a follow-up that adds work recovers locally and in the coordinator', async t => {
   const o = team(0, 0)

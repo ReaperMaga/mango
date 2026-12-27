@@ -275,6 +275,12 @@ export interface RemoteBackend {
   chatImage(projectPath: string, path: string): Promise<ChatPicture>
 
   /**
+   * Whether the project's environment has the screenshot tool (`~/agents/screen.ts`), installed with a desktop.
+   * The desktop's `screen_tool`.
+   */
+  hasScreen(projectPath: string): Promise<boolean>
+
+  /**
    * The adapters' process bridge for one agent CLI in a project folder (or the agent's home
    * when `projectPath` is the instance root): the same `SpawnFn` the desktop builds over
    * `agent_spawn`, so `~/agents/claude.ts` and `codex.ts` run unchanged. Every run is tagged

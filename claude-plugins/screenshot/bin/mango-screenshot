@@ -3,11 +3,13 @@
 
   mango-screenshot [--window TITLE] [--json]   capture; prints the PNG's path, or JSON with previews
   mango-screenshot --preview FILE              JSON previews of an existing PNG or JPEG
+  mango-screenshot --mcp                       an MCP server on stdin and stdout with one tool, `screenshot`
 
 Pictures are saved under /tmp/screenshots/ and scaled down when the PNG is over 1.5 MB.
 Needs xwd (x11-apps), xwininfo (x11-utils) and Pillow (python3-pil). For the whole screen
 under GNOME, whose compositor garbles `xwd -root`, it asks gnome-screenshot or ffmpeg first.
-Part of Mango's screenshot plugin for Claude Code; it runs as whoever calls it.
+In a remote environment Mango hands the MCP server to every agent it runs there; elsewhere this
+is the capture behind the screenshot plugin for Claude Code. It runs as whoever calls it.
 """
 import argparse
 import base64
@@ -300,6 +302,19 @@ def out_dir():
     raise Fail(f'cannot write to {OUT_DIR}.')
 
 
+def save(path, data):
+    """Write a new file, numbered when agents take pictures of the same thing in the same second."""
+    stem, ext = os.path.splitext(path)
+    for n in range(1, 100):
+        try:
+            with open(path, 'xb') as f:
+                f.write(data)
+            return path
+        except FileExistsError:
+            path = f'{stem}-{n + 1}{ext}'
+    raise Fail(f'cannot write to {os.path.dirname(path)}.')
+
+
 def slug(s):
     s = re.sub(r'[^A-Za-z0-9]+', '-', s).strip('-').lower()
     return s[:40]
@@ -316,9 +331,7 @@ def capture(want):
     img = img.convert('RGB')
     img, data = fit(img, MAX_BYTES)
     name = 'screenshot-' + time.strftime('%Y%m%d-%H%M%S') + (f'-{slug(title)}' if title and slug(title) else '') + '.png'
-    path = os.path.join(out_dir(), name)
-    with open(path, 'wb') as f:
-        f.write(data)
+    path = save(os.path.join(out_dir(), name), data)
     return {'path': path, 'width': img.width, 'height': img.height, 'bytes': len(data), 'window': title,
             'display': env.get('DISPLAY'), 'method': how, 'png': base64.b64encode(data).decode(), **thumb(img)}
 
@@ -333,12 +346,114 @@ def preview(path):
     return {'path': path, 'width': img.width, 'height': img.height, 'png': base64.b64encode(data).decode(), **thumb(img)}
 
 
+# ---------- MCP ----------
+
+MCP_VERSIONS = ('2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05')
+MCP_TOOL = {
+    'name': 'screenshot',
+    'title': 'Screenshot',
+    'description': (
+        "Takes a screenshot of a window, or of the whole screen, on this Linux machine's X display (the desktop a person "
+        'sees) and returns the picture with the path of the PNG saved under /tmp/screenshots/. Use it whenever the user asks '
+        'for a screenshot or wants to see what an app on the screen shows. Pass `window` (part of a window title, such as '
+        '"Unity") to capture that window alone: it is sharper and more reliable than the whole screen.'),
+    'inputSchema': {
+        'type': 'object',
+        'properties': {
+            'window': {
+                'type': 'string',
+                'description': 'Part of the window title (or WM class) to capture, for example "Unity". Leave out for the whole screen.',
+            },
+        },
+        'additionalProperties': False,
+    },
+    'annotations': {'readOnlyHint': True, 'destructiveHint': False, 'openWorldHint': False},
+}
+
+
+class RpcError(Exception):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+def mcp_call(params):
+    """The answer to `tools/call`. What goes wrong while capturing is the tool's result, for the agent to read."""
+    if params.get('name') != MCP_TOOL['name']:
+        raise RpcError(-32602, f'Unknown tool: {params.get("name")}')
+    given = params.get('arguments')
+    want = given.get('window') if isinstance(given, dict) else None
+    try:
+        shot = capture(want.strip() if isinstance(want, str) else '')
+    except Fail as e:
+        return {'content': [{'type': 'text', 'text': f'Screenshot failed: {e}'}], 'isError': True}
+    except Exception as e:  # a broken picture or a full disk must not end the server
+        return {'content': [{'type': 'text', 'text': f'Screenshot failed: {type(e).__name__}: {e}'}], 'isError': True}
+    what = f'the window "{shot["window"]}"' if shot['window'] else 'the whole screen'
+    return {'content': [
+        {'type': 'image', 'data': shot['png'], 'mimeType': 'image/png'},
+        {'type': 'text', 'text': f'Screenshot of {what} ({shot["width"]}x{shot["height"]}), saved as {shot["path"]}'},
+    ]}
+
+
+def mcp_answer(method, params):
+    if method == 'initialize':
+        asked = params.get('protocolVersion')
+        return {
+            'protocolVersion': asked if asked in MCP_VERSIONS else MCP_VERSIONS[0],
+            'capabilities': {'tools': {}},
+            'serverInfo': {'name': 'mango-screen', 'title': 'Mango screen', 'version': '1.0.0'},
+        }
+    if method == 'ping':
+        return {}
+    if method == 'tools/list':
+        return {'tools': [MCP_TOOL]}
+    if method == 'tools/call':
+        return mcp_call(params)
+    raise RpcError(-32601, f'Unknown method: {method}')
+
+
+def serve_mcp():
+    """JSON-RPC, one message a line, until stdin closes."""
+    out = sys.stdout.buffer
+
+    def send(message):
+        out.write(json.dumps({'jsonrpc': '2.0', **message}).encode() + b'\n')
+        out.flush()
+
+    for line in iter(sys.stdin.buffer.readline, b''):
+        if not line.strip():
+            continue
+        try:
+            m = json.loads(line)
+        except ValueError:
+            send({'id': None, 'error': {'code': -32700, 'message': 'Not JSON'}})
+            continue
+        if not isinstance(m, dict) or not isinstance(m.get('method'), str):
+            continue
+        # A notification (no id) wants no answer.
+        if m.get('id') is None:
+            continue
+        params = m.get('params')
+        try:
+            send({'id': m['id'], 'result': mcp_answer(m['method'], params if isinstance(params, dict) else {})})
+        except RpcError as e:
+            send({'id': m['id'], 'error': {'code': e.code, 'message': str(e)}})
+    return 0
+
+
 def main():
     p = argparse.ArgumentParser(description='A PNG of a window or the whole screen of this X display.')
     p.add_argument('--window', default='', help='part of the window title (or class) to capture; the whole screen without it')
     p.add_argument('--json', action='store_true', help='print JSON: the path, size and previews')
     p.add_argument('--preview', metavar='FILE', help='print JSON previews of an existing PNG or JPEG')
+    p.add_argument('--mcp', action='store_true', help='serve the screenshot tool over MCP on stdin and stdout')
     a = p.parse_args()
+    if a.mcp:
+        try:
+            return serve_mcp()
+        except (BrokenPipeError, KeyboardInterrupt):
+            return 0
     try:
         if a.preview:
             print(json.dumps(preview(a.preview)))

@@ -58,7 +58,7 @@ The dev port is **1420** (`nuxt.config.ts` and `src-tauri/tauri.conf.json` must 
 
 ```
 app/
-  agents/            claude.ts, codex.ts: CLI protocol -> AgentEvents. index.ts: runs turns, bridges to Rust. keeper.ts: keeps a chat's CLI process between turns
+  agents/            claude.ts, codex.ts: CLI protocol -> AgentEvents. index.ts: runs turns, bridges to Rust. keeper.ts: keeps a chat's CLI process between turns. screen.ts: the screenshot tool of environments with a desktop
   assets/css/        tokens.css (the only source of colour/type/space/radius/motion), base.css, parts.css (the shared parts, `m-*`: rows, tabs, bars, sections, boxes; menus `pop-*`)
   components/        AppTitlebar + AppProjectMenu, AppSidebar (projects as folders: AppSidebarProject, AppSidebarChats, AppSidebarThread, AppSidebarSub, AppSidebarOrchestrator, AppSidebarPlugins) + AppSidebarFoot (account, usage, help, settings),
                      AppToolPanel (the right tool window, its tabs) + AppToolButtons (its buttons while it is closed), AppWorkspace, ChatArea (tabs and panes), AppActivity (what needs you), AppStatusBar, AppFocusRail, CommandPalette
@@ -148,6 +148,7 @@ src-tauri/src/
   browser_mcp.rs     the browser tools agents get: an MCP server on 127.0.0.1, one secret URL per chat
   mcp_http.rs        what Mango's own MCP servers share: HTTP and JSON-RPC, the secret token per chat, the `Origin` and `Host` checks
   agents_mcp.rs      the tools that let a chat's agent ask another agent (`mango-agents`: `list_agents`, `ask_agent`, `wait_agent`); the frontend runs the call
+  screen.rs          `screen_tool`: whether an environment has the screenshot tool
   coordinator.rs     the Orchestrator's coordinator in an environment (`coordinator_*`): uploads the embedded script when it changed, starts it detached,
                      hands provider keys over on stdin, pause and stop through a control file, whether it is alive
   mcp.rs             the user's own MCP servers (`mcp_servers`, `mcp_servers_save`): mcp-servers.json, owner-only, checked on save
@@ -314,6 +315,10 @@ mobile/              the phone app for iOS and Android (Expo SDK 58, React Nativ
   commands accept them (git and file access run inside the instance through `git::At`; `gh` stays local and only the
   repository is read from the remotes there; `glab` runs inside the instance, signed in there, through `gitlab::GlabAt`,
   and falls back to this computer's only when the instance has none); anything else that touches the local disk must skip them (`isEnvPath`).
+- Screenshots in environments (`agents/screen.ts`, `SCREENSHOT` in `recipes.rs`): the desktop components install an MCP server
+  (`claude-plugins/screenshot/bin/mango-screenshot --mcp`) behind `/usr/local/bin/mango-screen-mcp`. The desktop, the phone and the
+  coordinator look for that file and hand the server to the run as `mango-screen`; it is never written into a CLI's own config, so a new
+  adapter gets it by registering `mcpServers` and passing on the pictures in tool results (`images` on `tool-end`).
 - Lore in environments (`recipes.rs` `lore` / `lore-server`, `envs/lore.rs`): pinned releases with SHA-256 sums hard-coded in
   `LORE_COMMON` (change the version, all four sums and the Docker image digest `LORE_IMAGE` together; prove it with the ignored
   `recipes::tests::real_lore_scripts`,
@@ -404,7 +409,7 @@ mobile/              the phone app for iOS and Android (Expo SDK 58, React Nativ
   `coordinator/turn.ts` in step with `runAgentTurn`'s `emit` and the phone's `createTurn`: each names the other two). Its driver in the envelope
   is `environment`. A run there is Full auto only (nobody answers an approval; questions are dismissed), needs Node 20 and the team's CLIs in
   the environment (`coordinator_check`), plans on GitHub through `gh` signed in there, and has no browser tools, `mango-agents` or user MCP
-  servers. While it drives, no desktop or phone writes the run or its team's chats (`chatReadOnly`); Pause and Stop are a control file any
+  servers (it has `mango-screen`). While it drives, no desktop or phone writes the run or its team's chats (`chatReadOnly`); Pause and Stop are a control file any
   computer can write; a coordinator that went away (`.alive` stale) leaves the run paused, and every Start or Resume starts a new process, which
   is also how it gets provider keys again. One coordinator per run (`<runId>.owner`), and while it is alive the environment refuses
   every desktop's save of the run (`RUN_PUT`, `busy`); a run's saves take its lock and keep checkpoints (`<id>.history/`). Runs never go

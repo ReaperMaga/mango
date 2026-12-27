@@ -5,7 +5,8 @@
  * team's chats back there directly on disk (`shared.ts`), where desktops and the phone read them as they always do.
  *
  * - Turns run through the real adapters, as plain child processes in the project folder, in Full auto. An approval that
- *   still comes is denied and a question dismissed (`turn.ts`). No browser tools, no `mango-agents`, no MCP servers.
+ *   still comes is denied and a question dismissed (`turn.ts`). No browser tools, no `mango-agents`, no user MCP servers;
+ *   the screenshot tool (`mango-screen`) when the environment has a desktop.
  * - Saving: the run after every step of the engine and at least every `beatMs`; each chat during its turn at most every
  *   `chatSaveMs` and at its end. A save refused because another computer saved the run since means it was taken over
  *   (Resume elsewhere): the coordinator stops at once and writes nothing more (that copy stands). A chat saved by
@@ -29,6 +30,7 @@
  */
 
 import type { AgentAdapter, AgentRun, SpawnFn } from '../agents/types.ts'
+import { screenServer } from '../agents/screen.ts'
 import type { Message, Thread } from '../types/chat.ts'
 import { cliOf, isProvider } from '../types/chat.ts'
 import type { Orchestration, Persona } from '../types/orchestration.ts'
@@ -68,6 +70,8 @@ export interface CoordinatorOptions {
   adapters: Partial<Record<'claude' | 'codex' | 'opencode', AgentAdapter>>
   /** How a CLI is started (`bin` is the CLI's name); `provider`: a provider persona's environment. */
   spawnFor(bin: 'claude' | 'codex' | 'opencode', provider?: HandoffProvider, workdir?: string): SpawnFn
+  /** Whether the environment has the screenshot tool (`agents/screen.ts`); asked for each turn. */
+  hasScreen?(): boolean
   workspace?: WorkspaceDriver
   /** `gh` inside the environment, for a run that plans on GitHub. */
   gh?: GhExec
@@ -453,6 +457,7 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
         sessionId: t.sessionId ?? null, needContext: !(t.context && t.context.max > 0),
         ...(sys ? { appendSystemPrompt: cli === 'claude' ? sys.replace(/\s*\n\s*/g, ' ') : sys } : {}),
         ...(provider ? { provider: provider.name } : {}),
+        ...(!topts.readOnly && opts.hasScreen?.() ? { mcpServers: [screenServer()] } : {}),
         spawn,
         onSteerReady: () => { steerable = true },
         emit,

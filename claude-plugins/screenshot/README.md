@@ -15,7 +15,8 @@ under GNOME through `gnome-screenshot` or `ffmpeg`, since GNOME's compositor gar
 
 ## Install
 
-Mango installs it in remote environments with the Desktop or GPU desktop component. Anywhere else:
+For Claude Code outside Mango. In a remote environment with the Desktop or GPU desktop component, Mango gives every
+agent it runs the same tool instead, over MCP (`bin/mango-screenshot --mcp`), and the plugin is not needed there.
 
 ```sh
 sudo apt install x11-apps x11-utils python3-pil   # and gnome-screenshot under GNOME
@@ -29,5 +30,5 @@ claude plugin validate claude-plugins/screenshot
 claude plugin test claude-plugins/screenshot
 ```
 
-The environment installer embeds these files (`src-tauri/src/envs/recipes.rs`, `SCREENSHOT`), so a change
-here reaches new installs with the next Mango build.
+The environment installer embeds `bin/mango-screenshot` (`crates/mango-envs/src/recipes.rs`, `SCREENSHOT`), so a change
+to it reaches new installs with the next Mango build. Its MCP mode is covered by `tests/screen.test.ts`.

@@ -603,6 +603,9 @@ export function createMockBackend(
       return { data: MOCK_SHOT_PNG, mime: 'image/png', size: Math.floor(MOCK_SHOT_PNG.length * 3 / 4) }
     },
 
+    // The simulated CLIs start no MCP servers.
+    hasScreen: async () => false,
+
     async ghDetail(projectPath, ref) {
       const { instance } = parseProjectPath(projectPath)
       if (providerOf(ref) === 'gitlab') {

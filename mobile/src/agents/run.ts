@@ -1,6 +1,8 @@
 import type { AgentId, Attachment, ContextUsage, QuestionAnswers } from '~/types/chat'
 import { AGENTS } from '~/types/chat'
 import type { AgentRun, SpawnFn } from '~/agents/types'
+import { screenFinder } from '~/agents/screen'
+import { parseEnvPath } from '~/utils/envPath'
 import { backend } from '@/remote'
 import { useThreads } from '@/state/threads'
 import { createTurn, type ToolPreviews } from '@/agents/turn'
@@ -16,6 +18,8 @@ const toolPreviews: ToolPreviews = images => import('@/attachments').then(m => m
  * in the chat's environment through `backend.spawnFor` (SSH, or the simulation in the web
  * preview). What a turn does to its chat is in `turn.ts`.
  *
+ * The screenshot tool of an environment with a desktop is there too (`~/agents/screen.ts`).
+ *
  * Left out against the desktop, because a phone has none of it: the browser tools (MCP), pictures
  * tools produce (no attachment store). A chat started in a new worktree gets it from the store
  * (`_addWorktreeFor`) before its first turn runs here. Attachments go further than on the desktop: they are put into the environment
@@ -24,6 +28,8 @@ const toolPreviews: ToolPreviews = images => import('@/attachments').then(m => m
 
 /** A live run, and how to hand it a message mid-turn. */
 interface LiveRun { run: AgentRun; steer(text: string, attachments: Attachment[]): Promise<boolean> }
+
+const findScreen = screenFinder()
 
 /** Live runs by thread id (not persisted: a run dies with the app). */
 const runs = new Map<string, LiveRun>()
@@ -141,6 +147,12 @@ export async function runAgentTurn(threadId: string, text: string, attachments: 
     if (!adapter) throw new Error(`${AGENTS[thread.agent]?.name ?? thread.agent} runs only on the desktop, in projects on that computer.`)
     const { prompt, images } = agentInput(text, attachments, inlineFor)
     if (!prompt && !images.length) throw new Error('Nothing to send.')
+    // Stop works while the environment is asked: the turn ends and its agent never starts.
+    current = { respondApproval() {}, interrupt: () => turn.emit({ type: 'turn-end', status: 'stopped' }) }
+    runs.set(threadId, { run: current, steer: async () => false })
+    const env = parseEnvPath(workdir)
+    const screen = env ? await findScreen(`${env.hostId}/${env.instance}`, () => backend.hasScreen(workdir)) : undefined
+    if (turn.ended) return
     const run = adapter.run({
       cwd: turn.place.cwd,
       remote: !!turn.place.remote,
@@ -153,6 +165,7 @@ export async function runAgentTurn(threadId: string, text: string, attachments: 
       effort: thread.effort ?? null,
       sessionId: thread.sessionId ?? null,
       needContext: !(thread.context && thread.context.max > 0),
+      ...(screen ? { mcpServers: [screen] } : {}),
       spawn: watched(backend.spawnFor(thread.agent, workdir), on => useThreads.getState()._setReconnecting(threadId, on)),
       emit: turn.emit,
     })

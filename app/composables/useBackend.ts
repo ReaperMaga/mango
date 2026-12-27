@@ -727,6 +727,7 @@ const mock = (() => {
       case 'browser_local_file': throw new Error('The browser preview cannot serve local files.')
       case 'browser_mcp': throw new Error('Simulated agents do not use the browser tools.')
       // Simulated agents call no tools: `/ask` runs through the store instead.
+      case 'screen_tool': return false
       case 'agents_mcp': throw new Error('Simulated agents do not use the agents tools.')
       case 'agent_call_answer': throw new Error('No call is waiting in the browser preview.')
       case 'mcp_servers': return mockMcpServers()
