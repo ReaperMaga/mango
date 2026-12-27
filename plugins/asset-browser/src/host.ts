@@ -3,7 +3,6 @@
  * plugin API) and Mango Cloud's dashboard (`server/dashboard`, in a browser). Components and stores use this, never `mango` itself.
  */
 
-import type { Component } from 'vue'
 import type { Collection, Entry } from './model.ts'
 import type { AssetSource, Transfer, UploadFile } from './data/source.ts'
 import type { Viewer } from './viewer/types.ts'

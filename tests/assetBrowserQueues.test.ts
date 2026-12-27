@@ -1,0 +1,260 @@
+/**
+ * What goes on beside the Asset Browser's store: uploads, thumbnails, opened files and what a model needs beside it.
+ *
+ *   node --test tests/assetBrowserQueues.test.ts     (or: pnpm test)
+ */
+import { test, type TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import { SourceError } from '../plugins/asset-browser/src/data/source.ts'
+import { createCollections } from '../plugins/asset-browser/src/store/collections.ts'
+import { createContent } from '../plugins/asset-browser/src/store/content.ts'
+import { createThumbs, type ThumbsOptions } from '../plugins/asset-browser/src/store/thumbs.ts'
+import { createUploads, type AskTaken } from '../plugins/asset-browser/src/store/uploads.ts'
+import type { Viewer } from '../plugins/asset-browser/src/viewer/types.ts'
+import { entry, fakeHost, folder, MemorySource, tick, until, upload } from './assetBrowserFakes.ts'
+
+const G = 'cloud:game'
+async function setUp(t: TestContext, tree: ReturnType<typeof entry>[]) {
+  const source = new MemorySource({ game: tree })
+  const host = fakeHost()
+  const store = createCollections({ host, sources: [source], settleMs: 2 })
+  t.after(() => store.dispose())
+  await store.open(G)
+  await until(() => store.collections.value.length)
+  return { source, host, store, contents: store.contents.value! }
+}
+const never: AskTaken = async () => { throw new Error('asked') }
+
+/* ---- uploads */
+
+test('uploads: folders once, three small and one large at a time', async (t) => {
+  const { source, store, contents } = await setUp(t, [folder('p', null, 'Props')])
+  const uploads = createUploads({ ...store, largeFrom: 10, tickMs: 5 })
+  t.after(() => uploads.dispose())
+  let open = () => {}
+  source.gates.set('upload', new Promise((r) => { open = r }))
+  const files = [
+    ...Array.from({ length: 6 }, (_, i) => upload(`s${i}.png`, 'abcd', { folder: 'props/New/Deep' })),
+    ...Array.from({ length: 3 }, (_, i) => upload(`l${i}.glb`, 'x'.repeat(20), { folder: i ? 'props/New' : '' })),
+  ]
+  assert.equal(await uploads.add(G, null, files, never), 9)
+  assert.equal(source.asked.filter(a => a === 'folder').length, 1)
+  await until(() => uploads.state.value.going === 4)
+  assert.deepEqual([source.going, uploads.state.value.waiting, uploads.state.value.total, uploads.state.value.sent], [4, 5, 84, 16])
+  open()
+  await until(() => !uploads.state.value.active)
+  assert.deepEqual([source.most, uploads.state.value.done, uploads.state.value.sent, uploads.state.value.items[0]!.folder], [4, 9, 84, 'props/New/Deep'])
+  assert.equal(contents.folderPath(contents.search('s0')[0]!.parent), 'Props/New/Deep')
+  uploads.clear()
+  assert.equal(uploads.state.value.items.length, 0)
+})
+
+test('uploads: taken names are asked about once, before anything is sent', async (t) => {
+  const { source, store, contents } = await setUp(t, [entry('a', { name: 'a.png' }), entry('b', { name: 'b.png' })])
+  const uploads = createUploads({ ...store, tickMs: 5 })
+  t.after(() => uploads.dispose())
+  const files = [upload('A.png', '1'), upload('b.png', '2'), upload('c.png', '3', { folder: 'New' })]
+  let asked = 0
+  assert.equal(await uploads.add(G, null, files, async (taken, of) => { asked++; assert.deepEqual([taken.map(x => x.entry.id), of], [['a', 'b'], 3]); return null }), 0)
+  assert.deepEqual([asked, source.asked.includes('folder'), source.asked.includes('upload')], [1, false, false])
+  assert.equal(await uploads.add(G, null, files, async () => 'skip'), 1)
+  await until(() => uploads.state.value.done === 1)
+  assert.equal(await uploads.add(G, null, [upload('b.png', '22222')], async () => 'replace'), 1)
+  await until(() => uploads.state.value.done === 2)
+  assert.deepEqual([contents.entry('b')!.size, contents.entry('b')!.version === 'v1'], [5, false])
+  // Twice the same name in one go: nobody is asked, and both are there.
+  assert.equal(await uploads.add(G, null, [upload('x.png', '1'), upload('x.png', '2')], never), 2)
+  await until(() => uploads.state.value.done === 4)
+  assert.deepEqual(contents.search('x').map(e => e.name), ['x (2).png', 'x.png'])
+})
+
+test('uploads: failed ones say why and can be tried again, cancelled ones are gone, no room stops the rest', async (t) => {
+  const { source, store } = await setUp(t, [])
+  const uploads = createUploads({ ...store, small: 1, tickMs: 5 })
+  t.after(() => uploads.dispose())
+  source.fail.set('upload', new SourceError('unknown', 'It broke.'))
+  await uploads.add(G, null, [upload('1', 'a'), upload('2', 'b')], never)
+  await until(() => !uploads.state.value.active)
+  assert.deepEqual(uploads.state.value.items.map(i => [i.state, i.error]), [['failed', 'It broke.'], ['done', null]])
+  uploads.retry()
+  await until(() => uploads.state.value.done === 2)
+
+  let open = () => {}
+  source.gates.set('upload', new Promise((r) => { open = r }))
+  source.fail.set('upload', new SourceError('full', 'No room.'))
+  await uploads.add(G, null, ['3', '4', '5'].map(n => upload(n, n)), never)
+  uploads.cancel(uploads.state.value.items.at(-1)!.id)
+  open()
+  await until(() => uploads.state.value.failed === 2)
+  assert.deepEqual([uploads.state.value.items.length, source.asked.filter(a => a === 'upload').length], [4, 4])
+
+  source.gates.set('upload', new Promise(() => {}))
+  uploads.retry()
+  await until(() => source.going === 1)
+  uploads.cancelAll()
+  await until(() => source.going === 0 && uploads.state.value.items.length === 2)
+})
+
+/* ---- contents of files */
+
+test('one download for all who ask; it ends when the last one gives up', async (t) => {
+  const { source, store } = await setUp(t, [])
+  const content = createContent({ ...store, limit: 10 })
+  const a = entry('a', { name: 'aaaa' })
+  const [one, two] = [new AbortController(), new AbortController()]
+  source.gates.set('read a', new Promise(() => {}))
+  const reads = [content.read(G, a, { signal: one.signal }), content.read(G, a, { signal: two.signal })]
+  const settled = Promise.allSettled(reads)
+  await tick(5)
+  one.abort()
+  await tick(5)
+  assert.ok(!source.asked.includes('abort a'))
+  two.abort()
+  await tick(5)
+  assert.ok(source.asked.includes('abort a'))
+  assert.ok((await settled).every(r => r.status === 'rejected' && r.reason.kind === 'cancelled'))
+
+  source.gates.clear()
+  source.asked = []
+  const both = await Promise.all([content.read(G, a), content.read(G, a)])
+  assert.equal(both[0], both[1])
+  assert.equal(await content.read(G, a), both[0])
+  assert.deepEqual(source.asked, ['read a'])
+  await content.read(G, { ...a, version: 'v2' })
+  await content.read(G, entry('b', { name: 'bbbb' }))
+  source.asked = []
+  await content.read(G, { ...a, version: 'v2' })
+  await content.read(G, a)
+  assert.deepEqual(source.asked, ['read a'], 'the oldest made room')
+  source.fail.set('read c', new SourceError('offline', 'x'))
+  await assert.rejects(content.read(G, entry('c')))
+  await content.read(G, entry('c'))
+})
+
+test('what a model names is found beside it, near it, or anywhere when it is the only one', async (t) => {
+  const { store } = await setUp(t, [
+    folder('m', null, 'Models'), folder('s', 'm', 'source'), folder('x', 'm', 'Textures'), folder('fbm', 's', 'Crate.fbm'), folder('far', null, 'Far'), folder('far2', null, 'Far2'),
+    entry('crate', { name: 'crate.fbx', parent: 's' }),
+    entry('bin', { name: 'Crate Data.bin', parent: 's' }),
+    entry('wood', { name: 'Wood.PNG', parent: 'x' }), entry('woodFar', { name: 'wood.png', parent: 'far' }),
+    entry('metal', { name: 'metal.png', parent: 'fbm' }), entry('metalFar', { name: 'metal.png', parent: 'far' }),
+    entry('only', { name: 'only.tga', parent: 'far' }),
+    entry('t1', { name: 'two.png', parent: 'far' }), entry('t2', { name: 'two.png', parent: 'far2' }),
+  ])
+  const content = createContent(store)
+  const find = content.neighbourOf(G, store.contents.value!.entry('crate')!)
+  const names: Record<string, string | null> = {
+    'crate data.bin': 'Crate Data.bin',
+    './Crate%20Data.bin': 'Crate Data.bin',
+    '../textures/wood.png': 'Wood.PNG',
+    'C:\\Users\\ana\\art\\wood.png': 'Wood.PNG',
+    '..\\nowhere\\metal.png': 'metal.png',
+    'file:///home/ana/only.tga': 'only.tga',
+    '../../far/two.png': 'two.png',
+    'two.png': null,
+    '../../../../../x.png': null,
+    'crate.fbx': null,
+    'data:image/png;base64,AA': null,
+    '': null,
+  }
+  for (const [path, wanted] of Object.entries(names)) assert.equal(await (await find(path))?.text() ?? null, wanted, path)
+})
+
+/* ---- thumbnails */
+
+function thumbsOf(t: TestContext, s: Awaited<ReturnType<typeof setUp>>, over: Partial<ThumbsOptions> & { look?: Viewer['look'] } = {}) {
+  const alive = new Set<string>()
+  let n = 0
+  const looked: string[] = []
+  const look: Viewer['look'] = over.look ?? (async () => ({ info: { width: 4 }, thumb: new Blob(['made']) }))
+  const viewer = { look: (src, signal) => { looked.push(src.name); return look(src, signal) } } as Viewer
+  const thumbs = createThumbs({
+    host: { ...s.host, viewer: async () => viewer },
+    ...s.store,
+    content: createContent(s.store),
+    gatherMs: 5,
+    retryMs: 5,
+    urls: { create: () => { const u = `blob:${++n}`; alive.add(u); return u }, revoke: (u) => { assert.ok(alive.delete(u)) } },
+    ...over,
+  })
+  t.after(() => { thumbs.dispose(); assert.equal(alive.size, 0, 'no picture is left behind') })
+  return { thumbs, alive, looked }
+}
+
+test('thumbnails are fetched together, the newest first, and not for tiles that left', async (t) => {
+  const list = Array.from({ length: 150 }, (_, i) => entry(`i${i}`, { name: `i${i}.png`, look: 'thumb' }))
+  const s = await setUp(t, list)
+  for (const e of list) s.source.pictures.set(e.id, new Blob(['x']))
+  const { thumbs, alive } = thumbsOf(t, s, { keep: 10 })
+  const asked = list.map(e => thumbs.ask(G, e))
+  for (const a of asked.slice(0, 20)) a.release()
+  await until(() => asked[20]!.url.value)
+  const batches = s.source.asked.filter(a => a.startsWith('thumbs')).map(a => a.slice(7).split(','))
+  assert.deepEqual([batches.map(b => b.length), batches[0]![0], batches.flat().includes('i5')], [[64, 64, 2], 'i149', false])
+  assert.equal(alive.size, 130)
+  for (const a of asked.slice(20, 140)) a.release()
+  assert.equal(alive.size, 20, 'those on screen, and the last ten')
+  assert.ok(asked[149]!.url.value)
+  const again = thumbs.ask(G, list[139]!)
+  assert.ok(again.url.value, 'one of those that were kept')
+})
+
+test('a server that is away is asked again', async (t) => {
+  const s = await setUp(t, [entry('a', { name: 'a.png', look: 'thumb' })])
+  s.source.pictures.set('a', new Blob(['x']))
+  s.source.fail.set('thumbs a', new SourceError('offline', 'x'))
+  const { thumbs } = thumbsOf(t, s)
+  const a = thumbs.ask(G, s.store.contents.value!.entry('a')!)
+  assert.equal(a.busy.value, true)
+  await until(() => a.url.value)
+  assert.equal(a.busy.value, false)
+})
+
+test('missing thumbnails are made one at a time and shared by those who may', async (t) => {
+  const tree = [entry('a', { name: 'a.png' }), entry('b', { name: 'b.glb' }), entry('c', { name: 'c.wav' }), entry('d', { name: 'd.png', size: 61 * 1024 * 1024 })]
+  const s = await setUp(t, tree)
+  let at = 0
+  let most = 0
+  const { thumbs, looked } = thumbsOf(t, s, { look: async () => { most = Math.max(most, ++at); await tick(5); at--; return { info: { width: 4 }, thumb: new Blob(['m']) } } })
+  thumbs.pause()
+  const asked = tree.map(e => thumbs.ask(G, e))
+  await tick(20)
+  assert.deepEqual(looked, [], 'not while something is being opened')
+  thumbs.resume()
+  await until(() => s.source.looks.length === 2)
+  await tick(5)
+  assert.deepEqual([looked, most, asked.map(a => !!a.url.value)], [['b.glb', 'a.png'], 1, [true, true, false, false]])
+  const a = s.store.contents.value!.entry('a')!
+  assert.deepEqual([a.look, a.info], ['thumb', { width: 4 }])
+
+  s.source.access = 'view'
+  await s.store.reload()
+  s.source.put('game', entry('e', { name: 'e.png' }))
+  const e = thumbs.ask(G, entry('e', { name: 'e.png' }))
+  await until(() => e.url.value)
+  await tick(5)
+  assert.equal(s.source.looks.length, 2, 'only shown, not saved')
+})
+
+test('what cannot be opened is remembered; a viewer that hangs holds nobody up; a lost connection says nothing about the file', async (t) => {
+  const tree = ['lost.png', 'bad.png', 'hangs.png', 'fine.png'].map(name => entry(name, { name }))
+  const s = await setUp(t, tree)
+  s.source.fail.set('read lost.png', new SourceError('offline', 'x'))
+  const { thumbs, looked } = thumbsOf(t, s, {
+    lookMs: 30,
+    look: async ({ name }) => {
+      if (name === 'bad.png') throw new Error('Not a PNG.')
+      if (name === 'hangs.png') await new Promise(() => {})
+      return { info: {}, thumb: new Blob(['m']) }
+    },
+  })
+  const asked = tree.map(e => thumbs.ask(G, e))
+  await until(() => asked.every(a => !a.busy.value) && asked[0]!.url.value)
+  assert.deepEqual(asked.map(a => a.info.value?.failed ?? null), [null, 'Not a PNG.', 'It took too long to open.', null])
+  await until(() => s.store.contents.value!.entry('bad.png')!.info?.failed)
+  for (const a of asked) a.release()
+  thumbs.ask(G, tree[1]!)
+  thumbs.ask(G, s.store.contents.value!.entry('bad.png')!)
+  await tick(20)
+  assert.equal(looked.filter(l => l === 'bad.png').length, 1)
+})

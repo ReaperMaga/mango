@@ -57,6 +57,8 @@ export interface AssetSource {
   status(): SourceStatus
   listen(fn: (e: SourceEvent) => void): () => void
   dispose(): void
+  /** The collection someone looks at, or null: a place that hears of no changes reads that one again by itself. */
+  watch?(id: string | null): void
 
   collections(): Promise<Collection[]>
   /** `dir`: use this folder of the computer (local only); left out, one is made. */
