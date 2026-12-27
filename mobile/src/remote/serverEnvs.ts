@@ -24,23 +24,25 @@ export const identityOf = ({ endpoint: e, joined, server }: Env): EnvIdentity =>
  * (this phone signed in anew). `moved`: it has another address now.
  */
 export type ServerRowState = 'add' | 'here' | 'again' | 'moved'
-export interface ServerRow { id: string; data: SyncedEnvData; env: Env | null; state: ServerRowState }
+/** `owner`: whose it is, when it is someone else's. */
+export interface ServerRow { id: string; data: SyncedEnvData; env: Env | null; state: ServerRowState; owner: string | null }
 export interface ServerRows {
   rows: ServerRow[]
-  /** Taken from the server and removed there since. */
+  /** Taken from the server, and removed there since or no longer this person's to use. */
   gone: Env[]
 }
 
 /** `at`: the server and the key this phone has there. */
 export function serverRows(entries: readonly SyncedEnv[], envs: readonly Env[], at: { url: string; keyId: string }): ServerRows {
   const taken = (id: string) => envs.find(e => e.fromServer?.url === at.url && e.fromServer.envId === id)
-  const rows = entries.flatMap(({ id, data }): ServerRow[] => {
+  const rows = entries.flatMap(({ id, data, access }): ServerRow[] => {
     // Its id becomes part of this phone's paths.
     if (!data || !validEnvId(id)) return []
+    const owner = access?.owner?.name ?? null
     const own = taken(id)
-    if (own) return [{ id, data, env: own, state: own.endpoint.keyId !== at.keyId ? 'again' : sameEnv(own.fromServer!.data, data) ? 'here' : 'moved' }]
+    if (own) return [{ id, data, owner, env: own, state: own.endpoint.keyId !== at.keyId ? 'again' : sameEnv(own.fromServer!.data, data) ? 'here' : 'moved' }]
     const env = envs.find(e => e.id === id || sameEnv(identityOf(e), data)) ?? null
-    return [{ id, data, env, state: env ? 'here' : 'add' }]
+    return [{ id, data, owner, env, state: env ? 'here' : 'add' }]
   })
   return {
     rows: rows.sort((a, b) => a.data.name.localeCompare(b.data.name)),

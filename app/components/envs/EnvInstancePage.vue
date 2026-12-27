@@ -5,6 +5,7 @@ import type { MenuItem } from '~/types/ui'
 import { formatLocale } from '~/i18n'
 import { checkAgain, type EnvAt, openShell, placeOf, power, readTools, setupMachine, signIn } from '~/composables/envActions'
 import { envNext, envWord, fewNames, isAgentTool, projectsAt, systemName, toolRows, toolsToAdd } from '~/composables/envView'
+import { isGuest } from '~/composables/envAccess'
 import { type EnvDialogKind, envMenu } from '~/composables/envMenu'
 import { envState } from '~/composables/envProjects'
 import { directProblem, machineProblem, shareDay, useEnvironments } from '~/stores/environments'
@@ -45,6 +46,8 @@ const now = useNow()
 const at = computed<EnvAt>(() => ({ hostId: props.hostId, instance: props.name }))
 const key = computed(() => placeOf(at.value))
 const host = computed(() => envs.host(props.hostId))
+/** Someone else's on a server: they alone change its entry, set it up and share it further. */
+const guest = computed(() => isGuest(host.value))
 const inst = computed(() => envs.instance(props.hostId, props.name))
 const direct = computed(() => host.value?.direct ?? null)
 const machine = computed(() => host.value?.machine ?? null)
@@ -91,7 +94,7 @@ const trouble = computed<{ text: string; more: string; raw: string | null; actio
   const raw = probe.value?.error ?? null
   if (h.direct) {
     const p = directProblem(h, probe.value, now.value)
-    const join = { label: t('envs.instance.joinNew'), run: () => envs.openJoin() }
+    const join = guest.value ? again : { label: t('envs.instance.joinNew'), run: () => envs.openJoin() }
     switch (p) {
       case 'expired': return { text: t('envs.instance.expired', { day: shareDay(h.direct.expiresAt!, now.value) }), more: t('envs.instance.expiredText'), raw: null, action: join }
       case 'host-key': return { text: t('envs.instance.hostKey', { name: props.name }), more: t('envs.instance.hostKeyText'), raw, action: join }
@@ -102,7 +105,7 @@ const trouble = computed<{ text: string; more: string; raw: string | null; actio
   }
   if (h.machine) {
     switch (machineProblem(probe.value)) {
-      case 'setup': return { text: t('envs.machine.notSetUp', { name: h.name }), more: t('envs.machine.notSetUpText', { ssh: h.ssh }), raw: null, action: { label: t('envs.machine.setUpAction'), run: () => setupMachine(props.hostId), primary: true } }
+      case 'setup': return { text: t('envs.machine.notSetUp', { name: h.name }), more: t('envs.machine.notSetUpText', { ssh: h.ssh }), raw: null, action: guest.value ? again : { label: t('envs.machine.setUpAction'), run: () => setupMachine(props.hostId), primary: true } }
       case 'host-key': return { text: t('envs.machine.hostKey', { name: h.name }), more: t('envs.machine.hostKeyText'), raw, action: again }
       case 'unreachable': return { text: t('envs.instance.unreachable', { name: h.name }), more: t('envs.machine.unreachableText'), raw, action: again }
     }
@@ -284,7 +287,8 @@ const lostHost = computed(() => !host.value)
       <EnvMachineLore v-if="machine && (hasLore || machine.lore)" :host-id="hostId" :instance="name" :running="running" />
       <EnvLoreServer v-else-if="hasLore" :host-id="hostId" :instance="name" :running="running" />
 
-      <EnvPeople v-if="!direct" :at="at" :running="running" @share="dialogs?.show('share')" />
+      <component :is="SURFACE.access" v-if="SURFACE.access && single && host" :host="host" />
+      <EnvPeople v-if="!direct && !guest" :at="at" :running="running" @share="dialogs?.show('share')" />
 
       <SettingsGroup :title="t('envs.kit.details')">
         <template v-if="direct">

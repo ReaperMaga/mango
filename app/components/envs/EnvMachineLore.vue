@@ -2,6 +2,7 @@
 import { Ellipsis, Copy, Download, RotateCw, Trash2 } from 'lucide-vue-next'
 import type { LoreMachineAction } from '~/types/ipc'
 import type { MenuItem } from '~/types/ui'
+import { isGuest } from '~/composables/envAccess'
 import { machineLore, placeOf } from '~/composables/envActions'
 import { useEnvironments } from '~/stores/environments'
 import { useEnvJobs } from '~/stores/envJobs'
@@ -28,6 +29,8 @@ const ws = useWorkspace()
 
 const at = computed(() => ({ hostId: props.hostId, instance: props.instance }))
 const place = computed(() => placeOf(at.value))
+/** Someone else's machine: its Lore server is theirs to change. */
+const guest = computed(() => isGuest(envs.host(props.hostId)))
 const setup = computed(() => envs.host(props.hostId)?.machine?.lore ?? null)
 const component = computed(() => envs.components[place.value]?.find(c => c.id === 'lore-server') ?? null)
 const entry = computed(() => (lore.servers ?? []).find(s => s.origin?.hostId === props.hostId && s.origin.instance === props.instance) ?? null)
@@ -58,7 +61,7 @@ const menu = computed<MenuItem[]>(() => [
 
 <template>
   <SettingsGroup :title="t('envs.lore.title')">
-    <template #actions>
+    <template v-if="!guest" #actions>
       <UiButton variant="ghost" size="sm" :disabled="busy" @click="change">{{ setup ? t('lore.machine.change') : t('envs.machine.loreSetUpShort') }}</UiButton>
       <UiMenu v-if="setup" :items="menu" placement="bottom-end" :width="240" :label="t('envs.machine.loreMore')">
         <template #default="{ toggle, open }">
@@ -84,7 +87,7 @@ const menu = computed<MenuItem[]>(() => [
         </template>
       </EnvFact>
       <EnvFact v-if="setup.auth" :label="t('lore.signIn.title')" :value="setup.auth.domain">
-        <template #end><UiButton variant="ghost" size="sm" :disabled="busy" :title="t('envs.machine.loreUsersHint')" @click="change">{{ t('envs.lore.people') }}</UiButton></template>
+        <template v-if="!guest" #end><UiButton variant="ghost" size="sm" :disabled="busy" :title="t('envs.machine.loreUsersHint')" @click="change">{{ t('envs.lore.people') }}</UiButton></template>
       </EnvFact>
     </template>
     <EnvLoreJob :place="place" />

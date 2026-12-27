@@ -12,7 +12,8 @@ export interface ServerState { version: string; publicUrl: string; needsSetup: b
 export interface Joining { login: string; name: string; handle: string; next: string | null }
 export interface GithubApp { clientId: string; orgs: string[]; hasSecret: boolean; callbackUrl: string }
 
-export interface Invite { id: string; label: string; role: Role; createdAt: number; expiresAt: number }
+/** `envs`: names of the environments it lets in to, as far as they are the asking admin's own. */
+export interface Invite { id: string; label: string; role: Role; createdAt: number; expiresAt: number; envs: string[] }
 export interface InviteLook { label: string; role: Role; expiresAt: number }
 
 export type DeviceKind = 'desktop' | 'phone' | 'lore'

@@ -13,6 +13,7 @@ This page is the contract its parts are built against. Change it in the same com
 | Install, update, publish a **Lore server** | no | yes, a page of its own | no |
 | `lore login` on this device | yes | no | inside an environment |
 | Sign in to Mango Cloud, take its environments | yes | | yes |
+| Say who may use one's own environments | yes | yes | no |
 | People, invites, devices, backups | no | yes | no |
 
 A Lore server an older Mango put in an environment or on a machine keeps running. The desktop still shows it, signs in to it,
@@ -84,8 +85,8 @@ server's own. Admin means owner or admin.
 | `POST /api/setup` | anyone, once | `{ code, handle, name, password }`: the first owner. `code` is printed in the server's own terminal |
 | `POST /api/login` `POST /api/logout` | | `{ handle, password }` → `{ me }` |
 | `PATCH /api/me` | signed in | `{ name?, password?, currentPassword? }` → `{ me }` |
-| `GET /api/people` `PATCH /api/people/{id}` `DELETE …` | admin | `Person & { createdAt, lastSeenAt }`; patch `{ role?, keep? }`. Deleting revokes everything they had, making an admin a member takes their devices' keys off the machines; both answer `unreachable` too |
-| `GET /api/invites` `POST /api/invites` `DELETE /api/invites/{id}` | admin | post `{ label, role, expiresInDays }` → `{ invite, url }`; the URL is shown once: `<publicUrl>/invite#<token>` |
+| `GET /api/people` `PATCH /api/people/{id}` `DELETE …` | admin | `Person & { createdAt, lastSeenAt }`; patch `{ role?, keep? }`. Deleting revokes everything they had, takes their devices' keys off the machines and their own environments off the list, and answers `unreachable` too. A role changes nothing about the environments someone is in |
+| `GET /api/invites` `POST /api/invites` `DELETE /api/invites/{id}` | admin | post `{ label, role, expiresInDays, envs? }` → `{ invite, url }`; the URL is shown once: `<publicUrl>/invite#<token>`. `envs`: ids of the inviter's own environments whoever accepts gets into; an answer names (`envs: string[]`) only the asking admin's own |
 | `POST /api/invites/look` `POST /api/invites/accept` | anyone | `{ token }` → `{ label, role, expiresAt }`; `{ token, handle, name, password }` → `{ me }` |
 | `GET /api/devices` `DELETE /api/devices/{id}` | signed in (own), admin (all: `?all=1`) | `{ id, name, kind: 'desktop' \| 'phone' \| 'lore', person: Person, createdAt, lastSeenAt }`; delete → `{ unreachable: string[] }`, the machines that still hold its key |
 
@@ -131,18 +132,32 @@ The owner registers a GitHub OAuth app of their own with the callback `<publicUr
   never answered or logged. Everyone else's GitHub token is dropped as soon as it has said who they are.
 - The first owner still sets up with the code and a password: the way back in when GitHub or its app is gone. They link GitHub afterwards.
 
-### Environments (`envs`, admin only)
+### Environments (`envs`)
+
+An environment is **private to whoever added it**, its owner: nobody else sees that it is there, whatever their role on the server. The owner lets people in
+one by one, members too, and takes it back. A shell on a machine has no smaller parts, so whoever is in can do on the machine what the owner can. The
+owner's alone is the entry (change, remove), setting a machine up, its Lore server, its share links, and who else is in. Bringing a *new* environment takes
+an admin; someone who is a member later keeps the ones they own.
+
+Every route is for anyone signed in and checked against the environment it names. One the asking person is not in answers `404 not_found`, like one that isn't
+there; a guest doing what is the owner's gets `403 not_yours`; a member bringing one, `403 forbidden`.
 
 | | |
 |---|---|
-| `POST /api/call/{command}` | the command's arguments → its answer, as `call()` in the app |
-| `GET /api/events` | WebSocket; `{ event, payload }`, the crate's `emit`s (`pty://data`, `pty://exit`, …). Closed with `4401` (signed out or no admin any more), `1001` (the server stops) or `1013` (this browser reads too slowly). A terminal belongs to the session that opened it |
-| `GET /api/sync/envs?since=0` | `{ rev, envs: SyncedEnv[] }`: what changed after `since`, deleted entries as `data: null`. A `since` above `rev` (the database is an older copy) answers the whole list. `updatedBy` is a handle |
+| `POST /api/call/{command}` | the command's arguments → its answer, as `call()` in the app. `env_hosts` lists what the asking person is in, each with `access` as in `SyncedEnv` |
+| `GET /api/events` | WebSocket; `{ event, payload }`, the crate's `emit`s (`pty://data`, `pty://exit`, …). Closed with `4401` (signed out), `1001` (the server stops) or `1013` (this browser reads too slowly). A terminal belongs to the session that opened it |
+| `GET /api/sync/envs?since=0` | `{ rev, envs: SyncedEnv[] }`: what changed after `since`, deleted entries as `data: null`. A `since` above `rev` (the database is an older copy) answers the whole list. `updatedBy` is a handle. An owner hears of a change in who is in as well: the entry comes again with its own `rev` as it was, and the answer's `rev` moves on. Someone taken out gets the entry as a deleted one, `updatedBy` empty |
 | `PUT /api/sync/envs/{id}` | `{ base, data: SyncedEnvData \| null }` → `SyncedEnv`; `409` with `{ error, current }` when `base` is not the newest rev. `null` deletes |
 | `POST /api/sync/envs/{id}/access` | from a device: the server puts the device's public key on that machine → `{ user, hostKeys: string[] }`, the account it is in and the machine's own SSH host keys as the server knows them (`ssh-ed25519 AAAA…`), which the device pins. A browser's session has no key: `403 device_only` |
+| `GET /api/envs/{id}/people` | its owner: `{ people: [{ id, handle, name, since }], others: [{ id, handle, name }] }`, who is in and who else has an account here |
+| `PUT /api/envs/{id}/people/{person}` `DELETE …` | its owner: let them in, take it back → the same answer; delete adds `unreachable: string[]`, the machines that still hold a key of theirs. From a device too. `404 no_person`; an environment joined by a link is not the owner's to pass on: `403 joined` |
 
 ```ts
-interface SyncedEnv { id: string; rev: number; updatedAt: number; updatedBy: string; data: SyncedEnvData | null }
+interface SyncedEnv {
+  id: string; rev: number; updatedAt: number; updatedBy: string; data: SyncedEnvData | null
+  /** `owner`: null when it is the asking person's own; then `people` names whom they let in. Null for a deleted entry, missing on 0.63, where every admin had every environment. */
+  access?: { owner: { handle: string; name: string } | null; people: string[] } | null
+}
 interface SyncedEnvData {
   kind: 'incus' | 'machine'
   name: string; ssh: string; port: number | null; publicAddress: string | null
@@ -155,7 +170,9 @@ interface SyncedEnvData {
 **Private keys never travel.** The server has one SSH key, each device has its own. Adding an environment to the server: the desktop
 puts the *server's* public key on the machine over its own access, then `PUT`s the entry. Taking one from the server: the
 desktop asks for `access`, the server puts the *device's* public key there, and the entry is saved with the device's key file.
-Revoking a device takes its key off every machine, and says which it could not reach. Environments joined from a share link are
+**A key stays on a machine only while its device belongs to someone who is in that environment**: signing a device out, taking someone's access back, deleting them or
+removing the entry takes it off and says which machines it could not reach, and the server tries those again by itself (shortly after it starts, then every 15
+minutes) until they answer; a machine whose entry was removed is given up on after 30 days. Environments joined from a share link are
 someone else's and are never synced. The entry's `id` is the environment's id on every computer that did not have it already.
 A machine added in the dashboard is in the list at once; one added on a desktop is offered there and shared with a click, never by itself. A delete here
 never deletes an instance, only the entry. The desktop pins an entry it took to `hostKeys` alone (`EnvHost.known_hosts`, `ssh::pin_name`), so a machine that
@@ -203,9 +220,9 @@ server starts only when this server can reach itself at its public address. Behi
 ## The phone
 
 The phone signs in like the desktop (`kind: 'phone'`): it opens `verificationUrl` in the browser, where the person signs in with GitHub or a
-password and allows it, and polls meanwhile. Its token and SSH key stay in the Keychain (sealed by the Keystore on Android). For an admin it lists the server's
-environments and takes the ones they pick through `access`, pinning `hostKeys`; an Incus server becomes one of its servers, a machine an environment
-reached as its `agent` user. It reads the list only: adding machines and everything else stays on the dashboard, one tap away. Share links and servers added by hand stay as they are.
+password and allows it, and polls meanwhile. Its token and SSH key stay in the Keychain (sealed by the Keystore on Android). It lists the
+environments the person is in, with whose each is, and takes the ones they pick through `access`, pinning `hostKeys`; an Incus server becomes one of its servers, a machine an environment
+reached as its `agent` user. It reads the list only: adding machines, who may use one and everything else stays on the dashboard, one tap away. Share links and servers added by hand stay as they are.
 
 ## Running it
 

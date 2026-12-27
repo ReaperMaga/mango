@@ -115,7 +115,7 @@ Everything is in `/var/lib/mango-cloud`, readable by the service's user only.
 
 | | |
 |---|---|
-| `mango-cloud.sqlite3` | people, devices, invites, the shared list of environments, the Planner's boards, GitHub's settings |
+| `mango-cloud.sqlite3` | people, devices, invites, the list of environments and who may use each, the Planner's boards, GitHub's settings |
 | `backups/` | copies of that database: one a day (`daily-`), those you ask for (`manual-`), those from before an update (`update-`) and what a newer version had when it was taken back (`undone-`), 7 of each |
 | `ssh/` | the server's own SSH key and the host keys it knows |
 | `environments/` | the environments as the server uses them |

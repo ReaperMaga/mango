@@ -5,8 +5,19 @@
 
 export interface ServerPerson { id: string; handle: string; name: string; role: 'owner' | 'admin' | 'member' }
 
-/** One environment on the server. `rev`: the server's counter at its last change; what a change to it is based on. */
-export interface SyncedEnv { id: string; rev: number; updatedAt: number; updatedBy: string; data: SyncedEnvData | null }
+/**
+ * One environment on the server. `rev`: the server's counter at its last change; what a change to it is based on. `data`
+ * null: removed, or the person is no longer let in. `access`: missing from a server that does not know owners yet.
+ */
+export interface SyncedEnv { id: string; rev: number; updatedAt: number; updatedBy: string; data: SyncedEnvData | null; access?: EnvAccess | null }
+/** Who is in an environment. `owner` null: it is one's own, and `people` are the names of those let in. */
+export interface EnvAccess { owner: { handle: string; name: string } | null; people: string[] }
+/** Someone on the server, in (`since`) or not. */
+export interface EnvGuest { id: string; handle: string; name: string; since?: number }
+/** `GET /api/envs/{id}/people`, for the environment's owner: who is in, and everyone else on the server. */
+export interface EnvGuests { people: EnvGuest[]; others: EnvGuest[] }
+/** After someone was taken out. `unreachable`: machines that still hold a key of theirs; the server goes on trying. */
+export interface EnvGuestsChange extends EnvGuests { unreachable?: string[] }
 export interface SyncedEnvData {
   kind: 'incus' | 'machine'
   name: string
@@ -59,7 +70,7 @@ export interface ServerLook {
   me: ServerPerson | null
   version: string | null
   lore: { state: 'absent' | 'installing' | 'stopped' | 'starting' | 'running' | 'failed'; url: string | null } | null
-  /** Null for someone who is not an admin there. */
+  /** One's own and those one is let in to. Null from an older server, for someone who is not an admin there. */
   envs: SyncedEnvs | null
 }
 

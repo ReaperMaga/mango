@@ -16,6 +16,10 @@ export interface Surface {
   loreClient: boolean
   /** Shown where a form asks how to sign in to a machine: the public key that has to be on it. */
   keyNote: Component | null
+  /** This person may add machines and join shared environments: their own Mango, or an admin of the server. */
+  adds: () => boolean
+  /** Shown on an environment's page, given its `host`: who else here may use it. */
+  access: Component | null
 }
 
 export const SURFACE: Surface = {
@@ -24,4 +28,6 @@ export const SURFACE: Surface = {
   keyFiles: true,
   loreClient: true,
   keyNote: null,
+  adds: () => true,
+  access: null,
 }

@@ -14,7 +14,7 @@ const route = useRoute()
 
 const pages = computed(() => [
   { to: '/', icon: House, label: t('dashboard.nav.overview') },
-  ...(session.admin ? [{ to: '/environments', icon: Server, label: t('envs.common.title') }] : []),
+  { to: '/environments', icon: Server, label: t('envs.common.title') },
   { to: '/lore', icon: Package, label: t('dashboard.nav.lore') },
   { to: '/planner', icon: SquareKanban, label: t('dashboard.nav.planner') },
   ...(session.admin ? [{ to: '/people', icon: Users, label: t('dashboard.nav.people') }] : []),

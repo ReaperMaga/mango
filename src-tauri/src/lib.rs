@@ -362,6 +362,8 @@ pub fn run() {
             mango_cloud::mango_cloud_take,
             mango_cloud::mango_cloud_drop,
             mango_cloud::mango_cloud_put,
+            mango_cloud::mango_cloud_people,
+            mango_cloud::mango_cloud_let_in,
             mango_cloud::mango_cloud_destinations,
             providers::providers_list,
             providers::provider_key_save,

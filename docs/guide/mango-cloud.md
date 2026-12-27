@@ -29,23 +29,23 @@ The cloud in the main window's title bar shows the connection at a glance: a che
 
 ## Environments
 
-Environments are shared between the owner and the admins of a server. Members don't see them.
+An environment on the server is **private to whoever added it**. Nobody else sees it, admins included, until you [give them access](#give-someone-access). On the server it is what your own computers and phones have in common.
 
-Nothing is shared or added by itself. Both put a key on a machine, so each environment waits for your click:
+Nothing is added by itself. Both ways put a key on a machine, so each environment waits for your click:
 
-- **Only on this computer**: **Share** puts the *server's* public key on the machine, over your own access, and adds it to the shared list. Every admin can then use it.
-- **Only on the server**: **Add** has the server put *this computer's* public key on the machine. The environment then shows in **Settings > Environments** like any other.
+- **Only on this computer**: **Add to server** puts the *server's* public key on the machine, over your own access, and adds it to your environments there. It takes an admin.
+- **Only on the server**: **Add** has the server put *this computer's* public key on the machine. The environment then shows in **Settings > Environments** like any other. Those others gave you say whose they are.
 
 An environment that is already on both sides, even under another name, is recognised as the same machine and not listed twice.
 
 **What stays in step:** the name, the SSH address and port, the public address, the Incus remote and the Tailscale tags. Mango looks when it starts, when its window comes to the front and once a minute, and sends your own changes. When the same entry was changed in two places, the server's newest version counts.
 
-**Your own entries stay yours.** The server never changes where one of your own environments leads, and never removes one from your computer. If an admin gives a shared one another address, its row says so, and **Use that address** takes it over. An environment you *added* from the server follows the server, so only connect to a server whose admins you trust.
+**Your own entries stay yours.** The server never changes where one of your own environments leads, and never removes one from your computer. If it got another address on the server, its row says so, and **Use that address** takes it over. An environment you *added* from the server follows the server.
 
 **What does not travel:**
 
 - **Private keys.** The server has one key of its own and every computer has its own. Only public keys go anywhere.
-- Your own way to a machine. An environment you shared keeps your SSH alias and key on this computer.
+- Your own way to a machine. An environment you added to the server keeps your SSH alias and key on this computer.
 - Environments someone shared with you by a link. They are not yours to share on.
 - Machines you reach through a jump host in your SSH configuration, which the server doesn't have.
 - Projects and chats. A remote project's chats are [kept inside its environment](./environments), as before.
@@ -55,10 +55,32 @@ An environment that is already on both sides, even under another name, is recogn
 | You choose | What happens |
 | --- | --- |
 | **Remove from this computer** (one you added from the server) | It leaves this computer's list, and this computer's key comes off the machine. The server and everyone else keep it |
-| **Remove from the server** | It leaves the shared list, and with it the computers that added it from there. Your own entry stays, and so does anyone else's own |
-| **Remove from Mango** in Environments, for one you shared | It leaves this computer and the shared list |
+| **Remove from the server** (one of yours) | It leaves the server, and with it the computers and phones that added it from there, also those of everyone you gave access. An entry a computer had by itself stays |
+| **Remove from Mango** in Environments, for one you added to the server | It leaves this computer and the server |
 
 None of these deletes a container or anything else on a machine; only keys are taken off.
+
+### Give someone access
+
+You decide person by person who else may use one of your environments. They need an account on the server, and any role will do, a plain member too.
+
+- **In Mango**: **Access** in the environment's row under **Settings > Mango Cloud** lists everyone on the server, each with a switch.
+- **On the dashboard**: the same switches, under **Access on this server** on the environment's page.
+- **With an invite**: whoever makes one under **People** can pick environments of their own under **Access to your environments**. The new person has them as soon as they accept.
+
+The environment then shows up for them, with your name on it, and they add it to their computers and phones like one of their own. They can use **everything on the machine**: terminals, projects, chats, installing components. What stays with you is the entry itself, setting the machine up, its Lore server, its share links, and who else gets in.
+
+Turn the switch off to take access back. The environment leaves their computers and phones, and the server takes their keys off the machine. If the machine doesn't answer at that moment, Mango names it and the server keeps trying.
+
+**Good to know:**
+
+- Give access only to people you trust with the whole machine. Someone who had it could have left themselves a way in of their own, and taking access back doesn't look for one.
+- Whoever runs the server can reach every machine on it, because the server's key is on them. The dashboard doesn't show an admin your environments, but the computer it runs on holds that key.
+- When you change an environment's address to another machine, the keys on the earlier machine stay there.
+- Someone removed from the server loses their access everywhere, and the environments they had added leave the server with them.
+- An admin who becomes a member keeps their environments, but can't add new ones.
+
+For someone without an account on the server, a [share link](./environments#sharing-an-environment) works as before.
 
 ## Lore
 
@@ -77,8 +99,9 @@ The desktop and phone apps update on their own, as before.
 ## When something is wrong
 
 - **Can't reach**: the page says why. Your environments keep working, since Mango reaches them directly, and changes you make are sent once the server answers.
+- **An environment is gone**: its owner took your access back or removed it from the server.
 - **Signed out**: someone removed this computer in the dashboard, or your account is gone. **Connect again** starts over.
-- **A machine did not answer** while sharing or adding: nothing was added. Start the machine and try again.
+- **A machine did not answer** while adding: nothing was added. Start the machine and try again.
 
 ## Disconnect
 

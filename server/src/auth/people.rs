@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use super::limits::{INVITE, OWN_PASSWORD, SETUP};
 use super::secrets::{code, hash, id, now_ms, read_code, token};
 use super::{
-    broken, cookie, devices, ended, set_cookie, still, still_admin, write, Admin, Caller, Input, Near, OwnPage, Person, Refused, Role, PERSON,
+    broken, cookie, ended, set_cookie, still, still_admin, write, Admin, Caller, Input, Near, OwnPage, Person, Refused, Role, PERSON,
 };
 use crate::api::{ApiError, ApiResult};
 use crate::state::AppState;
@@ -411,43 +411,38 @@ pub async fn set_role(State(state): State<AppState>, Admin(admin): Admin, Path(p
     if body.role == Some(Role::Owner) {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "owner", "A server has one owner, made when it was set up."));
     }
-    let (row, keys) = write(&state.db, move |tx| {
+    let row = write(&state.db, move |tx| {
         still_admin(tx, &admin)?;
         let was = role_of(tx, &person)?;
         if body.keep {
             crate::github::keep(tx, &person)?;
         }
-        let mut keys = Vec::new();
         if let Some(role) = body.role.filter(|r| *r != was) {
             if was == Role::Owner {
                 return Err(ApiError::new(StatusCode::FORBIDDEN, "owner", "The owner's role can't be changed.").into());
             }
             tx.execute("UPDATE people SET role = ?1 WHERE id = ?2", (role.as_str(), &person))?;
             if role == Role::Member {
-                // Environments are shells on machines: a member's devices lose their way in, and an admin's open invites go.
+                // An admin's open invites go. Environments have nothing to do with a role: theirs stay theirs, and they stay in those they were let in to.
                 tx.execute("DELETE FROM invites WHERE created_by = ?1", [&person])?;
-                keys = devices::keys_nobody_else_has(tx, &person)?;
             }
         }
-        Ok((profile(tx, &person)?.ok_or_else(gone)?, keys))
+        Ok(profile(tx, &person)?.ok_or_else(gone)?)
     })
     .await?;
     ended(&state);
-    let unreachable = devices::forget_keys(&state, keys).await;
-    let mut answer = serde_json::to_value(row).map_err(broken)?;
-    answer["unreachable"] = json!(unreachable);
-    Ok(Json(answer))
+    Ok(Json(serde_json::to_value(row).map_err(broken)?))
 }
 
 pub async fn remove(State(state): State<AppState>, Admin(admin): Admin, Path(person): Path<String>) -> ApiResult<Value> {
     admin.in_dashboard()?;
-    let who = person.clone();
-    let keys = write(&state.db, move |tx| {
+    let (who, asked) = (person.clone(), admin.person.id.clone());
+    write(&state.db, move |tx| {
         still_admin(tx, &admin)?;
         if role_of(tx, &who)? == Role::Owner {
             return Err(ApiError::new(StatusCode::FORBIDDEN, "owner", "The owner can't be removed.").into());
         }
-        let keys = end_sign_ins(tx, &who)?;
+        end_sign_ins(tx, &who)?;
         tx.execute("DELETE FROM invites WHERE created_by = ?1", [&who])?;
         crate::github::forget(tx, &who)?;
         // GitHub's id is freed, so the same person can be invited again under a new handle.
@@ -455,28 +450,27 @@ pub async fn remove(State(state): State<AppState>, Admin(admin): Admin, Path(per
             "UPDATE people SET deleted_at = ?1, password = NULL, role = 'member', github_id = NULL, github_login = NULL WHERE id = ?2",
             (now_ms(), &who),
         )?;
-        Ok(keys)
+        Ok(())
     })
     .await?;
-    let unreachable = after_end(&state, &person, keys).await?;
+    let unreachable = after_end(&state, &person, &asked).await?;
     Ok(Json(json!({ "ok": true, "unreachable": unreachable })))
 }
 
-/// Every browser, device and Lore login of a person ends. Answers the SSH keys to take off the machines; [`after_end`]
-/// does that and the rest.
-pub(crate) fn end_sign_ins(c: &Connection, person: &str) -> Result<Vec<String>, Refused> {
-    let keys = devices::keys_nobody_else_has(c, person)?;
+/// Every browser, device and Lore login of a person ends. [`after_end`] does the rest.
+pub(crate) fn end_sign_ins(c: &Connection, person: &str) -> Result<(), Refused> {
     for table in ["sessions", "devices", "device_requests"] {
         c.execute(&format!("DELETE FROM {table} WHERE person_id = ?1"), [person])?;
     }
-    Ok(keys)
+    Ok(())
 }
 
-/// The other half of [`end_sign_ins`]: Planner tokens, live connections, SSH keys. Answers the machines it could not reach.
-pub(crate) async fn after_end(state: &AppState, person: &str, keys: Vec<String>) -> Result<Vec<String>, ApiError> {
+/// The other half of [`end_sign_ins`]: Planner tokens, live connections, SSH keys, and the environments of someone deleted. Answers
+/// the machines it could not reach, as `asked` may know them.
+pub(crate) async fn after_end(state: &AppState, person: &str, asked: &str) -> Result<Vec<String>, ApiError> {
     ended(state);
     let planner = crate::planner::revoke_person(state, person).await;
-    let unreachable = devices::forget_keys(state, keys).await;
+    let unreachable = crate::envs::forget_person(state, asked).await;
     planner.map_err(broken)?;
     Ok(unreachable)
 }
@@ -491,15 +485,26 @@ pub struct Invite {
     role: Role,
     created_at: i64,
     expires_at: i64,
+    /// The names of the asking admin's environments it gives.
+    envs: Vec<String>,
 }
 
-pub async fn invites(State(state): State<AppState>, _admin: Admin) -> ApiResult<Vec<Invite>> {
-    let read = |c: &mut Connection| {
+impl Invite {
+    /// `id, label, role, created_at, expires_at`
+    fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
+        let role = Role::read(&r.get::<_, String>(2)?);
+        Ok(Self { id: r.get(0)?, label: r.get(1)?, role, created_at: r.get(3)?, expires_at: r.get(4)?, envs: Vec::new() })
+    }
+}
+
+pub async fn invites(State(state): State<AppState>, Admin(admin): Admin) -> ApiResult<Vec<Invite>> {
+    let read = move |c: &mut Connection| {
         let mut all = c.prepare("SELECT id, label, role, created_at, expires_at FROM invites WHERE expires_at > ?1 ORDER BY created_at DESC")?;
-        let rows = all.query_map([now_ms()], |r| {
-            Ok(Invite { id: r.get(0)?, label: r.get(1)?, role: Role::read(&r.get::<_, String>(2)?), created_at: r.get(3)?, expires_at: r.get(4)? })
-        })?;
-        rows.collect::<rusqlite::Result<Vec<_>>>()
+        let mut all = all.query_map([now_ms()], Invite::read)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        for i in &mut all {
+            i.envs = crate::envs::of_invite(c, &i.id, &admin.person.id)?;
+        }
+        Ok::<_, rusqlite::Error>(all)
     };
     Ok(Json(state.db.run(move |c| read(c).map_err(|e| e.to_string())).await.map_err(broken)?))
 }
@@ -511,6 +516,9 @@ pub struct NewInvite {
     label: String,
     role: Role,
     expires_in_days: i64,
+    /// Environments of the inviting admin's own, which whoever comes is let in to.
+    #[serde(default)]
+    envs: Vec<String>,
 }
 
 pub async fn invite(State(state): State<AppState>, Admin(admin): Admin, Input(body): Input<NewInvite>) -> ApiResult<Value> {
@@ -526,8 +534,9 @@ pub async fn invite(State(state): State<AppState>, Admin(admin): Admin, Input(bo
         return Err(ApiError::invalid("A label has up to 64 characters."));
     }
     let (secret, now) = (token(""), now_ms());
-    let invite = Invite { id: id("inv_"), label, role: body.role, created_at: now, expires_at: now + body.expires_in_days * DAY_MS };
+    let invite = Invite { id: id("inv_"), label, role: body.role, created_at: now, expires_at: now + body.expires_in_days * DAY_MS, envs: Vec::new() };
     let url = format!("{}/invite#{secret}", state.config.public_url);
+    let mut invite = invite;
     let invite = write(&state.db, move |tx| {
         still_admin(tx, &admin)?;
         tx.execute("DELETE FROM invites WHERE expires_at <= ?1", [now])?;
@@ -535,6 +544,8 @@ pub async fn invite(State(state): State<AppState>, Admin(admin): Admin, Input(bo
             "INSERT INTO invites (id, hash, label, role, created_by, created_at, expires_at) VALUES (?1,?2,?3,?4,?5,?6,?7)",
             (&invite.id, hash(&secret), &invite.label, invite.role.as_str(), &admin.person.id, now, invite.expires_at),
         )?;
+        crate::envs::add_to_invite(tx, &invite.id, &admin.person.id, &body.envs)?;
+        invite.envs = crate::envs::of_invite(tx, &invite.id, &admin.person.id)?;
         Ok(invite)
     })
     .await?;
@@ -554,11 +565,8 @@ pub async fn uninvite(State(state): State<AppState>, Admin(admin): Admin, Path(i
 /// The invite with this hash of its token.
 pub(crate) fn find_invite(c: &Connection, hash: &str) -> Result<Invite, Refused> {
     let sql = "SELECT id, label, role, created_at, expires_at FROM invites WHERE hash = ?1 AND expires_at > ?2";
-    c.query_row(sql, (hash, now_ms()), |r| {
-        Ok(Invite { id: r.get(0)?, label: r.get(1)?, role: Role::read(&r.get::<_, String>(2)?), created_at: r.get(3)?, expires_at: r.get(4)? })
-    })
-    .optional()?
-    .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "invite_gone", "This invite was used, taken back or has run out. Ask for a new one.").into())
+    let gone = || ApiError::new(StatusCode::NOT_FOUND, "invite_gone", "This invite was used, taken back or has run out. Ask for a new one.");
+    c.query_row(sql, (hash, now_ms()), Invite::read).optional()?.ok_or_else(|| gone().into())
 }
 
 /// Use up an invite: it makes one person.
@@ -566,6 +574,7 @@ pub(crate) fn accept_invite(c: &Connection, hash: &str, mut new: NewPerson) -> R
     let invite = find_invite(c, hash)?;
     new.role = invite.role;
     let person = add_person(c, &new)?;
+    crate::envs::from_invite(c, &invite.id, &person)?;
     c.execute("DELETE FROM invites WHERE id = ?1", [invite.id])?;
     Ok(person)
 }

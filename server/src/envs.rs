@@ -1,9 +1,11 @@
-//! Environments for the dashboard and signed-in devices, admins only: `/api/call` runs the shared crate's commands,
-//! `/api/events` carries their terminals, [`sync`] is the list computers share.
+//! Environments for the dashboard and signed-in devices: `/api/call` runs the shared crate's commands, `/api/events` carries
+//! their terminals, [`sync`] is the list computers share, [`people`] says whose an environment is and who else is in.
 //!
-//! This is where a request becomes a shell on someone's machine. A terminal belongs to the sign-in that opened it: nobody
-//! else hears it, writes to it, or learns that it is there, and it ends with that sign-in.
+//! This is where a request becomes a shell on someone's machine. Each command says what it needs ([`Needs`]), and one that
+//! names an environment runs only for its owner and those they let in. A terminal belongs to the sign-in that opened it:
+//! nobody else hears it, writes to it, or learns that it is there, and it ends with that sign-in, or when they are no longer in.
 
+mod people;
 mod sync;
 #[cfg(test)]
 mod tests;
@@ -25,11 +27,13 @@ use serde_json::{json, Value};
 use tokio::sync::mpsc;
 
 use crate::api::{ApiError, ApiResult};
-use crate::auth::{is_alive, Admin, Caller};
+use crate::auth::{is_alive, Caller};
 use crate::files::{private_dir, write_private};
 use crate::state::{AppState, Config};
 
-pub use sync::{forget_device, SCHEMA};
+pub(crate) use people::{add_to_invite, from_invite, of_invite};
+pub use sync::SCHEMA;
+pub(crate) use sync::{forget_person, settle};
 
 /// Messages a slow browser may be behind before it is waited for.
 const BEHIND: usize = 512;
@@ -47,6 +51,8 @@ pub struct Envs(Arc<Inner>);
 
 struct Inner {
     ctx: Ctx,
+    /// Entries that were removed, with a list of their own: how to reach a machine until this server's keys are off it.
+    leaving: Ctx,
     hub: Hub,
     key: ServerKey,
     /// Held while the list is changed, so revisions follow it one by one.
@@ -84,8 +90,11 @@ impl Envs {
         private_dir(&dir)?;
         let key = prepare_ssh(&config.data_dir.join("ssh"), &config.host())?;
         let hub = Hub::default();
+        let gone = dir.join("leaving");
+        private_dir(&gone)?;
+        let leaving = Ctx::new(ServerShell { dir: gone, hub: hub.clone() });
         let ctx = Ctx::new(ServerShell { dir, hub: hub.clone() });
-        Ok(Self(Arc::new(Inner { ctx, hub, key, list: Default::default() })))
+        Ok(Self(Arc::new(Inner { ctx, leaving, hub, key, list: Default::default() })))
     }
 
     /// The line that lets this server in, for a machine's `authorized_keys`.
@@ -135,6 +144,8 @@ fn prepare_ssh(dir: &Path, host: &str) -> Result<ServerKey, String> {
 struct Terminal {
     /// Who opened it. None for the moment between its start and its command's answer.
     owner: Option<Caller>,
+    /// The environment it is in. None: it is in none (a sign-in of this server's own).
+    env: Option<String>,
     /// What nobody has heard yet.
     kept: VecDeque<String>,
     size: usize,
@@ -180,7 +191,7 @@ impl Hub {
             let mut room = self.room();
             let now = Instant::now();
             let terminal =
-                room.terminals.entry(id.clone()).or_insert_with(|| Terminal { owner: None, kept: VecDeque::new(), size: 0, ended: false, alone: now });
+                room.terminals.entry(id.clone()).or_insert_with(|| Terminal { owner: None, env: None, kept: VecDeque::new(), size: 0, ended: false, alone: now });
             terminal.ended |= event == "pty://exit";
             let ended = terminal.ended;
             let session = terminal.owner.as_ref().map(|o| o.session.clone());
@@ -224,13 +235,14 @@ impl Hub {
         }
     }
 
-    /// A terminal's command answered: from here on it is this sign-in's.
-    fn claim(&self, id: &str, owner: &Caller) {
+    /// A terminal's command answered: from here on it is this sign-in's, in `env`.
+    fn claim(&self, id: &str, owner: &Caller, env: Option<&str>) {
         let mut room = self.room();
         let now = Instant::now();
         let terminal =
-            room.terminals.entry(id.to_string()).or_insert_with(|| Terminal { owner: None, kept: VecDeque::new(), size: 0, ended: false, alone: now });
+            room.terminals.entry(id.to_string()).or_insert_with(|| Terminal { owner: None, env: None, kept: VecDeque::new(), size: 0, ended: false, alone: now });
         terminal.owner = Some(owner.clone());
+        terminal.env = env.map(str::to_string);
         Self::catch_up(&mut room, &owner.session);
     }
 
@@ -282,11 +294,12 @@ impl Hub {
         }
     }
 
-    /// Everyone who has a terminal, once each.
-    fn owners(&self) -> Vec<Caller> {
+    /// Everyone who has a terminal, once for each environment they have one in.
+    fn owners(&self) -> Vec<(Caller, Option<String>)> {
         let room = self.room();
-        let owners: HashMap<&str, &Caller> = room.terminals.values().filter_map(|t| t.owner.as_ref()).map(|o| (o.session.as_str(), o)).collect();
-        owners.into_values().cloned().collect()
+        let owners: HashMap<(&str, Option<&str>), &Caller> =
+            room.terminals.values().filter_map(|t| t.owner.as_ref().map(|o| ((o.session.as_str(), t.env.as_deref()), o))).collect();
+        owners.into_iter().map(|((_, env), o)| (o.clone(), env.map(str::to_string))).collect()
     }
 
     /// Take out the terminals `f` picks; their ids.
@@ -304,6 +317,24 @@ impl Hub {
 async fn end_terminals(state: &AppState, session: &str) {
     let ids = state.envs.0.hub.take(|_, t| t.owner.as_ref().is_some_and(|o| o.session == session));
     kill(state, ids).await;
+}
+
+/// End a sign-in's terminals that should be no more: all of them when it ended, those in `env` when they are no longer in there.
+/// Whether it did.
+async fn end_if_over(state: &AppState, who: &Caller, env: Option<&str>) -> bool {
+    if !is_alive(state, who).await {
+        end_terminals(state, &who.session).await;
+        return true;
+    }
+    let Some(env) = env else { return false };
+    if people::may(state, &who.person.id, env, false).await.is_ok() {
+        return false;
+    }
+    // They are still signed in, so they hear it end: it stays in the room until then.
+    let theirs = |t: &Terminal| t.env.as_deref() == Some(env) && t.owner.as_ref().is_some_and(|o| o.session == who.session);
+    let ids = state.envs.0.hub.room().terminals.iter().filter(|(_, t)| theirs(t)).map(|(id, _)| id.clone()).collect();
+    kill(state, ids).await;
+    true
 }
 
 async fn kill(state: &AppState, ids: Vec<String>) {
@@ -325,10 +356,8 @@ pub fn start(state: &AppState) {
                 _ = tick.tick() => {}
             }
             let hub = &watched.envs.0.hub;
-            for owner in hub.owners() {
-                if !is_alive(&watched, &owner).await {
-                    end_terminals(&watched, &owner.session).await;
-                }
+            for (owner, env) in hub.owners() {
+                end_if_over(&watched, &owner, env.as_deref()).await;
             }
             let abandoned = hub.take(|room, t| {
                 let heard = t.owner.as_ref().is_some_and(|o| room.sockets.values().any(|s| s.session == o.session));
@@ -340,11 +369,13 @@ pub fn start(state: &AppState) {
     });
     let state = state.clone();
     tokio::spawn(async move {
+        let mut wait = Duration::from_secs(30);
         loop {
             tokio::select! {
                 () = state.shutdown.cancelled() => return,
-                () = tokio::time::sleep(Duration::from_secs(15 * 60)) => sync::try_again(&state).await,
+                () = tokio::time::sleep(wait) => sync::try_again(&state).await,
             }
+            wait = Duration::from_secs(15 * 60);
         }
     });
 }
@@ -352,7 +383,7 @@ pub fn start(state: &AppState) {
 /* ---------- requests ---------- */
 
 pub fn router() -> Router<AppState> {
-    Router::new().route("/api/call/{command}", post(call)).route("/api/events", get(events)).merge(sync::router())
+    Router::new().route("/api/call/{command}", post(call)).route("/api/events", get(events)).merge(sync::router()).merge(people::router())
 }
 
 /// This server signs in with its own key only: a request can't make it use, or look for, another file here.
@@ -368,8 +399,69 @@ fn without_files(command: &str, args: &mut Value) {
     }
 }
 
+/// What a command needs of whoever runs it, besides being signed in.
+#[derive(Debug, Default, PartialEq)]
+struct Needs {
+    /// It brings a machine to this server, which connects to whatever it is told to.
+    admin: bool,
+    /// The environment it works on, which they must be in.
+    env: Option<String>,
+    /// And it must be their own: it changes the entry, signs in to their account there, or lets someone else in.
+    own: bool,
+}
+
+/// None: it is refused. A command that names no environment has to be listed here to run at all, so a new one is never open by accident.
+fn needs(command: &str, args: &Value) -> Option<Needs> {
+    let text = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(str::to_string);
+    let admin = Needs { admin: true, ..Needs::default() };
+    let host = text(&args["hostId"]);
+    Some(match command {
+        // The answer is cut to what they are in.
+        "env_hosts" | "env_versions" => Needs::default(),
+        // Their own terminal: `Hub::owns`.
+        "pty_write" | "pty_resize" | "pty_kill" => Needs::default(),
+        "env_machine_add" | "env_join" | "env_join_preview" => admin,
+        "env_host_save" => {
+            let env = text(&args["host"]["id"]);
+            Needs { own: env.is_some(), env, ..admin }
+        }
+        "env_host_remove" => Needs { env: Some(text(&args["id"])?), own: true, admin: false },
+        // At a machine on the list, or at any address.
+        "env_machine_look" if args["access"].is_null() => Needs { env: Some(host?), ..Needs::default() },
+        "env_machine_look" => Needs { env: host, ..admin },
+        "env_create" => Needs { env: Some(text(&args["input"]["hostId"])?), ..Needs::default() },
+        "env_share_create" | "env_share_revoke" | "env_machine_setup" | "env_machine_lore" | "env_machine_lore_save" => Needs { env: Some(host?), own: true, admin: false },
+        _ => Needs { env: Some(host?), ..Needs::default() },
+    })
+}
+
+/// Cut `env_hosts` to what `person` is in, and say who else is.
+async fn only_theirs(state: &AppState, person: &str, answer: Value) -> Result<Value, String> {
+    let person = person.to_string();
+    let seen = state.db.run(move |c| people::visible(c, &person).map_err(|e| e.to_string())).await?;
+    let Value::Array(all) = answer else { return Ok(json!([])) };
+    let theirs = all.into_iter().filter_map(|mut host| {
+        let access = seen.get(host["id"].as_str()?)?;
+        host["access"] = json!(access);
+        Some(host)
+    });
+    Ok(Value::Array(theirs.collect()))
+}
+
+/// A share link is one entry here, and that entry is one person's: joining again would change theirs.
+async fn not_joined_by_another(state: &AppState, person: &str, args: &Value) -> Result<(), String> {
+    let share = token::decode(args["link"].as_str().unwrap_or_default())?.id;
+    let entry = mango_envs::hosts::load(&state.envs.0.ctx)?.into_iter().find(|h| h.direct.as_ref().is_some_and(|d| d.share_id == share));
+    match entry {
+        Some(h) if people::may(state, person, &h.id, true).await.is_err() => {
+            Err("Someone else on this server uses this link already. Ask for a link of your own.".into())
+        }
+        _ => Ok(()),
+    }
+}
+
 /// `POST /api/call/{command}`: what `call()` does in the app.
-async fn call(Admin(caller): Admin, State(state): State<AppState>, UrlPath(command): UrlPath<String>, body: axum::body::Bytes) -> ApiResult<Value> {
+async fn call(caller: Caller, State(state): State<AppState>, UrlPath(command): UrlPath<String>, body: axum::body::Bytes) -> ApiResult<Value> {
     if !mango_envs::is_command(&command) {
         return Err(ApiError::new(StatusCode::NOT_FOUND, "not_found", "Mango Cloud has no such command."));
     }
@@ -380,6 +472,13 @@ async fn call(Admin(caller): Admin, State(state): State<AppState>, UrlPath(comma
     // The arguments may have taken their time: who sent them is asked again.
     if !is_alive(&state, &caller).await {
         return Err(ApiError::unauthorized());
+    }
+    let needs = needs(&command, &args).ok_or_else(ApiError::forbidden)?;
+    if needs.admin && !caller.person.role.is_admin() {
+        return Err(ApiError::forbidden());
+    }
+    if let Some(env) = &needs.env {
+        people::may(&state, &caller.person.id, env, needs.own).await?;
     }
     if command.starts_with("pty_") {
         let id = args.get("id").and_then(Value::as_str).unwrap_or_default();
@@ -393,24 +492,33 @@ async fn call(Admin(caller): Admin, State(state): State<AppState>, UrlPath(comma
     let work = async move {
         let envs = state.envs.0.clone();
         if command == "env_host_remove" {
-            let id = args.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
-            return sync::remove(&state, &id, &caller.person.handle).await.map(|()| Value::Null);
+            let id = needs.env.unwrap_or_default();
+            return sync::remove(&state, &id, &caller.person).await.map(|()| Value::Null);
         }
-        let changes = matches!(command.as_str(), "env_host_save" | "env_machine_add");
+        let changes = matches!(command.as_str(), "env_host_save" | "env_machine_add" | "env_join");
         let _list = if changes { Some(envs.list.lock().await) } else { None };
+        if changes {
+            // What someone put in the file by hand is not this caller's.
+            sync::record(&state, None).await?;
+        }
+        if command == "env_join" {
+            not_joined_by_another(&state, &caller.person.id, &args).await?;
+        }
         // Whatever opens a terminal takes its size, and answers its id.
         let opens = args.get("cols").is_some() && !command.starts_with("pty_");
         let answer = mango_envs::dispatch(&envs.ctx, &command, args).await?;
         if let Some(id) = answer.as_str().filter(|_| opens) {
-            envs.hub.claim(id, &caller);
-            // Signed out while it was starting.
-            if !is_alive(&state, &caller).await {
-                end_terminals(&state, &caller.session).await;
-                return Err("You were signed out.".to_string());
+            envs.hub.claim(id, &caller, needs.env.as_deref());
+            // Signed out, or no longer in, while it was starting.
+            if end_if_over(&state, &caller, needs.env.as_deref()).await {
+                return Err("You are no longer signed in, or no longer have access to this environment.".to_string());
             }
         }
         if changes {
-            sync::record(&state, &caller.person.handle).await?;
+            sync::record(&state, Some(&caller.person)).await?;
+        }
+        if command == "env_hosts" {
+            return only_theirs(&state, &caller.person.id, answer).await;
         }
         Ok(answer)
     };
@@ -418,9 +526,9 @@ async fn call(Admin(caller): Admin, State(state): State<AppState>, UrlPath(comma
     Ok(Json(answer?))
 }
 
-/// `GET /api/events`: this sign-in's terminals. [`Admin`] has refused other sites' pages already: an upgrade needs this server's
+/// `GET /api/events`: this sign-in's terminals. [`Caller`] has refused other sites' pages already: an upgrade needs this server's
 /// own `Origin` when it comes with a cookie.
-async fn events(Admin(caller): Admin, State(state): State<AppState>, upgrade: WebSocketUpgrade) -> Response {
+async fn events(caller: Caller, State(state): State<AppState>, upgrade: WebSocketUpgrade) -> Response {
     // Nothing is read from it but its end.
     upgrade.max_message_size(4096).on_upgrade(move |socket| listen(state, caller, socket))
 }

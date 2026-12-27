@@ -1,5 +1,5 @@
 import type { EnvHost } from '~/types/ipc'
-import type { EnvDestination, ServerLink, ServerSync, SyncedEnv, SyncedEnvData, SyncedEnvs } from '~/types/mangoCloud'
+import type { EnvAccess, EnvDestination, ServerLink, ServerSync, SyncedEnv, SyncedEnvData, SyncedEnvs } from '~/types/mangoCloud'
 
 /**
  * Which environments a computer shares through Mango Cloud, and what to do so both sides stay in step: decided here,
@@ -13,6 +13,8 @@ import type { EnvDestination, ServerLink, ServerSync, SyncedEnv, SyncedEnvData, 
  *   off the list. Moved there, the row says so (`elsewhere`) and the person decides; removed there, it is only no longer in step.
  *   What was taken from the server follows it, in both.
  * - The server's key follows an entry to a new address only when it was shared from here (`ServerLink.shared`).
+ * - Each entry on the server has one owner, who lets others in. Someone else's (`!isMine`) is never changed or removed from
+ *   here, and says nothing about an entry of one's own for the same machine.
  * - An entry the server forgot (set back to an older copy) is no removal: it stays here and is offered again.
  */
 
@@ -35,6 +37,14 @@ function readData(v: unknown): SyncedEnvData | null {
   }
 }
 
+/** Undefined: the server does not say, as before entries had owners. */
+function readAccess(v: unknown): EnvAccess | undefined {
+  if (!isObject(v)) return undefined
+  const o = v.owner
+  const owner = isObject(o) ? { handle: text(o.handle) ?? '', name: text(o.name) ?? text(o.handle) ?? '' } : null
+  return { owner, people: Array.isArray(v.people) ? v.people.filter((x): x is string => typeof x === 'string') : [] }
+}
+
 /** Entries as a server sent them or as they were saved. One of a kind this build does not know is left out: it is not removed. */
 export function readEntries(v: unknown): SyncedEnv[] {
   if (!Array.isArray(v)) return []
@@ -42,7 +52,8 @@ export function readEntries(v: unknown): SyncedEnv[] {
     if (!isObject(e) || typeof e.id !== 'string' || typeof e.rev !== 'number') return []
     const data = e.data === null ? null : readData(e.data)
     if (e.data !== null && !data) return []
-    return [{ id: e.id, rev: e.rev, updatedAt: Number(e.updatedAt) || 0, updatedBy: text(e.updatedBy) ?? '', data }]
+    const access = data ? readAccess(e.access) : undefined
+    return [{ id: e.id, rev: e.rev, updatedAt: Number(e.updatedAt) || 0, updatedBy: text(e.updatedBy) ?? '', data, ...(access ? { access } : {}) }]
   })
 }
 
@@ -91,6 +102,9 @@ export const sameData = (a: SyncedEnvData, b: SyncedEnvData) =>
   && (a.incusRemote || null) === (b.incusRemote || null) && a.instance === b.instance && sameList(a.tailscaleTags, b.tailscaleTags)
 
 /* ---------- this computer's entries, as the server has them ---------- */
+
+/** One's own on the server, to change, to remove and to let others in to. */
+export const isMine = (e: SyncedEnv) => !e.access?.owner
 
 /** May be shared: a server or machine of the user's own, not one joined from someone's link. */
 export const canSync = (h: EnvHost) => !h.direct
@@ -148,10 +162,13 @@ export type SyncStep =
 const linkTo = (h: EnvHost, e: SyncedEnv, data: SyncedEnvData, shared = false): ServerLink =>
   ({ hostId: h.id, envId: e.id, rev: e.rev, data, local: localOf(h), ...(shared ? { shared } : {}) })
 
-/** The server's answer taken in. One that starts over (its counter went back) replaces everything. */
-export function takeIn(sync: ServerSync, read: SyncedEnvs): ServerSync {
+/** What to ask the server for: what is new, or everything while what is known does not say whose it is (read by an older build). */
+export const askFrom = (sync: ServerSync) => (sync.entries.some(e => e.data && !e.access) ? 0 : sync.rev)
+
+/** The server's answer to `from` taken in. A whole list, or one that starts over (its counter went back), replaces everything. */
+export function takeIn(sync: ServerSync, read: SyncedEnvs, from = sync.rev): ServerSync {
   const entries = readEntries(read.envs)
-  if (read.rev < sync.rev) return { ...sync, rev: read.rev, entries }
+  if (!from || read.rev < sync.rev) return { ...sync, rev: read.rev, entries }
   const newer = new Set(entries.map(e => e.id))
   return { ...sync, rev: read.rev, entries: [...sync.entries.filter(e => !newer.has(e.id)), ...entries] }
 }
@@ -181,8 +198,13 @@ export function planSync(sync: ServerSync, hosts: EnvHost[], dests: EnvDestinati
     }
     const moved = e.data.ssh !== link.data.ssh || e.data.port !== link.data.port
     // Never shared from here, and one side went elsewhere: two machines now.
-    if (!isTaken(h) && !link.shared && (moved || !stays(h, link)) && !meets(h, dest(h.id), e.data)) continue
+    if (!isTaken(h) && !(link.shared && isMine(e)) && (moved || !stays(h, link)) && !meets(h, dest(h.id), e.data)) continue
     met.add(h.id)
+    if (!isTaken(h) && !isMine(e)) {
+      // The same machine, someone else's entry: it is known to be there, and each side keeps its own.
+      links.push(linkTo(h, e, e.data))
+      continue
+    }
     if (!sameData(e.data, link.data)) {
       const next = applyData(h, e.data)
       steps.push({ kind: 'save', host: next })
@@ -191,7 +213,7 @@ export function planSync(sync: ServerSync, hosts: EnvHost[], dests: EnvDestinati
       continue
     }
     const now = dataOf(h, dest(h.id), link)
-    if (now && !sameData(now, link.data)) {
+    if (isMine(e) && now && !sameData(now, link.data)) {
       const goes = now.ssh !== link.data.ssh || now.port !== link.data.port
       steps.push({ kind: 'put', envId: e.id, base: e.rev, data: now, letIn: goes ? h.id : null })
     }
@@ -200,7 +222,7 @@ export function planSync(sync: ServerSync, hosts: EnvHost[], dests: EnvDestinati
 
   for (const id of sync.removed) {
     const e = entry(id)
-    if (!e?.data) continue
+    if (!e?.data || !isMine(e)) continue
     removed.push(id)
     steps.push({ kind: 'put', envId: id, base: e.rev, data: null, letIn: null })
   }
@@ -211,6 +233,10 @@ export function planSync(sync: ServerSync, hosts: EnvHost[], dests: EnvDestinati
     const h = hosts.find(x => !met.has(x.id) && canSync(x) && (isTaken(x) ? x.id === e.id : meets(x, dest(x.id), e.data!)))
     if (!h || (h.machine ? 'machine' : 'incus') !== e.data.kind) continue
     met.add(h.id)
+    if (!isMine(e) && !isTaken(h)) {
+      links.push(linkTo(h, e, e.data))
+      continue
+    }
     const next = applyData(h, e.data)
     const now = dataOf(h, dest(h.id))
     if (!now || !sameData({ ...now, ssh: e.data.ssh, port: e.data.port, instance: e.data.instance }, e.data)) steps.push({ kind: 'save', host: next })

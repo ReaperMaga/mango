@@ -52,8 +52,8 @@ export default defineNuxtPlugin(() => {
   try { kept = JSON.parse(sessionStorage.getItem(KEY) ?? '[]') } catch { /* nothing to take up */ }
   sessionStorage.removeItem(KEY)
   if (!Array.isArray(kept) || !kept.length) return
-  const stop = watch(() => session.admin, (admin) => {
-    if (!admin) return
+  const stop = watch(() => !!session.me, (here) => {
+    if (!here) return
     void nextTick(() => stop())
     kept.forEach(takeUp)
   }, { immediate: true })

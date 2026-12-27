@@ -2,10 +2,12 @@
 import { Ellipsis, Pencil, Plus, RefreshCw, ScrollText, Trash2, X } from 'lucide-vue-next'
 import type { MenuItem } from '~/types/ui'
 import { askRemove, openServerShell, setupServer } from '~/composables/envActions'
+import { isGuest } from '~/composables/envAccess'
 import { systemName } from '~/composables/envView'
 import { hostState, sshUser, useEnvironments } from '~/stores/environments'
 import { useEnvJobs } from '~/stores/envJobs'
 import { SERVER_STEPS, type ServerStep } from '~/utils/envProgress'
+import { SURFACE } from '~/utils/surface'
 import SettingsGroup from '~/components/settings/SettingsGroup.vue'
 import SettingsSection from '~/components/settings/SettingsSection.vue'
 import EnvFact from './EnvFact.vue'
@@ -23,6 +25,8 @@ const { t } = useI18n()
 const envs = useEnvironments()
 const jobs = useEnvJobs()
 const host = computed(() => envs.host(props.hostId))
+/** Someone else's on this server: they alone change its entry. */
+const guest = computed(() => isGuest(host.value))
 const probe = computed(() => envs.probes[props.hostId] ?? null)
 const probing = computed(() => !!envs.probing[props.hostId])
 const instances = computed(() => envs.instances[props.hostId] ?? null)
@@ -115,9 +119,9 @@ async function openTerminal() {
 }
 const menu = computed<MenuItem[]>(() => [
   { label: t('envs.common.checkAgain'), icon: RefreshCw, disabled: probing.value, onSelect: refresh },
-  { label: t('envs.menu.editConnection'), icon: Pencil, onSelect: edit },
+  ...(guest.value ? [] : [{ label: t('envs.menu.editConnection'), icon: Pencil, onSelect: edit }]),
   ...(job.value ? [{ label: t('envs.menu.log'), icon: ScrollText, onSelect: () => { log.value = !log.value } }] : []),
-  { label: t('envs.menu.remove'), icon: Trash2, danger: true, divider: true, onSelect: () => askRemove(props.hostId) },
+  ...(guest.value ? [] : [{ label: t('envs.menu.remove'), icon: Trash2, danger: true, divider: true, onSelect: () => askRemove(props.hostId) }]),
 ])
 
 /* Led here after adding a server that needs Incus: the button is the next thing to press. */
@@ -213,6 +217,8 @@ onActivated(takeIntent)
       </template>
     </SettingsGroup>
 
+    <component :is="SURFACE.access" v-if="SURFACE.access" :host="host" />
+
     <SettingsGroup :title="t('envs.server.title')">
       <EnvFact v-if="probe?.incusVersion" label="Incus" :value="[probe.incusVersion, host.incusRemote && t('envs.server.remote', { name: host.incusRemote })].filter(Boolean).join(', ')">
         <template v-if="ready && probe.canSetup" #end>
@@ -220,13 +226,13 @@ onActivated(takeIntent)
         </template>
       </EnvFact>
       <EnvFact :label="t('envs.server.signIn')" :value="host.identityFile ? t('envs.server.withKey', { ssh: sshLine, path: host.identityFile }) : t('envs.server.withKeys', { ssh: sshLine })">
-        <template #end><UiButton variant="ghost" size="sm" @click="edit">{{ t('envs.server.edit') }}</UiButton></template>
+        <template v-if="!guest" #end><UiButton variant="ghost" size="sm" @click="edit">{{ t('envs.server.edit') }}</UiButton></template>
       </EnvFact>
       <EnvFact :label="t('envs.common.publicAddress')" :value="host.publicAddress || t('envs.server.publicSsh')">
-        <template #end><UiButton variant="ghost" size="sm" :title="t('envs.server.publicHint')" @click="edit">{{ t('envs.lore.change') }}</UiButton></template>
+        <template v-if="!guest" #end><UiButton variant="ghost" size="sm" :title="t('envs.server.publicHint')" @click="edit">{{ t('envs.lore.change') }}</UiButton></template>
       </EnvFact>
       <EnvFact label="Tailscale" :value="tailscale">
-        <template #end><UiButton variant="ghost" size="sm" :title="host.tailscale?.authKeyFile ?? undefined" @click="edit">{{ t('envs.lore.change') }}</UiButton></template>
+        <template v-if="!guest" #end><UiButton variant="ghost" size="sm" :title="host.tailscale?.authKeyFile ?? undefined" @click="edit">{{ t('envs.lore.change') }}</UiButton></template>
       </EnvFact>
     </SettingsGroup>
   </SettingsSection>

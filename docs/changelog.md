@@ -2,6 +2,12 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## Unreleased
+
+### Environments
+
+- An environment on Mango Cloud is private to whoever added it, admins included. Its owner gives other people [access](./guide/mango-cloud#give-someone-access) one by one, plain members too, from **Settings > Mango Cloud**, the dashboard or with an invite. Update the server first, then the apps. What was shared on 0.63 belongs to whoever changed it last, and admins whose computers already use it keep their access.
+
 ## 0.63.0
 
 ### New

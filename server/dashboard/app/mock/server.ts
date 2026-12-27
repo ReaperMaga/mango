@@ -4,6 +4,7 @@ import { emit, simulateEvents } from '@/api/events'
 import { setLeave } from '@/api/leave'
 import type { Account, Backup, Device, GithubApp, Invite, Joining, LoreStatus, PersonRow, Role, UpdateInfo } from '@/api/types'
 import { createMockEnvs } from '~/composables/mockEnvs'
+import type { EnvHost } from '~/types/ipc'
 
 /**
  * Mango Cloud simulated in the browser (`pnpm server:dev`): the endpoints of docs/development/mango-cloud.md with
@@ -51,7 +52,7 @@ export function start() {
   let me: PersonRow | null = has('fresh') || has('signedout') ? null : has('member') ? people[3] ?? people[0]! : has('admin') ? people[1] ?? people[0]! : people[0]!
   let needsSetup = has('fresh')
 
-  let invites: Invite[] = has('empty') ? [] : [{ id: 'i1', label: 'Rosalind, build team', role: 'member', createdAt: now - DAY, expiresAt: now + 6 * DAY }]
+  let invites: Invite[] = has('empty') ? [] : [{ id: 'i1', label: 'Rosalind, build team', role: 'member', createdAt: now - DAY, expiresAt: now + 6 * DAY, envs: ['forge'] }]
   let devices: Device[] = has('empty') ? [] : [
     { id: 'd1', name: 'ada-workstation', kind: 'desktop', person: person(row('p1')), createdAt: now - 40 * DAY, lastSeenAt: now - 2 * MIN },
     { id: 'd2', name: 'Ada\'s phone', kind: 'phone', person: person(row('p1')), createdAt: now - 12 * DAY, lastSeenAt: now - 26 * 60 * MIN },
@@ -137,8 +138,38 @@ export function start() {
       else if (ch >= ' ') { s.line += ch; say(ch) }
     }
   }
+  /* Whose each is, and whom they let in: the preview's machines are Ada's but one, and Mary may use one. */
+  const owners = new Map<string, string>([['h-hetzner', 'p2']])
+  const guests = new Map<string, Set<string>>([['h-forge', new Set(['p4', 'p2'])], ['h-hetzner', new Set(['p1'])]])
+  const ownerOf = (env: string) => owners.get(env) ?? people.find(p => p.role === 'owner')?.id
+  const letIn = (env: string) => people.filter(p => guests.get(env)?.has(p.id) && p.id !== ownerOf(env))
+  const isIn = (env: string) => ownerOf(env) === me?.id || letIn(env).some(p => p.id === me?.id)
+  const accessOf = (env: string) => {
+    const owner = people.find(p => p.id === ownerOf(env))
+    return owner && owner.id !== me?.id ? { owner: { handle: owner.handle, name: owner.name }, people: [] } : { owner: null, people: letIn(env).map(p => p.name).sort() }
+  }
+  const guestsOf = (env: string) => {
+    const inside = letIn(env)
+    const row = (p: PersonRow) => ({ id: p.id, handle: p.handle, name: p.name })
+    return { people: inside.map(p => ({ ...row(p), since: now })), others: people.filter(p => !inside.includes(p) && p.id !== ownerOf(env)).map(row) }
+  }
+  const OWN = ['env_host_save', 'env_host_remove', 'env_share_create', 'env_share_revoke', 'env_machine_setup', 'env_machine_lore', 'env_machine_lore_save']
+  const BRINGS = ['env_machine_add', 'env_join', 'env_join_preview']
+
   async function command(name: string, args: any) {
-    if (has('empty') && name === 'env_hosts') return []
+    if (name === 'env_hosts') return has('empty') ? [] : (await envs(name, args) as EnvHost[]).filter(h => isIn(h.id)).map(h => ({ ...h, access: accessOf(h.id) }))
+    const env: string = args.hostId ?? args.input?.hostId ?? args.host?.id ?? (name === 'env_host_remove' ? args.id : '') ?? ''
+    if (env && !isIn(env)) throw new Refuse(404, 'not_found', 'There is no such environment, or it is not shared with you.')
+    if (env && OWN.includes(name) && ownerOf(env) !== me?.id) throw new Refuse(403, 'not_yours', 'Only its owner may do this.')
+    if (BRINGS.includes(name) || (name === 'env_host_save' && !env)) {
+      admin()
+      const made = await run(name, args)
+      if (made?.id) owners.set(made.id, me!.id)
+      return made
+    }
+    return run(name, args)
+  }
+  async function run(name: string, args: any) {
     if (name === 'pty_write') return type(args.id, String(args.data))
     if (name === 'pty_resize') return null
     if (name === 'pty_kill') { shells.delete(args.id); envs.ptyKill(args.id); return null }
@@ -164,7 +195,7 @@ export function start() {
     const last = decodeURIComponent(p.split('/').pop()!)
     if (p === '/api/state') return state()
     if (has('broken') && method === 'GET') throw new Refuse(500, 'internal', 'The database could not be read: disk I/O error.')
-    if (p.startsWith('/api/call/')) { admin(); return command(last, b) }
+    if (p.startsWith('/api/call/')) { signed(); return command(last, b) }
     switch (`${method} ${p}`) {
       case 'POST /api/setup':
         if (b.code === 'wrong') throw new Refuse(403, 'wrong_code', 'That is not the setup code.')
@@ -196,7 +227,9 @@ export function start() {
       case 'GET /api/invites': admin(); return [...invites]
       case 'POST /api/invites': {
         admin()
-        const invite: Invite = { id: rid(), label: b.label, role: b.role, createdAt: Date.now(), expiresAt: Date.now() + b.expiresInDays * DAY }
+        const invite: Invite = { id: rid(), label: b.label, role: b.role, createdAt: Date.now(), expiresAt: Date.now() + b.expiresInDays * DAY, envs: [] }
+        const hosts = await envs('env_hosts', {}) as EnvHost[]
+        invite.envs = hosts.filter(h => b.envs?.includes(h.id) && ownerOf(h.id) === me!.id).map(h => h.name)
         invites = [...invites, invite]
         return { invite, url: `${url}/invite#mgi_${rid()}${rid()}${rid()}` }
       }
@@ -234,13 +267,25 @@ export function start() {
       case 'GET /api/auth/github/join': if (!joining) throw new Refuse(410, 'expired', 'That took too long.'); return joining
       case 'POST /api/auth/github/join': return add(b, 'member', 'github-org', false, joining?.login ?? null)
     }
+    const about = /^\/api\/envs\/([^/]+)\/people(?:\/([^/]+))?$/.exec(p)
+    if (about) {
+      signed()
+      const [env, who] = [decodeURIComponent(about[1]!), about[2]]
+      if (!isIn(env)) throw new Refuse(404, 'not_found', 'There is no such environment, or it is not shared with you.')
+      if (ownerOf(env) !== me!.id) throw new Refuse(403, 'not_yours', 'Only its owner may do this.')
+      const inside = guests.get(env) ?? new Set<string>()
+      if (who && method === 'PUT') inside.add(who)
+      if (who && method === 'DELETE') inside.delete(who)
+      guests.set(env, inside)
+      return { ...guestsOf(env), ...(method === 'DELETE' ? { unreachable: who === 'p2' ? ['forge'] : [] } : {}) }
+    }
     if (p.startsWith('/api/people/')) {
       admin()
       const i = people.findIndex(x => x.id === last)
       if (method === 'DELETE') { people.splice(i, 1); devices = devices.filter(d => d.person.id !== last); return { unreachable: [] } }
       if (b.role) people[i]!.role = b.role
       if (b.keep) people[i]!.via = 'invite'
-      return { ...people[i], unreachable: [] }
+      return { ...people[i] }
     }
     if (p.startsWith('/api/invites/')) { admin(); invites = invites.filter(x => x.id !== last); return null }
     if (p.startsWith('/api/devices/')) { signed(); const d = devices.find(x => x.id === last); devices = devices.filter(x => x.id !== last); return { unreachable: d?.kind === 'phone' ? ['old-box'] : [] } }
