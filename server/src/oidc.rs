@@ -16,7 +16,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Form, Json};
 use rusqlite::{Connection, OptionalExtension};
-use serde_json::json;
+use serde_json::{json, Value};
 
 use crate::auth::{self, hash, now_ms, token, write, ClientIp, Kind, Near, Person, Redeemed, Refused, PERSON};
 use crate::state::AppState;
@@ -266,15 +266,27 @@ async fn refresh_grant(state: &AppState, old: &str) -> Response {
     }
 }
 
-fn grant(state: &AppState, signer: &keys::Signer, person: &Person, refresh: &str) -> Response {
-    let (now, lives) = (now_ms() / 1000, access_lives());
-    // What an admin may do in Lore beyond reading and writing, which everyone here may.
-    let more: &[&str] = if person.role.is_admin() { &["admin", "push-protected", "obliterate"] } else { &[] };
-    let claims = json!({
+/// What an access token says: who it is, for `lives` seconds, and what they may do in Lore beyond reading and writing, which
+/// everyone here may.
+fn claims(state: &AppState, person: &Person, lives: i64, more: &[&str]) -> Value {
+    let now = now_ms() / 1000;
+    json!({
         "iss": issuer(state), "aud": [audience(state)], "sub": person.id, "client_id": CLIENT_ID, "jti": token(""),
         "iat": now, "exp": now + lives,
         "identity": person.handle, "name": person.name, "lore": more,
-    });
+    })
+}
+
+/// A token for this server itself to read Lore's repositories with, as `person` (`lore::browse`): a minute, and none of Lore's
+/// further rights even for an admin. It is never answered or logged.
+pub fn reading_token(state: &AppState, person: &Person) -> Result<String, String> {
+    keys::signer(&state.config.data_dir)?.sign(&claims(state, person, 60, &[]))
+}
+
+fn grant(state: &AppState, signer: &keys::Signer, person: &Person, refresh: &str) -> Response {
+    let lives = access_lives();
+    let more: &[&str] = if person.role.is_admin() { &["admin", "push-protected", "obliterate"] } else { &[] };
+    let claims = claims(state, person, lives, more);
     match signer.sign(&claims) {
         Ok(access) => {
             let body = json!({

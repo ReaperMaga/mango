@@ -11,7 +11,7 @@ import type { Orchestration } from '../app/types/orchestration.ts'
 import { newOrchestration, newPersona, resume, startRun } from '../app/utils/orchestration.ts'
 import { answerDecision } from '../app/utils/runDecisions.ts'
 import { setWorkerGroups } from '../app/utils/runWorkflow.ts'
-import { PATH, REPO, essence, handOver, home, inbox, runCoordinator, runLocal, saved, world, type Run, type Script, type World } from './runDrivers.ts'
+import { NO_HURRY_MS, PATH, REPO, essence, handOver, home, inbox, runCoordinator, runLocal, saved, soon, world, type Run, type Script, type World } from './runDrivers.ts'
 
 const D = { agent: 'claude' as const, model: 'haiku', effort: 'low' }
 const MANAGED = ['Always create PRs.', 'Commit and push all changes.', 'Automatically merge the PRs'].join('\n')
@@ -90,7 +90,7 @@ const SCENARIOS: Scenario[] = [
   },
   {
     name: 'managed delivery, CI wait on (pending, then passing)',
-    setup: o => { o.goal = MANAGED + '\nCI must pass.'; o.tracker = { kind: 'github', repo: REPO }; o.settings.ciWaitMs = 400 },
+    setup: o => { o.goal = MANAGED + '\nCI must pass.'; o.tracker = { kind: 'github', repo: REPO }; o.settings.ciWaitMs = NO_HURRY_MS },
     managed: true,
     world: () => {
       const w = world()
@@ -126,14 +126,14 @@ for (const s of SCENARIOS) {
     // Local.
     const lw = s.world?.() ?? world()
     const lo = record(s)
-    let local = await runLocal(lo, lw, { script: s.script, commit: s.managed })
+    let local = await runLocal(lo, lw, { script: s.script, commit: s.managed, sleep: soon })
     const localTurns = [...local.turns]
     if (s.decide) {
       assert.equal(local.end, 'paused', lo.note)
       const d = s.decide(lo)!
       assert.ok(answerDecision(lo, d.id, d.revision, d.answer, d.action))
       resume(lo)
-      local = await runLocal(lo, lw, { script: s.script, commit: s.managed })
+      local = await runLocal(lo, lw, { script: s.script, commit: s.managed, sleep: soon })
       localTurns.push(...local.turns)
     }
     // The environment.
@@ -143,7 +143,7 @@ for (const s of SCENARIOS) {
     // The same run: the same ids for its phases and personas come from the same record.
     eo.id = lo.id
     handOver(h, eo)
-    const running = runCoordinator(h, eo.id, ew, { script: s.script, commit: s.managed })
+    const running = runCoordinator(h, eo.id, ew, { script: s.script, commit: s.managed, sleep: soon })
     if (s.decide) {
       // The coordinator waits for the person, alive: the answer reaches it through its inbox.
       const waiting = await saved(h, eo.id, o => !!s.decide!(o))

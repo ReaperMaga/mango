@@ -29,6 +29,7 @@ server/              mango-cloud (Rust, axum, SQLite): one binary, the dashboard
   src/auth.rs        Person, Role, Caller, Admin (extractors); may become a folder
   src/oidc.rs        the OpenID Connect issuer the Lore CLI signs in with
   src/lore.rs        the Lore server: a pinned loreserver run as a child process
+  src/lore/browse.rs what is in its repositories, read for the dashboard through Lore's own gRPC API
   src/planner.rs     plugins/planner/server/PROTOCOL.md, under /planner
   src/domain.rs      `mango-cloud domain`: the questions, Cloudflare's API, where a name leads
   src/envs.rs        /api/call, /api/events, /api/sync
@@ -179,6 +180,54 @@ never deletes an instance, only the entry. The desktop pins an entry it took to 
 answers with another key is refused. A computer's own entries are not the server's to steer: it never changes where one leads and never takes one off the
 list (removed there, it is only no longer in step); what was taken from the server follows it in both. The server's key follows an entry to a new address only
 when it was shared from that computer. The same machine under two ids is recognised by address, port, kind and instance, and mapped rather than listed twice.
+
+### Looking into the repositories (`lore/browse`)
+
+Reading only, for anyone signed in: whoever has an account here may read every repository with `lore` too. The server asks its own Lore server over
+gRPC on loopback, as the asking person, with an access token it signs for that moment (a minute, none of Lore's further rights); no clone is kept.
+`{repo}` is a repository's id and `{rev}` a revision's signature, both in hex. Every route but the first two and `revisions/…` takes `rev`, or `branch` (a branch's id) for the newest
+one there, or neither for the default branch's newest. `path` is relative to the repository, with `/`, empty for its top.
+
+| | |
+|---|---|
+| `GET /api/lore/repos` | `{ repos: LoreRepo[], recent: LoreRecent[] }`: by newest change; `recent` the newest changes in all of them, at most 20 |
+| `GET /api/lore/repos/{repo}` | `LoreRepo & { branches: LoreBranch[] }`, the default branch first, then by newest change |
+| `GET /api/lore/repos/{repo}/tree?path=` | `{ rev, path, entries: LoreEntry[], more: boolean }`: one folder, folders first; `more`: it has over 2000 entries and the rest is left out |
+| `GET /api/lore/repos/{repo}/file?path=` | `LoreFile` |
+| `GET /api/lore/repos/{repo}/raw?path=&download=1` | the file's bytes. Without `download` only PNG, JPEG, GIF, WebP and AVIF (by their bytes) are answered, to be shown |
+| `GET /api/lore/repos/{repo}/history?path=&before=` | `{ revisions: LoreRevision[], next: string \| null }`: newest first, a page at a time; `before` is the last answer's `next`. With a `path` only what changed that file or folder |
+| `GET /api/lore/repos/{repo}/people` | `{ people: LoreContributor[], counted: number, all: boolean }`: who made the newest revisions, at most 500 of them; `all`: that was every one |
+| `GET /api/lore/repos/{repo}/revisions/{rev}` | `LoreRevision & { parents: string[], changes: LoreChange[], more: boolean }`, against its first parent, at most 2000 changes |
+| `GET /api/lore/repos/{repo}/revisions/{rev}/diff?path=` | `LoreDiff`, one file of it |
+
+Errors: `503 lore_off` (it is not running), `503 lore_certificate` (the owner's own certificate in `local.toml` is not valid for this server's name), `404 no_repo`,
+`no_branch`, `no_revision`, `no_file`, `410 erased` (`raw` only: the content was obliterated), `415 not_a_picture` (`raw` without `download`), `422 unsupported` (packed
+with Oodle), `504 lore_slow` (20 seconds). A repository nobody pushed to yet has `latest: null`, no history and an empty top with `rev: ""`; any path in it is `no_file`.
+
+```ts
+/** Who did something. `name`: null when nobody here has (or had) that handle; `handle` is then what Lore wrote. */
+interface LorePerson { handle: string; name: string | null }
+interface LoreRevision { rev: string; number: number; branch: string | null; message: string; at: number; by: LorePerson; merge: boolean }
+/** `defaultBranch`: its name. `latest`: the newest on any branch. */
+interface LoreRepo { id: string; name: string; description: string; createdAt: number; createdBy: LorePerson; defaultBranch: string; latest: LoreRevision | null }
+interface LoreRecent { repo: { id: string; name: string }; branch: { id: string; name: string }; revision: LoreRevision }
+interface LoreBranch { id: string; name: string; isDefault: boolean; createdAt: number; createdBy: LorePerson; latest: LoreRevision | null }
+/** `last`: the revision that changed it last. A folder's size is all that is in it. */
+interface LoreEntry { name: string; kind: 'dir' | 'file' | 'link'; size: number; executable: boolean; last: LoreRevision | null }
+/** `text` only for kind `text` (UTF-8, up to 1 MiB); `large`: text or a picture over the limit (pictures 20 MiB). */
+interface LoreFile { rev: string; path: string; size: number; kind: 'text' | 'image' | 'binary' | 'large'; text: string | null; last: LoreRevision | null }
+interface LoreContributor { person: LorePerson; revisions: number; lastAt: number }
+interface LoreChange { path: string; from: string | null; action: 'add' | 'modify' | 'delete' | 'move' | 'copy'; kind: 'dir' | 'file' | 'link' }
+/** `text`: a unified diff's hunks as git prints them (`@@ …`), null when `binary` or `large`. */
+interface LoreDiff { path: string; from: string | null; added: number; removed: number; binary: boolean; large: boolean; text: string | null }
+```
+
+`LoreRevision.branch` is a branch's id: unique in its repository only, every default branch may have the same. A message over 8 KiB is cut. A history, and who is counted in
+`people`, follows first parents: a merge is one revision, what it brought in is not listed. With a `path` it ends where a file was moved from
+elsewhere (that revision's change has `from`); a path that is not there in `rev` is `no_file`. Of a commit Lore tells a move as a deletion and an addition; they are put
+together by the file's identity, which stays, so a moved folder is its files' moves and folders deleted and added. A `link` is another repository linked in: `tree` and
+`file` look into it, `raw` too, and its content is not diffed. An obliterated file is `binary`. File contents come in Lore's fragments (a list of them, LZ4 or Zstandard) and are put together here. The messages are a
+hand-written part of Lore's published `.proto` files: changing `LORE_V` means running the ignored `real_lore` tests, which read a real server.
 
 ### Server, Lore, Planner
 

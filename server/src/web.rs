@@ -106,8 +106,8 @@ pub async fn serve(request: Request) -> Response {
         let cache = if path.starts_with("_nuxt/") && !path.starts_with("_nuxt/builds/") { "public, max-age=31536000, immutable" } else { "no-cache" };
         return answer(file.bytes, file.gzip, content_type(path), cache, gzip);
     }
-    // A missing script must not be answered with a page.
-    if first == "_nuxt" || path.rsplit('/').next().is_some_and(|name| name.contains('.')) {
+    // A missing script must not be answered with a page. Below /lore are repositories, whose names may have a dot.
+    if first == "_nuxt" || (first != "lore" && path.rsplit('/').next().is_some_and(|name| name.contains('.'))) {
         return crate::http::not_found();
     }
     match BY_PATH.get("index.html") {
@@ -150,5 +150,14 @@ mod tests {
         assert!(takes_gzip(&with("br, gzip;q=0.8")));
         assert!(!takes_gzip(&with("gzip;q=0")));
         assert!(!takes_gzip(&HeaderMap::new()));
+    }
+
+    #[tokio::test]
+    async fn a_missing_file_is_no_page_but_a_repository_with_a_dot_is_one() {
+        let ask = |path: &str| serve(Request::builder().uri(path).body(axum::body::Body::empty()).unwrap());
+        assert_eq!(ask("/lore/tools/asset.check").await.status(), StatusCode::OK);
+        assert_eq!(ask("/people").await.status(), StatusCode::OK);
+        assert_eq!(ask("/gone.js").await.status(), StatusCode::NOT_FOUND);
+        assert_eq!(ask("/_nuxt/gone.js").await.status(), StatusCode::NOT_FOUND);
     }
 }

@@ -120,6 +120,13 @@ function driverProcess(w: World) {
   return { alive, kill, died, gh, workflow, workspace, bury, buried: () => buried }
 }
 
+/**
+ * A wait's pause in no time, for a wait that has to end by what it reads: with a limit no slow machine reaches, its clock
+ * never decides. Longer than `controlPollMs`, so a Pause or Stop written meanwhile is read first.
+ */
+export const soon = () => new Promise<void>(r => setTimeout(r, 50))
+export const NO_HURRY_MS = 10 * 60_000
+
 /** One turn as both drivers see it: the job, its phase line, and the agent's text. A build or a fix runs `pnpm test` once. */
 export interface Turn { job: string; phase: string; text: string; tool: boolean }
 function answer(w: World, script: Script | undefined, counts: Map<string, number>, prompt: string, commit: boolean): Turn {
@@ -145,7 +152,7 @@ export type During = (turn: Turn, control: Control) => void | 'crash'
  * (the saved record, as JSON); after a crash, reload it with `reload`.
  */
 export async function runLocal(o: Orchestration, w: World, opts: {
-  script?: Script; commit?: boolean; control?: Control; owns?: () => boolean; disk?: { saved?: string }; during?: During
+  script?: Script; commit?: boolean; sleep?: EngineDeps['sleep']; control?: Control; owns?: () => boolean; disk?: { saved?: string }; during?: During
 } = {}): Promise<Run> {
   const p = driverProcess(w)
   const control = opts.control ?? createControl()
@@ -154,7 +161,7 @@ export async function runLocal(o: Orchestration, w: World, opts: {
   const save = () => { if (p.alive() && opts.disk) opts.disk.saved = JSON.stringify(o) }
   const session = workspaceSession(o, p.workspace, async () => save(), () => control.stopping || control.pausing || !!opts.owns && !opts.owns())
   const deps: EngineDeps = {
-    control, save, checkpoint: async () => save(), owns: opts.owns,
+    control, save, checkpoint: async () => save(), owns: opts.owns, sleep: opts.sleep,
     tracker: ghTracker(REPO, p.gh), workflow: p.workflow,
     integrate: (phase, task, observe) => session.integrate(phase, task, observe),
     async runTurn(_persona, prompt, topts) {
@@ -232,7 +239,7 @@ let copies = 0
  * process left them (the dead process is then ended out of sight, on its own copy): start the next one there.
  */
 export async function runCoordinator(h: string, id: string, w: World, opts: {
-  script?: Script; commit?: boolean
+  script?: Script; commit?: boolean; sleep?: EngineDeps['sleep']
   /** 'crash-after-tool': the CLI printed its check's tool rows, then the process died. */
   during?: (turn: Turn) => void | 'crash' | 'crash-after-tool'
   /** While it runs: called every 10 ms with the run as saved (the person answering through the inbox). */
@@ -283,7 +290,7 @@ export async function runCoordinator(h: string, id: string, w: World, opts: {
     spawnFor: () => async () => ({ async write() {}, async closeStdin() {}, async kill() {} }),
     workspace: p.workspace, gh: p.gh, workflow: p.workflow,
     push: async () => assert.fail('Unexpected HEAD push'),
-    log() {}, controlPollMs: 20, aliveMs: 60_000, beatMs: 60_000, chatSaveMs: 5,
+    log() {}, sleep: opts.sleep, controlPollMs: 20, aliveMs: 60_000, beatMs: 60_000, chatSaveMs: 5,
   })
   const watching = opts.watch && setInterval(() => {
     try { if (p.alive()) opts.watch!(readRun(h, id), h) } catch { /* being written */ }

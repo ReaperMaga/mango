@@ -3,6 +3,7 @@ import { setSend } from '@/api/http'
 import { emit, simulateEvents } from '@/api/events'
 import { setLeave } from '@/api/leave'
 import type { Account, Backup, Device, GithubApp, Invite, Joining, LoreStatus, PersonRow, Role, UpdateInfo } from '@/api/types'
+import { createMockLore } from '@/mock/lore'
 import { createMockEnvs } from '~/composables/mockEnvs'
 import type { EnvHost } from '~/types/ipc'
 
@@ -12,7 +13,8 @@ import type { EnvHost } from '~/types/ipc'
  *
  * `?mock=` puts it in a state, kept for the tab: words separated by commas, `?mock=` alone for the usual one.
  *   fresh (needs setup) · signedout · member · empty (nothing set up yet) · nogithub · github-only (you have no password)
- *   lore-absent · lore-installing · lore-failed · lore-install-fails · lore-stopped · update · offline · slow · broken (every read fails)
+ *   lore-absent · lore-installing · lore-failed · lore-trying · lore-install-fails · lore-stopped · update · offline · slow · broken (every read fails)
+ *   lore-none (it runs, without a repository) · lore-slow (it doesn't answer in time what is asked about a repository)
  *   with update: update-fails, update-byhand (not set up by the installer) · admin (you are not the owner)
  *   gh-denied, gh-not-invited, gh-not-member, gh-org-blocked, gh-failed, gh-taken, gh-join: how the next trip to GitHub ends
  * In the console: `mango.set('offline')`, `mango.unset('offline')`, `mango.endSession()`.
@@ -105,6 +107,8 @@ export function start() {
     await wait(1500)
     if (lore.state === 'starting') lore = { ...lore, state: 'running', startedAt: Date.now(), storeBytes: lore.storeBytes ?? 0 }
   }
+
+  const browse = createMockLore({ has, running: () => lore.state === 'running', refuse: (status, code, message) => { throw new Refuse(status, code, message) } })
 
   /* ---------- environments: the desktop preview's, with a small shell ---------- */
   const shells = new Map<string, { cwd: string; label: string; line: string }>()
@@ -267,6 +271,7 @@ export function start() {
       case 'GET /api/auth/github/join': if (!joining) throw new Refuse(410, 'expired', 'That took too long.'); return joining
       case 'POST /api/auth/github/join': return add(b, 'member', 'github-org', false, joining?.login ?? null)
     }
+    if (/^\/api\/lore\/repos(\/|$)/.test(p) && method === 'GET') { signed(); return browse(path) }
     const about = /^\/api\/envs\/([^/]+)\/people(?:\/([^/]+))?$/.exec(p)
     if (about) {
       signed()

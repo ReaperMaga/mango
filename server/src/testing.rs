@@ -85,12 +85,13 @@ impl Server {
 
     pub async fn send(&self, who: &As, method: &str, path: &str, body: impl Into<Body>) -> Response<Body> {
         let ours = self.state.config.public_url.as_str();
+        let cookie = if self.state.config.is_https() { "__Host-mango_session" } else { "mango_session" };
         let mut request = Request::builder().method(method).uri(path).header(header::CONTENT_TYPE, "application/json");
         request = match who {
             As::Nobody => request,
             As::Token(t) => request.header(header::AUTHORIZATION, format!("Bearer {t}")),
-            As::Browser(s) => request.header(header::COOKIE, format!("mango_session={s}")).header(header::ORIGIN, ours),
-            As::Elsewhere(s) => request.header(header::COOKIE, format!("mango_session={s}")).header(header::ORIGIN, "https://evil.test"),
+            As::Browser(s) => request.header(header::COOKIE, format!("{cookie}={s}")).header(header::ORIGIN, ours),
+            As::Elsewhere(s) => request.header(header::COOKIE, format!("{cookie}={s}")).header(header::ORIGIN, "https://evil.test"),
         };
         self.router.clone().oneshot(request.body(body.into()).unwrap()).await.unwrap()
     }

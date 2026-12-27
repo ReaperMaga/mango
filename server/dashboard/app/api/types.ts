@@ -33,6 +33,31 @@ export interface LoreStatus {
   progress: { step: string; done: number; total: number } | null
 }
 
+/* What is in the Lore server's repositories (`/api/lore/repos/…`): ids and revisions are hex. */
+
+/** Who did something. `name`: null when nobody here has (or had) that handle; `handle` is then what Lore wrote. */
+export interface LorePerson { handle: string; name: string | null }
+export interface LoreRevision { rev: string; number: number; branch: string | null; message: string; at: number; by: LorePerson; merge: boolean }
+/** `defaultBranch`: its name. `latest`: the newest on any branch. */
+export interface LoreRepo { id: string; name: string; description: string; createdAt: number; createdBy: LorePerson; defaultBranch: string; latest: LoreRevision | null }
+export interface LoreRecent { repo: { id: string; name: string }; branch: { id: string; name: string }; revision: LoreRevision }
+export interface LoreBranch { id: string; name: string; isDefault: boolean; createdAt: number; createdBy: LorePerson; latest: LoreRevision | null }
+/** `last`: the revision that changed it last. A folder's size is all that is in it. */
+export interface LoreEntry { name: string; kind: 'dir' | 'file' | 'link'; size: number; executable: boolean; last: LoreRevision | null }
+/** `text` only for kind `text` (UTF-8, up to 1 MiB); `large`: text or a picture over the limit (pictures 20 MiB). */
+export interface LoreFile { rev: string; path: string; size: number; kind: 'text' | 'image' | 'binary' | 'large'; text: string | null; last: LoreRevision | null }
+/** `GET /api/lore/repos`. */
+export interface LoreRepos { repos: LoreRepo[]; recent: LoreRecent[] }
+export interface LoreRepoDetail extends LoreRepo { branches: LoreBranch[] }
+export interface LoreFolder { rev: string; path: string; entries: LoreEntry[]; more: boolean }
+export interface LoreHistory { revisions: LoreRevision[]; next: string | null }
+export interface LoreRevisionDetail extends LoreRevision { parents: string[]; changes: LoreChange[]; more: boolean }
+export interface LorePeople { people: LoreContributor[]; counted: number; all: boolean }
+export interface LoreContributor { person: LorePerson; revisions: number; lastAt: number }
+export interface LoreChange { path: string; from: string | null; action: 'add' | 'modify' | 'delete' | 'move' | 'copy'; kind: 'dir' | 'file' | 'link' }
+/** `text`: a unified diff's hunks as git prints them (`@@ …`), null when `binary` or `large`. */
+export interface LoreDiff { path: string; from: string | null; added: number; removed: number; binary: boolean; large: boolean; text: string | null }
+
 export interface ServerInfo {
   version: string
   publicUrl: string

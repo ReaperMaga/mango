@@ -86,6 +86,19 @@ For someone without an account on the server, a [share link](./environments#shar
 
 **Add to this computer** saves the server's Lore server under **Settings > Version control > Lore**, and **Sign in** runs `lore login`, which uses your Mango Cloud account in the browser. The Lore server is installed, updated and removed on the dashboard's Lore page.
 
+### Look into the repositories
+
+While the Lore server runs, the dashboard's **Lore server** page lists its repositories and the latest changes in all of them. Everyone with an account on the server can read them there; nothing can be changed. How the server itself stands, how to sign in and what admins change are under **Server**.
+
+A repository opens with:
+
+- **Files**: one folder at a time on the branch you pick, with who changed each entry last and when. A README shows below. Text and pictures (PNG, JPEG, GIF, WebP and AVIF) open in the page, and files can be downloaded, whatever their size. Pictures a README takes from the web are not loaded.
+- **History**: the changes by day. A file's or folder's **History** shows only its own. It ends where the file was moved from elsewhere: **Open it as it was before** in that change leads to the old path and what came earlier. A change's page lists what it added, changed, moved and deleted, with the lines of a text file, and **Files as they were then** goes back to that state.
+- **Branches** and **People**: the newest change of each branch, and who made the newest revisions (at most 500 are counted).
+- **Clone**: the commands to sign in and get the repository.
+
+The address in the browser names the place you are at, so you can send it to someone on the server.
+
 ## Planner
 
 With the [Planner plugin](https://github.com/ReaperMaga/mango/tree/main/plugins/planner/) installed, **Connect** in its row connects it to the server's shared boards. There is no token to paste. A planner server of its own still works with an address and a token, under **Settings > Planner server**.

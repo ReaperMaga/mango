@@ -82,6 +82,8 @@ export interface CoordinatorOptions {
   push?: (repo: string, authorize: () => void) => Promise<void>
   log(line: string): void
   now?(): number
+  /** The engine's waits (`EngineDeps.sleep`); tests give a short one. */
+  sleep?(ms: number): Promise<void>
   controlPollMs?: number
   aliveMs?: number
   beatMs?: number
@@ -617,7 +619,7 @@ async function run(opts: CoordinatorOptions, control: ReturnType<typeof createCo
       readControl()
       if (lost) break
       end = await drive(o, {
-        control, save: saveRun, runTurn, now, push, workflow, tracker, connect: opts.connect, checkpoint, integrate: workspace.integrate, owns: () => !lost,
+        control, save: saveRun, runTurn, now, push, workflow, tracker, connect: opts.connect, checkpoint, integrate: workspace.integrate, owns: () => !lost, sleep: opts.sleep,
         saveScreenshot: folders.saveScreenshot?.bind(folders, dir),
       })
       if (!o.waiting || o.outcome?.kind === 'incomplete' || control.pausing || control.stopping || lost || !savedOk) break
