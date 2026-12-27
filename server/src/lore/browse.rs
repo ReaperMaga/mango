@@ -35,6 +35,7 @@ use crate::auth::Caller;
 use crate::state::AppState;
 use client::{Client, Fail};
 use content::{Reader, Trouble};
+pub(crate) use raw::{disposition, picture};
 use repo::{exact, Action, Change, Entry, Kept, Kind, Place, Pieces, Repo, Rev};
 
 type Id = [u8; 16];

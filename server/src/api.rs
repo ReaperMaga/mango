@@ -1,20 +1,26 @@
-//! Errors as every endpoint answers them: `{ "error": { "code", "message" } }`, the message one a person can act on.
+//! Errors as every endpoint answers them: `{ "error": { "code", "message" } }`, the message one a person can act on. What a program
+//! needs to go on from there stands beside `error`.
 
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use serde_json::json;
+use serde_json::{json, Value};
 
 #[derive(Debug)]
 pub struct ApiError {
     pub status: StatusCode,
     pub code: &'static str,
     pub message: String,
+    pub beside: Option<(&'static str, Value)>,
 }
 
 impl ApiError {
     pub fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> Self {
-        Self { status, code, message: message.into() }
+        Self { status, code, message: message.into(), beside: None }
+    }
+    /// With one more thing beside `error`.
+    pub fn with(self, name: &'static str, value: Value) -> Self {
+        Self { beside: Some((name, value)), ..self }
     }
     pub fn invalid(message: impl Into<String>) -> Self {
         Self::new(StatusCode::BAD_REQUEST, "invalid", message)
@@ -39,7 +45,11 @@ impl From<String> for ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (self.status, Json(json!({ "error": { "code": self.code, "message": self.message } }))).into_response()
+        let mut body = json!({ "error": { "code": self.code, "message": self.message } });
+        if let Some((name, value)) = self.beside {
+            body[name] = value;
+        }
+        (self.status, Json(body)).into_response()
     }
 }
 

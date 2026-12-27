@@ -1,4 +1,5 @@
 mod api;
+mod assets;
 mod auth;
 mod backup;
 mod db;
@@ -160,6 +161,7 @@ async fn run(plan: Plan) -> Result<(), String> {
     }
     lore::start(&state);
     planner::start(&state);
+    assets::start(&state);
     envs::start(&state);
     backup::start(&state);
     updates::start(&state);

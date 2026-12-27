@@ -32,7 +32,7 @@ pub fn hash(token: &str) -> String {
     URL_SAFE_NO_PAD.encode(ring::digest::digest(&ring::digest::SHA256, token.as_bytes()))
 }
 
-/// `per_` or `dev_` and 12 hex characters.
+/// `per_`, `dev_` or what else is said, and 12 hex characters.
 pub fn id(prefix: &str) -> String {
     random::<6>().iter().fold(prefix.to_string(), |s, b| s + &format!("{b:02x}"))
 }

@@ -33,6 +33,7 @@ use tokio::sync::{mpsc, oneshot};
 use crate::api::{ApiError, ApiResult};
 use crate::auth::{self, Admin, Caller, Input};
 use crate::state::AppState;
+pub(crate) use browse::{disposition, picture};
 use supervisor::Order;
 
 pub const SCHEMA: crate::db::Schema = crate::db::Schema { module: "lore", steps: &["

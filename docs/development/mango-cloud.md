@@ -97,7 +97,7 @@ writes the handle on every revision.
 
 What decides who gets in later is the dashboard's alone: with a device's token, changing people, invites, passwords, GitHub's settings or other
 devices, and allowing another device, answers `403 dashboard_only`. A device may sign itself out. Too many tries answer `429 too_many`. A body has at most 64 KiB (`413 too_large`), except for `/api/call`
-(2 MiB), `/planner/v1/write` (64 MiB) and a file's bytes (`/api/assets`, 8 MiB); who is asking is decided once the whole body is there. Someone without a
+(2 MiB), `/planner/v1/write` (64 MiB) and in `/api/assets` a file's bytes (8 MiB), long lists of ids and an entry's `look` (512 KiB); who is asking is decided once the whole body is there. Someone without a
 password (they came by GitHub) sets one without `currentPassword`. A new password ends every other browser session; devices stay, and are listed.
 
 **A device signs in** without a password ever reaching it, and each has a login of its own:
@@ -277,36 +277,39 @@ instead of the device's own and which is good for these routes only, while its d
 What someone may do in a collection is `view` (look, preview, download), `edit` (also add, replace, rename, move, delete, bring back) or `manage` (also its name, who is
 in, deleting it). They have the most of: what they were given by name, what the collection gives `everyone` here, and `manage` for this server's owner and admins, who see every collection.
 Anyone signed in may make a collection and manages it. A collection the asking person has nothing in answers `404 no_collection`, like one that isn't there; doing more than
-one may, `403 not_allowed`.
+one may, `403 not_allowed`. An entry's address alone (`entries/…`, `files/…`) answers `404 no_entry` instead of `no_collection`. What is deleted is there only for those who may edit.
 
 | | Needs | |
 |---|---|---|
 | `POST /api/assets/token` | a device | `{ url, token }`: `url` is `<publicUrl>/api/assets`; in place of the device's last one, revoked with the device. A browser gets `403 device_only` |
 | `GET /api/assets/hello` | signed in | `{ protocol: 1, server, me: { id, handle, name, role }, limits: { file, small, chunk } }`, bytes: the largest file (4 GiB), the most sent in one request (8 MiB), and a piece of an upload (8 MiB) |
 | `GET /api/assets/collections` | signed in | `{ collections: AssetCollection[] }`, by name |
-| `POST /api/assets/collections` | signed in | `{ name, description?, everyone? }` → `AssetCollection` |
+| `POST /api/assets/collections` | signed in | `{ name, description?, everyone? }` → `AssetCollection`. A name has 1 to 100 characters, a description up to 1000 |
 | `PATCH /api/assets/collections/{c}` `DELETE …` | manage | `{ name?, description?, everyone? }` → `AssetCollection`; delete → `{}`, for good |
 | `GET …/{c}/people` | view | `{ people: { id, handle, name, access, since }[], others: { id, handle, name }[] }`: who was let in by name; `others`, who else has an account here, only for those who manage |
-| `PUT …/{c}/people/{person}` `DELETE …` | manage | `{ access }` → the same answer. Anyone may take themselves out (`{ people: [], others: [] }`) |
+| `PUT …/{c}/people/{person}` `DELETE …` | manage | `{ access }` → the same answer. Anyone may take themselves out: the answer is what they may still see, `{ people: [], others: [] }` when that is nothing. Someone who is gone: `404 no_person` |
 | `GET …/{c}/entries` | view | `{ seq, entries: AssetEntry[], people: Record<id, name> }`: everything in it that is not deleted, in one answer (gzip when taken) |
 | `GET …/{c}/changes?since=N` | view | the same for what changed after `seq` N, deleted entries with `deletedAt`; `resync: true` (and no entries) when N is older than it still knows, or above its `seq` |
 | `POST …/{c}/folders` | edit | `{ parent, path }` → `{ seq, entries }`: makes what is missing of `Props/Crates` under `parent` (null: the top); the folders of that path, the last one last |
 | `POST …/{c}/move` | edit | `{ ids, parent }` → `{ seq, entries }`. Into itself or below: `400 invalid`; a name that is taken there: `409 exists` |
-| `POST …/{c}/delete` `POST …/{c}/restore` | edit | `{ ids }` → `{ seq, entries }`. A folder takes what is in it along, and brings it back. What comes back whose folder is gone goes to the top; whose name is taken, gets a number |
+| `POST …/{c}/delete` `POST …/{c}/restore` | edit | `{ ids }` → `{ seq, entries }`, with everything that went or came back, also what was in a folder. A folder takes what is in it along, and brings it back. What comes back whose folder is gone goes to the top; whose name is taken, gets a number |
 | `GET …/{c}/deleted` | edit | `{ entries, people }`: what was deleted by someone in the last 30 days, newest first; not what went along with a folder |
 | `PATCH /api/assets/entries/{e}` | edit | `{ name }` → `AssetEntry` |
-| `PUT …/collections/{c}/files?parent=&name=&exists=` | edit | the bytes as the body, at most `small` → `AssetEntry` |
+| `PUT …/collections/{c}/files?parent=&name=&exists=` | edit | the bytes as the body, at most `small` → `AssetEntry`. No `parent`: the top; no `exists`: `refuse`. Replacing a file by the content it has changes nothing |
 | `POST …/collections/{c}/uploads` | edit | `{ parent, name, size, exists }` → `{ id, received: 0 }`, for anything larger |
-| `PUT /api/assets/uploads/{u}?at=N` `GET …` `DELETE …` | who began it | the piece from byte N on, at most `chunk` → `{ received }`; `409 out_of_order` with `received` when N is not what is there. A connection that broke goes on from `GET` |
-| `POST /api/assets/uploads/{u}/finish` | who began it, edit | → `AssetEntry` |
-| `GET /api/assets/files/{e}/{version}` | view | the bytes, with `Range`; always `application/octet-stream`, `Content-Disposition: attachment`, `Cache-Control: private, max-age=31536000, immutable` |
+| `PUT /api/assets/uploads/{u}?at=N` `GET …` `DELETE …` | who began it | the piece from byte N on, at most `chunk` → `{ received }`; `409 out_of_order` with `received` when N is not what is there. A connection that broke goes on from `GET` (`{ id, received }`); a piece counts once all of it arrived. `404 no_upload` when it is over |
+| `POST /api/assets/uploads/{u}/finish` | who began it, edit | → `AssetEntry`, the same one when asked again within a day. `409 out_of_order` with `received` while something is missing. After `409 exists` or `404 no_folder` nothing has to be sent again: it can be finished once the name is free or the folder is back |
+| `GET /api/assets/files/{e}/{version}` | view | the bytes, with `Range` (one part; `416` when it is not there) and `HEAD`; always `application/octet-stream`, `Content-Disposition: attachment` with the file's name, `ETag`, `Cache-Control: private, max-age=31536000, immutable`. `404 no_content` when the disk lost it |
 | `GET /api/assets/entries/{e}/versions` | view | `{ versions: { id, at, by, size, hash, current }[], people }`, newest first, at most 20 kept |
 | `POST /api/assets/entries/{e}/versions/{v}/restore` | edit | → `AssetEntry`: that content again, as a new version |
-| `PUT /api/assets/entries/{e}/look` | edit | `{ version, info, thumb }`: what a client found out by opening it: `info` an object of at most 2 KiB, `thumb` a PNG, JPEG or WebP in base64, at most 256 KiB, or null when there is nothing to show |
+| `PUT /api/assets/entries/{e}/look` | edit | `{ version, info, thumb }`: what a client found out by opening it: `info` an object of at most 2 KiB, `thumb` a PNG, JPEG or WebP in base64, at most 256 KiB, or null when there is nothing to show → `AssetEntry`. `updatedAt` stays. Of a version that is not the current one it is only noted |
 | `POST …/collections/{c}/thumbs` | view | `{ ids }`, at most 64 → the pictures in one binary answer (below) |
-| `GET /api/assets/events` | signed in | an event stream like the Planner's: `hello`; `collections` `{}` (the list, or what this person may do, changed); `entries` `{ collection, seq }`; a comment every 25 s. It ends with the sign-in |
+| `GET /api/assets/events` | signed in | an event stream like the Planner's: `hello`; `collections` `{}` (the list, or what this person may do, changed); `entries` `{ collection, seq }`; a comment every 25 s. It ends with the sign-in. Nothing is sent again: after each `hello` compare the `seq` of the list |
 
-`exists` says what a file does when its name is taken: `replace` (a new version of it), `number` (`crate (2).png`) or `refuse` (`409 exists`, with `entry`). A folder is never replaced by a file.
+`exists` says what a file does when its name is taken: `replace` (a new version of it), `number` (`crate (2).png`) or `refuse` (`409 exists`, with `entry`). A folder is never replaced by a file. What an error brings along (`entry`, `received`) stands beside `error`, not in it.
+
+Every write that changed something raises the collection's `seq` by one, and all it changed has that `seq`; one that changed nothing answers `entries: []` and the `seq` as it was. A collection's `files` and `bytes` count
+what is not deleted, in its current version. Another site's page may ask with a token (CORS, without credentials), except for `/api/assets/token`.
 
 ```ts
 interface AssetCollection {

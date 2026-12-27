@@ -28,7 +28,7 @@ mango-envs = { path = "../crates/mango-envs" }
 prost = { version = "0.14", default-features = false, features = ["std", "derive"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2", "json", "stream"] }
 ring = "0.17"
-rustix = { version = "1", features = ["process", "param", "termios"] }
+rustix = { version = "1", features = ["fs", "process", "param", "termios"] }
 ruzstd = { version = "0.9", default-features = false, features = ["std"] }
 rusqlite = { version = "0.37", features = ["bundled", "backup"] }
 # One TLS stack for everything, on ring as the desktop has it: no C crypto library to cross-compile.
@@ -43,7 +43,7 @@ similar = { version = "3", default-features = false, features = ["std"] }
 tar = { version = "0.4", default-features = false }
 tokio = { version = "1", features = ["full"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
-tokio-util = { version = "0.7", features = ["rt"] }
+tokio-util = { version = "0.7", features = ["io", "rt"] }
 tonic = { version = "0.14", default-features = false, features = ["channel"] }
 tonic-prost = { version = "0.14", default-features = false }
 tower = { version = "0.5", features = ["util"] }

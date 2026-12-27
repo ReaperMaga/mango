@@ -445,6 +445,7 @@ pub async fn remove(State(state): State<AppState>, Admin(admin): Admin, Path(per
         end_sign_ins(tx, &who)?;
         tx.execute("DELETE FROM invites WHERE created_by = ?1", [&who])?;
         crate::github::forget(tx, &who)?;
+        crate::assets::forget_person(tx, &who)?;
         // GitHub's id is freed, so the same person can be invited again under a new handle.
         tx.execute(
             "UPDATE people SET deleted_at = ?1, password = NULL, role = 'member', github_id = NULL, github_login = NULL WHERE id = ?2",

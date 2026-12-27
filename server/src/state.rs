@@ -13,7 +13,7 @@ use crate::tls::Certs;
 
 #[derive(Debug, Clone)]
 pub struct Config {
-    /// Everything Mango Cloud keeps: the database, SSH keys, certificates, Lore's binary and store.
+    /// Everything Mango Cloud keeps: the database, SSH keys, certificates, Lore's binary and store, the assets.
     pub data_dir: PathBuf,
     /// Where people reach it, without a trailing slash: `https://mango.example.com`, or a loopback `http://` address
     /// while trying it out. The OIDC issuer, invite links and Lore's address are all made from it.
@@ -60,14 +60,16 @@ pub struct AppState {
     pub updates: crate::updates::Updates,
     /// The Planner's event streams.
     pub planner: crate::planner::Live,
+    /// The asset collections' event streams, and who is at their files.
+    pub assets: crate::assets::Assets,
     /// Background work the server waits for (up to 20 s) after `shutdown`: spawn on it what must end properly.
     pub tasks: TaskTracker,
 }
 
 impl AppState {
     /// Every module's tables, in one place for the server, the command line and tests.
-    pub fn schemas() -> [&'static Schema; 7] {
-        [&crate::auth::SCHEMA, &crate::github::SCHEMA, &crate::oidc::SCHEMA, &crate::lore::SCHEMA, &crate::planner::SCHEMA, &crate::envs::SCHEMA, &crate::updates::SCHEMA]
+    pub fn schemas() -> [&'static Schema; 8] {
+        [&crate::auth::SCHEMA, &crate::github::SCHEMA, &crate::oidc::SCHEMA, &crate::lore::SCHEMA, &crate::planner::SCHEMA, &crate::assets::SCHEMA, &crate::envs::SCHEMA, &crate::updates::SCHEMA]
     }
 
     pub fn new(config: Config, certs: Certs) -> Result<Self, String> {
@@ -97,6 +99,7 @@ impl AppState {
             envs,
             updates: Default::default(),
             planner: Default::default(),
+            assets: Default::default(),
             tasks: TaskTracker::new(),
         })
     }
