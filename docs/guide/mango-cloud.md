@@ -88,7 +88,7 @@ For someone without an account on the server, a [share link](./environments#shar
 
 ### Look into the repositories
 
-While the Lore server runs, the dashboard's **Lore server** page lists its repositories and the latest changes in all of them. Everyone with an account on the server can read them there; nothing can be changed. How the server itself stands, how to sign in and what admins change are under **Server**.
+While the Lore server runs, the dashboard's **Lore** page lists its repositories and the latest changes in all of them. Everyone with an account on the server can read them there; nothing can be changed. How the server itself stands, how to sign in and what admins change are under **Server**.
 
 A repository opens with:
 
