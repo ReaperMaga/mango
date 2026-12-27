@@ -33,10 +33,11 @@ fn policy(page: &str) -> String {
     let hashes: String = inline_scripts(page).iter().map(|s| format!(" '{}'", sha256(s))).collect();
     // Styles may be inline: the terminal and Vue's `:style` set them, and they run nothing.
     // The asset pages open models, pictures and sounds in the browser: decoders for them are WebAssembly (which `wasm-unsafe-eval` allows,
-    // and no `eval`), and what was downloaded or decoded is read and played from `blob:` addresses of the page's own.
+    // and no `eval`), one of which reads itself from a `data:` address, and what was downloaded or decoded is read and played from
+    // `blob:` addresses of the page's own.
     format!(
         "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'{hashes}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; \
-         connect-src 'self' blob:; media-src 'self' blob:; manifest-src 'self'; worker-src 'self' blob:; base-uri 'none'; form-action 'self' https://github.com; frame-ancestors 'none'"
+         connect-src 'self' blob: data:; media-src 'self' blob:; manifest-src 'self'; worker-src 'self' blob:; base-uri 'none'; form-action 'self' https://github.com; frame-ancestors 'none'"
     )
 }
 
@@ -144,7 +145,7 @@ mod tests {
         // From `printf 'alert(1)' | openssl dgst -sha256 -binary | base64`.
         assert!(p.contains("'sha256-bhHHL3z2vDgxUt0W3dWQOrprscmda2Y5pLsLg4GF+pI='"), "{p}");
         assert!(!p.split(';').any(|d| d.contains("script-src") && (d.contains("'unsafe-inline'") || d.contains("'unsafe-eval'"))));
-        assert!(p.contains("connect-src 'self' blob:; media-src 'self' blob:;"), "{p}");
+        assert!(p.contains("connect-src 'self' blob: data:; media-src 'self' blob:;"), "{p}");
     }
 
     #[test]

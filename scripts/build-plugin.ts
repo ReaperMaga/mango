@@ -76,6 +76,19 @@ const lf = {
 }
 
 /**
+ * A package's address of a file beside itself (three's decoders) leads nowhere in a plugin, and Vite would put the whole file in
+ * its place. The plugin brings such files in its folder and says where they are.
+ */
+const noFilesBeside = {
+  name: 'no-files-beside',
+  enforce: 'pre' as const,
+  transform: (code: string, id: string) => {
+    if (!/[\/]node_modules[\/]/.test(id) || !code.includes('import.meta.url')) return null
+    return { code: code.replace(/new URL\(\s*(['"])[^'"]+\1,\s*import\.meta\.url\s*\)(?:\.toString\(\)|\.href)/g, `''`), map: null }
+  },
+}
+
+/**
  * What a plugin is built with is there only to run; its own source stays readable. `whole`: names and syntax too, for the
  * large packages of a module.
  */
@@ -96,14 +109,14 @@ async function smallPackages(whole: boolean) {
 }
 
 /** One module or worker, with everything it needs in it. */
-async function buildPart(id: string, part: Part): Promise<string> {
+export async function buildPart(id: string, part: Part): Promise<string> {
   const { build } = await import('vite')
   const result = await build({
     configFile: false,
     root: join(PLUGINS, id),
     logLevel: 'warn',
     define: { 'process.env.NODE_ENV': '"production"' },
-    plugins: [lf, await smallPackages(true)],
+    plugins: [lf, noFilesBeside, await smallPackages(true)],
     build: {
       write: false,
       minify: false,
