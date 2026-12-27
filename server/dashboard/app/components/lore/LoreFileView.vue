@@ -6,7 +6,7 @@ import { rawUrl } from '@/api/lore'
 import type { LoreFile } from '@/api/types'
 import { useLoreRead, useLoreRepo } from '@/composables/useLoreRepo'
 import { nameOf } from '@/utils/loreAt'
-import { linesOf } from '@/utils/loreText'
+import { linesOf, readable } from '@/utils/loreText'
 import { sizeText } from '@/utils/words'
 
 /** One file: text, a picture, or why it is not shown; always to download. */
@@ -16,13 +16,15 @@ const { data, error, code, loading, stale, load } = useLoreRead<LoreFile>(() => 
 
 /* A link in a text doesn't say whether it leads to a file or a folder: what is no file may be one. */
 watch(code, (c) => {
-  if (c === 'no_file' && !folder.value) folder.value = at.value.path
+  if (c === 'no_file') folder.value = at.value.path
 })
 const folder = ref('')
-const { data: asFolder } = useLoreRead(() => (folder.value && folder.value === at.value.path ? { what: 'tree', values: { rev: rev.value, path: folder.value }, place: folder.value } : null))
+const { data: asFolder, loading: looking } = useLoreRead(() => (folder.value && folder.value === at.value.path ? { what: 'tree', values: { rev: rev.value, path: folder.value }, place: folder.value } : null))
+/** Whether it is a folder is not known yet, or it is one and its page comes. */
+const unsure = computed(() => code.value === 'no_file' && (looking.value || !!asFolder.value))
 watch(asFolder, (f) => { if (f) void navigateTo(to({ path: folder.value, rev: at.value.rev }), { replace: true }) })
 
-const reads = computed(() => !!data.value && data.value.kind === 'text' && isMarkdownFile(data.value.path))
+const reads = computed(() => !!data.value && data.value.kind === 'text' && isMarkdownFile(data.value.path) && readable(data.value.text ?? ''))
 const how = ref<'read' | 'source'>('read')
 const hows = computed(() => (['read', 'source'] as const).map(value => ({ value, label: t(`dashboard.repos.file.${value}`) })))
 const broken = ref(false)
@@ -52,7 +54,7 @@ const name = computed(() => nameOf(at.value.path))
     <a v-if="data" :href="rawUrl(repo.id, data.rev, data.path, true)" :download="nameOf(data.path)" class="btn btn--ghost btn--sm"><Download aria-hidden="true" />{{ t('dashboard.repos.file.download') }}</a>
   </LoreBar>
   <LoreOther />
-  <LoreTrouble v-if="!data" :error="error" :code="code" :busy="loading" @retry="load" />
+  <LoreTrouble v-if="!data" :error="unsure ? null : error" :code="unsure ? null : code" :busy="loading" @retry="load" />
   <div v-else :inert="stale" :aria-busy="stale">
     <LoreLast :revision="data.last" />
     <div class="lfile__h">
@@ -64,7 +66,7 @@ const name = computed(() => nameOf(at.value.path))
     <div v-else-if="data.kind === 'image'" class="lfile__pic">
       <img :src="rawUrl(repo.id, data.rev, data.path)" :alt="nameOf(data.path)" @error="broken = true">
     </div>
-    <LoreMarkdown v-else-if="reads && how === 'read'" :text="data.text!" :path="data.path" />
+    <LoreMarkdown v-else-if="reads && how === 'read'" :text="data.text!" :path="data.path" :rev="data.rev" />
     <LoreText v-else :text="data.text!" :label="nameOf(data.path)" />
   </div>
 </template>

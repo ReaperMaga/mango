@@ -4,20 +4,27 @@ import { linkTarget, projectFile, slugger } from '~/utils/markdownPreview'
 import { safeProjectHtml } from '~/utils/safeHtml'
 import { rawUrl } from '@/api/lore'
 import { useLoreRepo } from '@/composables/useLoreRepo'
-import { folderOf } from '@/utils/loreAt'
+import { folderOf, nameOf } from '@/utils/loreAt'
+import { readable } from '@/utils/loreText'
 
 /**
  * A Markdown file as it reads. Whoever may push wrote it, so it is untrusted: raw HTML goes through the desktop's
  * allow-list (`safeProjectHtml`), and nothing is loaded from the web. Pictures come from the same revision through the
  * server, which answers only real ones; one from the web is its text. Links into the repository are places here.
  */
-const props = defineProps<{ text: string; path: string }>()
+const props = defineProps<{ text: string; path: string; /** The revision it is from. */ rev: string }>()
 const { t } = useI18n()
-const { repo, at, rev, to } = useLoreRepo()
+const { repo, at, to } = useLoreRepo()
+/* The repository is read again and again, the text is not to be drawn again for it. */
+const id = computed(() => repo.value.id)
 const router = useRouter()
 const md = new Marked({ gfm: true, breaks: false })
 
+/** Null when it can't be drawn: its text is shown then. */
 const html = computed(() => {
+  try { return readable(props.text) ? draw() : null } catch { return null }
+})
+function draw(): string {
   const dir = folderOf(props.path)
   // In a document of its own nothing loads until it is on the page.
   const doc = new DOMParser().parseFromString(safeProjectHtml(md.parse(props.text) as string), 'text/html')
@@ -34,7 +41,8 @@ const html = computed(() => {
     const local = img.getAttribute('data-local-src')
     if (local === null) continue
     const file = projectFile(dir, local.replace(/[?#].*$/, ''))
-    if (file && rev.value) img.setAttribute('src', rawUrl(repo.value.id, rev.value, file))
+    // The server never answers an SVG as a picture: not asked for.
+    if (file && !/\.svg$/i.test(file)) img.setAttribute('src', rawUrl(id.value, props.rev, file))
     else instead(img, local)
   }
   const slug = slugger()
@@ -55,7 +63,7 @@ const html = computed(() => {
   }
   for (const pre of doc.querySelectorAll('pre')) pre.setAttribute('tabindex', '0')
   return doc.body.innerHTML
-})
+}
 
 const root = ref<HTMLElement | null>(null)
 function onClick(e: MouseEvent) {
@@ -80,7 +88,8 @@ function onError(e: Event) {
 
 <template>
   <!-- eslint-disable-next-line vue/no-v-html: through the allow-list above -->
-  <div ref="root" class="lmd selectable" @click="onClick" @error.capture="onError" v-html="html" />
+  <div v-if="html !== null" ref="root" class="lmd selectable" @click="onClick" @error.capture="onError" v-html="html" />
+  <LoreText v-else :text="text" :label="nameOf(path)" />
 </template>
 
 <style scoped>

@@ -4,7 +4,7 @@ import EnvFact from '~/components/envs/EnvFact.vue'
 import { fullDateTime } from '~/utils/time'
 import type { LoreChange, LoreRevisionDetail } from '@/api/types'
 import { useLoreRead, useLoreRepo, useShown } from '@/composables/useLoreRepo'
-import { bodyOf, personName, shortRev, subjectOf } from '@/utils/loreText'
+import { bodyOf, momentOf, personName, shortRev, subjectOf } from '@/utils/loreText'
 
 /** One revision: its message, who made it, and what it changed. */
 const { t } = useI18n()
@@ -28,7 +28,7 @@ const { shown, rest, more } = useShown<LoreChange>(() => data.value?.changes ?? 
       <div class="m-grow">
         <h2 class="lch__t selectable" tabindex="-1" data-page-title :class="{ 'm-quiet': !subject }">{{ subject || t('dashboard.repos.noMessage') }}</h2>
         <p v-if="body" class="lch__b selectable">{{ body }}</p>
-        <p class="lch__w selectable">{{ [who, fullDateTime(data.at), t('dashboard.repos.number', { n: data.number })].join(' · ') }}<template v-if="branch"> · <NuxtLink :to="to({ view: 'history', branch: branch.isDefault ? null : branch.name })" class="lk m-mono">{{ branch.name }}</NuxtLink></template></p>
+        <p class="lch__w selectable">{{ [who, fullDateTime(momentOf(data.at)), t('dashboard.repos.number', { n: data.number })].join(' · ') }}<template v-if="branch"> · <NuxtLink :to="to({ view: 'history', branch: branch.isDefault ? null : branch.name })" class="lk m-mono">{{ branch.name }}</NuxtLink></template></p>
       </div>
       <NuxtLink :to="to({ rev: data.rev })" class="btn btn--secondary btn--md">{{ t('dashboard.repos.change.files') }}</NuxtLink>
     </header>

@@ -39,7 +39,9 @@ const at = computed<LoreAt>(() => readAt(route.query))
 const branch = computed(() => repo.value?.branches.find(b => (at.value.branch ? b.name === at.value.branch : b.isDefault)) ?? (at.value.branch ? null : repo.value?.branches[0] ?? null))
 const tip = computed(() => branch.value?.latest?.rev ?? null)
 const rev = computed(() => at.value.rev ?? tip.value)
-const to = (place: Partial<LoreAt>) => loreTo(name, { branch: at.value.branch, ...place })
+/** A branch that is gone is not carried on: its revisions may still be there. */
+const on = computed(() => (branch.value ? at.value.branch : null))
+const to = (place: Partial<LoreAt>) => loreTo(name, { branch: on.value, ...place })
 
 /* ---------- moving inside the page: the address changes, the page stays ---------- */
 const tops = new Map<string, number>()
@@ -56,9 +58,11 @@ onBeforeRouteUpdate((_, from) => { tops.set(from.fullPath, scroller()?.scrollTop
 async function settle() {
   await nextTick()
   const el = scroller()
+  // What was open there may be closed now, so it may never be that long again: someone reading on must not be moved.
+  if (wanted && Date.now() > wanted.until) wanted = null
   if (wanted && el) {
     el.scrollTop = wanted.top
-    if (Math.abs(el.scrollTop - wanted.top) < 2 || Date.now() > wanted.until) wanted = null
+    if (Math.abs(el.scrollTop - wanted.top) < 2) wanted = null
   }
   if (moved && document.activeElement === document.body) {
     const title = document.querySelector<HTMLElement>('[data-page-title]')
@@ -128,4 +132,6 @@ useTitle(() => [place.value, name].filter(Boolean).join(' · '))
 <style>
 /* Code, diffs and file names need more room than settings do. */
 .m-col:has(> .lrepo) { --col: 960px; }
+/* Beside the sidebar there is less room than the window has: its rows go by their own width. */
+.lrepo { container: lore / inline-size; }
 </style>

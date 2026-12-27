@@ -25,9 +25,9 @@ const readmePath = computed(() => (readme.value ? within(data.value!.path, readm
 const { data: readmeFile } = useLoreRead<LoreFile>(() => (readmePath.value ? { what: 'file', values: { rev: data.value!.rev, path: readmePath.value }, place: `${placeOf()} ${readmePath.value}` } : null))
 
 const { shown, rest, more } = useShown<LoreEntry>(() => data.value?.entries ?? [], 500, () => data.value?.path)
-/** Places keep the revision looked at only when it is not simply the newest. */
-const open = (e: LoreEntry) => to({ view: e.kind === 'dir' ? 'files' : 'file', path: within(data.value!.path, e.name), rev: at.value.rev })
-const COLS = '--cols: minmax(0, 5fr) minmax(0, 6fr) 128px 88px 72px'
+/** A link is another repository's folder. Places keep the revision looked at only when it is not simply the newest. */
+const open = (e: LoreEntry) => to({ view: e.kind === 'file' ? 'file' : 'files', path: within(data.value!.path, e.name), rev: at.value.rev })
+const COLS = '--cols: minmax(0, 6fr) minmax(0, 5fr) 112px 88px 72px'
 </script>
 
 <template>
@@ -49,7 +49,7 @@ const COLS = '--cols: minmax(0, 5fr) minmax(0, 6fr) 128px 88px 72px'
       </div>
       <div v-for="e in shown" :key="e.name" class="lrow" role="row">
         <span class="lrow__a" role="cell">
-          <NuxtLink :to="open(e)" class="lk lf__n" :title="e.name">
+          <NuxtLink :to="open(e)" class="lk" :title="e.name">
             <UiFolderIcon v-if="e.kind === 'dir'" class="lf__i" />
             <FileSymlink v-else-if="e.kind === 'link'" class="lf__i" role="img" :aria-label="t('dashboard.repos.files.link')" />
             <component :is="fileIcon(e.name).icon" v-else class="lf__i" :style="{ color: fileIcon(e.name).tint }" aria-hidden="true" />{{ e.name }}<span v-if="e.kind === 'dir'" class="sr-only">, {{ t('dashboard.repos.files.folder') }}</span></NuxtLink>
@@ -66,14 +66,13 @@ const COLS = '--cols: minmax(0, 5fr) minmax(0, 6fr) 128px 88px 72px'
 
     <SettingsGroup v-if="readmeFile?.text" class="lf__readme">
       <template #title><NuxtLink :to="to({ view: 'file', path: readmePath!, rev: at.rev })" class="lk">{{ readme?.name }}</NuxtLink></template>
-      <LoreMarkdown :text="readmeFile.text" :path="readmeFile.path" />
+      <LoreMarkdown :text="readmeFile.text" :path="readmeFile.path" :rev="readmeFile.rev" />
     </SettingsGroup>
   </div>
 </template>
 
 <style scoped>
-.lf__n { padding-left: 24px !important; position: relative; }
-.lf__i { position: absolute; left: 0; top: 50%; width: 16px; height: 16px; margin-top: -8px; stroke-width: 1.75; color: var(--fg-subtle); }
+.lf__i { display: inline-block; width: 16px; height: 16px; margin-right: 8px; vertical-align: -3px; stroke-width: 1.75; color: var(--fg-subtle); }
 .lf__more { margin: 8px 24px; }
 @media (max-width: 720px) { .lf__more { margin: 8px 16px; } }
 </style>

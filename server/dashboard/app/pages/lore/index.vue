@@ -25,9 +25,11 @@ const { busy, error, run } = useDo()
 const trying = computed(() => lore.value?.state === 'starting' && !!lore.value.problem)
 const moving = computed(() => lore.value?.state === 'installing' || (lore.value?.state === 'starting' && !trying.value))
 let timer: ReturnType<typeof setTimeout> | undefined
+let over = false
 /** Work goes on in the server: it is asked often while something moves, now and then otherwise. */
 function follow() {
   clearTimeout(timer)
+  if (over) return
   timer = setTimeout(async () => {
     if (!document.hidden && !session.down && !busy.value) await load()
     follow()
@@ -35,7 +37,7 @@ function follow() {
 }
 onMounted(follow)
 watch([moving, trying], follow)
-onBeforeUnmount(() => clearTimeout(timer))
+onBeforeUnmount(() => { over = true; clearTimeout(timer) })
 
 /** It runs, or will in a moment: the tabs stay through a restart. */
 const open = computed(() => lore.value?.state === 'running' || (lore.value?.state === 'starting' && !trying.value))

@@ -18,8 +18,8 @@ export type Query = Record<string, string | undefined>
 const VIEWS: readonly string[] = ['file', 'history', 'change', 'branches', 'people']
 
 /**
- * A repository's page. The name's slashes stay slashes. Dots are written as `%2E`: for the server an address whose last
- * part has a dot is a file of the dashboard, not a page.
+ * A repository's page. The name's slashes stay slashes. Dots are written as `%2E`: for whatever serves files (`pnpm server:dev`,
+ * a proxy) an address whose last part has a dot may be a file, not a page. Mango Cloud takes one typed with its dot too.
  */
 export const repoAddress = (name: string) => `/lore/${name.split('/').map(s => encodeURIComponent(s).replaceAll('.', '%2E')).join('/')}`
 

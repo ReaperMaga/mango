@@ -92,8 +92,8 @@ While the Lore server runs, the dashboard's **Lore server** page lists its repos
 
 A repository opens with:
 
-- **Files**: one folder at a time on the branch you pick, with who changed each entry last and when. A README shows below. Text and pictures (PNG, JPEG, GIF, WebP and AVIF) open in the page, and every file can be downloaded. Pictures a README takes from the web are not loaded.
-- **History**: the changes by day. A file's or folder's **History** shows only its own. A change's page lists what it added, changed, moved and deleted, with the lines of a text file, and **Files as they were then** goes back to that state.
+- **Files**: one folder at a time on the branch you pick, with who changed each entry last and when. A README shows below. Text and pictures (PNG, JPEG, GIF, WebP and AVIF) open in the page, and files can be downloaded, whatever their size. Pictures a README takes from the web are not loaded.
+- **History**: the changes by day. A file's or folder's **History** shows only its own. It ends where the file was moved from elsewhere: **Open it as it was before** in that change leads to the old path and what came earlier. A change's page lists what it added, changed, moved and deleted, with the lines of a text file, and **Files as they were then** goes back to that state.
 - **Branches** and **People**: the newest change of each branch, and who made the newest revisions (at most 500 are counted).
 - **Clone**: the commands to sign in and get the repository.
 

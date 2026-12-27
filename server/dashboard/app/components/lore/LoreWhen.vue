@@ -1,11 +1,13 @@
 <script setup lang="ts">
+import { momentOf } from '@/utils/loreText'
 import { fullDateTime, longAgo, useNow } from '~/utils/time'
 
 /** How long ago, the full date on demand. */
-defineProps<{ at: number }>()
+const props = defineProps<{ at: number }>()
+const when = computed(() => momentOf(props.at))
 const now = useNow()
 </script>
 
 <template>
-  <time :datetime="new Date(at).toISOString()" :title="fullDateTime(at)">{{ longAgo(at, now) }}</time>
+  <time :datetime="new Date(when).toISOString()" :title="fullDateTime(when)">{{ longAgo(when, now) }}</time>
 </template>

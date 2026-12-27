@@ -25,12 +25,12 @@ const COLS = '--cols: minmax(0, 1fr) 128px 128px'
   <div v-else :inert="stale" :aria-busy="stale">
     <p class="lnote">{{ counted }}</p>
     <div role="table" :aria-label="t('dashboard.repos.views.people')" :style="COLS">
-      <div class="lrow lrow--h" role="row">
+      <div class="lrow is-table lrow--h" role="row">
         <span class="lrow__a" role="columnheader">{{ t('dashboard.repos.cols.name') }}</span>
         <span class="lrow__d" role="columnheader">{{ t('dashboard.repos.cols.lastOne') }}</span>
         <span class="lrow__z" role="columnheader">{{ t('dashboard.repos.cols.revisions') }}</span>
       </div>
-      <div v-for="p in data.people" :key="p.person.handle" class="lrow" role="row">
+      <div v-for="p in data.people" :key="p.person.handle" class="lrow is-table" role="row">
         <span class="lrow__a" role="cell">{{ personName(p.person) }}<span v-if="p.person.name" class="m-quiet m-small lp__h">@{{ p.person.handle }}</span></span>
         <span class="lrow__d" role="cell"><LoreWhen :at="p.lastAt" /></span>
         <span class="lrow__z" role="cell">{{ number(p.revisions) }}</span>
@@ -41,4 +41,5 @@ const COLS = '--cols: minmax(0, 1fr) 128px 128px'
 
 <style scoped>
 .lp__h { margin-left: 8px; }
+@container lore (max-width: 480px) { .lrow { grid-template-columns: minmax(0, 1fr) 88px 72px; column-gap: 8px; } }
 </style>

@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { LoreEntry, LoreRevision } from '../server/dashboard/app/api/types.ts'
 import { atQuery, cleanPath, crumbs, folderOf, nameOf, readAt, repoAddress, within, type LoreAt } from '../server/dashboard/app/utils/loreAt.ts'
-import { bodyOf, byDay, linesOf, personName, readmeOf, subjectOf } from '../server/dashboard/app/utils/loreText.ts'
+import { bodyOf, byDay, linesOf, momentOf, personName, readable, readmeOf, subjectOf } from '../server/dashboard/app/utils/loreText.ts'
 
 test('a repository\'s address keeps its slashes and never ends like a file', () => {
   assert.equal(repoAddress('handbook'), '/lore/handbook')
@@ -84,4 +84,16 @@ test('lines of a file', () => {
   assert.deepEqual(linesOf('a\r\nb\r\n'), { text: 'a\nb', count: 2 })
   assert.deepEqual(linesOf('a\n\n'), { text: 'a\n', count: 2 })
   assert.deepEqual(linesOf('\n'), { text: '', count: 1 })
+})
+
+test('a moment no calendar has breaks nothing', () => {
+  assert.equal(momentOf(1_700_000_000_000), 1_700_000_000_000)
+  for (const at of [1.8e19, -9e15, Number.NaN]) assert.doesNotThrow(() => new Date(momentOf(at)).toISOString())
+})
+
+test('Markdown that would hold the page up is shown as its text', () => {
+  assert.ok(readable('# A\n\n> - one\n>   - two\n\n- - -\n\n' + '-'.repeat(200) + '\n' + '*'.repeat(200)))
+  assert.ok(!readable('a\n' + '>'.repeat(20_000) + ' x'))
+  assert.ok(!readable('- '.repeat(5000) + 'x'))
+  assert.ok(!readable('a'.repeat(200_000)))
 })

@@ -36,8 +36,9 @@ const toPart = (path: string) => to({ view: at.value.view === 'history' ? 'histo
 
 <style scoped>
 .lbar { display: flex; align-items: center; gap: 8px 16px; min-height: var(--h-ctl); margin-bottom: 8px; padding: 0 24px; }
-.lbar > .lbar__b { flex: none; width: 184px; }
-.lbar__p { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: var(--text-code); color: var(--fg-muted); }
+/* As wide as the branch's name, within reason; a path beside it takes some of that back. */
+.lbar > .lbar__b { flex: 0 1 auto; width: max-content; min-width: 184px; max-width: 320px; }
+.lbar__p { flex: 1 1 240px; min-width: 0; font-family: var(--font-mono); font-size: var(--text-code); color: var(--fg-muted); }
 .lbar__p ol { display: flex; flex-wrap: wrap; margin: 0; padding: 0; list-style: none; }
 .lbar__p li { min-width: 0; overflow-wrap: anywhere; }
 .lbar__p li:not(:last-child)::after { content: '/'; margin: 0 6px; color: var(--fg-subtle); }
@@ -45,8 +46,10 @@ const toPart = (path: string) => to({ view: at.value.view === 'history' ? 'histo
 .lbar__e { display: flex; flex: none; align-items: center; gap: 4px; margin: 0 -8px 0 auto; }
 .lbar__e:empty { display: none; }
 @media (max-width: 720px) {
-  .lbar { flex-wrap: wrap; padding: 0 16px; }
-  .lbar > .lbar__b { flex: 1 1 0; }
+  .lbar { padding: 0 16px; }
+}
+@container lore (max-width: 600px) {
+  .lbar { flex-wrap: wrap; }
   .lbar__p { order: 1; flex: 1 1 100%; }
 }
 </style>

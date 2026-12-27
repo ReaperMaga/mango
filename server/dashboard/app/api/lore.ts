@@ -12,13 +12,17 @@ export function loreUrl(repo: string, what = '', values: Values = {}): string {
 /* What a revision holds never changes: what was read of one is kept while its repository is open, so going back is at once. */
 const KEEP = 80
 const kept = new Map<string, unknown>()
-export const forgetLore = () => kept.clear()
+/** Counts the clearings: what was asked for before one is not kept after it. */
+let era = 0
+export const forgetLore = () => { era++; kept.clear() }
 export const keptLore = <T>(url: string) => kept.get(url) as T | undefined
 /** Only for addresses that name a revision. */
 export async function readLore<T>(url: string): Promise<T> {
   const known = keptLore<T>(url)
   if (known !== undefined) return known
+  const mine = era
   const got = await api<T>('GET', url)
+  if (mine !== era) return got
   kept.set(url, got)
   if (kept.size > KEEP) kept.delete(kept.keys().next().value!)
   return got

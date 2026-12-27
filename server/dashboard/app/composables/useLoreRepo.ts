@@ -49,10 +49,13 @@ export function useLoreRead<T>(ask: () => { what: string; values: Record<string,
   let turn = 0
   let hold: ReturnType<typeof setTimeout> | undefined
   let place: string | null = null
+  /** Something newer could not be read: asked for again with the next look at the repository. */
+  let behind = false
 
   const url = computed(() => { const a = ask(); return a && loreUrl(here.repo.value.id, a.what, a.values) })
   function take(got: T) {
     clearTimeout(hold)
+    behind = false
     data.value = got
     error.value = code.value = null
     stale.value = loading.value = false
@@ -65,6 +68,7 @@ export function useLoreRead<T>(ask: () => { what: string; values: Record<string,
     const moved = now !== place
     place = now
     clearTimeout(hold)
+    behind = false
     if (!at) { data.value = null; error.value = code.value = null; stale.value = loading.value = false; return }
     const known = keptLore<T>(at)
     if (known !== undefined) return take(known)
@@ -81,7 +85,7 @@ export function useLoreRead<T>(ask: () => { what: string; values: Record<string,
       if (mine !== turn) return
       loading.value = false
       // Something newer of the same place could not be read: what is there stays, and is asked for again later.
-      if (data.value && !stale.value) return
+      if (data.value && !stale.value) { behind = true; return }
       clearTimeout(hold)
       data.value = null
       stale.value = false
@@ -91,6 +95,7 @@ export function useLoreRead<T>(ask: () => { what: string; values: Record<string,
     }
   }
   watch(url, load, { immediate: true })
+  watch(here.repo, () => { if (behind) void load() })
   watch(() => session.back, () => { if (!data.value) void load() })
   onBeforeUnmount(() => { turn++; clearTimeout(hold) })
   return { data, error, code, loading, stale, load }

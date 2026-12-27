@@ -15,11 +15,12 @@ const { data, error, loading, load } = useLoreRead<LoreDiff>(() => (open.value ?
 
 const dir = computed(() => folderOf(props.change.path))
 const file = computed(() => props.change.kind !== 'dir')
-/** What was deleted is only in the revision before. */
-const where = computed(() => {
-  const rev = props.change.action === 'delete' ? props.parent : props.rev
-  return rev ? { path: props.change.path, rev } : null
+/** What was deleted is only in the revision before; what was moved has its earlier history there, at its old path. */
+const before = computed(() => {
+  const path = props.change.action === 'delete' ? props.change.path : props.change.action === 'move' ? props.change.from : null
+  return path && props.parent ? { path, rev: props.parent } : null
 })
+const where = computed(() => (props.change.action === 'delete' ? before.value : { path: props.change.path, rev: props.rev }))
 const note = computed(() => {
   const d = data.value
   if (!d) return null
@@ -42,7 +43,8 @@ const note = computed(() => {
       <div v-if="open" class="lcf__b">
         <div class="lcf__h">
           <span v-if="data && !data.binary && (data.added || data.removed)" class="tabular"><span class="lcf__add">+{{ data.added }}</span> <span class="lcf__del">−{{ data.removed }}</span></span>
-          <NuxtLink v-if="where" :to="to({ view: 'file', ...where })" class="btn btn--ghost btn--sm">{{ change.action === 'delete' ? t('dashboard.repos.diff.before') : t('dashboard.repos.diff.file') }}</NuxtLink>
+          <NuxtLink v-if="before" :to="to({ view: 'file', ...before })" class="btn btn--ghost btn--sm">{{ t('dashboard.repos.diff.before') }}</NuxtLink>
+          <NuxtLink v-if="where && change.action !== 'delete'" :to="to({ view: 'file', ...where })" class="btn btn--ghost btn--sm">{{ t('dashboard.repos.diff.file') }}</NuxtLink>
           <NuxtLink v-if="where" :to="to({ view: 'history', ...where })" class="btn btn--ghost btn--sm">{{ t('dashboard.repos.views.history') }}</NuxtLink>
         </div>
         <PageState v-if="!data" :error="error" :busy="loading" @retry="load" />
@@ -68,7 +70,7 @@ button.lcf__r:hover::after { content: ''; position: absolute; inset: 1px 12px 0;
 .lcf__a.is-add, .lcf__add { color: var(--diff-add-fg); }
 .lcf__a.is-delete, .lcf__del { color: var(--diff-del-fg); }
 .lcf__b { padding: 0 0 8px; }
-.lcf__h { display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-height: var(--h-ctl); padding: 0 16px 4px 48px; font-size: var(--text-xs); }
+.lcf__h { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; min-height: var(--h-ctl); padding: 0 16px 4px 48px; font-size: var(--text-xs); }
 .lcf__h > .tabular { margin-right: auto; }
 .lcf__n { margin: 0; padding: 0 24px 8px 48px; color: var(--fg-muted); }
 @media (max-width: 720px) {
