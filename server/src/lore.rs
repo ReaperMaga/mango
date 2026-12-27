@@ -8,8 +8,9 @@
 //! config/local.toml          the owner's own settings: loaded after it, made once and never touched again
 //! ```
 //!
-//! [`supervisor`] is the only one that starts and stops it; the endpoints here ask it to.
+//! [`supervisor`] is the only one that starts and stops it; the endpoints here ask it to. [`browse`] reads what is in it.
 
+mod browse;
 mod child;
 mod install;
 mod supervisor;
@@ -115,6 +116,7 @@ struct Shared {
     /// Taken once, by [`start`].
     inbox: Mutex<Option<mpsc::Receiver<(Caller, Order)>>>,
     size: Mutex<Option<(Instant, u64)>>,
+    browse: browse::Browse,
 }
 
 impl Default for Lore {
@@ -131,7 +133,7 @@ impl Default for Lore {
             store_bytes: None,
             progress: None,
         };
-        Self(Arc::new(Shared { status: Mutex::new(status), log: child::Log::default(), orders, inbox: Mutex::new(Some(inbox)), size: Mutex::default() }))
+        Self(Arc::new(Shared { status: Mutex::new(status), log: child::Log::default(), orders, inbox: Mutex::new(Some(inbox)), size: Mutex::default(), browse: Default::default() }))
     }
 }
 
@@ -245,6 +247,9 @@ struct Remove {
 async fn remove(State(state): State<AppState>, Admin(admin): Admin, Input(body): Input<Remove>) -> ApiResult<LoreStatus> {
     let answer = order(&state, admin, |done| Order::Remove { delete_data: body.delete_data, done }).await;
     *state.lore.0.size.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    if body.delete_data {
+        state.lore.0.browse.forget();
+    }
     let _ = answer?;
     Ok(Json(full_status(&state).await))
 }
@@ -276,4 +281,5 @@ pub fn router() -> axum::Router<AppState> {
         .route("/api/lore/remove", post(remove))
         .route("/api/lore/settings", put(settings))
         .route("/api/lore/log", get(log))
+        .merge(browse::router())
 }

@@ -200,12 +200,15 @@ one there, or neither for the default branch's newest. `path` is relative to the
 | `GET /api/lore/repos/{repo}/revisions/{rev}` | `LoreRevision & { parents: string[], changes: LoreChange[], more: boolean }`, against its first parent, at most 2000 changes |
 | `GET /api/lore/repos/{repo}/revisions/{rev}/diff?path=` | `LoreDiff`, one file of it |
 
-Errors: `503 lore_off` (it is not running), `404 no_repo`, `no_branch`, `no_revision`, `no_file`, `504 lore_slow`.
+Errors: `503 lore_off` (it is not running), `503 lore_certificate` (the owner's own certificate in `local.toml` is not valid for this server's name), `404 no_repo`,
+`no_branch`, `no_revision`, `no_file`, `410 erased` (`raw` only: the content was obliterated), `415 not_a_picture` (`raw` without `download`), `422 unsupported` (packed
+with Oodle), `504 lore_slow` (20 seconds). A repository nobody pushed to yet has `latest: null`, no history and an empty top with `rev: ""`; any path in it is `no_file`.
 
 ```ts
 /** Who did something. `name`: null when nobody here has (or had) that handle; `handle` is then what Lore wrote. */
 interface LorePerson { handle: string; name: string | null }
 interface LoreRevision { rev: string; number: number; branch: string | null; message: string; at: number; by: LorePerson; merge: boolean }
+/** `defaultBranch`: its name. `latest`: the newest on any branch. */
 interface LoreRepo { id: string; name: string; description: string; createdAt: number; createdBy: LorePerson; defaultBranch: string; latest: LoreRevision | null }
 interface LoreRecent { repo: { id: string; name: string }; branch: { id: string; name: string }; revision: LoreRevision }
 interface LoreBranch { id: string; name: string; isDefault: boolean; createdAt: number; createdBy: LorePerson; latest: LoreRevision | null }
@@ -219,7 +222,11 @@ interface LoreChange { path: string; from: string | null; action: 'add' | 'modif
 interface LoreDiff { path: string; from: string | null; added: number; removed: number; binary: boolean; large: boolean; text: string | null }
 ```
 
-`LoreRevision.branch` is a branch's id. File contents come in Lore's fragments (a list of them, LZ4 or Zstandard) and are put together here. The messages are a
+`LoreRevision.branch` is a branch's id: unique in its repository only, every default branch may have the same. A message over 8 KiB is cut. A history, and who is counted in
+`people`, follows first parents: a merge is one revision, what it brought in is not listed. With a `path` it ends where a file was moved from
+elsewhere (that revision's change has `from`); a path that is not there in `rev` is `no_file`. Of a commit Lore tells a move as a deletion and an addition; they are put
+together by the file's identity, which stays, so a moved folder is its files' moves and folders deleted and added. A `link` is another repository linked in: `tree` and
+`file` look into it, `raw` too, and its content is not diffed. An obliterated file is `binary`. File contents come in Lore's fragments (a list of them, LZ4 or Zstandard) and are put together here. The messages are a
 hand-written part of Lore's published `.proto` files: changing `LORE_V` means running the ignored `real_lore` tests, which read a real server.
 
 ### Server, Lore, Planner

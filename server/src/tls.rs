@@ -30,7 +30,7 @@ const RELOAD_EVERY: Duration = Duration::from_secs(60);
 /// ring, as the desktop has it.
 // Deprecated for having no post-quantum key exchange; the alternative is a C library in every build.
 #[allow(deprecated)]
-fn crypto() -> CryptoProvider {
+pub fn crypto() -> CryptoProvider {
     rustls::crypto::ring::default_provider()
 }
 
