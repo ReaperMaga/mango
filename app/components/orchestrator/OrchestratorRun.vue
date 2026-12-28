@@ -8,7 +8,7 @@ import { useOrchestratorWords } from '~/composables/orchestratorWords'
 import { useOrchestrator } from '~/stores/orchestrator'
 import { useWorkspace } from '~/stores/workspace'
 
-/** A run in its tab: the graph, the timeline or the results in the reading column, and the box that writes to the team under it. */
+/** A run in its tab. The office uses the whole pane above the same dock as the reading views. */
 const props = defineProps<{ run: Orchestration; paneId: string; active: boolean }>()
 const emit = defineEmits<{ history: []; back: [] }>()
 const orch = useOrchestrator()
@@ -22,7 +22,11 @@ const archived = computed(() => !!props.run.archived)
 const elsewhere = computed(() => orch.drivenElsewhere(props.run.id))
 const graph = ref<{ foldAll(value: boolean): void }>()
 const scroll = ref<HTMLElement>()
-watch(() => ui.look, () => { if (scroll.value) scroll.value.scrollTop = 0 })
+watch(() => ui.look, look => {
+  if (scroll.value) scroll.value.scrollTop = 0
+  if (look === 'office') ui.selected = null
+  else ui.desk = null
+})
 
 /* The Run tool window belongs to a run that is open: shown with it once, then where the person leaves it. */
 watch(() => props.active, on => {
@@ -91,7 +95,8 @@ const menu = computed<MenuItem[]>(() => {
 <template>
   <div class="orun">
     <OrchestratorFind v-if="run.phases.length" :data="data" :pane-id="paneId" :active="active" />
-    <div ref="scroll" class="orun__b" tabindex="-1">
+    <OrchestratorOffice v-if="ui.look === 'office'" :data="data" :active="active" />
+    <div v-else ref="scroll" class="orun__b" tabindex="-1">
       <div class="m-col">
         <OrchestratorBrief v-if="stats" :run="run" :stats="stats" />
         <OrchestratorTimeline v-if="ui.look === 'time'" :data="data" />

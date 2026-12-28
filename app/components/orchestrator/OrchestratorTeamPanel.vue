@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { MessageSquare, Pencil } from 'lucide-vue-next'
-import { AGENTS } from '~/types/chat'
+import { useRunPeople } from '~/composables/runPeople'
 import type { RunData } from '~/composables/runWorkspace'
 import { useStepWords } from '~/composables/runStepWords'
 import { formatTokens } from '~/agents/context'
 import { groupFindings } from '~/utils/reviewFindings'
 import { graphTitle } from '~/utils/runGraph'
-import { formatCost, personaRipeness } from '~/utils/orchestratorView'
-import { liveTool } from '~/utils/runWorkspace'
+import { formatCost } from '~/utils/orchestratorView'
 import { placements } from '~/utils/runTasks'
 import { formatDuration, shortAgo, useNow } from '~/utils/time'
 import { useOrchestrator } from '~/stores/orchestrator'
@@ -20,38 +19,14 @@ const threads = useThreads()
 const now = useNow(15_000)
 const run = computed(() => props.data.run)
 const ui = runView(run.value)
-const { t, personaName, roleShown, strictnessText, modelText, doer, doing, title } = useStepWords(() => props.data)
+const { t, personaName } = useStepWords(() => props.data)
 const stats = computed(() => { void now.value; return orch.statsOf(run.value.id) })
 const editable = computed(() => !run.value.archived && !orch.drivenElsewhere(run.value.id) && ['paused', 'failed'].includes(run.value.status))
 
 const all = computed(() => [...props.data.steps.all.values()])
-const people = computed(() => (stats.value?.personas ?? []).map(s => {
-  const p = run.value.personas.find(x => x.id === s.id)
-  const own = s.chat ? threads.byId(s.chat) : null
-  // As shown: with the turn a run driven elsewhere has under way (`threads.shown`).
-  const chat = own && threads.shown(own)
-  const mine = all.value.filter(x => doer(x) === s.id)
-  const step = mine.find(x => x.state === 'wait') ?? mine.find(x => x.state === 'run')
-  const decision = run.value.decisions?.some(d => d.status === 'pending' && d.persona === s.id)
-  const asks = chat?.status === 'waiting' && run.value.status === 'running'
-  const tool = run.value.status === 'running' && chat && liveTool(chat)
-  const live = decision || asks ? { text: t(decision ? 'teamUI.hasQuestion' : 'runUI.needs'), tone: 'is-wait' }
-    : chat?.status === 'error' && run.value.status !== 'done' ? { text: t('orchestrator.overview.personaState.failed'), tone: 'is-fail' }
-      : tool ? { text: t('runUI.' + tool.key, { name: tool.name ?? '' }), tone: 'is-run' }
-        : step?.state === 'run' ? { text: step.kind === 'task' ? title(step) : doing(step), tone: 'is-run' } : null
-  const about = [modelText(s.agent, s.model, run.value.projectPath), strictnessText(p)].filter(Boolean).join(' · ')
-  const usage = [
-    t('orchestrator.overview.turns', s.turns), s.tokensIn + s.tokensOut ? t('orchestrator.overview.tokens', { n: formatTokens(s.tokensIn + s.tokensOut) }) : '',
-    formatCost(s.costUsd), s.role === 'reviewer' ? t('orchestrator.overview.findingsRaised', s.findings) : '',
-  ].filter(Boolean).join(' · ')
-  return {
-    id: s.id, agent: s.agent, group: p?.groupId, name: personaName(p), live, about, step, chat: own?.id ?? null,
-    dot: live?.tone === 'is-wait' ? 'waiting' as const : live?.tone === 'is-run' ? 'running' as const : personaRipeness(s.state, run.value.status, chat ? chat.status : null),
-    tip: [personaName(p), [AGENTS[s.agent].name, about, roleShown(p)].filter(Boolean).join(' · '), own ? usage : t('orchestrator.overview.noChat')].join('\n'),
-  }
-}))
+const people = useRunPeople(() => props.data, () => stats.value)
 function open(p: (typeof people.value)[number]) {
-  const step = p.step ?? all.value.findLast(s => doer(s) === p.id && s.state !== 'plan' && s.state !== 'skip')
+  const step = p.latest
   if (step) selectStep(run.value, step.id, { reveal: true })
   else if (p.chat) threads.show(p.chat)
 }
@@ -59,7 +34,7 @@ function open(p: (typeof people.value)[number]) {
 /** How many of the workers have something to do, and why the others do not. */
 const load = computed(() => {
   if (run.value.status !== 'running') return null
-  const workers = people.value.filter(s => run.value.personas.find(p => p.id === s.id)?.role === 'worker')
+  const workers = people.value.filter(s => s.role === 'worker')
   const active = workers.filter(s => s.dot === 'running').length
   if (!workers.length || active === workers.length) return null
   const label = t('runUI.workerLoad', { active, total: workers.length })
@@ -102,18 +77,21 @@ function look(at: 'time' | 'graph' | 'made') { ui.look = at; showRun(run.value) 
 
 <template>
   <OrchestratorAnswers v-if="ui.transcript.length || ui.asking" :data="data" />
-  <div class="m-head"><h3>{{ t('orchestrator.overview.team') }}</h3><span class="tabular">{{ people.length }}</span></div>
-  <div v-for="p in people" :key="p.id" class="m-row is-two can tp__p" role="button" tabindex="0" :title="p.tip" @click="open(p)" @keydown.enter.self="open(p)" @keydown.space.self.prevent="open(p)">
-    <UiRipenessDot :status="p.dot" />
-    <span class="m-row__m"><span class="m-row__t tp__n"><span class="m-cut">{{ p.name }}</span></span><span class="m-row__s" :class="p.live?.tone">{{ p.live?.text ?? p.about }}</span></span>
-    <span class="m-row__e">
-      <span class="m-row__rest"><UiAgentIcon :agent="p.agent" /></span>
-      <span class="m-row__hover">
-        <UiIconButton v-if="editable && !p.group" :label="t('orchestrator.setup.edit', { name: p.name })" @click.stop="ui.person = p.id"><Pencil /></UiIconButton>
-        <UiIconButton :label="p.chat ? t('orchestrator.overview.openChat', { name: p.name }) : t('orchestrator.overview.noChat')" :disabled="!p.chat" @click.stop="p.chat && threads.show(p.chat)"><MessageSquare /></UiIconButton>
+  <OrchestratorOfficeTeam v-if="ui.look === 'office'" :data="data" :people="people" :editable="editable" />
+  <template v-else>
+    <div class="m-head"><h3>{{ t('orchestrator.overview.team') }}</h3><span class="tabular">{{ people.length }}</span></div>
+    <div v-for="p in people" :key="p.id" class="m-row is-two can tp__p" role="button" tabindex="0" :title="p.tip" @click="open(p)" @keydown.enter.self="open(p)" @keydown.space.self.prevent="open(p)">
+      <UiRipenessDot :status="p.dot" />
+      <span class="m-row__m"><span class="m-row__t tp__n"><span class="m-cut">{{ p.name }}</span></span><span class="m-row__s" :class="p.live?.tone">{{ p.live?.text ?? p.about }}</span></span>
+      <span class="m-row__e">
+        <span class="m-row__rest"><UiAgentIcon :agent="p.agent" /></span>
+        <span class="m-row__hover">
+          <UiIconButton v-if="editable && !p.group" :label="t('orchestrator.setup.edit', { name: p.name })" @click.stop="ui.person = p.id"><Pencil /></UiIconButton>
+          <UiIconButton :label="p.chat ? t('orchestrator.overview.openChat', { name: p.name }) : t('orchestrator.overview.noChat')" :disabled="!p.chat" @click.stop="p.chat && threads.show(p.chat)"><MessageSquare /></UiIconButton>
+        </span>
       </span>
-    </span>
-  </div>
+    </div>
+  </template>
 
   <p v-if="load" class="m-note m-small m-quiet" role="status">{{ load.join(' · ') }}</p>
 

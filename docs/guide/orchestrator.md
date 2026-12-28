@@ -125,10 +125,11 @@ The percentage estimates progress across phases, including work and review withi
 The box at the bottom of the run always says where it is and offers the one thing to do about it: **Pause**, **Resume**, the answers to a question, or **New run** once it is done. Select that line to jump to the step it talks about. The switch beside it changes how you look at the run:
 
 - **Graph**: [the run, step by step](#run-graph).
+- **[Office](#office)** shows each member of the team at a desk.
 - **Timeline**: one line for each member of the team, with [where the time went](#where-the-time-went).
 - **Results**: [pictures, checks, reports and changed files](#phase-results).
 
-In a narrow window the switch becomes a menu.
+In a narrow window the switch becomes a menu. When a question or plan approval takes its place, the views are in **⋯**.
 
 The **Run** tool window starts with the team. Each row says what that member does right now. Select one to go to the step it works on, or use the buttons on the row to edit it while the run is paused or to open its chat, where you see its tools and permission prompts. Below the team are open findings, what the team made so far and the run's numbers: elapsed time, turns, reported tokens and costs. Missing usage stays unknown. Select a step, a phase or a finding to see its details there; the back arrow **Team** returns.
 
@@ -168,6 +169,19 @@ New runs have **Keep going without me** on. The run then does not wait for you a
 - **Closing Mango** no longer ends the work for good. If you reopen the project within a week, the run goes on by itself. The same goes for a coordinator that stopped in an environment.
 
 Repairs use extra turns. After 60 of them in a run, each few more need a longer wait first. In **Ask first** and the other asking modes, agents still ask you for permission. Choose **Full auto** to avoid that.
+
+### Office
+
+Choose **Office** beside **Graph** to see the run as a 3D office. The lead sits by the lounge. Workers and reviewers have separate sections. The floor fits the team you set up, from a lead working alone to eight workers and eleven reviewers alongside the lead.
+
+![A paused invoice export run with the lead by the lounge, two workers, three reviewers and recent activity in the Run tool window](/orchestrator-office-dark.png){.dark-only}
+![A paused invoice export run with the lead by the lounge, two workers, three reviewers and recent activity in the Run tool window](/orchestrator-office-light.png){.light-only}
+
+Select a robot, name tag or member of the **Run** tool window to focus that desk. You can inspect the current or most recent step and open the member’s chat. When **Message** is available, it addresses the composer to that person. You still choose what to send. **All desks** returns to the whole team.
+
+Drag the floor to rotate it, scroll or pinch to zoom, and hold <kbd>Shift</kbd> while dragging to pan. A zoomed-in view also pans when you drag. The upper controls hide names, show the team or enter focus mode. At small sizes, point at a status mark to see the name. See [Office shortcuts](./shortcuts.md#orchestrator-office).
+
+Office uses the same run record and actions as the other views. A document moving between desks shows a change of owner along a dependency. Reduced motion keeps the office still. If WebGL 2 is unavailable, you can still select team members from a list or switch back to Graph.
 
 ### Run graph
 

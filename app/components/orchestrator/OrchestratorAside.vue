@@ -14,13 +14,17 @@ const phase = computed(() => props.run.phases.find(p => phaseStepId(p.id) === ui
 /** A phase can be changed while its plan waits for the person. */
 const planning = computed(() => !!props.run.decisions?.some(d => d.kind === 'plan' && d.status === 'pending'))
 const body = ref<HTMLElement>()
-watch(() => ui.selected, () => { if (body.value) body.value.scrollTop = 0 })
+function back() {
+  if (ui.selected) ui.selected = null
+  else ui.desk = null
+}
+watch([() => ui.selected, () => ui.desk, () => ui.look], () => { if (body.value) body.value.scrollTop = 0 })
 </script>
 
 <template>
   <OrchestratorPlanPanel v-if="planning && (phase || ui.plan)" :key="phase?.id ?? 'plan'" :data="data" :phase-id="phase?.id ?? null" />
   <div v-else class="m-tool">
-    <div ref="body" class="m-tool__b" @keydown.esc="ui.selected = null">
+    <div ref="body" class="m-tool__b" @keydown.esc="back">
       <template v-if="step || phase">
         <button type="button" class="m-row m-row--end0" @click="ui.selected = null"><ArrowLeft /><span>{{ t('orchestrator.overview.team') }}</span></button>
         <div class="m-gap" />

@@ -80,7 +80,7 @@ test('a picture is named without what its evidence disclosed', () => {
 
 test('no view of a run draws a title, a report or a question from the record unmasked', () => {
   const raw = /\{\{[^}]*\b(?:phase|task|p|f|d|run|decision)\.(?:title|goal|summary|report|brief|question|answer|detail|notes)\b[^}]*\}\}/g
-  for (const name of ['Run', 'RunGraph', 'Step', 'StepPanel', 'PhasePanel', 'RunPanel', 'TeamPanel', 'Timeline', 'Made', 'Viewer', 'Dock', 'Findings',
+  for (const name of ['Run', 'Office', 'OfficeTeam', 'RunGraph', 'Step', 'StepPanel', 'PhasePanel', 'RunPanel', 'TeamPanel', 'Timeline', 'Made', 'Viewer', 'Dock', 'Findings',
     'Checks', 'Evidence', 'Outcome', 'Done', 'Decision', 'Plans', 'Log', 'History', 'Answers', 'Changes', 'Note']) {
     for (const use of template(component(name)).match(raw) ?? []) {
       // Their phases and findings are the steps' own, masked above.

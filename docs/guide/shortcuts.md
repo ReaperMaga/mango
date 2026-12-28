@@ -130,6 +130,17 @@ With a step of the [run graph](./orchestrator.md#run-graph) focused, use these k
 | <kbd>Enter</kbd> / <kbd>Shift</kbd> <kbd>Enter</kbd> in the search | Next / previous match |
 | <kbd>Esc</kbd> in the search | Close it |
 
+## Orchestrator Office
+
+With the [office](./orchestrator.md#office) or one of its controls focused, you can move around the room from the keyboard.
+
+| Keys | Action |
+| --- | --- |
+| <kbd>←</kbd> / <kbd>→</kbd> | Rotate left or right |
+| <kbd>+</kbd> / <kbd>−</kbd> | Zoom in or out |
+| <kbd>0</kbd> / <kbd>Esc</kbd> | Return to all desks and reset the camera |
+| <kbd>Enter</kbd> / <kbd>Space</kbd> on a name tag | Focus the desk and open its details |
+
 ## Terminal panel
 
 | Keys | Action |

@@ -61,6 +61,10 @@ export default defineNuxtConfig({
         'lucide-vue-next',
         'marked',
         'vue-i18n',
+        // The office is imported only when selected. Avoid a Vite reload on first use.
+        'three',
+        'three/addons/geometries/RoundedBoxGeometry.js',
+        'three/addons/utils/BufferGeometryUtils.js',
         // Loaded when the first file opens: found then, Vite would reload the page under it.
         'monaco-editor',
         'monaco-editor/editor/browser/services/editorWorkerService',

@@ -59,8 +59,8 @@ export function useDialogHost(run: Orchestration) {
   return computed(() => hosts.get(run.id)?.[0] === me)
 }
 
-/** The three ways to look at a run. */
-export type RunLook = 'graph' | 'time' | 'made'
+/** Ways to look at a run. */
+export type RunLook = 'graph' | 'office' | 'time' | 'made'
 export type RunDialog = '' | 'goal' | 'settings' | 'log' | 'review' | 'changes' | 'plans' | 'name'
 export interface RunDraft { text: string; files: Attachment[] }
 export interface PrivateReply {
@@ -88,6 +88,8 @@ export const TO_MANGO = 'mango'
 function newView() {
   return reactive({
     look: 'graph' as RunLook,
+    /** The desk in focus, shared with the Run tool window, independent of the graph selection. */
+    desk: null as string | null,
     /** The step (or `phase:<id>`) whose details the Run tool window shows. */
     selected: null as string | null,
     /** A step the graph should bring into view, and how often that was asked. */
