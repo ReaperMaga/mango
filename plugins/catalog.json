@@ -52,6 +52,19 @@
       "source": { "url": "https://github.com/ReaperMaga/mango", "ref": null, "subpath": "plugins/planner" },
       "minAppVersion": "0.59.0",
       "homepage": "https://github.com/ReaperMaga/mango/tree/main/plugins/planner"
+    },
+    {
+      "id": "asset-browser",
+      "name": "Asset Browser",
+      "description": "Share models, textures and sounds with your team, and look at them without another program.",
+      "author": "Mango",
+      "version": "1.0.0",
+      "tags": ["game-dev", "files", "team"],
+      "official": true,
+      "icon": "package-open",
+      "source": { "url": "https://github.com/ReaperMaga/mango", "ref": null, "subpath": "plugins/asset-browser" },
+      "minAppVersion": "0.67.0",
+      "homepage": "https://github.com/ReaperMaga/mango/tree/main/plugins/asset-browser"
     }
   ]
 }

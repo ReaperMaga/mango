@@ -18,14 +18,16 @@ const session = useSession()
 const envs = useEnvironments()
 
 const { data, error, loading, load } = useRead(async () => {
-  const [info, devices, backups] = await Promise.all([
+  const [info, devices, backups, assets] = await Promise.all([
     session.loadInfo(),
     api<Device[]>('GET', '/api/devices'),
     session.admin ? api<Backup[]>('GET', '/api/backups') : null,
+    // Not worth failing the page for.
+    api<{ collections: unknown[] }>('GET', '/api/assets/collections').catch(() => null),
     envs.load(),
   ])
   for (const h of envs.hosts) if (!envs.probes[h.id] && !envs.probing[h.id]) void envs.probe(h.id)
-  return { info, devices, backups }
+  return { info, devices, backups, collections: assets?.collections.length ?? null }
 })
 
 const machines = computed(() => envs.hosts.map((h) => {
@@ -74,6 +76,11 @@ const address = computed(() => session.state?.publicUrl ?? location.origin)
           <span class="m-cut">{{ t('dashboard.overview.environments') }}</span>
           <span class="m-it__d m-cut">{{ machines.length ? t('dashboard.overview.machines', machines.length) : t('dashboard.overview.noMachines') }}</span>
           <span class="m-it__e"><UiStatus v-if="away.length" tone="bad">{{ t('dashboard.overview.notReached', { n: away.length }) }}</UiStatus><ChevronRight aria-hidden="true" /></span>
+        </NuxtLink>
+        <NuxtLink to="/assets" class="m-it is-flat is-go">
+          <span class="m-cut">{{ t('dashboard.overview.assets') }}</span>
+          <span class="m-it__d m-cut">{{ data.collections == null ? '' : data.collections ? t('dashboard.overview.collections', data.collections) : t('dashboard.overview.noCollections') }}</span>
+          <span class="m-it__e"><ChevronRight aria-hidden="true" /></span>
         </NuxtLink>
         <NuxtLink to="/planner" class="m-it is-flat is-go">
           <span class="m-cut">{{ t('dashboard.overview.planner') }}</span>

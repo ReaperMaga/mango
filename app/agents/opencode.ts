@@ -1,4 +1,4 @@
-import type { AgentAdapter, AgentEvent, ApprovalAsk, AgentRun, AgentRunOptions, AgentTransport, AgentUsage, PermissionMode, SpawnFn, ToolImage, UsageWindow } from '~/agents/types'
+import type { AgentAdapter, AgentEvent, AgentMcpServer, ApprovalAsk, AgentRun, AgentRunOptions, AgentTransport, AgentUsage, PermissionMode, SpawnFn, ToolImage, UsageWindow } from '~/agents/types'
 import type { AgentCommand, AgentModel, DiffLine, ToolKind } from '~/types/chat'
 import { opencodeMcp } from './mcp.ts'
 
@@ -73,27 +73,34 @@ const SIGN_IN_HINT = 'OpenCode has no credentials for this model. Run `opencode 
 
 type Rule = 'allow' | 'ask' | 'deny'
 
+/** An MCP server whose tools wait for the user, but those that only read. */
+type ToolRules = { name: string; readOnlyTools: string[] }
+
 /** What each mode asks of OpenCode: the `permission` of its config. Exported for the tests. */
-export function opencodePermission(mode: PermissionMode, readDirs: string[] = [], browser?: { name: string; readOnlyTools: string[] }): Record<string, unknown> {
+export function opencodePermission(mode: PermissionMode, readDirs: string[] = [], browser?: ToolRules, servers: ToolRules[] = []): Record<string, unknown> {
   const edit: Rule = mode === 'plan' ? 'deny' : mode === 'ask' ? 'ask' : 'allow'
   const bash: Rule = mode === 'auto' ? 'allow' : 'ask'
   const permission: Record<string, unknown> = { edit, bash }
   const dirs = readDirs.filter(d => d && !/[*?]/.test(d)).map(d => `${d.replace(/[\\/]+$/, '')}/*`)
   if (dirs.length) permission.external_directory = Object.fromEntries(dirs.map(d => [d, 'allow']))
-  if (browser && mode !== 'auto') {
-    // Last matching rule wins: the wildcard first, then the tools that only read the page.
-    permission[`${browser.name}_*`] = 'ask'
-    for (const tool of browser.readOnlyTools) permission[`${browser.name}_${tool}`] = 'allow'
+  if (mode !== 'auto') {
+    for (const server of [...(browser ? [browser] : []), ...servers]) {
+      // Last matching rule wins: the wildcard first, then the tools that only read.
+      permission[`${server.name}_*`] = 'ask'
+      for (const tool of server.readOnlyTools) permission[`${server.name}_${tool}`] = 'allow'
+    }
   }
   return permission
 }
 
 /** The `OPENCODE_CONFIG_CONTENT` of a run. Exported for the tests. */
-export function opencodeConfig(mode: PermissionMode, readDirs: string[] = [], browser?: { name: string; readOnlyTools: string[] }): string {
-  const permission = opencodePermission(mode, readDirs, browser)
+export function opencodeConfig(mode: PermissionMode, readDirs: string[] = [], browser?: ToolRules, servers: ToolRules[] = []): string {
+  const permission = opencodePermission(mode, readDirs, browser, servers)
   const agentRules = { edit: permission.edit, bash: permission.bash }
   return JSON.stringify({ permission, agent: { build: { permission: agentRules }, plan: { permission: agentRules } } })
 }
+
+const askingServers = (servers: AgentMcpServer[]) => servers.flatMap(s => (s.transport === 'http' && s.asks ? [{ name: s.name, readOnlyTools: s.readOnlyTools ?? [] }] : []))
 
 /* ---------- small pure helpers ---------- */
 
@@ -1070,7 +1077,7 @@ function run(options: AgentRunOptions): AgentRun {
       if (promptDone && code === 0) return finish('done')
       finish('error', lastStderr ? `OpenCode stopped: ${lastStderr}` : `OpenCode exited unexpectedly${code === null ? '' : ` (code ${code})`}.`)
     },
-  }, { OPENCODE_CONFIG_CONTENT: opencodeConfig(mode, options.readDirs ?? [], options.browserMcp) })
+  }, { OPENCODE_CONFIG_CONTENT: opencodeConfig(mode, options.readDirs ?? [], options.browserMcp, askingServers(options.mcpServers ?? [])) })
     .then((t) => {
       transport = t
       if (stopRequested || ended) { t.kill().catch(() => {}); finish('stopped'); return }

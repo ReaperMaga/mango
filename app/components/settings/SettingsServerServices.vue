@@ -6,6 +6,7 @@ import { useWorkspace } from '~/stores/workspace'
 import { read, reg } from '~/plugin-host/registry'
 import { normalizeLoreServer } from '~/utils/lore'
 import LoreLoginJob from './LoreLoginJob.vue'
+import PluginGlyph from '../plugins/PluginGlyph.vue'
 import SettingsGroup from './SettingsGroup.vue'
 import SettingsItem from './SettingsItem.vue'
 
@@ -56,6 +57,7 @@ async function addLore() {
 const services = computed(() => reg.serverServices.map(s => ({
   id: s.fullId,
   title: s.title,
+  icon: s.icon ?? SquareKanban,
   text: read(s.description, s.pluginId, ''),
   on: read(s.connected, s.pluginId, false),
   connect: () => s.connect(),
@@ -102,7 +104,7 @@ async function connect(s: { id: string; connect: () => unknown }) {
       <UiButton @click="ws.openSettings('plugins')">{{ t('settings.server.planner.plugins') }}</UiButton>
     </SettingsItem>
     <SettingsItem v-for="s in services" :key="s.id" :name="s.title" :meta="[s.text]">
-      <template #icon><SquareKanban /></template>
+      <template #icon><PluginGlyph :icon="s.icon" /></template>
       <UiStatus v-if="s.on" tone="good" role="status">{{ t('settings.server.service.connected') }}</UiStatus>
       <UiButton v-else :loading="connecting === s.id" @click="connect(s)">{{ t('settings.server.service.connect') }}</UiButton>
       <template v-if="errors[s.id]" #below><p class="bad selectable" role="alert">{{ errors[s.id] }}</p></template>

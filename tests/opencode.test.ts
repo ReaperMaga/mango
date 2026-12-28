@@ -128,6 +128,8 @@ test('attachment folders are allowed outside the project; browser tools ask unle
   assert.deepEqual(Object.entries(p).filter(([k]) => k.startsWith('mango-browser')), [
     ['mango-browser_*', 'ask'], ['mango-browser_snapshot', 'allow'], ['mango-browser_console_logs', 'allow'],
   ])
+  const q: any = opencodePermission('edits', [], undefined, [{ name: 'kit', readOnlyTools: ['look'] }])
+  assert.deepEqual([Object.keys(q).slice(-2), q['kit_*'], q.kit_look], [['kit_*', 'kit_look'], 'ask', 'allow'])
   assert.equal((opencodePermission('auto', [], { name: 'mango-browser', readOnlyTools: ['snapshot'] }) as any)['mango-browser_*'], undefined)
 })
 

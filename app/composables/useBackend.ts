@@ -10,6 +10,7 @@ import { mockGhIssue, mockGhItem, mockGhJob, mockGhMerge, mockGhOpenItems, mockG
 import { mockGhReleases, mockGhRun, mockGhRunAction, mockGhRuns, mockGhTagRun } from '~/composables/mockReleases'
 import { mockPlasticReviewCreate, mockPlasticReviews } from '~/composables/mockReviews'
 import { createMockServer } from '~/composables/mockServer'
+import { mockAssets, mockOutside } from '~/composables/mockAssets'
 import { createMockEnvs } from '~/composables/mockEnvs'
 import { mockMcpSave, mockMcpServers } from '~/composables/mockMcp'
 import { mockProviderAuth, mockProviderBalance, mockProviderCustomSave, mockProviderKeyClear, mockProviderKeySave, mockProviderRemoteSet, mockProvidersList } from '~/composables/mockProviders'
@@ -143,6 +144,14 @@ export async function pickFiles(title = t('shell.backend.attach')): Promise<stri
   const { open } = await import('@tauri-apps/plugin-dialog')
   const res = await open({ multiple: true, directory: false, title })
   return Array.isArray(res) ? res : typeof res === 'string' ? [res] : []
+}
+
+/** Files anywhere on this computer, or one folder: their paths, empty when cancelled. The preview's paths are made up (`mockAssets.ts`). */
+export async function pickPaths(opts: { folder?: boolean; title?: string; from?: string } = {}): Promise<string[]> {
+  if (!isTauri()) return mockOutside.pick(!!opts.folder)
+  const { open } = await import('@tauri-apps/plugin-dialog')
+  const res: string | string[] | null = await open({ directory: !!opts.folder, multiple: !opts.folder, title: opts.title, defaultPath: opts.from })
+  return Array.isArray(res) ? res : res ? [res] : []
 }
 
 export async function openExternal(url: string) {
@@ -423,6 +432,7 @@ const mock = (() => {
   const server = createMockServer({ emit, call: (cmd, args) => call(cmd, args) })
 
   async function call(cmd: string, args: any): Promise<any> {
+    if (cmd.startsWith('assets_') || cmd === 'mango_cloud_asset_save') return mockAssets(cmd, args, emit)
     if (cmd.startsWith('mango_cloud_')) return server(cmd, args)
     // Saved at once, before the pretend latency: a window closing must not lose its last save.
     if (cmd === 'chats_save') {
@@ -730,6 +740,8 @@ const mock = (() => {
       case 'screen_tool': return false
       case 'agents_mcp': throw new Error('Simulated agents do not use the agents tools.')
       case 'agent_call_answer': throw new Error('No call is waiting in the browser preview.')
+      case 'plugin_tools_mcp': throw new Error('Simulated agents do not use plugins\' tools.')
+      case 'plugin_tool_answer': throw new Error('No call is waiting in the browser preview.')
       case 'mcp_servers': return mockMcpServers()
       case 'mcp_servers_save': return mockMcpSave(args.servers)
       case 'voice_models': return voiceModels.map(m => ({ ...m }))

@@ -1098,6 +1098,31 @@ export interface AgentCallRequest {
 /** A window's word on a call it took: taken, still working (also a heartbeat), or how it ended. */
 export type AgentCallState = 'started' | 'working' | 'done' | 'error' | 'stopped'
 
+/** A plugin's tools as an MCP server gives them to agents (`mango.agents.registerTools`, `src-tauri/src/plugin_tools.rs`). `input`: a JSON schema. */
+export interface PluginToolServer {
+  name: string
+  title: string
+  instructions: string
+  tools: { name: string; description: string; input: Record<string, unknown>; readOnly: boolean }[]
+}
+
+/** Where a run reaches a plugin's tools; as `AgentsMcp`. */
+export type PluginToolsMcp = AgentsMcp
+
+/** A call of a plugin's tool for the window that holds the chat (`plugin-tools://call`). */
+export interface PluginToolCall {
+  callId: string
+  threadId: string
+  /** `PluginToolServer.name` and the name of one of its tools. */
+  server: string
+  tool: string
+  args: Record<string, unknown>
+  /** How long the agent waits for the answer. */
+  waitMs: number
+}
+
+export type PluginToolContent = { type: 'text'; text: string } | { type: 'image'; data: string }
+
 /** A name and value of an MCP server: an environment variable of its command, or an HTTP header. Values are secrets. */
 export interface McpPair {
   name: string
@@ -1840,6 +1865,27 @@ export interface PluginRepoListing {
   error: string | null
 }
 
+/** A collection of the Asset Browser on this computer: a folder. */
+export interface AssetFolder {
+  id: string
+  name: string
+  dir: string
+  /** Mango made it, in its own data folder. */
+  managed: boolean
+  /** The folder is not there now (another disk, moved away). */
+  missing: boolean
+}
+
+export interface AssetFile {
+  path: string
+  dir: boolean
+  size: number
+  modifiedMs: number
+  /** Null until `assets_look_put` said what it is, or when it changed since. */
+  look: { info: Record<string, unknown>; thumb: boolean } | null
+}
+
+
 export interface Commands {
   /** Recent projects, most recent first. Missing folders are filtered out. */
   recent_projects: [Record<string, never>, ProjectInfo[]]
@@ -2356,6 +2402,17 @@ export interface Commands {
    */
   agent_call_answer: [{ callId: string; state: AgentCallState; text?: string | null; activity?: string | null; label?: string | null }, void]
 
+  /**
+   * A plugin's tools for a run of `client` in the chat `threadId` of the project at `projectPath`, as `agents_mcp`. The same tools
+   * again give the same URL while Mango runs, other ones a new one. Rejects when a name or a size will not do.
+   */
+  plugin_tools_mcp: [{ threadId: string; client: CliAgentId; projectPath: string; server: PluginToolServer }, PluginToolsMcp]
+  /**
+   * The answer to a `plugin-tools://call`: `started` by the window that takes it (rejects for a second one), `working` at least
+   * every 30 s, then `done` with `content` or `error`. Rejects when the call is over: nobody waits for it any more.
+   */
+  plugin_tool_answer: [{ callId: string; state: 'started' | 'working' | 'done' | 'error'; content?: PluginToolContent[]; error?: string }, void]
+
   /** The Mango Cloud this computer is connected to, null for none. The token stays in the OS keychain and is never answered. */
   mango_cloud_account: [Record<string, never>, ServerAccount | null]
   /**
@@ -2377,6 +2434,17 @@ export interface Commands {
   mango_cloud_sync_save: [{ sync: ServerSync }, void]
   /** An address and access token for the Planner, made by the server for this person and computer. */
   mango_cloud_planner: [Record<string, never>, { url: string; token: string }]
+  /**
+   * The same for the Asset Browser's collections there (`/api/assets`). Every window gets the same token, as a new one ends the
+   * one before: `refused` is the token the server did not take any more, null at first.
+   */
+  mango_cloud_assets: [{ refused: string | null }, { url: string; token: string }]
+  /**
+   * Downloads a file of an asset collection there straight to the disk: `to` is an absolute folder (made when missing), written beside its
+   * place and renamed. `exists`: the name is taken and `replace` is false; nothing was written. Progress as `assets://progress`; `assets_cancel` ends it.
+   * With `project` (a project's folder or worktree, also `env://…`) `to` is a folder in it, with `/`, and nothing leads out of it.
+   */
+  mango_cloud_asset_save: [{ jobId: string; entry: string; version: string; to: string; name: string; replace: boolean; project?: string }, 'saved' | 'exists']
   /**
    * Takes environment `id` from the server, which puts this computer's public key on the machine. `known`: the machine
    * was here already (same SSH host key, and none of `linked`): `host` is that entry, and nothing was added.
@@ -2660,6 +2728,43 @@ export interface Commands {
   plugins_reveal: [{ id: string | null }, void]
   /** The folder plugins are installed in (for "Open plugins folder"). */
   plugins_dir: [Record<string, never>, string]
+
+  /* The Asset Browser's collections on this computer: folders the person chose, or ones Mango made. `path`: in the collection, with `/`. */
+  assets_folders: [Record<string, never>, AssetFolder[]]
+  /** `dir` null: a new folder in Mango's data folder. A folder that is a collection already answers that one. */
+  assets_folder_add: [{ name: string; dir: string | null }, AssetFolder]
+  assets_folder_rename: [{ id: string; name: string }, AssetFolder]
+  /** Off the list. `files`: its folder goes to the trash too. */
+  assets_folder_remove: [{ id: string; files: boolean }, void]
+  /** The whole tree, folders before what is in them; hidden files, version control's and links are left out. `more`: over 50 000, the rest is missing. */
+  assets_list: [{ id: string }, { files: AssetFile[]; more: boolean }]
+  assets_make_folder: [{ id: string; path: string }, void]
+  /** Renames and moves, all or none; a taken name is refused (`exists: …`). */
+  assets_move: [{ id: string; moves: { from: string; to: string }[] }, void]
+  /** To the system's trash. */
+  assets_delete: [{ id: string; paths: string[] }, void]
+  /** Copies a file of this computer to `path`, whose folders are made. `replace: false` refuses a taken name (`exists: …`). */
+  assets_copy_in: [{ jobId: string; id: string; source: string; path: string; replace: boolean }, AssetFile]
+  /**
+   * Writes a file whose bytes are here and not on the disk, a piece at a time (at most 32 MiB): 4 bytes (big endian) with the length of a JSON
+   * header, `{ jobId, id, path, replace, at, last }`, then the bytes that go at `at`. Null until the last piece, then the file.
+   * As `assets_copy_in` with a taken name; `assets_cancel` ends one that is not finished.
+   */
+  assets_write: [Uint8Array, AssetFile | null]
+  /** Copies a file of a collection out to a folder, as `mango_cloud_asset_save`. */
+  assets_save: [{ jobId: string; id: string; path: string; to: string; name: string; replace: boolean; project?: string }, 'saved' | 'exists']
+  /** Bytes of a file, from `at` on, at most 32 MiB at once; shorter at its end. */
+  assets_read: [{ id: string; path: string; at: number; length: number }, ArrayBuffer]
+  /** What was found out by opening a file: kept in the cache folder while its size and time stay. `thumb`: base64 PNG, JPEG or WebP, at most 256 KiB. */
+  assets_look_put: [{ id: string; path: string; size: number; modifiedMs: number; info: Record<string, unknown>; thumb: string | null }, void]
+  /** Thumbnails of at most 64 files, packed as `/api/assets/…/thumbs` answers them (`id`: the path, `version`: the time). */
+  assets_thumbs: [{ id: string; paths: string[] }, ArrayBuffer]
+  /** In the system's file manager; `path` null is the collection's own folder. */
+  assets_reveal: [{ id: string; path: string | null }, void]
+  /** Files dropped or picked: every file in and under these, with the folders above it that come along. At most 20 000. */
+  assets_outside: [{ paths: string[] }, { files: { path: string; name: string; folder: string; size: number }[]; more: boolean }]
+  assets_outside_read: [{ path: string; at: number; length: number }, ArrayBuffer]
+  assets_cancel: [{ jobId: string }, void]
   /** A plugin's saved documents (`app/plugin-host/data.ts`): a collection's, without the deleted ones. */
   plugin_data_list: [{ pluginId: string; collection: string }, PluginDataRow[]]
   plugin_data_get: [{ pluginId: string; collection: string; id: string }, PluginDataRow | null]
@@ -2693,8 +2798,12 @@ export interface Events {
   'browser://agent-open': BrowserAgentOpen
   /** A chat's agent called a `mango-agents` tool: the window holding that chat answers (`stores/agentCalls.ts`). */
   'agents://call': AgentCallRequest
+  /** An agent called a plugin's tool: the window holding that chat answers (`plugin-host/agentToolCalls.ts`). */
+  'plugin-tools://call': PluginToolCall
   /** The connection to Mango Cloud, or what is kept of its environments, changed: read it (and the list) again. */
   'mango-cloud://changed': null
+  /** Of an `assets_save`, `assets_copy_in` or `mango_cloud_asset_save`, about 10 times a second. `total` 0: unknown. */
+  'assets://progress': { jobId: string; done: number; total: number }
   /** A `mango://join/…` link was opened (deep link): show the join dialog for it. */
   'envs://join': { link: string }
   /** One of Mango's windows is gone (closed, or crashed): what it held goes back (`stores/windows.ts`). */

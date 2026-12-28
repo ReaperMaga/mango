@@ -1,7 +1,7 @@
 # Mango Cloud
 
 One program people may install on a Linux server of their own. It has a dashboard in the browser and holds what is worth
-having in one place: the list of environments, a Lore server, and the Planner's shared boards. **Mango works fully without it.**
+having in one place: the list of environments, a Lore server, the Planner's shared boards and a team's assets. **Mango works fully without it.**
 
 This page is the contract its parts are built against. Change it in the same commit as the code.
 
@@ -31,6 +31,7 @@ server/              mango-cloud (Rust, axum, SQLite): one binary, the dashboard
   src/lore.rs        the Lore server: a pinned loreserver run as a child process
   src/lore/browse.rs what is in its repositories, read for the dashboard through Lore's own gRPC API
   src/planner.rs     plugins/planner/server/PROTOCOL.md, under /planner
+  src/assets.rs      the Asset Browser's collections: files on the disk, everything else in the database
   src/domain.rs      `mango-cloud domain`: the questions, Cloudflare's API, where a name leads
   src/envs.rs        /api/call, /api/events, /api/sync
   src/updates.rs     looking for a newer release, asking root's update service for it, the switch for the night
@@ -96,7 +97,7 @@ writes the handle on every revision.
 
 What decides who gets in later is the dashboard's alone: with a device's token, changing people, invites, passwords, GitHub's settings or other
 devices, and allowing another device, answers `403 dashboard_only`. A device may sign itself out. Too many tries answer `429 too_many`. A body has at most 64 KiB (`413 too_large`), except for `/api/call`
-(2 MiB) and `/planner/v1/write` (64 MiB); who is asking is decided once the whole body is there. Someone without a
+(2 MiB), `/planner/v1/write` (64 MiB) and in `/api/assets` a file's bytes (8 MiB), long lists of ids and an entry's `look` (512 KiB); who is asking is decided once the whole body is there. Someone without a
 password (they came by GitHub) sets one without `currentPassword`. A new password ends every other browser session; devices stay, and are listed.
 
 **A device signs in** without a password ever reaching it, and each has a login of its own:
@@ -266,6 +267,82 @@ Lore's server answers a push before it is on the disk and writes 1 to 2 seconds 
 outright or without power in that moment, it forgets the push, and the computer that pushed may not be able to push on by itself.
 Lore's settings are `lore/config/mango.toml` in the data folder, written before every start; `local.toml` beside it is the owner's and never touched. Lore's
 server starts only when this server can reach itself at its public address. Behind a proxy it needs a certificate named in `local.toml`.
+
+### Assets (`assets`)
+
+The Asset Browser's collections: files a team shares (models, textures, sounds), in folders, each collection with people of its own. The desktop's plugin and
+the dashboard's **Assets** page speak the same routes. Someone is asking with the dashboard's cookie, a device's token, or an **asset token** (`mga_…`), which a plugin gets
+instead of the device's own and which is good for these routes only, while its device and person are.
+
+What someone may do in a collection is `view` (look, preview, download), `edit` (also add, replace, rename, move, delete, bring back) or `manage` (also its name, who is
+in, deleting it). They have the most of: what they were given by name, what the collection gives `everyone` here, and `manage` for this server's owner and admins, who see every collection.
+Anyone signed in may make a collection and manages it. A collection the asking person has nothing in answers `404 no_collection`, like one that isn't there; doing more than
+one may, `403 not_allowed`. An entry's address alone (`entries/…`, `files/…`) answers `404 no_entry` instead of `no_collection`. What is deleted is there only for those who may edit.
+
+| | Needs | |
+|---|---|---|
+| `POST /api/assets/token` | a device | `{ url, token }`: `url` is `<publicUrl>/api/assets`; in place of the device's last one, revoked with the device. A browser gets `403 device_only` |
+| `GET /api/assets/hello` | signed in | `{ protocol: 1, server, me: { id, handle, name, role }, limits: { file, small, chunk } }`, bytes: the largest file (4 GiB), the most sent in one request (8 MiB), and a piece of an upload (8 MiB) |
+| `GET /api/assets/collections` | signed in | `{ collections: AssetCollection[] }`, by name |
+| `POST /api/assets/collections` | signed in | `{ name, description?, everyone? }` → `AssetCollection`. A name has 1 to 100 characters, a description up to 1000 |
+| `PATCH /api/assets/collections/{c}` `DELETE …` | manage | `{ name?, description?, everyone? }` → `AssetCollection`; delete → `{}`, for good |
+| `GET …/{c}/people` | view | `{ people: { id, handle, name, access, since }[], others: { id, handle, name }[] }`: who was let in by name; `others`, who else has an account here, only for those who manage |
+| `PUT …/{c}/people/{person}` `DELETE …` | manage | `{ access }` → the same answer. Anyone may take themselves out: the answer is what they may still see, `{ people: [], others: [] }` when that is nothing. Someone who is gone: `404 no_person` |
+| `GET …/{c}/entries` | view | `{ seq, entries: AssetEntry[], people: Record<id, name> }`: everything in it that is not deleted, in one answer (gzip when taken) |
+| `GET …/{c}/changes?since=N` | view | the same for what changed after `seq` N, deleted entries with `deletedAt`; `resync: true` (and no entries) when N is older than it still knows, or above its `seq` |
+| `POST …/{c}/folders` | edit | `{ parent, path }` → `{ seq, entries }`: makes what is missing of `Props/Crates` under `parent` (null: the top); the folders of that path, the last one last |
+| `POST …/{c}/move` | edit | `{ ids, parent }` → `{ seq, entries }`. Into itself or below: `400 invalid`; a name that is taken there: `409 exists` |
+| `POST …/{c}/delete` `POST …/{c}/restore` | edit | `{ ids }` → `{ seq, entries }`, with everything that went or came back, also what was in a folder. A folder takes what is in it along, and brings it back. What comes back whose folder is gone goes to the top; whose name is taken, gets a number |
+| `GET …/{c}/deleted` | edit | `{ entries, people }`: what was deleted by someone in the last 30 days, newest first; not what went along with a folder |
+| `PATCH /api/assets/entries/{e}` | edit | `{ name }` → `AssetEntry` |
+| `PUT …/collections/{c}/files?parent=&name=&exists=` | edit | the bytes as the body, at most `small` → `AssetEntry`. No `parent`: the top; no `exists`: `refuse`. Replacing a file by the content it has changes nothing |
+| `POST …/collections/{c}/uploads` | edit | `{ parent, name, size, exists }` → `{ id, received: 0 }`, for anything larger |
+| `PUT /api/assets/uploads/{u}?at=N` `GET …` `DELETE …` | who began it | the piece from byte N on, at most `chunk` → `{ received }`; `409 out_of_order` with `received` when N is not what is there. A connection that broke goes on from `GET` (`{ id, received }`); a piece counts once all of it arrived. `404 no_upload` when it is over |
+| `POST /api/assets/uploads/{u}/finish` | who began it, edit | → `AssetEntry`, the same one when asked again within a day. `409 out_of_order` with `received` while something is missing. After `409 exists` or `404 no_folder` nothing has to be sent again: it can be finished once the name is free or the folder is back |
+| `GET /api/assets/files/{e}/{version}` | view | the bytes, with `Range` (one part; `416` when it is not there) and `HEAD`; always `application/octet-stream`, `Content-Disposition: attachment` with the file's name, `ETag`, `Cache-Control: private, max-age=31536000, immutable`. `404 no_content` when the disk lost it |
+| `GET /api/assets/entries/{e}/versions` | view | `{ versions: { id, at, by, size, hash, current }[], people }`, newest first, at most 20 kept |
+| `POST /api/assets/entries/{e}/versions/{v}/restore` | edit | → `AssetEntry`: that content again, as a new version |
+| `PUT /api/assets/entries/{e}/look` | edit | `{ version, info, thumb }`: what a client found out by opening it: `info` an object of at most 2 KiB, `thumb` a PNG, JPEG or WebP in base64, at most 256 KiB, or null when there is nothing to show → `AssetEntry`. `updatedAt` stays. Of a version that is not the current one it is only noted |
+| `POST …/collections/{c}/thumbs` | view | `{ ids }`, at most 64 → the pictures in one binary answer (below) |
+| `GET /api/assets/events` | signed in | an event stream like the Planner's: `hello`; `collections` `{}` (the list, or what this person may do, changed); `entries` `{ collection, seq }`; a comment every 25 s. It ends with the sign-in. Nothing is sent again: after each `hello` compare the `seq` of the list |
+
+`exists` says what a file does when its name is taken: `replace` (a new version of it), `number` (`crate (2).png`) or `refuse` (`409 exists`, with `entry`). A folder is never replaced by a file. What an error brings along (`entry`, `received`) stands beside `error`, not in it.
+
+Every write that changed something raises the collection's `seq` by one, and all it changed has that `seq`; one that changed nothing answers `entries: []` and the `seq` as it was. A collection's `files` and `bytes` count
+what is not deleted, in its current version. Another site's page may ask with a token (CORS, without credentials), except for `/api/assets/token`.
+
+```ts
+interface AssetCollection {
+  id: string; name: string; description: string
+  /** What everyone with an account here may do in it. */
+  everyone: 'view' | 'edit' | null
+  /** What the asking person may do. */
+  access: 'view' | 'edit' | 'manage'
+  /** How many were let in by name. */
+  people: number
+  files: number; bytes: number; seq: number
+  createdAt: number; createdBy: string; updatedAt: number
+}
+interface AssetEntry {
+  id: string; kind: 'folder' | 'file'; parent: string | null; name: string; seq: number
+  createdAt: number; updatedAt: number
+  /** Who made the folder, or added this version of the file: a person's id. */
+  by: string
+  /** Only in `deleted` and `changes`. */
+  deletedAt?: number; deletedBy?: string
+  /** Files only. `look`: 'none' until a client said what it is, 'info' without a picture, 'thumb' with one. */
+  version?: string; size?: number; hash?: string; versions?: number; look?: 'none' | 'info' | 'thumb'; info?: Record<string, unknown> | null
+}
+```
+
+A name is 1 to 200 characters without `/ \ : * ? " < > |` and control characters, not `.` or `..`, and doesn't end with a dot or a space: it has to work as a file's name everywhere. In a folder a name is there once,
+whatever its case. At most 5000 `ids` in a request, 100 000 entries in a collection, 32 folders deep.
+
+**Thumbs** answer `application/octet-stream`: for each picture there is, 4 bytes (big endian) with the length of a JSON header, `{ id, version, type, size }`, then `size` bytes. One without a picture is left out.
+
+Contents are in `assets/` in the data folder: `blobs/ab/<sha256>` (one copy of equal contents), `thumbs/`, `uploads/`; the database holds the rest, and its backups do not hold the contents. A file is written beside its place, synced and
+renamed. What nothing points at any more (deleted over 30 days ago, a version beyond the 20 kept, an upload untouched for a day) is removed by the hour. An upload that would leave less than 1 GiB free answers `507 disk_full`. Nothing uploaded
+is ever opened, unpacked or run on the server.
 
 ## The phone
 

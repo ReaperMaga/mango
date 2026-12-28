@@ -27,7 +27,7 @@ pnpm version:check                  # every copy of the version agrees (exit 1 i
 
 pnpm nuxt prepare && pnpm vue-tsc --noEmit -p .nuxt/tsconfig.app.json   # typecheck (must be clean)
 pnpm test                                                               # plain Node unit tests in tests/ (must pass)
-pnpm plugins:check && pnpm plugins:build                                # plugins built from src/ (planner): typecheck, then main.js and styles.css
+pnpm plugins:check && pnpm plugins:build                                # plugins built from src/ (planner, asset-browser): typecheck, then main.js, styles.css and the files beside them
 pnpm coordinator:check && pnpm coordinator:build                        # the Orchestrator's coordinator for environments: typecheck, then src-tauri/resources/coordinator.mjs
 cd src-tauri && cargo test && cargo build                               # backend tests, no new warnings
 cd src-tauri && cargo check --target x86_64-pc-windows-msvc             # Windows must keep compiling
@@ -84,7 +84,7 @@ app/
     setup/           GettingStarted: the first-run dialog that installs and signs in to agents
     terminal/        TerminalPanel, TerminalView (xterm.js)
     ui/              the one set of controls: UiButton, IconButton, UiInput, UiSearch, UiTextarea, UiSelect, UiSegmented, UiSwitch, UiCheckbox, UiRadio, UiField; UiMenu, UiDialog, UiStatus (a dot and a word), UiTreeLines, UiFolderIcon, RipenessDot, MangoMark
-  composables/       useBackend.ts (typed IPC + browser mock), useOverlay.ts (HTML layers that hide the browsers' native views), mockGit.ts, mockFiles.ts, mockGithub.ts, mockReleases.ts, useReleaseWatch.ts (keeps the Releases button's mark current), useActionsWatch.ts (the same for the Actions window), panelTabs.ts (the bottom panel's tabs: built-in and plugins'), useGitLogView.ts (the Git log's loading, search and selection), monaco.ts (lazy Monaco + token theme, text-only markdown), editorDocuments.ts (model URIs, reloads as edits, jumps between files), editorCompletion.ts, editorFeel.ts (caret, suggestions), useToolWindows.ts (which tool windows there are, for the panel and its buttons), envView.ts + envActions.ts (an environment as its page and the tool window show it; installs that go on when the page is left), useFileFind.ts, useAutoSave.ts (when the app asks for saves), useIdleCompaction.ts (compacts large chats by themselves, when chosen), windowClose.ts (saves before a window goes), useShortcuts.ts
+  composables/       useBackend.ts (typed IPC + browser mock), useOverlay.ts (HTML layers that hide the browsers' native views), mockGit.ts, mockFiles.ts, mockGithub.ts, mockReleases.ts, mockAssets.ts (the preview's asset collections, their files made in utils/demoAssets.ts), useReleaseWatch.ts (keeps the Releases button's mark current), useActionsWatch.ts (the same for the Actions window), panelTabs.ts (the bottom panel's tabs: built-in and plugins'), useGitLogView.ts (the Git log's loading, search and selection), monaco.ts (lazy Monaco + token theme, text-only markdown), editorDocuments.ts (model URIs, reloads as edits, jumps between files), editorCompletion.ts, editorFeel.ts (caret, suggestions), useToolWindows.ts (which tool windows there are, for the panel and its buttons), envView.ts + envActions.ts (an environment as its page and the tool window show it; installs that go on when the page is left), useFileFind.ts, useAutoSave.ts (when the app asks for saves), useIdleCompaction.ts (compacts large chats by themselves, when chosen), windowClose.ts (saves before a window goes), useShortcuts.ts
   coordinator/       the Orchestrator's coordinator, a plain-Node program that drives a run inside a remote environment: coordinator.ts (the core), main.ts (the
                      program: real adapters as child processes), turn.ts (agent events into a chat's messages), shared.ts (the shared folders on disk),
                      tracker.ts (GitHub through `gh` there), providers.ts (the handoff), preview.ts (the same core in `pnpm dev`); built into src-tauri/resources/coordinator.mjs
@@ -98,7 +98,7 @@ app/
                      agentCalls.ts (which agents a chat can call, and this window's side of the `mango-agents` server)
                      providers.ts (Anthropic-compatible providers: whether a key is saved, never the key; the custom endpoint; DeepSeek's balance)
   plugin-host/       the plugin runtime: types.ts (the public plugin API, the contract), runtime.ts (loading, activating, safe mode), api.ts (the `mango` object),
-                     registry.ts (everything plugins registered), fileHooks.ts (what plugins add to project files, as the app reads it), scope.ts, hooks.ts, ids.ts, semver.ts, data.ts (`mango.data`, saved documents) (plain-Node testable), ui/ (icons, toasts and dialogs, tool windows, tabs, status items)
+                     registry.ts (everything plugins registered), fileHooks.ts (what plugins add to project files, as the app reads it), scope.ts, hooks.ts, ids.ts, semver.ts, data.ts (`mango.data`, saved documents), modules.ts (a plugin's ES modules from their text), fileDrop.ts (who takes files dropped from the system), agentTools.ts (`registerTools`: what is allowed, a call that always ends) + agentToolCalls.ts (a run's servers, taking calls) (plain-Node testable), ui/ (icons, toasts and dialogs, tool windows, tabs, status items)
   types/             ipc.ts (the frontend <-> Rust contract), chat.ts (threads, messages, statuses), modelPicker.ts (what the model picker is given), orchestration.ts (an Orchestrator run: personas, phases, reviews, findings)
   utils/             chatTextRules.ts + timeText.ts + usageWords.ts (words made from any `t`, for the desktop's chatTexts.ts, time.ts and usageSummary.ts and for the phone), mockAgent.ts, demoThreads.ts, diffTabs.ts, commitDiffTabs.ts, gitLog.ts (lane layout, search; plain-Node testable), builtIns.ts (built-in panel tabs, plugins that became part of Mango), fileTabs.ts, decompiledTabs.ts (decompiled source tabs, the server's answer checked; plain-Node testable), browserTabs.ts (tab ids, address normalising), imageFiles.ts, editorModels.ts, autoSave.ts (when open files save themselves; plain-Node testable), reloadEdits.ts, time.ts, paths.ts,
                      shortcuts.ts (keyboard shortcuts as data: defaults, matching, conflicts), notifications.ts (what a notification says),
@@ -151,8 +151,11 @@ src-tauri/src/
   screen.rs          `screen_tool`: whether an environment has the screenshot tool
   coordinator.rs     the Orchestrator's coordinator in an environment (`coordinator_*`): uploads the embedded script when it changed, starts it detached,
                      hands provider keys over on stdin, pause and stop through a control file, whether it is alive
+  plugin_tools.rs    tools plugins give agents (`plugin_tools_mcp`, `plugin_tool_answer`): an MCP server per plugin and chat; the plugin runs the call in the chat's window
   mcp.rs             the user's own MCP servers (`mcp_servers`, `mcp_servers_save`): mcp-servers.json, owner-only, checked on save
   plugins/           plugins (`plugins_*`): install from a git repository (or a folder in one) or a local folder, updates, confined file reads, the official catalog
+  assets.rs, assets/ the Asset Browser's collections on this computer (`assets_*`): the list (folders.rs), what is in one, confined to it (tree.rs),
+                     thumbnails and facts cached in SQLite (looks.rs), copying in and out with progress (copy.rs; target.rs: where to, for agents confined to the project, also in an environment; `mango_cloud/assets.rs` downloads with it)
   plugin_data.rs     plugins' saved documents (`mango.data`, `plugin_data_*`): a SQLite file, a rev per document, a seq per plugin, tombstones; kept when a plugin is removed unless asked
   browser_remote.rs  a remote project's browser: SSH tunnels to the environment's localhost, and the reverse forward for its agents
   local_site.rs      local HTML files in the built-in browser: a read-only loopback server for the project (or file's folder), token-protected, alive while its tab is
@@ -179,7 +182,7 @@ src-tauri/src/
   voice.rs           voice input: pinned Whisper download (SHA-256 checked) and local transcription (candle)
   bin.rs             finding binaries on PATH, `hide_console`
 scripts/try-agent.ts run an adapter against the real CLI
-plugins/             the official plugins (one folder each) and catalog.json, the catalog Settings > Plugins > Browse shows (also compiled in as the offline copy); planner/ is built from its src/,
+plugins/             the official plugins (one folder each) and catalog.json, the catalog Settings > Plugins > Browse shows (also compiled in as the offline copy); planner/ and asset-browser/ are built from their src/,
                      and planner/server/ is the planner server people host themselves (Go, its own module: `go vet ./... && go test ./...` there)
 mobile/              the phone app for iOS and Android (Expo SDK 58, React Native, expo-router): its own package, see mobile/AGENTS.md
 ```
@@ -339,8 +342,18 @@ mobile/              the phone app for iOS and Android (Expo SDK 58, React Nativ
   Everything a plugin registers goes through its scope and is undone when it stops; a plugin's error is caught, logged to it, and never
   breaks the app. Git sources pass `validate.rs` (URL, ref, subpath) before reaching git, and a plugin's files are read only from inside its
   folder. An official plugin is a folder in `plugins/` plus its entry in `plugins/catalog.json` (`tests/officialPlugins.test.ts` checks them).
-  `planner` is built from `plugins/planner/src/`: edit there, never its `main.js` or `styles.css`, then run `pnpm plugins:check` and
-  `pnpm plugins:build` and commit the built files too (`tests/plannerBuild.test.ts` compares them). Its interface changes data only through `src/store.ts`.
+  `planner` and `asset-browser` are built from their `src/`: edit there, never the built files (`main.js`, `styles.css`, and the latter's
+  `viewer.js` and `model.worker.js`), then run `pnpm plugins:check` and `pnpm plugins:build` and commit them too
+  (`tests/plannerBuild.test.ts` compares them). The planner's interface changes data only through `src/store.ts`.
+- The Asset Browser (`plugins/asset-browser/src/`) runs in Mango and in Mango Cloud's dashboard from the same source: what differs is behind
+  `AssetHost` (`host.ts`; `desktop.ts` here, `server/dashboard/app/assets-host/` there), and where files are behind `AssetSource` (`data/`). Files are
+  untrusted: older model formats are parsed in a worker, sizes checked before anything is unpacked (`viewer/formats.ts`, `unity/`), and nothing in a file is ever fetched
+  from the web. Nothing may hold the window: thumbnails are made one at a time and only copied once the graphics card is done (`drawn` in `viewer/stage.ts`),
+  lists draw only what is in view. Its words are in English, German and Russian (`i18n/`; `tests/assetBrowserWords.test.ts`).
+- Plugins' tools for agents (`mango.agents.registerTools`, `plugin_tools.rs`): served as `mango-agents` is, on 127.0.0.1 with a secret URL per chat
+  and server, kept while the tools stay the same (a new one would restart a kept CLI). Arguments and answers are bounded, only real raster
+  pictures pass, and every way a call can go silent ends it. The Asset Browser's (`plugins/asset-browser/src/agent/`) never change what the
+  person's tab shows; `save_assets` writes only through `assets/target.rs`, which lets nothing out of the chat's folder.
 - Plugins' file hooks (`ui.files`, `plugin-host/fileHooks.ts`) run per row inside computeds: call them only through
   that file, which guards them and reports outside the computed. A companion (Unity's `.meta`) must never be separated
   from its entry: whatever in Mango renames or deletes project entries goes through `stores/files.ts` (`renameEntry`, `companionPaths` + `deleteEntry`), which uses `utils/companions.ts`.

@@ -9,7 +9,7 @@
 //!   and the agent. Like the desktop tunnel it serves only requests addressed to itself, from
 //!   pages on this computer's loopback.
 //! - **Agent tools.** The agent runs inside the environment, where Mango's MCP servers on this
-//!   computer's 127.0.0.1 (`mango-browser`, `mango-agents`) are out of reach. [`agent_port`] keeps one
+//!   computer's 127.0.0.1 (`mango-browser`, `mango-agents`, `mango-plugins`) are out of reach. [`agent_port`] keeps one
 //!   `ssh -N -R` per environment and server that forwards back to it: on a master, to a unix socket of
 //!   the SSH user (mode 0600) that an Incus proxy device named after the server exposes inside the
 //!   instance as `127.0.0.1:<port>`; in a joined environment SSH lands inside already, so the forward is

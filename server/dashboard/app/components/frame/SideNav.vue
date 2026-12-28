@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ChevronsUpDown, House, LogOut, MonitorSmartphone, Package, Server, Settings, SquareKanban, UserRound, Users } from 'lucide-vue-next'
+import { ChevronsUpDown, House, LogOut, MonitorSmartphone, Package, PackageOpen, Server, Settings, SquareKanban, UserRound, Users } from 'lucide-vue-next'
 import type { MenuItem } from '~/types/ui'
 import { useWorkspace } from '~/stores/workspace'
+import { useAssets } from '@/stores/assets'
 import { useSession } from '@/stores/session'
 import { reason } from '@/api/errors'
 import { cap } from '@/utils/account'
@@ -9,6 +10,7 @@ import { cap } from '@/utils/account'
 /** Where to go, and who is signed in. Members see only the pages that have something for them. */
 const { t } = useI18n()
 const session = useSession()
+const assets = useAssets()
 const ws = useWorkspace()
 const route = useRoute()
 
@@ -16,6 +18,7 @@ const pages = computed(() => [
   { to: '/', icon: House, label: t('dashboard.nav.overview') },
   { to: '/environments', icon: Server, label: t('envs.common.title') },
   { to: '/lore', icon: Package, label: t('dashboard.nav.lore') },
+  { to: '/assets', icon: PackageOpen, label: t('dashboard.nav.assets'), percent: assets.percent },
   { to: '/planner', icon: SquareKanban, label: t('dashboard.nav.planner') },
   ...(session.admin ? [{ to: '/people', icon: Users, label: t('dashboard.nav.people') }] : []),
   { to: '/devices', icon: MonitorSmartphone, label: t('dashboard.nav.devices') },
@@ -23,6 +26,17 @@ const pages = computed(() => [
 ])
 const here = (to: string) => (to === '/' ? route.path === '/' : route.path === to || route.path.startsWith(`${to}/`))
 
+/** Files on their way end with the sign-in: asked first. */
+function askSignOut() {
+  if (!assets.busy) return void signOut()
+  ws.confirm = {
+    title: t('dashboard.assets.signOutTitle'),
+    body: assets.uploading ? t('dashboard.assets.signOutUploads') : t('dashboard.assets.signOutDownload'),
+    label: t('dashboard.nav.signOut'),
+    danger: true,
+    run: () => void signOut(),
+  }
+}
 async function signOut() {
   try {
     await session.signOut()
@@ -33,7 +47,7 @@ async function signOut() {
 }
 const items = computed<MenuItem[]>(() => [
   { label: t('dashboard.settings.account'), icon: UserRound, onSelect: () => void navigateTo('/settings') },
-  { label: t('dashboard.nav.signOut'), icon: LogOut, divider: true, onSelect: signOut },
+  { label: t('dashboard.nav.signOut'), icon: LogOut, divider: true, onSelect: askSignOut },
 ])
 </script>
 
@@ -47,9 +61,10 @@ const items = computed<MenuItem[]>(() => [
       </span>
     </NuxtLink>
     <nav class="sn__nav" :aria-label="t('dashboard.nav.label')">
-      <NuxtLink v-for="p in pages" :key="p.to" :to="p.to" class="m-row m-row--end0" active-class="" exact-active-class="" :aria-current="here(p.to) ? 'page' : undefined">
+      <NuxtLink v-for="p in pages" :key="p.to" :to="p.to" class="m-row" :class="{ 'm-row--end0': p.percent == null }" active-class="" exact-active-class="" :aria-current="here(p.to) ? 'page' : undefined">
         <component :is="p.icon" aria-hidden="true" />
         <span class="m-cut">{{ p.label }}</span>
+        <span v-if="p.percent != null" class="m-row__e tabular" :aria-label="t('dashboard.assets.uploaded', { n: p.percent })">{{ p.percent }} %</span>
       </NuxtLink>
     </nav>
     <UiMenu v-if="session.me" class="sn__me" :items="items" placement="top-start" :width="220" :label="t('dashboard.nav.account')">

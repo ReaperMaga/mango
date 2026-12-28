@@ -93,6 +93,93 @@ async fn answers_and_what_they_mean() {
     assert!(matches!(gone, Err(Fail::Offline(_))));
 }
 
+#[test]
+fn asset_ids_in_a_path() {
+    use super::assets::file_path;
+    assert_eq!(file_path("ast_1", "ver-2").as_deref(), Some("/api/assets/files/ast_1/ver-2"));
+    for (entry, version) in [("../people", "x"), ("a", ""), ("a/b", "c"), ("a", "b?c=1"), ("a", "%2e%2e")] {
+        assert!(file_path(entry, version).is_none(), "{entry} {version}");
+    }
+}
+
+#[tokio::test]
+async fn assets_go_to_the_disk_whole_or_not_at_all() {
+    use super::assets::save;
+    let dir = std::env::temp_dir().join(format!("mango-cloud-assets-{}", uuid::Uuid::new_v4()));
+    let (url, t) = serve(vec![
+        r#"200 OK|{"url":"http://127.0.0.1:1/api/assets","token":"mga_x"}"#,
+        r#"200 OK|{"url":"http://assets.example.com","token":"mga_x"}"#,
+        "200 OK|first",
+        "200 OK|second",
+        "302 Found\r\nlocation: http://127.0.0.1:1/steal|",
+        r#"404 Not Found|{"error":{"code":"no_entry","message":"It was deleted."}}"#,
+        r#"401 Unauthorized|{"error":{"code":"unauthorized","message":"no"}}"#,
+        "200 OK|never kept",
+    ]);
+    let http = Http::new(&url, Some("mgs_secret".into())).unwrap();
+    assert_eq!(http.access("/api/assets/token").await.unwrap()["token"], "mga_x");
+    assert!(http.access("/api/assets/token").await.is_err(), "a token for plain http elsewhere is not taken");
+
+    let jobs = crate::assets::Jobs::default();
+    let job = jobs.begin("j", |_| {});
+    let to = dir.join("Props/Crates");
+    let get = |name: &'static str, replace: bool| save(&http, &job, "/api/assets/files/e/v", to.to_str().unwrap().into(), name.into(), replace);
+    let kept = || std::fs::read_to_string(to.join("a.png")).unwrap();
+    assert_eq!(get("a.png", false).await, Ok(true));
+    assert_eq!(kept(), "first");
+    assert_eq!(get("a.png", false).await, Ok(false), "taken: the server is not even asked");
+    assert_eq!(get("a.png", true).await, Ok(true));
+    assert_eq!(kept(), "second");
+    assert!(get("a.png", true).await.is_err(), "a redirect is not followed");
+    assert_eq!(get("a.png", true).await.unwrap_err(), "It was deleted.");
+    assert!(get("a.png", true).await.unwrap_err().contains("Connect it again"));
+    jobs.cancel("j");
+    assert_eq!(get("b.png", false).await.unwrap_err(), "Cancelled.");
+    assert_eq!(kept(), "second");
+    assert_eq!(std::fs::read_dir(&to).unwrap().count(), 1, "nothing half done is left");
+    // The last answer was never asked for: end the server's wait.
+    let _ = Http::new(&url, None).unwrap().ask(Method::GET, "/", None).await;
+    let sent = t.join().unwrap();
+    assert!(sent[2].starts_with("GET /api/assets/files/e/v ") && sent[2].to_lowercase().contains("authorization: bearer mgs_secret"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
+async fn windows_share_one_asset_token() {
+    use super::assets::{AssetAccess, Who};
+    let saved = |device: &str| Saved {
+        url: "https://m.example.com".into(),
+        me: Me { id: "per_1".into(), handle: "maria".into(), name: "Maria".into(), role: "member".into() },
+        device_id: device.into(),
+        public_key: String::new(),
+        sync: Value::Null,
+    };
+    let (access, made) = (AssetAccess::default(), std::sync::atomic::AtomicU32::new(0));
+    let get = |device: &str, refused: Option<&'static str>| {
+        let (who, access, made) = (Who::from(&saved(device)), &access, &made);
+        async move {
+            let ask = async {
+                let n = made.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                Ok::<_, String>(json!({ "url": "https://m.example.com/api/assets", "token": format!("mga_{n}") }))
+            };
+            access.get(who, refused, ask).await.unwrap()["token"].as_str().unwrap().to_string()
+        }
+    };
+    let (a, b) = tokio::join!(get("d1", None), get("d1", None));
+    assert_eq!((a.as_str(), b.as_str()), ("mga_1", "mga_1"), "both have the first one's");
+    let (a, b) = tokio::join!(get("d1", Some("mga_1")), get("d1", Some("mga_1")));
+    assert_eq!((a.as_str(), b.as_str()), ("mga_2", "mga_2"), "refused in both, made anew once");
+    assert_eq!(get("d1", Some("mga_1")).await, "mga_2", "an old one says nothing of this one");
+    assert_eq!(get("d2", None).await, "mga_3", "another sign-in has its own");
+    access.forget().await;
+    assert_eq!(get("d2", None).await, "mga_4");
+    // A failure keeps nothing, not even what was refused.
+    let failed = access.get(Who::from(&saved("d2")), Some("mga_4"), async { Err::<Value, _>("offline") }).await;
+    assert_eq!(failed, Err("offline"));
+    assert_eq!(get("d2", None).await, "mga_5");
+}
+
 /// Ends the server however the test ends.
 struct Running(std::process::Child, PathBuf);
 impl Drop for Running {

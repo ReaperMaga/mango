@@ -1,6 +1,6 @@
 //! Copies of the database, once a day, when asked and before an update changes it. Seven of each are kept, in `backups/` in the data folder.
 //!
-//! Only the database: not Lore's store, and not the SSH key, the list of environments or the certificate beside it.
+//! Only the database: not Lore's store, not the files in the asset collections, and not the SSH key, the list of environments or the certificate beside it.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;

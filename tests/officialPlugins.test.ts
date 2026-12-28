@@ -184,6 +184,7 @@ function fakeApi(id: string) {
       components: {},
       contextMenu: async () => {},
       holdOverlay: () => ({ dispose() {} }),
+      onFileDrop: reg('fileDrops'),
       statusItems: { register: reg('statusItems') },
       settingsPages: { register: reg('settingsPages') },
       menus: { register: reg('menus') },
@@ -194,14 +195,19 @@ function fakeApi(id: string) {
       activeProject: () => '/home/me/project', openProjects: () => ['/home/me/project'], workdir: () => '/home/me/project',
       onProjectChange: reg('projectChange'), openFile() {}, openBrowser() {}, openTerminal() {},
     },
-    files: { read: async () => '', write: async () => {}, list: async () => [], onChange: reg('filesChange') },
+    files: { pick: async () => [], read: async () => '', write: async () => {}, list: async () => [], onChange: reg('filesChange') },
     git: { status: async () => null, refresh: async () => {} },
-    agents: { registerMcpServer: reg('mcp'), appendSystemPrompt: reg('systemPrompt') },
+    agents: { registerMcpServer: reg('mcp'), registerTools: reg('agentTools'), appendSystemPrompt: reg('systemPrompt') },
     settings: { get: (k: string) => settings[k], set: (k: string, v: unknown) => { settings[k] = v }, all: () => ({ ...settings }), onChange: reg('settingsChange') },
     storage: { get: (k: string) => store.get(k), set: (k: string, v: unknown) => { store.set(k, v) }, delete: (k: string) => { store.delete(k) }, keys: () => [...store.keys()] },
     data: { list: async () => [], get: async () => null, write: async () => [], changes: async () => ({ seq: 0, docs: [] }), onChange: reg('dataChange') },
     events: { on: reg('events'), emit() {} },
-    assets: { text: async () => '', url: async () => '' },
+    server: {
+      current: () => null, plannerAccess: async () => { throw new Error('not connected') }, assetsAccess: async () => { throw new Error('not connected') },
+      registerService: reg('serverServices'),
+    },
+    backend: { call: async () => { throw new Error('not here') }, on: async () => ({ dispose() {} }) },
+    assets: { text: async () => '', url: async () => '', module: async () => ({}) },
     log: { info() {}, warn() {}, error() {} },
     onDispose: (fn: () => void) => { disposers.push(fn) },
     onBeforeClose: reg('beforeClose'),
@@ -214,6 +220,7 @@ const expected: Record<string, string[]> = {
   'secret-guard': ['beforeSend'],
   'unity': ['fileFilters', 'fileCompanions', 'fileIcons', 'fileLanguages', 'toolWindows', 'statusItems', 'menus', 'commands', 'systemPrompt', 'turnEnd'],
   'planner': ['tabs', 'navItems', 'shortcuts', 'commands', 'menus', 'dataChange', 'projectChange'],
+  'asset-browser': ['tabs', 'navItems', 'shortcuts', 'commands', 'serverServices', 'agentTools'],
 }
 
 test('every entry module exports activate, which registers what the plugin is for', async () => {

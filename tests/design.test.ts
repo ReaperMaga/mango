@@ -35,7 +35,7 @@ function read(path: string): Source {
   }
 }
 
-const app = ['app', 'plugins/planner/src', 'server/dashboard/app', 'server/dashboard/shims'].flatMap(d => walk(join(root, d))).map(read)
+const app = ['app', 'plugins/planner/src', 'plugins/asset-browser/src', 'server/dashboard/app', 'server/dashboard/shims'].flatMap(d => walk(join(root, d))).map(read)
 
 /** File -> why it may break the rule. */
 const ALLOWED: Record<string, Record<string, string>> = {

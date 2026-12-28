@@ -1,4 +1,4 @@
-//! What Mango's own MCP servers share (`browser_mcp`, `agents_mcp`): a small HTTP/1.1 server on
+//! What Mango's own MCP servers share (`browser_mcp`, `agents_mcp`, `plugin_tools`): a small HTTP/1.1 server on
 //! 127.0.0.1 speaking MCP's streamable HTTP transport with JSON responses only, and the JSON-RPC
 //! around the tools.
 //!
@@ -13,6 +13,9 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
+/// Text that is the server's own, or came from a plugin.
+pub(crate) type Words = std::borrow::Cow<'static, str>;
+
 /// One of Mango's MCP servers.
 pub(crate) trait Service: Send + Sync + 'static {
     /// What a token stands for (a chat).
@@ -20,7 +23,7 @@ pub(crate) trait Service: Send + Sync + 'static {
     /// The session behind a secret path, or None (the request gets a 404).
     fn session(&self, token: &str) -> Option<Self::Session>;
     /// The server's name, its title and its `instructions` for the agent.
-    fn info(&self, session: &Self::Session) -> (&'static str, &'static str, &'static str);
+    fn info(&self, session: &Self::Session) -> (Words, Words, Words);
     /// The `tools/list` answer.
     fn tools(&self, session: &Self::Session) -> Value;
     /// Run one tool: its content blocks, or an error text the agent reads (`isError`).

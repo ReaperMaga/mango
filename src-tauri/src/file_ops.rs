@@ -28,7 +28,7 @@ impl FsDeleted {
 }
 
 /// The repository's own data.
-fn is_repo_data(name: &str) -> bool {
+pub(crate) fn is_repo_data(name: &str) -> bool {
     let name = name.trim_end_matches(['.', ' ']);
     name.eq_ignore_ascii_case(".git") || name.eq_ignore_ascii_case(".plastic")
 }
@@ -119,7 +119,7 @@ fn beside(dir: &str, name: &str) -> String {
     }
 }
 
-fn failed(what: &str, e: &std::io::Error) -> String {
+pub(crate) fn failed(what: &str, e: &std::io::Error) -> String {
     match e.kind() {
         std::io::ErrorKind::PermissionDenied => format!("Could not {what}: access was denied (read-only, or in use by another program)"),
         _ => format!("Could not {what}: {e}"),
@@ -151,7 +151,7 @@ pub(crate) fn rename(root: &str, path: &str, name: &str) -> Result<(), String> {
 
 /// A rename that fails when the new name is taken. A change of case alone works.
 #[cfg(windows)]
-fn move_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(crate) fn move_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows::core::PCWSTR;
     use windows::Win32::Storage::FileSystem::{MoveFileExW, MOVE_FILE_FLAGS};
@@ -175,7 +175,7 @@ fn move_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
 
 /// A rename that fails when the new name is taken. A change of case alone works.
 #[cfg(unix)]
-fn move_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(crate) fn move_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::MetadataExt;
 
     if let Ok(there) = fs::symlink_metadata(to) {
@@ -258,7 +258,12 @@ pub(crate) fn delete(
 /// Show an entry in the system's file manager ("" is the project folder). Nothing is ever opened with its own program.
 fn reveal(root: &str, path: &str) -> Result<(), String> {
     let (at, is_project) = if path.is_empty() { (resolve(root, "")?.1, true) } else { (existing(root, path)?.0, false) };
-    let mut cmd = file_manager(&at, is_project)?;
+    show(&at, is_project)
+}
+
+/// Show `at` in the system's file manager: itself among what is beside it, or a folder opened (`inside`).
+pub(crate) fn show(at: &Path, inside: bool) -> Result<(), String> {
+    let mut cmd = file_manager(at, inside)?;
     crate::bin::hide_console(&mut cmd);
     let mut child = cmd.spawn().map_err(|e| format!("Could not open the file manager: {e}"))?;
     // Explorer's exit code says nothing; waiting only reaps it.

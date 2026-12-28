@@ -2,6 +2,7 @@ import type { Ref } from 'vue'
 import type { UnlistenFn } from '@tauri-apps/api/event'
 import type { Attachment } from '~/types/chat'
 import { call, isTauri, pickFiles } from '~/composables/useBackend'
+import { elementAt, pluginTakesDrop } from '~/plugin-host/ui/fileDrops'
 import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, blobToBase64, formatSize, makeThumb, pastedName } from '~/utils/attachments'
 import { baseName } from '~/utils/paths'
 
@@ -123,10 +124,9 @@ export function useAttachmentInput(
   function overZone(pos: { x: number; y: number }) {
     const zone = (formEl.value?.closest('[data-drop-zone]') ?? formEl.value) as HTMLElement | null
     if (!zone) return false
-    const x = pos.x / window.devicePixelRatio
-    const y = pos.y / window.devicePixelRatio
-    // A scroll container or dialog may cover part of the zone. Only the visible input takes the drop.
-    return zone.contains(document.elementFromPoint(x, y))
+    // A scroll container or dialog may cover part of the zone. Only the visible input takes the drop, and not a plugin's part of it.
+    const there = elementAt(pos)
+    return zone.contains(there) && !pluginTakesDrop(there)
   }
   onMounted(async () => {
     if (!isTauri()) return

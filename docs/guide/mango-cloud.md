@@ -1,6 +1,6 @@
 # Mango Cloud
 
-Mango Cloud is a program you can install on a Linux server of your own. It keeps in one place what is worth sharing between your computers, your phone and your team: the list of [environments](./environments), a [Lore](./lore) server, and the Planner's shared boards. It has a dashboard in the browser.
+Mango Cloud is a program you can install on a Linux server of your own. It keeps in one place what is worth sharing between your computers, your phone and your team: the list of [environments](./environments), a [Lore](./lore) server, the Planner's shared boards, and collections of game assets. It has a dashboard in the browser.
 
 **It is optional.** Mango works fully without it, and everything on your computer keeps working while the server can't be reached.
 
@@ -102,6 +102,18 @@ The address in the browser names the place you are at, so you can send it to som
 ## Planner
 
 With the [Planner plugin](https://github.com/ReaperMaga/mango/tree/main/plugins/planner/) installed, **Connect** in its row connects it to the server's shared boards. There is no token to paste. A planner server of its own still works with an address and a token, under **Settings > Planner server**.
+
+## Assets
+
+Collections of models, textures, sounds and other files that a team shares. In Mango they open with the [Asset Browser plugin](https://github.com/ReaperMaga/mango/tree/main/plugins/asset-browser/); on the dashboard's **Assets** page everyone with an account gets to theirs in the browser, on a phone too.
+
+- Everyone can make a collection. **Share** adds people by name, each as **Can view**, **Can edit** or **Can manage**, or opens it to everyone on the server. Admins can manage every collection.
+- Add files with **Add files**, by dropping files or whole folders, or by pasting. Uploads go on while you look at other pages of the dashboard, not after you close it.
+- Models, pictures, sounds, videos and text open in the page. **Download** saves one file as it is, and several files or a folder as a zip.
+- On a phone a tap opens a file; hold one to select several.
+- The address names the folder or file you are at, so you can send it to someone who is in the collection.
+
+The daily backup does not contain these files: copy the server's `assets` folder yourself.
 
 ## Updates
 

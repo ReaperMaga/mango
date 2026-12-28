@@ -14,6 +14,7 @@ import { mcpServersForRun } from '~/utils/mcpServers'
 import { screenFinder } from '~/agents/screen'
 import { resolveIn, worktreeCommands } from '~/agents/workdir'
 import { t } from '~/i18n'
+import { pluginToolsFor } from '~/plugin-host/agentToolCalls'
 import { emitAgentEvent, pluginMcpFor, pluginSystemPrompt } from '~/plugin-host/registry'
 import { decideApproval, insideRoot, protectedPath, rulesApply, writtenPaths, type RuleDecision } from '~/utils/approvalRules'
 import { enforcesReadOnly } from '~/utils/runCapabilities'
@@ -785,21 +786,23 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
     const readOnly = !!teamRun && (teamRun.workflow?.readOnly || teamRun.settings.planFirst && thread.team?.persona !== 'casting' &&
       (!teamRun.plan || teamRun.plan.approved !== teamRun.plan.revision))
     if (readOnly && !enforcesReadOnly(thread)) throw new Error('Choose Codex for read-only execution.')
-    const [browserMcp, userMcp, agentsMcp, screenMcp] = readOnly ? [null, [], null, null] as const : await Promise.all([
+    const runContext = { threadId, agent: thread.agent, projectPath: (store.rootOf(threadId) ?? thread).projectPath, workdir }
+    const [browserMcp, userMcp, agentsMcp, screenMcp, toolsMcp] = readOnly ? [null, [], null, null, []] as const : await Promise.all([
       browserToolsFor(store, threadId),
-      userMcpFor(thread.agent, (store.rootOf(threadId) ?? thread).projectPath),
+      userMcpFor(thread.agent, runContext.projectPath),
       agentsToolsFor(thread),
       screenToolFor(workdir),
+      pluginToolsFor(runContext),
     ])
     // Plugins' servers come after the user's (a name the user has, or the browser's, stays theirs). Their
     // env values and headers are secrets like the user's: the adapters put them in the CLI's environment.
-    // A remote project gets none: like the user's global servers, they would start in the wrong place.
+    // A remote project gets none: like the user's global servers, they would start in the wrong place. Plugins' tools run
+    // here, and are reached from there as Mango's own are.
     const pluginMcp = place.remote || readOnly ? [] : pluginMcpFor(thread.agent, [...userMcp.map(s => s.name), ...(browserMcp ? [browserMcp.name] : []), ...(agentsMcp ? [agentsMcp.name] : [])])
     // `mango-…` names are Mango's own: no user server can take this one's.
-    const mcpServers = [...(agentsMcp ? [agentsMcp] : []), ...(screenMcp ? [screenMcp] : []), ...userMcp, ...pluginMcp]
-    const pluginPrompt = readOnly ? '' : pluginSystemPrompt({
-      threadId, agent: thread.agent, projectPath: (store.rootOf(threadId) ?? thread).projectPath, workdir,
-    })
+    const pluginTools = toolsMcp.filter(s => !userMcp.some(u => u.name.toLowerCase() === s.name.toLowerCase()))
+    const mcpServers = [...(agentsMcp ? [agentsMcp] : []), ...(screenMcp ? [screenMcp] : []), ...userMcp, ...pluginMcp, ...pluginTools]
+    const pluginPrompt = readOnly ? '' : pluginSystemPrompt(runContext)
     // An Orchestrator persona's standing instructions come first. Both adapters key a kept process on this text
     // (Claude's `processKey`, Codex's `startup`), so a persona edited while its run was paused never runs on the old one.
     // On Claude Code's command line it is one line: a CLI installed as a Windows batch file refuses line breaks.

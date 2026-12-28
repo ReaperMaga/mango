@@ -35,7 +35,16 @@ const WHOLE_BODY_TIMEOUT: Duration = Duration::from_secs(60);
 /// The largest body, for everything but [`LONG_BODIES`]: strangers may send these.
 const MAX_BODY: usize = 64 << 10;
 /// Routes with bodies of any size a limit of their own allows. They ask who is asking once more when the body is there.
-const LONG_BODIES: [&str; 2] = ["/api/call/{command}", "/planner/v1/write"];
+const LONG_BODIES: [&str; 8] = [
+    "/api/call/{command}",
+    "/planner/v1/write",
+    "/api/assets/collections/{collection}/files",
+    "/api/assets/collections/{collection}/move",
+    "/api/assets/collections/{collection}/delete",
+    "/api/assets/collections/{collection}/restore",
+    "/api/assets/entries/{entry}/look",
+    "/api/assets/uploads/{upload}",
+];
 
 /// Every route of the server.
 pub fn router(state: AppState) -> Router {
@@ -45,6 +54,7 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::oidc::router())
         .merge(crate::lore::router())
         .merge(crate::planner::router())
+        .merge(crate::assets::router())
         .merge(crate::envs::router())
         .merge(crate::backup::router())
         .merge(crate::server::router())
@@ -286,7 +296,25 @@ mod tests {
         let write = r#"{"mutationId":"m","ops":[]}"#.to_string();
         let revoked = || s.sql("DELETE FROM planner_tokens", &[]);
         answers.push(("write", held(&s, &As::Token("mgp_x".into()), "POST", "/planner/v1/write", write, revoked).await));
-        let refused = [("/api/invites", 403), ("/api/people/per_eve0", 403), ("/api/call/env_hosts", 401), ("/api/sync/envs/a", 403), ("write", 401)];
+
+        s.sql("INSERT INTO asset_tokens (hash, device_id, person_id, created_at) VALUES (?1, 'dev_mia', ?2, 1)", &[&crate::auth::hash("mga_x"), &mia]);
+        let plugin = As::Token("mga_x".into());
+        let (_, made) = s.ask(&plugin, "POST", "/api/assets/collections", r#"{"name":"Props"}"#).await;
+        let props = format!("/api/assets/collections/{}", made["id"].as_str().unwrap());
+        let out = || s.sql("UPDATE asset_people SET access = 'view'", &[]);
+        answers.push(("file", held(&s, &plugin, "PUT", &format!("{props}/files?name=a.png"), "bytes".into(), out).await));
+        let revoked = || s.sql("DELETE FROM asset_tokens", &[]);
+        answers.push(("delete", held(&s, &plugin, "POST", &format!("{props}/delete"), r#"{"ids":[]}"#.into(), revoked).await));
+
+        let refused = [
+            ("/api/invites", 403),
+            ("/api/people/per_eve0", 403),
+            ("/api/call/env_hosts", 401),
+            ("/api/sync/envs/a", 403),
+            ("write", 401),
+            ("file", 403),
+            ("delete", 401),
+        ];
         assert_eq!((answers, invites()), (refused.to_vec(), 0));
     }
 }

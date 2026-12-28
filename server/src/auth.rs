@@ -34,7 +34,7 @@ pub(crate) use limits::{DEVICE_START, INVITE};
 pub use limits::Auth;
 pub use people::{rename, reset_password, setup_code};
 pub(crate) use people::{accept_invite, add_person, add_session, after_end, end_sign_ins, find_invite, is_free, profile, signed_in, valid_handle, valid_name, NewPerson};
-pub(crate) use secrets::{hash, now_ms, token};
+pub(crate) use secrets::{hash, id, now_ms, token};
 
 pub const SCHEMA: crate::db::Schema = crate::db::Schema { module: "auth", steps: &["
 -- A deleted person's row stays: their handle is never given out again, and old boards still name them.

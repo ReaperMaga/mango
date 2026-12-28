@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import ConfirmDialog from '~/components/ConfirmDialog.vue'
+import { useAssets } from '@/stores/assets'
 import { useSession } from '@/stores/session'
 
 const { t } = useI18n()
 const session = useSession()
+const assets = useAssets()
+/** The Asset Browser's toasts, menus and questions: on every page, as uploads go on while another one is open. */
+const AssetLayers = defineAsyncComponent(() => import('~/plugin-host/ui/PluginLayers.vue'))
 const router = useRouter()
 const route = useRoute()
 
@@ -31,4 +35,5 @@ useNuxtApp().hook('page:finish', () => {
     <NuxtPage />
   </NuxtLayout>
   <ConfirmDialog />
+  <AssetLayers v-if="assets.running" />
 </template>

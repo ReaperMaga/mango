@@ -1,4 +1,4 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. e6ccbd5c72059a86bbc634a7d44452a6
+// Built from app/ by `pnpm coordinator:build`. Do not edit. 39a4679097cc8c4791cb4dea45634069
 // Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/screen.ts app/agents/workdir.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/verificationContext.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/coordinator/workspaceRunner.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/chatSaves.ts app/utils/criterionEvidence.ts app/utils/envPath.ts app/utils/envShared.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/orchestratorView.ts app/utils/runAssignments.ts app/utils/runCapabilities.ts app/utils/runCi.ts app/utils/runDecisions.ts app/utils/runEvidence.ts app/utils/runFacts.ts app/utils/runInbox.ts app/utils/runKnowledge.ts app/utils/runObservations.ts app/utils/runRecord.ts app/utils/runRedaction.ts app/utils/runReviewImpact.ts app/utils/runTasks.ts app/utils/runUnattended.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/workerWorktrees.ts
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { accessSync, chmodSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, statfsSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
@@ -4635,22 +4635,22 @@ var OUTPUT_CAP = 2e4;
 var DIFF_LINE_CAP = 1500;
 var SIGN_IN_HINT = "OpenCode has no credentials for this model. Run `opencode auth login` in a terminal (Settings > Agents), or pick a free model.";
 /** What each mode asks of OpenCode: the `permission` of its config. Exported for the tests. */
-function opencodePermission(mode, readDirs = [], browser) {
+function opencodePermission(mode, readDirs = [], browser, servers = []) {
 	const permission = {
 		edit: mode === "plan" ? "deny" : mode === "ask" ? "ask" : "allow",
 		bash: mode === "auto" ? "allow" : "ask"
 	};
 	const dirs = readDirs.filter((d) => d && !/[*?]/.test(d)).map((d) => `${d.replace(/[\\/]+$/, "")}/*`);
 	if (dirs.length) permission.external_directory = Object.fromEntries(dirs.map((d) => [d, "allow"]));
-	if (browser && mode !== "auto") {
-		permission[`${browser.name}_*`] = "ask";
-		for (const tool of browser.readOnlyTools) permission[`${browser.name}_${tool}`] = "allow";
+	if (mode !== "auto") for (const server of [...browser ? [browser] : [], ...servers]) {
+		permission[`${server.name}_*`] = "ask";
+		for (const tool of server.readOnlyTools) permission[`${server.name}_${tool}`] = "allow";
 	}
 	return permission;
 }
 /** The `OPENCODE_CONFIG_CONTENT` of a run. Exported for the tests. */
-function opencodeConfig(mode, readDirs = [], browser) {
-	const permission = opencodePermission(mode, readDirs, browser);
+function opencodeConfig(mode, readDirs = [], browser, servers = []) {
+	const permission = opencodePermission(mode, readDirs, browser, servers);
 	const agentRules = {
 		edit: permission.edit,
 		bash: permission.bash
@@ -4663,6 +4663,10 @@ function opencodeConfig(mode, readDirs = [], browser) {
 		}
 	});
 }
+var askingServers = (servers) => servers.flatMap((s) => s.transport === "http" && s.asks ? [{
+	name: s.name,
+	readOnlyTools: s.readOnlyTools ?? []
+}] : []);
 function capTail(text) {
 	return text.length > OUTPUT_CAP ? `… earlier output cut\n${text.slice(-2e4)}` : text;
 }
@@ -5838,7 +5842,7 @@ function run$1(options) {
 			if (promptDone && code === 0) return finish("done");
 			finish("error", lastStderr ? `OpenCode stopped: ${lastStderr}` : `OpenCode exited unexpectedly${code === null ? "" : ` (code ${code})`}.`);
 		}
-	}, { OPENCODE_CONFIG_CONTENT: opencodeConfig(mode, options.readDirs ?? [], options.browserMcp) }).then((t) => {
+	}, { OPENCODE_CONFIG_CONTENT: opencodeConfig(mode, options.readDirs ?? [], options.browserMcp, askingServers(options.mcpServers ?? [])) }).then((t) => {
 		transport = t;
 		if (stopRequested || ended) {
 			t.kill().catch(() => {});

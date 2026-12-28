@@ -3,12 +3,13 @@
 //!
 //! The token lives in the OS keychain under the app's identifier, like a provider's key (`providers.rs`), and goes
 //! nowhere but to the server: not to a file, a log, a message or the webview, except the Planner's own token, which the
-//! server makes for the plugin (`mango_cloud_planner`). Every request is made here, over https (plain http only to this
+//! server makes for the plugin (`mango_cloud_planner`), and the Asset Browser's likewise. Every request is made here, over https (plain http only to this
 //! computer), and never follows a redirect, which could carry the token elsewhere.
 //!
 //! What is not secret is in `mango-cloud.json`: the address, who signed in, this computer's public key and the sync's
 //! notes, which belong to the page (`app/utils/serverEnvs.ts`) and are only kept here.
 
+mod assets;
 mod envs;
 #[cfg(test)]
 mod tests;
@@ -23,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+pub use assets::*;
 pub use envs::*;
 
 const FILE: &str = "mango-cloud.json";
@@ -38,6 +40,7 @@ pub struct MangoCloudState {
     /// Held while `mango-cloud.json` changes.
     file: Mutex<()>,
     pending: Mutex<Option<Pending>>,
+    assets: assets::AssetAccess,
 }
 
 /// A sign-in waiting to be allowed in the browser. The device code is a secret too: whoever has it gets the token.
@@ -229,16 +232,31 @@ impl Http {
         self.url.split_once("://").map_or(&self.url, |(_, h)| h)
     }
 
-    async fn ask(&self, method: Method, path: &str, body: Option<Value>) -> Result<Value, Fail> {
-        let mut req = self.client.request(method, format!("{}{path}", self.url)).header("Accept", "application/json");
-        if let Some(t) = &self.token {
-            req = req.header("Authorization", format!("Bearer {t}"));
+    /// A request to the server, with the token.
+    fn request(&self, method: Method, path: &str) -> reqwest::RequestBuilder {
+        let req = self.client.request(method, format!("{}{path}", self.url));
+        match &self.token {
+            Some(t) => req.header("Authorization", format!("Bearer {t}")),
+            None => req,
         }
+    }
+
+    async fn ask(&self, method: Method, path: &str, body: Option<Value>) -> Result<Value, Fail> {
+        let mut req = self.request(method, path).header("Accept", "application/json");
         if let Some(b) = &body {
             req = req.header("Content-Type", "application/json").body(b.to_string());
         }
         let mut res = req.send().await.map_err(|e| Fail::Offline(self.unreachable(&e)))?;
         let status = res.status();
+        let bytes = self.short(&mut res).await?;
+        if status.is_success() {
+            return serde_json::from_slice(&bytes).map_err(|_| self.stranger());
+        }
+        Err(self.refused(status, &bytes))
+    }
+
+    /// The whole of an answer that is not a file.
+    async fn short(&self, res: &mut reqwest::Response) -> Result<Vec<u8>, Fail> {
         let mut bytes = Vec::new();
         while let Some(chunk) = res.chunk().await.map_err(|_| Fail::Offline(format!("{}'s answer was cut off.", self.host())))? {
             if bytes.len() + chunk.len() > ANSWER_MAX {
@@ -246,19 +264,30 @@ impl Http {
             }
             bytes.extend_from_slice(&chunk);
         }
-        let answer: Option<Value> = serde_json::from_slice(&bytes).ok();
-        if status.is_success() {
-            return answer.ok_or_else(|| self.stranger());
-        }
+        Ok(bytes)
+    }
+
+    /// What an answer other than a success means.
+    fn refused(&self, status: StatusCode, bytes: &[u8]) -> Fail {
         if status == StatusCode::UNAUTHORIZED && self.token.is_some() {
-            return Err(Fail::SignedOut);
+            return Fail::SignedOut;
         }
         // A proxy's error page, a redirect: not the server's own words.
+        let answer: Option<Value> = serde_json::from_slice(bytes).ok();
         let error = answer.as_ref().and_then(|a| a.get("error"));
         match error.and_then(|e| e.get("message")).and_then(Value::as_str).map(str::to_string) {
-            Some(message) => Err(Fail::Refused { status, message, body: answer.unwrap_or_default() }),
-            None if status.is_server_error() => Err(Fail::Offline(format!("{} answered {status}. Mango Cloud may be starting, or stopped.", self.host()))),
-            None => Err(self.stranger()),
+            Some(message) => Fail::Refused { status, message, body: answer.unwrap_or_default() },
+            None if status.is_server_error() => Fail::Offline(format!("{} answered {status}. Mango Cloud may be starting, or stopped.", self.host())),
+            None => self.stranger(),
+        }
+    }
+
+    /// An address and a token of a plugin's own, from the route that makes them.
+    async fn access(&self, path: &str) -> Result<Value, Fail> {
+        let a = self.ask(Method::POST, path, None).await?;
+        match (field::<String>(&a, "url"), field::<String>(&a, "token")) {
+            (Some(url), Some(token)) if Url::parse(&url).is_ok_and(|u| safe(&u)) => Ok(json!({ "url": url, "token": token })),
+            _ => Err(self.stranger()),
         }
     }
 
@@ -442,6 +471,7 @@ pub async fn mango_cloud_wait(app: AppHandle, state: State<'_, MangoCloudState>)
                     }
                     return if cancelled { Ok("cancelled") } else { Err(e) };
                 }
+                state.assets.forget().await;
                 changed(&app);
                 return Ok("connected");
             }
@@ -469,9 +499,13 @@ async fn keep(app: &AppHandle, asked: &Pending, token: String, me: Me, device_id
     .await
 }
 
+/// An id of the server's, safe as a part of a path.
+fn plain_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 80 && id.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c))
+}
+
 fn device_path(id: &str) -> Option<String> {
-    let ok = !id.is_empty() && id.len() <= 80 && id.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c));
-    ok.then(|| format!("/api/devices/{id}"))
+    plain_id(id).then(|| format!("/api/devices/{id}"))
 }
 
 #[tauri::command]
@@ -492,7 +526,7 @@ pub struct Left {
 /// Sign this computer out. The environments it took from the server go from its list: their key goes with the sign-in.
 /// The user's own stay as they are. Works without the server too.
 #[tauri::command]
-pub async fn mango_cloud_disconnect(app: AppHandle) -> Result<Left, String> {
+pub async fn mango_cloud_disconnect(app: AppHandle, state: State<'_, MangoCloudState>) -> Result<Left, String> {
     let left = match Http::of(&app).await {
         Ok((http, saved)) => match device_path(&saved.device_id) {
             Some(path) => match http.ask(Method::DELETE, &path, None).await {
@@ -520,6 +554,7 @@ pub async fn mango_cloud_disconnect(app: AppHandle) -> Result<Left, String> {
         }
     })
     .await?;
+    state.assets.forget().await;
     changed(&app);
     Ok(left)
 }
@@ -590,9 +625,5 @@ async fn look(app: &AppHandle, since: i64) -> Result<Look, Fail> {
 #[tauri::command]
 pub async fn mango_cloud_planner(app: AppHandle) -> Result<Value, String> {
     let (http, _) = Http::of(&app).await?;
-    let a = http.ask(Method::POST, "/api/planner/token", None).await?;
-    match (field::<String>(&a, "url"), field::<String>(&a, "token")) {
-        (Some(url), Some(token)) if Url::parse(&url).is_ok_and(|u| safe(&u)) => Ok(json!({ "url": url, "token": token })),
-        _ => Err(http.stranger().into()),
-    }
+    Ok(http.access("/api/planner/token").await?)
 }

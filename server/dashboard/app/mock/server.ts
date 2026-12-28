@@ -3,6 +3,7 @@ import { setSend } from '@/api/http'
 import { emit, simulateEvents } from '@/api/events'
 import { setLeave } from '@/api/leave'
 import type { Account, Backup, Device, GithubApp, Invite, Joining, LoreStatus, PersonRow, Role, UpdateInfo } from '@/api/types'
+import { simulateAssets } from '@/mock/assets'
 import { createMockLore } from '@/mock/lore'
 import { createMockEnvs } from '~/composables/mockEnvs'
 import type { EnvHost } from '~/types/ipc'
@@ -17,8 +18,9 @@ import type { EnvHost } from '~/types/ipc'
  *   lore-none (it runs, without a repository) · lore-slow (it doesn't answer in time what is asked about a repository)
  *   with update: update-fails, update-byhand (not set up by the installer) · admin (you are not the owner)
  *   update-unseen (checking finds one) · update-unchecked (not looked yet) · check-fails · check-off (it never looks)
+ *   assets-full (nothing can be uploaded) · assets-crawl (uploads take their time)
  *   gh-denied, gh-not-invited, gh-not-member, gh-org-blocked, gh-failed, gh-taken, gh-join: how the next trip to GitHub ends
- * In the console: `mango.set('offline')`, `mango.unset('offline')`, `mango.endSession()`.
+ * In the console: `mango.set('offline')`, `mango.unset('offline')`, `mango.endSession()`, `mango.assetFrom('grace')`.
  * Any password signs in but "wrong"; any setup code works but "wrong". Device codes: ABCD-EFGH (a computer), PHNE-CODE, LORE-CODE.
  */
 const KEY = 'mango.mock'
@@ -296,7 +298,7 @@ export function start() {
     if (p.startsWith('/api/people/')) {
       admin()
       const i = people.findIndex(x => x.id === last)
-      if (method === 'DELETE') { people.splice(i, 1); devices = devices.filter(d => d.person.id !== last); return { unreachable: [] } }
+      if (method === 'DELETE') { people.splice(i, 1); devices = devices.filter(d => d.person.id !== last); void assets.left(last); return { unreachable: [] } }
       if (b.role) people[i]!.role = b.role
       if (b.keep) people[i]!.via = 'invite'
       return { ...people[i] }
@@ -316,6 +318,11 @@ export function start() {
   const send: Send = async (method, path, body) => {
     if (has('offline')) { await wait(150); throw new TypeError('offline') }
     await wait(has('slow') ? 2500 : 60 + Math.random() * 80)
+    // `simulateAssets` answers these.
+    if (path.startsWith('/api/assets')) {
+      const res = await fetch(path, { method })
+      return { status: res.status, body: await res.json() }
+    }
     try {
       const said = await answer(method, path, body ?? {})
       return { status: 200, body: said === undefined ? null : structuredClone(said) }
@@ -345,11 +352,13 @@ export function start() {
 
   setSend(send)
   simulateEvents()
+  const assets = simulateAssets({ people, me: () => me, has })
   Object.assign(window, {
     mango: {
       set: (f: string) => { flags.add(f); save() },
       unset: (f: string) => { flags.delete(f); save() },
-      endSession: () => { me = null },
+      endSession: () => { me = null; assets.endSession() },
+      assetFrom: (handle: string) => void assets.assetFrom(handle),
     },
   })
 }

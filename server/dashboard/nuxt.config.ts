@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { join, posix } from 'node:path'
+import { noFilesBeside } from '../../scripts/build-plugin'
 
 /**
  * Mango Cloud's dashboard. It is the desktop's interface where the two do the same thing: `~` is the desktop's `app/`,
@@ -19,9 +20,12 @@ const REPLACED = [
   'stores/workspace.ts',
   'stores/threads.ts',
   'stores/files.ts',
+  'stores/browser.ts',
+  'stores/git.ts',
   'utils/surface.ts',
   'components/envs/EnvChatDefaults.vue',
   'components/envs/EnvDesktop.vue',
+  'plugin-host/ui/PluginIcon.vue',
 ]
 const named = Object.fromEntries(REPLACED.map(f => [`~/${f.replace(/\.ts$/, '')}`, join(shims, f)]))
 
@@ -42,6 +46,9 @@ const replace = {
   },
 }
 
+/** The Asset Browser is a plugin of the desktop's, written to run here too: `app/assets-host/` is what it runs in. */
+const assetBrowser = join(repo, 'plugins/asset-browser/src')
+
 /** A real server to develop against, instead of the built-in simulation: MANGO_CLOUD=http://127.0.0.1:8080. */
 const server = process.env.MANGO_CLOUD || ''
 const version = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).version as string
@@ -58,7 +65,7 @@ export default defineNuxtConfig({
       { from: '~/composables/useBuildInfo', imports: ['useBuildInfo'] },
     ],
   },
-  alias: { '~': `${shared}/`, ...named },
+  alias: { '~': `${shared}/`, '@asset-browser': assetBrowser, ...named },
   components: [{ path: join(shared, 'components/ui'), prefix: 'Ui' }, { path: '@/components', pathPrefix: false }],
   pinia: { storesDirs: [] },
   css: [
@@ -94,6 +101,11 @@ export default defineNuxtConfig({
     ...(server ? { devProxy: { '/api': { target: `${server}/api`, ws: true, changeOrigin: false } } } : {}),
   },
   hooks: {
+    // The page would fetch ahead whatever its first code may load later. Not the Asset Browser: many never open it.
+    'build:manifest': (manifest) => {
+      const later = /assets-host|asset-browser|PluginLayers/
+      for (const part of Object.values(manifest)) part.dynamicImports = part.dynamicImports?.filter(id => !later.test(id))
+    },
     // One page for every address: the server answers with it.
     'prerender:routes': ({ routes }) => { routes.clear(); routes.add('/') },
     'nitro:init': (nitro) => {
@@ -117,7 +129,8 @@ export default defineNuxtConfig({
   },
   vite: {
     clearScreen: false,
-    plugins: [replace],
+    plugins: [replace, noFilesBeside],
+    worker: { format: 'es', plugins: () => [noFilesBeside] },
     server: { strictPort: true, fs: { allow: [repo] } },
     optimizeDeps: {
       include: ['@xterm/addon-fit', '@xterm/addon-unicode11', '@xterm/addon-web-links', '@xterm/addon-webgl', '@xterm/xterm', 'lucide-vue-next', 'uqr', 'vue-i18n'],

@@ -1,7 +1,7 @@
 # Mango Cloud
 
 One program for a Linux server of your own. It keeps in one place what is worth sharing between your computers, your phone and
-your team: the list of environments, a Lore server, and the Planner's shared boards. It has a dashboard in the browser. Mango
+your team: the list of environments, a Lore server, the Planner's shared boards and collections of assets (models, textures, sounds). It has a dashboard in the browser. Mango
 works fully without it.
 
 You need a server with systemd (Debian 12, Ubuntu 22.04, Fedora 36 or newer; x86_64 or arm64), a domain, and port 443 open. Port 80
@@ -115,15 +115,16 @@ Everything is in `/var/lib/mango-cloud`, readable by the service's user only.
 
 | | |
 |---|---|
-| `mango-cloud.sqlite3` | people, devices, invites, the list of environments and who may use each, the Planner's boards, GitHub's settings |
+| `mango-cloud.sqlite3` | people, devices, invites, the list of environments and who may use each, the Planner's boards, the asset collections without their files' contents, GitHub's settings |
 | `backups/` | copies of that database: one a day (`daily-`), those you ask for (`manual-`), those from before an update (`update-`) and what a newer version had when it was taken back (`undone-`), 7 of each |
 | `ssh/` | the server's own SSH key and the host keys it knows |
 | `environments/` | the environments as the server uses them |
 | `tls/` | the certificate |
 | `oidc/` | the key Lore's tokens are signed with |
 | `lore/` | the Lore server and everything stored in it |
+| `assets/` | the contents of the files in the asset collections, and small pictures of them |
 
-**The backups are of the database only.** They do not hold Lore's store, the SSH key, `environments/` or the certificate, and they are on the same disk. For a real
+**The backups are of the database only.** They do not hold Lore's store, the assets' contents (`assets/`), the SSH key, `environments/` or the certificate, and they are on the same disk. For a real
 backup copy the whole folder to another computer, best with the service stopped. The copies hold the GitHub app's secret: keep
 them as safe as the server.
 
@@ -132,6 +133,9 @@ delete `mango-cloud.sqlite3-wal` and `mango-cloud.sqlite3-shm` beside it, and st
 
 An update brings the database up to date by itself, all of it or nothing. An older Mango Cloud refuses a database a newer one has
 changed: to go back to the older version, also go back to the copy from before the update (`backups/update-…`).
+
+Assets that are deleted stay in `assets/` for 30 days, so they can be brought back, and the last 20 versions of each file. Nothing is added
+that would leave less than 1 GiB free on the disk.
 
 ## A machine was reinstalled
 

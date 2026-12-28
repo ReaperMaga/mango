@@ -32,9 +32,12 @@ static POLICY: LazyLock<HeaderValue> = LazyLock::new(|| {
 fn policy(page: &str) -> String {
     let hashes: String = inline_scripts(page).iter().map(|s| format!(" '{}'", sha256(s))).collect();
     // Styles may be inline: the terminal and Vue's `:style` set them, and they run nothing.
+    // The asset pages open models, pictures and sounds in the browser: decoders for them are WebAssembly (which `wasm-unsafe-eval` allows,
+    // and no `eval`), one of which reads itself from a `data:` address, and what was downloaded or decoded is read and played from
+    // `blob:` addresses of the page's own.
     format!(
-        "default-src 'none'; script-src 'self'{hashes}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; \
-         connect-src 'self'; manifest-src 'self'; worker-src 'self' blob:; base-uri 'none'; form-action 'self' https://github.com; frame-ancestors 'none'"
+        "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'{hashes}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; \
+         connect-src 'self' blob: data:; media-src 'self' blob:; manifest-src 'self'; worker-src 'self' blob:; base-uri 'none'; form-action 'self' https://github.com; frame-ancestors 'none'"
     )
 }
 
@@ -80,7 +83,7 @@ fn content_type(path: &str) -> &'static str {
 }
 
 /// Whether the browser takes gzip.
-fn takes_gzip(headers: &HeaderMap) -> bool {
+pub(crate) fn takes_gzip(headers: &HeaderMap) -> bool {
     headers.get(header::ACCEPT_ENCODING).and_then(|v| v.to_str().ok()).is_some_and(|v| {
         v.split(',').any(|e| {
             let mut parts = e.split(';').map(str::trim);
@@ -106,8 +109,8 @@ pub async fn serve(request: Request) -> Response {
         let cache = if path.starts_with("_nuxt/") && !path.starts_with("_nuxt/builds/") { "public, max-age=31536000, immutable" } else { "no-cache" };
         return answer(file.bytes, file.gzip, content_type(path), cache, gzip);
     }
-    // A missing script must not be answered with a page. Below /lore are repositories, whose names may have a dot.
-    if first == "_nuxt" || (first != "lore" && path.rsplit('/').next().is_some_and(|name| name.contains('.'))) {
+    // A missing script must not be answered with a page. Below /lore are repositories and below /assets files, whose names may have a dot.
+    if first == "_nuxt" || (!matches!(first, "lore" | "assets") && path.rsplit('/').next().is_some_and(|name| name.contains('.'))) {
         return crate::http::not_found();
     }
     match BY_PATH.get("index.html") {
@@ -141,7 +144,8 @@ mod tests {
         let p = policy(page);
         // From `printf 'alert(1)' | openssl dgst -sha256 -binary | base64`.
         assert!(p.contains("'sha256-bhHHL3z2vDgxUt0W3dWQOrprscmda2Y5pLsLg4GF+pI='"), "{p}");
-        assert!(!p.split(';').any(|d| d.contains("script-src") && d.contains("unsafe")));
+        assert!(!p.split(';').any(|d| d.contains("script-src") && (d.contains("'unsafe-inline'") || d.contains("'unsafe-eval'"))));
+        assert!(p.contains("connect-src 'self' blob: data:; media-src 'self' blob:;"), "{p}");
     }
 
     #[test]
@@ -156,6 +160,7 @@ mod tests {
     async fn a_missing_file_is_no_page_but_a_repository_with_a_dot_is_one() {
         let ask = |path: &str| serve(Request::builder().uri(path).body(axum::body::Body::empty()).unwrap());
         assert_eq!(ask("/lore/tools/asset.check").await.status(), StatusCode::OK);
+        assert_eq!(ask("/assets/col_1/crate.glb").await.status(), StatusCode::OK);
         assert_eq!(ask("/people").await.status(), StatusCode::OK);
         assert_eq!(ask("/gone.js").await.status(), StatusCode::NOT_FOUND);
         assert_eq!(ask("/_nuxt/gone.js").await.status(), StatusCode::NOT_FOUND);

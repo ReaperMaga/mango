@@ -5,7 +5,7 @@ import { cliOf } from '~/types/chat'
 import type { AgentEvent, AgentMcpServer } from '~/agents/types'
 import type { ShortcutDef } from '~/utils/shortcuts'
 import type {
-  AgentRunContext, BeforeSendContext, BeforeSendHook, MenuLocation, PluginColorScheme, PluginCodeBlockRenderer, PluginCommand,
+  AgentRunContext, BeforeSendContext, BeforeSendHook, MenuLocation, PluginAgentTools, PluginColorScheme, PluginCodeBlockRenderer, PluginCommand,
   PluginFileCompanion, PluginFileFilter, PluginFileIconProvider, PluginFileLanguage,
   PluginMcpServer, PluginMenuItem, PluginMessageAction, PluginNavItem, PluginPanelTab, PluginShortcut, PluginSlashCommand, PluginServerService, PluginStatusItem,
   PluginTabView, PluginToolWindow, Reactive,
@@ -45,6 +45,8 @@ export const reg = {
   /** `fullId` is `<pluginId>.<id>`: a row on Settings > Mango Cloud. */
   serverServices: shallowReactive<Owned<PluginServerService>[]>([]),
   mcpServers: shallowReactive<Owned<PluginMcpServer>[]>([]),
+  /** `gone` aborts with the plugin: its calls under way end. */
+  agentTools: shallowReactive<Array<Owned<PluginAgentTools> & { gone: AbortController }>>([]),
   systemPrompts: shallowReactive<Array<{ pluginId: string; fullId: string; text: string | ((run: AgentRunContext) => string) }>>([]),
   /** `fullId` is `<pluginId>.<id>`: what `filesView.shown` keeps. */
   fileFilters: shallowReactive<Owned<PluginFileFilter>[]>([]),

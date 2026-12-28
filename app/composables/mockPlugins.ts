@@ -26,7 +26,7 @@ const STORE = 'mango.preview.plugins'
 
 const ROOT = '../../plugins/'
 const texts = import.meta.glob('../../plugins/**/*', { query: '?raw', import: 'default' }) as Record<string, () => Promise<string>>
-const urls = import.meta.glob('../../plugins/**/*.{png,jpg,jpeg,gif,webp,ico,woff,woff2,ttf,otf}', { query: '?url', import: 'default' }) as Record<string, () => Promise<string>>
+const urls = import.meta.glob('../../plugins/**/*.{png,jpg,jpeg,gif,webp,ico,woff,woff2,ttf,otf,wasm}', { query: '?url', import: 'default' }) as Record<string, () => Promise<string>>
 
 async function repoText(path: string): Promise<string | null> {
   const load = texts[ROOT + path]
