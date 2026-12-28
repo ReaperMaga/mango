@@ -102,7 +102,7 @@ A list of your projects, open ones first. A project's row opens its page, and th
 
 ## Mango Cloud
 
-Connects this computer to a [Mango Cloud](./mango-cloud) you or your team run, to share environments, a Lore server and the Planner's boards. It is optional: without one, the page is only a field for the address.
+Connects this computer to a [Mango Cloud](./mango-cloud) you or your team run, to share environments, a Lore server, the Planner's boards and collections of assets. It is optional: without one, the page is only a field for the address.
 
 ## Archive
 

@@ -16,6 +16,19 @@ palette. The name at the top left switches between collections and makes new one
   <kbd>Ctrl/⌘</kbd>, <kbd>Shift</kbd>, the arrow keys, typing a name and dragging over empty ground select as in a file manager.
 - **Save:** to this project or any folder, one file, several, or a folder with everything in it.
 
+## Unity packages
+
+Add a `.unitypackage` and you are asked whether to import its files or to keep it as one file. Importing lists what is in the package:
+choose files and folders, and where they go. Each file keeps its `.meta`, so references between them still work in Unity, and names that some
+system does not allow are changed. A package that is in a collection already has **Import files…** in its preview and its menu. The
+package is unpacked piece by piece, so a large one needs no room in memory, and Unity does not have to be installed.
+
+## Agents
+
+Agents in your chats can search your collections, look at pictures, textures and models (drawn from four sides) and at a sound's
+length and waveform, and save copies into the project. Say what you need, or mention the asset browser. What an agent looks at goes to
+its model's provider. **Agents can use your collections** in the plugin's settings turns this off.
+
 ## Where files are
 
 - **On a Mango Cloud**, everyone with access sees changes as they happen. A person can view, edit or manage a collection. Without a
@@ -23,7 +36,9 @@ palette. The name at the top left switches between collections and makes new one
 - **On this computer**, a collection is an ordinary folder: its files are the files on the disk, and deleting moves them to the
   system's trash.
 
-Nothing is read or connected before the tab is opened for the first time.
+Nothing is read or connected before the tab is opened for the first time, or an agent asks for assets.
+
+It speaks the language Mango is set to: English, German or Russian.
 
 ## Building
 

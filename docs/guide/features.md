@@ -335,7 +335,7 @@ Run agents on your own Linux machines over SSH (Settings > Environments, also "E
 
 In the guide: [Mango Cloud](./mango-cloud).
 
-An optional program for a Linux server of your own, with a dashboard in the browser. **Settings > Mango Cloud** connects this computer: enter the address, sign in in the browser and compare the code. Its sign-in stays in your system's keychain. Your environments then stay in step between your computers and phones: add one of yours to the server, or one from the server to this computer, each with a click; private keys never travel. An environment there is private to whoever added it (it takes an admin to add one), and **Access** in its row lets in the people they pick, plain members too, one switch each; an invite can bring access along. Whoever is let in can use everything on the machine, while its entry, setup and share links stay the owner's, and taking access back takes their keys off the machine. Its Lore server is added to this computer and signed in to from the same page, and the Planner plugin connects to its boards without a token to paste. Without a connection, everything on this computer keeps working.
+An optional program for a Linux server of your own, with a dashboard in the browser. **Settings > Mango Cloud** connects this computer: enter the address, sign in in the browser and compare the code. Its sign-in stays in your system's keychain. Your environments then stay in step between your computers and phones: add one of yours to the server, or one from the server to this computer, each with a click; private keys never travel. An environment there is private to whoever added it (it takes an admin to add one), and **Access** in its row lets in the people they pick, plain members too, one switch each; an invite can bring access along. Whoever is let in can use everything on the machine, while its entry, setup and share links stay the owner's, and taking access back takes their keys off the machine. Its Lore server is added to this computer and signed in to from the same page, and the Planner and Asset Browser plugins use its boards and collections without a token to paste. Without a connection, everything on this computer keeps working.
 
 ## Plugins
 
@@ -365,6 +365,19 @@ The official [Planner plugin](https://github.com/ReaperMaga/mango/tree/main/plug
 properties of your own, and pages linked to chats, with notes that turn Markdown into rich text as you type. With a
 [planner server](https://github.com/ReaperMaga/mango/tree/main/plugins/planner/server/) you host yourself, collections are shared between computers and people as they
 change, and items can be assigned to the people of the space, Notion-style. [Mango Cloud](./mango-cloud) has one built in.
+
+The official [Asset Browser plugin](https://github.com/ReaperMaga/mango/tree/main/plugins/asset-browser/) keeps a team's
+models, textures, sounds and other files in collections. One on your [Mango Cloud](./mango-cloud#assets) is shared: whoever
+manages it adds people who can view, edit or manage it, or opens it to everyone on the server, and all of them see changes as they happen;
+the server's admins manage every collection. One on this computer is an ordinary folder. A click shows a file
+beside the list and opening it gives it the whole tab: 3D models (glTF, FBX, OBJ, USDZ and more) to
+turn, with their clips, materials and skeleton, pictures with their channels (PSD, TGA, DDS, KTX2, EXR and HDR too), sounds with a waveform, videos and text.
+Add files by dropping, pasting or choosing them, folders included, drag them between folders, and save copies into the project. Replacing a file on
+a Mango Cloud keeps the earlier versions, and deleted ones can be restored for 30 days.
+
+A Unity package (`.unitypackage`) can be imported into a collection: add one and Mango asks whether to import its files or keep the
+package as it is. The import lists what is in it, lets you choose, and keeps its folders and `.meta` files, so
+references still work in Unity. A package that is in a collection already has **Import files…** in its preview and menu. Unity itself is not needed.
 
 ## The phone app
 

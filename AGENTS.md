@@ -27,7 +27,7 @@ pnpm version:check                  # every copy of the version agrees (exit 1 i
 
 pnpm nuxt prepare && pnpm vue-tsc --noEmit -p .nuxt/tsconfig.app.json   # typecheck (must be clean)
 pnpm test                                                               # plain Node unit tests in tests/ (must pass)
-pnpm plugins:check && pnpm plugins:build                                # plugins built from src/ (planner): typecheck, then main.js and styles.css
+pnpm plugins:check && pnpm plugins:build                                # plugins built from src/ (planner, asset-browser): typecheck, then main.js, styles.css and the files beside them
 pnpm coordinator:check && pnpm coordinator:build                        # the Orchestrator's coordinator for environments: typecheck, then src-tauri/resources/coordinator.mjs
 cd src-tauri && cargo test && cargo build                               # backend tests, no new warnings
 cd src-tauri && cargo check --target x86_64-pc-windows-msvc             # Windows must keep compiling
@@ -182,7 +182,7 @@ src-tauri/src/
   voice.rs           voice input: pinned Whisper download (SHA-256 checked) and local transcription (candle)
   bin.rs             finding binaries on PATH, `hide_console`
 scripts/try-agent.ts run an adapter against the real CLI
-plugins/             the official plugins (one folder each) and catalog.json, the catalog Settings > Plugins > Browse shows (also compiled in as the offline copy); planner/ is built from its src/,
+plugins/             the official plugins (one folder each) and catalog.json, the catalog Settings > Plugins > Browse shows (also compiled in as the offline copy); planner/ and asset-browser/ are built from their src/,
                      and planner/server/ is the planner server people host themselves (Go, its own module: `go vet ./... && go test ./...` there)
 mobile/              the phone app for iOS and Android (Expo SDK 58, React Native, expo-router): its own package, see mobile/AGENTS.md
 ```
@@ -342,8 +342,14 @@ mobile/              the phone app for iOS and Android (Expo SDK 58, React Nativ
   Everything a plugin registers goes through its scope and is undone when it stops; a plugin's error is caught, logged to it, and never
   breaks the app. Git sources pass `validate.rs` (URL, ref, subpath) before reaching git, and a plugin's files are read only from inside its
   folder. An official plugin is a folder in `plugins/` plus its entry in `plugins/catalog.json` (`tests/officialPlugins.test.ts` checks them).
-  `planner` is built from `plugins/planner/src/`: edit there, never its `main.js` or `styles.css`, then run `pnpm plugins:check` and
-  `pnpm plugins:build` and commit the built files too (`tests/plannerBuild.test.ts` compares them). Its interface changes data only through `src/store.ts`.
+  `planner` and `asset-browser` are built from their `src/`: edit there, never the built files (`main.js`, `styles.css`, and the latter's
+  `viewer.js` and `model.worker.js`), then run `pnpm plugins:check` and `pnpm plugins:build` and commit them too
+  (`tests/plannerBuild.test.ts` compares them). The planner's interface changes data only through `src/store.ts`.
+- The Asset Browser (`plugins/asset-browser/src/`) runs in Mango and in Mango Cloud's dashboard from the same source: what differs is behind
+  `AssetHost` (`host.ts`; `desktop.ts` here, `server/dashboard/app/assets-host/` there), and where files are behind `AssetSource` (`data/`). Files are
+  untrusted: older model formats are parsed in a worker, sizes checked before anything is unpacked (`viewer/formats.ts`, `unity/`), and nothing in a file is ever fetched
+  from the web. Nothing may hold the window: thumbnails are made one at a time and only copied once the graphics card is done (`drawn` in `viewer/stage.ts`),
+  lists draw only what is in view. Its words are in English, German and Russian (`i18n/`; `tests/assetBrowserWords.test.ts`).
 - Plugins' tools for agents (`mango.agents.registerTools`, `plugin_tools.rs`): served as `mango-agents` is, on 127.0.0.1 with a secret URL per chat
   and server, kept while the tools stay the same (a new one would restart a kept CLI). Arguments and answers are bounded, only real raster
   pictures pass, and every way a call can go silent ends it. The Asset Browser's (`plugins/asset-browser/src/agent/`) never change what the
