@@ -197,7 +197,7 @@ function fakeApi(id: string) {
     },
     files: { pick: async () => [], read: async () => '', write: async () => {}, list: async () => [], onChange: reg('filesChange') },
     git: { status: async () => null, refresh: async () => {} },
-    agents: { registerMcpServer: reg('mcp'), appendSystemPrompt: reg('systemPrompt') },
+    agents: { registerMcpServer: reg('mcp'), registerTools: reg('agentTools'), appendSystemPrompt: reg('systemPrompt') },
     settings: { get: (k: string) => settings[k], set: (k: string, v: unknown) => { settings[k] = v }, all: () => ({ ...settings }), onChange: reg('settingsChange') },
     storage: { get: (k: string) => store.get(k), set: (k: string, v: unknown) => { store.set(k, v) }, delete: (k: string) => { store.delete(k) }, keys: () => [...store.keys()] },
     data: { list: async () => [], get: async () => null, write: async () => [], changes: async () => ({ seq: 0, docs: [] }), onChange: reg('dataChange') },
@@ -220,6 +220,7 @@ const expected: Record<string, string[]> = {
   'secret-guard': ['beforeSend'],
   'unity': ['fileFilters', 'fileCompanions', 'fileIcons', 'fileLanguages', 'toolWindows', 'statusItems', 'menus', 'commands', 'systemPrompt', 'turnEnd'],
   'planner': ['tabs', 'navItems', 'shortcuts', 'commands', 'menus', 'dataChange', 'projectChange'],
+  'asset-browser': ['tabs', 'navItems', 'shortcuts', 'commands', 'serverServices', 'agentTools'],
 }
 
 test('every entry module exports activate, which registers what the plugin is for', async () => {
