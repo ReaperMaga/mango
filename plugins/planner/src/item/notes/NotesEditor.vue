@@ -23,8 +23,13 @@ import { fitsRichText, NotesText, parse, type NodeJson } from './markdown.ts'
 import SlashMenu from './SlashMenu.vue'
 import { closeSlash, openMention, slashOf, type Slash } from './slash.ts'
 
-/** Markdown edited as what it means. `body` is the text as it is kept; an unedited one is never written. */
-const props = defineProps<{ body: string; readonly: boolean; collection: Collection; item: Item }>()
+/**
+ * Markdown edited as what it means. `body` is the text as it is kept; an unedited one is never written.
+ * Without an item it is a draft: nothing can be linked to it, attached to it or asked about it yet.
+ */
+const props = defineProps<{ body: string; readonly: boolean; collection?: Collection; item?: Item }>()
+/** A page is a document, a row's notes stand under its properties: their headings differ in size. */
+const isPage = computed(() => !props.item || props.collection?.workspace?.kind === 'page')
 const emit = defineEmits<{
   change: [body: string]
   /** The text became one that cannot be edited here, in another window. */
@@ -361,24 +366,28 @@ function closeMenu() {
   if (e) e.view.dispatch(closeSlash(e.state.tr))
 }
 const { database, mounts } = databaseNodes()
-function task(title: string) { void makeTask(planner, props.collection, props.item, title) }
-const { handle, line, locate, focusBlock, menu, start } = useBlockHandle(editor, planner, task)
+function task(title: string) {
+  if (props.collection && props.item) void makeTask(planner, props.collection, props.item, title)
+}
+const { handle, line, locate, focusBlock, menu, start } = useBlockHandle(editor, planner, () => props.item && task)
 
 function choices(s: Slash | null): BlockKind[] {
   if (!s) return []
   if (s.mention) return mentions(planner, props.collection, s.query)
-  return findBlocks(s.query).filter(b => planner.aiEnabled?.value || (b.id !== 'ai' && b.id !== 'dictate'))
+  const without = [...(props.item ? [] : ['attachment']), ...(props.item && planner.aiEnabled?.value ? [] : ['ai', 'dictate'])]
+  return findBlocks(s.query).filter(b => !without.includes(b.id))
 }
 function ask() {
   const e = editor.value
-  if (!e || !planner.aiEnabled?.value) return
+  const { collection, item } = props
+  if (!e || !collection || !item || !planner.aiEnabled?.value) return
   save()
   const selection = sourceSelection(e.state, text, known)
   if (!selection && !e.state.selection.empty) {
     mango.ui.toast({ title: 'Select text inside a single block to use Ask AI.' })
     return
   }
-  planner.ask?.({ kind: 'page', collectionId: props.collection.id, itemId: props.collection.workspace?.kind === 'page' ? undefined : props.item.id, selection })
+  planner.ask?.({ kind: 'page', collectionId: collection.id, itemId: collection.workspace?.kind === 'page' ? undefined : item.id, selection })
 }
 function addTask() {
   const s = editor.value?.state
@@ -402,7 +411,7 @@ function pick(block: BlockKind) {
   switch (block.id) {
     case 'ai': return ask()
     case 'dictate': return void voice.start(true)
-    case 'attachment': return addFile(planner, e, props.item)
+    case 'attachment': return props.item && addFile(planner, e, props.item)
     case 'database': return void embed(planner, e)
     case 'project': return void projectLink(planner, e)
     case 'reference': e.view.dispatch(openMention(e.state.tr.insertText('@'))); return
@@ -453,7 +462,7 @@ defineExpose({
 </script>
 
 <template>
-  <div class="pl-notes" @keydown.capture="onKeyState">
+  <div class="pl-notes" :class="{ 'is-page': isPage }" @keydown.capture="onKeyState">
     <div v-if="voice.active.value || voice.pending.value" class="pl-dictate" contenteditable="false">
       <Icon name="mic" />Dictating · {{ voice.elapsed.value }}
       <component :is="IconButton" label="Stop dictation" :disabled="voice.pending.value" @click="voice.control(true)"><Icon name="square" /></component>
@@ -464,7 +473,9 @@ defineExpose({
       @click="(e: MouseEvent) => menu(e.currentTarget as HTMLElement)"><Icon name="grip-vertical" /></component>
     <div v-if="line != null" class="pl-guide" :style="{ top: line + 'px' }" />
     <Teleport v-for="mount in mounts" :key="mount.key" :to="mount.target">
-      <EmbeddedDatabase :id="mount.id" :view-id="mount.viewId" :readonly="readonly" @view="mount.changeView" />
+      <slot name="database" :id="mount.id">
+        <EmbeddedDatabase :id="mount.id" :view-id="mount.viewId" :readonly="readonly" @view="mount.changeView" />
+      </slot>
     </Teleport>
     <div v-if="tableAt" class="pl-notes__tools" :style="tableAt" @mousedown.prevent>
       <component :is="IconButton" size="sm" :label="strings.tableMenu" aria-haspopup="menu" @click="tableMenu"><Icon name="ellipsis" /></component>
@@ -480,8 +491,8 @@ defineExpose({
         @mousedown.prevent
       >
         <template v-if="float.kind === 'format'">
-          <component :is="IconButton" v-if="planner.aiEnabled?.value" label="Ask AI about selection" tabindex="-1" @click="ask"><Icon name="sparkles" /></component>
-          <component :is="IconButton" label="Create linked task" tabindex="-1" @click="addTask"><Icon name="list-plus" /></component>
+          <component :is="IconButton" v-if="item && planner.aiEnabled?.value" label="Ask AI about selection" tabindex="-1" @click="ask"><Icon name="sparkles" /></component>
+          <component :is="IconButton" v-if="item" label="Create linked task" tabindex="-1" @click="addTask"><Icon name="list-plus" /></component>
           <component
             :is="IconButton"
             v-for="f in FORMATS"
@@ -573,10 +584,16 @@ defineExpose({
 }
 .pl-notes :deep(.pl-notes__box input:disabled) { cursor: default; }
 .pl-notes :deep(.pl-notes__todo.is-done > div > p:first-child) { color: var(--fg-subtle); text-decoration: line-through; text-decoration-color: var(--fg-subtle); }
-.pl-notes :deep(h1), .pl-notes :deep(h2), .pl-notes :deep(h3), .pl-notes :deep(h4), .pl-notes :deep(h5), .pl-notes :deep(h6) { margin: 20px 0 8px; font-size: var(--text-lg); line-height: var(--lh-lg); font-weight: var(--strong); text-wrap: pretty; }
+.pl-notes :deep(:is(h1, h2, h3, h4, h5, h6)) { margin: 20px 0 8px; font-size: var(--text-lg); line-height: var(--lh-lg); font-weight: var(--strong); text-wrap: balance; }
 /* Written here, not only read: the levels have to be told apart. */
 .pl-notes :deep(h1) { font-size: var(--text-xl); line-height: var(--lh-xl); }
-.pl-notes :deep(:is(h3, h4, h5, h6)) { color: var(--fg-muted); }
+.pl-notes :deep(h2) { font-size: 1.15em; }
+.pl-notes :deep(:is(h4, h5, h6)) { color: var(--fg-muted); }
+/* A document: its sections are found while scrolling. */
+.pl-notes.is-page :deep(h1) { margin-top: 36px; font-size: 1.7em; line-height: 1.3; letter-spacing: -0.02em; }
+.pl-notes.is-page :deep(h2) { margin-top: 32px; font-size: 1.4em; line-height: 1.35; letter-spacing: -0.015em; }
+.pl-notes.is-page :deep(h3) { margin-top: 24px; margin-bottom: 4px; font-size: 1.15em; }
+.pl-notes.is-page :deep(:is(h1, h2) + h3) { margin-top: 12px; }
 .pl-notes :deep(strong) { font-weight: var(--strong); }
 .pl-notes :deep(code) { padding: 1px 5px; border-radius: var(--radius-xs); background: var(--bg-code); font-family: var(--font-mono); font-size: var(--text-code); }
 .pl-notes :deep(pre) { margin: 0 0 12px; padding: 11px 15px; overflow-x: auto; background: var(--bg-inset); border: 1px solid var(--line-soft); border-radius: var(--radius-lg); font-size: var(--text-code); line-height: var(--lh-sm); white-space: pre; }

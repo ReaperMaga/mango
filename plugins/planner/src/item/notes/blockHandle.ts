@@ -7,7 +7,7 @@ import { BLOCKS, setBlock } from './blocks.ts'
 import { strings } from '../strings.ts'
 
 /** One keyboard-accessible grip for the top-level block being pointed at or edited. */
-export function useBlockHandle(editor: ShallowRef<Editor | null>, planner: Planner, task: (text: string) => void) {
+export function useBlockHandle(editor: ShallowRef<Editor | null>, planner: Planner, linked: () => ((text: string) => void) | undefined) {
   const handle = shallowRef<{ pos: number; top: number }>()
   const line = shallowRef<number>()
   let cancel: (() => void) | null = null
@@ -90,7 +90,8 @@ export function useBlockHandle(editor: ShallowRef<Editor | null>, planner: Plann
         }
       },
     })
-    if (block.textContent.trim()) rows.push({ label: 'Create linked task…', icon: 'list-plus', onSelect: () => task(block.textContent) })
+    const task = linked()
+    if (task && block.textContent.trim()) rows.push({ label: 'Create linked task…', icon: 'list-plus', onSelect: () => task(block.textContent) })
     rows.push({ label: 'Delete block', icon: 'trash-2', danger: true, divider: true, onSelect: () => transform('delete') })
     void planner.mango.ui.contextMenu(anchor, rows)
   }

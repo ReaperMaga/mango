@@ -4,7 +4,8 @@ import type { JsonObject, PatchOp } from '../patch.ts'
 import type { SourceOp } from '../data/source.ts'
 import type { PlannerStore } from '../store.ts'
 import { propertyData, templateData, viewData } from '../templates.ts'
-import { cell, markdown, validateTable, type Draft, type Table } from './draft.ts'
+import { databasesOn, draftId, withDatabases } from './document.ts'
+import { cell, validateTable, type Draft, type Table } from './draft.ts'
 import { assignees, stale, type Context } from './target.ts'
 
 export interface Destination {
@@ -111,7 +112,7 @@ function withBlocks(context: Context, mode: Destination['mode'], body: string) {
     const at = mode === 'replace' ? s.start : s.end
     const left = before.slice(0, at)
     const right = before.slice(s.end)
-    const standalone = mode === 'insert' || body.includes('\n') || /^(#{1,6} |[-*] |\d+\. |>|\[.*\]\(planner:)/.test(body)
+    const standalone = mode === 'insert' || body.includes('\n') || /^(#{1,6} |[-*] |\d+\. |>|---$|\[.*\]\(planner:)/.test(body)
     if (!standalone) return left + body + right
     const prefix = !left || left.endsWith('\n\n') ? '' : left.endsWith('\n') ? '\n' : '\n\n'
     const suffix = !right || right.startsWith('\n\n') ? '' : right.startsWith('\n') ? '\n' : '\n\n'
@@ -136,9 +137,12 @@ export function plan(store: PlannerStore, context: Context, draft: Draft, dest: 
     if (!ops.length) throw Error('Select at least one change.')
     return { ops, id, place: store.placeOf(id), viewId:Object.keys(result.views)[0] }
   }
-  const tables = draft.tables.filter(t => t.include)
-  const blocks = draft.blocks.filter(b => b.include).map(b => markdown(b.text))
-  const page = mode === 'create' && (blocks.length || dest.source) ? newId() : null
+  // On a page, taking a database out of the text is enough to leave it out.
+  const placed = draft.body === undefined ? undefined : databasesOn(draft.body)
+  const tables = draft.tables.flatMap((table, index) => table.include && (!placed || placed.has(index)) ? [{ table, index, id: newId() }] : [])
+  const made = new Map(tables.map(({ table, index, id }) => [index, { id, name: table.name.trim() }]))
+  const written = draft.body === undefined ? '' : withDatabases(draft.body, made)
+  const page = mode === 'create' && (written || dest.source) ? newId() : null
   if (!page && !tables.length && mode === 'create') throw Error('Select at least one block or database.')
   const positions = after(store.allCollections.value, tables.length + (page ? 1 : 0))
   const scope = (mode !== 'create' ? collection?.scope : folder?.scope) ?? (store.projectPath.value ? { kind: 'project', path: store.projectPath.value } : { kind: 'everywhere' })
@@ -151,16 +155,14 @@ export function plan(store: PlannerStore, context: Context, draft: Draft, dest: 
     ops.push({ kind: 'collection', id, collectionId: id, op: 'create', data })
   }
   if (page) add(page,draft.title,'page')
-  for (const table of tables) {
-    const id = newId()
+  for (const { table, id } of tables) {
     const result = database(table,id,[])
     add(id,table.name,'database',result.properties,result.views)
     ops.push(...result.ops)
-    const label = table.name.replace(/[\[\]\\]/g,'')
-    blocks.push('[' + (label || 'Database') + '](planner:database/' + id + ')')
   }
-  if (dest.source) blocks.push(sourceBlock(dest.source))
-  const body = blocks.join('\n\n')
+  // Databases without a page of their own are listed where they are added or beside the source.
+  const listed = placed ? written : withDatabases([...made.keys()].map(i => '[Database](planner:database/' + draftId(i) + ')').join('\n\n'), made)
+  const body = [listed, dest.source ? sourceBlock(dest.source) : ''].filter(Boolean).join('\n\n')
   if (!body) throw Error('Select at least one block or database.')
   if (page) ops.push(createItem(page, draft.title.trim(), body, spread(1)[0]!))
   if (mode !== 'create') {

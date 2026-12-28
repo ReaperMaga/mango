@@ -9,11 +9,12 @@ import Icon from '../ui/Icon.vue'
 import { isImage, nodeName } from '../workspace.ts'
 import type { WorkspaceActions } from './actions.ts'
 import { paintCover } from './landscape.ts'
+import PageTitle from './PageTitle.vue'
 
 const props = defineProps<{ node: Collection; item: Item; actions: WorkspaceActions }>()
 const planner = usePlanner()
 const { store, mango } = planner
-const { Textarea, Button, IconButton, ThreadDot } = mango.ui.components
+const { Button, IconButton, ThreadDot } = mango.ui.components
 const readOnly = computed(() => store.statusOf(props.node.id).readonly)
 const title = ref<{ focus(): void }>()
 const body = ref<InstanceType<typeof ItemBody>>()
@@ -29,7 +30,7 @@ const edited = computed(() => new Date(Math.max(props.node.updatedAt, props.item
   day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit',
 }))
 function setTitle(value: string) {
-  store.updateCollection(props.node.id, { name: value.replace(/[\r\n]+/g, ' ') }, { defer: true })
+  store.updateCollection(props.node.id, { name: value }, { defer: true })
 }
 function moreRows(): PluginMenuRow[] {
   const { node, item } = props
@@ -72,8 +73,7 @@ defineExpose({ moreRows })
         <component :is="Button" variant="ghost" size="sm" @click="(e: MouseEvent) => actions.chooseCover(node, e.currentTarget as HTMLElement)"><Icon name="image-plus" />Add cover</component>
         <component :is="Button" variant="ghost" size="sm" @click="(e: MouseEvent) => actions.chooseIcon(node.id, e.currentTarget as HTMLElement)"><Icon name="shapes" />Change icon</component>
       </div>
-      <component :is="Textarea" ref="title" class="ws-title" :model-value="node.name" :readonly="readOnly" aria-label="Page title" placeholder="Untitled" :rows="1" :grow="8"
-        @update:model-value="setTitle" @keydown.enter.prevent="body?.edit()" @blur="store.flush()" />
+      <PageTitle ref="title" class="ws-title" :model-value="node.name" :readonly="readOnly" @update:model-value="setTitle" @enter="body?.edit()" @blur="store.flush()" />
       <div class="ws-meta">
         <span>{{ readOnly ? 'Read only' : 'Edited ' + edited }}</span>
         <component :is="Button" variant="ghost" size="sm" @click="(e: MouseEvent) => chats(e.currentTarget as HTMLElement)"><Icon name="message-square" />Chat</component>
@@ -100,8 +100,6 @@ defineExpose({ moreRows })
 .ws-customize { display: flex; margin: 0 -8px 8px; }
 .ws-customize.is-hidden { opacity: 0; }
 .ws-customize:is(:hover, :focus-within), .ws-paper:has(.ws-title:hover) .ws-customize { opacity: 1; }
-.ws-title.m-box { background: none; border: 0; padding: 0; border-radius: 0; }
-.ws-title :deep(textarea) { font: var(--strong) calc(var(--text-xl) * 1.6)/var(--h-bar) var(--font-ui); letter-spacing: -0.03em; overflow-wrap: anywhere; }
 .ws-meta, .ws-linked { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ws-meta { margin-block: 4px; color: var(--fg-subtle); font-size: var(--text-xs); }
 .ws-meta :deep(.btn) { font-size: var(--text-xs); gap: 6px; }
@@ -111,6 +109,5 @@ defineExpose({ moreRows })
 .ws-paper > :deep(.pl-body) { margin-inline: -8px; }
 @container paper (max-width: 640px) {
   .ws-paper { padding: 16px 24px 56px; }
-  .ws-title :deep(textarea) { font-size: var(--text-xl); line-height: var(--h-ctl); }
 }
 </style>

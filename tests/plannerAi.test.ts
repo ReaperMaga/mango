@@ -1,10 +1,12 @@
 import { mockPluginQuestion } from '../app/composables/mockPluginQuestion.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { documentOf } from '../plugins/planner/src/ai/document.ts'
 import { instructions, parseDraft } from '../plugins/planner/src/ai/draft.ts'
 import { plan, savedTranscripts, sourceBlock } from '../plugins/planner/src/ai/plan.ts'
 import { recording } from '../plugins/planner/src/ai/recording.ts'
 import { assignees, verifyContext, contextFor, type Context } from '../plugins/planner/src/ai/target.ts'
+import { fitsRichText, parse } from '../plugins/planner/src/item/notes/markdown.ts'
 import type { MangoPluginApi } from '../plugins/planner/src/host.ts'
 import { valueOf } from '../plugins/planner/src/model.ts'
 import { createStore, type StoreHost } from '../plugins/planner/src/store.ts'
@@ -40,19 +42,87 @@ test('only strict Planner drafts are accepted, with no supplied paths or executi
     { ...mock, tables:[{ ...mock.tables[0], rows:[{ title:'x',index:1 }] }] },
     { ...mock, tables:[{ ...mock.tables[0], rows:[{ title:'x',values:{ State:'absent' } }] }] },
     { ...mock, tables:[{ ...mock.tables[0], rows:[{ title:'x',values:{ mystery:42 } }] }] },
-    { title:'X', changes:{ rows:[{title:'outside'}] } }, { ...mock, blocks:Array(151).fill('X') },
+    { title:'X', changes:{ rows:[{title:'outside'}] } }, { ...mock, blocks:Array(601).fill('X') },
+    { ...mock, blocks:[{ database:'Tasks', id:'other' }] }, { ...mock, blocks:['<planner:page/other>'] }, { ...mock, blocks:['- item\n\n  <div>x</div>'] },
   ]) assert.throws(() => parseDraft(JSON.stringify(bad),fresh))
   assert.throws(() => parseDraft('{"title":"X","__proto__":{},"blocks":["X"]}',fresh))
   assert.throws(() => instructions(fresh,'ask','x'.repeat(100001),''))
   assert.match(sourceBlock('one\n```\ntwo'),/^````planner-transcript/)
 })
 
-test('apply selected blocks and typed linked databases to a new page as one undoable change', async t => {
+test('a drafted page is made of whole blocks, whatever way a model writes them', () => {
+  const page = (...blocks: (string | { database: string })[]) => documentOf(blocks, ['Tasks', 'Bugs'].filter(n => blocks.some(b => typeof b !== 'string' && b.database === n)))
+  // An item each, or all in one: one tight list.
+  assert.equal(page('- a', '- b\n\n- c', '- [ ] d', '- [x] e'), '- a\n- b\n- c\n\n* [ ] d\n* [x] e')
+  assert.equal(page('1. a', '2. b', '3. c'), '1. a\n2. b\n3. c')
+  assert.equal(page('1. a', '1. b'), '1. a\n2. b')
+  assert.equal(page('1. a\n2. b', 'text', '3. c'), '1. a\n2. b\n\ntext\n\n3. c')
+  // The title is not repeated, a heading is not bold twice, and rules stand between things.
+  assert.equal(page('# Title', '---', '## **Part**', 'text', '---'), '## Part\n\ntext')
+  assert.equal(page('# One\n\na\n\n# Two\n\nb'), '# One\n\na\n\n# Two\n\nb')
+  // Both ways to write a callout, with plain text in it; nobody else's transcripts.
+  assert.equal(page('> [!TIP]\n> Use **this**'), '```planner-callout Tip\nUse this\n```')
+  assert.equal(page('> [!warning] Mind the gap\n> - `a`\n> - b'), '```planner-callout Mind the gap\n- a\n- b\n```')
+  assert.equal(page('```toggle More\n[link](https://a.example)\n```'), '```planner-toggle More\nlink\n```')
+  assert.equal(page('```planner-transcript\nwords\n```'), '```planner-toggle\nwords\n```')
+  assert.equal(page('> a quote'), '> a quote')
+  // Tags are taken out of text and left in code. Only web links are links.
+  assert.equal(page('| a |\n| --- |\n| x<br>y |'), '| a |\n| --- |\n| x y |')
+  assert.equal(page('Press <kbd>Esc</kbd>, `Array<string>`'), 'Press Esc, `Array<string>`')
+  assert.equal(page('```ts\nconst a: Array<string> = []\n```'), '```ts\nconst a: Array<string> = []\n```')
+  assert.equal(page('[a](javascript:alert) [b](https://b.example) [c](attachment:x)'), 'a [b](https://b.example) c')
+  assert.equal(page('The Planner: a tool'), 'The Planner: a tool')
+  // A database stands where it was put, once.
+  assert.equal(page('a', { database:'Tasks' }, 'b', { database:'Tasks' }), 'a\n\n[Tasks](planner:database/draft-0)\n\nb')
+  for (const odd of ['a[^1]\n\n[^1]: note', '---\ntitle: x\n---\n\ntext', '[x]: https://a.example\n\n[x]', 'a &copy; b', '<!-- note -->', '\n\n', 'a\\\nb  \nc', 'x < y > z <a and b >']) {
+    let body
+    try { body = page(odd, 'text') } catch (e) { assert.match(String(e), /plain Markdown/); continue }
+    assert.ok(fitsRichText(body), odd)
+    assert.deepEqual(parse(body).doc, parse(documentOf([body], [])).doc)
+  }
+})
+
+test('a page is only what was drafted: remarks about it stay beside it', () => {
+  const draft = parseDraft(JSON.stringify({ title:'Plan', note:'I could not\nopen the project.', blocks:['Text'] }),fresh)
+  assert.equal(draft.note,'I could not open the project.')
+  assert.equal(draft.body,'Text')
+  assert.equal(parseDraft(JSON.stringify({ title:'Plan', tables:mock.tables, blocks:[{ database:'Tasks' }] }),fresh).body,undefined)
+  assert.equal(parseDraft(JSON.stringify({ title:'Plan', tables:mock.tables, blocks:['a','{"database":"Tasks"}','b','{"database":"Gone"}'] }),fresh).body,
+    'a\n\n[Tasks](planner:database/draft-0)\n\nb')
+  assert.match(instructions(fresh,'ask','',''),/"- One\\n- Two/)
+})
+
+test('a database goes where the page has it, and is not made once it is taken out', async t => {
+  const store = workspace()
+  t.after(() => store.dispose())
+  await store.load()
+  const reply = JSON.stringify({ title:'Plan', blocks:['## Tasks',{ database:'Tasks' },'## End','Text'], tables:mock.tables })
+  const draft = parseDraft(reply,fresh)
+  draft.tables[0]!.name = 'To [do]'
+  const result = plan(store,fresh,draft,{ mode:'create' })
+  await store.applyPlan(result.ops,'draft')
+  const db = store.collections.value[0]!
+  assert.equal(store.items(result.id).items[0]!.body,'## Tasks\n\n[To \\[do\\]](planner:database/' + db.id + ')\n\n## End\n\nText')
+  // Deleted in the preview's text, or its check mark cleared.
+  for (const change of [(d: typeof draft) => { d.body = '## End\n\nText' }, (d: typeof draft) => { d.tables[0]!.include = false }]) {
+    const next = parseDraft(reply,fresh)
+    change(next)
+    const { ops } = plan(store,fresh,next,{ mode:'create' })
+    assert.equal(ops.filter(op => op.kind === 'collection').length,1)
+    assert.doesNotMatch(JSON.stringify(ops),/draft-/)
+  }
+  const empty = parseDraft(reply,fresh)
+  empty.body = ''
+  assert.throws(() => plan(store,fresh,empty,{ mode:'create' }),/Select/)
+})
+
+test('apply an edited page and typed linked databases as one undoable change', async t => {
   const store = workspace()
   t.after(() => store.dispose())
   await store.load()
   const draft = parseDraft(JSON.stringify(mock),fresh)
-  draft.blocks[0]!.include = false
+  assert.equal(draft.body,'## Decisions\n\n- [ ] Send email\n\n[Tasks](planner:database/draft-0)')
+  draft.body = draft.body!.replace('## Decisions\n\n','')
   draft.tables[0]!.rows[1]!.include = false
   draft.tables[0]!.columns[1]!.name = 'Quantity'
   const result = plan(store,fresh,draft,{ mode:'create',source:'reviewed' })
@@ -272,11 +342,11 @@ test('preflight checks the snapshot again and removes encoded files from each in
 
 test('browser mock exercises the same reply contract for selection, transcript, database and folder', () => {
   const simulate = (ctx:Context,q:string,source='') => parseDraft(mockPluginQuestion(instructions(ctx,q,source,'')),ctx)
-  assert.match(simulate({...fresh,data:{selection:'Text'}},'Rewrite').blocks[0]!.text,/Text/)
+  assert.match(simulate({...fresh,data:{selection:'Text'}},'Rewrite').body!,/Text/)
   assert.match(simulate(fresh,'Recap','Discussion').tables[0]!.rows[0]!.title,/Discussion/)
-  assert.equal(simulate(fresh,'Create database').blocks.length,0)
-  assert.match(simulate({...fresh,data:{folder:'Home',titles:['Launch']}},'Overview').blocks[1]!.text,/Launch/)
-  assert.match(simulate({...fresh,data:{database:'Tasks',rows:[{title:'Analyze'}]}},'Summarize').blocks[1]!.text,/Analyze/)
+  assert.equal(simulate(fresh,'Create database').body,undefined)
+  assert.match(simulate({...fresh,data:{folder:'Home',titles:['Launch']}},'Overview').body!,/Launch/)
+  assert.match(simulate({...fresh,data:{database:'Tasks',rows:[{title:'Analyze'}]}},'Summarize').body!,/Analyze/)
 })
 
 test('a board resolves the exact status field, including one created in the same preview', async t => {

@@ -7,7 +7,7 @@ import { askCollection } from '../../shell/dialogs.ts'
 import { openable } from './links.ts'
 import type { BlockKind } from './blocks.ts'
 
-export function mentions(planner: Planner, collection: Collection, query: string): BlockKind[] {
+export function mentions(planner: Planner, collection: Collection | undefined, query: string): BlockKind[] {
   const { store } = planner
   const q = query.trim().toLowerCase()
   const matches = (s: string) => s.toLowerCase().includes(q)
@@ -16,8 +16,8 @@ export function mentions(planner: Planner, collection: Collection, query: string
     if (matches(label) && options.length < 60) options.push({ id: 'reference', label, icon, href, hint, words: label })
   }
   for (const n of store.workspace.value) add(nodeName(n), n.icon, hrefFor(n))
-  const people = new Map((store.people(collection.id)?.all ?? []).map(p => [p.id, p.name]))
-  if (store.placeOf(collection.id) === 'local') {
+  const people = new Map((collection ? store.people(collection.id)?.all ?? [] : []).map(p => [p.id, p.name]))
+  if (collection && store.placeOf(collection.id) === 'local') {
     for (const c of store.collections.value) if (store.placeOf(c.id) === 'local') {
       for (const prop of c.properties) if (prop.type === 'person') {
         for (const [id, name] of Object.entries(prop.people)) people.set(id, name)

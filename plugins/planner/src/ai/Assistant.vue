@@ -1,15 +1,18 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { usePlanner } from '../context.ts'
 import Icon from '../ui/Icon.vue'
 import { canContain, nodeName, treeOf } from '../workspace.ts'
+import NotesEditor from '../item/notes/NotesEditor.vue'
+import PageTitle from '../workspace/PageTitle.vue'
 import PlaceChoice from '../shell/PlaceChoice.vue'
 import { contextFor, verifyContext, type AskTarget, type Context } from './target.ts'
+import { databasesOn, draftIndex } from './document.ts'
 import { instructions, parseDraft, type Draft } from './draft.ts'
 import { plan, type Destination } from './plan.ts'
 import { recording } from './recording.ts'
-import BlocksPreview from './BlocksPreview.vue'
 import TablePreview from './TablePreview.vue'
+import EmbeddedDatabase from '../workspace/EmbeddedDatabase.vue'
 import Sources from './Sources.vue'
 
 const emit = defineEmits<{ active: [boolean] }>()
@@ -38,6 +41,12 @@ const folder = ref('')
 const place = ref('local')
 const mode = ref<Destination['mode']>('create')
 const confirmClose = ref(false)
+/** Each reply gets an editor of its own. */
+const drafts = ref(0)
+const sheet = ref<HTMLElement>()
+const text = ref<{ edit(): void }>()
+/** The draft is a page, and looks like it. */
+const onPage = computed(() => reviewing.value && !confirmClose.value && draft.value?.body !== undefined)
 function fail(e: unknown) {
   if (e instanceof Error && e.name === 'AbortError') return
   error.value = e instanceof Error ? e.message : String(e)
@@ -104,7 +113,9 @@ const examples = computed(() => audio.value ? [
 const hasSelectedChange = computed(() => {
   const change = draft.value?.changes
   if (change) return change.views.some(v => v.include) || change.columns.some(c => c.include) || change.rows.some(r => r.include)
-  return draft.value?.blocks.some(b => b.include) || draft.value?.tables.some(t => t.include) ||
+  const { body, tables } = draft.value ?? { tables: [] }
+  const placed = body === undefined ? undefined : databasesOn(body)
+  return !!body?.replace(/^\[.*\]\(planner:database\/draft-\d+\)$/gm, '').trim() || tables.some((t, i) => t.include && (!placed || placed.has(i))) ||
     ((raw.value || includeSource.value) && !!sourceText.value)
 })
 const sourceText = computed(() => [transcript.value.trim(), keepNotes.value ? notes.value.trim() : ''].filter(Boolean).join('\n\n'))
@@ -154,9 +165,12 @@ function edit() {
 function review(result: Draft, plain = false) {
   raw.value = plain
   draft.value = result
+  drafts.value++
   reviewing.value = true
   mode.value = plain || !editable.value ? 'create' : selection.value ? 'insert' : 'append'
   error.value = ''
+  // The arrow keys scroll it.
+  void nextTick(() => sheet.value?.focus())
 }
 async function generate() {
   if (!source.value || !prompt.value.trim() || locked.value || active.value) return
@@ -193,12 +207,48 @@ onBeforeUnmount(() => { version++; request.value?.abort(); dispose() })
 </script>
 
 <template>
-  <Dialog :open="visible" :width="reviewing ? 740 : 608" :title="title"
+  <Dialog :open="visible" :width="onPage ? 864 : reviewing ? 740 : 608" :height="onPage ? 900 : undefined" :flush="onPage" :title="title"
     :dismissible="!active && !locked && !confirmClose" @close="close">
     <template v-if="confirmClose">
       <span>Discard your request, draft and any unsaved transcript or notes?</span>
     </template>
+    <div v-else-if="onPage && draft" class="review">
+      <div class="place">
+        <div class="row">
+          <span v-if="modes.length === 1" class="lead">Create in</span>
+          <Select v-else v-model="mode" :options="modes" label="Apply to" />
+          <Select v-if="mode === 'create'" v-model="folder" :options="destinations" label="Create in" search />
+          <span v-else-if="source?.collection" class="where m-cut">{{ source.target.itemId ? source.document?.title : nodeName(source.collection) }}</span>
+        </div>
+        <PlaceChoice v-if="!folder && mode === 'create'" v-model="place" />
+        <details v-if="mode === 'replace'">
+          <summary>Text to replace</summary>
+          <div class="copy">{{ selection?.text }}</div>
+        </details>
+        <p v-if="draft.note" class="said">{{ draft.note }}</p>
+      </div>
+      <div ref="sheet" class="preview pl-page__scroll" tabindex="-1" role="group" aria-label="Page preview">
+        <div class="paper">
+          <PageTitle v-if="mode === 'create'" v-model="draft.title" @enter="text?.edit()" />
+          <NotesEditor :key="drafts" ref="text" class="text" data-own-escape :body="draft.body ?? ''" :readonly="locked"
+            @change="draft.body = $event" @leave="sheet?.focus()">
+            <template #database="{ id }">
+              <TablePreview v-if="draft.tables[draftIndex(id)]" :table="draft.tables[draftIndex(id)]!" placed @leave="sheet?.focus()" />
+              <EmbeddedDatabase v-else :id="id" readonly />
+            </template>
+          </NotesEditor>
+          <div v-if="transcript || notes" class="extras">
+            <Checkbox v-if="transcript" v-model="includeSource" label="Keep source transcript on the page" />
+            <Checkbox v-if="notes && includeSource" v-model="keepNotes" label="Include personal notes on the page" />
+            <details v-if="includeSource && sourceText">
+              <summary>Transcript</summary><div class="copy">{{ sourceText }}</div>
+            </details>
+          </div>
+        </div>
+      </div>
+    </div>
     <template v-else-if="reviewing && draft && source">
+      <span v-if="draft.note" class="said">{{ draft.note }}</span>
       <template v-if="draft.changes">
         <TablePreview :table="draft.changes" :current="source" />
       </template>
@@ -209,13 +259,12 @@ onBeforeUnmount(() => { version++; request.value?.abort(); dispose() })
           <span v-else class="hint">{{ contextLabel }}</span>
         </div>
         <PlaceChoice v-if="!folder && mode === 'create'" v-model="place" />
-        <Input v-if="mode === 'create' && (draft.blocks.some(b => b.include) || raw || (includeSource && sourceText))"
+        <Input v-if="mode === 'create' && (raw || (includeSource && sourceText))"
           v-model="draft.title" aria-label="Page title" />
         <details v-if="mode === 'replace'" open>
           <summary>Text to replace</summary>
           <div class="copy">{{ selection?.text }}</div>
         </details>
-        <BlocksPreview v-if="draft.blocks.length" :blocks="draft.blocks" />
         <TablePreview v-for="(table,i) in draft.tables" :key="i" :table="table" />
         <Checkbox v-if="!raw && transcript" v-model="includeSource" label="Keep source transcript on the page" />
         <Checkbox v-if="notes && (raw || includeSource)" v-model="keepNotes" label="Include personal notes on the page" />
@@ -293,7 +342,7 @@ onBeforeUnmount(() => { version++; request.value?.abort(); dispose() })
       </template>
       <template v-else>
         <Button v-if="transcript.trim()" :disabled="locked || !source"
-          @click="review({ title:'Transcript · ' + new Date().toLocaleDateString(), blocks:[], tables:[] }, true)">Save without AI</Button>
+          @click="review({ title:'Transcript · ' + new Date().toLocaleDateString(), tables:[] }, true)">Save without AI</Button>
         <Button v-if="draft" :disabled="locked" @click="reviewing = true">View draft</Button>
         <Button variant="primary" :disabled="locked || !source || !prompt.trim()" @click="generate"><Icon name="sparkles" />Preview</Button>
       </template>
@@ -308,6 +357,19 @@ onBeforeUnmount(() => { version++; request.value?.abort(); dispose() })
 .hint, summary { color: var(--fg-subtle); font-size: var(--text-xs); line-height: var(--lh-xs); overflow-wrap: anywhere; }
 summary { cursor: pointer; }
 .copy { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow: auto; user-select: text; margin-top: 8px; }
+.said { margin: 0; color: var(--fg-muted); font-size: var(--text-sm); line-height: var(--lh-sm); overflow-wrap: anywhere; }
+.lead { flex: none; }
+.where { flex: none; max-width: 50%; }
+/* The page as it will stand in the workspace, on the same ground. */
+.review { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.place { display: grid; gap: 12px; padding: 12px 23px; border-bottom: 1px solid var(--line-soft); }
+.place > * { min-width: 0; }
+.preview { flex: 1; min-height: 0; overflow: auto; background: var(--bg-canvas); container: paper / inline-size; }
+.preview:focus-visible { outline: none; }
+.paper { width: min(100%, var(--col)); margin: 0 auto; padding: 32px 24px 48px; }
+.text { margin: 12px -8px 0; }
+.extras { display: grid; gap: 8px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line-soft); }
+@container paper (max-width: 640px) { .paper { padding-top: 16px; } }
 .live, [role=alert] { color: var(--ripe-error-fg); }
 [role=alert] { max-height: 80px; overflow: auto; overflow-wrap: anywhere; }
 .examples { border-top: 1px solid var(--line-soft); padding-top: 8px; }

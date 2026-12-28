@@ -141,10 +141,13 @@ row titles and values. Select the rows you want first, up to 200 per request.
   Removing a source leaves the original alone.
 - Pick a model and choose **Preview**. Mango asks before sending the request and included text to the model.
   **Regenerate** also makes a new request. Both can use agent quota or incur provider charges.
-- In the preview, edit individual blocks, table names, columns and cells. Clear the check marks next to anything
-  to leave out. Updates to existing rows start unchecked and show the previous values. Choose where to create
-  new pages and databases, append to the current page, or explicitly replace selected text.
-  Applying a preview makes one change in Planner's undo history.
+- The preview is the page as it will be: headings, lists, to-dos, tables, callouts, toggles, quotes, code and new
+  databases where they belong in the text. Write in it as on any page. `/` adds a block, and the grip beside a block
+  moves or deletes it. A database that is deleted there, or whose check mark is cleared, is not created. What the
+  model has to say about its draft, such as what it assumed, stands above the page and is not saved.
+- Edit a new database's name, columns and cells in place. Updates to existing rows start unchecked and show the
+  previous values. Choose where to create new pages and databases, append to the current page, or explicitly
+  replace selected text. Applying a preview makes one change in Planner's undo history.
 - Ask for a board grouped by development status. Review the proposed view name and grouping column,
   including any new status options, before applying it.
 - To assign tasks from a transcript, open **Ask AI** on the destination database. Choose **Include available
