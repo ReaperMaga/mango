@@ -4,33 +4,34 @@
  * No Vue and no Tauri here (`ui/fileDrops.ts` feeds it), so the tests run it in plain Node.
  */
 
-export interface FileDrop {
+/** `T`: a path on the desktop; Mango Cloud's dashboard, a page in a browser, has the files themselves. */
+export interface FileDrop<T = string> {
   over?(inside: boolean): void
-  drop(paths: string[]): void
+  drop(files: T[]): void
 }
 
 /** As much of an element as is needed to find who takes a drop on it. */
 export interface DropNode { readonly parentElement: DropNode | null }
 
-interface Zone { on: FileDrop; failed(e: unknown): void }
+interface Zone<T> { on: FileDrop<T>; failed(e: unknown): void }
 
-export function createDropZones() {
+export function createDropZones<T = string>() {
   /** An element's zones, the newest last. */
-  const zones = new Map<DropNode, Zone[]>()
-  let inside: Zone | null = null
+  const zones = new Map<DropNode, Zone<T>[]>()
+  let inside: Zone<T> | null = null
 
   /** The innermost element that takes drops wins, and the newest of its zones. */
-  function at(node: DropNode | null): Zone | null {
+  function at(node: DropNode | null): Zone<T> | null {
     for (let n = node; n; n = n.parentElement) {
       const zone = zones.get(n)?.at(-1)
       if (zone) return zone
     }
     return null
   }
-  function tell(zone: Zone, fn: () => void) {
+  function tell(zone: Zone<T>, fn: () => void) {
     try { fn() } catch (e) { zone.failed(e) }
   }
-  function enter(zone: Zone | null) {
+  function enter(zone: Zone<T> | null) {
     if (zone === inside) return
     const before = inside
     inside = zone
@@ -40,8 +41,8 @@ export function createDropZones() {
 
   return {
     get size() { return zones.size },
-    add(el: DropNode, on: FileDrop, failed: (e: unknown) => void): () => void {
-      const zone: Zone = { on, failed }
+    add(el: DropNode, on: FileDrop<T>, failed: (e: unknown) => void): () => void {
+      const zone: Zone<T> = { on, failed }
       zones.set(el, [...zones.get(el) ?? [], zone])
       return () => {
         const left = (zones.get(el) ?? []).filter(z => z !== zone)
@@ -54,10 +55,10 @@ export function createDropZones() {
     takes: (node: DropNode | null) => at(node) !== null,
     /** Files are held over `node` (null: over nothing, or gone). */
     over(node: DropNode | null) { enter(at(node)) },
-    drop(node: DropNode | null, paths: string[]) {
+    drop(node: DropNode | null, files: T[]) {
       const zone = at(node)
       enter(null)
-      if (zone && paths.length) tell(zone, () => zone.on.drop(paths))
+      if (zone && files.length) tell(zone, () => zone.on.drop(files))
     },
   }
 }

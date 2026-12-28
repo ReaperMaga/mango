@@ -87,9 +87,9 @@ jobs:
             # Its live test runs the planner's own client, and the crate's tests compare its commands with ipc.ts.
             mango-cloud:
               - '{server/src/**,server/Cargo.toml,server/Cargo.lock,server/build.rs,server/install.sh,server/Dockerfile,crates/**,claude-plugins/**,app/types/ipc.ts,plugins/planner/src/**,tests/mangoCloudLive.test.ts,.github/workflows/ci.yml}'
-            # Made of the desktop's own components, so nearly every change to app/ is one to it.
+            # Made of the desktop's own components, so nearly every change to app/ is one to it. Its Assets page is the plugin's own source.
             dashboard:
-              - '{server/dashboard/**,app/**,package.json,pnpm-lock.yaml,.github/workflows/ci.yml}'
+              - '{server/dashboard/**,app/**,plugins/asset-browser/{src,vendor}/**,plugins/mango-plugin.d.ts,scripts/build-plugin.ts,package.json,pnpm-lock.yaml,.github/workflows/ci.yml}'
             ci:
               - '.github/workflows/ci.yml'
 

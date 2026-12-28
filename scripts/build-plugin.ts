@@ -77,9 +77,9 @@ const lf = {
 
 /**
  * A package's address of a file beside itself (three's decoders) leads nowhere in a plugin, and Vite would put the whole file in
- * its place. The plugin brings such files in its folder and says where they are.
+ * its place. The plugin brings such files in its folder and says where they are. Mango Cloud's dashboard builds with it too.
  */
-const noFilesBeside = {
+export const noFilesBeside = {
   name: 'no-files-beside',
   enforce: 'pre' as const,
   transform: (code: string, id: string) => {
