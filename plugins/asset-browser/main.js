@@ -1,4 +1,4 @@
-/* Built from src/ by `pnpm plugins:build`. Do not edit. 8b3cf3c15308e1ae3ceead0fb89e5a07 */
+/* Built from src/ by `pnpm plugins:build`. Do not edit. 47f82b2e3c08e65fe2474f344201ea83 */
 
 let active = null
 
@@ -191,7 +191,6 @@ var __plugin = (function(exports, vue) {
 		inFolder: (name) => `In ${name}`,
 		everywhere: "Überall",
 		found: (n) => n ? `${num$1(n)} gefunden` : "Nichts gefunden",
-		closeSearch: "Suche schließen",
 		name: "Name",
 		details: "Details",
 		size: "Größe",
@@ -680,7 +679,6 @@ var __plugin = (function(exports, vue) {
 		inFolder: (name) => `В ${name}`,
 		everywhere: "Везде",
 		found: (n) => n ? `Найдено: ${num(n)}` : "Ничего не найдено",
-		closeSearch: "Закрыть поиск",
 		name: "Имя",
 		details: "Сведения",
 		size: "Размер",
@@ -1165,7 +1163,6 @@ var __plugin = (function(exports, vue) {
 			inFolder: (name) => `In ${name}`,
 			everywhere: "Everywhere",
 			found: (n) => n ? `${n.toLocaleString()} found` : "Nothing found",
-			closeSearch: "Close search",
 			name: "Name",
 			details: "Details",
 			size: "Size",
@@ -4485,7 +4482,7 @@ var __plugin = (function(exports, vue) {
 		return now;
 	}
 	// plugins/asset-browser/src/dialogs/AssetDetails.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$41 = ["title"];
+	var _hoisted_1$42 = ["title"];
 	var _hoisted_2$36 = {
 		key: 0,
 		class: "ab-details__versions"
@@ -4502,10 +4499,10 @@ var __plugin = (function(exports, vue) {
 		role: "status"
 	};
 	var _hoisted_6$18 = ["aria-label"];
-	var _hoisted_7$15 = ["title"];
+	var _hoisted_7$16 = ["title"];
 	var _hoisted_8$15 = { class: "m-row__m" };
-	var _hoisted_9$11 = { class: "m-row__t" };
-	var _hoisted_10$10 = { class: "m-cut" };
+	var _hoisted_9$10 = { class: "m-row__t" };
+	var _hoisted_10$9 = { class: "m-cut" };
 	var _hoisted_11$7 = { class: "m-row__s" };
 	var _hoisted_12$7 = { class: "m-row__e" };
 	var SETTLE$1 = 200;
@@ -4662,7 +4659,7 @@ var __plugin = (function(exports, vue) {
 						key: r.label,
 						class: "m-kv",
 						title: r.title ?? r.value
-					}, [(0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)(r.label), 1), (0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)(r.value), 1)], 8, _hoisted_1$41);
+					}, [(0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)(r.label), 1), (0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)(r.value), 1)], 8, _hoisted_1$42);
 				}), 128)), history.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("section", _hoisted_2$36, [(0, vue.createElementVNode)("div", _hoisted_3$32, [(0, vue.createElementVNode)("h3", null, (0, vue.toDisplayString)((0, vue.unref)(strings$1).versions), 1), (0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)(__props.entry.versions), 1)]), error.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_4$25, [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$1).versionsFailed) + ": " + (0, vue.toDisplayString)(error.value) + " ", 1), ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
 					variant: "ghost",
 					size: "sm",
@@ -4678,7 +4675,7 @@ var __plugin = (function(exports, vue) {
 						key: v.id,
 						class: "m-row m-row--flat is-two",
 						title: (0, vue.unref)(exactly)(v.at)
-					}, [(0, vue.createElementVNode)("span", _hoisted_8$15, [(0, vue.createElementVNode)("span", _hoisted_9$11, [(0, vue.createElementVNode)("span", _hoisted_10$10, (0, vue.toDisplayString)((0, vue.unref)(agoFirst)(v.at, (0, vue.unref)(now))), 1)]), (0, vue.createElementVNode)("span", _hoisted_11$7, (0, vue.toDisplayString)([v.by, (0, vue.unref)(formatSize)(v.size)].filter(Boolean).join(" · ")), 1)]), (0, vue.createElementVNode)("span", _hoisted_12$7, [v.current ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$1).current), 1)], 64)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 1 }, [(0, vue.unref)(host).savePlaces().length ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
+					}, [(0, vue.createElementVNode)("span", _hoisted_8$15, [(0, vue.createElementVNode)("span", _hoisted_9$10, [(0, vue.createElementVNode)("span", _hoisted_10$9, (0, vue.toDisplayString)((0, vue.unref)(agoFirst)(v.at, (0, vue.unref)(now))), 1)]), (0, vue.createElementVNode)("span", _hoisted_11$7, (0, vue.toDisplayString)([v.by, (0, vue.unref)(formatSize)(v.size)].filter(Boolean).join(" · ")), 1)]), (0, vue.createElementVNode)("span", _hoisted_12$7, [v.current ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$1).current), 1)], 64)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 1 }, [(0, vue.unref)(host).savePlaces().length ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
 						key: 0,
 						label: (0, vue.unref)(strings$1).saveVersion((0, vue.unref)(ago)(v.at, (0, vue.unref)(now))),
 						onClick: ($event) => save(v, $event.currentTarget)
@@ -4699,7 +4696,7 @@ var __plugin = (function(exports, vue) {
 						"disabled",
 						"aria-busy",
 						"onClick"
-					])) : (0, vue.createCommentVNode)("v-if", true)], 64))])], 8, _hoisted_7$15);
+					])) : (0, vue.createCommentVNode)("v-if", true)], 64))])], 8, _hoisted_7$16);
 				}), 128))], 8, _hoisted_6$18))])) : (0, vue.createCommentVNode)("v-if", true)], 512);
 			};
 		}
@@ -5028,7 +5025,7 @@ var __plugin = (function(exports, vue) {
 		}
 	}), [["__scopeId", "data-v-517fdef4"]]);
 	// plugins/asset-browser/src/preview/Scrubber.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$40 = [
+	var _hoisted_1$41 = [
 		"tabindex",
 		"aria-label",
 		"aria-valuemax",
@@ -5135,7 +5132,7 @@ var __plugin = (function(exports, vue) {
 				}, null, 4)]), (0, vue.createElementVNode)("span", {
 					class: "ab-scrub__grip",
 					style: (0, vue.normalizeStyle)({ left: `${share.value * 100}%` })
-				}, null, 4)], true)], 42, _hoisted_1$40);
+				}, null, 4)], true)], 42, _hoisted_1$41);
 			};
 		}
 	}), [["__scopeId", "data-v-739d76a7"]]);
@@ -5237,7 +5234,7 @@ var __plugin = (function(exports, vue) {
 		ru: preview$1
 	});
 	// plugins/asset-browser/src/preview/PlayerBar.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$39 = { class: "ab-foot is-play" };
+	var _hoisted_1$40 = { class: "ab-foot is-play" };
 	var _hoisted_2$34 = { class: "ab-foot__time tabular" };
 	var _hoisted_3$31 = ["title"];
 	// plugins/asset-browser/src/preview/PlayerBar.vue
@@ -5268,7 +5265,7 @@ var __plugin = (function(exports, vue) {
 				muted.value = false;
 			}
 			return (_ctx, _cache) => {
-				return (0, vue.openBlock)(), (0, vue.createElementBlock)("footer", _hoisted_1$39, [
+				return (0, vue.openBlock)(), (0, vue.createElementBlock)("footer", _hoisted_1$40, [
 					((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
 						label: (0, vue.unref)(playing) ? (0, vue.unref)(strings).pause : (0, vue.unref)(strings).play,
 						shortcut: "Space",
@@ -5347,7 +5344,7 @@ var __plugin = (function(exports, vue) {
 		}
 	}), [["__scopeId", "data-v-4b29ccd4"]]);
 	// plugins/asset-browser/src/preview/AudioPreview.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$38 = { class: "ab-stage ab-audio" };
+	var _hoisted_1$39 = { class: "ab-stage ab-audio" };
 	/** A sound: its waveform, which is also where one seeks. The element plays at once; the waveform follows when it is decoded. */
 	var BUCKETS$1 = 2048;
 	var BAR = 2;
@@ -5499,7 +5496,7 @@ var __plugin = (function(exports, vue) {
 						ref: audio,
 						preload: "auto"
 					}, null, 512),
-					(0, vue.createElementVNode)("div", _hoisted_1$38, [(0, vue.createVNode)(Scrubber_default, {
+					(0, vue.createElementVNode)("div", _hoisted_1$39, [(0, vue.createVNode)(Scrubber_default, {
 						class: "ab-audio__seek",
 						"model-value": (0, vue.unref)(time),
 						max: (0, vue.unref)(duration),
@@ -5679,7 +5676,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 	}
 	// plugins/asset-browser/src/preview/ImagePreview.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$37 = { class: "ab-kind" };
+	var _hoisted_1$38 = { class: "ab-kind" };
 	var _hoisted_2$33 = ["aria-label"];
 	var _hoisted_3$30 = ["src", "alt"];
 	var _hoisted_4$24 = { class: "ab-foot" };
@@ -6007,7 +6004,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 				}
 			})));
 			return (_ctx, _cache) => {
-				return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_1$37, [(0, vue.createElementVNode)("div", {
+				return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_1$38, [(0, vue.createElementVNode)("div", {
 					ref_key: "stage",
 					ref: stage,
 					class: (0, vue.normalizeClass)(["ab-stage ab-image", {
@@ -6144,7 +6141,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		}
 	}), [["__scopeId", "data-v-167f3c98"]]);
 	// plugins/asset-browser/src/preview/ModelPreview.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$36 = ["aria-label"];
+	var _hoisted_1$37 = ["aria-label"];
 	var _hoisted_2$32 = ["title"];
 	var _hoisted_3$29 = {
 		key: 0,
@@ -6354,7 +6351,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 						key: 0,
 						class: "ab-model__missing m-cut",
 						title: missing.value.join("\n")
-					}, (0, vue.toDisplayString)((0, vue.unref)(strings).missing(missing.value.length)), 9, _hoisted_2$32)) : (0, vue.createCommentVNode)("v-if", true)], 40, _hoisted_1$36),
+					}, (0, vue.toDisplayString)((0, vue.unref)(strings).missing(missing.value.length)), 9, _hoisted_2$32)) : (0, vue.createCommentVNode)("v-if", true)], 40, _hoisted_1$37),
 					__props.mode === "page" && clips.value.length ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("footer", _hoisted_3$29, [
 						((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
 							label: playing.value && clip.value >= 0 ? (0, vue.unref)(strings).pause : (0, vue.unref)(strings).play,
@@ -6495,7 +6492,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		}
 	}), [["__scopeId", "data-v-efa0e7b1"]]);
 	// plugins/asset-browser/src/ui/FileName.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$35 = { class: "ab-name" };
+	var _hoisted_1$36 = { class: "ab-name" };
 	var _hoisted_2$31 = { class: "ab-name__head" };
 	var _hoisted_3$28 = {
 		key: 0,
@@ -6517,13 +6514,13 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 				return from && name.length - from <= MOST$4 ? [name.slice(0, from), name.slice(from)] : [name, ""];
 			});
 			return (_ctx, _cache) => {
-				return (0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_1$35, [(0, vue.createElementVNode)("span", _hoisted_2$31, (0, vue.toDisplayString)(parts.value[0]), 1), parts.value[1] ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_3$28, (0, vue.toDisplayString)(parts.value[1]), 1)) : (0, vue.createCommentVNode)("v-if", true)]);
+				return (0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_1$36, [(0, vue.createElementVNode)("span", _hoisted_2$31, (0, vue.toDisplayString)(parts.value[0]), 1), parts.value[1] ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_3$28, (0, vue.toDisplayString)(parts.value[1]), 1)) : (0, vue.createCommentVNode)("v-if", true)]);
 			};
 		}
 	}), [["__scopeId", "data-v-03d4089a"]]);
 	// plugins/asset-browser/src/ui/FolderIcon.vue
 	var _sfc_main = {};
-	var _hoisted_1$34 = {
+	var _hoisted_1$35 = {
 		class: "ab-folder",
 		viewBox: "0 0 16 16",
 		width: "16",
@@ -6531,7 +6528,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		"aria-hidden": "true"
 	};
 	function _sfc_render(_ctx, _cache) {
-		return (0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, null, [(0, vue.createCommentVNode)(" Mango's own folder, the same one everywhere (UiFolderIcon). "), ((0, vue.openBlock)(), (0, vue.createElementBlock)("svg", _hoisted_1$34, [..._cache[0] || (_cache[0] = [(0, vue.createElementVNode)("path", {
+		return (0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, null, [(0, vue.createCommentVNode)(" Mango's own folder, the same one everywhere (UiFolderIcon). "), ((0, vue.openBlock)(), (0, vue.createElementBlock)("svg", _hoisted_1$35, [..._cache[0] || (_cache[0] = [(0, vue.createElementVNode)("path", {
 			fill: "currentColor",
 			d: "M1.5 4.25C1.5 3.28 2.28 2.5 3.25 2.5h2.6c.46 0 .9.18 1.24.51l.98.99h4.68c.97 0 1.75.78 1.75 1.75v6c0 .97-.78 1.75-1.75 1.75h-9.5c-.97 0-1.75-.78-1.75-1.75z"
 		}, null, -1)])]))], 2112);
@@ -6642,7 +6639,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		return marks(on);
 	}
 	// plugins/asset-browser/src/unity/PackageTree.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$33 = [
+	var _hoisted_1$34 = [
 		"aria-label",
 		"aria-multiselectable",
 		"aria-activedescendant"
@@ -6666,13 +6663,13 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		"aria-hidden": "true"
 	};
 	var _hoisted_6$16 = ["src"];
-	var _hoisted_7$14 = {
+	var _hoisted_7$15 = {
 		key: 4,
 		class: "ab-pkg__icon"
 	};
 	var _hoisted_8$14 = { class: "ab-pkg__name" };
-	var _hoisted_9$10 = ["title"];
-	var _hoisted_10$9 = { class: "ab-pkg__size tabular" };
+	var _hoisted_9$9 = ["title"];
+	var _hoisted_10$8 = { class: "ab-pkg__size tabular" };
 	/**
 	* The files of a package, folders open. With `ticked` they are chosen here, a folder with all that shows in it; without, they are
 	* only looked at, with the pictures Unity made. Only the rows in view are drawn.
@@ -6894,7 +6891,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 							alt: "",
 							draggable: "false",
 							decoding: "async"
-						}, null, 8, _hoisted_6$16)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_7$14, [!n.file ? ((0, vue.openBlock)(), (0, vue.createBlock)(FolderIcon_default, { key: 0 })) : ((0, vue.openBlock)(), (0, vue.createBlock)(Icon_default, {
+						}, null, 8, _hoisted_6$16)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_7$15, [!n.file ? ((0, vue.openBlock)(), (0, vue.createBlock)(FolderIcon_default, { key: 0 })) : ((0, vue.openBlock)(), (0, vue.createBlock)(Icon_default, {
 							key: 1,
 							name: ICONS[(0, vue.unref)(kindOf)(n.name)]
 						}, null, 8, ["name"]))])),
@@ -6905,15 +6902,15 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 							key: 0,
 							class: "ab-pkg__was m-cut",
 							title: n.file.was
-						}, (0, vue.toDisplayString)((0, vue.unref)(strings$2).was(n.file.was)), 9, _hoisted_9$10)) : (0, vue.createCommentVNode)("v-if", true)]),
-						(0, vue.createElementVNode)("span", _hoisted_10$9, (0, vue.toDisplayString)((0, vue.unref)(formatSize)(n.bytes)), 1)
+						}, (0, vue.toDisplayString)((0, vue.unref)(strings$2).was(n.file.was)), 9, _hoisted_9$9)) : (0, vue.createCommentVNode)("v-if", true)]),
+						(0, vue.createElementVNode)("span", _hoisted_10$8, (0, vue.toDisplayString)((0, vue.unref)(formatSize)(n.bytes)), 1)
 					], 14, _hoisted_3$27);
-				}), 128))], 4))], 42, _hoisted_1$33);
+				}), 128))], 4))], 42, _hoisted_1$34);
 			};
 		}
 	}), [["__scopeId", "data-v-29d8ee4a"]]);
 	// plugins/asset-browser/src/preview/PackagePreview.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$32 = { class: "ab-kind" };
+	var _hoisted_1$33 = { class: "ab-kind" };
 	var _hoisted_2$29 = { class: "ab-stage ab-pack" };
 	var _hoisted_3$26 = { class: "ab-foot" };
 	var _hoisted_4$21 = {
@@ -6958,7 +6955,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 			(0, vue.onMounted)(open);
 			(0, vue.watch)(() => props.file, open);
 			return (_ctx, _cache) => {
-				return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_1$32, [(0, vue.createElementVNode)("div", _hoisted_2$29, [searching.value ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Search)), {
+				return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_1$33, [(0, vue.createElementVNode)("div", _hoisted_2$29, [searching.value ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Search)), {
 					key: 0,
 					modelValue: query.value,
 					"onUpdate:modelValue": _cache[0] || (_cache[0] = ($event) => query.value = $event),
@@ -6988,7 +6985,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		}
 	}), [["__scopeId", "data-v-94e972b2"]]);
 	// plugins/asset-browser/src/preview/TextPreview.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$31 = { class: "ab-kind" };
+	var _hoisted_1$32 = { class: "ab-kind" };
 	var _hoisted_2$28 = ["aria-label"];
 	var _hoisted_3$25 = { class: "selectable" };
 	var _hoisted_4$20 = { class: "ab-foot" };
@@ -7035,7 +7032,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 			(0, vue.onMounted)(() => open(props.file));
 			(0, vue.watch)(() => props.file, open);
 			return (_ctx, _cache) => {
-				return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_1$31, [(0, vue.createElementVNode)("div", {
+				return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_1$32, [(0, vue.createElementVNode)("div", {
 					ref_key: "stage",
 					ref: stage,
 					class: "ab-stage ab-text",
@@ -7047,7 +7044,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		}
 	}), [["__scopeId", "data-v-b6a7731d"]]);
 	// plugins/asset-browser/src/preview/VideoPreview.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$30 = ["aria-label"];
+	var _hoisted_1$31 = ["aria-label"];
 	// plugins/asset-browser/src/preview/VideoPreview.vue
 	var VideoPreview_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
 		__name: "VideoPreview",
@@ -7128,7 +7125,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 					preload: "auto",
 					playsinline: "",
 					onClick: _cache[0] || (_cache[0] = ($event) => (0, vue.unref)(player).toggle())
-				}, null, 512)], 8, _hoisted_1$30), (0, vue.createVNode)(PlayerBar_default, {
+				}, null, 512)], 8, _hoisted_1$31), (0, vue.createVNode)(PlayerBar_default, {
 					player: (0, vue.unref)(player),
 					mode: __props.mode,
 					line: "",
@@ -7142,7 +7139,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		}
 	}), [["__scopeId", "data-v-5e105def"]]);
 	// plugins/asset-browser/src/preview/FilePreview.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$29 = ["aria-busy"];
+	var _hoisted_1$30 = ["aria-busy"];
 	var _hoisted_2$27 = {
 		key: 1,
 		class: "ab-kind"
@@ -7157,13 +7154,13 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		class: "ab-note__text selectable",
 		role: "alert"
 	};
-	var _hoisted_7$13 = { class: "ab-note__text" };
+	var _hoisted_7$14 = { class: "ab-note__text" };
 	var _hoisted_8$13 = {
 		key: 3,
 		class: "ab-note__text"
 	};
-	var _hoisted_9$9 = { class: "ab-foot" };
-	var _hoisted_10$8 = { class: "m-cut tabular" };
+	var _hoisted_9$8 = { class: "ab-foot" };
+	var _hoisted_10$7 = { class: "m-cut tabular" };
 	/**
 	* A file as it looks or sounds. Fetches it, shows how far that is, and hands it to the preview of its kind, which
 	* stays while files of that kind are switched: what shows is replaced only when the next one is ready.
@@ -7375,7 +7372,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 					}, {
 						default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings).retry), 1)]),
 						_: 1
-					}))], 64)) : state.value === "large" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 2 }, [(0, vue.createElementVNode)("p", _hoisted_7$13, (0, vue.toDisplayString)((0, vue.unref)(strings).large((0, vue.unref)(formatSize)(__props.size))), 1), ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
+					}))], 64)) : state.value === "large" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 2 }, [(0, vue.createElementVNode)("p", _hoisted_7$14, (0, vue.toDisplayString)((0, vue.unref)(strings).large((0, vue.unref)(formatSize)(__props.size))), 1), ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
 						size: "sm",
 						onClick: again
 					}, {
@@ -7383,8 +7380,8 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 						_: 1
 					}))], 64)) : state.value === "none" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_8$13, (0, vue.toDisplayString)((0, vue.unref)(strings).noPreview((0, vue.unref)(extension)(__props.name))), 1)) : (0, vue.createCommentVNode)("v-if", true)], 2),
 					(0, vue.createCommentVNode)(" The bar is there from the start, so the stage does not jump when the preview comes. "),
-					(0, vue.createElementVNode)("footer", _hoisted_9$9, [(0, vue.createElementVNode)("span", _hoisted_10$8, (0, vue.toDisplayString)((0, vue.unref)(formatSize)(__props.size)), 1)])
-				])) : (0, vue.createCommentVNode)("v-if", true)], 8, _hoisted_1$29);
+					(0, vue.createElementVNode)("footer", _hoisted_9$8, [(0, vue.createElementVNode)("span", _hoisted_10$7, (0, vue.toDisplayString)((0, vue.unref)(formatSize)(__props.size)), 1)])
+				])) : (0, vue.createCommentVNode)("v-if", true)], 8, _hoisted_1$30);
 			};
 		}
 	}), [["__scopeId", "data-v-fdc0ab6b"]]);
@@ -7604,7 +7601,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		};
 	}
 	// plugins/asset-browser/src/shell/FilePage.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$28 = ["aria-label"];
+	var _hoisted_1$29 = ["aria-label"];
 	var _hoisted_2$26 = { class: "m-bar" };
 	var _hoisted_3$23 = ["title"];
 	var _hoisted_4$18 = { class: "m-bar__e" };
@@ -7613,7 +7610,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		class: "ab-page__at tabular"
 	};
 	var _hoisted_6$14 = { class: "ab-page__body" };
-	var _hoisted_7$12 = { class: "ab-page__stage" };
+	var _hoisted_7$13 = { class: "ab-page__stage" };
 	var _hoisted_8$12 = ["aria-label"];
 	// plugins/asset-browser/src/shell/FilePage.vue
 	var FilePage_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
@@ -7774,7 +7771,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 							_: 1
 						}, 8, ["aria-haspopup"]))
 					])
-				]), (0, vue.createElementVNode)("div", _hoisted_6$14, [(0, vue.withDirectives)((0, vue.createElementVNode)("div", _hoisted_7$12, [(0, vue.unref)(bound) ? ((0, vue.openBlock)(), (0, vue.createBlock)(FilePreview_default, (0, vue.mergeProps)({ key: 0 }, (0, vue.unref)(bound), {
+				]), (0, vue.createElementVNode)("div", _hoisted_6$14, [(0, vue.withDirectives)((0, vue.createElementVNode)("div", _hoisted_7$13, [(0, vue.unref)(bound) ? ((0, vue.openBlock)(), (0, vue.createBlock)(FilePreview_default, (0, vue.mergeProps)({ key: 0 }, (0, vue.unref)(bound), {
 					visible: !(details.value && narrow.value),
 					importable: __props.actions.unpacks(__props.entry),
 					onInfo: (0, vue.unref)(learned),
@@ -7790,12 +7787,12 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 				}, [(0, vue.createVNode)(AssetDetails_default, {
 					"collection-key": __props.collectionKey,
 					entry: __props.entry
-				}, null, 8, ["collection-key", "entry"])], 10, _hoisted_8$12)) : (0, vue.createCommentVNode)("v-if", true)])], 40, _hoisted_1$28);
+				}, null, 8, ["collection-key", "entry"])], 10, _hoisted_8$12)) : (0, vue.createCommentVNode)("v-if", true)])], 40, _hoisted_1$29);
 			};
 		}
 	}), [["__scopeId", "data-v-837c7244"]]);
 	// plugins/asset-browser/src/shell/FilesSkeleton.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$27 = ["aria-label"];
+	var _hoisted_1$28 = ["aria-label"];
 	var _hoisted_2$25 = {
 		key: 0,
 		class: "m-bar"
@@ -7824,12 +7821,12 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 						key: i,
 						class: "ab-skel__tile"
 					});
-				}), 64))])], 64)) : (0, vue.createCommentVNode)("v-if", true)], 8, _hoisted_1$27);
+				}), 64))])], 64)) : (0, vue.createCommentVNode)("v-if", true)], 8, _hoisted_1$28);
 			};
 		}
 	}), [["__scopeId", "data-v-fc1fd3cb"]]);
 	// plugins/asset-browser/src/shell/ProgressStrip.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$26 = ["aria-label"];
+	var _hoisted_1$27 = ["aria-label"];
 	var _hoisted_2$24 = ["aria-label", "aria-valuenow"];
 	var _hoisted_3$21 = { class: "ab-strip__row" };
 	var _hoisted_4$17 = {
@@ -7844,13 +7841,13 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		key: 1,
 		class: "is-fail"
 	};
-	var _hoisted_7$11 = {
+	var _hoisted_7$12 = {
 		key: 1,
 		class: "ab-strip__list m-scroll"
 	};
 	var _hoisted_8$11 = ["title"];
-	var _hoisted_9$8 = { class: "m-quiet" };
-	var _hoisted_10$7 = ["aria-label"];
+	var _hoisted_9$7 = { class: "m-quiet" };
+	var _hoisted_10$6 = ["aria-label"];
 	var _hoisted_11$6 = { class: "ab-strip__line" };
 	var _hoisted_12$6 = { class: "ab-strip__row" };
 	var _hoisted_13$5 = {
@@ -7953,14 +7950,14 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 							_: 1
 						}, 8, ["label"]))
 					]),
-					open.value && failures.value.length ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("ul", _hoisted_7$11, [((0, vue.openBlock)(true), (0, vue.createElementBlock)(vue.Fragment, null, (0, vue.renderList)(failures.value.slice(0, 200), (f) => {
+					open.value && failures.value.length ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("ul", _hoisted_7$12, [((0, vue.openBlock)(true), (0, vue.createElementBlock)(vue.Fragment, null, (0, vue.renderList)(failures.value.slice(0, 200), (f) => {
 						return (0, vue.openBlock)(), (0, vue.createElementBlock)("li", {
 							key: f.id,
 							class: "m-row m-row--flat"
 						}, [(0, vue.createElementVNode)("span", {
 							class: "m-cut selectable",
 							title: `${f.name}: ${f.error}`
-						}, [(0, vue.createTextVNode)((0, vue.toDisplayString)(f.name) + " ", 1), (0, vue.createElementVNode)("span", _hoisted_9$8, (0, vue.toDisplayString)(f.error), 1)], 8, _hoisted_8$11), ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
+						}, [(0, vue.createTextVNode)((0, vue.toDisplayString)(f.name) + " ", 1), (0, vue.createElementVNode)("span", _hoisted_9$7, (0, vue.toDisplayString)(f.error), 1)], 8, _hoisted_8$11), ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
 							variant: "ghost",
 							size: "sm",
 							onClick: ($event) => (0, vue.unref)(uploads).retry(f.id)
@@ -7969,7 +7966,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 							_: 1
 						}, 8, ["onClick"]))]);
 					}), 128))])) : (0, vue.createCommentVNode)("v-if", true)
-				], 8, _hoisted_1$26)) : (0, vue.createCommentVNode)("v-if", true), (0, vue.unref)(saving) && late.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("section", {
+				], 8, _hoisted_1$27)) : (0, vue.createCommentVNode)("v-if", true), (0, vue.unref)(saving) && late.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("section", {
 					key: 1,
 					class: "ab-strip",
 					"aria-label": (0, vue.unref)(strings$3).saving((0, vue.unref)(saving).what)
@@ -7980,7 +7977,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 				}, {
 					default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$3).cancel), 1)]),
 					_: 1
-				}))])], 8, _hoisted_10$7)) : (0, vue.createCommentVNode)("v-if", true)], 64);
+				}))])], 8, _hoisted_10$6)) : (0, vue.createCommentVNode)("v-if", true)], 64);
 			};
 		}
 	}), [["__scopeId", "data-v-1d8d7d59"]]);
@@ -8001,7 +7998,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		return width;
 	}
 	// plugins/asset-browser/src/shell/OwnFile.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$25 = ["role"];
+	var _hoisted_1$26 = ["role"];
 	var _hoisted_2$23 = { class: "ab-state__title" };
 	var _hoisted_3$20 = { class: "ab-state__body selectable" };
 	// plugins/asset-browser/src/shell/OwnFile.vue
@@ -8116,7 +8113,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 						default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)(error.value ? (0, vue.unref)(strings$3).retry : (0, vue.unref)(strings$3).showInCollection), 1)]),
 						_: 1
 					}))
-				], 8, _hoisted_1$25)), (0, vue.unref)(session).saving.value ? ((0, vue.openBlock)(), (0, vue.createBlock)(ProgressStrip_default, { key: 3 })) : (0, vue.createCommentVNode)("v-if", true)], 512);
+				], 8, _hoisted_1$26)), (0, vue.unref)(session).saving.value ? ((0, vue.openBlock)(), (0, vue.createBlock)(ProgressStrip_default, { key: 3 })) : (0, vue.createCommentVNode)("v-if", true)], 512);
 			};
 		}
 	}), [["__scopeId", "data-v-69fba2e2"]]);
@@ -8130,7 +8127,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		return shown;
 	}
 	// plugins/asset-browser/src/dialogs/DeletedDialog.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$24 = {
+	var _hoisted_1$25 = {
 		key: 0,
 		class: "ab-gone__say"
 	};
@@ -8158,10 +8155,10 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		class: "ab-gone__say",
 		role: "status"
 	};
-	var _hoisted_7$10 = ["aria-label"];
+	var _hoisted_7$11 = ["aria-label"];
 	var _hoisted_8$10 = ["aria-busy"];
-	var _hoisted_9$7 = { class: "ab-gone__m" };
-	var _hoisted_10$6 = ["title"];
+	var _hoisted_9$6 = { class: "ab-gone__m" };
+	var _hoisted_10$5 = ["title"];
 	var _hoisted_11$5 = ["title"];
 	var _hoisted_12$5 = { role: "status" };
 	/** What was deleted from a shared collection and can come back: one at a time, or those that are ticked. */
@@ -8308,7 +8305,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 						default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$1).done), 1)]),
 						_: 1
 					}))]),
-					default: (0, vue.withCtx)(() => [!bin.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_1$24, (0, vue.toDisplayString)((0, vue.unref)(strings$1).deletedLocal), 1)) : error.value && !all.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_2$22, [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$1).deletedFailed) + ": " + (0, vue.toDisplayString)(error.value) + " ", 1), ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
+					default: (0, vue.withCtx)(() => [!bin.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_1$25, (0, vue.toDisplayString)((0, vue.unref)(strings$1).deletedLocal), 1)) : error.value && !all.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_2$22, [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$1).deletedFailed) + ": " + (0, vue.toDisplayString)(error.value) + " ", 1), ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
 						variant: "ghost",
 						size: "sm",
 						onClick: read
@@ -8356,10 +8353,10 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 									icon: d.kind === "folder" ? "folder" : ICONS[(0, vue.unref)(kindOf)(d.name)],
 									class: "ab-gone__icon"
 								}, null, 8, ["icon"])),
-								(0, vue.createElementVNode)("span", _hoisted_9$7, [(0, vue.createElementVNode)("span", {
+								(0, vue.createElementVNode)("span", _hoisted_9$6, [(0, vue.createElementVNode)("span", {
 									class: "m-cut",
 									title: d.name
-								}, (0, vue.toDisplayString)(d.name), 9, _hoisted_10$6), (0, vue.createElementVNode)("span", {
+								}, (0, vue.toDisplayString)(d.name), 9, _hoisted_10$5), (0, vue.createElementVNode)("span", {
 									class: "ab-gone__s m-cut",
 									title: (0, vue.unref)(exactly)(d.at)
 								}, (0, vue.toDisplayString)([d.by ? (0, vue.unref)(strings$1).deletedBy(d.by, (0, vue.unref)(ago)(d.at, (0, vue.unref)(now))) : (0, vue.unref)(agoFirst)(d.at, (0, vue.unref)(now)), d.size ? (0, vue.unref)(formatSize)(d.size) : ""].filter(Boolean).join(" · ")), 9, _hoisted_11$5)]),
@@ -8385,7 +8382,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 							"aria-hidden": "true",
 							style: (0, vue.normalizeStyle)({ height: `${(shown.value.length - to.value) * height.value}px` })
 						}, null, 4)) : (0, vue.createCommentVNode)("v-if", true)
-					], 40, _hoisted_7$10))]))]),
+					], 40, _hoisted_7$11))]))]),
 					_: 2
 				}, [all.value?.length || said.value ? {
 					name: "note",
@@ -8517,7 +8514,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		};
 	}
 	// plugins/asset-browser/src/dialogs/PersonName.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$23 = ["title"];
+	var _hoisted_1$24 = ["title"];
 	var _hoisted_2$21 = { class: "ab-person__name" };
 	var _hoisted_3$18 = { class: "ab-person__handle" };
 	// plugins/asset-browser/src/dialogs/PersonName.vue
@@ -8532,12 +8529,12 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 				return (0, vue.openBlock)(), (0, vue.createElementBlock)("span", {
 					class: "ab-person",
 					title: `${__props.person.name} @${__props.person.handle}`
-				}, [(0, vue.createElementVNode)("span", _hoisted_2$21, (0, vue.toDisplayString)(__props.person.name || __props.person.handle), 1), (0, vue.createElementVNode)("span", _hoisted_3$18, [(0, vue.createTextVNode)("@" + (0, vue.toDisplayString)(__props.person.handle), 1), __props.you ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [(0, vue.createTextVNode)(" (" + (0, vue.toDisplayString)((0, vue.unref)(strings$1).you) + ")", 1)], 64)) : (0, vue.createCommentVNode)("v-if", true)])], 8, _hoisted_1$23);
+				}, [(0, vue.createElementVNode)("span", _hoisted_2$21, (0, vue.toDisplayString)(__props.person.name || __props.person.handle), 1), (0, vue.createElementVNode)("span", _hoisted_3$18, [(0, vue.createTextVNode)("@" + (0, vue.toDisplayString)(__props.person.handle), 1), __props.you ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [(0, vue.createTextVNode)(" (" + (0, vue.toDisplayString)((0, vue.unref)(strings$1).you) + ")", 1)], 64)) : (0, vue.createCommentVNode)("v-if", true)])], 8, _hoisted_1$24);
 			};
 		}
 	}), [["__scopeId", "data-v-9f4b0e61"]]);
 	// plugins/asset-browser/src/dialogs/PersonPicker.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$22 = ["data-own-escape"];
+	var _hoisted_1$23 = ["data-own-escape"];
 	var _hoisted_2$20 = ["id", "aria-label"];
 	var _hoisted_3$17 = [
 		"id",
@@ -8734,12 +8731,12 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 						class: "pop-label",
 						person: row.person
 					}, null, 8, ["person"]), row.inside ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_4$15, (0, vue.toDisplayString)((0, vue.unref)(strings$1).already), 1)) : (0, vue.createCommentVNode)("v-if", true)], 42, _hoisted_3$17);
-				}), 128))], 8, _hoisted_2$20), !rows.value.length ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_5$12, (0, vue.toDisplayString)(__props.loading ? (0, vue.unref)(strings$1).loading : query.value.trim() ? (0, vue.unref)(strings$1).noSuchPerson(query.value.trim()) : (0, vue.unref)(strings$1).everyoneIn), 1)) : more.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_6$11, (0, vue.toDisplayString)((0, vue.unref)(strings$1).morePeople(more.value)), 1)) : (0, vue.createCommentVNode)("v-if", true)], 36)) : (0, vue.createCommentVNode)("v-if", true)]))], 8, _hoisted_1$22);
+				}), 128))], 8, _hoisted_2$20), !rows.value.length ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_5$12, (0, vue.toDisplayString)(__props.loading ? (0, vue.unref)(strings$1).loading : query.value.trim() ? (0, vue.unref)(strings$1).noSuchPerson(query.value.trim()) : (0, vue.unref)(strings$1).everyoneIn), 1)) : more.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_6$11, (0, vue.toDisplayString)((0, vue.unref)(strings$1).morePeople(more.value)), 1)) : (0, vue.createCommentVNode)("v-if", true)], 36)) : (0, vue.createCommentVNode)("v-if", true)]))], 8, _hoisted_1$23);
 			};
 		}
 	}), [["__scopeId", "data-v-64053b0d"]]);
 	// plugins/asset-browser/src/dialogs/SharePeople.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$21 = { class: "ab-share" };
+	var _hoisted_1$22 = { class: "ab-share" };
 	var _hoisted_2$19 = {
 		key: 0,
 		class: "ab-share__add"
@@ -8762,13 +8759,13 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		class: "ab-share__say",
 		role: "status"
 	};
-	var _hoisted_7$9 = {
+	var _hoisted_7$10 = {
 		key: 0,
 		class: "ab-share__say"
 	};
 	var _hoisted_8$9 = ["aria-label"];
-	var _hoisted_9$6 = ["data-person", "aria-busy"];
-	var _hoisted_10$5 = { class: "ab-share__who" };
+	var _hoisted_9$5 = ["data-person", "aria-busy"];
+	var _hoisted_10$4 = { class: "ab-share__who" };
 	var _hoisted_11$4 = {
 		key: 0,
 		class: "ab-share__bad",
@@ -8785,8 +8782,8 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 	};
 	var _hoisted_15$3 = ["aria-busy"];
 	var _hoisted_16$3 = { class: "ab-share__who" };
-	var _hoisted_17$1 = { class: "ab-share__all" };
-	var _hoisted_18 = {
+	var _hoisted_17$2 = { class: "ab-share__all" };
+	var _hoisted_18$1 = {
 		key: 0,
 		class: "ab-share__bad",
 		role: "alert"
@@ -8908,7 +8905,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 			});
 			const leave = (row) => emit("leave", row.access === "manage" && !rows.value?.some((r) => r.id !== row.id && r.access === "manage"));
 			return (_ctx, _cache) => {
-				return (0, vue.openBlock)(), (0, vue.createElementBlock)("section", _hoisted_1$21, [manages.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [
+				return (0, vue.openBlock)(), (0, vue.createElementBlock)("section", _hoisted_1$22, [manages.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [
 					(0, vue.createCommentVNode)(" There from the start: this is what the dialog is opened for, and it takes the focus. "),
 					!(0, vue.unref)(rows) || !alone.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_2$19, [(0, vue.createVNode)(PersonPicker_default, {
 						ref_key: "picker",
@@ -8958,7 +8955,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 					default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$1).retry), 1)]),
 					_: 1
 				})) : (0, vue.createCommentVNode)("v-if", true)])) : ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 2 }, [
-					!(0, vue.unref)(rows).length && !alone.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_7$9, (0, vue.toDisplayString)((0, vue.unref)(strings$1).nobodyIn), 1)) : (0, vue.createCommentVNode)("v-if", true),
+					!(0, vue.unref)(rows).length && !alone.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_7$10, (0, vue.toDisplayString)((0, vue.unref)(strings$1).nobodyIn), 1)) : (0, vue.createCommentVNode)("v-if", true),
 					(0, vue.unref)(rows).length ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("ul", {
 						key: 1,
 						ref_key: "list",
@@ -8971,7 +8968,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 							class: "ab-share__row",
 							"data-person": row.id,
 							"aria-busy": row.busy || void 0
-						}, [(0, vue.createElementVNode)("span", _hoisted_10$5, [(0, vue.createVNode)(PersonName_default, {
+						}, [(0, vue.createElementVNode)("span", _hoisted_10$4, [(0, vue.createVNode)(PersonName_default, {
 							person: row,
 							you: row.id === me.value
 						}, null, 8, ["person", "you"]), row.problem ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_11$4, (0, vue.toDisplayString)(row.problem), 1)) : lifted(row) ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_12$4, (0, vue.toDisplayString)(lifted(row)), 1)) : (0, vue.createCommentVNode)("v-if", true)]), row.id === me.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [(0, vue.createElementVNode)("span", _hoisted_13$4, (0, vue.toDisplayString)((0, vue.unref)(strings$1).access[row.access]), 1), ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
@@ -8997,13 +8994,13 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 							"label",
 							"disabled",
 							"onUpdate:modelValue"
-						])) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_14$3, (0, vue.toDisplayString)((0, vue.unref)(strings$1).access[row.access]), 1))], 8, _hoisted_9$6);
+						])) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_14$3, (0, vue.toDisplayString)((0, vue.unref)(strings$1).access[row.access]), 1))], 8, _hoisted_9$5);
 					}), 128))], 8, _hoisted_8$9)) : (0, vue.createCommentVNode)("v-if", true),
 					manages.value || everyone.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", {
 						key: 2,
 						class: "ab-share__row",
 						"aria-busy": !!everyoneNow.value || void 0
-					}, [(0, vue.createElementVNode)("span", _hoisted_16$3, [(0, vue.createElementVNode)("span", _hoisted_17$1, (0, vue.toDisplayString)((0, vue.unref)(strings$1).everyoneOn((0, vue.unref)(cloudHost))), 1), everyoneProblem.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_18, (0, vue.toDisplayString)(everyoneProblem.value), 1)) : (0, vue.createCommentVNode)("v-if", true)]), manages.value ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Select)), {
+					}, [(0, vue.createElementVNode)("span", _hoisted_16$3, [(0, vue.createElementVNode)("span", _hoisted_17$2, (0, vue.toDisplayString)((0, vue.unref)(strings$1).everyoneOn((0, vue.unref)(cloudHost))), 1), everyoneProblem.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_18$1, (0, vue.toDisplayString)(everyoneProblem.value), 1)) : (0, vue.createCommentVNode)("v-if", true)]), manages.value ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Select)), {
 						key: 0,
 						class: "ab-share__level",
 						"model-value": everyone.value ?? NOBODY,
@@ -9023,7 +9020,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		}
 	}), [["__scopeId", "data-v-0b91f9a0"]]);
 	// plugins/asset-browser/src/dialogs/ShareDialog.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$20 = {
+	var _hoisted_1$21 = {
 		key: 1,
 		class: "ab-sure__bad",
 		role: "alert"
@@ -9260,7 +9257,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 							"label",
 							"disabled"
 						])) : (0, vue.createCommentVNode)("v-if", true),
-						problem.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_1$20, (0, vue.toDisplayString)(problem.value), 1)) : (0, vue.createCommentVNode)("v-if", true)
+						problem.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_1$21, (0, vue.toDisplayString)(problem.value), 1)) : (0, vue.createCommentVNode)("v-if", true)
 					], 32)) : collection.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 1 }, [
 						cloud.value ? ((0, vue.openBlock)(), (0, vue.createBlock)(SharePeople_default, {
 							key: __props.collectionKey,
@@ -9345,7 +9342,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		}
 	}), [["__scopeId", "data-v-98c30928"]]);
 	// plugins/asset-browser/src/dialogs/NewCollectionDialog.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$19 = ["id"];
+	var _hoisted_1$20 = ["id"];
 	var _hoisted_2$17 = { class: "ab-new__dir" };
 	var _hoisted_3$14 = ["title"];
 	var _hoisted_4$12 = {
@@ -9587,7 +9584,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 							_: 1
 						}, 8, ["label"])),
 						problem.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_4$12, (0, vue.toDisplayString)(problem.value), 1)) : (0, vue.createCommentVNode)("v-if", true)
-					], 40, _hoisted_1$19)]),
+					], 40, _hoisted_1$20)]),
 					_: 1
 				}, 40, [
 					"open",
@@ -9603,22 +9600,22 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		}
 	}), [["__scopeId", "data-v-f328b84b"]]);
 	// plugins/asset-browser/src/dialogs/StartScreen.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$18 = { class: "ab-start" };
+	var _hoisted_1$19 = { class: "ab-start" };
 	var _hoisted_2$16 = { class: "m-page m-col" };
 	var _hoisted_3$13 = { class: "m-page__h" };
 	var _hoisted_4$11 = { class: "m-h1" };
 	var _hoisted_5$9 = { class: "m-h2" };
 	var _hoisted_6$9 = { class: "m-name" };
-	var _hoisted_7$8 = { class: "m-it__d" };
+	var _hoisted_7$9 = { class: "m-it__d" };
 	var _hoisted_8$8 = {
 		key: 1,
 		class: "m-it"
 	};
-	var _hoisted_9$5 = {
+	var _hoisted_9$4 = {
 		class: "m-it__d",
 		role: "status"
 	};
-	var _hoisted_10$4 = { class: "m-name" };
+	var _hoisted_10$3 = { class: "m-name" };
 	var _hoisted_11$3 = { class: "m-it__d" };
 	var _hoisted_12$3 = { class: "m-name" };
 	var _hoisted_13$3 = { class: "m-it__d" };
@@ -9660,7 +9657,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 				}
 			}
 			return (_ctx, _cache) => {
-				return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_1$18, [(0, vue.createElementVNode)("div", _hoisted_2$16, [
+				return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_1$19, [(0, vue.createElementVNode)("div", _hoisted_2$16, [
 					(0, vue.createElementVNode)("header", _hoisted_3$13, [(0, vue.createElementVNode)("div", null, [(0, vue.createElementVNode)("h2", _hoisted_4$11, (0, vue.toDisplayString)((0, vue.unref)(strings$1).start), 1), (0, vue.createElementVNode)("p", null, (0, vue.toDisplayString)((0, vue.unref)(strings$1).startBody), 1)])]),
 					(0, vue.createElementVNode)("h3", _hoisted_5$9, (0, vue.toDisplayString)((0, vue.unref)(strings$1).startWith), 1),
 					(0, vue.unref)(cloud)?.online ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("button", {
@@ -9671,11 +9668,11 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 					}, [
 						((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Icon)), { icon: "cloud" })),
 						(0, vue.createElementVNode)("span", _hoisted_6$9, (0, vue.toDisplayString)((0, vue.unref)(strings$1).startCloud), 1),
-						(0, vue.createElementVNode)("span", _hoisted_7$8, (0, vue.toDisplayString)((0, vue.unref)(strings$1).startCloudHint((0, vue.unref)(cloudHost))), 1)
+						(0, vue.createElementVNode)("span", _hoisted_7$9, (0, vue.toDisplayString)((0, vue.unref)(strings$1).startCloudHint((0, vue.unref)(cloudHost))), 1)
 					])) : (0, vue.unref)(cloud) ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_8$8, [
 						((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Icon)), { icon: "cloud-off" })),
 						(0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)((0, vue.unref)(strings$1).startCloud), 1),
-						(0, vue.createElementVNode)("span", _hoisted_9$5, (0, vue.toDisplayString)((0, vue.unref)(cloud).message ?? (0, vue.unref)(strings$1).offline), 1)
+						(0, vue.createElementVNode)("span", _hoisted_9$4, (0, vue.toDisplayString)((0, vue.unref)(cloud).message ?? (0, vue.unref)(strings$1).offline), 1)
 					])) : (0, vue.unref)(connect) ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("button", {
 						key: 2,
 						type: "button",
@@ -9683,7 +9680,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 						onClick: _cache[1] || (_cache[1] = ($event) => (0, vue.unref)(connect)())
 					}, [
 						((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Icon)), { icon: "cloud" })),
-						(0, vue.createElementVNode)("span", _hoisted_10$4, (0, vue.toDisplayString)((0, vue.unref)(strings$1).startConnect), 1),
+						(0, vue.createElementVNode)("span", _hoisted_10$3, (0, vue.toDisplayString)((0, vue.unref)(strings$1).startConnect), 1),
 						(0, vue.createElementVNode)("span", _hoisted_11$3, (0, vue.toDisplayString)((0, vue.unref)(strings$1).startConnectHint), 1)
 					])) : (0, vue.createCommentVNode)("v-if", true),
 					(0, vue.unref)(local) ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 3 }, [(0, vue.createElementVNode)("button", {
@@ -9944,7 +9941,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		};
 	}
 	// plugins/asset-browser/src/unity/ImportDialog.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$17 = {
+	var _hoisted_1$18 = {
 		key: 0,
 		class: "ab-import__say selectable",
 		role: "alert"
@@ -9960,10 +9957,10 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		class: "ab-import__say"
 	};
 	var _hoisted_6$8 = { class: "ab-import" };
-	var _hoisted_7$7 = { class: "ab-import__facts" };
+	var _hoisted_7$8 = { class: "ab-import__facts" };
 	var _hoisted_8$7 = { class: "ab-import__to" };
-	var _hoisted_9$4 = { class: "m-quiet" };
-	var _hoisted_10$3 = { class: "selectable" };
+	var _hoisted_9$3 = { class: "m-quiet" };
+	var _hoisted_10$2 = { class: "selectable" };
 	var _hoisted_11$2 = {
 		key: 0,
 		class: "m-quiet"
@@ -10109,7 +10106,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 						default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$2).importFiles(chosen.value.length)), 1)]),
 						_: 1
 					}, 8, ["disabled", "loading"]))], 64))]),
-					default: (0, vue.withCtx)(() => [failed.value !== null ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_1$17, (0, vue.toDisplayString)(failed.value), 1)) : !listing.value || !tree.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_2$15, [(0, vue.createElementVNode)("span", {
+					default: (0, vue.withCtx)(() => [failed.value !== null ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_1$18, (0, vue.toDisplayString)(failed.value), 1)) : !listing.value || !tree.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_2$15, [(0, vue.createElementVNode)("span", {
 						class: "ab-import__line",
 						role: "progressbar",
 						"aria-label": (0, vue.unref)(strings$2).reading,
@@ -10142,11 +10139,11 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 						"nothing",
 						"inert",
 						"style"
-					])]), (0, vue.createElementVNode)("div", _hoisted_7$7, [
+					])]), (0, vue.createElementVNode)("div", _hoisted_7$8, [
 						(0, vue.createElementVNode)("p", _hoisted_8$7, [
-							(0, vue.createElementVNode)("span", _hoisted_9$4, (0, vue.toDisplayString)((0, vue.unref)(strings$2).goesTo), 1),
+							(0, vue.createElementVNode)("span", _hoisted_9$3, (0, vue.toDisplayString)((0, vue.unref)(strings$2).goesTo), 1),
 							_cache[6] || (_cache[6] = (0, vue.createTextVNode)()),
-							(0, vue.createElementVNode)("span", _hoisted_10$3, (0, vue.toDisplayString)(goes.value), 1)
+							(0, vue.createElementVNode)("span", _hoisted_10$2, (0, vue.toDisplayString)(goes.value), 1)
 						]),
 						listing.value.changed ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_11$2, (0, vue.toDisplayString)((0, vue.unref)(strings$2).changedNames(listing.value.changed)), 1)) : (0, vue.createCommentVNode)("v-if", true),
 						__props.error ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_12$2, (0, vue.toDisplayString)((0, vue.unref)(strings$2).failed) + ": " + (0, vue.toDisplayString)(__props.error), 1)) : (0, vue.createCommentVNode)("v-if", true)
@@ -10176,7 +10173,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		}
 	}), [["__scopeId", "data-v-42bf2c74"]]);
 	// plugins/asset-browser/src/unity/PackageImport.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$16 = { class: "ab-ask" };
+	var _hoisted_1$17 = { class: "ab-ask" };
 	var AGAIN = 400;
 	// plugins/asset-browser/src/unity/PackageImport.vue
 	var PackageImport_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
@@ -10335,7 +10332,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 						default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$2).importThem(asked.value.names.length)), 1)]),
 						_: 1
 					}))]),
-					default: (0, vue.withCtx)(() => [(0, vue.createElementVNode)("p", _hoisted_1$16, [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$2).askBody), 1), asked.value.rest ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [(0, vue.createTextVNode)((0, vue.toDisplayString)(" ") + (0, vue.toDisplayString)((0, vue.unref)(strings$2).askRest(asked.value.rest)), 1)], 64)) : (0, vue.createCommentVNode)("v-if", true)])]),
+					default: (0, vue.withCtx)(() => [(0, vue.createElementVNode)("p", _hoisted_1$17, [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$2).askBody), 1), asked.value.rest ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [(0, vue.createTextVNode)((0, vue.toDisplayString)(" ") + (0, vue.toDisplayString)((0, vue.unref)(strings$2).askRest(asked.value.rest)), 1)], 64)) : (0, vue.createCommentVNode)("v-if", true)])]),
 					_: 1
 				}, 40, ["open", "title"])), (0, vue.createVNode)(ImportDialog_default, {
 					open: choosing.value !== null && !hidden.value,
@@ -10356,7 +10353,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		}
 	}), [["__scopeId", "data-v-287c516c"]]);
 	// plugins/asset-browser/src/dialogs/CollectionSwitcher.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$15 = [
+	var _hoisted_1$16 = [
 		"tabindex",
 		"role",
 		"aria-label",
@@ -10378,7 +10375,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		role: "presentation"
 	};
 	var _hoisted_6$7 = ["title"];
-	var _hoisted_7$6 = {
+	var _hoisted_7$7 = {
 		key: 0,
 		class: "ab-switch__state"
 	};
@@ -10387,14 +10384,14 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		class: "ab-switch__note",
 		role: "status"
 	};
-	var _hoisted_9$3 = [
+	var _hoisted_9$2 = [
 		"id",
 		"aria-selected",
 		"title",
 		"onPointermove",
 		"onClick"
 	];
-	var _hoisted_10$2 = { class: "ab-switch__text" };
+	var _hoisted_10$1 = { class: "ab-switch__text" };
 	var _hoisted_11$1 = { class: "m-cut" };
 	var _hoisted_12$1 = {
 		key: 0,
@@ -10408,7 +10405,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 	];
 	var _hoisted_15$1 = { class: "pop-ic" };
 	var _hoisted_16$1 = { class: "ab-switch__text" };
-	var _hoisted_17 = {
+	var _hoisted_17$1 = {
 		key: 0,
 		class: "ab-switch__more"
 	};
@@ -10573,7 +10570,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 							(0, vue.createElementVNode)("div", _hoisted_5$7, [(0, vue.createElementVNode)("span", {
 								class: "m-cut",
 								title: g.label
-							}, (0, vue.toDisplayString)(g.label), 9, _hoisted_6$7), g.state ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_7$6, (0, vue.toDisplayString)(g.state), 1)) : (0, vue.createCommentVNode)("v-if", true)]),
+							}, (0, vue.toDisplayString)(g.label), 9, _hoisted_6$7), g.state ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_7$7, (0, vue.toDisplayString)(g.state), 1)) : (0, vue.createCommentVNode)("v-if", true)]),
 							g.message ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_8$6, [(0, vue.createTextVNode)((0, vue.toDisplayString)(g.message) + " ", 1), g.again ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
 								key: 0,
 								variant: "ghost",
@@ -10594,10 +10591,10 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 									onPointermove: ($event) => mark(r.id),
 									onMousedown: _cache[1] || (_cache[1] = (0, vue.withModifiers)(() => {}, ["prevent"])),
 									onClick: ($event) => r.run()
-								}, [(0, vue.createElementVNode)("span", _hoisted_10$2, [(0, vue.createElementVNode)("span", _hoisted_11$1, (0, vue.toDisplayString)(r.collection.name), 1), note(r.collection) ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", {
+								}, [(0, vue.createElementVNode)("span", _hoisted_10$1, [(0, vue.createElementVNode)("span", _hoisted_11$1, (0, vue.toDisplayString)(r.collection.name), 1), note(r.collection) ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", {
 									key: 0,
 									class: (0, vue.normalizeClass)(["ab-switch__more", { "is-fail": r.collection.missing }])
-								}, (0, vue.toDisplayString)(note(r.collection)), 3)) : (0, vue.createCommentVNode)("v-if", true)]), r.id === __props.currentKey ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_12$1, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Icon)), { icon: "check" }))])) : (0, vue.createCommentVNode)("v-if", true)], 42, _hoisted_9$3);
+								}, (0, vue.toDisplayString)(note(r.collection)), 3)) : (0, vue.createCommentVNode)("v-if", true)]), r.id === __props.currentKey ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_12$1, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Icon)), { icon: "check" }))])) : (0, vue.createCommentVNode)("v-if", true)], 42, _hoisted_9$2);
 							}), 128))
 						], 8, _hoisted_4$9);
 					}), 128))], 8, _hoisted_2$14),
@@ -10611,14 +10608,14 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 							onPointermove: ($event) => mark(r.id),
 							onMousedown: _cache[2] || (_cache[2] = (0, vue.withModifiers)(() => {}, ["prevent"])),
 							onClick: ($event) => r.run()
-						}, [(0, vue.createElementVNode)("span", _hoisted_15$1, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Icon)), { icon: r.id === "new" ? "plus" : "cloud" }, null, 8, ["icon"]))]), (0, vue.createElementVNode)("span", _hoisted_16$1, [(0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)(r.id === "new" ? (0, vue.unref)(strings$1).newCollection : (0, vue.unref)(strings$1).connectRow), 1), r.id === "connect" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_17, (0, vue.toDisplayString)((0, vue.unref)(strings$1).connectRowHint), 1)) : (0, vue.createCommentVNode)("v-if", true)])], 42, _hoisted_14$1);
+						}, [(0, vue.createElementVNode)("span", _hoisted_15$1, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Icon)), { icon: r.id === "new" ? "plus" : "cloud" }, null, 8, ["icon"]))]), (0, vue.createElementVNode)("span", _hoisted_16$1, [(0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)(r.id === "new" ? (0, vue.unref)(strings$1).newCollection : (0, vue.unref)(strings$1).connectRow), 1), r.id === "connect" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_17$1, (0, vue.toDisplayString)((0, vue.unref)(strings$1).connectRowHint), 1)) : (0, vue.createCommentVNode)("v-if", true)])], 42, _hoisted_14$1);
 					}), 128))])
-				], 40, _hoisted_1$15);
+				], 40, _hoisted_1$16);
 			};
 		}
 	}), [["__scopeId", "data-v-d9e2c893"]]);
 	// plugins/asset-browser/src/ui/Popover.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$14 = ["aria-label"];
+	var _hoisted_1$15 = ["aria-label"];
 	/**
 	* A floating panel, shown while mounted. What is marked `data-autofocus` (or the first control) gets the focus, and it goes back on close.
 	*/
@@ -10768,7 +10765,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 				}, [(0, vue.createElementVNode)("div", {
 					ref_key: "inner",
 					ref: inner
-				}, [(0, vue.renderSlot)(_ctx.$slots, "default", {}, void 0, true)], 512)], 44, _hoisted_1$14)]);
+				}, [(0, vue.renderSlot)(_ctx.$slots, "default", {}, void 0, true)], 512)], 44, _hoisted_1$15)]);
 			};
 		}
 	}), [["__scopeId", "data-v-f2b29bc6"]]);
@@ -10809,15 +10806,15 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		return format(d.getFullYear() === (/* @__PURE__ */ new Date()).getFullYear()).format(d);
 	}
 	// plugins/asset-browser/src/shell/KindFilter.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$13 = ["aria-label"];
+	var _hoisted_1$14 = ["aria-label"];
 	var _hoisted_2$13 = ["aria-checked", "onClick"];
 	var _hoisted_3$10 = { class: "pop-ic" };
 	var _hoisted_4$8 = { class: "pop-label" };
 	var _hoisted_5$6 = { class: "pop-aside tabular" };
 	var _hoisted_6$6 = { class: "pop-check" };
-	var _hoisted_7$5 = { class: "pop-foot" };
+	var _hoisted_7$6 = { class: "pop-foot" };
 	var _hoisted_8$5 = ["disabled"];
-	var _hoisted_9$2 = { class: "pop-label" };
+	var _hoisted_9$1 = { class: "pop-label" };
 	// plugins/asset-browser/src/shell/KindFilter.vue
 	var KindFilter_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
 		__name: "KindFilter",
@@ -10878,17 +10875,17 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 							name: "check"
 						})) : (0, vue.createCommentVNode)("v-if", true)])
 					], 8, _hoisted_2$13);
-				}), 128)), (0, vue.createElementVNode)("div", _hoisted_7$5, [(0, vue.createElementVNode)("button", {
+				}), 128)), (0, vue.createElementVNode)("div", _hoisted_7$6, [(0, vue.createElementVNode)("button", {
 					type: "button",
 					class: "pop-row ab-kinds__row",
 					disabled: !__props.kinds.length,
 					onClick: _cache[0] || (_cache[0] = ($event) => emit("change", []))
-				}, [(0, vue.createElementVNode)("span", _hoisted_9$2, (0, vue.toDisplayString)((0, vue.unref)(strings$3).allKinds), 1)], 8, _hoisted_8$5)])], 40, _hoisted_1$13);
+				}, [(0, vue.createElementVNode)("span", _hoisted_9$1, (0, vue.toDisplayString)((0, vue.unref)(strings$3).allKinds), 1)], 8, _hoisted_8$5)])], 40, _hoisted_1$14);
 			};
 		}
 	}), [["__scopeId", "data-v-73929729"]]);
 	// plugins/asset-browser/src/shell/AssetsHeader.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$12 = { class: "m-bar" };
+	var _hoisted_1$13 = { class: "m-bar" };
 	var _hoisted_2$12 = [
 		"aria-expanded",
 		"aria-label",
@@ -10897,15 +10894,21 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 	var _hoisted_3$9 = { class: "m-name m-cut" };
 	var _hoisted_4$7 = {
 		key: 0,
-		class: "ab-head__n tabular"
+		class: "ab-head__n tabular",
+		role: "status"
 	};
 	var _hoisted_5$5 = {
 		key: 1,
-		class: "ab-head__n"
+		class: "ab-head__n tabular"
 	};
 	var _hoisted_6$5 = {
+		key: 2,
+		class: "ab-head__n"
+	};
+	var _hoisted_7$5 = {
 		key: 1,
-		class: "m-bar__e ab-head__end"
+		class: "ab-head__find",
+		role: "search"
 	};
 	// plugins/asset-browser/src/shell/AssetsHeader.vue
 	var AssetsHeader_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
@@ -10914,8 +10917,9 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 			collection: {},
 			currentKey: {},
 			contents: {},
+			loading: { type: Boolean },
+			found: {},
 			width: {},
-			searching: { type: Boolean },
 			kinds: {},
 			sort: {},
 			mode: {},
@@ -10926,7 +10930,6 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		emits: [
 			"pick",
 			"create",
-			"search",
 			"kinds",
 			"sort",
 			"mode",
@@ -10947,7 +10950,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 			const editable = (0, vue.computed)(() => !!props.collection && !props.collection.missing && canEdit(props.collection));
 			const cloud = (0, vue.computed)(() => props.collection?.place === "cloud");
 			const files = (0, vue.computed)(() => props.collection?.files ?? null);
-			/** Less room: how it shows goes into the menu, then the count, then the word on the button. */
+			/** Less room: how it shows goes into the menu and the search below, then the count, then the word on the button. */
 			const wide = (0, vue.computed)(() => props.width >= 620);
 			const roomy = (0, vue.computed)(() => props.width >= 520);
 			/** On the dashboard, letting people in is what whoever manages a collection comes for: it has its word, or its place in the narrowest bar. */
@@ -11096,7 +11099,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 				if (next) await host.menu(at, next);
 			}
 			return (_ctx, _cache) => {
-				return (0, vue.openBlock)(), (0, vue.createElementBlock)("header", _hoisted_1$12, [
+				return (0, vue.openBlock)(), (0, vue.createElementBlock)("header", _hoisted_1$13, [
 					(0, vue.createElementVNode)("button", {
 						type: "button",
 						class: "btn btn--ghost btn--sm ab-head__title",
@@ -11109,28 +11112,18 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 						name: "chevron-down",
 						class: "btn__chev"
 					})], 8, _hoisted_2$12),
-					__props.collection && roomy.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [files.value !== null ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_4$7, (0, vue.toDisplayString)((0, vue.unref)(strings$3).files(files.value)), 1)) : (0, vue.createCommentVNode)("v-if", true), !(0, vue.unref)(canEdit)(__props.collection) ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_5$5, (0, vue.toDisplayString)((0, vue.unref)(strings$3).viewOnly), 1)) : (0, vue.createCommentVNode)("v-if", true)], 64)) : (0, vue.createCommentVNode)("v-if", true),
-					__props.collection && __props.contents ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_6$5, [
-						((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
-							label: (0, vue.unref)(strings$3).search,
-							shortcut: (0, vue.unref)(keyLabel)((0, vue.unref)(host), "F"),
-							active: __props.searching,
-							onMousedown: _cache[1] || (_cache[1] = (0, vue.withModifiers)(() => {}, ["prevent"])),
-							onClick: _cache[2] || (_cache[2] = ($event) => emit("search"))
-						}, {
-							default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "search" })]),
-							_: 1
-						}, 40, [
-							"label",
-							"shortcut",
-							"active"
-						])),
+					__props.collection && roomy.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [__props.found !== null ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_4$7, (0, vue.toDisplayString)((0, vue.unref)(strings$3).found(__props.found)), 1)) : files.value !== null ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_5$5, (0, vue.toDisplayString)((0, vue.unref)(strings$3).files(files.value)), 1)) : (0, vue.createCommentVNode)("v-if", true), !(0, vue.unref)(canEdit)(__props.collection) ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_6$5, (0, vue.toDisplayString)((0, vue.unref)(strings$3).viewOnly), 1)) : (0, vue.createCommentVNode)("v-if", true)], 64)) : (0, vue.createCommentVNode)("v-if", true),
+					_ctx.$slots.find ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_7$5, [(0, vue.renderSlot)(_ctx.$slots, "find", {}, void 0, true)])) : (0, vue.createCommentVNode)("v-if", true),
+					__props.collection && (__props.contents || __props.loading) ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", {
+						key: 2,
+						class: (0, vue.normalizeClass)(["m-bar__e ab-head__end", { "is-away": !__props.contents }])
+					}, [
 						((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
 							label: (0, vue.unref)(strings$3).filter,
 							count: __props.kinds.length,
 							"aria-haspopup": "dialog",
 							"aria-expanded": pop.value?.name === "kinds",
-							onClick: _cache[3] || (_cache[3] = ($event) => open("kinds", $event))
+							onClick: _cache[1] || (_cache[1] = ($event) => open("kinds", $event))
 						}, {
 							default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "list-filter" })]),
 							_: 1
@@ -11143,7 +11136,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 							((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
 								label: (0, vue.unref)(strings$3).sortNamed((0, vue.unref)(strings$3).sortBy[__props.sort.by]),
 								"aria-haspopup": "menu",
-								onClick: _cache[4] || (_cache[4] = ($event) => (0, vue.unref)(host).menu($event.currentTarget, sortRows.value))
+								onClick: _cache[2] || (_cache[2] = ($event) => (0, vue.unref)(host).menu($event.currentTarget, sortRows.value))
 							}, {
 								default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "arrow-up-down" })]),
 								_: 1
@@ -11151,7 +11144,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 							((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
 								label: (0, vue.unref)(strings$3).view,
 								"aria-haspopup": "menu",
-								onClick: _cache[5] || (_cache[5] = ($event) => (0, vue.unref)(host).menu($event.currentTarget, viewRows.value))
+								onClick: _cache[3] || (_cache[3] = ($event) => (0, vue.unref)(host).menu($event.currentTarget, viewRows.value))
 							}, {
 								default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: __props.mode === "grid" ? "layout-grid" : "list" }, null, 8, ["name"])]),
 								_: 1
@@ -11160,7 +11153,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 								key: 0,
 								label: (0, vue.unref)(strings$3).people(__props.collection.people),
 								count: __props.collection.people,
-								onClick: _cache[6] || (_cache[6] = ($event) => emit("people"))
+								onClick: _cache[4] || (_cache[4] = ($event) => emit("people"))
 							}, {
 								default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "users" })]),
 								_: 1
@@ -11170,7 +11163,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 							key: 1,
 							label: (0, vue.unref)(strings$3).people(__props.collection.people),
 							count: __props.collection.people,
-							onClick: _cache[7] || (_cache[7] = ($event) => emit("people"))
+							onClick: _cache[5] || (_cache[5] = ($event) => emit("people"))
 						}, {
 							default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "users" })]),
 							_: 1
@@ -11180,7 +11173,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 							ref: more,
 							label: (0, vue.unref)(strings$3).more,
 							"aria-haspopup": "menu",
-							onClick: _cache[8] || (_cache[8] = ($event) => more.value && menu(more.value.$el))
+							onClick: _cache[6] || (_cache[6] = ($event) => more.value && menu(more.value.$el))
 						}, {
 							default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "ellipsis" })]),
 							_: 1
@@ -11190,7 +11183,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 							size: "sm",
 							class: "ab-head__add",
 							title: (0, vue.unref)(strings$3).people(__props.collection.people),
-							onClick: _cache[9] || (_cache[9] = ($event) => emit("people"))
+							onClick: _cache[7] || (_cache[7] = ($event) => emit("people"))
 						}, {
 							default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "users" }), (0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$3).share), 1)]),
 							_: 1
@@ -11200,51 +11193,51 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 							variant: "primary",
 							size: "sm",
 							class: "ab-head__add",
-							onClick: _cache[10] || (_cache[10] = ($event) => emit("add", "files"))
+							onClick: _cache[8] || (_cache[8] = ($event) => emit("add", "files"))
 						}, {
 							default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$3).addFiles), 1)]),
 							_: 1
 						})) : ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
 							key: 1,
 							label: (0, vue.unref)(strings$3).addFiles,
-							onClick: _cache[11] || (_cache[11] = ($event) => emit("add", "files"))
+							onClick: _cache[9] || (_cache[9] = ($event) => emit("add", "files"))
 						}, {
 							default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "plus" })]),
 							_: 1
 						}, 8, ["label"]))], 64)) : (0, vue.createCommentVNode)("v-if", true)
-					])) : (0, vue.createCommentVNode)("v-if", true),
+					], 2)) : (0, vue.createCommentVNode)("v-if", true),
 					pop.value?.name === "switch" ? ((0, vue.openBlock)(), (0, vue.createBlock)(Popover_default, {
-						key: 2,
+						key: 3,
 						anchor: pop.value.anchor,
 						width: 300,
 						label: (0, vue.unref)(strings$3).switchCollection,
-						onClose: _cache[15] || (_cache[15] = ($event) => pop.value = null)
+						onClose: _cache[13] || (_cache[13] = ($event) => pop.value = null)
 					}, {
 						default: (0, vue.withCtx)(() => [(0, vue.createVNode)(CollectionSwitcher_default, {
 							"current-key": __props.currentKey,
-							onPick: _cache[12] || (_cache[12] = (k) => {
+							onPick: _cache[10] || (_cache[10] = (k) => {
 								pop.value = null;
 								emit("pick", k);
 							}),
-							onCreate: _cache[13] || (_cache[13] = ($event) => {
+							onCreate: _cache[11] || (_cache[11] = ($event) => {
 								pop.value = null;
 								emit("create");
 							}),
-							onLeave: _cache[14] || (_cache[14] = ($event) => pop.value = null)
+							onLeave: _cache[12] || (_cache[12] = ($event) => pop.value = null)
 						}, null, 8, ["current-key"])]),
 						_: 1
 					}, 8, ["anchor", "label"])) : pop.value && __props.contents ? ((0, vue.openBlock)(), (0, vue.createBlock)(Popover_default, {
-						key: 3,
+						key: 4,
 						anchor: pop.value.anchor,
 						width: 220,
 						placement: "bottom-end",
 						label: (0, vue.unref)(strings$3).filter,
-						onClose: _cache[17] || (_cache[17] = ($event) => pop.value = null)
+						onClose: _cache[15] || (_cache[15] = ($event) => pop.value = null)
 					}, {
 						default: (0, vue.withCtx)(() => [(0, vue.createVNode)(KindFilter_default, {
 							contents: __props.contents,
 							kinds: __props.kinds,
-							onChange: _cache[16] || (_cache[16] = (k) => emit("kinds", k))
+							onChange: _cache[14] || (_cache[14] = (k) => emit("kinds", k))
 						}, null, 8, ["contents", "kinds"])]),
 						_: 1
 					}, 8, ["anchor", "label"])) : (0, vue.createCommentVNode)("v-if", true)
@@ -11335,7 +11328,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		};
 	}
 	// plugins/asset-browser/src/shell/FileRow.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$11 = { class: "ab-cols ab-row" };
+	var _hoisted_1$12 = { class: "ab-cols ab-row" };
 	var _hoisted_2$11 = ["src"];
 	var _hoisted_3$8 = { class: "ab-row__name" };
 	var _hoisted_4$6 = ["title"];
@@ -11363,7 +11356,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 			const folder = (0, vue.computed)(() => props.entry.kind === "folder");
 			const detail = (0, vue.computed)(() => folder.value ? strings$3.files(props.files) : detailOf(props.entry, info.value, true));
 			return (_ctx, _cache) => {
-				return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_1$11, [
+				return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_1$12, [
 					(0, vue.createElementVNode)("span", { class: (0, vue.normalizeClass)(["ab-row__pic", {
 						"is-pic": (0, vue.unref)(url),
 						"is-model": (0, vue.unref)(url) && (0, vue.unref)(kindOf)(__props.entry.name) === "model"
@@ -11395,7 +11388,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		}
 	}), [["__scopeId", "data-v-770c6abb"]]);
 	// plugins/asset-browser/src/shell/FileTile.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$10 = ["title"];
+	var _hoisted_1$11 = ["title"];
 	var _hoisted_2$10 = ["src"];
 	var _hoisted_3$7 = { class: "ab-tile__detail m-cut tabular" };
 	// plugins/asset-browser/src/shell/FileTile.vue
@@ -11437,12 +11430,12 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 						class: "ab-tile__name"
 					}, null, 8, ["name"])) : (0, vue.renderSlot)(_ctx.$slots, "default", {}, void 0, true, 1),
 					(0, vue.createElementVNode)("span", _hoisted_3$7, (0, vue.toDisplayString)(detail.value), 1)
-				], 8, _hoisted_1$10);
+				], 8, _hoisted_1$11);
 			};
 		}
 	}), [["__scopeId", "data-v-7bd25113"]]);
 	// plugins/asset-browser/src/shell/FolderTile.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$9 = ["title"];
+	var _hoisted_1$10 = ["title"];
 	var _hoisted_2$9 = { class: "ab-fold__n tabular" };
 	// plugins/asset-browser/src/shell/FolderTile.vue
 	var FolderTile_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
@@ -11464,7 +11457,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 						name: __props.entry.name
 					}, null, 8, ["name"])) : (0, vue.renderSlot)(_ctx.$slots, "default", {}, void 0, true, 1),
 					(0, vue.createElementVNode)("span", _hoisted_2$9, (0, vue.toDisplayString)(__props.files.toLocaleString((0, vue.unref)(formatTag)())), 1)
-				], 8, _hoisted_1$9);
+				], 8, _hoisted_1$10);
 			};
 		}
 	}), [["__scopeId", "data-v-06aac6d7"]]);
@@ -11768,7 +11761,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		};
 	}
 	// plugins/asset-browser/src/shell/ListHead.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$8 = { class: "ab-cols ab-heads" };
+	var _hoisted_1$9 = { class: "ab-cols ab-heads" };
 	var _hoisted_2$8 = ["aria-label", "onClick"];
 	var _hoisted_3$6 = { class: "m-cut" };
 	var _hoisted_4$5 = {
@@ -11813,7 +11806,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 				down: props.sort.by === by ? !props.sort.down : by === "size" || by === "date"
 			});
 			return (_ctx, _cache) => {
-				return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_1$8, [((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, null, (0, vue.renderList)(HEADS, (h) => {
+				return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_1$9, [((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, null, (0, vue.renderList)(HEADS, (h) => {
 					return (0, vue.createElementVNode)("button", {
 						key: h.by,
 						type: "button",
@@ -11878,7 +11871,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		}
 	}), [["__scopeId", "data-v-990455d8"]]);
 	// plugins/asset-browser/src/shell/FileGrid.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$7 = ["aria-label", "aria-activedescendant"];
+	var _hoisted_1$8 = ["aria-label", "aria-activedescendant"];
 	var _hoisted_2$7 = {
 		key: 0,
 		class: "ab-item__tick",
@@ -12326,10 +12319,65 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 						width: `${(0, vue.unref)(band).w}px`,
 						height: `${(0, vue.unref)(band).h}px`
 					})
-				}, null, 4)) : (0, vue.createCommentVNode)("v-if", true)], 4)], 42, _hoisted_1$7)], 2);
+				}, null, 4)) : (0, vue.createCommentVNode)("v-if", true)], 4)], 42, _hoisted_1$8)], 2);
 			};
 		}
 	}), [["__scopeId", "data-v-552ed03f"]]);
+	// plugins/asset-browser/src/shell/FindField.vue?vue&type=script&setup=true&lang.ts
+	var _hoisted_1$7 = {
+		key: 0,
+		class: "kbd-chip",
+		"aria-hidden": "true"
+	};
+	// plugins/asset-browser/src/shell/FindField.vue
+	var FindField_default = /* @__PURE__ */ (0, vue.defineComponent)({
+		__name: "FindField",
+		props: {
+			place: {},
+			query: {},
+			hint: { type: Boolean }
+		},
+		emits: [
+			"update:query",
+			"leave",
+			"to-files"
+		],
+		setup(__props, { expose: __expose, emit: __emit }) {
+			const props = __props;
+			const emit = __emit;
+			const host = useHost();
+			const { Search } = host.components;
+			const field = (0, vue.ref)(null);
+			function focus() {
+				field.value?.focus();
+				field.value?.select();
+			}
+			function onKey(e) {
+				if (e.isComposing) return;
+				if (e.key === "Escape" && !props.query) emit("leave");
+				else if (e.key === "ArrowDown" || e.key === "Enter") emit("to-files");
+				else return;
+				e.preventDefault();
+				e.stopPropagation();
+			}
+			__expose({ focus });
+			return (_ctx, _cache) => {
+				return (0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Search)), {
+					ref_key: "field",
+					ref: field,
+					row: "",
+					label: (0, vue.unref)(strings$3).searchIn(__props.place),
+					"model-value": __props.query,
+					"aria-keyshortcuts": "Control+F Meta+F",
+					"onUpdate:modelValue": _cache[0] || (_cache[0] = (t) => emit("update:query", t)),
+					onKeydown: onKey
+				}, {
+					trail: (0, vue.withCtx)(() => [__props.hint && !__props.query ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_1$7, (0, vue.toDisplayString)((0, vue.unref)(keyLabel)((0, vue.unref)(host), "F")), 1)) : (0, vue.createCommentVNode)("v-if", true)]),
+					_: 1
+				}, 40, ["label", "model-value"]);
+			};
+		}
+	});
 	// plugins/asset-browser/src/shell/folders.ts
 	/** All of them as a tree, each below the one it is in, without those that are moved and what is in them. */
 	function targetsFor(contents, moving, top) {
@@ -12568,28 +12616,18 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		};
 	}
 	// plugins/asset-browser/src/shell/PathBar.vue?vue&type=script&setup=true&lang.ts
-	var _hoisted_1$5 = {
-		key: 0,
-		class: "m-bar ab-find",
-		role: "search"
-	};
+	var _hoisted_1$5 = ["aria-label"];
 	var _hoisted_2$5 = ["aria-pressed"];
-	var _hoisted_3$4 = { class: "m-cut ab-find__in" };
-	var _hoisted_4$3 = ["aria-pressed"];
-	var _hoisted_5$2 = {
-		key: 1,
-		class: "ab-find__n tabular",
-		role: "status"
-	};
-	var _hoisted_6$2 = { class: "m-bar__e" };
-	var _hoisted_7$2 = ["aria-label"];
-	var _hoisted_8$2 = { class: "m-cut" };
-	var _hoisted_9$1 = [
+	var _hoisted_3$4 = ["aria-pressed"];
+	var _hoisted_4$3 = { class: "m-cut ab-path__in" };
+	var _hoisted_5$2 = ["aria-label"];
+	var _hoisted_6$2 = { class: "m-cut" };
+	var _hoisted_7$2 = [
 		"aria-current",
 		"title",
 		"onClick"
 	];
-	var _hoisted_10$1 = { class: "m-cut" };
+	var _hoisted_8$2 = { class: "m-cut" };
 	// plugins/asset-browser/src/shell/PathBar.vue
 	var PathBar_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
 		__name: "PathBar",
@@ -12598,71 +12636,30 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 			trail: {},
 			drags: {},
 			searching: { type: Boolean },
-			query: {},
-			everywhere: { type: Boolean },
-			found: {}
+			everywhere: { type: Boolean }
 		},
-		emits: [
-			"go",
-			"update:query",
-			"update:everywhere",
-			"close",
-			"to-files"
-		],
-		setup(__props, { expose: __expose, emit: __emit }) {
+		emits: ["go", "update:everywhere"],
+		setup(__props, { emit: __emit }) {
 			const props = __props;
 			const emit = __emit;
-			const { Search, IconButton } = useHost().components;
-			const field = (0, vue.ref)(null);
-			async function focus() {
-				await (0, vue.nextTick)();
-				field.value?.focus();
-				field.value?.select();
-			}
-			(0, vue.onMounted)(() => {
-				if (props.searching) focus();
-			});
-			function onKey(e) {
-				if (e.key === "Escape" && !props.query) emit("close");
-				else if (e.key === "ArrowDown" || e.key === "Enter") emit("to-files");
-				else return;
-				e.preventDefault();
-				e.stopPropagation();
-			}
 			const isTarget = (id) => props.drags.now.value?.target === id;
-			__expose({ focus });
 			return (_ctx, _cache) => {
-				return __props.searching ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_1$5, [
-					((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Search)), {
-						ref_key: "field",
-						ref: field,
-						row: "",
-						class: "ab-find__field",
-						label: (0, vue.unref)(strings$3).searchIn(__props.name),
-						"model-value": __props.query,
-						"onUpdate:modelValue": _cache[0] || (_cache[0] = (t) => emit("update:query", t)),
-						onKeydown: onKey
-					}, null, 40, ["label", "model-value"])),
-					__props.trail.length ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [(0, vue.createElementVNode)("button", {
-						type: "button",
-						class: (0, vue.normalizeClass)(["m-tab is-short", { "is-on": !__props.everywhere }]),
-						"aria-pressed": !__props.everywhere,
-						onClick: _cache[1] || (_cache[1] = ($event) => emit("update:everywhere", false))
-					}, [(0, vue.createElementVNode)("span", _hoisted_3$4, (0, vue.toDisplayString)((0, vue.unref)(strings$3).inFolder(__props.trail.at(-1).name)), 1)], 10, _hoisted_2$5), (0, vue.createElementVNode)("button", {
-						type: "button",
-						class: (0, vue.normalizeClass)(["m-tab is-short", { "is-on": __props.everywhere }]),
-						"aria-pressed": __props.everywhere,
-						onClick: _cache[2] || (_cache[2] = ($event) => emit("update:everywhere", true))
-					}, (0, vue.toDisplayString)((0, vue.unref)(strings$3).everywhere), 11, _hoisted_4$3)], 64)) : (0, vue.createCommentVNode)("v-if", true),
-					__props.found !== null ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_5$2, (0, vue.toDisplayString)((0, vue.unref)(strings$3).found(__props.found)), 1)) : (0, vue.createCommentVNode)("v-if", true),
-					(0, vue.createElementVNode)("div", _hoisted_6$2, [((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
-						label: (0, vue.unref)(strings$3).closeSearch,
-						onClick: _cache[3] || (_cache[3] = ($event) => emit("close"))
-					}, {
-						default: (0, vue.withCtx)(() => [(0, vue.createVNode)(Icon_default, { name: "x" })]),
-						_: 1
-					}, 8, ["label"]))])
-				])) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("nav", {
+				return __props.searching ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", {
+					key: 0,
+					class: "m-bar",
+					role: "group",
+					"aria-label": (0, vue.unref)(strings$3).search
+				}, [(0, vue.createElementVNode)("button", {
+					type: "button",
+					class: (0, vue.normalizeClass)(["m-tab is-short", { "is-on": __props.everywhere }]),
+					"aria-pressed": __props.everywhere,
+					onClick: _cache[0] || (_cache[0] = ($event) => emit("update:everywhere", true))
+				}, (0, vue.toDisplayString)((0, vue.unref)(strings$3).everywhere), 11, _hoisted_2$5), (0, vue.createElementVNode)("button", {
+					type: "button",
+					class: (0, vue.normalizeClass)(["m-tab is-short", { "is-on": !__props.everywhere }]),
+					"aria-pressed": !__props.everywhere,
+					onClick: _cache[1] || (_cache[1] = ($event) => emit("update:everywhere", false))
+				}, [(0, vue.createElementVNode)("span", _hoisted_4$3, (0, vue.toDisplayString)((0, vue.unref)(strings$3).inFolder(__props.trail.at(-1).name)), 1)], 10, _hoisted_3$4)], 8, _hoisted_1$5)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("nav", {
 					key: 1,
 					class: "m-bar ab-path",
 					"aria-label": (0, vue.unref)(strings$3).path
@@ -12670,8 +12667,8 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 					type: "button",
 					class: ["ab-path__part", { "is-target": isTarget("") }],
 					[(0, vue.unref)("data-ab-drop") || ""]: "",
-					onClick: _cache[4] || (_cache[4] = ($event) => emit("go", null))
-				}), [(0, vue.createElementVNode)("span", _hoisted_8$2, (0, vue.toDisplayString)(__props.name), 1)], 16), ((0, vue.openBlock)(true), (0, vue.createElementBlock)(vue.Fragment, null, (0, vue.renderList)(__props.trail, (f, i) => {
+					onClick: _cache[2] || (_cache[2] = ($event) => emit("go", null))
+				}), [(0, vue.createElementVNode)("span", _hoisted_6$2, (0, vue.toDisplayString)(__props.name), 1)], 16), ((0, vue.openBlock)(true), (0, vue.createElementBlock)(vue.Fragment, null, (0, vue.renderList)(__props.trail, (f, i) => {
 					return (0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: f.id }, [(0, vue.createVNode)(Icon_default, {
 						name: "chevron-right",
 						class: "ab-path__sep"
@@ -12685,8 +12682,8 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 						[(0, vue.unref)("data-ab-drop") || ""]: f.id,
 						title: f.name,
 						onClick: ($event) => emit("go", f.id)
-					}), [(0, vue.createElementVNode)("span", _hoisted_10$1, (0, vue.toDisplayString)(f.name), 1)], 16, _hoisted_9$1)], 64);
-				}), 128))], 8, _hoisted_7$2));
+					}), [(0, vue.createElementVNode)("span", _hoisted_8$2, (0, vue.toDisplayString)(f.name), 1)], 16, _hoisted_7$2)], 64);
+				}), 128))], 8, _hoisted_5$2));
 			};
 		}
 	}), [["__scopeId", "data-v-73985c91"]]);
@@ -13092,33 +13089,43 @@ onDown(e) {
 	var _hoisted_2 = ["inert"];
 	var _hoisted_3 = {
 		key: 2,
-		class: "ab-note",
-		role: "status"
+		class: "m-bar ab-findrow",
+		role: "search"
 	};
 	var _hoisted_4 = {
+		key: 0,
+		class: "ab-findrow__n tabular",
+		role: "status"
+	};
+	var _hoisted_5 = {
 		key: 3,
 		class: "ab-note",
 		role: "status"
 	};
-	var _hoisted_5 = { class: "ab-body" };
-	var _hoisted_6 = { class: "ab-files-box" };
-	var _hoisted_7 = {
+	var _hoisted_6 = {
+		key: 4,
+		class: "ab-note",
+		role: "status"
+	};
+	var _hoisted_7 = { class: "ab-body" };
+	var _hoisted_8 = { class: "ab-files-box" };
+	var _hoisted_9 = {
 		key: 0,
 		class: "ab-state ab-none"
 	};
-	var _hoisted_8 = { class: "ab-state__body" };
-	var _hoisted_9 = { class: "ab-state__body" };
 	var _hoisted_10 = { class: "ab-state__body" };
-	var _hoisted_11 = {
-		key: 6,
+	var _hoisted_11 = { class: "ab-state__body" };
+	var _hoisted_12 = { class: "ab-state__body" };
+	var _hoisted_13 = {
+		key: 7,
 		class: "ab-state",
 		role: "alert"
 	};
-	var _hoisted_12 = { class: "ab-state__title" };
-	var _hoisted_13 = { class: "ab-state__body" };
 	var _hoisted_14 = { class: "ab-state__title" };
-	var _hoisted_15 = { class: "ab-state__body selectable" };
-	var _hoisted_16 = { class: "pop ab-drop__say" };
+	var _hoisted_15 = { class: "ab-state__body" };
+	var _hoisted_16 = { class: "ab-state__title" };
+	var _hoisted_17 = { class: "ab-state__body selectable" };
+	var _hoisted_18 = { class: "pop ab-drop__say" };
 	// plugins/asset-browser/src/shell/Workspace.vue
 	var Workspace_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ (0, vue.defineComponent)({
 		__name: "Workspace",
@@ -13130,7 +13137,7 @@ onDown(e) {
 			const { contents, state, shown, trail } = store;
 			const root = (0, vue.ref)(null);
 			const grid = (0, vue.ref)(null);
-			const path = (0, vue.ref)(null);
+			const find = (0, vue.ref)(null);
 			const width = useWidth(root);
 			const focusFiles = () => void (0, vue.nextTick)(() => (grid.value ?? root.value)?.focus());
 			const key = (0, vue.computed)(() => route.value.collection);
@@ -13169,7 +13176,13 @@ onDown(e) {
 				if (key.value !== null && store.sourceOf(key.value)) store.load(key.value).catch(() => {});
 			}
 			const text = (0, vue.ref)(store.query.value);
-			const searching = (0, vue.ref)(text.value !== "");
+			const searching = (0, vue.computed)(() => text.value.trim() !== "");
+			/** The field is there as soon as the collection is: what is typed while it is read is for it. */
+			const searchable = (0, vue.computed)(() => !!collection.value && (what.value === "files" || what.value === "loading"));
+			/** Beside the collection's name, or in a row below it. */
+			const findBeside = (0, vue.computed)(() => width.value >= 680);
+			const findPlace = (0, vue.computed)(() => (store.everywhere.value ? null : trail.value.at(-1)?.name) ?? collection.value?.name ?? "");
+			const found = (0, vue.computed)(() => what.value === "files" && store.query.value.trim() ? shown.value.length : null);
 			let searchTimer;
 			(0, vue.watch)(text, (now) => {
 				clearTimeout(searchTimer);
@@ -13178,20 +13191,16 @@ onDown(e) {
 					store.query.value = now;
 				}, 80);
 			});
-			function search() {
-				if (what.value !== "files" && what.value !== "loading" || file.value) return;
-				searching.value = true;
-				(0, vue.nextTick)(() => path.value?.focus());
-			}
-			function closeSearch() {
+			function clearSearch() {
 				text.value = store.query.value = "";
-				searching.value = false;
 				focusFiles();
 			}
+			function toFiles() {
+				focusFiles();
+				if (!selection.active.value && shown.value[0]) selection.only(shown.value[0].id);
+			}
 			(0, vue.watch)(key, (_, was) => {
-				if (was === null) return;
-				text.value = "";
-				searching.value = false;
+				if (was !== null) text.value = "";
 			});
 			const mode = keep(host, "mode", "grid", (v) => v === "grid" || v === "list");
 			const size = keep(host, "tiles", "m", (v) => v === "s" || v === "m" || v === "l");
@@ -13225,12 +13234,11 @@ onDown(e) {
 			function enter(folder) {
 				left = trail.value.find((e) => e.parent === folder)?.id ?? null;
 				text.value = store.query.value = "";
-				searching.value = false;
 				go({ folder });
 				focusFiles();
 			}
 			function up() {
-				if (searching.value) return closeSearch();
+				if (searching.value) return clearSearch();
 				if (store.folder.value !== null) enter(trail.value.at(-1)?.parent ?? null);
 			}
 			const file = (0, vue.computed)(() => {
@@ -13469,8 +13477,9 @@ onDown(e) {
 			const mine = (target) => target === document.body || !!root.value?.contains(target);
 			function onKey(e) {
 				if (e.defaultPrevented || anyLayerOpen() || !mine(e.target)) return;
-				if (isMod(host, e) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f") search();
-				else if (e.key === "Escape" && searching.value && !file.value) closeSearch();
+				if (isMod(host, e) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f") {
+					if (!file.value) find.value?.focus();
+				} else if (e.key === "Escape" && text.value && !file.value) clearSearch();
 				else return;
 				e.preventDefault();
 				e.stopPropagation();
@@ -13488,7 +13497,7 @@ onDown(e) {
 				clearTimeout(searchTimer);
 			});
 			(0, vue.watch)([what, grid], ([now, there]) => {
-				if (now === "files" && there && !file.value && !searching.value && free()) there.focus();
+				if (now === "files" && there && !file.value && free()) there.focus();
 			}, { flush: "post" });
 			return (_ctx, _cache) => {
 				return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", {
@@ -13497,7 +13506,7 @@ onDown(e) {
 					class: "ab-app",
 					"data-own-find": "",
 					tabindex: "-1",
-					onPointerdownCapture: _cache[29] || (_cache[29] = (...args) => (0, vue.unref)(onDown) && (0, vue.unref)(onDown)(...args))
+					onPointerdownCapture: _cache[28] || (_cache[28] = (...args) => (0, vue.unref)(onDown) && (0, vue.unref)(onDown)(...args))
 				}, [
 					(0, vue.createElementVNode)("div", _hoisted_1, [
 						(0, vue.createCommentVNode)(" Hidden and not away: it keeps where it was scrolled to while a file lies over it. "),
@@ -13524,18 +13533,18 @@ onDown(e) {
 								collection: collection.value,
 								"current-key": key.value,
 								contents: what.value === "files" ? (0, vue.unref)(contents) : null,
+								loading: what.value === "loading",
+								found: found.value,
 								width: (0, vue.unref)(width),
-								searching: searching.value,
 								kinds: (0, vue.unref)(store).kinds.value,
 								sort: (0, vue.unref)(store).sort.value,
 								mode: (0, vue.unref)(mode),
 								size: (0, vue.unref)(size),
 								pane: (0, vue.unref)(pane),
 								touch: (0, vue.unref)(touch),
-								onSelect: _cache[1] || (_cache[1] = ($event) => begin(null)),
+								onSelect: _cache[2] || (_cache[2] = ($event) => begin(null)),
 								onPick: show,
-								onCreate: _cache[2] || (_cache[2] = ($event) => dialog.value = "new"),
-								onSearch: _cache[3] || (_cache[3] = ($event) => searching.value ? closeSearch() : search()),
+								onCreate: _cache[3] || (_cache[3] = ($event) => dialog.value = "new"),
 								onKinds: _cache[4] || (_cache[4] = (k) => (0, vue.unref)(store).kinds.value = k),
 								onSort: _cache[5] || (_cache[5] = (s) => (0, vue.unref)(store).sort.value = s),
 								onMode: _cache[6] || (_cache[6] = (m) => {
@@ -13553,12 +13562,30 @@ onDown(e) {
 								onPeople: _cache[9] || (_cache[9] = ($event) => dialog.value = "share"),
 								onAdd: _cache[10] || (_cache[10] = (w) => (0, vue.unref)(actions).pick(w, (0, vue.unref)(store).folder.value)),
 								onDo: act
-							}, null, 8, [
+							}, (0, vue.createSlots)({ _: 2 }, [searchable.value && findBeside.value ? {
+								name: "find",
+								fn: (0, vue.withCtx)(() => [(0, vue.createVNode)(FindField_default, {
+									ref_key: "find",
+									ref: find,
+									query: text.value,
+									"onUpdate:query": _cache[1] || (_cache[1] = ($event) => text.value = $event),
+									place: findPlace.value,
+									hint: !(0, vue.unref)(touch) && (0, vue.unref)(width) >= 760,
+									onLeave: focusFiles,
+									onToFiles: toFiles
+								}, null, 8, [
+									"query",
+									"place",
+									"hint"
+								])]),
+								key: "0"
+							} : void 0]), 1032, [
 								"collection",
 								"current-key",
 								"contents",
+								"loading",
+								"found",
 								"width",
-								"searching",
 								"kinds",
 								"sort",
 								"mode",
@@ -13566,7 +13593,20 @@ onDown(e) {
 								"pane",
 								"touch"
 							])) : (0, vue.createCommentVNode)("v-if", true),
-							what.value === "files" && here.value && !here.value.online ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_3, [
+							searchable.value && !findBeside.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_3, [
+								(0, vue.createVNode)(FindField_default, {
+									ref_key: "find",
+									ref: find,
+									query: text.value,
+									"onUpdate:query": _cache[11] || (_cache[11] = ($event) => text.value = $event),
+									place: findPlace.value,
+									onLeave: focusFiles,
+									onToFiles: toFiles
+								}, null, 8, ["query", "place"]),
+								(0, vue.createCommentVNode)(" Where the header has no room for it. "),
+								found.value !== null && (0, vue.unref)(width) < 520 ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", _hoisted_4, (0, vue.toDisplayString)((0, vue.unref)(strings$3).found(found.value)), 1)) : (0, vue.createCommentVNode)("v-if", true)
+							])) : (0, vue.createCommentVNode)("v-if", true),
+							what.value === "files" && here.value && !here.value.online ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_5, [
 								(0, vue.createVNode)(Icon_default, { name: "cloud-off" }),
 								(0, vue.createElementVNode)("span", null, [(0, vue.createElementVNode)("b", null, (0, vue.toDisplayString)((0, vue.unref)(strings$3).offline), 1), (0, vue.createTextVNode)(" " + (0, vue.toDisplayString)((0, vue.unref)(strings$3).offlineBody), 1)]),
 								((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
@@ -13577,35 +13617,23 @@ onDown(e) {
 									default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$3).retry), 1)]),
 									_: 1
 								}))
-							])) : what.value === "files" && (0, vue.unref)(contents)?.more ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_4, [(0, vue.createVNode)(Icon_default, { name: "info" }), (0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)((0, vue.unref)(strings$3).tooMany((0, vue.unref)(contents).size)), 1)])) : (0, vue.createCommentVNode)("v-if", true),
-							what.value === "files" && (0, vue.unref)(contents) && collection.value && key.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 4 }, [searching.value || (0, vue.unref)(trail).length ? ((0, vue.openBlock)(), (0, vue.createBlock)(PathBar_default, {
+							])) : what.value === "files" && (0, vue.unref)(contents)?.more ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_6, [(0, vue.createVNode)(Icon_default, { name: "info" }), (0, vue.createElementVNode)("span", null, (0, vue.toDisplayString)((0, vue.unref)(strings$3).tooMany((0, vue.unref)(contents).size)), 1)])) : (0, vue.createCommentVNode)("v-if", true),
+							what.value === "files" && (0, vue.unref)(contents) && collection.value && key.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 5 }, [(0, vue.unref)(trail).length ? ((0, vue.openBlock)(), (0, vue.createBlock)(PathBar_default, {
 								key: 0,
-								ref_key: "path",
-								ref: path,
-								query: text.value,
-								"onUpdate:query": _cache[11] || (_cache[11] = ($event) => text.value = $event),
 								everywhere: (0, vue.unref)(store).everywhere.value,
 								"onUpdate:everywhere": _cache[12] || (_cache[12] = ($event) => (0, vue.unref)(store).everywhere.value = $event),
 								name: collection.value.name,
 								trail: (0, vue.unref)(trail),
 								drags: (0, vue.unref)(drags),
 								searching: searching.value,
-								found: (0, vue.unref)(store).query.value.trim() ? (0, vue.unref)(shown).length : null,
-								onGo: enter,
-								onClose: closeSearch,
-								onToFiles: _cache[13] || (_cache[13] = ($event) => {
-									focusFiles();
-									(0, vue.unref)(selection).active.value ?? ((0, vue.unref)(shown)[0] && (0, vue.unref)(selection).only((0, vue.unref)(shown)[0].id));
-								})
+								onGo: enter
 							}, null, 8, [
-								"query",
 								"everywhere",
 								"name",
 								"trail",
 								"drags",
-								"searching",
-								"found"
-							])) : (0, vue.createCommentVNode)("v-if", true), (0, vue.createElementVNode)("div", _hoisted_5, [(0, vue.createElementVNode)("div", _hoisted_6, [(0, vue.createVNode)(FileGrid_default, {
+								"searching"
+							])) : (0, vue.createCommentVNode)("v-if", true), (0, vue.createElementVNode)("div", _hoisted_7, [(0, vue.createElementVNode)("div", _hoisted_8, [(0, vue.createVNode)(FileGrid_default, {
 								ref_key: "grid",
 								ref: grid,
 								"collection-key": key.value,
@@ -13630,13 +13658,13 @@ onDown(e) {
 								onOpen: open,
 								onOwn: (0, vue.unref)(actions).openTab,
 								onMenu: menu,
-								onMove: _cache[14] || (_cache[14] = (ids, folder) => key.value && (0, vue.unref)(store).move(key.value, ids, folder)),
+								onMove: _cache[13] || (_cache[13] = (ids, folder) => key.value && (0, vue.unref)(store).move(key.value, ids, folder)),
 								onRemove: remove,
 								onRename: rename,
-								onFiles: _cache[15] || (_cache[15] = (f, folder) => (0, vue.unref)(actions).add(f, folder)),
-								onHeld: _cache[16] || (_cache[16] = (n) => held.value = n),
+								onFiles: _cache[14] || (_cache[14] = (f, folder) => (0, vue.unref)(actions).add(f, folder)),
+								onHeld: _cache[15] || (_cache[15] = (n) => held.value = n),
 								onUp: up,
-								onSort: _cache[17] || (_cache[17] = (s) => (0, vue.unref)(store).sort.value = s)
+								onSort: _cache[16] || (_cache[16] = (s) => (0, vue.unref)(store).sort.value = s)
 							}, null, 8, [
 								"collection-key",
 								"contents",
@@ -13654,24 +13682,24 @@ onDown(e) {
 								"by",
 								"touch",
 								"onOwn"
-							]), !(0, vue.unref)(shown).length ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_7, [(0, vue.unref)(store).query.value.trim() ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [(0, vue.createElementVNode)("p", _hoisted_8, (0, vue.toDisplayString)((0, vue.unref)(strings$3).noMatches((0, vue.unref)(store).query.value.trim())), 1), !(0, vue.unref)(store).everywhere.value && (0, vue.unref)(trail).length ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
+							]), !(0, vue.unref)(shown).length ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_9, [(0, vue.unref)(store).query.value.trim() ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [(0, vue.createElementVNode)("p", _hoisted_10, (0, vue.toDisplayString)((0, vue.unref)(strings$3).noMatches((0, vue.unref)(store).query.value.trim())), 1), !(0, vue.unref)(store).everywhere.value && (0, vue.unref)(trail).length ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
 								key: 0,
-								onClick: _cache[18] || (_cache[18] = ($event) => (0, vue.unref)(store).everywhere.value = true)
+								onClick: _cache[17] || (_cache[17] = ($event) => (0, vue.unref)(store).everywhere.value = true)
 							}, {
 								default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$3).searchEverywhere), 1)]),
 								_: 1
 							})) : ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
 								key: 1,
-								onClick: _cache[19] || (_cache[19] = ($event) => (0, vue.unref)(store).kinds.value.length ? (0, vue.unref)(store).kinds.value = [] : closeSearch())
+								onClick: _cache[18] || (_cache[18] = ($event) => (0, vue.unref)(store).kinds.value.length ? (0, vue.unref)(store).kinds.value = [] : clearSearch())
 							}, {
 								default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(store).kinds.value.length ? (0, vue.unref)(strings$3).clearFilter : (0, vue.unref)(strings$3).clearSearch), 1)]),
 								_: 1
-							}))], 64)) : (0, vue.unref)(store).kinds.value.length ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 1 }, [(0, vue.createElementVNode)("p", _hoisted_9, (0, vue.toDisplayString)((0, vue.unref)(strings$3).noMatchesKind), 1), ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), { onClick: _cache[20] || (_cache[20] = ($event) => (0, vue.unref)(store).kinds.value = []) }, {
+							}))], 64)) : (0, vue.unref)(store).kinds.value.length ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 1 }, [(0, vue.createElementVNode)("p", _hoisted_11, (0, vue.toDisplayString)((0, vue.unref)(strings$3).noMatchesKind), 1), ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), { onClick: _cache[19] || (_cache[19] = ($event) => (0, vue.unref)(store).kinds.value = []) }, {
 								default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$3).clearFilter), 1)]),
 								_: 1
-							}))], 64)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 2 }, [(0, vue.createElementVNode)("p", _hoisted_10, (0, vue.toDisplayString)(editable.value ? (0, vue.unref)(trail).length ? (0, vue.unref)(strings$3).emptyFolder : (0, vue.unref)(strings$3).empty : (0, vue.unref)(trail).length ? (0, vue.unref)(strings$3).emptyFolderView : (0, vue.unref)(strings$3).emptyView), 1), editable.value ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
+							}))], 64)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 2 }, [(0, vue.createElementVNode)("p", _hoisted_12, (0, vue.toDisplayString)(editable.value ? (0, vue.unref)(trail).length ? (0, vue.unref)(strings$3).emptyFolder : (0, vue.unref)(strings$3).empty : (0, vue.unref)(trail).length ? (0, vue.unref)(strings$3).emptyFolderView : (0, vue.unref)(strings$3).emptyView), 1), editable.value ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
 								key: 0,
-								onClick: _cache[21] || (_cache[21] = ($event) => (0, vue.unref)(actions).pick("files", (0, vue.unref)(store).folder.value))
+								onClick: _cache[20] || (_cache[20] = ($event) => (0, vue.unref)(actions).pick("files", (0, vue.unref)(store).folder.value))
 							}, {
 								default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$3).addFiles), 1)]),
 								_: 1
@@ -13688,7 +13716,7 @@ onDown(e) {
 									rows,
 									onOpen: open,
 									onClose: closePane,
-									onRemove: _cache[22] || (_cache[22] = ($event) => remove([...(0, vue.unref)(selection).ids.value]))
+									onRemove: _cache[21] || (_cache[21] = ($event) => remove([...(0, vue.unref)(selection).ids.value]))
 								}, null, 8, [
 									"collection-key",
 									"contents",
@@ -13696,16 +13724,16 @@ onDown(e) {
 									"actions"
 								])]),
 								_: 1
-							}, 8, ["available", "cover"])) : (0, vue.createCommentVNode)("v-if", true)])], 64)) : what.value === "loading" ? ((0, vue.openBlock)(), (0, vue.createBlock)(FilesSkeleton_default, { key: 5 })) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_11, [what.value === "gone" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [
-								(0, vue.createElementVNode)("h2", _hoisted_12, (0, vue.toDisplayString)((0, vue.unref)(strings$3).gone), 1),
-								(0, vue.createElementVNode)("p", _hoisted_13, (0, vue.toDisplayString)((0, vue.unref)(strings$3).goneBody), 1),
-								((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), { onClick: _cache[23] || (_cache[23] = ($event) => (0, vue.unref)(go)({ collection: null })) }, {
+							}, 8, ["available", "cover"])) : (0, vue.createCommentVNode)("v-if", true)])], 64)) : what.value === "loading" ? ((0, vue.openBlock)(), (0, vue.createBlock)(FilesSkeleton_default, { key: 6 })) : ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_13, [what.value === "gone" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [
+								(0, vue.createElementVNode)("h2", _hoisted_14, (0, vue.toDisplayString)((0, vue.unref)(strings$3).gone), 1),
+								(0, vue.createElementVNode)("p", _hoisted_15, (0, vue.toDisplayString)((0, vue.unref)(strings$3).goneBody), 1),
+								((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), { onClick: _cache[22] || (_cache[22] = ($event) => (0, vue.unref)(go)({ collection: null })) }, {
 									default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$3).otherCollection), 1)]),
 									_: 1
 								}))
 							], 64)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 1 }, [
-								(0, vue.createElementVNode)("h2", _hoisted_14, (0, vue.toDisplayString)(what.value === "missing" ? (0, vue.unref)(strings$3).missing : what.value === "unread" ? (0, vue.unref)(strings$3).listFailed : (0, vue.unref)(strings$3).failed), 1),
-								(0, vue.createElementVNode)("p", _hoisted_15, (0, vue.toDisplayString)(what.value === "missing" ? (0, vue.unref)(strings$3).missingBody(collection.value?.dir ?? "") : what.value === "failed" ? (0, vue.unref)(store).error.value : (here.value ?? (0, vue.unref)(store).places.value[0])?.error ?? (here.value ?? (0, vue.unref)(store).places.value[0])?.message), 1),
+								(0, vue.createElementVNode)("h2", _hoisted_16, (0, vue.toDisplayString)(what.value === "missing" ? (0, vue.unref)(strings$3).missing : what.value === "unread" ? (0, vue.unref)(strings$3).listFailed : (0, vue.unref)(strings$3).failed), 1),
+								(0, vue.createElementVNode)("p", _hoisted_17, (0, vue.toDisplayString)(what.value === "missing" ? (0, vue.unref)(strings$3).missingBody(collection.value?.dir ?? "") : what.value === "failed" ? (0, vue.unref)(store).error.value : (here.value ?? (0, vue.unref)(store).places.value[0])?.error ?? (here.value ?? (0, vue.unref)(store).places.value[0])?.message), 1),
 								((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), { onClick: again }, {
 									default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$3).retry), 1)]),
 									_: 1
@@ -13722,7 +13750,7 @@ onDown(e) {
 							width: (0, vue.unref)(width),
 							actions: (0, vue.unref)(actions),
 							onGo: turn,
-							onBack: _cache[24] || (_cache[24] = ($event) => closeFile()),
+							onBack: _cache[23] || (_cache[23] = ($event) => closeFile()),
 							onRemoved: removed
 						}, null, 8, [
 							"collection-key",
@@ -13735,7 +13763,7 @@ onDown(e) {
 							key: 1,
 							class: (0, vue.normalizeClass)(["ab-drop", { "is-whole": !held.value }]),
 							"aria-hidden": "true"
-						}, [(0, vue.createElementVNode)("span", _hoisted_16, (0, vue.toDisplayString)((0, vue.unref)(strings$3).dropInto(droppingInto.value)), 1)], 2)) : (0, vue.createCommentVNode)("v-if", true)
+						}, [(0, vue.createElementVNode)("span", _hoisted_18, (0, vue.toDisplayString)((0, vue.unref)(strings$3).dropInto(droppingInto.value)), 1)], 2)) : (0, vue.createCommentVNode)("v-if", true)
 					]),
 					(0, vue.createVNode)(ProgressStrip_default),
 					((0, vue.openBlock)(), (0, vue.createBlock)(vue.Teleport, { to: "body" }, [(0, vue.unref)(drags).now.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", {
@@ -13752,7 +13780,7 @@ onDown(e) {
 						entries: moving.value,
 						contents: (0, vue.unref)(contents),
 						collection: collection.value?.name ?? "",
-						onClose: _cache[25] || (_cache[25] = ($event) => {
+						onClose: _cache[24] || (_cache[24] = ($event) => {
 							moving.value = null;
 							focusFiles();
 						}),
@@ -13770,14 +13798,14 @@ onDown(e) {
 					(0, vue.createVNode)(NewCollectionDialog_default, {
 						open: dialog.value === "new",
 						start: startIn.value,
-						onClose: _cache[26] || (_cache[26] = ($event) => dialog.value = null),
+						onClose: _cache[25] || (_cache[25] = ($event) => dialog.value = null),
 						onMade: show
 					}, null, 8, ["open", "start"]),
 					key.value && collection.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [(0, vue.createVNode)(ShareDialog_default, {
 						open: dialog.value === "share" || dialog.value === "settings",
 						settings: dialog.value === "settings",
 						"collection-key": key.value,
-						onClose: _cache[27] || (_cache[27] = ($event) => dialog.value = null)
+						onClose: _cache[26] || (_cache[26] = ($event) => dialog.value = null)
 					}, null, 8, [
 						"open",
 						"settings",
@@ -13785,7 +13813,7 @@ onDown(e) {
 					]), (0, vue.createVNode)(DeletedDialog_default, {
 						open: dialog.value === "deleted",
 						"collection-key": key.value,
-						onClose: _cache[28] || (_cache[28] = ($event) => dialog.value = null)
+						onClose: _cache[27] || (_cache[27] = ($event) => dialog.value = null)
 					}, null, 8, ["open", "collection-key"])], 64)) : (0, vue.createCommentVNode)("v-if", true)
 				], 544);
 			};

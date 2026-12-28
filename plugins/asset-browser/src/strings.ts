@@ -73,7 +73,6 @@ export const en = {
   inFolder: (name: string) => `In ${name}`,
   everywhere: 'Everywhere',
   found: (n: number) => (n ? `${n.toLocaleString()} found` : 'Nothing found'),
-  closeSearch: 'Close search',
 
   // Grid and list
   name: 'Name',

@@ -20,6 +20,7 @@ import { createDrags } from './drag.ts'
 import FileGrid from './FileGrid.vue'
 import FilePage from './FilePage.vue'
 import FilesSkeleton from './FilesSkeleton.vue'
+import FindField from './FindField.vue'
 import type { Mode, TileSize } from './layout.ts'
 import MoveDialog from './MoveDialog.vue'
 import { pastedFiles } from './paste.ts'
@@ -42,7 +43,7 @@ const { contents, state, shown, trail } = store
 
 const root = ref<HTMLElement | null>(null)
 const grid = ref<InstanceType<typeof FileGrid> | null>(null)
-const path = ref<InstanceType<typeof PathBar> | null>(null)
+const find = ref<InstanceType<typeof FindField> | null>(null)
 const width = useWidth(root)
 const focusFiles = () => void nextTick(() => (grid.value ?? root.value)?.focus())
 
@@ -88,28 +89,30 @@ function again() {
 /* ---------- searching */
 
 const text = ref(store.query.value)
-const searching = ref(text.value !== '')
+const searching = computed(() => text.value.trim() !== '')
+/** The field is there as soon as the collection is: what is typed while it is read is for it. */
+const searchable = computed(() => !!collection.value && (what.value === 'files' || what.value === 'loading'))
+/** Beside the collection's name, or in a row below it. */
+const findBeside = computed(() => width.value >= 680)
+const findPlace = computed(() => (store.everywhere.value ? null : trail.value.at(-1)?.name) ?? collection.value?.name ?? '')
+const found = computed(() => (what.value === 'files' && store.query.value.trim() ? shown.value.length : null))
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 watch(text, (now) => {
   clearTimeout(searchTimer)
   if (!now.trim()) store.query.value = ''
   else searchTimer = setTimeout(() => { store.query.value = now }, 80)
 })
-function search() {
-  if ((what.value !== 'files' && what.value !== 'loading') || file.value) return
-  searching.value = true
-  void nextTick(() => path.value?.focus())
-}
-function closeSearch() {
+function clearSearch() {
   text.value = store.query.value = ''
-  searching.value = false
   focusFiles()
+}
+function toFiles() {
+  focusFiles()
+  if (!selection.active.value && shown.value[0]) selection.only(shown.value[0].id)
 }
 watch(key, (_, was) => {
   // The first one is only found: what was typed meanwhile is for it.
-  if (was === null) return
-  text.value = ''
-  searching.value = false
+  if (was !== null) text.value = ''
 })
 
 /* ---------- the files */
@@ -146,12 +149,11 @@ function enter(folder: string | null) {
   const from = trail.value.find(e => e.parent === folder)
   left = from?.id ?? null
   text.value = store.query.value = ''
-  searching.value = false
   go({ folder })
   focusFiles()
 }
 function up() {
-  if (searching.value) return closeSearch()
+  if (searching.value) return clearSearch()
   if (store.folder.value !== null) enter(trail.value.at(-1)?.parent ?? null)
 }
 
@@ -355,8 +357,8 @@ function onPaste(e: ClipboardEvent) {
 const mine = (target: EventTarget | null) => target === document.body || !!root.value?.contains(target as Node | null)
 function onKey(e: KeyboardEvent) {
   if (e.defaultPrevented || anyLayerOpen() || !mine(e.target)) return
-  if (isMod(host, e) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') search()
-  else if (e.key === 'Escape' && searching.value && !file.value) closeSearch()
+  if (isMod(host, e) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') { if (!file.value) find.value?.focus() }
+  else if (e.key === 'Escape' && text.value && !file.value) clearSearch()
   else return
   e.preventDefault()
   e.stopPropagation()
@@ -374,7 +376,7 @@ onBeforeUnmount(() => {
   clearTimeout(searchTimer)
 })
 watch([what, grid], ([now, there]) => {
-  if (now === 'files' && there && !file.value && !searching.value && free()) there.focus()
+  if (now === 'files' && there && !file.value && free()) there.focus()
 }, { flush: 'post' })
 </script>
 
@@ -399,8 +401,9 @@ watch([what, grid], ([now, there]) => {
             :collection="collection"
             :current-key="key"
             :contents="what === 'files' ? contents : null"
+            :loading="what === 'loading'"
+            :found="found"
             :width="width"
-            :searching="searching"
             :kinds="store.kinds.value"
             :sort="store.sort.value"
             :mode="mode"
@@ -410,7 +413,6 @@ watch([what, grid], ([now, there]) => {
             @select="begin(null)"
             @pick="show"
             @create="dialog = 'new'"
-            @search="searching ? closeSearch() : search()"
             @kinds="k => store.kinds.value = k"
             @sort="s => store.sort.value = s"
             @mode="m => { mode = m; focusFiles() }"
@@ -419,7 +421,16 @@ watch([what, grid], ([now, there]) => {
             @people="dialog = 'share'"
             @add="w => actions.pick(w, store.folder.value)"
             @do="act"
-          />
+          >
+            <template v-if="searchable && findBeside" #find>
+              <FindField ref="find" v-model:query="text" :place="findPlace" :hint="!touch && width >= 760" @leave="focusFiles" @to-files="toFiles" />
+            </template>
+          </AssetsHeader>
+          <div v-if="searchable && !findBeside" class="m-bar ab-findrow" role="search">
+            <FindField ref="find" v-model:query="text" :place="findPlace" @leave="focusFiles" @to-files="toFiles" />
+            <!-- Where the header has no room for it. -->
+            <span v-if="found !== null && width < 520" class="ab-findrow__n tabular" role="status">{{ strings.found(found) }}</span>
+          </div>
           <div v-if="what === 'files' && here && !here.online" class="ab-note" role="status">
             <Icon name="cloud-off" /><span><b>{{ strings.offline }}</b> {{ strings.offlineBody }}</span>
             <component :is="Button" variant="ghost" size="sm" @click="again">{{ strings.retry }}</component>
@@ -428,18 +439,13 @@ watch([what, grid], ([now, there]) => {
 
           <template v-if="what === 'files' && contents && collection && key">
             <PathBar
-              v-if="searching || trail.length"
-              ref="path"
-              v-model:query="text"
+              v-if="trail.length"
               v-model:everywhere="store.everywhere.value"
               :name="collection.name"
               :trail="trail"
               :drags="drags"
               :searching="searching"
-              :found="store.query.value.trim() ? shown.length : null"
               @go="enter"
-              @close="closeSearch"
-              @to-files="focusFiles(); selection.active.value ?? (shown[0] && selection.only(shown[0].id))"
             />
             <div class="ab-body">
               <div class="ab-files-box">
@@ -476,7 +482,7 @@ watch([what, grid], ([now, there]) => {
                   <template v-if="store.query.value.trim()">
                     <p class="ab-state__body">{{ strings.noMatches(store.query.value.trim()) }}</p>
                     <component :is="Button" v-if="!store.everywhere.value && trail.length" @click="store.everywhere.value = true">{{ strings.searchEverywhere }}</component>
-                    <component :is="Button" v-else @click="store.kinds.value.length ? store.kinds.value = [] : closeSearch()">{{ store.kinds.value.length ? strings.clearFilter : strings.clearSearch }}</component>
+                    <component :is="Button" v-else @click="store.kinds.value.length ? store.kinds.value = [] : clearSearch()">{{ store.kinds.value.length ? strings.clearFilter : strings.clearSearch }}</component>
                   </template>
                   <template v-else-if="store.kinds.value.length">
                     <p class="ab-state__body">{{ strings.noMatchesKind }}</p>
@@ -550,6 +556,8 @@ watch([what, grid], ([now, there]) => {
 .ab-files-box { position: relative; flex: 1; display: flex; min-width: 0; min-height: 0; container: files / inline-size; }
 .ab-none { position: absolute; inset: 0; pointer-events: none; }
 .ab-none > .btn { pointer-events: auto; }
+.ab-findrow { gap: 8px; }
+.ab-findrow__n { flex: none; padding-right: 8px; color: var(--fg-subtle); font-size: var(--text-xs); }
 .ab-note { flex: none; display: flex; align-items: center; gap: 8px; min-height: var(--h-bar); padding: 5px 8px 5px 16px; border-bottom: 1px solid var(--line-soft); color: var(--fg-muted); font-size: var(--text-sm); line-height: var(--lh-sm); }
 .ab-note > svg { color: var(--fg-subtle); }
 .ab-note > span { flex: 1; min-width: 0; }

@@ -1,4 +1,4 @@
-/* Built from src/ by `pnpm plugins:build`. Do not edit. 8b3cf3c15308e1ae3ceead0fb89e5a07 */
+/* Built from src/ by `pnpm plugins:build`. Do not edit. 47f82b2e3c08e65fe2474f344201ea83 */
 .ab-details[data-v-2765ef30] { min-width: 0;
 }
 .ab-details__versions[data-v-2765ef30] { margin-top: 12px;
@@ -451,11 +451,19 @@ to { opacity: 0.45;
 
 .ab-head__title[data-v-c97d1cf0] { flex: 0 1 auto; min-width: 56px; max-width: 280px; color: var(--fg);
 }
-.ab-head__n[data-v-c97d1cf0] { flex: none; padding-left: 2px; color: var(--fg-subtle); font-size: var(--text-xs); white-space: nowrap;
+/* As wide for few as for hundreds: the search beside it stays put while one types. */
+.ab-head__n[data-v-c97d1cf0] { flex: none; min-width: 60px; padding-left: 2px; color: var(--fg-subtle); font-size: var(--text-xs); white-space: nowrap;
 }
 .ab-head__n + .ab-head__n[data-v-c97d1cf0] { margin-left: 8px;
 }
 .ab-head__end[data-v-c97d1cf0] { padding-right: 0;
+}
+.ab-head__end.is-away[data-v-c97d1cf0] { visibility: hidden;
+}
+/* It gives way before the collection's name does. */
+.ab-head__find[data-v-c97d1cf0] { display: flex; flex: 0 100 360px; min-width: 150px; margin-left: auto; padding-left: 8px;
+}
+.ab-head__find + .ab-head__end[data-v-c97d1cf0] { margin-left: 4px;
 }
 .ab-head__add[data-v-c97d1cf0] { margin-left: 6px;
 }
@@ -575,16 +583,7 @@ to { opacity: 0.35;
 .ab-move__say[data-v-342f49f2] { margin: 0; padding: 8px; color: var(--fg-muted); font-size: var(--text-sm); line-height: var(--lh-sm);
 }
 
-.ab-find[data-v-73985c91] { gap: 8px;
-}
-.ab-find .m-tab + .m-tab[data-v-73985c91] { margin-left: -6px;
-}
-.ab-find__field[data-v-73985c91] { flex: 0 1 320px; min-width: 120px;
-}
-.ab-find__in[data-v-73985c91] { max-width: 140px;
-}
-/* The field gives way first. */
-.ab-find__n[data-v-73985c91] { flex: 0 0.01 auto; min-width: 0; overflow: hidden; color: var(--fg-subtle); font-size: var(--text-xs); white-space: nowrap;
+.ab-path__in[data-v-73985c91] { max-width: 220px;
 }
 .ab-path__part[data-v-73985c91] { display: flex; flex: 0 1 auto; min-width: 28px; height: var(--h-row); align-items: center; padding: 0 8px; border-radius: var(--radius-sm); color: var(--fg-muted); font-size: var(--text-sm); line-height: var(--lh-sm);
 }
@@ -657,6 +656,10 @@ to { opacity: 0.35;
 .ab-none[data-v-bda6a6d5] { position: absolute; inset: 0; pointer-events: none;
 }
 .ab-none > .btn[data-v-bda6a6d5] { pointer-events: auto;
+}
+.ab-findrow[data-v-bda6a6d5] { gap: 8px;
+}
+.ab-findrow__n[data-v-bda6a6d5] { flex: none; padding-right: 8px; color: var(--fg-subtle); font-size: var(--text-xs);
 }
 .ab-note[data-v-bda6a6d5] { flex: none; display: flex; align-items: center; gap: 8px; min-height: var(--h-bar); padding: 5px 8px 5px 16px; border-bottom: 1px solid var(--line-soft); color: var(--fg-muted); font-size: var(--text-sm); line-height: var(--lh-sm);
 }

@@ -8,7 +8,6 @@ import type { Contents, Sort, SortBy } from '../store/index.ts'
 import { strings } from '../strings.ts'
 import { useHost } from '../ui/host.ts'
 import Icon from '../ui/Icon.vue'
-import { keyLabel } from '../ui/keys.ts'
 import Popover from '../ui/Popover.vue'
 import KindFilter from './KindFilter.vue'
 import type { Mode, TileSize } from './layout.ts'
@@ -20,8 +19,11 @@ const props = defineProps<{
   currentKey: string | null
   /** What is in it, once it is there. */
   contents: Contents | null
+  /** It is being read: what can be done with it has its room already, so that the search stays where it is. */
+  loading: boolean
+  /** How many a search found, while there is one. */
+  found: number | null
   width: number
-  searching: boolean
   kinds: readonly Kind[]
   sort: Sort
   mode: Mode
@@ -33,7 +35,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   pick: [key: string]
   create: []
-  search: []
   kinds: [kinds: Kind[]]
   sort: [sort: Sort]
   mode: [mode: Mode]
@@ -54,7 +55,7 @@ const editable = computed(() => !!props.collection && !props.collection.missing 
 const cloud = computed(() => props.collection?.place === 'cloud')
 const files = computed(() => props.collection?.files ?? null)
 
-/** Less room: how it shows goes into the menu, then the count, then the word on the button. */
+/** Less room: how it shows goes into the menu and the search below, then the count, then the word on the button. */
 const wide = computed(() => props.width >= 620)
 const roomy = computed(() => props.width >= 520)
 /** On the dashboard, letting people in is what whoever manages a collection comes for: it has its word, or its place in the narrowest bar. */
@@ -122,12 +123,13 @@ async function menu(at: HTMLElement) {
       <Icon name="chevron-down" class="btn__chev" />
     </button>
     <template v-if="collection && roomy">
-      <span v-if="files !== null" class="ab-head__n tabular">{{ strings.files(files) }}</span>
+      <span v-if="found !== null" class="ab-head__n tabular" role="status">{{ strings.found(found) }}</span>
+      <span v-else-if="files !== null" class="ab-head__n tabular">{{ strings.files(files) }}</span>
       <span v-if="!canEdit(collection)" class="ab-head__n">{{ strings.viewOnly }}</span>
     </template>
 
-    <div v-if="collection && contents" class="m-bar__e ab-head__end">
-      <component :is="IconButton" :label="strings.search" :shortcut="keyLabel(host, 'F')" :active="searching" @mousedown.prevent @click="emit('search')"><Icon name="search" /></component>
+    <div v-if="$slots.find" class="ab-head__find" role="search"><slot name="find" /></div>
+    <div v-if="collection && (contents || loading)" class="m-bar__e ab-head__end" :class="{ 'is-away': !contents }">
       <component :is="IconButton" :label="strings.filter" :count="kinds.length" aria-haspopup="dialog" :aria-expanded="pop?.name === 'kinds'" @click="open('kinds', $event)"><Icon name="list-filter" /></component>
       <template v-if="wide">
         <component :is="IconButton" :label="strings.sortNamed(strings.sortBy[sort.by])" aria-haspopup="menu" @click="host.menu($event.currentTarget, sortRows)"><Icon name="arrow-up-down" /></component>
@@ -154,8 +156,13 @@ async function menu(at: HTMLElement) {
 
 <style scoped>
 .ab-head__title { flex: 0 1 auto; min-width: 56px; max-width: 280px; color: var(--fg); }
-.ab-head__n { flex: none; padding-left: 2px; color: var(--fg-subtle); font-size: var(--text-xs); white-space: nowrap; }
+/* As wide for few as for hundreds: the search beside it stays put while one types. */
+.ab-head__n { flex: none; min-width: 60px; padding-left: 2px; color: var(--fg-subtle); font-size: var(--text-xs); white-space: nowrap; }
 .ab-head__n + .ab-head__n { margin-left: 8px; }
 .ab-head__end { padding-right: 0; }
+.ab-head__end.is-away { visibility: hidden; }
+/* It gives way before the collection's name does. */
+.ab-head__find { display: flex; flex: 0 100 360px; min-width: 150px; margin-left: auto; padding-left: 8px; }
+.ab-head__find + .ab-head__end { margin-left: 4px; }
 .ab-head__add { margin-left: 6px; }
 </style>

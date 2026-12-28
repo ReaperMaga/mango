@@ -7,7 +7,7 @@ Open it from **Assets** under **Plugins** in the sidebar, with <kbd>Ctrl/⌘</kb
 palette. The name at the top left switches between collections and makes new ones.
 
 - **Look:** folders first, then files as tiles in three sizes or as a list with sortable columns. Tiles show a picture of what is in
-  the file, and its triangles, dimensions or length. Filter by kind, or search with <kbd>Ctrl/⌘</kbd> <kbd>F</kbd> in one folder or everywhere.
+  the file, and its triangles, dimensions or length. The search is always at the top (<kbd>Ctrl/⌘</kbd> <kbd>F</kbd> goes to it) and looks in one folder or everywhere; filter by kind beside it.
 - **Open:** <kbd>Enter</kbd> or a double-click. <kbd>Alt</kbd> <kbd>←</kbd> and <kbd>→</kbd> go to the one before and the next,
   <kbd>Escape</kbd> goes back to where the list was. <kbd>Ctrl/⌘</kbd> <kbd>Enter</kbd> or the middle button opens a tab of its own.
 - **Add:** drop files and folders anywhere, or on a folder, or use **Add files**. Names that are taken are asked about once: replace,

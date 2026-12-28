@@ -75,7 +75,6 @@ export const main: Strings = {
   inFolder: name => `In ${name}`,
   everywhere: 'Überall',
   found: n => (n ? `${num(n)} gefunden` : 'Nichts gefunden'),
-  closeSearch: 'Suche schließen',
 
   name: 'Name',
   details: 'Details',

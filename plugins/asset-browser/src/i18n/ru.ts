@@ -78,7 +78,6 @@ export const main: Strings = {
   inFolder: name => `В ${name}`,
   everywhere: 'Везде',
   found: n => (n ? `Найдено: ${num(n)}` : 'Ничего не найдено'),
-  closeSearch: 'Закрыть поиск',
 
   name: 'Имя',
   details: 'Сведения',
