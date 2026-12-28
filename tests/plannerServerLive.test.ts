@@ -177,4 +177,26 @@ test('two computers share a collection through the planner server', { skip: !BIN
   const ok = await fetch(`${url}/v1/me`, { method: 'POST', headers: { Authorization: `Bearer ${writer}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Ana' }) })
   assert.equal(ok.status, 200)
   await until(() => b.store.people(c.id)!.all.some(p => p.id === me && p.name === 'Ana'), 5000)
+
+  // A workspace tree is portable across devices. The reader can open a page but cannot write to it.
+  const folder = a.store.createCollection({ name: 'Design', workspace: { kind: 'folder' }, place: SERVER, scope: { kind: 'everywhere' } })!
+  const note = a.store.createCollection({ name: 'Brief', workspace: { kind: 'page', parentId: folder.id },
+    page: { body: '[Shared](planner:database/' + c.id + ')', chats: ['private'] } })!
+  await a.store.flush()
+  await until(() => viewer.store.workspace.value.some(n => n.id === note.id))
+  assert.equal(viewer.store.collection(note.id)?.workspace?.parentId, folder.id)
+  assert.equal(viewer.store.placeOf(note.id), SERVER)
+  await viewer.store.loadItems(note.id)
+  const body = viewer.store.items(note.id).items[0]!
+  assert.deepEqual(body.chats, [])
+  assert.equal(body.body, '[Shared](planner:database/' + c.id + ')')
+  assert.equal(viewer.store.trashNode(note.id, true), false)
+  viewer.store.updateItem(note.id, body.id, { body: 'read only' })
+  assert.equal(viewer.store.item(note.id, body.id)!.body, body.body)
+  assert.equal(a.store.trashNode(folder.id, true), true)
+  await a.store.flush()
+  await until(() => !viewer.store.workspace.value.some(n => n.id === note.id))
+  a.store.undo()
+  await a.store.flush()
+  await until(() => viewer.store.workspace.value.some(n => n.id === note.id))
 })

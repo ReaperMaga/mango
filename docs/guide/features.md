@@ -361,10 +361,28 @@ title bar, hides `.meta` and generated files in Files (View options shows them),
 you rename or delete there, gives Unity's files their icons and highlighting, and adds a Unity tool window with the
 project's details, a `.meta` check and a reference search.
 
-The official [Planner plugin](https://github.com/ReaperMaga/mango/tree/main/plugins/planner/) keeps tasks, bugs and notes beside your chats: boards and tables with
-properties of your own, and pages linked to chats, with notes that turn Markdown into rich text as you type. With a
-[planner server](https://github.com/ReaperMaga/mango/tree/main/plugins/planner/server/) you host yourself, collections are shared between computers and people as they
-change, and items can be assigned to the people of the space, Notion-style. [Mango Cloud](./mango-cloud) has one built in.
+The [Planner plugin](https://github.com/ReaperMaga/mango/tree/main/plugins/planner/) opens beside your chats with **Ctrl/⌘ Shift D**.
+Organize pages and databases together in folders. Drag a page into a folder or onto another page, mark it as a favorite,
+search titles, text and rows, or restore it from **Trash**. A page can start blank or from **Save as Planner page** on an
+assistant reply. **Chat** prepares a message from a page. **Orchestrator** prepares a run for review.
+
+Write Markdown or use the block menu (`/`) to add headings, lists, toggles, callouts, code, images, files, transcripts,
+tables and live database views. Type `@` to reference a page, person or row. Use a block's grip to move it, duplicate it,
+convert it or make a linked task. An embedded database and its full view edit the same records. **Create independent view**
+gives the embed its own filters and sorting. The six layouts are Table, Board, List, Calendar, Gallery and Timeline.
+Properties include statuses, people, dates, files, relations, numeric formulas and rollups.
+
+**Ask AI** uses the current page, selected text, database or selected rows. Type or dictate a request, check the included
+context and choose a model. **Preview** asks for confirmation before sending text. Edit the blocks and rows, select what
+to keep, and apply them as one undoable change. **Transcribe audio** can use a microphone, desktop audio or both after
+confirmation. Get permission from everyone first. Transcription runs locally with the model in **Settings > Voice**.
+Keep personal notes private, attach a transcript to a page or save it without using a model. Hide these controls in
+**Planner settings**.
+
+Pages and folders start on this computer. Choose **Show in every project** on a root page to make it available across
+projects. To share work, connect a [Planner server](https://github.com/ReaperMaga/mango/tree/main/plugins/planner/server/)
+or [Mango Cloud](./mango-cloud). New entries in a shared folder inherit its storage location. A read-only connection
+allows viewing and searching. Chat links stay local.
 
 The official [Asset Browser plugin](https://github.com/ReaperMaga/mango/tree/main/plugins/asset-browser/) keeps a team's
 models, textures, sounds and other files in collections. One on your [Mango Cloud](./mango-cloud#assets) is shared: whoever

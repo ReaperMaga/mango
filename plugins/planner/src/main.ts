@@ -13,6 +13,7 @@ import './shell/shell.css'
 import { shell } from './shell/strings.ts'
 import { createStore, type PlannerStore } from './store.ts'
 import { strings } from './strings.ts'
+import { scopeOf } from './shell/repository.ts'
 import { toastOnce } from './ui/toastOnce.ts'
 
 const ICON = 'square-kanban'
@@ -72,7 +73,7 @@ export function activate(mango: MangoPluginApi) {
   mango.orchestrator?.registerSource(async (key) => {
     const [collectionId, itemId] = key.split(':')
     if (!collectionId || !itemId || !await loaded()) return false
-    if (!store.collections.value.some(c => c.id === collectionId)) return false
+    if (!store.workspace.value.some(c => c.id === collectionId)) return false
     await store.loadItems(collectionId)
     if (!store.item(collectionId, itemId)) return false
     open({ collectionId, itemId })
@@ -113,6 +114,28 @@ export function activate(mango: MangoPluginApi) {
   mango.ui.navItems.register({ id: 'planner', title: strings.planner, icon: ICON, shortcut: 'planner', info: () => due.value, active: isOpen, run: () => open() })
   mango.shortcuts.register({ id: 'planner', label: strings.commands.open, key: 'Mod+Shift+D', run: toggle })
 
+  mango.chat.messageActions.register({
+    id: 'save-page',
+    label: 'Save as Planner page',
+    icon: 'notebook-pen',
+    when: ctx => ctx.role === 'assistant' && !!ctx.text.trim(),
+    async run({ threadId, text }) {
+      if (!await loaded()) return
+      const title = await mango.ui.prompt({ title: 'Save as Planner page', value: mango.chat.get(threadId)?.title || 'Notes' })
+      if (title === null) return
+      const page = store.createCollection({ name: title, workspace: { kind: 'page' }, scope: scopeOf(planner, 'project'), page: { body: text, chats: [threadId] } })
+      if (page) open({ collectionId: page.id })
+    },
+  })
+  mango.commands.register({
+    id: 'new-page',
+    title: 'New Planner page', icon: 'file-plus-2', keywords: 'planner notes document',
+    run: async () => {
+      if (!await loaded()) return
+      const page = store.createCollection({ workspace: { kind: 'page' }, scope: scopeOf(planner, 'project') })
+      if (page) open({ collectionId: page.id })
+    },
+  })
   mango.commands.register({ id: 'open', title: strings.commands.open, icon: ICON, keywords: 'board kanban tasks notes table', run: () => open() })
   mango.commands.register({
     id: 'new-item',

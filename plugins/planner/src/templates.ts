@@ -1,6 +1,6 @@
 /** What a new collection starts with. Nothing is made until the user picks one. */
 
-import { newId, TITLE, type Color, type Operator, type PropertyType, type View, type ViewType } from './model.ts'
+import { newId, TITLE, type Color, type Operator, type Property, type PropertyType, type View, type ViewType } from './model.ts'
 import { spread } from './order.ts'
 import type { Json, JsonObject } from './patch.ts'
 import { strings } from './strings.ts'
@@ -36,7 +36,7 @@ const SPECS: Record<TemplateId, Spec> = {
     icon: 'square-kanban',
     color: 'blue',
     properties: [
-      { key: 'status', name: t.status, type: 'select', options: [[t.toDo, 'neutral'], [t.inProgress, 'blue'], [t.done, 'green']], defaultFirst: true },
+      { key: 'status', name: t.status, type: 'status', options: [[t.toDo, 'neutral'], [t.inProgress, 'blue'], [t.done, 'green']], defaultFirst: true },
       { key: 'assignee', name: t.assignee, type: 'person', withPeople: true },
       { key: 'priority', name: t.priority, type: 'select', options: [[t.high, 'red'], [t.medium, 'yellow'], [t.low, 'neutral']] },
       { key: 'due', name: t.due, type: 'date' },
@@ -50,7 +50,7 @@ const SPECS: Record<TemplateId, Spec> = {
     icon: 'bug',
     color: 'red',
     properties: [
-      { key: 'status', name: t.status, type: 'select', options: [[t.new, 'neutral'], [t.confirmed, 'yellow'], [t.fixing, 'blue'], [t.fixed, 'green']], defaultFirst: true },
+      { key: 'status', name: t.status, type: 'status', options: [[t.new, 'neutral'], [t.confirmed, 'yellow'], [t.fixing, 'blue'], [t.fixed, 'green']], defaultFirst: true },
       { key: 'severity', name: t.severity, type: 'select', options: [[t.critical, 'red'], [t.major, 'orange'], [t.minor, 'neutral']] },
       { key: 'assignee', name: t.assignee, type: 'person', withPeople: true },
       { key: 'link', name: t.link, type: 'url' },
@@ -64,7 +64,7 @@ const SPECS: Record<TemplateId, Spec> = {
     icon: 'notebook-text',
     color: 'yellow',
     properties: [
-      { key: 'status', name: t.status, type: 'select', options: [[t.backlog, 'neutral'], [t.inProgress, 'blue'], [t.review, 'purple'], [t.done, 'green']], defaultFirst: true },
+      { key: 'status', name: t.status, type: 'status', options: [[t.backlog, 'neutral'], [t.inProgress, 'blue'], [t.review, 'purple'], [t.done, 'green']], defaultFirst: true },
       { key: 'tags', name: t.tags, type: 'multiSelect' },
       { key: 'edited', name: t.edited, type: 'updatedTime' },
     ],
@@ -84,20 +84,32 @@ const SPECS: Record<TemplateId, Spec> = {
 export const TEMPLATES: readonly Template[] = (Object.keys(SPECS) as TemplateId[])
   .map(id => ({ id, ...strings.templates[id], icon: SPECS[id].icon }))
 
-export interface NewProperty { name: string; type: PropertyType; options?: ReadonlyArray<{ id?: string; name: string; color?: Color }>; defaultOption?: string | null }
+export interface NewProperty extends Pick<Property, 'name' | 'type' | 'defaultOption' | 'formula' | 'relation' | 'target' | 'field' | 'aggregate'> {
+  options?: ReadonlyArray<{ id?: string; name: string; color?: Color }>
+}
 
-export function propertyData(p: { name: string; type: PropertyType; order: string; options?: ReadonlyArray<{ id?: string; name: string; color?: Color }>; defaultOption?: string | null }): JsonObject {
+export function propertyData(p: NewProperty & { order: string }): JsonObject {
+  if (p.type === 'status' && !p.options?.length) {
+    const first = newId()
+    p = { ...p, defaultOption: first, options: [
+      { id: first, name: t.toDo, color: 'neutral' }, { name: t.inProgress, color: 'blue' }, { name: t.done, color: 'green' },
+    ] }
+  }
   const keys = spread(p.options?.length ?? 0)
   return {
     name: p.name,
     type: p.type,
     order: p.order,
     options: Object.fromEntries((p.options ?? []).map((o, i) => [o.id ?? newId(), { name: o.name, color: o.color ?? 'neutral', order: keys[i]! }])),
+    ...(p.type === 'relation' && p.target ? { target: p.target } : {}),
+    ...(p.type === 'formula' && p.formula ? { formula: p.formula } : {}),
+    ...(p.type === 'rollup' ? { relation: p.relation ?? '', field: p.field ?? '', aggregate: p.aggregate ?? 'count' } : {}),
     ...(p.defaultOption ? { defaultOption: p.defaultOption } : {}),
   }
 }
 
 export interface NewView {
+  dateProperty?: string
   name: string
   type: ViewType
   groupBy?: string | null
@@ -112,6 +124,7 @@ export function viewData(v: NewView, order: string): JsonObject {
     name: v.name,
     type: v.type,
     order,
+    ...(v.dateProperty ? { dateProperty: v.dateProperty } : {}),
     groupBy: v.groupBy ?? null,
     hiddenGroups: [],
     collapsedGroups: [],

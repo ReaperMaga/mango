@@ -2,7 +2,7 @@
 
 import { compareOrder } from './order.ts'
 import {
-  addDays, conditionValueKind, hasOptions, isReadonly, isUnary, localDate, ME, propertyOf, TITLE, valueOf, valueText,
+  addDays, conditionValueKind, hasOptions, isChoice, isReadonly, isUnary, localDate, ME, propertyOf, TITLE, valueOf, valueText,
   type Collection, type Color, type Condition, type DateValue, type Filter, type Item, type Property, type Sort,
   type People, type Value, type View,
 } from './model.ts'
@@ -112,7 +112,7 @@ export function matchesCondition(collection: Collection, item: Item, c: Conditio
   const p = propertyOf(collection, c.propertyId)
   if (!p) return true
   const v = valueOf(item, p)
-  if (conditionValueKind(p.type, c.operator) === 'text') return matchesText(typeof v === 'string' ? v : '', c)
+  if (conditionValueKind(p.type, c.operator) === 'text') return matchesText(valueText(v, p), c)
   if (c.operator === 'isEmpty') return v === null
   if (c.operator === 'isNotEmpty') return v !== null
   if (v === null) return c.operator === 'isNot' || c.operator === 'notContains' || c.operator === 'neq'
@@ -159,7 +159,7 @@ function compareValues(a: Value, b: Value, p: Property): number {
     }
     return 0
   }
-  return text.compare(String(a), String(b))
+  return text.compare(valueText(a, p), valueText(b, p))
 }
 
 /** Sorted copy. Empty values are last either way; the manual order decides ties, and everything without sorts. */
@@ -251,7 +251,7 @@ export function runQuery(collection: Collection, items: readonly Item[], view: V
 export function defaultValues(collection: Collection, view: View | null, group?: string | null, now = Date.now(), me: string | null = null): Record<string, Value> {
   const out: Record<string, Value> = {}
   for (const p of collection.properties) {
-    if (p.type !== 'select' || !p.defaultOption) continue
+    if (!isChoice(p.type) || !p.defaultOption) continue
     const conditions = view?.filter.match === 'and' ? view.filter.conditions.filter(c => c.propertyId === p.id) : []
     const probe: Item = {
       id: '', collectionId: collection.id, title: '', icon: null, values: { [p.id]: p.defaultOption }, body: '', order: '', chats: [], createdAt: now, updatedAt: now,
@@ -264,7 +264,7 @@ export function defaultValues(collection: Collection, view: View | null, group?:
       const p = propertyOf(collection, c.propertyId)
       if (!p || !isActive(c) || isReadonly(p) || p.id in out) continue
       if (c.operator === 'today') out[p.id] = { start: localDate(now) }
-      else if (c.operator === 'is' && p.type === 'select') out[p.id] = (c.value as readonly string[])[0]!
+      else if (c.operator === 'is' && isChoice(p.type)) out[p.id] = (c.value as readonly string[])[0]!
       else if (c.operator === 'contains' && p.type === 'multiSelect') out[p.id] = [(c.value as readonly string[])[0]!]
       else if (c.operator === 'contains' && p.type === 'person') {
         const [first] = wantedPeople(c.value, me)

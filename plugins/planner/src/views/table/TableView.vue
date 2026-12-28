@@ -5,7 +5,7 @@ import { parseNumber } from '../../convert.ts'
 import type { PluginMenuRow } from '../../host.ts'
 import { itemMenu } from '../../item/itemMenu.ts'
 import {
-  isReadonly, itemWord, newId, operatorsFor, propertyOf, TITLE, valueOf, valueText,
+  isNumeric, isReadonly, itemWord, newId, operatorsFor, propertyOf, TITLE, valueOf, valueText,
   type Collection, type Item, type Property, type SortDirection, type Value, type View,
 } from '../../model.ts'
 import type { Group, QueryResult } from '../../query.ts'
@@ -54,6 +54,7 @@ const HEAD = 'head'
 interface Col { id: string; field: Field; name: string; width: number; left: number }
 
 const WIDTHS: Record<Property['type'], number> = {
+  status: 140, files: 180, formula: 120, relation: 180, rollup: 120,
   text: 200, number: 110, select: 140, multiSelect: 180, person: 160, date: 150, checkbox: 96, url: 180, createdTime: 150, updatedTime: 150, unsupported: 140,
 }
 const viewport = reactive({ width: 800, height: 600 })
@@ -383,6 +384,7 @@ function newItem() {
 }
 
 function toggleGroup(g: Group) {
+  if (props.readonly) return
   const list = props.view.collapsedGroups
   store.updateView(props.collection.id, props.view.id, {
     collapsedGroups: g.collapsed ? list.filter(k => k !== g.key) : [...list, g.key],
@@ -392,6 +394,7 @@ function toggleGroup(g: Group) {
 /* ---------------------------------------------------------------- headers */
 
 function updateView(change: Parameters<typeof store.updateView>[2]) {
+  if (props.readonly) return
   store.updateView(props.collection.id, props.view.id, change)
 }
 
@@ -608,7 +611,7 @@ function rowMenu(e: MouseEvent, line: ItemLine, col?: string) {
 }
 function openMenu(item: Item, at: { x: number; y: number } | HTMLElement) {
   const ids = selection.value.has(item.id) ? selectedItems.value.map(i => i.id) : [item.id]
-  void itemMenu(planner, props.collection, ids, at, { open: id => emit('open', id), openKey })
+  void itemMenu(planner, props.collection, ids, at, { readonly: props.readonly, open: id => emit('open', id), openKey })
 }
 
 async function setForSelected(p: Property, el: HTMLElement) {
@@ -778,7 +781,7 @@ const footer = computed(() => new Map(cols.value.map((c): [string, string] => {
   const { items, total } = props.result
   if (!c.field) return [c.id, items.length === total ? strings.count(total, wordOf(total)) : strings.countOf(items.length, total, wordOf(total))]
   const p = c.field
-  if (p.type === 'number') {
+  if (isNumeric(p.type)) {
     const values = items.map(i => valueOf(i, p)).filter(v => typeof v === 'number')
     return [c.id, values.length ? strings.sum(number.format(values.reduce((a, b) => a + b, 0))) : '']
   }
@@ -790,7 +793,7 @@ const groupPreview = (g: Group) => (g.name ? { name: g.name, color: g.color } : 
 /** Nothing to find is said above the view. */
 const isEmpty = computed(() => !props.result.total && !props.result.groupBy)
 
-defineExpose({ newItem, focus })
+defineExpose({ newItem, focus, selectedIds: () => selectedItems.value.map(i => i.id) })
 </script>
 
 <template>
@@ -835,7 +838,7 @@ defineExpose({ newItem, focus })
             :id="cellId(HEAD, c.id)"
             :key="c.id"
             class="pl-th"
-            :class="{ 'is-title': !c.field, 'is-active': isActive(HEAD, c.id), 'is-moving': colDrag?.id === c.id, 'is-numeric': c.field?.type === 'number' }"
+            :class="{ 'is-title': !c.field, 'is-active': isActive(HEAD, c.id), 'is-moving': colDrag?.id === c.id, 'is-numeric': c.field && isNumeric(c.field.type) }"
             :style="{ width: `${c.width}px` }"
             role="columnheader"
             :aria-colindex="i + 2"
@@ -910,7 +913,7 @@ defineExpose({ newItem, focus })
                 :id="cellId(line.key, c.id)"
                 :key="c.id"
                 class="pl-td"
-                :class="{ 'is-title': !c.field, 'is-active': isActive(line.key, c.id), 'is-numeric': c.field?.type === 'number', 'is-editing': isEditing(line.key, c.id) }"
+                :class="{ 'is-title': !c.field, 'is-active': isActive(line.key, c.id), 'is-numeric': c.field && isNumeric(c.field.type), 'is-editing': isEditing(line.key, c.id) }"
                 :style="{ width: `${c.width}px` }"
                 role="gridcell"
                 :aria-colindex="i + 2"
@@ -1020,7 +1023,7 @@ defineExpose({ newItem, focus })
             v-for="(c, i) in cols"
             :key="c.id"
             class="pl-tf"
-            :class="{ 'is-title': !c.field, 'is-numeric': c.field?.type === 'number' }"
+            :class="{ 'is-title': !c.field, 'is-numeric': c.field && isNumeric(c.field.type) }"
             :style="{ width: `${c.width}px` }"
             role="gridcell"
             :aria-colindex="i + 2"

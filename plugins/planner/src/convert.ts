@@ -1,7 +1,7 @@
 /** Changing a property's type: what becomes of its values, and the options that have to exist for them. */
 
 import {
-  colorAt, formatDate, newId, parseDate, valueOf, valueText, type People, type DateValue, type Item, type Option, type Property,
+  colorAt, isChoice, formatDate, safeUrl, newId, parseDate, valueOf, valueText, type People, type DateValue, type Item, type Option, type Property,
   type PropertyType, type Value,
 } from './model.ts'
 import { between, spread } from './order.ts'
@@ -78,6 +78,11 @@ export function parseValue(text: string, type: PropertyType, options: OptionSet)
     case 'url': return t
     case 'number': return parseNumber(t)
     case 'date': return parseDate(t)
+    case 'files': {
+      const urls = t.split(/,\s+|\n/).map(s => s.trim())
+      return urls.every(s => /^https?:\/\//i.test(s) && safeUrl(s)) ? urls : null
+    }
+    case 'status':
     case 'select': return options.idOf(t)
     case 'multiSelect': {
       const names = t.split(/[,;\n]/).map(s => s.trim()).filter(Boolean)
@@ -111,8 +116,9 @@ export function convertProperty(property: Property, type: PropertyType, items: r
 }
 
 function convertValue(value: Value, from: Property, type: PropertyType, options: OptionSet, people: People | null): Value | null {
-  if (type === 'multiSelect' && from.type === 'select') return [value as string]
-  if (type === 'select' && from.type === 'multiSelect') return (value as readonly string[])[0] ?? null
+  if (isChoice(type) && isChoice(from.type)) return value
+  if (type === 'multiSelect' && isChoice(from.type)) return [value as string]
+  if (isChoice(type) && from.type === 'multiSelect') return (value as readonly string[])[0] ?? null
   if (type === 'checkbox') return typeof value === 'number' ? value !== 0 : parseValue(valueText(value, from, people), type, options)
   if (type === 'number' && typeof value === 'boolean') return 1
   // A date and time of the planner's own becomes a plain date value, not text in between.

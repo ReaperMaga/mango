@@ -10,7 +10,7 @@ import { LocalSource } from '../plugins/planner/src/data/local.ts'
 import { SourceError, type PlannerSource, type SourceDoc, type SourceOp, type SourceStatus } from '../plugins/planner/src/data/source.ts'
 import type { PluginDataApi, PluginDataChange, PluginDataOp, PluginDoc } from '../plugins/planner/src/host.ts'
 import { createStore, type PlannerStore, type StoreHost } from '../plugins/planner/src/store.ts'
-import { itemWord } from '../plugins/planner/src/model.ts'
+import { itemWord, valueOf, valueText, VIEW_TYPES } from '../plugins/planner/src/model.ts'
 import { runQuery } from '../plugins/planner/src/query.ts'
 import { planPaste } from '../plugins/planner/src/views/table/clipboard.ts'
 
@@ -770,4 +770,179 @@ test('flushAll lets editors commit and waits for changes that wait for items', a
   } finally {
     delete (globalThis as { window?: unknown }).window
   }
+})
+
+test('all database layouts persist independently, sharing the same records', async () => {
+  const { db, store, c, x } = await withTasks()
+  const dateProperty = c.properties.find(p => p.type === 'date')!.id
+  for (const type of VIEW_TYPES.slice(2)) {
+    const v = store.addView(c.id, { type, name: type })!
+    store.updateView(c.id, v.id, {
+      dateProperty, sorts: [{ propertyId: 'title', direction: 'desc' }],
+      filter: { match: 'and', conditions: [{ id: 'a', propertyId: 'title', operator: 'is', value: 'X' }] },
+    })
+  }
+  await store.flush()
+  const next = open(db).store
+  await ready(next)
+  await next.loadItems(c.id)
+  const copy = next.collection(c.id)!
+  assert.deepEqual(new Set(copy.views.map(v => v.type)), new Set(VIEW_TYPES))
+  for (const v of copy.views.slice(2)) {
+    assert.equal(v.dateProperty, dateProperty)
+    assert.deepEqual(runQuery(copy, next.items(c.id).items, v).items.map(i => i.id), [x.id])
+  }
+  assert.equal(copy.views[0]!.filter.conditions.length, 0)
+})
+
+test('relations and calculated values follow linked changes, undo, exports and reopening', async () => {
+  const { db, store, c, x } = await withTasks()
+  const other = store.createCollection({ template: 'empty' })!
+  const hours = store.addProperty(other.id, { type: 'number', name: 'Hours' })!
+  const a = (await store.createItem(other.id, { title: 'Review', values: { [hours.id]: 2 } }))!
+  const b = (await store.createItem(other.id, { title: 'Edit', values: { [hours.id]: 3 } }))!
+  const links = store.addProperty(c.id, { type: 'relation', name: 'Parts' })!
+  const total = store.addProperty(c.id, { type: 'rollup', name: 'Total' })!
+  const cost = store.addProperty(c.id, { type: 'formula', name: 'Cost' })!
+  store.updateProperty(c.id, links.id, { target: other.id })
+  store.updateProperty(c.id, total.id, { relation: links.id, field: hours.id, aggregate: 'sum' })
+  store.updateProperty(c.id, cost.id, { formula: '[Total] * 8' })
+  store.updateItem(c.id, x.id, { values: { [links.id]: [a.id, b.id, a.id] } })
+  const read = () => valueOf(store.item(c.id, x.id)!, store.collection(c.id)!.properties.find(p => p.id === cost.id)!)
+  assert.equal(read(), 40)
+  store.renameProperty(c.id, total.id, 'Hours spent')
+  assert.equal(read(), 40)
+  store.undo()
+  assert.equal(read(), 40)
+  store.updateItem(other.id, b.id, { values: { [hours.id]: 4 } })
+  assert.equal(read(), 48)
+  store.undo()
+  assert.equal(read(), 40)
+  assert.equal(store.item(c.id, x.id)!.values[cost.id], undefined)
+  await store.flush()
+  const next = open(db).store
+  await ready(next)
+  const csv = (await next.exportCsv(c.id))!
+  assert.match(csv, /Review, Edit/)
+  assert.match(csv, /,5,40/)
+  store.updateProperty(c.id, cost.id, { formula: '[Cost] + 1' })
+  assert.equal(read(), null)
+})
+
+test('local people, workflow defaults and self-links survive copying a database', async () => {
+  const { store, c, x, y } = await withTasks()
+  const owner = store.addProperty(c.id, { name: 'Owner', type: 'person' })!
+  const stage = store.addProperty(c.id, { name: 'Stage', type: 'status' })!
+  const relates = store.addProperty(c.id, { name: 'Next', type: 'relation' })!
+  const person = store.addLocalPerson(c.id, owner.id, 'Sam')!
+  assert.equal(store.addLocalPerson(c.id, owner.id, 'sam'), person)
+  assert.equal(store.addLocalPerson(c.id, owner.id, '@me'), null)
+  store.updateItem(c.id, x.id, { values: { [owner.id]: [person], [relates.id]: [y.id] } })
+  const z = (await store.createItem(c.id))!
+  assert.equal(valueOf(z, stage), stage.options[0]!.id)
+  const copy = (await store.duplicateCollection(c.id, { items: true }))!
+  const row = store.items(copy.id).items.find(i => i.title === 'X')!
+  const text = (id: string) => {
+    const p = copy.properties.find(p => p.id === id)!
+    return valueText(valueOf(row, p), p)
+  }
+  assert.equal(text(owner.id), 'Sam')
+  assert.equal(text(relates.id), 'Y')
+  assert.notDeepEqual(valueOf(row, relates), [y.id])
+})
+
+test('standalone pages share storage with databases without appearing in database pickers', async () => {
+  const db = new Db()
+  const { store, switchTo } = open(db)
+  await ready(store)
+  const folder = store.createCollection({ name: 'Design', workspace: { kind: 'folder' } })!
+  const page = store.createCollection({
+    name: 'Pitch', workspace: { kind: 'page', parentId: folder.id },
+    page: { body: '## Plan\n\nFirst draft', chats: ['discussion'] },
+  })!
+  const tasks = store.createCollection({ template: 'tasks', workspace: { kind: 'database', parentId: page.id } })!
+  const old = store.createCollection({ name: 'Older data', scope: { kind: 'everywhere' } })!
+  assert.equal(old.workspace, undefined)
+  assert.deepEqual(store.collections.value.map(c => c.id), [tasks.id, old.id])
+  assert.equal(store.workspace.value.length, 4)
+  assert.equal(store.moveNode(folder.id, page.id), false)
+  assert.equal(store.moveNode(page.id, tasks.id), false)
+  assert.equal(store.moveNode(old.id, folder.id), false)
+  assert.equal(store.createCollection({ workspace: { kind: 'page', parentId: 'missing' } }), null)
+  store.setCover(page.id, 'dusk')
+  store.updateCollection(page.id, { name: 'New pitch' })
+  const note = store.items(page.id).items[0]!
+  assert.deepEqual(note.chats, ['discussion'])
+  assert.equal(store.trashNode(folder.id, true), true)
+  assert.deepEqual(store.workspace.value.map(c => c.id), [old.id])
+  assert.deepEqual(store.trash.value.map(c => c.id), [folder.id])
+  store.undo()
+  assert.equal(store.workspace.value.length, 4)
+  store.redo()
+  await store.flush()
+  const reopened = open(db).store
+  await ready(reopened)
+  assert.equal(reopened.workspace.value.length, 1)
+  reopened.trashNode(folder.id, false)
+  await reopened.flush()
+  assert.equal(reopened.workspace.value.length, 4)
+  await reopened.loadItems(page.id)
+  assert.equal(reopened.item(page.id, note.id)?.body, note.body)
+  assert.equal(reopened.collection(page.id)?.name, 'New pitch')
+  assert.equal(reopened.collection(page.id)?.workspace?.cover, 'dusk')
+  assert.equal(reopened.moveNode(tasks.id, folder.id), true)
+  assert.equal(reopened.collection(tasks.id)?.workspace?.parentId, folder.id)
+  reopened.undo()
+  assert.equal(reopened.collection(tasks.id)?.workspace?.parentId, page.id)
+  switchTo('/q')
+  assert.deepEqual(store.workspace.value.map(c => c.id), [old.id])
+})
+
+test('page creation, duplication and trashing an existing database are reversible', async () => {
+  const db = new Db()
+  const { store } = open(db)
+  await ready(store)
+  const old = store.createCollection({ template: 'tasks' })!
+  const page = store.createCollection({ workspace: { kind: 'page' }, page: { body: 'Hello' } })!
+  assert.equal(store.items(page.id).items.length, 1)
+  store.undo()
+  assert.equal(store.collection(page.id), null)
+  store.redo()
+  assert.equal(store.items(page.id).items[0]?.body, 'Hello')
+  const copy = await store.duplicateCollection(page.id, { items: true })
+  assert.ok(copy)
+  assert.equal(store.items(copy.id).items[0]?.body, 'Hello')
+  assert.notEqual(store.items(copy.id).items[0]?.id, store.items(page.id).items[0]?.id)
+  store.trashNode(old.id, true)
+  await store.flush()
+  assert.equal(store.collections.value.length, 0)
+  assert.equal(store.trash.value[0]?.workspace?.kind, 'database')
+  store.trashNode(old.id, false)
+  assert.equal(store.collections.value[0]?.id, old.id)
+})
+
+
+test('duplicating a folder remaps pages, views and row links in one undoable change', async () => {
+  const { store } = open(new Db())
+  await ready(store)
+  const folder = store.createCollection({ name: 'Work', workspace: { kind: 'folder' } })!
+  const database = store.createCollection({ name: 'Tasks', template: 'tasks', workspace: { kind: 'database', parentId: folder.id } })!
+  const row = await store.createItem(database.id, { title: 'Check copy' })
+  const viewId = database.views[0]!.id
+  const body = (db: string, id: string) => '[Tasks](planner:database/' + db + '/' + viewId + ')\n\n[Check copy](planner:page/' + db + '/' + id + ')'
+  const original = store.createCollection({ name: 'Pitch', workspace: { kind: 'page', parentId: folder.id }, page: { body: body(database.id, row!.id) } })!
+  const copy = await store.duplicateBranch(folder.id)
+  assert.ok(copy)
+  const children = store.workspace.value.filter(c => c.workspace?.parentId === copy.id)
+  assert.equal(children.length, 2)
+  const db = children.find(c => c.name === database.name)!
+  const page = children.find(c => c.name === original.name)!
+  const id = store.items(db.id).items[0]!.id
+  assert.notEqual(id, row!.id)
+  assert.equal(store.items(page.id).items[0]?.body, body(db.id, id))
+  store.undo()
+  assert.equal(store.workspace.value.length, 3)
+  assert.equal(store.items(original.id).items[0]?.body, body(database.id, row!.id))
+  store.redo()
+  assert.equal(store.items(page.id).items[0]?.body, body(db.id, id))
 })

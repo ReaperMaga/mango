@@ -29,6 +29,7 @@ export async function propertyMenu(
     ...(property.type === 'unsupported' ? [] : [{
       label: strings.changeType, icon: PROPERTY_ICONS[property.type], aside: shared.propertyTypes[property.type], onSelect: () => { next = changeType },
     }]),
+    ...(['relation', 'formula', 'rollup'].includes(property.type) ? [{ label: strings.editProperty, icon: 'settings-2', onSelect: () => { next = () => editProperty(planner, collection.id, property.id) } }] : []),
     ...(hasOptions(property) ? [{ label: strings.editOptions(optionWords(property).many), icon: 'list', onSelect: () => { next = () => editProperty(planner, collection.id, property.id) } }] : []),
     ...(view ? [{ label: strings.hideInView, icon: 'eye-off', onSelect: hide }] : []),
     // In a view the columns have an order of their own.
@@ -46,11 +47,15 @@ export async function propertyMenu(
     if (name && name !== property.name) store.renameProperty(collection.id, property.id, name)
   }
   function changeType() {
-    return mango.ui.contextMenu(at, typesFor(store.people(collection.id), property.type).map(t => ({
+    return mango.ui.contextMenu(at, typesFor(store.people(collection.id), property.type, store.placeOf(collection.id) === 'local').map(t => ({
       label: shared.propertyTypes[t],
       icon: PROPERTY_ICONS[t],
       checked: t === property.type,
-      onSelect: () => { void store.setPropertyType(collection.id, property.id, t) },
+      onSelect: async () => {
+        if (await store.setPropertyType(collection.id, property.id, t) && ['formula', 'rollup', 'relation'].includes(t)) {
+          await editProperty(planner, collection.id, property.id)
+        }
+      },
     })))
   }
   function hide() {

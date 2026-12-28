@@ -1,18 +1,34 @@
 # Planner
 
-Plan work beside your chats: collections of items (tasks, bugs, notes, whatever you track) with properties of your own,
-seen as boards and tables. Every item opens as a page, at the side or full width, with its properties and a Markdown
-body.
+Keep documents, databases and transcripts together in the project workspace. Open **Planner** under **Plugins**
+with <kbd>Ctrl/⌘</kbd> <kbd>Shift</kbd> <kbd>D</kbd> or from the command palette.
 
-Open it from **Planner** under **Plugins** in the sidebar, with <kbd>Ctrl/⌘</kbd> <kbd>Shift</kbd> <kbd>D</kbd>, or from the command
-palette. Nothing is there until you make it: a new collection starts from a template (Tasks, Bugs, Notes) or empty, and
-belongs to the project or shows everywhere. Its settings hold its name, icon, color, a description, what its items are
-called (task, note, bug) and its properties.
+## Pages and folders
 
-- Properties: text, number, select, multi-select, person, date, checkbox, link, created and last edited. A property's type can
+- Use **New page** to write, the arrow beside it to create a database, or the folder button beside **Workspace**.
+  Folders and pages can hold other pages, folders and databases. Drag a row onto a parent to nest it, or to an
+  edge to reorder it. **Move to…** in the row menu offers the same destinations.
+- Search Planner to find titles, page text or database rows. Star a page for quick access. The menu also has
+  custom icons, illustrated or uploaded page covers, duplication, project scope and **Move to trash**.
+  Restoring a folder brings back its contents. A copy of a folder gets its own copies of the enclosed records.
+- Press `/` in a paragraph to pick a block. Use **Toggle**, **Callout** or **Transcript** for a text section.
+  The grip beside a block lets you reorder, change its type, duplicate, delete or make a linked task.
+  Use the grip on a code block to set its language. Code highlighting is lexical.
+- Type `@` to find pages, people or records. **Link to project file** stores the relative path. **Image or file**
+  attaches a small file to the page. Local PNG, JPEG and GIF attachments display inline. Externally linked images
+  are never fetched. Uploaded files and the rest of the item must fit within the 1 MiB document limit.
+- Use **Save as Planner page** on an assistant reply to copy its text and link the chat.
+  **Chat** and **Orchestrator** prepare drafts from an existing document. They do not start a run automatically.
+- Existing collections remain databases with their records, views and links. Start a new database from Tasks,
+  Bugs, Notes or an empty table. Its settings hold its name, icon, color, description, item labels and properties.
+
+## Database basics
+
+- Properties include text, numbers, select, multi-select, status, people, dates and date ranges, checkboxes, links,
+  files, relations, formulas, rollups, created time and last edited time. A property's type can
   be changed later; its values come along where they can. Options have colors, an order, and one can be the default.
-- Views: boards and tables, each with its own filters, sorting, grouping and columns. Everything works with the keyboard
-  and by dragging.
+- Each view keeps its own filters, sorting, grouping and visible properties. Choose **Add a view** beside the tabs
+  to see the same records in a different layout.
 - Boards: columns can be added, renamed, colored, moved, folded and hidden; cards show the properties you choose and
   the start of the text.
 - Tables: edit in the cells, paste from a spreadsheet, select several rows to change, duplicate or delete them.
@@ -21,7 +37,7 @@ called (task, note, bug) and its properties.
   formatting. Selected text gets a small bar, <kbd>Ctrl/⌘</kbd> <kbd>B</kbd>, <kbd>I</kbd>, <kbd>E</kbd> and
   <kbd>K</kbd> work, and <kbd>Ctrl/⌘</kbd> <kbd>Enter</kbd> checks a to-do. **Edit as Markdown** in the page's menu shows
   the text itself; text that rich text would change (raw HTML, footnotes) opens that way. What you do not edit stays as
-  it was written, and pictures are only named, never fetched.
+  it was written, and external pictures are only named, never fetched.
 - **Open in Orchestrator** previews an editable run draft with the item’s title, Markdown notes and checklist.
   Choose a destination project for shared collections. The saved goal still works if the item is removed or
   Planner is disabled. Preparing a draft leaves the item unchanged and uses no agent quota.
@@ -31,7 +47,40 @@ called (task, note, bug) and its properties.
 - Undo and redo, deletions too.
 
 Collections stay on this computer, in Mango's data folder, and are kept when the plugin is removed unless you ask for
-them to go. Nothing is sent anywhere unless you connect a planner server.
+them to go. Sharing through a Planner server and sending text to an AI model are separate, optional actions.
+
+## Working with databases
+
+Switch between **Board**, **Table**, **List**, **Calendar**, **Gallery** and **Timeline**. Right-click a tab to
+rename or duplicate the view, or use **Show as…** to change its layout. Arrow keys move between tabs,
+<kbd>Alt</kbd> and an arrow reorder them, and <kbd>F2</kbd> renames the current one.
+
+**List** shows a compact row for each record. **Gallery** shows the start of the page and previews an uploaded
+PNG, JPEG or GIF from a visible Files property. **Calendar** and **Timeline** use a date property that you
+choose for that view. Select a day number to add a record on that date. A date range spans the days it covers.
+Records without a date appear under **Unscheduled**. Select a record to open its page.
+
+A linked database inside a page edits the same records. Choose **Create independent view** in the embedded
+toolbar to duplicate the current view before changing filters or sorts. Changes to a saved view apply wherever
+that same view appears. The database name opens the full database.
+
+### Adding properties
+
+- **Status** starts with To do, In progress and Done. Set the default for new records and change the
+  names, colors and order in the property editor.
+- **Person** on this computer accepts names you type. Reuse a name by picking it again. Server databases
+  use the people in the server space.
+- **Files** accepts web links and uploads up to 700 KiB at a time. Uploaded bytes count toward the 1 MiB
+  document limit and sync along with the record. Use a link for larger files. CSV and Markdown exports
+  include filenames and links.
+- **Relation** links records in this database or another database available in the project at the same
+  storage location. Select the property to pick records. Select a linked name to open its page.
+- **Rollup** follows one relation. Count the linked records, or choose a numeric property or checkbox
+  to calculate the sum, average, minimum or maximum. A checked box counts as one.
+- **Formula** evaluates a numeric expression for each record. Refer to a property by name in brackets,
+  for example `round([Hours] * [Rate])`. Use `+`, `-`, `*`, `/`, parentheses, `min`, `max`, `abs` and `round`.
+  Unavailable values, circular references and division by zero leave a blank. Formulas and rollups can
+  be sorted, filtered and exported.
 
 ## Sharing through a planner server
 
@@ -45,7 +94,7 @@ either edits or only reads.
   **Move to …** in a collection's menu moves one with all its items. The move can be undone. Moving one off the server
   takes it away from everyone else, so that is asked first. A cloud icon in the collection list marks the server's
   collections.
-- **Person** properties assign people (an assignee, a reviewer), in collections on the server. The people are who the
+- In a shared database, **Person** properties assign people such as an assignee or reviewer. The people are who the
   space's tokens are for. You are listed first, and a filter can ask for **Me**: a "My tasks" view shows each person
   their own items, and a new item made in it is assigned to whoever made it. A new Tasks or Bugs collection on the
   server comes with an Assignee. Someone whose tokens were revoked still shows on what they were assigned, held back.
@@ -76,3 +125,44 @@ out of it is `src/item/notes/markdown.ts`.
 Where documents live is behind `PlannerSource` (`src/data/source.ts`): `local.ts` on this computer, `remote.ts` on a
 planner server (its protocol is `server/PROTOCOL.md`), and `routed.ts` puts each collection in one of them.
 `src/store.ts` is all the interface uses.
+
+## Ask AI and transcribe audio
+
+Use **Create with AI** to start from a blank request, or **Ask AI** on a page, a folder, a database or one of its rows.
+The context above the prompt expands to show the text that will be included. A selection limits the page text.
+For a folder the model sees the names of its direct children. For a database it sees column definitions and
+row titles and values. Select the rows you want first, up to 200 per request.
+
+- Type a request, or choose **Dictate**, approve microphone access and speak. **Stop** finishes the transcription
+  in the same prompt. Edit it before sending.
+- **Project file** adds a text file from the project. **Chat or saved transcript** adds the text of a project's
+  chat messages or a transcript saved on a page. Expand a source to review or edit the copy for this request.
+  Removing a source leaves the original alone.
+- Pick a model and choose **Preview**. Mango asks before sending the request and included text to the model.
+  **Regenerate** also makes a new request. Both can use agent quota or incur provider charges.
+- In the preview, edit individual blocks, table names, columns and cells. Clear the check marks next to anything
+  to leave out. Updates to existing rows start unchecked and show the previous values. Choose where to create
+  new pages and databases, append to the current page, or explicitly replace selected text.
+  Applying a preview makes one change in Planner's undo history.
+- Ask for a board grouped by development status. Review the proposed view name and grouping column,
+  including any new status options, before applying it.
+- To assign tasks from a transcript, open **Ask AI** on the destination database. Choose **Include available
+  assignees** to share names from its person columns with the model. The assistant accepts an exact, unique
+  name from the local column or an active member of the server. Review the person selected for each task.
+  Add missing people yourself before requesting assignments.
+
+### Longer recordings
+
+Download a speech model under **Settings > Voice**. Choose **Transcribe audio**, select **Microphone**,
+**Desktop audio** or both, and get permission from everyone before starting. Desktop capture can include other
+apps. Mango transcribes on this computer and labels each segment by audio source. **Pause** temporarily stops
+capture. **Hide recording** leaves it running while you work in Planner. Use **View recording** to return.
+
+**Stop** finishes the remaining audio. Correct the transcript and choose **Save without AI** to keep it on a
+page, or describe the result you want and preview it. For example, ask for a decision summary and a linked
+table of follow-up tasks. Personal notes have separate controls for sending them to the model and saving them
+on a page. Check the destination before saving to a shared workspace. Save before closing the Planner tab.
+You can also paste an existing transcript without starting a recording.
+
+**Planner settings > Planner AI** hides the AI and recording controls. The browser preview uses simulated
+transcripts and model replies without accessing devices or spending quota.

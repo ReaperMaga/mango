@@ -4,6 +4,13 @@ import { closeHistory } from '@tiptap/pm/history'
 import type { Node as PmNode } from '@tiptap/pm/model'
 import { AllSelection, TextSelection, type Transaction } from '@tiptap/pm/state'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { databaseNodes } from './widgets.ts'
+import { useBlockHandle } from './blockHandle.ts'
+import { sourceSelection } from './selection.ts'
+import { addFile, embed, linkText, makeTask, mentions, openReference, projectLink } from './authoring.ts'
+import { recording } from '../../ai/recording.ts'
+import type { Collection, Item } from '../../model.ts'
+import EmbeddedDatabase from '../../workspace/EmbeddedDatabase.vue'
 import { usePlanner } from '../../context.ts'
 import Icon from '../../ui/Icon.vue'
 import { strings } from '../strings.ts'
@@ -14,10 +21,10 @@ import LinkPopover from './LinkPopover.vue'
 import { openable } from './links.ts'
 import { fitsRichText, NotesText, parse, type NodeJson } from './markdown.ts'
 import SlashMenu from './SlashMenu.vue'
-import { closeSlash, slashOf, type Slash } from './slash.ts'
+import { closeSlash, openMention, slashOf, type Slash } from './slash.ts'
 
 /** Markdown edited as what it means. `body` is the text as it is kept; an unedited one is never written. */
-const props = defineProps<{ body: string; readonly: boolean }>()
+const props = defineProps<{ body: string; readonly: boolean; collection: Collection; item: Item }>()
 const emit = defineEmits<{
   change: [body: string]
   /** The text became one that cannot be edited here, in another window. */
@@ -25,7 +32,8 @@ const emit = defineEmits<{
   blur: []
   leave: []
 }>()
-const { mango } = usePlanner()
+const planner = usePlanner()
+const { mango } = planner
 const { IconButton } = mango.ui.components
 const isMac = mango.platform === 'macos' || /Mac/.test(navigator.platform)
 const keyOf = (k: string) => (isMac ? `⌘${k}` : `Ctrl+${k}`)
@@ -90,7 +98,7 @@ onMounted(() => {
   const { parsed, json } = docOf(props.body)
   const e = new Editor({
     element: host.value,
-    extensions: notesExtensions({ placeholder: strings.bodyPlaceholder, toDo: strings.blocks.todos, slashKey, editLink, leave: () => emit('leave') }),
+    extensions: [database, ...notesExtensions({ placeholder: strings.bodyPlaceholder, toDo: strings.blocks.todos, slashKey, editLink, leave: () => emit('leave') })],
     content: json,
     editable: !props.readonly,
     injectCSS: false,
@@ -162,13 +170,16 @@ function onLinkClick(view: Editor['view'], event: MouseEvent): boolean {
   if (!a || !view.dom.contains(a)) return false
   // Never the webview's own navigation.
   event.preventDefault()
+  if (a.dataset.local) {
+    open(a.dataset.local)
+    return true
+  }
   const wanted = event.button === 1 || (event.button === 0 && (props.readonly || (isMac ? event.metaKey : event.ctrlKey)))
   if (wanted) open(a.getAttribute('href') ?? '')
   return wanted
 }
 function open(href: string) {
-  const url = openable(href)
-  if (url) mango.workspace.openBrowser(url)
+  openReference(planner, href)
 }
 
 const linkEdit = ref<{ href: string; anchor: { x: number; y: number } } | null>(null)
@@ -214,7 +225,7 @@ const menuId = `pl-slash-${Math.random().toString(36).slice(2, 8)}`
 const slash = shallowRef<Slash | null>(null)
 const slashAt = shallowRef({ left: 0, top: 0, bottom: 0 })
 const active = ref(0)
-const found = computed(() => (slash.value ? findBlocks(slash.value.query) : []))
+const found = computed(() => choices(slash.value))
 
 type Float = { kind: 'format'; on: Record<string, boolean> } | { kind: 'link'; href: string }
 const float = shallowRef<Float | null>(null)
@@ -237,9 +248,10 @@ function refresh() {
   const { selection } = state
   const on = e.isEditable && view.hasFocus()
 
+  if (on) focusBlock()
   const was = slash.value
   const next = on ? slashOf(state) : null
-  const options = next ? findBlocks(next.query) : []
+  const options = choices(next)
   slash.value = next && options.length ? next : null
   if (slash.value) {
     if (was?.query !== slash.value.query) active.value = 0
@@ -325,7 +337,7 @@ function announce() {
   }
   set('aria-haspopup', block ? 'listbox' : null)
   set('aria-controls', block ? menuId : null)
-  set('aria-activedescendant', block ? `${menuId}-${block.id}` : null)
+  set('aria-activedescendant', block ? `${menuId}-${active.value}` : null)
 }
 watch(active, announce)
 
@@ -348,12 +360,54 @@ function closeMenu() {
   const e = editor.value
   if (e) e.view.dispatch(closeSlash(e.state.tr))
 }
+const { database, mounts } = databaseNodes()
+function task(title: string) { void makeTask(planner, props.collection, props.item, title) }
+const { handle, line, locate, focusBlock, menu, start } = useBlockHandle(editor, planner, task)
+
+function choices(s: Slash | null): BlockKind[] {
+  if (!s) return []
+  if (s.mention) return mentions(planner, props.collection, s.query)
+  return findBlocks(s.query).filter(b => planner.aiEnabled?.value || (b.id !== 'ai' && b.id !== 'dictate'))
+}
+function ask() {
+  const e = editor.value
+  if (!e || !planner.aiEnabled?.value) return
+  save()
+  const selection = sourceSelection(e.state, text, known)
+  if (!selection && !e.state.selection.empty) {
+    mango.ui.toast({ title: 'Select text inside a single block to use Ask AI.' })
+    return
+  }
+  planner.ask?.({ kind: 'page', collectionId: props.collection.id, itemId: props.collection.workspace?.kind === 'page' ? undefined : props.item.id, selection })
+}
+function addTask() {
+  const s = editor.value?.state
+  if (s) task(s.doc.textBetween(s.selection.from, s.selection.to, ' '))
+}
+const voice = recording(mango.voice, value => {
+  const e = editor.value
+  if (e?.isEditable && !e.isDestroyed) {
+    const space = e.state.selection.$from.nodeBefore?.text?.match(/\S$/) ? ' ' : ''
+    e.chain().focus().insertContent({ type: 'text', text: space + value }).run()
+  }
+}, error => mango.ui.toast({ title: 'Dictation stopped', body: String(error), kind: 'error' }))
+onBeforeUnmount(() => voice.dispose())
+
 function pick(block: BlockKind) {
   const e = editor.value
   const s = slash.value
-  if (!e || !s) return
+  if (!e || !s || !e.isEditable) return
   e.view.dispatch(closeSlash(e.state.tr.delete(s.from, s.to)))
-  setBlock(e, block.id)
+  if (s.mention) return linkText(e, block.label!, block.href)
+  switch (block.id) {
+    case 'ai': return ask()
+    case 'dictate': return void voice.start(true)
+    case 'attachment': return addFile(planner, e, props.item)
+    case 'database': return void embed(planner, e)
+    case 'project': return void projectLink(planner, e)
+    case 'reference': e.view.dispatch(openMention(e.state.tr.insertText('@'))); return
+    default: setBlock(e, block.id)
+  }
 }
 
 const FORMATS = [
@@ -400,7 +454,18 @@ defineExpose({
 
 <template>
   <div class="pl-notes" @keydown.capture="onKeyState">
-    <div ref="host" class="pl-notes__host" @mousedown="onDown" />
+    <div v-if="voice.active.value || voice.pending.value" class="pl-dictate" contenteditable="false">
+      <Icon name="mic" />Dictating · {{ voice.elapsed.value }}
+      <component :is="IconButton" label="Stop dictation" :disabled="voice.pending.value" @click="voice.control(true)"><Icon name="square" /></component>
+    </div>
+    <div ref="host" class="pl-notes__host" @mousedown="onDown" @pointermove="locate($event.target)" />
+    <component :is="IconButton" v-if="handle && !readonly" label="Block options" title="Drag to move or click for block options" class="pl-grip" size="sm"
+      :style="{ top: handle.top + 'px' }" @pointerdown="(event: PointerEvent) => start(event)" @mousedown.prevent
+      @click="(e: MouseEvent) => menu(e.currentTarget as HTMLElement)"><Icon name="grip-vertical" /></component>
+    <div v-if="line != null" class="pl-guide" :style="{ top: line + 'px' }" />
+    <Teleport v-for="mount in mounts" :key="mount.key" :to="mount.target">
+      <EmbeddedDatabase :id="mount.id" :view-id="mount.viewId" :readonly="readonly" @view="mount.changeView" />
+    </Teleport>
     <div v-if="tableAt" class="pl-notes__tools" :style="tableAt" @mousedown.prevent>
       <component :is="IconButton" size="sm" :label="strings.tableMenu" aria-haspopup="menu" @click="tableMenu"><Icon name="ellipsis" /></component>
     </div>
@@ -415,6 +480,8 @@ defineExpose({
         @mousedown.prevent
       >
         <template v-if="float.kind === 'format'">
+          <component :is="IconButton" v-if="planner.aiEnabled?.value" label="Ask AI about selection" tabindex="-1" @click="ask"><Icon name="sparkles" /></component>
+          <component :is="IconButton" label="Create linked task" tabindex="-1" @click="addTask"><Icon name="list-plus" /></component>
           <component
             :is="IconButton"
             v-for="f in FORMATS"
@@ -430,7 +497,7 @@ defineExpose({
           <button v-if="openable(float.href)" type="button" class="pl-float__open" tabindex="-1" :title="strings.openLink" @click="open(float.href)">
             <span>{{ float.href }}</span><Icon name="external-link" />
           </button>
-          <span v-else class="pl-float__open is-text"><span>{{ float.href }}</span></span>
+          <span v-else class="pl-float__open is-text"><span>{{ float.href.startsWith('attachment:') ? 'Attached file' : float.href }}</span></span>
           <component :is="IconButton" :label="strings.editLink" :shortcut="keyOf('K')" tabindex="-1" @click="editLink"><Icon name="pencil" /></component>
           <component :is="IconButton" :label="strings.removeLink" tabindex="-1" @click="removeLink"><Icon name="unlink" /></component>
         </template>
@@ -444,6 +511,20 @@ defineExpose({
 <style scoped>
 .pl-notes { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .pl-notes__host { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.pl-grip { position: absolute; left: -16px; opacity: 0; touch-action: none; cursor: grab; }
+.pl-notes:is(:hover, :focus-within) .pl-grip { opacity: 1; }
+.pl-guide { position: absolute; height: 2px; left: 8px; right: 8px; background: var(--accent); pointer-events: none; }
+.pl-dictate { position: sticky; top: 0; background: var(--bg-canvas); padding: 4px 8px; display: flex; align-items: center; gap: 8px; z-index: 3; color: var(--accent-ink); }
+.pl-notes :deep(.pl-photo) { display: block; max-width: 100%; max-height: 480px; object-fit: contain; border-radius: var(--radius-sm); }
+.pl-notes :deep(.pl-fence) { padding: 8px 12px; margin-block: 12px; border-radius: var(--radius-sm); background: var(--bg-inset); }
+.pl-notes :deep(.pl-fence summary) { cursor: pointer; color: var(--fg-muted); font-weight: var(--strong); }
+.pl-notes :deep(.pl-fence > div) { margin-top: 8px; min-height: var(--lh-lg); }
+.pl-notes :deep(.pl-code-comment) { color: var(--fg-subtle); }
+.pl-notes :deep(.pl-code-string) { color: var(--term-green); }
+.pl-notes :deep(.pl-code-number) { color: var(--term-blue); }
+.pl-notes :deep(.pl-code-keyword) { color: var(--term-magenta); }
+.pl-notes :deep(a[data-local]) { cursor: pointer; }
+.pl-notes :deep(.pl-live-db) { cursor: default; }
 .pl-notes__tools { position: absolute; z-index: 1; background: var(--bg-raised); border: 1px solid var(--line); border-radius: var(--radius-sm); }
 
 /* The text: as Mango shows Markdown everywhere. */

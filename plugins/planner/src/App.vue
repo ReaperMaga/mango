@@ -11,7 +11,10 @@ import ItemPane from './shell/ItemPane.vue'
 import { inTextField, isMod } from './shell/keys.ts'
 import PlannerHeader from './shell/PlannerHeader.vue'
 import PlannerSkeleton from './shell/PlannerSkeleton.vue'
-import StartScreen from './shell/StartScreen.vue'
+import Assistant from './ai/Assistant.vue'
+import WorkspaceShell from './workspace/WorkspaceShell.vue'
+import DatabaseView from './views/DatabaseView.vue'
+import { kindOfNode } from './workspace.ts'
 import { shell } from './shell/strings.ts'
 import type { PlannerStore } from './store.ts'
 import { strings } from './strings.ts'
@@ -22,25 +25,37 @@ import TableView from './views/table/TableView.vue'
 
 /** The planner's tab: a header, the filters in use, the view, and the item that is open. */
 const props = defineProps<{ mango: MangoPluginApi; store: PlannerStore; ctx: TabContext }>()
-const { status, error, collections, collection: collectionOf, sourceStatus, saving } = props.store
+const { status, error, workspace, sourceStatus, saving } = props.store
 const { Button } = props.mango.ui.components
 
 /* ---------- where it is */
 
 const route = computed<Route>(() => {
   const r = readRoute(props.ctx.state)
-  if (r?.collectionId && collectionOf(r.collectionId)) return r
-  const last = collections.value.find(c => c.id === props.store.lastCollection())
-  return { collectionId: (last ?? collections.value[0])?.id ?? null }
+  if (r?.collectionId && workspace.value.some(c => c.id === r.collectionId)) return r
+  const last = workspace.value.find(c => c.id === props.store.lastCollection())
+  return { collectionId: (last ?? workspace.value[0])?.id ?? null }
 })
 function go(next: Partial<Route>) {
   const elsewhere = next.collectionId !== undefined && next.collectionId !== route.value.collectionId
   props.ctx.setState({ ...(elsewhere ? {} : route.value), ...next })
 }
-const planner: Planner = { mango: props.mango, store: props.store, route, go }
+const assistant = ref<InstanceType<typeof Assistant>>()
+const recording = ref(false)
+const aiPref = ref(props.mango.storage.get<boolean>('plannerAI') !== false)
+const aiEnabled = computed(() => aiPref.value && !!props.mango.ai && !!props.mango.voice)
+function toggleAI() {
+  aiPref.value = !aiPref.value
+  props.mango.storage.set('plannerAI', aiPref.value)
+}
+const planner: Planner = {
+  mango: props.mango, store: props.store, route, go, aiEnabled,
+  ask: input => { if (aiEnabled.value) void assistant.value?.open(input) },
+}
 provide(PLANNER, planner)
 
-const collection = computed(() => collectionOf(route.value.collectionId))
+const active = computed(() => workspace.value.find(c => c.id === route.value.collectionId) ?? null)
+const collection = computed(() => active.value && kindOfNode(active.value) === 'database' ? active.value : null)
 const view = computed(() => {
   const c = collection.value
   return c && (viewOf(c, route.value.viewId) ?? viewOf(c, props.store.lastView(c.id)) ?? c.views[0] ?? null)
@@ -134,7 +149,9 @@ function closeItem() {
 const root = ref<HTMLElement | null>(null)
 const head = ref<InstanceType<typeof PlannerHeader> | null>(null)
 const bar = ref<InstanceType<typeof FilterBar> | null>(null)
-const viewRef = ref<{ newItem(): void; focus(): void } | null>(null)
+const viewRef = ref<{ newItem(): void; focus(): void; selectedIds(): string[] } | null>(null)
+const selected = () => viewRef.value?.selectedIds() ?? []
+const pane = ref<HTMLElement>()
 const width = ref(1000)
 const sideOver = computed(() => width.value < 760)
 /** The item is all there is to see. */
@@ -186,7 +203,7 @@ const banner = computed(() => {
 /* ---------- keys */
 
 function onKey(e: KeyboardEvent) {
-  if (e.defaultPrevented || !isMod(props.mango, e) || e.altKey || anyLayerOpen()) return
+  if (!collection.value || e.defaultPrevented || !isMod(props.mango, e) || e.altKey || anyLayerOpen()) return
   const target = e.target as Node | null
   const inside = !!root.value?.contains(target)
   // Nothing has the focus, and the planner is what is in view.
@@ -207,13 +224,14 @@ function onKey(e: KeyboardEvent) {
 }
 
 let sizes: ResizeObserver | null = null
+watch(pane, (el, old) => {
+  if (old) sizes?.unobserve(old)
+  if (el) { width.value = el.clientWidth; sizes?.observe(el) }
+})
 onMounted(() => {
   window.addEventListener('keydown', onKey)
-  sizes = new ResizeObserver(() => { width.value = root.value?.clientWidth ?? width.value })
-  if (root.value) {
-    width.value = root.value.clientWidth
-    sizes.observe(root.value)
-  }
+  sizes = new ResizeObserver(() => { width.value = pane.value?.clientWidth ?? width.value })
+  if (pane.value) sizes.observe(pane.value)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey)
@@ -230,84 +248,86 @@ onBeforeUnmount(() => {
       <p v-if="error" class="pl-fail__body selectable">{{ error }}</p>
       <component :is="Button" @click="store.load()">{{ strings.retry }}</component>
     </div>
-    <PlannerSkeleton v-else-if="status !== 'ready' && !collection" head />
-    <StartScreen v-else-if="!collection || !view" @made="show" />
-
-    <template v-else>
-      <PlannerHeader
-        ref="head"
-        :searching="searching || search !== ''"
-        :collection="collection"
-        :view="view"
-        :readonly="readonly"
-        :saving="slow"
-        :count="list?.status === 'ready' ? list.items.length : null"
-        :width="width"
-        :covered="covered"
-        @collection="show"
-        @view="showView"
-        @new-collection="newCollection"
-        @new-item="newItem"
-        @filtered="editFilter"
-        @search="searching || search ? closeSearch(true) : openSearch()"
-      />
-      <div v-if="banner" class="pl-note" role="status">
-        <Icon :name="banner.icon" /><span><b>{{ banner.title }}</b> {{ banner.body }}</span>
-      </div>
-      <FilterBar
-        v-if="hasBar && !covered"
-        ref="bar"
-        v-model:search="search"
-        :searching="searching || search !== ''"
-        :collection="collection"
-        :view="view"
-        :readonly="readonly"
-        @add="el => head?.openFilter(el)"
-        @close-search="closeSearch"
-        @to-view="focusView"
-      />
-
-      <div v-if="list?.status === 'error'" class="pl-fail" role="alert">
-        <p class="pl-fail__title">{{ shell.itemsFailed(itemWord(collection, 2)) }}</p>
-        <p v-if="list.error" class="pl-fail__body selectable">{{ list.error }}</p>
-        <component :is="Button" @click="store.loadItems(collection.id)">{{ strings.retry }}</component>
-      </div>
-      <PlannerSkeleton v-else-if="list?.status !== 'ready' || !result" />
-      <div v-else class="pl-body">
-        <div v-show="!full" class="pl-view" :inert="full">
-          <div v-if="noMatches" class="pl-note" role="status">
-            <span>{{ applied.trim() ? shell.noMatchesSearch(applied.trim(), itemWord(collection, 2)) : shell.noMatches(itemWord(collection, 2)) }}</span>
-            <button type="button" class="btn btn--ghost btn--sm pl-note__act" @click="clearAll">{{ applied.trim() && filtering ? shell.clearAll : filtering ? shell.clearFilters : shell.clearSearch }}</button>
-          </div>
-          <component
-            :is="view.type === 'board' ? BoardView : TableView"
-            :key="`${collection.id}/${view.id}/${view.type}`"
-            ref="viewRef"
-            class="pl-view__in"
-            :collection="collection"
-            :view="view"
-            :result="result"
-            :search="applied"
-            :readonly="readonly"
-            :open-item-id="item"
-            @open="(id: string) => go({ itemId: id })"
-          />
+    <PlannerSkeleton v-else-if="status !== 'ready' && !active" head />
+    <WorkspaceShell v-else :node="active" :recording="recording" :selected="selected" @toggle-ai="toggleAI">
+      <div v-if="collection && view" ref="pane" class="pl-database">
+        <PlannerHeader
+          ref="head"
+          :searching="searching || search !== ''"
+          :collection="collection"
+          :view="view"
+          :readonly="readonly"
+          :saving="slow"
+          :count="list?.status === 'ready' ? list.items.length : null"
+          :width="width"
+          :covered="covered"
+          @collection="show"
+          @view="showView"
+          @new-collection="newCollection"
+          @new-item="newItem"
+          @filtered="editFilter"
+          @search="searching || search ? closeSearch(true) : openSearch()"
+        />
+        <div v-if="banner" class="pl-note" role="status">
+          <Icon :name="banner.icon" /><span><b>{{ banner.title }}</b> {{ banner.body }}</span>
         </div>
-        <Transition name="pl-page">
-          <ItemPage v-if="item && full" :collection="collection" :item-id="item" mode="full" class="pl-full" @close="closeItem" @toggle-mode="toggleMode" />
-        </Transition>
-        <Transition name="pl-drawer" :css="!swapping">
-          <ItemPane v-if="item && !full" :available="width" :overlay="sideOver">
-            <ItemPage :collection="collection" :item-id="item" mode="side" class="pl-full" @close="closeItem" @toggle-mode="toggleMode" />
-          </ItemPane>
-        </Transition>
+        <FilterBar
+          v-if="hasBar && !covered"
+          ref="bar"
+          v-model:search="search"
+          :searching="searching || search !== ''"
+          :collection="collection"
+          :view="view"
+          :readonly="readonly"
+          @add="el => head?.openFilter(el)"
+          @close-search="closeSearch"
+          @to-view="focusView"
+        />
+
+        <div v-if="list?.status === 'error'" class="pl-fail" role="alert">
+          <p class="pl-fail__title">{{ shell.itemsFailed(itemWord(collection, 2)) }}</p>
+          <p v-if="list.error" class="pl-fail__body selectable">{{ list.error }}</p>
+          <component :is="Button" @click="store.loadItems(collection.id)">{{ strings.retry }}</component>
+        </div>
+        <PlannerSkeleton v-else-if="list?.status !== 'ready' || !result" />
+        <div v-else class="pl-body">
+          <div v-show="!full" class="pl-view" :inert="full">
+            <div v-if="noMatches" class="pl-note" role="status">
+              <span>{{ applied.trim() ? shell.noMatchesSearch(applied.trim(), itemWord(collection, 2)) : shell.noMatches(itemWord(collection, 2)) }}</span>
+              <button type="button" class="btn btn--ghost btn--sm pl-note__act" @click="clearAll">{{ applied.trim() && filtering ? shell.clearAll : filtering ? shell.clearFilters : shell.clearSearch }}</button>
+            </div>
+            <component
+              :is="view.type === 'board' ? BoardView : view.type === 'table' ? TableView : DatabaseView"
+              :key="`${collection.id}/${view.id}/${view.type}`"
+              ref="viewRef"
+              class="pl-view__in"
+              :collection="collection"
+              :view="view"
+              :result="result"
+              :search="applied"
+              :readonly="readonly"
+              :open-item-id="item"
+              @open="(id: string) => go({ itemId: id })"
+            />
+          </div>
+          <Transition name="pl-page">
+            <ItemPage v-if="item && full" :collection="collection" :item-id="item" mode="full" class="pl-full" @close="closeItem" @toggle-mode="toggleMode" />
+          </Transition>
+          <Transition name="pl-drawer" :css="!swapping">
+            <ItemPane v-if="item && !full" :available="width" :overlay="sideOver">
+              <ItemPage :collection="collection" :item-id="item" mode="side" class="pl-full" @close="closeItem" @toggle-mode="toggleMode" />
+            </ItemPane>
+          </Transition>
+        </div>
       </div>
-    </template>
+    </WorkspaceShell>
+    <Assistant v-if="aiEnabled" ref="assistant" @active="recording = $event" />
   </div>
 </template>
 
 <style scoped>
 .pl-app { flex: 1; min-width: 0; min-height: 0; height: 100%; display: flex; flex-direction: column; overflow: hidden; container: planner / inline-size; background: var(--bg-canvas); }
+.pl-database { display: flex; flex-direction: column; min-height: 0; min-width: 0; flex: 1; }
 .pl-app:focus-visible { outline: none; }
 /* Clipped, not scrolled: focus in a drawer on its way in must not pull it. */
 .pl-body { position: relative; flex: 1; min-height: 0; display: flex; overflow: clip; }

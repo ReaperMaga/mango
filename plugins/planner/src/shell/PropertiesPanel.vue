@@ -61,7 +61,7 @@ const menu = (e: MouseEvent, p: Property) => void propertyMenu(planner, props.co
       </div>
     </div>
     <div v-if="columns.length" class="pop-sep" />
-    <button v-if="view.type === 'board'" type="button" class="pl-panel__row" role="switch" :aria-checked="view.cardPreview === 'body'" @click="store.updateView(collection.id, view.id, { cardPreview: view.cardPreview === 'body' ? 'none' : 'body' })">
+    <button v-if="view.type === 'board' || view.type === 'gallery'" type="button" class="pl-panel__row" role="switch" :aria-checked="view.cardPreview === 'body'" @click="store.updateView(collection.id, view.id, { cardPreview: view.cardPreview === 'body' ? 'none' : 'body' })">
       <Icon name="text" />
       <span class="pl-panel__label">{{ shell.bodyPreview }}</span>
       <Icon v-if="view.cardPreview === 'body'" name="check" class="pl-panel__check" />

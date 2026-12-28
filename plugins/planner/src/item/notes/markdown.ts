@@ -4,6 +4,7 @@
  * What is written back keeps every block that was not touched as it was typed (`NotesText`); only the rest is
  * written anew.
  */
+import { reference } from '../../workspace.ts'
 import { Marked, type Token, type Tokens } from 'marked'
 
 export interface MarkJson { type: string; attrs?: Record<string, unknown> }
@@ -218,7 +219,13 @@ export function parse(text: string): Parsed {
     const last = sources.at(-1)
     if (last) last.gap = gap
     else if (!content.length) before = gap
-    content.push(node)
+    // A standalone reference is an editable live database. Inline links remain ordinary marks.
+    const only = node.type === 'paragraph' && node.content?.length === 1 ? node.content[0] : undefined
+    const link = only?.marks?.length === 1 ? only.marks[0] : undefined
+    const ref = link?.type === 'link' && reference(String(link.attrs?.href))
+    content.push(ref && ref.kind === 'database'
+      ? { type: 'plannerDatabase', attrs: { id: ref.id, viewId: ref.detail ?? null, label: only?.text || 'Database' } }
+      : node)
     const body = own.slice(lead.length)
     sources.push(standsAlone(t, body) ? { text: body, gap: '' } : null)
     gap = t.raw.slice(own.length)
@@ -260,6 +267,10 @@ export function writeBlocks(blocks: readonly NodeJson[], source: (i: number) => 
 function writeBlock(b: NodeJson, prev = '', next = ''): string {
   const inner = b.content ?? []
   switch (b.type) {
+    case 'plannerDatabase': {
+      const { id, viewId, label } = b.attrs ?? {}
+      return '[' + escapeBrackets(String(label || 'Database')) + '](planner:database/' + id + (viewId ? '/' + viewId : '') + ')'
+    }
     case 'paragraph': return writeInline(inner, 'paragraph')
     case 'heading': return `${'#'.repeat(Number(b.attrs?.level ?? 1))} ${writeInline(inner, 'heading')}`.trimEnd()
     case 'horizontalRule': return '---'

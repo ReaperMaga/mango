@@ -143,3 +143,17 @@ With a step of the [run graph](./orchestrator.md#run-graph) focused, use these k
 | Keys | Action |
 | --- | --- |
 | <kbd>Delete</kbd> on a recent project | Remove it from Recent |
+
+## Planner
+
+With the Planner plugin enabled, <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>D</kbd> opens or closes its tab.
+
+| Keys | Action in Planner |
+| --- | --- |
+| <kbd>/</kbd> | Open the block menu in a paragraph |
+| <kbd>@</kbd> | Look up a page, person or record |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>F</kbd> | Search Planner |
+| <kbd>Ctrl</kbd> <kbd>F</kbd> | Search the current database, or search Planner from a page |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Enter</kbd> | Add a database record |
+| <kbd>Ctrl</kbd> <kbd>Enter</kbd> | Check a to-do, or preview a request from the Ask AI prompt |
+| <kbd>Ctrl</kbd> <kbd>Z</kbd> / <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Z</kbd> | Undo / redo in the editor or workspace |

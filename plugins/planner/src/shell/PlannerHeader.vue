@@ -2,6 +2,7 @@
 import { computed, nextTick, ref } from 'vue'
 import { usePlanner } from '../context.ts'
 import type { PluginMenuRow } from '../host.ts'
+import { icons as viewIcons } from '../views/strings.ts'
 import { itemWord, TITLE, propertyOf, type Collection, type View } from '../model.ts'
 import Icon from '../ui/Icon.vue'
 import Popover from '../ui/Popover.vue'
@@ -59,7 +60,7 @@ const compactViews = computed(() => props.width < 620)
 const roomy = computed(() => props.width >= 520)
 const filters = computed(() => props.view.filter.conditions.length)
 /** What "…" has that is in use and not plain to see. */
-const marked = computed(() => (props.view.type === 'table' && props.view.groupBy !== null) || props.view.hiddenGroups.length > 0)
+const marked = computed(() => (props.view.type !== 'board' && props.view.groupBy !== null) || props.view.hiddenGroups.length > 0)
 const many = computed(() => itemWord(props.collection, 2))
 const one = computed(() => itemWord(props.collection, 1))
 const repository = useRepository(mango, store, () => props.collection)
@@ -81,7 +82,7 @@ async function menu(at: HTMLElement | { x: number; y: number }) {
       { label: shell.groupMenu, icon: 'group', aside: v.groupBy ? propertyOf(props.collection, v.groupBy)?.name : undefined, onSelect: panel('group') },
       { label: shell.propertiesMenu, icon: 'sliders-horizontal', onSelect: panel('properties') },
     ]),
-    { label: shell.viewMenu, aside: v.name, icon: v.type === 'board' ? 'square-kanban' : 'table-2', divider: true, onSelect: then(tabs.value?.currentRows() ?? []) },
+    { label: shell.viewMenu, aside: v.name, icon: viewIcons[v.type], divider: true, onSelect: then(tabs.value?.currentRows() ?? []) },
     ...(props.readonly ? [] : [{ label: shell.addViewMenu, icon: 'plus', onSelect: then(tabs.value?.addRows() ?? []) }]),
     ...own.slice(0, -1),
     { label: shell.transfer, icon: 'arrow-down-up', onSelect: then(transferRows(planner, props.collection)) },

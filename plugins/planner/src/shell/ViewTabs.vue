@@ -2,7 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { usePlanner } from '../context.ts'
 import type { PluginMenuRow } from '../host.ts'
-import { isGroupable, propertyOf, type Collection, type View, type ViewType } from '../model.ts'
+import { icons, views as labels } from '../views/strings.ts'
+import { VIEW_TYPES, isChoice, isGroupable, propertyOf, type Collection, type View, type ViewType } from '../model.ts'
 import Icon from '../ui/Icon.vue'
 import { onCommit } from '../values/onCommit.ts'
 import { dropClass, stepPosition, useReorder } from './reorder.ts'
@@ -20,8 +21,20 @@ const strip = ref<HTMLElement | null>(null)
 const renaming = ref<string | null>(null)
 const draft = ref('')
 const views = computed(() => props.collection.views)
-const iconOf = (type: ViewType) => (type === 'board' ? 'square-kanban' : 'table-2')
-const nameOf = (v: View) => v.name || (v.type === 'board' ? shell.board : shell.table)
+// Measure the whole strip inside its allocated width. Keep it mounted for remeasurement
+// when a split grows, but offer a single picker instead of partly clipped tabs.
+const overflow = ref(false)
+const folded = computed(() => props.compact || (overflow.value && !renaming.value))
+watch([strip, views, () => props.compact, renaming], ([el], _, cleanup) => {
+  if (!el) { overflow.value = false; return }
+  const measure = () => { overflow.value = el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1 }
+  const observer = new ResizeObserver(measure)
+  observer.observe(el)
+  measure()
+  cleanup(() => observer.disconnect())
+}, { flush: 'post' })
+const iconOf = (type: ViewType) => icons[type]
+const nameOf = (v: View) => v.name || labels[v.type]
 
 watch(() => props.view.id, () => void nextTick(() => {
   strip.value?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -37,7 +50,7 @@ const reorder = useReorder({
 
 async function rename(v: View) {
   if (props.readonly) return
-  if (props.compact) {
+  if (folded.value) {
     const name = (await mango.ui.prompt({ title: shell.viewName, value: nameOf(v) }))?.trim()
     if (name && name !== v.name) store.updateView(props.collection.id, v.id, { name })
     return
@@ -66,32 +79,38 @@ onBeforeUnmount(() => { if (renaming.value) commit(true) })
 /** A property a board groups by is not worth repeating on its cards. */
 function add(type: ViewType) {
   const c = props.collection
-  const groupBy = type === 'board' ? (c.properties.find(p => p.type === 'select') ?? c.properties.find(isGroupable))?.id ?? null : null
+  const groupBy = type === 'board' ? (c.properties.find(p => isChoice(p.type)) ?? c.properties.find(isGroupable))?.id ?? null : null
   let left = 3
   const columns = c.properties.map(p => ({ propertyId: p.id, visible: type === 'table' || (p.id !== groupBy && left-- > 0) }))
-  const made = store.addView(c.id, { name: type === 'board' ? shell.board : shell.table, type, groupBy, columns })
+  const made = store.addView(c.id, { name: labels[type], type, groupBy, columns })
   if (made) {
     emit('pick', made.id)
     void nextTick(() => rename(made))
   }
 }
-const addRows = (): PluginMenuRow[] => [
-  { label: shell.board, icon: 'square-kanban', group: shell.addView, onSelect: () => add('board') },
-  { label: shell.table, icon: 'table-2', onSelect: () => add('table') },
-]
+const addRows = (): PluginMenuRow[] => VIEW_TYPES.map((type, i) => ({
+  label: labels[type], icon: iconOf(type), group: i ? undefined : shell.addView, onSelect: () => add(type),
+}))
 function remove(v: View) {
   const at = views.value.findIndex(e => e.id === v.id)
   const next = views.value[at + 1] ?? views.value[at - 1]
   if (store.deleteView(props.collection.id, v.id) && v.id === props.view.id && next) emit('pick', next.id)
 }
 function viewRows(v: View): PluginMenuRow[] {
-  const other: ViewType = v.type === 'board' ? 'table' : 'board'
   const locked = props.readonly
   return [
     { label: shell.renameView, icon: 'pencil', kbd: 'F2', disabled: locked, onSelect: () => void rename(v) },
     {
-      label: other === 'board' ? shell.showAsBoard : shell.showAsTable, icon: iconOf(other), disabled: locked,
-      onSelect: () => store.updateView(props.collection.id, v.id, { type: other }),
+      label: labels.showAs, icon: iconOf(v.type), disabled: locked,
+      onSelect: () => {
+        if (!strip.value) return
+        void mango.ui.contextMenu(strip.value, VIEW_TYPES.map(type => ({
+          label: labels[type], icon: iconOf(type), checked: v.type === type,
+          onSelect: () => store.updateView(props.collection.id, v.id, {
+            type, ...(v.name === labels[v.type] ? { name: labels[type] } : {}),
+          }),
+        })))
+      },
     },
     {
       label: shell.duplicate, icon: 'copy', disabled: locked,
@@ -100,12 +119,11 @@ function viewRows(v: View): PluginMenuRow[] {
     { label: shell.deleteView, icon: 'trash-2', danger: true, divider: true, disabled: locked || views.value.length < 2, onSelect: () => remove(v) },
   ]
 }
-const menu = (v: View, at: HTMLElement | { x: number; y: number }) => void mango.ui.contextMenu(at, [...viewRows(v), ...(props.readonly ? [] : addRows())])
+const menu = (v: View, at: HTMLElement | { x: number; y: number }) => void mango.ui.contextMenu(at, viewRows(v))
 function openAll(e: MouseEvent) {
   void mango.ui.contextMenu(e.currentTarget as HTMLElement, [
     ...views.value.map((v): PluginMenuRow => ({ label: nameOf(v), icon: iconOf(v.type), checked: v.id === props.view.id, onSelect: () => emit('pick', v.id) })),
     ...viewRows(props.view).map((r, i) => (i ? r : { ...r, divider: true, kbd: undefined })),
-    ...(props.readonly ? [] : addRows()),
   ])
 }
 
@@ -133,10 +151,11 @@ const groupTitle = (v: View) => {
 </script>
 
 <template>
-  <button v-if="compact" type="button" class="btn btn--ghost btn--sm" aria-haspopup="menu" :aria-label="`${shell.views}: ${nameOf(view)}`" :title="nameOf(view)" @click="openAll">
-    <span class="pl-tab__name">{{ nameOf(view) }}</span><Icon name="chevron-down" class="btn__chev" />
+  <div class="pl-view-picker" :class="{ 'is-compact': compact }">
+  <button v-if="folded" type="button" class="btn btn--ghost btn--sm" @keydown="onKey($event, view)" aria-haspopup="menu" :aria-label="`${shell.views}: ${nameOf(view)}`" :title="nameOf(view)" @click="openAll">
+    <Icon :name="iconOf(view.type)" /><span class="pl-tab__name">{{ nameOf(view) }}</span><Icon name="chevron-down" class="btn__chev" />
   </button>
-  <div v-else ref="strip" class="pl-tabs" role="tablist" :aria-label="shell.views">
+  <div v-if="!compact" ref="strip" class="pl-tabs" :class="{ 'is-measuring': folded }" :inert="folded" role="tablist" :aria-label="shell.views">
     <div
       v-for="(v, i) in views"
       :key="v.id"
@@ -170,13 +189,20 @@ const groupTitle = (v: View) => {
         @click="emit('pick', v.id)"
         @dblclick="rename(v)"
         @keydown="onKey($event, v)"
-      ><span class="pl-tab__name">{{ nameOf(v) }}</span></button>
+      ><Icon :name="iconOf(v.type)" /><span class="pl-tab__name">{{ nameOf(v) }}</span></button>
     </div>
   </div>
+  </div>
+  <component v-if="!readonly" :is="mango.ui.components.IconButton" :label="shell.addView" aria-haspopup="menu" @click="mango.ui.contextMenu($event.currentTarget, addRows())"><Icon name="plus" /></component>
 </template>
 
 <style scoped>
-.pl-tabs { display: flex; align-items: center; gap: 2px; min-width: 0; max-width: min(480px, 40cqw); overflow-x: auto; scrollbar-width: none; }
+.pl-view-picker { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; min-width: 0; max-width: min(480px, 40cqw); }
+.pl-view-picker.is-compact { max-width: min(220px, 30cqw); }
+.pl-view-picker > * { grid-area: 1 / 1; min-width: 0; }
+.pl-view-picker > button { justify-self: end; max-width: 100%; }
+.pl-tabs { display: flex; align-items: center; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.pl-tabs.is-measuring { visibility: hidden; pointer-events: none; }
 .pl-tabs::-webkit-scrollbar { display: none; }
 .pl-tabs__item { position: relative; flex: none; display: flex; align-items: center; }
 .pl-tabs__item.is-dragging { opacity: 0.5; }

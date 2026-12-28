@@ -57,8 +57,8 @@ onBeforeUnmount(() => {
     <div :id="id" ref="el" class="pop pl-slash" :style="style" role="listbox" :aria-label="strings.blockMenu" @mousedown.prevent>
       <div
         v-for="(b, i) in blocks"
-        :id="`${id}-${b.id}`"
-        :key="b.id"
+        :id="`${id}-${i}`"
+        :key="i"
         class="pop-row"
         :class="{ 'is-active': i === active }"
         role="option"
@@ -67,7 +67,7 @@ onBeforeUnmount(() => {
         @click="emit('pick', b)"
       >
         <span class="pop-ic"><Icon :name="b.icon" /></span>
-        <span class="pop-label">{{ strings.blocks[b.id] }}</span>
+        <span class="pop-label">{{ b.label || strings.blocks[b.id] }}</span>
         <span v-if="b.hint" class="pop-keys pl-slash__hint" aria-hidden="true">{{ b.hint }}</span>
       </div>
     </div>

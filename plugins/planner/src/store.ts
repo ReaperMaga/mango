@@ -15,7 +15,7 @@ import { LocalSource } from './data/local.ts'
 import { SourceError, type PlannerSource, type SourceDoc, type SourceOp, type SourcePlace, type SourceStatus } from './data/source.ts'
 import type { MangoPluginApi } from './host.ts'
 import {
-  colorAt, isGroupable, isInScope, itemWord, newId, normalizeCollection, normalizeItem, ordered, personIds, projectKey, propertyOf,
+  bindDatabase, colorAt, isPersonName, isGroupable, isInScope, itemWord, newId, normalizeCollection, normalizeItem, ordered, personIds, projectKey, propertyOf,
   storedValue, TITLE, viewOf, type Collection, type Color, type Item, type Option, type Property, type PropertyType,
   type People, type ProjectIdentity, type Scope, type Value, type View,
 } from './model.ts'
@@ -23,6 +23,7 @@ import { between, manyBetween, placeAt, spread, type Position } from './order.ts
 import { applyPatch, entriesById, invertPatch, isObject, readPath, sameJson, type Json, type JsonObject, type Patch, type PatchOp } from './patch.ts'
 import { defaultValues, valueForGroup } from './query.ts'
 import { strings } from './strings.ts'
+import { canContain, kindOfNode, treeOf, type WorkspaceInfo } from './workspace.ts'
 import { propertyData, templateData, viewData, type NewProperty, type NewView, type TemplateId } from './templates.ts'
 
 /* ---------------------------------------------------------------- types */
@@ -38,6 +39,9 @@ export interface ItemsState {
 }
 
 export interface NewCollection {
+  workspace?: WorkspaceInfo
+  /** Initial Markdown and local chat links, for a standalone page only. */
+  page?: Pick<NewItem, 'body' | 'chats'>
   name?: string
   template?: TemplateId
   /** The active project's when left out (everywhere when there is none). */
@@ -48,7 +52,7 @@ export interface NewCollection {
   place?: string
 }
 export type CollectionChange = Partial<Pick<Collection, 'name' | 'icon' | 'color' | 'scope' | 'description' | 'itemName'>>
-export type PropertyChange = Partial<Pick<Property, 'name' | 'defaultOption'>>
+export type PropertyChange = Partial<Pick<Property, 'name' | 'defaultOption' | 'formula' | 'target' | 'field' | 'relation' | 'aggregate'>>
 
 export interface NewItem {
   title?: string
@@ -88,7 +92,7 @@ export interface Move {
 }
 
 export type ViewChange = Partial<Pick<View,
-  'name' | 'type' | 'groupBy' | 'hiddenGroups' | 'collapsedGroups' | 'sorts' | 'filter' | 'columns' | 'widths' | 'cardPreview'>>
+  'name' | 'type' | 'groupBy' | 'hiddenGroups' | 'collapsedGroups' | 'sorts' | 'filter' | 'columns' | 'widths' | 'dateProperty' | 'cardPreview'>>
 
 export interface PlannerStore {
   /* ---- reading */
@@ -109,6 +113,9 @@ export interface PlannerStore {
   readonly projectPath: Readonly<Ref<string | null>>
   /** Every collection there is, other projects' too, in order. */
   readonly allCollections: Readonly<Ref<readonly Collection[]>>
+  /** Scoped folders, pages and databases. Trashing a parent hides its subtree without modifying children. */
+  readonly workspace: ComputedRef<readonly Collection[]>
+  readonly trash: ComputedRef<readonly Collection[]>
   /** The active project's and the ones shown everywhere, in order. */
   readonly collections: ComputedRef<readonly Collection[]>
   /** This minute, for filters about today. */
@@ -128,8 +135,13 @@ export interface PlannerStore {
 
   /* ---- collections */
   createCollection(input?: NewCollection): Collection | null
+  moveNode(id: string, parentId?: string, position?: Position): boolean
+  trashNode(id: string, trashed: boolean): boolean
+  setCover(id: string, cover?: string): void
+  applyPlan(ops: SourceOp[], label: string, place?: string): Promise<boolean>
   updateCollection(id: string, change: CollectionChange, options?: ChangeOptions): void
   moveCollection(id: string, position: Position): void
+  duplicateBranch(id: string): Promise<Collection | null>
   duplicateCollection(id: string, options?: { items?: boolean }): Promise<Collection | null>
   /**
    * To another place, with its items: copied there under new ids, then deleted where it was, as one step to undo.
@@ -161,6 +173,7 @@ export interface PlannerStore {
   setPropertyType(collectionId: string, propertyId: string, type: PropertyType): Promise<boolean>
   deleteProperty(collectionId: string, propertyId: string): Promise<boolean>
   /** The option of this name, made when there is none. */
+  addLocalPerson(collectionId: string, propertyId: string, name: string): string | null
   addOption(collectionId: string, propertyId: string, name: string, color?: Color): Option | null
   updateOption(collectionId: string, propertyId: string, optionId: string, change: Partial<Pick<Option, 'name' | 'color'>>, options?: ChangeOptions): void
   moveOption(collectionId: string, propertyId: string, optionId: string, position: Position): void
@@ -346,7 +359,11 @@ export function createStore(mango: StoreHost, options: StoreOptions = {}): Plann
   const saving = ref(false)
   const allCollections: ShallowRef<readonly Collection[]> = shallowRef([])
   const identity: ShallowRef<ProjectIdentity | null> = shallowRef(null)
-  const collections = computed(() => allCollections.value.filter(c => isInScope(c.scope, projectPath.value, identity.value)))
+  const scoped = computed(() => allCollections.value.filter(c => isInScope(c.scope, projectPath.value, identity.value)))
+  const tree = computed(() => treeOf(scoped.value))
+  const workspace = computed(() => scoped.value.filter(c => !tree.value.hidden.has(c.id)))
+  const trash = computed(() => scoped.value.filter(c => c.workspace?.trashed))
+  const collections = computed(() => workspace.value.filter(c => kindOfNode(c) === 'database'))
   const undoStack: ShallowRef<readonly UndoEntry[]> = shallowRef([])
   const redoStack: ShallowRef<readonly UndoEntry[]> = shallowRef([])
 
@@ -403,7 +420,17 @@ export function createStore(mango: StoreHost, options: StoreOptions = {}): Plann
       const meta = { id: e.id, createdAt: e.base?.createdAt ?? at ?? 0, updatedAt: at ?? e.base?.updatedAt ?? 0 }
       if (e.kind === 'collection') {
         collectionsChanged = true
-        if (data) list.set(e.id, normalizeCollection(data, meta))
+        if (data) {
+          const c = normalizeCollection(data, meta)
+          bindDatabase(c, id => {
+            const target = collections.value.find(c => c.id === id)
+            if (!target || placeOf(c.id) !== placeOf(id)) return null
+            const s = items(id)
+            void s.items // Track changes to the reactive list while looking up by id in its index.
+            return s.status === 'ready' ? { collection: target, items: itemModels.get(id) ?? new Map() } : null
+          })
+          list.set(e.id, c)
+        }
         else list.delete(e.id)
       } else {
         let models = itemModels.get(e.collectionId)
@@ -944,10 +971,15 @@ export function createStore(mango: StoreHost, options: StoreOptions = {}): Plann
   /* ---- collections */
 
   function createCollection(input: NewCollection = {}): Collection | null {
-    const template = input.template ?? 'empty'
-    const scope: Scope = input.scope ?? (projectPath.value ? { kind: 'project', path: projectPath.value } : { kind: 'everywhere' })
+    const node = input.workspace
+    const kind = node?.kind ?? 'database'
+    const parent = node?.parentId ? workspace.value.find(c => c.id === node.parentId) : undefined
+    if (node?.parentId && (!parent || !canContain(parent))) return null
+    const template = kind === 'database' ? input.template ?? 'empty' : 'empty'
+    const scope: Scope = parent?.scope ?? input.scope ?? (projectPath.value ? { kind: 'project', path: projectPath.value } : { kind: 'everywhere' })
     const id = newId()
-    if (input.place) source.place?.(id, input.place)
+    if (parent) source.place?.(id, placeOf(parent.id))
+    else if (input.place) source.place?.(id, input.place)
     // Where people can be assigned, its template's assignee too.
     const data = templateData(template, { people: !!source.peopleOf?.(id) })
     const place = placeAt(allCollections.value, [id], 'end')
@@ -956,16 +988,66 @@ export function createStore(mango: StoreHost, options: StoreOptions = {}): Plann
       op: 'create',
       data: {
         ...data,
-        name: input.name?.trim() || strings.templates[template].name,
-        icon: input.icon ?? data.icon,
+        ...(node ? { workspace: json(node) } : {}),
+        name: input.name?.trim() || (kind === 'database' ? strings.templates[template].name : ''),
+        icon: input.icon ?? (kind === 'page' ? 'file-text' : kind === 'folder' ? 'folder' : data.icon),
         color: input.color ?? data.color,
         scope: json(scope),
         order: place.get(id)!,
         createdAt: Date.now(),
       },
     }, ...reorderOps(place, id)]
+    if (kind === 'page') {
+      const at = Date.now()
+      ops.push({ ...itemTarget(id, newId()), op: 'create', data: {
+        title: input.name?.trim() ?? '', body: input.page?.body ?? '', order: 'V', values: {}, createdAt: at,
+        chats: Object.fromEntries((input.page?.chats ?? []).map((chat, i) => [chat, at + i])),
+      } })
+    }
     startEmpty(id)
-    return mutate(ops, strings.did.createCollection) ? collection(id) : null
+    return mutate(ops, kind === 'database' ? strings.did.createCollection : 'create ' + kind) ? collection(id) : null
+  }
+
+  /** A reviewed draft is a single write and a single undo entry. Never mix storage locations. */
+  async function applyPlan(ops: SourceOp[], label: string, place = 'local') {
+    if (!ops.length || ops.length > 20_000 || !places.value.some(p => p.id === place)) return false
+    const created = new Set(ops.filter(o => o.op === 'create' && o.kind === 'collection').map(o => o.id))
+    const active = new Set(workspace.value.map(c => c.id))
+    for (const op of ops) {
+      if (op.op === 'delete' || (op.kind === 'collection' && op.collectionId !== op.id)) return false
+      if (!created.has(op.collectionId) && (!active.has(op.collectionId) || placeOf(op.collectionId) !== place)) return false
+      const exists = currentOf(entries.get(keyOf(op))) !== null
+      if ((op.op === 'create') === exists) return false
+    }
+    for (const id of created) {
+      source.place?.(id, place)
+      startEmpty(id)
+    }
+    return mutateAndWait(ops, label)
+  }
+
+  function moveNode(id: string, parentId?: string, position: Position = 'end') {
+    const node = workspace.value.find(c => c.id === id)
+    if (!node) return false
+    if (parentId) {
+      const parent = workspace.value.find(c => c.id === parentId)
+      if (!parent || !canContain(parent) || tree.value.path(parentId).some(p => p.id === id)
+        || placeOf(id) !== placeOf(parentId) || node.scope.kind !== parent.scope.kind) return false
+    }
+    const patch: PatchOp[] = [{ path: ['workspace', 'parentId'], value: parentId }]
+    if (!node.workspace) patch.unshift({ path: ['workspace', 'kind'], value: 'database' })
+    return mutate([{ ...collectionTarget(id), op: 'patch', patch }, ...reorderOps(placeAt(allCollections.value, [id], position))], 'move in workspace')
+  }
+
+  function trashNode(id: string, trashed: boolean) {
+    const node = scoped.value.find(c => c.id === id)
+    if (!node || !!node.workspace?.trashed === trashed) return false
+    const patch: PatchOp[] = [{ path: ['workspace', 'trashed'], value: trashed || undefined }]
+    if (!node.workspace) patch.unshift({ path: ['workspace', 'kind'], value: 'database' })
+    if (!trashed && node.workspace?.parentId && tree.value.hidden.has(node.workspace.parentId)) patch.push({ path: ['workspace', 'parentId'] })
+    const ok = patchCollection(id, patch, trashed ? 'move to trash' : 'restore')
+    if (ok && trashed) undoToast('Moved to trash')
+    return ok
   }
 
   /** A new collection has no items to read. */
@@ -988,6 +1070,88 @@ export function createStore(mango: StoreHost, options: StoreOptions = {}): Plann
     mutate(reorderOps(placeAt(allCollections.value, [id], position)), strings.did.editCollection)
   }
 
+  /** Record ids change on both duplication and transfer. Remap relations within the copy as one operation. */
+  function copyRecords(id: string, copy: string, model: Collection, list: readonly Item[], at?: number): SourceOp[] {
+    const ids = new Map(list.map(item => [item.id, newId()]))
+    const selfLinks = model.properties.filter(p => p.type === 'relation' && !p.target)
+    return list.flatMap((i): SourceOp[] => {
+      const data = rawItem(id, i.id)
+      if (!data) return []
+      const values = isObject(data.values) ? { ...data.values } : null
+      if (values) for (const p of selfLinks) {
+        const links = values[p.id]
+        if (Array.isArray(links)) values[p.id] = links.map(key => typeof key === 'string' ? ids.get(key) ?? key : key)
+      }
+      return [{ ...itemTarget(copy, ids.get(i.id)!), op: 'create', data: { ...data, ...(values ? { values } : {}), ...(at ? { createdAt: at } : {}) } }]
+    })
+  }
+
+  /** Duplicate a folder (or page with subpages) together. Links within the new branch follow
+   * the copies. References to databases outside it deliberately still share those records. */
+  async function duplicateBranch(id: string): Promise<Collection | null> {
+    await flush()
+    const initial = treeOf(workspace.value)
+    const root = initial.byId.get(id)
+    if (!root || statusOf(id).readonly) return null
+    if (!initial.children.has(id)) return duplicateCollection(id, { items: true })
+    const branch = [root]
+    for (let i = 0; i < branch.length; i++) {
+      for (const child of initial.children.get(branch[i]!.id) ?? []) branch.push(child)
+    }
+    const host = placeOf(id)
+    for (const c of branch) if (placeOf(c.id) !== host || !await withItems(c.id)) return null
+    if (branch.some(c => !workspace.value.includes(c))) {
+      toast('This folder changed. Try duplicating it again.')
+      return null
+    }
+    const copies = new Map(branch.map(c => [c.id, newId()]))
+    const records = new Map(branch.map(c => [c.id, new Map(items(c.id).items.map(i => [i.id, newId()]))]))
+    const positions = placeAt(allCollections.value, [...copies.values()], { after: id })
+    const now = Date.now()
+    const ops: SourceOp[] = []
+    for (const c of branch) {
+      const copy = copies.get(c.id)!
+      const raw = rawCollection(c.id)!
+      const parent = initial.parent.get(c.id)
+      const data: JsonObject = { ...raw, order: positions.get(copy)!, createdAt: now }
+      if (c === root) data.name = strings.copyOf(c.name)
+      else if (parent) data.workspace = json({ ...c.workspace, parentId: copies.get(parent) })
+      const relations = c.properties.filter(p => p.type === 'relation' && copies.has(p.target || c.id))
+      for (const p of relations) {
+        if (p.target) data.properties = applyPatch(isObject(data.properties) ? data.properties : {}, [
+          { path: [p.id, 'target'], value: copies.get(p.target)! },
+        ])
+      }
+      ops.push({ ...collectionTarget(copy), op: 'create', data })
+      for (const [old, fresh] of records.get(c.id)!) {
+        const original = rawItem(c.id, old)!
+        const values = isObject(original.values) ? { ...original.values } : {}
+        for (const p of relations) {
+          const links = values[p.id]
+          const ids = records.get(p.target || c.id)!
+          if (Array.isArray(links)) values[p.id] = links.map(v => typeof v === 'string' ? ids.get(v) ?? v : v)
+        }
+        const body = typeof original.body === 'string' ? original.body.replace(
+          /(\]\(planner:)(database|page)\/([\w-]+)(?:\/([\w-]+))?(?=\))/g,
+          (all: string, prefix: string, kind: string, target: string, detail?: string) => {
+            if (!copies.has(target)) return all
+            const row = detail && kind === 'page' ? records.get(target)?.get(detail) ?? detail : detail
+            return prefix + kind + '/' + copies.get(target) + (row ? '/' + row : '')
+          },
+        ) : ''
+        ops.push({ ...itemTarget(copy, fresh), op: 'create', data: { ...original, body, values, createdAt: now } })
+      }
+    }
+    if (ops.length > 20_000) {
+      toast('Duplicate fewer than 20,000 pages and records at once.')
+      return null
+    }
+    for (const copy of copies.values()) { source.place?.(copy, host); startEmpty(copy) }
+    const reorder = new Map([...positions].filter(([key]) => initial.byId.has(key) && placeOf(key) === host))
+    return await mutateAndWait([...ops, ...reorderOps(reorder)], strings.did.duplicate) ? collection(copies.get(id)) : null
+  }
+
+
   async function duplicateCollection(id: string, opts: { items?: boolean } = {}): Promise<Collection | null> {
     const list = opts.items ? await withItems(id) : []
     const raw = rawCollection(id)
@@ -1000,10 +1164,7 @@ export function createStore(mango: StoreHost, options: StoreOptions = {}): Plann
     const ops: SourceOp[] = [
       { ...collectionTarget(copy), op: 'create', data: { ...raw, name: strings.copyOf(model.name), order: place.get(copy)!, createdAt: at } },
       ...reorderOps(place, copy),
-      ...list.flatMap((i): SourceOp[] => {
-        const data = rawItem(id, i.id)
-        return data ? [{ ...itemTarget(copy, newId()), op: 'create', data: { ...data, createdAt: at } }] : []
-      }),
+      ...copyRecords(id, copy, model, list, at),
     ]
     startEmpty(copy)
     return mutate(ops, strings.did.duplicate) ? collection(copy) : null
@@ -1023,15 +1184,12 @@ export function createStore(mango: StoreHost, options: StoreOptions = {}): Plann
     const names = model ? staleNames(model) : []
     if (names.length) mutate([{ ...collectionTarget(id), op: 'patch', patch: names }], null)
     const raw = rawCollection(id)
-    if (!list || !raw) return null
+    if (!list || !raw || !model) return null
     const copy = newId()
     source.place?.(copy, to)
     const ops: SourceOp[] = [
-      { ...collectionTarget(copy), op: 'create', data: raw },
-      ...list.flatMap((i): SourceOp[] => {
-        const data = rawItem(id, i.id)
-        return data ? [{ ...itemTarget(copy, newId()), op: 'create', data }] : []
-      }),
+      { ...collectionTarget(copy), op: 'create', data: model.workspace?.parentId ? applyPatch(raw, [{ path: ['workspace', 'parentId'] }]) : raw },
+      ...copyRecords(id, copy, model, list),
       { ...collectionTarget(id), op: 'delete' },
       ...list.map((i): SourceOp => ({ ...itemTarget(id, i.id), op: 'delete' })),
     ]
@@ -1249,13 +1407,24 @@ export function createStore(mango: StoreHost, options: StoreOptions = {}): Plann
   }
 
   function renameProperty(collectionId: string, propertyId: string, name: string, opts?: ChangeOptions) {
-    patchCollection(collectionId, [{ path: ['properties', propertyId, 'name'], value: name }], strings.did.editProperty, opts)
+    updateProperty(collectionId, propertyId, { name }, opts)
   }
 
   function updateProperty(collectionId: string, propertyId: string, change: PropertyChange, opts?: ChangeOptions) {
     const c = collection(collectionId)
-    if (!c || !propertyOf(c, propertyId)) return
-    const patch = fields(change).map(p => ({ ...p, path: ['properties', propertyId, ...p.path] }))
+    const current = c && propertyOf(c, propertyId)
+    if (!c || !current) return
+    const patch: PatchOp[] = fields(change).map(p => ({ ...p, path: ['properties', propertyId, ...p.path] }))
+    if (change.name && change.name !== current.name) {
+      // Keep references through renames and undo them in the same step as the property itself.
+      const name = change.name
+      for (const p of c.properties) {
+        if (!p.formula || p.id === current.id) continue
+        const value = p.formula.replace(/\[([^\]]+)\]/g, (token, key: string) =>
+          key.toLowerCase() === current.name.toLowerCase() ? '[' + name + ']' : token)
+        if (value !== p.formula) patch.push({ path: ['properties', p.id, 'formula'], value })
+      }
+    }
     patchCollection(collectionId, effective(rawCollection(collectionId), patch), strings.did.editProperty, opts)
   }
 
@@ -1330,6 +1499,18 @@ export function createStore(mango: StoreHost, options: StoreOptions = {}): Plann
     ], strings.did.deleteProperty)
     if (ok) undoToast(strings.deletedProperty(property.name))
     return ok
+  }
+
+  function addLocalPerson(collectionId: string, propertyId: string, name: string): string | null {
+    if (placeOf(collectionId) !== 'local' || !isPersonName(name)) return null
+    const c = collection(collectionId)
+    const p = c && propertyOf(c, propertyId)
+    if (p?.type !== 'person') return null
+    const found = Object.keys(p.people).find(id => p.people[id]!.toLowerCase() === name.toLowerCase())
+    if (found) return found
+    const id = newId()
+    const patch = [{ path: ['properties', propertyId, 'people', id], value: { name } }]
+    return patchCollection(collectionId, patch, strings.did.editProperty) ? id : null
   }
 
   function addOption(collectionId: string, propertyId: string, name: string, color?: Color): Option | null {
@@ -1462,6 +1643,10 @@ export function createStore(mango: StoreHost, options: StoreOptions = {}): Plann
     const list = await withItems(collectionId)
     const c = collection(collectionId)
     if (!list || !c) return null
+    // An export can precede the first render (and therefore the first lazy read of linked records).
+    const linked = new Set(c.properties.filter(p => p.type === 'relation').map(p => p.target).filter((id): id is string =>
+      !!id && collections.value.some(target => target.id === id) && placeOf(id) === placeOf(c.id)))
+    for (const id of linked) if (!await withItems(id)) return null
     const byId = new Map(list.map(i => [i.id, i]))
     return make(c, itemIds ? itemIds.map(id => byId.get(id)).filter(i => i !== undefined) : list)
   }
@@ -1619,11 +1804,13 @@ export function createStore(mango: StoreHost, options: StoreOptions = {}): Plann
 
   return {
     status, error, sourceStatus, places, placeOf, statusOf, projectPath,
-    people, refreshPeople: id => source.refreshPeople?.(id), allCollections, collections, now, saving,
+    people, refreshPeople: id => source.refreshPeople?.(id), allCollections, collections, workspace, trash, now, saving,
+    moveNode, trashNode, applyPlan,
+    setCover: (id, cover) => { patchCollection(id, [{ path: ['workspace', 'cover'], value: cover }], 'change cover') },
     collection, items, item, load, loadItems,
     itemsForChat: threadId => [...itemStates.values()].flatMap(s => s.items.filter(i => i.chats.includes(threadId))),
 
-    createCollection, updateCollection, moveCollection, duplicateCollection, moveCollectionTo, deleteCollection,
+    createCollection, updateCollection, moveCollection, duplicateBranch, duplicateCollection, moveCollectionTo, deleteCollection,
     createItem,
     updateItem: (c, id, change, opts) => changeItems(c, [id], change, opts),
     updateItems: (c, ids, change) => changeItems(c, ids, change),
@@ -1633,7 +1820,7 @@ export function createStore(mango: StoreHost, options: StoreOptions = {}): Plann
     unlinkChat: (c, id, threadId) => setChat(c, id, threadId, false),
 
     addProperty, renameProperty, updateProperty, moveProperty, setPropertyType, deleteProperty,
-    addOption, updateOption, moveOption, deleteOption,
+    addLocalPerson, addOption, updateOption, moveOption, deleteOption,
     addView, updateView, duplicateView, moveView, deleteView,
 
     exportCsv: (id, ids) => exported(id, ids, toCsv),

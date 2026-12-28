@@ -67,10 +67,12 @@ const whatOf = (ids: readonly string[]) => (ids.length === 1 ? titleOf(ids[0]!) 
 
 const without = (list: readonly string[], key: string) => list.filter(k => k !== key)
 function setCollapsed(key: string, on: boolean) {
+  if (props.readonly) return
   const rest = without(props.view.collapsedGroups, key)
   store.updateView(props.collection.id, props.view.id, { collapsedGroups: on ? [...rest, key] : rest })
 }
 function setHidden(key: string, on: boolean) {
+  if (props.readonly) return
   const rest = without(props.view.hiddenGroups, key)
   store.updateView(props.collection.id, props.view.id, { hiddenGroups: on ? [...rest, key] : rest })
 }
@@ -122,7 +124,7 @@ function columnMenu(g: Group, anchor: HTMLElement) {
       { label: strings.rename, icon: 'pencil', onSelect: () => { renaming.value = g.key } },
       // Once the menu has given the focus back.
       { label: strings.colour, icon: 'palette', onSelect: () => void setTimeout(() => { colouring.value = { key: g.key, anchor } }) },
-      ...(p.type === 'select' ? [{
+      ...(p.type === 'select' || p.type === 'status' ? [{
         label: strings.setDefault(wordOf(2)),
         icon: 'circle-dot',
         checked: p.defaultOption === g.key,
@@ -210,12 +212,7 @@ function groupBy(propertyId: string) {
   void nextTick(focus)
 }
 function createStatus() {
-  const t = shared.template
-  const p = store.addProperty(props.collection.id, {
-    name: t.status,
-    type: 'select',
-    options: [{ name: t.toDo, color: 'neutral' }, { name: t.inProgress, color: 'blue' }, { name: t.done, color: 'green' }],
-  })
+  const p = store.addProperty(props.collection.id, { name: shared.template.status, type: 'status' })
   if (p) groupBy(p.id)
 }
 
@@ -539,7 +536,7 @@ function openMenu(c: CardRef, at: { x: number; y: number } | HTMLElement) {
   const ids = idsOf(cardsFor(c))
   const after = neighbourOf(c, ids)
   void itemMenu(planner, props.collection, ids, at, {
-    open: id => emit('open', id),
+    readonly: props.readonly, open: id => emit('open', id),
     propertyId: property.value?.id,
     deleted: () => {
       clearSelection()
@@ -689,7 +686,7 @@ function focus() {
   el?.focus({ preventScroll: true })
 }
 
-defineExpose({ newItem, focus })
+defineExpose({ newItem, focus, selectedIds: () => [...new Set(selectedCards.value.map(c => c.id))] })
 
 const pickId = useId()
 </script>

@@ -11,11 +11,13 @@ import { scopeOf } from './repository.ts'
 import { shell } from './strings.ts'
 
 /** A new collection: a name, what it starts with, where it shows. Enter creates it; arrows choose the template. */
+const props = defineProps<{ parentId?: string }>()
 const emit = defineEmits<{ made: [collection: Collection]; cancel: [] }>()
 const planner = usePlanner()
 const { store, mango } = planner
 const { Button, Field, Input } = mango.ui.components
 
+const parent = computed(() => store.workspace.value.find(c => c.id === props.parentId))
 const name = ref('')
 const template = ref<TemplateId>('tasks')
 const where = ref<'project' | 'everywhere'>(store.projectPath.value ? 'project' : 'everywhere')
@@ -28,13 +30,14 @@ const field = ref<{ focus(o?: FocusOptions): void } | null>(null)
 onMounted(() => field.value?.focus({ preventScroll: true }))
 
 function create() {
-  mango.storage.set(PLACE_KEY, place.value)
-  const made = store.createCollection({ name: name.value, template: template.value, scope: scopeOf(planner, where.value), place: place.value })
+  if (!parent.value) mango.storage.set(PLACE_KEY, place.value)
+  const made = store.createCollection({ workspace: { kind: 'database', parentId: props.parentId }, name: name.value, template: template.value, scope: scopeOf(planner, where.value), place: place.value })
   if (made) emit('made', made)
 }
 async function load() {
-  mango.storage.set(PLACE_KEY, place.value)
-  const made = await importAsCollection(planner, scopeOf(planner, where.value), place.value)
+  const root = parent.value
+  const made = await importAsCollection(planner, root?.scope ?? scopeOf(planner, where.value), root ? store.placeOf(root.id) : place.value)
+  if (made && root) store.moveNode(made.id, root.id)
   if (!made) return
   if (name.value.trim()) store.updateCollection(made.id, { name: name.value.trim() })
   emit('made', store.collection(made.id) ?? made)
@@ -77,10 +80,10 @@ function onKey(e: KeyboardEvent) {
         </button>
       </div>
     </component>
-    <component :is="Field" v-if="store.places.value.length > 1" :label="shell.place">
+    <component :is="Field" v-if="!parent && store.places.value.length > 1" :label="shell.place">
       <PlaceChoice v-model="place" />
     </component>
-    <component :is="Field" v-if="store.projectPath.value" :label="shell.scope">
+    <component :is="Field" v-if="!parent && store.projectPath.value" :label="shell.scope">
       <ScopeChoice v-model="where" />
     </component>
     <footer class="pl-new__foot">

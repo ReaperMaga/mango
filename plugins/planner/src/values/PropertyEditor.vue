@@ -7,6 +7,7 @@ import ColorButton from '../ui/ColorButton.vue'
 import Icon from '../ui/Icon.vue'
 import { optionIcon } from '../ui/optionIcon.ts'
 import { PROPERTY_ICONS } from '../ui/propertyIcons.ts'
+import AdvancedProperty from './AdvancedProperty.vue'
 import DeleteOption from './DeleteOption.vue'
 import { optionWords } from './optionWords.ts'
 import { strings } from './strings.ts'
@@ -40,7 +41,7 @@ function settleName(e: Event, name: string, set: (trimmed: string) => void) {
 
 /* ---------- type and default */
 
-const types = computed(() => typesFor(store.people(props.collectionId), property.value?.type).map(t => ({ value: t, label: shared.propertyTypes[t], icon: PROPERTY_ICONS[t] })))
+const types = computed(() => typesFor(store.people(props.collectionId), property.value?.type, store.placeOf(props.collectionId) === 'local').map(t => ({ value: t, label: shared.propertyTypes[t], icon: PROPERTY_ICONS[t] })))
 
 const NONE = '-'
 const defaults = computed(() => [
@@ -192,6 +193,7 @@ function onHandleKey(o: Option, i: number, e: KeyboardEvent) {
       </component>
     </div>
 
+    <AdvancedProperty v-if="collection" :collection="collection" :property="property" :readonly="readonly" />
     <template v-if="hasOptions(property)">
       <div ref="list" class="pl-pe__list" role="list" :aria-label="words.many">
         <div v-for="(o, i) in options" :key="o.id" class="pl-pe__opt" :class="{ 'is-drag': drag?.id === o.id }" role="listitem" :data-option="o.id">
@@ -228,7 +230,7 @@ function onHandleKey(o: Option, i: number, e: KeyboardEvent) {
         <div v-if="!readonly" class="pl-pe__add"><component :is="Button" variant="ghost" size="sm" @click="add"><Icon name="plus" />{{ strings.addOption(words.one) }}</component></div>
       </div>
 
-      <component :is="Field" v-if="property.type === 'select'" :label="strings.defaultOption(itemWord(collection, 2))" for="pl-pe-default">
+      <component :is="Field" v-if="property.type !== 'multiSelect'" :label="strings.defaultOption(itemWord(collection, 2))" for="pl-pe-default">
         <component
           :is="Select"
           id="pl-pe-default"

@@ -36,7 +36,10 @@ const optionOf = (id: string) => property.value!.options.find(o => o.id === id)!
 const people = computed(() => (kind.value === 'people' ? store.people(props.collection.id) : null))
 const persons = computed<PickRow[]>(() => [
   ...(people.value?.me ? [{ id: ME, label: shell.me, checked: chosen.value.includes(ME) }] : []),
-  ...peopleRows(people.value, chosen.value.filter(n => n !== ME))
+  ...peopleRows(people.value, [
+    ...(store.placeOf(props.collection.id) === 'local' ? Object.keys(property.value?.people ?? {}) : []),
+    ...chosen.value.filter(n => n !== ME),
+  ])
     .map(id => ({ id, label: personView(id, property.value!, people.value).name, checked: chosen.value.includes(id) })),
 ])
 const personOf = (id: string) => personView(id, property.value!, people.value)

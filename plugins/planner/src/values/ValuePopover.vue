@@ -4,6 +4,7 @@ import { usePlanner } from '../context.ts'
 import { isReadonly, propertyOf, storedValue, valueOf, type DateValue, type Item, type Property, type Value } from '../model.ts'
 import Popover from '../ui/Popover.vue'
 import DateEditor from './DateEditor.vue'
+import LinksEditor from './LinksEditor.vue'
 import OptionEditor from './OptionEditor.vue'
 import PersonEditor from './PersonEditor.vue'
 import { strings } from './strings.ts'
@@ -81,6 +82,9 @@ function onClose(reason: 'escape' | 'outside') {
 
 const kind = computed(() => {
   switch (property.value?.type) {
+    case 'files':
+    case 'relation': return 'links'
+    case 'status':
     case 'select':
     case 'multiSelect': return 'options'
     case 'person': return 'people'
@@ -122,6 +126,7 @@ const width = computed(() => {
       :items="items"
       :set="set"
     />
+    <LinksEditor v-else-if="kind === 'links'" :collection-id="collectionId" :property="property" :items="items" :set="set" />
     <DateEditor v-else-if="kind === 'date'" :value="commonDate" @change="set" @done="emit('close')" />
     <TextEditor v-else ref="text" :property="property" :value="common" @change="set" @done="emit('close')" />
   </Popover>

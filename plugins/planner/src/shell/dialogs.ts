@@ -33,8 +33,8 @@ async function ask<T>(planner: Planner, title: string, width: number, view: Comp
   return result
 }
 
-export const askNewCollection = (planner: Planner): Promise<Collection | null> =>
-  ask<Collection>(planner, strings.newCollection, 480, NewCollection, answer => ({ onMade: answer, onCancel: () => answer(null) }))
+export const askNewCollection = (planner: Planner, parentId?: string): Promise<Collection | null> =>
+  ask<Collection>(planner, strings.newCollection, 480, NewCollection, answer => ({ parentId, onMade: answer, onCancel: () => answer(null) }))
 
 /** The collection the user picks, or makes. */
 export async function askCollection(planner: Planner): Promise<Collection | null> {

@@ -19,6 +19,9 @@ import type { ResolvedPos } from '@tiptap/pm/model'
 import { TextSelection, type EditorState } from '@tiptap/pm/state'
 import { canJoin, findWrapping } from '@tiptap/pm/transform'
 import { linkTarget, openable } from './links.ts'
+import { reference, isImage } from '../../workspace.ts'
+import { fileInfo } from '../../attachments.ts'
+import { fencedBlock, highlight } from './widgets.ts'
 import { slashPlugin } from './slash.ts'
 
 export interface NotesOptions {
@@ -44,6 +47,9 @@ const Link = Mark.create({
   }],
   renderHTML({ HTMLAttributes: { href, title } }) {
     const url = openable(String(href ?? ''))
+    if (reference(String(href)) || fileInfo(String(href)) || /^planner:(file|person)\//.test(String(href))) {
+      return ['a', { 'data-local': href, role: 'link', title: title || 'Open' }, 0]
+    }
     return ['a', { ...(url ? { href: url, rel: 'noopener noreferrer' } : {}), title: title || href || null }, 0]
   },
   addInputRules() {
@@ -90,6 +96,7 @@ const Image = Node.create({
   }],
   renderHTML({ node }) {
     const { src, alt, title } = node.attrs as Record<string, string | null>
+    if (src && isImage(src)) return ['img', { src, alt: alt || '', class: 'pl-photo' }]
     const name = alt || src?.split(/[\\/]/).at(-1) || src || ''
     return ['span', { 'class': 'pl-notes__image', 'data-planner-image': src, 'data-alt': alt, 'data-title': title, 'title': src }, name]
   },
@@ -345,7 +352,7 @@ export function notesExtensions(o: NotesOptions): AnyExtension[] {
     HardBreak.extend({ addKeyboardShortcuts() { return { 'Shift-Enter': () => this.editor.commands.setHardBreak() } } }),
     // Mod+Shift+B is Mango's.
     Blockquote.extend({ addKeyboardShortcuts: () => ({}) }),
-    CodeBlock.extend({ priority: 120 }).configure({ enableTabIndentation: true, tabSize: 2, HTMLAttributes: { spellcheck: 'false' } }),
+    highlight, CodeBlock.extend({ priority: 120, addNodeView() { return ({ node }) => fencedBlock(node) } }).configure({ enableTabIndentation: true, tabSize: 2, HTMLAttributes: { spellcheck: 'false' } }),
     HorizontalRule,
     BulletList.extend({ addAttributes: () => loose }),
     OrderedList.extend({ addAttributes() { return { ...this.parent?.(), ...loose } } }),

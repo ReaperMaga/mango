@@ -87,7 +87,7 @@ See [`mobile/AGENTS.md`](mobile/AGENTS.md) to build it.
 
 Plugins add slash commands, tool windows, colour schemes, checks before a message is sent and more. Install them in
 **Settings > Plugins** from the official catalog, any git repository or a local folder. The official ones, such as
-[Unity](plugins/unity/), [Planner](plugins/planner/) and the [Asset Browser](plugins/asset-browser/), live in [`plugins/`](plugins/). A plugin is trusted code
+[Unity](plugins/unity/), [Planner](plugins/planner/) for documents, databases and optional AI notes, and the [Asset Browser](plugins/asset-browser/), live in [`plugins/`](plugins/). A plugin is trusted code
 with the same rights as Mango, so install only ones you trust. To write one, read [docs/plugins.md](docs/plugins.md).
 
 ## Development

@@ -112,6 +112,7 @@ export const strings = {
   propertyTypes: {
     text: 'Text',
     number: 'Number',
+    status: 'Status', files: 'Files', relation: 'Relation', formula: 'Formula', rollup: 'Rollup',
     select: 'Select',
     multiSelect: 'Multi-select',
     person: 'Person',

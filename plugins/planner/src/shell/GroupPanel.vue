@@ -20,7 +20,7 @@ const NONE = '-'
 
 const usable = computed(() => props.collection.properties.filter(isGroupable))
 const rows = computed<PickRow[]>(() => [
-  ...(props.view.type === 'table' ? [{ id: NONE, label: shell.noGrouping, checked: !props.view.groupBy }] : []),
+  ...(props.view.type !== 'board' ? [{ id: NONE, label: shell.noGrouping, checked: !props.view.groupBy }] : []),
   ...usable.value.map(p => ({ id: p.id, label: p.name || shell.unnamed, checked: p.id === props.view.groupBy })),
 ])
 const property = computed(() => (props.view.groupBy ? propertyOf(props.collection, props.view.groupBy) : null))

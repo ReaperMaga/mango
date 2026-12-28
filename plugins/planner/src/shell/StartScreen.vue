@@ -16,6 +16,10 @@ const { store } = planner
 const where = ref<'project' | 'everywhere'>(store.projectPath.value ? 'project' : 'everywhere')
 const scope = (): Scope => scopeOf(planner, where.value)
 
+function newPage() {
+  const page = store.createCollection({ workspace: { kind: 'page' }, scope: scope() })
+  if (page) emit('made', page)
+}
 function create(template: TemplateId) {
   const made = store.createCollection({ template, scope: scope() })
   if (made) emit('made', made)
@@ -31,6 +35,10 @@ async function load() {
     <div class="m-page m-col">
       <header class="m-page__h"><div><h2 class="m-h1">{{ shell.start }}</h2><p>{{ shell.startBody }}</p></div></header>
       <h3 class="m-h2">{{ shell.startList }}<span class="m-h2__e"><ScopeChoice v-model="where" /></span></h3>
+      <button class="m-it is-go" @click="newPage()">
+        <Icon name="file-text" /><span class="m-name">Blank page</span>
+        <span class="m-it__d">Write a document with headings, checklists and live database views.</span>
+      </button>
       <button v-for="t in TEMPLATES" :key="t.id" type="button" class="m-it is-go" @click="create(t.id)">
         <Icon :name="t.icon" />
         <span class="m-name">{{ t.name }}</span>

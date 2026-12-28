@@ -8,7 +8,7 @@ export function dueCount(collection: Collection, items: readonly Item[], now: nu
   const date = collection.properties.find(p => p.type === 'date')
   const board = collection.views.find(v => v.type === 'board' && v.groupBy)
   const group = board?.groupBy ? propertyOf(collection, board.groupBy) : null
-  const last = group?.type === 'checkbox' ? true : group?.type === 'select' && group.options.length > 1 ? group.options.at(-1)!.id : null
+  const last = group?.type === 'checkbox' ? true : (group?.type === 'select' || group?.type === 'status') && group.options.length > 1 ? group.options.at(-1)!.id : null
   if (!date || !group || last === null) return 0
   const today = localDate(now)
   return items.filter((item) => {

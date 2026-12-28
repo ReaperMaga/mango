@@ -6,6 +6,7 @@ import { startChat } from './chats.ts'
 import { strings } from './strings.ts'
 
 export interface ItemMenuOptions {
+  readonly?: boolean
   /** How it opens; left out, in the planner's tab. `null`: it is open already. */
   open?: ((itemId: string) => void) | null
   /** The key that opens it there; Enter when left out. */
@@ -63,6 +64,10 @@ export function itemMenu(
     }
   }
 
+  if (opts.readonly || store.statusOf(collection.id).readonly) {
+    rows.push({ label: strings.copyMarkdown, icon: 'copy', onSelect: () => { void copyMarkdown(planner, collection.id, ids) } })
+    return mango.ui.contextMenu(at, rows)
+  }
   const status = statusOf(collection, opts.propertyId)
   if (status) {
     const set = (id: string | null) => store.updateItems(collection.id, ids, { values: { [status.id]: id } })
@@ -96,7 +101,7 @@ export function itemMenu(
 
 function statusOf(collection: Collection, propertyId: string | null | undefined): Property | null {
   const given = propertyId ? propertyOf(collection, propertyId) : null
-  const p = given?.type === 'select' ? given : collection.properties.find(e => e.type === 'select') ?? null
+  const p = given?.type === 'select' || given?.type === 'status' ? given : collection.properties.find(e => e.type === 'select' || e.type === 'status') ?? null
   return p && p.options.length > 0 && p.options.length <= MAX_OPTIONS ? p : null
 }
 

@@ -2,7 +2,7 @@
 
 import { OptionSet, parseNumber, parseValue } from './convert.ts'
 import {
-  hasOptions, newId, parseDate, safeUrl, valueOf, valueText, type Collection, type Item, type Property,
+  hasOptions, isNumeric, newId, parseDate, safeUrl, valueOf, valueText, type Collection, type Item, type Property,
   type People, type PropertyType, type Value,
 } from './model.ts'
 import { between, spread } from './order.ts'
@@ -80,7 +80,7 @@ export function toCsv(collection: Collection, items: readonly Item[], options: E
   const head = [options.titleLabel ?? 'Title', ...properties.map(p => p.name), options.bodyLabel ?? 'Body'].map(c => csvCell(c))
   const rows = items.map(item => [
     csvCell(item.title),
-    ...properties.map(p => csvCell(valueText(valueOf(item, p), p), p.type === 'number')),
+    ...properties.map(p => csvCell(valueText(valueOf(item, p), p), isNumeric(p.type))),
     csvCell(item.body),
   ])
   return `﻿${[head, ...rows].map(r => r.join(',')).join('\r\n')}\r\n`

@@ -5,24 +5,29 @@ import { typesFor, type Property, type PropertyType } from '../model.ts'
 import { strings as shared } from '../strings.ts'
 import Popover from '../ui/Popover.vue'
 import PropertyIcon from '../ui/PropertyIcon.vue'
+import { editProperty } from './editProperty.ts'
 import { strings } from './strings.ts'
 
 /** A new property: a name (the type's own when left empty) and a type. Arrows pick the type, Enter adds it. */
 const props = defineProps<{ collectionId: string; anchor: HTMLElement | { x: number; y: number } }>()
 const emit = defineEmits<{ close: []; added: [property: Property] }>()
-const { store, mango } = usePlanner()
+const planner = usePlanner()
+const { store, mango } = planner
 const { Input } = mango.ui.components
 
 const name = ref('')
 const active = ref(0)
 const list = ref<HTMLElement | null>(null)
-const types = computed(() => typesFor(store.people(props.collectionId)))
+const types = computed(() => typesFor(store.people(props.collectionId), undefined, store.placeOf(props.collectionId) === 'local'))
 const activeId = computed(() => `pl-add-${types.value[active.value]}`)
 
 function add(type: Exclude<PropertyType, 'unsupported'>) {
   const made = store.addProperty(props.collectionId, { name: name.value.trim() || freeName(shared.propertyTypes[type]), type })
   emit('close')
-  if (made) emit('added', made)
+  if (made) {
+    emit('added', made)
+    if (['relation', 'formula', 'rollup'].includes(type)) void nextTick(() => editProperty(planner, props.collectionId, made.id))
+  }
 }
 function freeName(base: string): string {
   const taken = new Set(store.collection(props.collectionId)?.properties.map(p => p.name.trim().toLowerCase()))

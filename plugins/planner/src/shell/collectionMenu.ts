@@ -120,7 +120,7 @@ export async function editCollection(planner: Planner, c: Collection, groupBy?: 
 }
 
 /** Off the server, it is gone for everyone else: that is asked first. */
-async function moveTo({ mango, store, go, route }: Planner, c: Collection, place: string, label: string) {
+export async function moveTo({ mango, store, go, route }: Planner, c: Collection, place: string, label: string) {
   const from = store.places.value.find(p => p.id === store.placeOf(c.id))
   if (place === 'local' && from) {
     const ok = await mango.ui.confirm({ title: shell.moveHereTitle(c.name || shell.unnamed), body: shell.moveHereBody(from.label), confirmLabel: shell.moveLabel })
@@ -137,7 +137,7 @@ async function removeCollection({ mango, store, go, route }: Planner, c: Collect
   if (!await store.loadItems(c.id)) return mango.ui.toast({ title: shell.itemsFailed(itemWord(c, 2)), body: store.items(c.id).error ?? '', kind: 'error' })
   const body = shell.deleteBody(store.items(c.id).items.length, c)
   const ok = await mango.ui.confirm({ title: shell.deleteConfirm(c.name || shell.unnamed), body, confirmLabel: shell.deleteLabel, danger: true })
-  if (ok && await store.deleteCollection(c.id) && route.value.collectionId === c.id) go({ collectionId: null })
+  if (ok && store.trashNode(c.id, true) && route.value.collectionId === c.id) go({ collectionId: null })
 }
 
 export function transferRows(planner: Planner, c: Collection): PluginMenuRow[] {

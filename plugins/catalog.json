@@ -43,9 +43,9 @@
     {
       "id": "planner",
       "name": "Planner",
-      "description": "Plan work beside your chats: boards, tables and pages, with properties and views of your own.",
+      "description": "Organize pages and databases together. Link tasks to chats, draft with AI or transcribe audio.",
       "author": "Mango",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "tags": ["productivity", "tools"],
       "official": true,
       "icon": "square-kanban",

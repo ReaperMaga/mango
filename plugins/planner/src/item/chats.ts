@@ -26,7 +26,7 @@ export function startChat(planner: Planner, collection: Collection, item: Item):
   }
   // As it is now, with what was typed a moment ago.
   const now = store.item(collection.id, item.id) ?? item
-  const title = now.title.trim()
+  const title = (collection.workspace?.kind === 'page' ? collection.name : now.title).trim()
   try {
     // Linked before it shows: creating a chat may take the planner's tab out of view.
     const thread = mango.chat.create({ projectPath })

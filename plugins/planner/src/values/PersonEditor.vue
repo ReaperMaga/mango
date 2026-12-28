@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { usePlanner } from '../context.ts'
-import { valueOf, type Item, type Property, type Value } from '../model.ts'
+import { isPersonName, valueOf, type Item, type Property, type Value } from '../model.ts'
 import Icon from '../ui/Icon.vue'
 import { peopleRows, personView } from '../ui/people.ts'
 import PersonTag from '../ui/PersonTag.vue'
@@ -41,15 +41,26 @@ const counts = computed(() => {
 const has = (name: string) => props.items.length > 0 && counts.value.get(name) === props.items.length
 const some = (name: string) => !has(name) && counts.value.has(name)
 
-const all = computed(() => peopleRows(people.value, [...counts.value.keys()]).map(id => personView(id, props.property, people.value)))
+const local = computed(() => store.placeOf(props.collectionId) === 'local')
+const known = computed(() => local.value ? Object.keys(props.property.people) : [])
+const all = computed(() => peopleRows(people.value, [...known.value, ...counts.value.keys()]).map(id => personView(id, props.property, people.value)))
 const rows = computed(() => {
   const words = query.value.toLowerCase().split(/\s+/).filter(Boolean)
   return all.value.filter(p => words.every(w => p.name.toLowerCase().includes(w))).map(p => p.id)
 })
+const createName = computed(() => {
+  const name = query.value.trim()
+  return local.value && isPersonName(name) && !all.value.some(p => p.name.toLowerCase() === name.toLowerCase()) ? name : ''
+})
+function addPerson() {
+  const id = store.addLocalPerson(props.collectionId, props.property.id, createName.value)
+  if (id) toggle(id)
+}
 const viewOf = (id: string) => all.value.find(p => p.id === id)!
 const canClear = computed(() => counts.value.size > 0)
 const note = computed(() => {
-  if (rows.value.length) return null
+  if (rows.value.length || createName.value) return null
+  if (local.value && !query.value) return strings.addPerson
   if (query.value.trim()) return strings.noPeople
   return people.value ? strings.noPeopleYet : strings.noPeopleHere
 })
@@ -90,6 +101,7 @@ function onKey(e: KeyboardEvent) {
   if (e.isComposing) return
   if (e.key === 'ArrowDown') move(1)
   else if (e.key === 'ArrowUp') move(-1)
+  else if (e.key === 'Enter' && !rows.value.length && createName.value) addPerson()
   else if (e.key === 'Enter') toggle(rows.value[active.value])
   else if (e.key === 'Backspace' && !query.value && props.items.length === 1) {
     const last = namesOf(props.items[0]!).at(-1)
@@ -137,6 +149,7 @@ function onKey(e: KeyboardEvent) {
         <Icon v-if="has(name)" name="check" class="pl-panel__check" />
         <Icon v-else-if="some(name)" name="minus" />
       </div>
+      <button v-if="createName" type="button" class="pl-panel__row" @click="addPerson"><Icon name="plus" />{{ strings.create(createName) }}</button>
       <p v-if="note" class="pl-panel__note">{{ note }}</p>
     </div>
     <div v-if="canClear" class="pop-foot">

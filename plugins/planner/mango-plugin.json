@@ -1,8 +1,8 @@
 {
   "id": "planner",
   "name": "Planner",
-  "version": "1.0.0",
-  "description": "Plan work beside your chats: boards, tables and pages, with properties and views of your own.",
+  "version": "1.1.0",
+  "description": "Organize pages and databases together. Link tasks to chats, draft with AI or transcribe audio.",
   "author": "Mango",
   "homepage": "https://github.com/ReaperMaga/mango/tree/main/plugins/planner",
   "main": "main.js",

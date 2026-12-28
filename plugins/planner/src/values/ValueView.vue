@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { downloadFile, fileInfo } from '../attachments.ts'
 import { usePlanner } from '../context.ts'
-import { safeUrl, valueOf, type DateValue, type Item, type Option, type Property } from '../model.ts'
+import { isChoice, isNumeric, relatedDatabase, safeUrl, valueOf, type DateValue, type Item, type Option, type Property } from '../model.ts'
+import { strings as shared } from '../strings.ts'
 import Icon from '../ui/Icon.vue'
 import OptionTag from '../ui/OptionTag.vue'
 import { personView } from '../ui/people.ts'
@@ -11,12 +13,13 @@ import { strings } from './strings.ts'
 
 /** An item's value, to read. Nothing for an empty one (a checkbox is never empty). `wrap`: over several lines. `quiet`: one of several in a line. */
 const props = defineProps<{ property: Property; item: Item; wrap?: boolean; quiet?: boolean }>()
-const { mango, store } = usePlanner()
+const { mango, store, go } = usePlanner()
 
 const value = computed(() => valueOf(props.item, props.property))
 const options = computed<Option[]>(() => {
+  if (!props.property.options.length || !['select', 'multiSelect', 'status'].includes(props.property.type)) return []
   const v = value.value
-  const ids: readonly string[] = props.property.type === 'select' && typeof v === 'string' ? [v] : Array.isArray(v) ? v as readonly string[] : []
+  const ids: readonly string[] = isChoice(props.property.type) && typeof v === 'string' ? [v] : Array.isArray(v) ? v as readonly string[] : []
   return ids.flatMap(id => props.property.options.find(o => o.id === id) ?? [])
 })
 const persons = computed(() => {
@@ -37,6 +40,28 @@ const raw = computed(() => {
 const href = computed(() => (props.property.type === 'url' && typeof value.value === 'string' ? safeUrl(value.value) : null))
 /** Without what every address has. */
 const shortUrl = computed(() => String(value.value).replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, ''))
+
+const links = computed(() => {
+  const p = props.property
+  if (!Array.isArray(value.value) || (p.type !== 'files' && p.type !== 'relation')) return []
+  const db = p.type === 'relation' ? relatedDatabase(p) : null
+  return (value.value as string[]).map(id => {
+    if (p.type === 'relation') {
+      const row = db?.items.get(id)
+      return { label: row ? row.title || shared.untitled : strings.missing,
+        run: () => { if (row) go({ collectionId: row.collectionId, itemId: id }) } }
+    }
+    const file = fileInfo(id)
+    return { label: file?.name ?? id, run: () => {
+      if (!file) {
+        const url = safeUrl(id)
+        if (url) mango.workspace.openBrowser(url)
+        return
+      }
+      downloadFile(file)
+    } }
+  })
+})
 
 function open() {
   if (href.value) mango.workspace.openBrowser(href.value)
@@ -67,7 +92,11 @@ function open() {
     @click.stop.prevent="open"
     @pointerdown.stop
   >{{ shortUrl }}</span>
-  <span v-else-if="property.type === 'number' && value !== null" class="pl-value pl-value--number">{{ value }}</span>
+  <span v-else-if="links.length" class="pl-value pl-value--tags" :class="{ 'is-wrap': wrap }">
+    <span v-for="(link, i) in links" :key="i" role="link" tabindex="0" class="pl-value pl-value--url" :title="link.label"
+      @click.stop.prevent="link.run()" @keydown.enter.stop.prevent="link.run()" @pointerdown.stop>{{ link.label }}</span>
+  </span>
+  <span v-else-if="isNumeric(property.type) && value !== null" class="pl-value pl-value--number">{{ value }}</span>
   <span
     v-else-if="(property.type === 'text' || property.type === 'url') && value !== null"
     class="pl-value"

@@ -7,9 +7,12 @@
  * immutable: every change makes new objects and goes through the store.
  */
 
+import { fileInfo } from './attachments.ts'
+import { calculate } from './formula.ts'
 import { compareOrder, isKey, spread, type Ordered } from './order.ts'
 import { strings as words } from './strings.ts'
 import { entriesById, isObject, isSafeKey, type Json, type JsonObject } from './patch.ts'
+import { workspaceInfo } from './workspace.ts'
 
 /* ---------------------------------------------------------------- types */
 
@@ -33,7 +36,7 @@ export function readColor(v: unknown): Color | null {
 }
 
 export const PROPERTY_TYPES = [
-  'text', 'number', 'select', 'multiSelect', 'person', 'date', 'checkbox', 'url', 'createdTime', 'updatedTime',
+  'text', 'number', 'status', 'select', 'multiSelect', 'person', 'date', 'checkbox', 'url', 'files', 'relation', 'formula', 'rollup', 'createdTime', 'updatedTime',
 ] as const
 /** `unsupported`: a newer version's type. Shown as text, not edited, kept as it is. */
 export type PropertyType = typeof PROPERTY_TYPES[number] | 'unsupported'
@@ -45,14 +48,21 @@ export interface Option {
   readonly order: string
 }
 
+export const AGGREGATES = ['count', 'sum', 'average', 'min', 'max'] as const
 export interface Property {
+  /** Relation target (empty for this database), numeric expression and rollup settings. */
+  readonly target?: string
+  readonly formula?: string
+  readonly relation?: string
+  readonly field?: string
+  readonly aggregate?: typeof AGGREGATES[number]
   readonly id: string
   readonly name: string
   readonly type: PropertyType
   readonly order: string
-  /** Of `select` and `multiSelect`, in order; kept (and empty for the others) when the type changes. */
+  /** Of `select`, `status` and `multiSelect`, in order; kept (and empty for the others) when the type changes. */
   readonly options: readonly Option[]
-  /** The option a new item gets (`select`), or null. */
+  /** The option a new item gets (`select` or `status`), or null. */
   readonly defaultOption?: string | null
   /**
    * Of `person`: the name of everyone it was given, by id, as it was then. Names are read from the server where
@@ -64,7 +74,7 @@ export interface Property {
 /** An ISO date (`2026-03-01`) or a local date and time (`2026-03-01T09:30`); `end` makes it a range. */
 export interface DateValue { readonly start: string; readonly end?: string }
 
-/** text, url: string. number. select: option id. multiSelect: option ids. person: person ids. date. checkbox: boolean. */
+/** Text or URL, number, option id, multiple option/person/record ids, file references, date, or checkbox. */
 export type Value = string | number | boolean | readonly string[] | DateValue
 
 /** The property id of an item's title, in sorts, filters and column widths. */
@@ -93,15 +103,17 @@ export interface Condition {
 
 export interface Filter { readonly match: 'and' | 'or'; readonly conditions: readonly Condition[] }
 
-export type ViewType = 'board' | 'table'
+export const VIEW_TYPES = ['table', 'board', 'list', 'calendar', 'gallery', 'timeline'] as const
+export type ViewType = typeof VIEW_TYPES[number]
 export interface Column { readonly propertyId: string; readonly visible: boolean }
 
 export interface View {
+  readonly dateProperty?: string
   readonly id: string
   readonly name: string
   readonly type: ViewType
   readonly order: string
-  /** A `select`, `multiSelect` or `checkbox` property. A board always has one when the collection does. */
+  /** A `select`, `status`, `multiSelect` or `checkbox` property. A board always has one when the collection does. */
   readonly groupBy: string | null
   /** Group keys (see `query.ts`) not shown, and shown folded. */
   readonly hiddenGroups: readonly string[]
@@ -127,6 +139,7 @@ export type Scope = { readonly kind: 'everywhere' } | {
 export interface ItemName { readonly one: string; readonly many: string }
 
 export interface Collection {
+  readonly workspace?: import('./workspace.ts').WorkspaceInfo
   readonly id: string
   readonly name: string
   /** A lucide icon name. */
@@ -183,9 +196,9 @@ export interface People {
   readonly all: readonly Person[]
 }
 
-/** The types a property may be given: a person only where there are people (or it is one already). */
-export const typesFor = (people: People | null, current?: PropertyType): ReadonlyArray<typeof PROPERTY_TYPES[number]> =>
-  PROPERTY_TYPES.filter(t => t !== 'person' || people !== null || current === 'person')
+/** The types a property may be given: local names or server people (older servers may have no directory). */
+export const typesFor = (people: People | null, current?: PropertyType, local = false): ReadonlyArray<typeof PROPERTY_TYPES[number]> =>
+  PROPERTY_TYPES.filter(t => t !== 'person' || local || people !== null || current === 'person')
 
 /** In a filter's value: whoever is looking. Never an id: ids have no `@`. */
 export const ME = '@me'
@@ -306,14 +319,19 @@ function normalizeProperty(id: string, raw: JsonObject): Property {
     order: str(raw.order),
     options,
     people,
-    defaultOption: type === 'select' ? options.find(o => o.id === raw.defaultOption)?.id ?? null : null,
+    ...(type === 'formula' ? { formula: str(raw.formula) } : {}),
+    ...(type === 'relation' ? { target: str(raw.target) } : {}),
+    ...(type === 'rollup' ? { relation: str(raw.relation), field: str(raw.field), aggregate: oneOf(AGGREGATES, raw.aggregate, 'count') } : {}),
+    defaultOption: isChoice(type) ? options.find(o => o.id === raw.defaultOption)?.id ?? null : null,
   }
 }
 
-export const isGroupable = (p: Property): boolean => p.type === 'select' || p.type === 'multiSelect' || p.type === 'checkbox'
-export const hasOptions = (p: Property): boolean => p.type === 'select' || p.type === 'multiSelect'
+export const isChoice = (type: PropertyType | undefined) => type === 'select' || type === 'status'
+export const isNumeric = (type: PropertyType) => type === 'number' || type === 'formula' || type === 'rollup'
+export const isGroupable = (p: Property): boolean => isChoice(p.type) || p.type === 'multiSelect' || p.type === 'checkbox'
+export const hasOptions = (p: Property): boolean => isChoice(p.type) || p.type === 'multiSelect'
 /** Filled in by the planner, never by the user. */
-export const isReadonly = (p: Property): boolean => p.type === 'createdTime' || p.type === 'updatedTime' || p.type === 'unsupported'
+export const isReadonly = (p: Property): boolean => p.type === 'formula' || p.type === 'rollup' || p.type === 'createdTime' || p.type === 'updatedTime' || p.type === 'unsupported'
 
 const COMMON: readonly Operator[] = ['isEmpty', 'isNotEmpty']
 const TEXT_OPERATORS: readonly Operator[] = ['contains', 'notContains', 'is', 'isNot', 'startsWith', 'endsWith', ...COMMON]
@@ -322,7 +340,10 @@ const DATE_OPERATORS: readonly Operator[] = ['is', 'before', 'after', 'onOrBefor
 /** The operators a filter on this property offers, the usual one first. */
 export function operatorsFor(type: PropertyType | typeof TITLE): readonly Operator[] {
   switch (type) {
+    case 'formula':
+    case 'rollup':
     case 'number': return ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', ...COMMON]
+    case 'status':
     case 'select': return ['is', 'isNot', ...COMMON]
     case 'multiSelect':
     case 'person': return ['contains', 'notContains', ...COMMON]
@@ -341,8 +362,8 @@ export const isUnary = (op: Operator): boolean => op === 'isEmpty' || op === 'is
 /** What kind of value a condition takes. */
 export function conditionValueKind(type: PropertyType | typeof TITLE, op: Operator): 'none' | 'text' | 'number' | 'options' | 'people' | 'date' | 'checkbox' {
   if (isUnary(op)) return 'none'
-  if (op === 'nextDays' || op === 'pastDays' || type === 'number') return 'number'
-  if (type === 'select' || type === 'multiSelect') return 'options'
+  if (op === 'nextDays' || op === 'pastDays' || (type !== TITLE && isNumeric(type))) return 'number'
+  if (type === 'status' || type === 'select' || type === 'multiSelect') return 'options'
   if (type === 'person') return 'people'
   if (type === 'date' || type === 'createdTime' || type === 'updatedTime') return 'date'
   return type === 'checkbox' ? 'checkbox' : 'text'
@@ -379,11 +400,11 @@ function normalizeCondition(raw: unknown, properties: ReadonlyMap<string, Proper
 
 function normalizeView(id: string, raw: JsonObject, properties: readonly Property[]): View {
   const byId = new Map(properties.map(p => [p.id, p]))
-  const type = oneOf<ViewType>(['board', 'table'], raw.type, 'table')
+  const type = oneOf<ViewType>(VIEW_TYPES, raw.type, 'table')
   let groupBy: string | null = str(raw.groupBy) || null
   if (groupBy && !(byId.has(groupBy) && isGroupable(byId.get(groupBy)!))) groupBy = null
   if (!groupBy && type === 'board') {
-    groupBy = (properties.find(p => p.type === 'select') ?? properties.find(isGroupable))?.id ?? null
+    groupBy = (properties.find(p => isChoice(p.type)) ?? properties.find(isGroupable))?.id ?? null
   }
 
   const columns: Column[] = []
@@ -419,6 +440,7 @@ function normalizeView(id: string, raw: JsonObject, properties: readonly Propert
     name: str(raw.name),
     type,
     order: str(raw.order),
+    ...(typeof raw.dateProperty === 'string' && byId.get(raw.dateProperty)?.type === 'date' ? { dateProperty: raw.dateProperty } : {}),
     groupBy,
     hiddenGroups: strings(raw.hiddenGroups),
     collapsedGroups: strings(raw.collapsedGroups),
@@ -462,7 +484,9 @@ export function normalizeCollection(raw: unknown, meta: DocMeta): Collection {
   const properties = ordered(entriesById(r.properties).filter(([id]) => id !== TITLE).map(([id, v]) => normalizeProperty(id, v)))
   let views = ordered(entriesById(r.views).map(([id, v]) => normalizeView(id, v, properties)))
   if (!views.length) views = [normalizeView(FALLBACK_VIEW, { name: 'Table', type: 'table', order: 'V' }, properties)]
-  return {
+  const workspace = workspaceInfo(r.workspace)
+  const collection: Collection = {
+    ...(workspace ? { workspace } : {}),
     id: meta.id,
     name: str(r.name),
     icon: iconName(r.icon) ?? 'square-kanban',
@@ -476,6 +500,8 @@ export function normalizeCollection(raw: unknown, meta: DocMeta): Collection {
     createdAt: num(r.createdAt, meta.createdAt),
     updatedAt: meta.updatedAt,
   }
+  bindDatabase(collection)
+  return collection
 }
 
 export function normalizeItem(raw: unknown, meta: DocMeta, collectionId: string): Item {
@@ -512,11 +538,17 @@ export function readValue(raw: unknown, property: Property): Value | null {
       return typeof raw === 'number' && Number.isFinite(raw) ? raw : null
     case 'checkbox':
       return raw === true
+    case 'status':
     case 'select':
       return typeof raw === 'string' && property.options.some(o => o.id === raw) ? raw : null
     case 'multiSelect': {
       const known = strings(raw).filter(id => property.options.some(o => o.id === id))
       return known.length ? known : null
+    }
+    case 'relation':
+    case 'files': {
+      const ids = strings(raw).filter(id => property.type === 'relation' ? isSafeKey(id) : !!fileInfo(id) || /^https?:\/\//i.test(id) && !!safeUrl(id))
+      return ids.length ? ids : null
     }
     case 'person': {
       const ids = personIds(raw)
@@ -535,6 +567,7 @@ export function readValue(raw: unknown, property: Property): Value | null {
 export function valueOf(item: Item, property: Property): Value | null {
   if (property.type === 'createdTime') return { start: localDateTime(item.createdAt) }
   if (property.type === 'updatedTime') return { start: localDateTime(item.updatedAt) }
+  if (property.type === 'formula' || property.type === 'rollup') return derived(item, property, { left: 4096 })
   return readValue(item.values[property.id], property)
 }
 
@@ -555,9 +588,14 @@ export function valueText(value: Value | null, property: Property, people: Peopl
   if (typeof value === 'boolean') return value ? 'Yes' : 'No'
   if (typeof value === 'number') return String(value)
   const name = (id: string) => property.options.find(o => o.id === id)?.name ?? ''
-  if (typeof value === 'string') return property.type === 'select' ? name(value) : value
+  if (typeof value === 'string') return isChoice(property.type) ? name(value) : value
   if (Array.isArray(value)) {
     const ids = value as readonly string[]
+    if (property.type === 'files') return ids.map(id => fileInfo(id)?.name ?? id).join(', ')
+    if (property.type === 'relation') {
+      const db = relatedDatabase(property)
+      return ids.map(id => db?.items.get(id)?.title || (db?.items.has(id) ? words.untitled : id)).join(', ')
+    }
     return (property.type === 'person' ? ids.map(id => personName(id, property, people) ?? UNKNOWN_PERSON) : ids.map(name)).join(', ')
   }
   return formatDate(value as DateValue)
@@ -603,3 +641,64 @@ export interface ProjectIdentity {
 
 export const propertyOf = (c: Collection, id: string): Property | null => c.properties.find(p => p.id === id) ?? null
 export const viewOf = (c: Collection, id: string | null | undefined): View | null => c.views.find(v => v.id === id) ?? null
+
+/** Runtime lookups stay outside the JSON model. An old collection and its bindings can be collected together. */
+interface Database { collection: Collection; items: ReadonlyMap<string, Item> }
+type Resolver = (id: string) => Database | null
+const bindings = new WeakMap<Property, { collection: Collection; resolve?: Resolver }>()
+
+export function bindDatabase(collection: Collection, resolve?: Resolver) {
+  const binding = { collection, resolve }
+  for (const p of collection.properties) bindings.set(p, binding)
+}
+
+export function relatedDatabase(p: Property) {
+  const binding = bindings.get(p)
+  return binding?.resolve?.(p.target || binding.collection.id) ?? null
+}
+
+/** Limit both depth (cycles) and work (fan-out through nested rollups) on untrusted documents. */
+function derived(item: Item, p: Property, budget: { left: number }, depth = 0): number | null {
+  if (depth > 20 || --budget.left < 0) return null
+  if (p.type === 'number' || p.type === 'checkbox') {
+    const value = valueOf(item, p)
+    return value === null ? null : Number(value)
+  }
+  const owner = bindings.get(p)?.collection
+  if (!owner) return null
+  if (p.type === 'formula') {
+    return calculate(p.formula ?? '', name => {
+      const field = owner.properties.find(f => f.name.toLowerCase() === name.toLowerCase())
+      return field ? derived(item, field, budget, depth + 1) : null
+    })
+  }
+  if (p.type !== 'rollup') return null
+  const relation = propertyOf(owner, p.relation ?? '')
+  if (relation?.type !== 'relation') return null
+  const db = relatedDatabase(relation)
+  if (!db) return null
+  const field = propertyOf(db.collection, p.field ?? '')
+  if (p.aggregate !== 'count' && !field) return null
+  const ids = valueOf(item, relation) as readonly string[] | null
+  let total = 0
+  let count = 0
+  for (const id of ids ?? []) {
+    if (--budget.left < 0) return null
+    const record = db.items.get(id)
+    if (!record) continue
+    if (p.aggregate === 'count') { count++; continue }
+    const n = derived(record, field!, budget, depth + 1)
+    if (budget.left < 0) return null
+    if (n === null) {
+      if (field!.type === 'number') continue
+      return null
+    }
+    if (p.aggregate === 'min') total = count ? Math.min(total, n) : n
+    else if (p.aggregate === 'max') total = count ? Math.max(total, n) : n
+    else total += n
+    count++
+  }
+  if (p.aggregate === 'count') return count
+  if (!Number.isFinite(total) || (!count && p.aggregate !== 'sum')) return null
+  return p.aggregate === 'average' ? total / count : total
+}

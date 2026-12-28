@@ -62,6 +62,8 @@ defineExpose({ edit: () => editor.value?.edit(), toggle, asMarkdown: computed(()
   <section class="pl-body">
     <p v-if="!rich && !asMarkdown" :id="noteId" class="pl-body__note">{{ strings.notRich }}</p>
     <NotesEditor
+      :collection="collection"
+      :item="item"
       v-if="rich"
       ref="editor"
       :body="item.body"

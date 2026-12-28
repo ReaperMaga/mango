@@ -1,6 +1,7 @@
 /** What every component of the planner gets: Mango, the store, and where in the planner it is. */
 
 import { inject, type ComputedRef, type InjectionKey } from 'vue'
+import type { AskTarget } from './ai/target.ts'
 import type { MangoPluginApi } from './host.ts'
 import { isObject } from './patch.ts'
 import type { PlannerStore } from './store.ts'
@@ -22,6 +23,8 @@ export interface Planner {
   readonly mango: MangoPluginApi
   readonly store: PlannerStore
   readonly route: ComputedRef<Route>
+  readonly aiEnabled?: ComputedRef<boolean>
+  ask?(target: AskTarget): void
   /** Changes what is given (`undefined` clears), keeps the rest; another collection starts without a view and an item. */
   go(route: Partial<Route>): void
 }

@@ -122,7 +122,7 @@ test('model: anything normalises', () => {
   }
   const c = normalizeCollection({
     icon: '<svg>', color: 'teal',
-    properties: { f: { name: 'Formula', type: 'formula', order: 'a' }, s: { type: 'select', order: 'b' }, title: { type: 'text' } },
+    properties: { f: { name: 'Future', type: 'future', order: 'a' }, s: { type: 'select', order: 'b' }, title: { type: 'text' } },
     views: { v: { type: 'board', groupBy: 'nope', sorts: [{ propertyId: 'nope' }, { propertyId: 'title', direction: 'desc' }],
       filter: { match: 'x', conditions: [{ propertyId: 'nope', operator: 'is' }, { propertyId: 'title', operator: 'gt' }, { id: '1', propertyId: 'title', operator: 'contains', value: 4 }] },
       widths: { title: 9999, nope: 4 }, hiddenGroups: ['a', 'a', 3] } },
@@ -461,4 +461,40 @@ test('templates: an assignee only where there are people', () => {
     assert.equal(withPeople.properties.filter(p => p.type === 'person').length, 1)
     for (const v of without.views) assert.ok(v.columns.length === without.properties.length)
   }
+})
+
+test('schedule shows entire weeks, clipping ranges across leap day and month boundaries', async () => {
+  const { monthDays, span, shiftMonth } = await import('../plugins/planner/src/views/schedule.ts')
+  const calendar = monthDays('2024-02-20', true)
+  assert.equal(calendar[0], '2024-01-29')
+  assert.equal(calendar.at(-1), '2024-03-03')
+  assert.equal(shiftMonth('2025-01-31', -1), '2024-12-01')
+  const timeline = monthDays('2024-02-20', false)
+  assert.equal(timeline.length, 29)
+  assert.deepEqual(span({ start: '2024-01-10', end: '2024-02-02T09:00' }, timeline), [0, 1])
+  assert.deepEqual(span({ start: '2024-02-29', end: '2024-03-01' }, timeline), [28, 28])
+  assert.equal(span({ start: '2024-01-31' }, timeline), null)
+})
+
+test('numeric expressions have bounded grammar and cannot execute code', async () => {
+  const { calculate } = await import('../plugins/planner/src/formula.ts')
+  const read = (s: string) => calculate(s, name => name === 'Hours' ? 3 : null)
+  assert.equal(read('round(max([Hours] * 2.5, 1)) + abs(-6) / 3'), 10)
+  assert.equal(read('2 * ([Hours] + 1)'), 8)
+  for (const bad of ['[Missing]', '1/0', 'alert(1)', 'constructor', '2 3', '[Hours', '2#', '-'.repeat(130) + '1']) {
+    assert.equal(read(bad), null)
+  }
+})
+
+test('file properties allow explicit web links or embedded files and expose only names as text', async () => {
+  const { attachment, fileInfo } = await import('../plugins/planner/src/attachments.ts')
+  const p = normalizeCollection({ properties: { f: { type: 'files' } } }, meta('c')).properties[0]!
+  const file = attachment('Café, test.md', new TextEncoder().encode('do not export'))
+  assert.equal(fileInfo(file)?.preview, null)
+  assert.equal(fileInfo('attachment:bad,xyz<>'), null)
+  assert.equal(fileInfo('attachment:bad,abc'), null)
+  assert.equal(fileInfo('attachment:%2Ftmp%2Fx,AA==')?.name, '_tmp_x')
+  const v = storedValue([file, 'https://example.com/image.jpg', 'file:///etc/hosts', 'javascript:alert(1)'], p)
+  assert.deepEqual(v, [file, 'https://example.com/image.jpg'])
+  assert.equal(valueText(valueOf(item('x', { f: v! }), p), p), 'Café, test.md, https://example.com/image.jpg')
 })
