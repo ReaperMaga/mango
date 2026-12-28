@@ -2,24 +2,18 @@
 import { ref } from 'vue'
 import { useAssets } from '../context.ts'
 import { keyOf, type PlaceId } from '../model.ts'
-import NewCollectionDialog from './NewCollectionDialog.vue'
 import { reasonOf, usePlaces } from './places.ts'
 import { strings } from './strings.ts'
 
-/** No collection yet: what this is, and the ways to begin. */
-const emit = defineEmits<{ made: [key: string] }>()
+/** No collection yet: what this is, and the ways to begin. The dialog is not in here: this goes with the first collection, and people are still to be added. */
+const emit = defineEmits<{ create: [place: PlaceId]; made: [key: string] }>()
 const { host, store } = useAssets()
 const { Icon } = host.components
 const { cloud, local, cloudHost, connect } = usePlaces()
 
-const making = ref<PlaceId | null>(null)
 const problem = ref<string | null>(null)
 let adding = false
 
-function made(key: string) {
-  making.value = null
-  emit('made', key)
-}
 /** The folder is all it takes: it has a name already. */
 async function fromFolder() {
   if (adding) return
@@ -43,7 +37,7 @@ async function fromFolder() {
     <div class="m-page m-col">
       <header class="m-page__h"><div><h2 class="m-h1">{{ strings.start }}</h2><p>{{ strings.startBody }}</p></div></header>
       <h3 class="m-h2">{{ strings.startWith }}</h3>
-      <button v-if="cloud?.online" type="button" class="m-it is-go" @click="making = 'cloud'">
+      <button v-if="cloud?.online" type="button" class="m-it is-go" @click="emit('create', 'cloud')">
         <component :is="Icon" icon="cloud" />
         <span class="m-name">{{ strings.startCloud }}</span>
         <span class="m-it__d">{{ strings.startCloudHint(cloudHost) }}</span>
@@ -59,7 +53,7 @@ async function fromFolder() {
         <span class="m-it__d">{{ strings.startConnectHint }}</span>
       </button>
       <template v-if="local">
-        <button type="button" class="m-it is-go" @click="making = 'local'">
+        <button type="button" class="m-it is-go" @click="emit('create', 'local')">
           <component :is="Icon" icon="hard-drive" />
           <span class="m-name">{{ strings.startLocal }}</span>
           <span class="m-it__d">{{ strings.startLocalHint }}</span>
@@ -72,7 +66,6 @@ async function fromFolder() {
       </template>
       <p v-if="problem" class="ab-start__bad" role="alert">{{ problem }}</p>
     </div>
-    <NewCollectionDialog :open="!!making" :start="making ?? undefined" @close="making = null" @made="made" />
   </div>
 </template>
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import AssetDetails from '../dialogs/AssetDetails.vue'
 import type { Entry } from '../model.ts'
 import FilePreview from '../preview/FilePreview.vue'
@@ -35,9 +35,16 @@ function step(by: number) {
   if (next) emit('go', next)
 }
 
-const details = keep(host, 'pageDetails', false)
-/** Below this the details take the preview's place. */
+/** Below this the details take the preview's place: then they are asked for file by file. */
 const narrow = computed(() => props.width < 640)
+const kept = keep(host, 'pageDetails', false)
+const instead = ref(false)
+const details = computed({ get: () => (narrow.value ? instead : kept).value, set: (on) => { (narrow.value ? instead : kept).value = on } })
+watch(() => props.entry.id, () => {
+  instead.value = false
+  // The button that led to the last one is off now and has lost the focus: the keys go on here.
+  void nextTick(() => { if (document.activeElement?.matches('body, :disabled')) focus() })
+})
 const roomy = computed(() => props.width >= 520)
 
 const root = ref<HTMLElement | null>(null)

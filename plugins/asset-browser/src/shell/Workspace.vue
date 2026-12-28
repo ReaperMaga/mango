@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useAssets } from '../context.ts'
-import type { Entry } from '../model.ts'
+import type { Entry, PlaceId } from '../model.ts'
 import { canEdit } from '../model.ts'
 import DeletedDialog from '../dialogs/DeletedDialog.vue'
 import NewCollectionDialog from '../dialogs/NewCollectionDialog.vue'
@@ -299,6 +299,13 @@ async function rename(e: Entry, name: string) {
 }
 
 const dialog = ref<'share' | 'deleted' | 'new' | null>(null)
+/** Chosen on the start screen. */
+const startIn = ref<PlaceId>()
+function create(place: PlaceId) {
+  startIn.value = place
+  dialog.value = 'new'
+}
+watch(dialog, (now) => { if (!now) startIn.value = undefined })
 function act(name: 'folder' | 'deleted' | 'save' | 'settings' | 'reveal' | 'refresh', at: HTMLElement) {
   if (name === 'folder') void newFolder()
   else if (name === 'save') actions.saveFrom(at, contents.value?.children(null) ?? [])
@@ -377,7 +384,7 @@ watch([what, grid], ([now, there]) => {
       <!-- Hidden and not away: it keeps where it was scrolled to while a file lies over it. -->
       <div class="ab-under" :class="{ 'is-away': file }" :inert="!!file">
         <FilesSkeleton v-if="what === 'loading' && !collection" head />
-        <StartScreen v-else-if="what === 'start'" @made="show" />
+        <StartScreen v-else-if="what === 'start'" @create="create" @made="show" />
         <template v-else>
           <SelectBar
             v-if="several && what === 'files'"
@@ -524,7 +531,7 @@ watch([what, grid], ([now, there]) => {
     <PackageImport ref="packages" :ask="ask" />
     <MoveDialog :entries="moving" :contents="contents" :collection="collection?.name ?? ''" @close="moving = null; focusFiles()" @move="moveTo" />
     <TakenDialog :names="taken?.names ?? null" :of="taken?.of ?? 0" @answer="answer" />
-    <NewCollectionDialog :open="dialog === 'new'" @close="dialog = null" @made="show" />
+    <NewCollectionDialog :open="dialog === 'new'" :start="startIn" @close="dialog = null" @made="show" />
     <template v-if="key && collection">
       <ShareDialog :open="dialog === 'share'" :collection-key="key" @close="dialog = null" />
       <DeletedDialog :open="dialog === 'deleted'" :collection-key="key" @close="dialog = null" />

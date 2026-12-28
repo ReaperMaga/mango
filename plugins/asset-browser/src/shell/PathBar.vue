@@ -62,7 +62,8 @@ defineExpose({ focus })
 .ab-find .m-tab + .m-tab { margin-left: -6px; }
 .ab-find__field { flex: 0 1 320px; min-width: 120px; }
 .ab-find__in { max-width: 140px; }
-.ab-find__n { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--fg-subtle); font-size: var(--text-xs); white-space: nowrap; }
+/* The field gives way first. */
+.ab-find__n { flex: 0 0.01 auto; min-width: 0; overflow: hidden; color: var(--fg-subtle); font-size: var(--text-xs); white-space: nowrap; }
 .ab-path__part { display: flex; flex: 0 1 auto; min-width: 28px; height: var(--h-row); align-items: center; padding: 0 8px; border-radius: var(--radius-sm); color: var(--fg-muted); font-size: var(--text-sm); line-height: var(--lh-sm); }
 /* The folder one is in keeps its name before those above it. */
 .ab-path__part.is-here { flex-shrink: 0.2; color: var(--fg); }
