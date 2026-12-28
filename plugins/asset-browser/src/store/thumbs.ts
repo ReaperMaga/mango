@@ -75,11 +75,11 @@ const pageVisible = {
   },
 }
 
-/** Whether a picture of it can be made without being asked to: it is one, or a model, and not a huge one. */
+/** Whether it is looked into without being asked to: for the picture of a picture or a model, for the length of a sound. Not a huge one. */
 export function canMake(entry: Entry): boolean {
   if (entry.kind !== 'file' || entry.look !== 'none' || entry.info?.failed || !entry.size) return false
   const kind = kindOf(entry.name)
-  return (kind === 'image' && entry.size <= 60 * MIB) || (kind === 'model' && entry.size <= 80 * MIB)
+  return (kind === 'image' && entry.size <= 60 * MIB) || (kind === 'model' && entry.size <= 80 * MIB) || (kind === 'audio' && entry.size <= 8 * MIB)
 }
 
 export function createThumbs(options: ThumbsOptions): Thumbs {

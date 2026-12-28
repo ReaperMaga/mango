@@ -6,6 +6,7 @@ import FolderIcon from '../ui/FolderIcon.vue'
 import { formatSize } from '../ui/format.ts'
 import { useHost } from '../ui/host.ts'
 import Icon from '../ui/Icon.vue'
+import { strings } from './strings.ts'
 import { countIn, find, mark, rowsOf, type Marks, type Tree, type TreeNode } from './tree.ts'
 
 /**
@@ -205,7 +206,7 @@ defineExpose({ focus: () => root.value?.focus({ preventScroll: true }) })
         </span>
         <img v-if="pictures.has(n.id)" class="ab-pkg__pic" :src="pictures.get(n.id)" alt="" draggable="false" decoding="async">
         <span v-else class="ab-pkg__icon"><FolderIcon v-if="!n.file" /><Icon v-else :name="ICONS[kindOf(n.name)]" /></span>
-        <FileName class="ab-pkg__name" :name="n.name" :title="n.id" />
+        <span class="ab-pkg__name"><FileName :name="n.name" :title="n.id" /><span v-if="n.file?.was" class="ab-pkg__was m-cut" :title="n.file.was">{{ strings.was(n.file.was) }}</span></span>
         <span class="ab-pkg__size tabular">{{ formatSize(n.bytes) }}</span>
       </div>
     </div>
@@ -225,6 +226,9 @@ defineExpose({ focus: () => root.value?.focus({ preventScroll: true }) })
 .ab-pkg__box { display: grid; place-items: center; width: 24px; height: 100%; margin: 0 -4px; }
 .ab-pkg__check { pointer-events: none; }
 .ab-pkg__icon { display: grid; place-items: center; color: var(--fg-subtle); }
+.ab-pkg__name { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+/* It gives way before the name does. */
+.ab-pkg__was { flex: 0 100 auto; min-width: 0; color: var(--fg-subtle); font-size: var(--text-xs); }
 .ab-pkg__size { color: var(--fg-subtle); font-size: var(--text-xs); white-space: nowrap; }
 /* Looked at: room for the pictures. */
 .is-look { padding: 8px 0 8px 8px; }

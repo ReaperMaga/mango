@@ -463,6 +463,7 @@ export const unity: Unity = {
   goesTo: 'Куда:',
   all: 'Выбрать все',
   chosen: (n, of, size) => (n ? `${n === of ? files(n) : `${num(n)} из ${num(of)}`}, ${size}` : 'Ничего не выбрано'),
+  was: name => `было ${name}`,
   changedNames: n => `${form(n, 'Изменено', 'Изменены', 'Изменено')} ${plural(n, 'имя', 'имени', 'имён')}, чтобы файлы работали в любой системе.`,
   empty: 'В этом пакете нет файлов.',
   importFiles: n => (n ? `Импортировать ${files(n)}` : 'Импортировать'),

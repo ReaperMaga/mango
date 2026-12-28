@@ -37,6 +37,7 @@ export const en = {
   goesTo: 'Goes to',
   all: 'Select all',
   chosen: (n: number, of: number, size: string) => (n ? `${n === of ? files(n) : `${n.toLocaleString()} of ${files(of)}`}, ${size}` : 'Nothing selected'),
+  was: (name: string) => `was ${name}`,
   changedNames: (n: number) => (n === 1 ? '1 name is changed, so that it works on every system.' : `${n.toLocaleString()} names are changed, so that they work on every system.`),
   empty: 'There are no files in this package.',
   importFiles: (n: number) => (n ? `Import ${files(n)}` : 'Import'),

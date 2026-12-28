@@ -13,6 +13,11 @@ const DEVICE = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?=$|\.)/i
 // eslint-disable-next-line no-control-regex
 const BAD = /[\\:*?"<>|\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g
 
+// eslint-disable-next-line no-control-regex
+const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g
+/** What a package calls it, only to be read: nothing in it moves or hides the text around it. */
+export const legible = (name: string) => name.slice(0, 300).replace(UNSEEN, '\ufffd')
+
 function safeName(name: string): string {
   let out = name.normalize('NFC').replace(BAD, '-').replace(/[. ]+$/, '').trimStart()
   if (!out) return '-'

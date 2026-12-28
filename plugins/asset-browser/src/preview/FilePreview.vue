@@ -170,7 +170,7 @@ function again() {
       @import="emit('import')"
     />
     <div v-if="away" class="ab-kind">
-      <div class="ab-stage ab-note">
+      <div class="ab-stage ab-note" :class="{ 'is-model': kind === 'model' }">
         <div v-if="state === 'loading' && late" class="ab-note__load">
           <span class="ab-note__line" role="progressbar" :aria-label="strings.loading" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="Math.round(share * 100)">
             <span class="ab-note__done" :style="{ transform: `scaleX(${fetched ? 1 : share})` }" />

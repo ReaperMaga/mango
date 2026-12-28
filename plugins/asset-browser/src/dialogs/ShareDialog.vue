@@ -11,7 +11,7 @@ import { strings } from './strings.ts'
  * Everything about a collection: who is in, what it is called, and how to be rid of it. Changes are kept at once. What cannot be
  * taken back is asked in here, as a second dialog would close this one with it.
  */
-const props = defineProps<{ open: boolean; collectionKey: string }>()
+const props = defineProps<{ open: boolean; collectionKey: string; /** Opened for its name and the rest, not for its people. */ settings?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const { host, store } = useAssets()
 const shown = useShown(() => props.open)
@@ -27,6 +27,8 @@ const busy = ref(false)
 const problem = ref<string | null>(null)
 const trash = ref(false)
 const lastManager = ref(false)
+/** Kept while it closes. */
+const asSettings = ref(false)
 const cancelBox = ref<HTMLElement | null>(null)
 
 /* ---- name and description: kept when the field is left */
@@ -48,6 +50,7 @@ function reset() {
 watch(() => [props.collectionKey, props.open] as const, ([, open]) => {
   if (!open) return
   step.value = 'main'
+  asSettings.value = !!props.settings
   busy.value = trash.value = editing.name = editing.description = false
   problem.value = nameProblem.value = descriptionProblem.value = null
   reset()
@@ -101,7 +104,7 @@ const title = computed(() => {
   if (!c) return ''
   if (step.value === 'leave') return strings.leaveTitle(c.name)
   if (step.value === 'remove') return cloud.value ? strings.deleteTitle(c.name) : strings.unlistTitle(c.name)
-  if (!cloud.value) return c.name
+  if (!cloud.value || asSettings.value) return c.name
   return manages.value ? strings.share(c.name) : strings.peopleIn(c.name)
 })
 const removeBody = computed(() => {

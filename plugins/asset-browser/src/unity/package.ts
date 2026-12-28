@@ -8,7 +8,7 @@ import { baseOf, numbered, parentOf } from '../data/paths.ts'
 import { SourceError } from '../data/source.ts'
 import { META } from '../store/companions.ts'
 import { damaged, Gunzip, type PackageInput } from './gunzip.ts'
-import { safePath } from './names.ts'
+import { legible, safePath } from './names.ts'
 import { strings } from './strings.ts'
 import { Tar } from './tar.ts'
 
@@ -25,6 +25,8 @@ export interface PackageFile extends Part {
   meta: Part | null
   /** The picture Unity made of it, a PNG. */
   picture: Blob | null
+  /** What it is called in the package, where that name could not stay: its path when a folder had to change. */
+  was?: string
 }
 
 export interface PackageListing {
@@ -127,7 +129,10 @@ function arrange(found: Map<string, Raw>): PackageListing {
     const whole = path || safePath(guid).path
     if (other || !raw.path?.trim()) changed++
     const folder = folderOf(parentOf(whole))
-    files.push({ path: whole, name: baseOf(whole), folder, ...raw.asset, meta: raw.meta ?? null, picture: raw.picture ?? null })
+    const name = baseOf(whole)
+    const before = other && raw.path ? raw.path.trim().replaceAll('\\', '/').replace(/^assets\//i, '') : ''
+    const was = legible(before && (baseOf(before) !== name ? baseOf(before) : before))
+    files.push({ path: whole, name, folder, ...raw.asset, meta: raw.meta ?? null, picture: raw.picture ?? null, ...(was ? { was } : {}) })
   }
   if (files.length > MOST_FILES) throw new SourceError('invalid', strings.tooMany)
   files.sort((a, b) => a.index - b.index)
@@ -147,6 +152,7 @@ function arrange(found: Map<string, Raw>): PackageListing {
       while (!free(f, numbered(first, n))) n++
       next.set(key, n + 1)
       f.name = numbered(first, n)
+      f.was ??= first
       changed++
     }
     f.path = f.folder ? `${f.folder}/${f.name}` : f.name

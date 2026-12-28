@@ -1,4 +1,4 @@
-/* Built from src/ by `pnpm plugins:build`. Do not edit. 4c1f99831e1404b9508020f73f7ae878 */
+/* Built from src/ by `pnpm plugins:build`. Do not edit. 8b3cf3c15308e1ae3ceead0fb89e5a07 */
 
 let active = null
 
@@ -584,6 +584,7 @@ var __plugin = (function(exports, vue) {
 		goesTo: "Kommt nach",
 		all: "Alle auswählen",
 		chosen: (n, of, size) => n ? `${n === of ? files$3(n) : `${num$1(n)} von ${files$3(of)}`}, ${size}` : "Nichts ausgewählt",
+		was: (name) => `vorher ${name}`,
 		changedNames: (n) => n === 1 ? "1 Name wird geändert, damit er auf jedem System funktioniert." : `${num$1(n)} Namen werden geändert, damit sie auf jedem System funktionieren.`,
 		empty: "In diesem Paket sind keine Dateien.",
 		importFiles: (n) => n ? `${files$3(n)} importieren` : "Importieren",
@@ -1072,6 +1073,7 @@ var __plugin = (function(exports, vue) {
 		goesTo: "Куда:",
 		all: "Выбрать все",
 		chosen: (n, of, size) => n ? `${n === of ? files$2(n) : `${num(n)} из ${num(of)}`}, ${size}` : "Ничего не выбрано",
+		was: (name) => `было ${name}`,
 		changedNames: (n) => `${form(n, "Изменено", "Изменены", "Изменено")} ${plural$4(n, "имя", "имени", "имён")}, чтобы файлы работали в любой системе.`,
 		empty: "В этом пакете нет файлов.",
 		importFiles: (n) => n ? `Импортировать ${files$2(n)}` : "Импортировать",
@@ -1479,6 +1481,7 @@ var __plugin = (function(exports, vue) {
 			goesTo: "Goes to",
 			all: "Select all",
 			chosen: (n, of, size) => n ? `${n === of ? files$1(n) : `${n.toLocaleString()} of ${files$1(of)}`}, ${size}` : "Nothing selected",
+			was: (name) => `was ${name}`,
 			changedNames: (n) => n === 1 ? "1 name is changed, so that it works on every system." : `${n.toLocaleString()} names are changed, so that they work on every system.`,
 			empty: "There are no files in this package.",
 			importFiles: (n) => n ? `Import ${files$1(n)}` : "Import",
@@ -1615,6 +1618,9 @@ var __plugin = (function(exports, vue) {
 	var DEVICE = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?=$|\.)/i;
 	/** Control characters, those that turn text around, and what a path or a system has another use for. */
 	var BAD = /[\\:*?"<>|\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
+	var UNSEEN = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
+	/** What a package calls it, only to be read: nothing in it moves or hides the text around it. */
+	var legible = (name) => name.slice(0, 300).replace(UNSEEN, "�");
 	function safeName(name) {
 		let out = name.normalize("NFC").replace(BAD, "-").replace(/[. ]+$/, "").trimStart();
 		if (!out) return "-";
@@ -1862,13 +1868,17 @@ var __plugin = (function(exports, vue) {
 			const whole = path || safePath(guid).path;
 			if (other || !raw.path?.trim()) changed++;
 			const folder = folderOf(parentOf(whole));
+			const name = baseOf(whole);
+			const before = other && raw.path ? raw.path.trim().replaceAll("\\", "/").replace(/^assets\//i, "") : "";
+			const was = legible(before && (baseOf(before) !== name ? baseOf(before) : before));
 			files.push({
 				path: whole,
-				name: baseOf(whole),
+				name,
 				folder,
 				...raw.asset,
 				meta: raw.meta ?? null,
-				picture: raw.picture ?? null
+				picture: raw.picture ?? null,
+				...was ? { was } : {}
 			});
 		}
 		if (files.length > MOST_FILES$1) throw new SourceError("invalid", strings$2.tooMany);
@@ -1888,6 +1898,7 @@ var __plugin = (function(exports, vue) {
 				while (!free(f, numbered(first, n))) n++;
 				next.set(key, n + 1);
 				f.name = numbered(first, n);
+				f.was ??= first;
 				changed++;
 			}
 			f.path = f.folder ? `${f.folder}/${f.name}` : f.name;
@@ -3548,11 +3559,11 @@ var __plugin = (function(exports, vue) {
 			return () => document.removeEventListener("visibilitychange", fn);
 		}
 	};
-	/** Whether a picture of it can be made without being asked to: it is one, or a model, and not a huge one. */
+	/** Whether it is looked into without being asked to: for the picture of a picture or a model, for the length of a sound. Not a huge one. */
 	function canMake(entry) {
 		if (entry.kind !== "file" || entry.look !== "none" || entry.info?.failed || !entry.size) return false;
 		const kind = kindOf(entry.name);
-		return kind === "image" && entry.size <= 60 * MIB$1 || kind === "model" && entry.size <= 80 * MIB$1;
+		return kind === "image" && entry.size <= 60 * MIB$1 || kind === "model" && entry.size <= 80 * MIB$1 || kind === "audio" && entry.size <= 8 * MIB$1;
 	}
 	function createThumbs(options) {
 		const { host } = options;
@@ -4493,9 +4504,9 @@ var __plugin = (function(exports, vue) {
 	var _hoisted_6$18 = ["aria-label"];
 	var _hoisted_7$15 = ["title"];
 	var _hoisted_8$15 = { class: "m-row__m" };
-	var _hoisted_9$10 = { class: "m-row__t" };
-	var _hoisted_10$9 = { class: "m-cut" };
-	var _hoisted_11$8 = { class: "m-row__s" };
+	var _hoisted_9$11 = { class: "m-row__t" };
+	var _hoisted_10$10 = { class: "m-cut" };
+	var _hoisted_11$7 = { class: "m-row__s" };
 	var _hoisted_12$7 = { class: "m-row__e" };
 	var SETTLE$1 = 200;
 	var AssetDetails_vue_vue_type_script_setup_true_lang_default = /*@__PURE__*/ (0, vue.defineComponent)({
@@ -4667,7 +4678,7 @@ var __plugin = (function(exports, vue) {
 						key: v.id,
 						class: "m-row m-row--flat is-two",
 						title: (0, vue.unref)(exactly)(v.at)
-					}, [(0, vue.createElementVNode)("span", _hoisted_8$15, [(0, vue.createElementVNode)("span", _hoisted_9$10, [(0, vue.createElementVNode)("span", _hoisted_10$9, (0, vue.toDisplayString)((0, vue.unref)(agoFirst)(v.at, (0, vue.unref)(now))), 1)]), (0, vue.createElementVNode)("span", _hoisted_11$8, (0, vue.toDisplayString)([v.by, (0, vue.unref)(formatSize)(v.size)].filter(Boolean).join(" · ")), 1)]), (0, vue.createElementVNode)("span", _hoisted_12$7, [v.current ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$1).current), 1)], 64)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 1 }, [(0, vue.unref)(host).savePlaces().length ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
+					}, [(0, vue.createElementVNode)("span", _hoisted_8$15, [(0, vue.createElementVNode)("span", _hoisted_9$11, [(0, vue.createElementVNode)("span", _hoisted_10$10, (0, vue.toDisplayString)((0, vue.unref)(agoFirst)(v.at, (0, vue.unref)(now))), 1)]), (0, vue.createElementVNode)("span", _hoisted_11$7, (0, vue.toDisplayString)([v.by, (0, vue.unref)(formatSize)(v.size)].filter(Boolean).join(" · ")), 1)]), (0, vue.createElementVNode)("span", _hoisted_12$7, [v.current ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings$1).current), 1)], 64)) : ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 1 }, [(0, vue.unref)(host).savePlaces().length ? ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(IconButton)), {
 						key: 0,
 						label: (0, vue.unref)(strings$1).saveVersion((0, vue.unref)(ago)(v.at, (0, vue.unref)(now))),
 						onClick: ($event) => save(v, $event.currentTarget)
@@ -6187,8 +6198,8 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 			const playing = (0, vue.ref)(false);
 			const length = (0, vue.computed)(() => clips.value[clip.value]?.duration ?? 0);
 			const paint = () => view?.setColors(resolveTokens({
-				ground: "--bg-inset",
-				line: "--line",
+				ground: "--ab-ground",
+				line: "--ab-ground-line",
 				accent: "--accent"
 			}));
 			async function ready() {
@@ -6330,7 +6341,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 					(0, vue.createElementVNode)("div", {
 						ref_key: "stage",
 						ref: stage,
-						class: "ab-stage",
+						class: "ab-stage is-model",
 						tabindex: "0",
 						role: "group",
 						"aria-label": (0, vue.unref)(strings).modelStage(__props.file.name),
@@ -6659,7 +6670,9 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		key: 4,
 		class: "ab-pkg__icon"
 	};
-	var _hoisted_8$14 = { class: "ab-pkg__size tabular" };
+	var _hoisted_8$14 = { class: "ab-pkg__name" };
+	var _hoisted_9$10 = ["title"];
+	var _hoisted_10$9 = { class: "ab-pkg__size tabular" };
 	/**
 	* The files of a package, folders open. With `ticked` they are chosen here, a folder with all that shows in it; without, they are
 	* only looked at, with the pictures Unity made. Only the rows in view are drawn.
@@ -6885,12 +6898,15 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 							key: 1,
 							name: ICONS[(0, vue.unref)(kindOf)(n.name)]
 						}, null, 8, ["name"]))])),
-						(0, vue.createVNode)(FileName_default, {
-							class: "ab-pkg__name",
+						(0, vue.createElementVNode)("span", _hoisted_8$14, [(0, vue.createVNode)(FileName_default, {
 							name: n.name,
 							title: n.id
-						}, null, 8, ["name", "title"]),
-						(0, vue.createElementVNode)("span", _hoisted_8$14, (0, vue.toDisplayString)((0, vue.unref)(formatSize)(n.bytes)), 1)
+						}, null, 8, ["name", "title"]), n.file?.was ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("span", {
+							key: 0,
+							class: "ab-pkg__was m-cut",
+							title: n.file.was
+						}, (0, vue.toDisplayString)((0, vue.unref)(strings$2).was(n.file.was)), 9, _hoisted_9$10)) : (0, vue.createCommentVNode)("v-if", true)]),
+						(0, vue.createElementVNode)("span", _hoisted_10$9, (0, vue.toDisplayString)((0, vue.unref)(formatSize)(n.bytes)), 1)
 					], 14, _hoisted_3$27);
 				}), 128))], 4))], 42, _hoisted_1$33);
 			};
@@ -7131,24 +7147,23 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		key: 1,
 		class: "ab-kind"
 	};
-	var _hoisted_3$24 = { class: "ab-stage ab-note" };
-	var _hoisted_4$19 = {
+	var _hoisted_3$24 = {
 		key: 0,
 		class: "ab-note__load"
 	};
-	var _hoisted_5$16 = ["aria-label", "aria-valuenow"];
-	var _hoisted_6$15 = { class: "tabular" };
-	var _hoisted_7$13 = {
+	var _hoisted_4$19 = ["aria-label", "aria-valuenow"];
+	var _hoisted_5$16 = { class: "tabular" };
+	var _hoisted_6$15 = {
 		class: "ab-note__text selectable",
 		role: "alert"
 	};
-	var _hoisted_8$13 = { class: "ab-note__text" };
-	var _hoisted_9$9 = {
+	var _hoisted_7$13 = { class: "ab-note__text" };
+	var _hoisted_8$13 = {
 		key: 3,
 		class: "ab-note__text"
 	};
-	var _hoisted_10$8 = { class: "ab-foot" };
-	var _hoisted_11$7 = { class: "m-cut tabular" };
+	var _hoisted_9$9 = { class: "ab-foot" };
+	var _hoisted_10$8 = { class: "m-cut tabular" };
 	/**
 	* A file as it looks or sounds. Fetches it, shows how far that is, and hands it to the preview of its kind, which
 	* stays while files of that kind are switched: what shows is replaced only when the next one is ready.
@@ -7344,7 +7359,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 					"active",
 					"importable"
 				])) : (0, vue.createCommentVNode)("v-if", true), away.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_2$27, [
-					(0, vue.createElementVNode)("div", _hoisted_3$24, [state.value === "loading" && late.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_4$19, [(0, vue.createElementVNode)("span", {
+					(0, vue.createElementVNode)("div", { class: (0, vue.normalizeClass)(["ab-stage ab-note", { "is-model": __props.kind === "model" }]) }, [state.value === "loading" && late.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_3$24, [(0, vue.createElementVNode)("span", {
 						class: "ab-note__line",
 						role: "progressbar",
 						"aria-label": (0, vue.unref)(strings).loading,
@@ -7354,21 +7369,21 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 					}, [(0, vue.createElementVNode)("span", {
 						class: "ab-note__done",
 						style: (0, vue.normalizeStyle)({ transform: `scaleX(${fetched.value ? 1 : share.value})` })
-					}, null, 4)], 8, _hoisted_5$16), (0, vue.createElementVNode)("span", _hoisted_6$15, (0, vue.toDisplayString)(fetched.value ? (0, vue.unref)(strings).opening : (0, vue.unref)(strings).loaded((0, vue.unref)(formatSize)(done.value), (0, vue.unref)(formatSize)(total.value))), 1)])) : state.value === "failed" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 1 }, [(0, vue.createElementVNode)("p", _hoisted_7$13, (0, vue.toDisplayString)(message.value), 1), ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
+					}, null, 4)], 8, _hoisted_4$19), (0, vue.createElementVNode)("span", _hoisted_5$16, (0, vue.toDisplayString)(fetched.value ? (0, vue.unref)(strings).opening : (0, vue.unref)(strings).loaded((0, vue.unref)(formatSize)(done.value), (0, vue.unref)(formatSize)(total.value))), 1)])) : state.value === "failed" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 1 }, [(0, vue.createElementVNode)("p", _hoisted_6$15, (0, vue.toDisplayString)(message.value), 1), ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
 						size: "sm",
 						onClick: again
 					}, {
 						default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings).retry), 1)]),
 						_: 1
-					}))], 64)) : state.value === "large" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 2 }, [(0, vue.createElementVNode)("p", _hoisted_8$13, (0, vue.toDisplayString)((0, vue.unref)(strings).large((0, vue.unref)(formatSize)(__props.size))), 1), ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
+					}))], 64)) : state.value === "large" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 2 }, [(0, vue.createElementVNode)("p", _hoisted_7$13, (0, vue.toDisplayString)((0, vue.unref)(strings).large((0, vue.unref)(formatSize)(__props.size))), 1), ((0, vue.openBlock)(), (0, vue.createBlock)((0, vue.resolveDynamicComponent)((0, vue.unref)(Button)), {
 						size: "sm",
 						onClick: again
 					}, {
 						default: (0, vue.withCtx)(() => [(0, vue.createTextVNode)((0, vue.toDisplayString)((0, vue.unref)(strings).loadPreview), 1)]),
 						_: 1
-					}))], 64)) : state.value === "none" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_9$9, (0, vue.toDisplayString)((0, vue.unref)(strings).noPreview((0, vue.unref)(extension)(__props.name))), 1)) : (0, vue.createCommentVNode)("v-if", true)]),
+					}))], 64)) : state.value === "none" ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("p", _hoisted_8$13, (0, vue.toDisplayString)((0, vue.unref)(strings).noPreview((0, vue.unref)(extension)(__props.name))), 1)) : (0, vue.createCommentVNode)("v-if", true)], 2),
 					(0, vue.createCommentVNode)(" The bar is there from the start, so the stage does not jump when the preview comes. "),
-					(0, vue.createElementVNode)("footer", _hoisted_10$8, [(0, vue.createElementVNode)("span", _hoisted_11$7, (0, vue.toDisplayString)((0, vue.unref)(formatSize)(__props.size)), 1)])
+					(0, vue.createElementVNode)("footer", _hoisted_9$9, [(0, vue.createElementVNode)("span", _hoisted_10$8, (0, vue.toDisplayString)((0, vue.unref)(formatSize)(__props.size)), 1)])
 				])) : (0, vue.createCommentVNode)("v-if", true)], 8, _hoisted_1$29);
 			};
 		}
@@ -9025,7 +9040,8 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		__name: "ShareDialog",
 		props: {
 			open: { type: Boolean },
-			collectionKey: {}
+			collectionKey: {},
+			settings: { type: Boolean }
 		},
 		emits: ["close"],
 		setup(__props, { emit: __emit }) {
@@ -9042,6 +9058,8 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 			const problem = (0, vue.ref)(null);
 			const trash = (0, vue.ref)(false);
 			const lastManager = (0, vue.ref)(false);
+			/** Kept while it closes. */
+			const asSettings = (0, vue.ref)(false);
 			const cancelBox = (0, vue.ref)(null);
 			const name = (0, vue.ref)("");
 			const description = (0, vue.ref)("");
@@ -9065,6 +9083,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 			(0, vue.watch)(() => [props.collectionKey, props.open], ([, open]) => {
 				if (!open) return;
 				step.value = "main";
+				asSettings.value = !!props.settings;
 				busy.value = trash.value = editing.name = editing.description = false;
 				problem.value = nameProblem.value = descriptionProblem.value = null;
 				reset();
@@ -9122,7 +9141,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 				if (!c) return "";
 				if (step.value === "leave") return strings$1.leaveTitle(c.name);
 				if (step.value === "remove") return cloud.value ? strings$1.deleteTitle(c.name) : strings$1.unlistTitle(c.name);
-				if (!cloud.value) return c.name;
+				if (!cloud.value || asSettings.value) return c.name;
 				return manages.value ? strings$1.share(c.name) : strings$1.peopleIn(c.name);
 			});
 			const removeBody = (0, vue.computed)(() => {
@@ -11310,7 +11329,9 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		(0, vue.onBeforeUnmount)(() => thumb.value?.release());
 		return {
 			url: (0, vue.computed)(() => thumb.value?.url.value ?? null),
-			info: (0, vue.computed)(() => entry().info ?? thumb.value?.info.value ?? null)
+			info: (0, vue.computed)(() => entry().info ?? thumb.value?.info.value ?? null),
+			/** Its picture is still to come. A sound is only looked into for its length. */
+			waiting: (0, vue.computed)(() => !!thumb.value?.busy.value && kindOf(entry().name) !== "audio")
 		};
 	}
 	// plugins/asset-browser/src/shell/FileRow.vue?vue&type=script&setup=true&lang.ts
@@ -11343,7 +11364,10 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 			const detail = (0, vue.computed)(() => folder.value ? strings$3.files(props.files) : detailOf(props.entry, info.value, true));
 			return (_ctx, _cache) => {
 				return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", _hoisted_1$11, [
-					(0, vue.createElementVNode)("span", { class: (0, vue.normalizeClass)(["ab-row__pic", { "is-pic": (0, vue.unref)(url) }]) }, [folder.value ? ((0, vue.openBlock)(), (0, vue.createBlock)(FolderIcon_default, { key: 0 })) : (0, vue.unref)(url) ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("img", {
+					(0, vue.createElementVNode)("span", { class: (0, vue.normalizeClass)(["ab-row__pic", {
+						"is-pic": (0, vue.unref)(url),
+						"is-model": (0, vue.unref)(url) && (0, vue.unref)(kindOf)(__props.entry.name) === "model"
+					}]) }, [folder.value ? ((0, vue.openBlock)(), (0, vue.createBlock)(FolderIcon_default, { key: 0 })) : (0, vue.unref)(url) ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("img", {
 						key: 1,
 						src: (0, vue.unref)(url),
 						alt: "",
@@ -11385,7 +11409,8 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		},
 		setup(__props) {
 			const props = __props;
-			const { url, info } = useThumb(() => props.collectionKey, () => props.entry);
+			const { url, info, waiting } = useThumb(() => props.collectionKey, () => props.entry);
+			const kind = (0, vue.computed)(() => kindOf(props.entry.name));
 			const detail = (0, vue.computed)(() => detailOf(props.entry, info.value));
 			return (_ctx, _cache) => {
 				return (0, vue.openBlock)(), (0, vue.createElementBlock)("div", {
@@ -11393,7 +11418,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 					title: __props.entry.name
 				}, [
 					(0, vue.createElementVNode)("div", {
-						class: "ab-tile__pic",
+						class: (0, vue.normalizeClass)(["ab-tile__pic", { "is-model": kind.value === "model" }]),
 						style: (0, vue.normalizeStyle)({ height: `${__props.picture}px` })
 					}, [(0, vue.unref)(url) ? ((0, vue.openBlock)(), (0, vue.createElementBlock)("img", {
 						key: 0,
@@ -11403,9 +11428,9 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 						decoding: "async"
 					}, null, 8, _hoisted_2$10)) : ((0, vue.openBlock)(), (0, vue.createBlock)(Icon_default, {
 						key: 1,
-						name: (0, vue.unref)(KIND_ICON)[(0, vue.unref)(kindOf)(__props.entry.name)],
-						class: "ab-tile__icon"
-					}, null, 8, ["name"]))], 4),
+						name: (0, vue.unref)(KIND_ICON)[kind.value],
+						class: (0, vue.normalizeClass)(["ab-tile__icon", { "is-waiting": (0, vue.unref)(waiting) }])
+					}, null, 8, ["name", "class"]))], 6),
 					!__props.naming ? ((0, vue.openBlock)(), (0, vue.createBlock)(FileName_default, {
 						key: 0,
 						name: __props.entry.name,
@@ -13273,9 +13298,9 @@ onDown(e) {
 				several.value = false;
 			}, { flush: "sync" });
 			const beside = (0, vue.computed)(() => pane.value && !file.value && picked.value.length > 0 && !several.value && !(cover.value && finger.value));
+			/** As Escape does. The next click shows the next file: whether it is shown at all is in the menu of the view. */
 			function closePane() {
-				if (cover.value) selection.clear();
-				else pane.value = false;
+				selection.clear();
 				focusFiles();
 			}
 			const { onDown } = useDouble(host, (i) => shown.value[i] ?? null, open, (e) => {
@@ -13398,7 +13423,7 @@ onDown(e) {
 				else if (name === "save") actions.saveFrom(at, contents.value?.children(null) ?? []);
 				else if (name === "reveal") actions.reveal(null);
 				else if (name === "refresh") again();
-				else dialog.value = name === "settings" ? "share" : name;
+				else dialog.value = name;
 			}
 			function show(made) {
 				dialog.value = null;
@@ -13749,10 +13774,15 @@ onDown(e) {
 						onMade: show
 					}, null, 8, ["open", "start"]),
 					key.value && collection.value ? ((0, vue.openBlock)(), (0, vue.createElementBlock)(vue.Fragment, { key: 0 }, [(0, vue.createVNode)(ShareDialog_default, {
-						open: dialog.value === "share",
+						open: dialog.value === "share" || dialog.value === "settings",
+						settings: dialog.value === "settings",
 						"collection-key": key.value,
 						onClose: _cache[27] || (_cache[27] = ($event) => dialog.value = null)
-					}, null, 8, ["open", "collection-key"]), (0, vue.createVNode)(DeletedDialog_default, {
+					}, null, 8, [
+						"open",
+						"settings",
+						"collection-key"
+					]), (0, vue.createVNode)(DeletedDialog_default, {
 						open: dialog.value === "deleted",
 						"collection-key": key.value,
 						onClose: _cache[28] || (_cache[28] = ($event) => dialog.value = null)

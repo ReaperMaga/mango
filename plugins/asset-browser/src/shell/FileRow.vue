@@ -19,7 +19,7 @@ const detail = computed(() => (folder.value ? strings.files(props.files) : detai
 
 <template>
   <div class="ab-cols ab-row">
-    <span class="ab-row__pic" :class="{ 'is-pic': url }">
+    <span class="ab-row__pic" :class="{ 'is-pic': url, 'is-model': url && kindOf(entry.name) === 'model' }">
       <FolderIcon v-if="folder" />
       <img v-else-if="url" :src="url" alt="" draggable="false" decoding="async">
       <Icon v-else :name="KIND_ICON[kindOf(entry.name)]" />
@@ -40,6 +40,7 @@ const detail = computed(() => (folder.value ? strings.files(props.files) : detai
 .ab-row { height: 100%; color: var(--fg-subtle); font-size: var(--text-xs); line-height: var(--lh-xs); }
 .ab-row__pic { display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--radius-xs); overflow: hidden; }
 .ab-row__pic.is-pic { background: var(--bg-inset); }
+.ab-row__pic.is-model { background: var(--ab-ground); }
 .ab-row__pic img { width: 20px; height: 20px; object-fit: contain; }
 .ab-row__name { display: flex; align-items: baseline; gap: 8px; min-width: 0; color: var(--fg); font-size: var(--text-sm); line-height: var(--lh-sm); }
 .ab-row__where { flex: 1 1000 auto; min-width: 0; color: var(--fg-subtle); font-size: var(--text-xs); }

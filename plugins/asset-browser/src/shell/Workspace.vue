@@ -218,9 +218,9 @@ function endSeveral() {
 watch(() => selection.ids.value.size, (n, was) => { if (!n && was) several.value = false })
 watch([place, file], () => { several.value = false }, { flush: 'sync' })
 const beside = computed(() => pane.value && !file.value && picked.value.length > 0 && !several.value && !(cover.value && finger.value))
+/** As Escape does. The next click shows the next file: whether it is shown at all is in the menu of the view. */
 function closePane() {
-  if (cover.value) selection.clear()
-  else pane.value = false
+  selection.clear()
   focusFiles()
 }
 const { onDown } = useDouble(host, i => shown.value[i] ?? null, open, (e) => {
@@ -298,7 +298,7 @@ async function rename(e: Entry, name: string) {
   if (key.value && await store.rename(key.value, e.id, name)) void nextTick(() => grid.value?.reveal(selection.active.value))
 }
 
-const dialog = ref<'share' | 'deleted' | 'new' | null>(null)
+const dialog = ref<'share' | 'settings' | 'deleted' | 'new' | null>(null)
 /** Chosen on the start screen. */
 const startIn = ref<PlaceId>()
 function create(place: PlaceId) {
@@ -311,7 +311,7 @@ function act(name: 'folder' | 'deleted' | 'save' | 'settings' | 'reveal' | 'refr
   else if (name === 'save') actions.saveFrom(at, contents.value?.children(null) ?? [])
   else if (name === 'reveal') void actions.reveal(null)
   else if (name === 'refresh') again()
-  else dialog.value = name === 'settings' ? 'share' : name
+  else dialog.value = name
 }
 function show(made: string) {
   dialog.value = null
@@ -533,7 +533,7 @@ watch([what, grid], ([now, there]) => {
     <TakenDialog :names="taken?.names ?? null" :of="taken?.of ?? 0" @answer="answer" />
     <NewCollectionDialog :open="dialog === 'new'" :start="startIn" @close="dialog = null" @made="show" />
     <template v-if="key && collection">
-      <ShareDialog :open="dialog === 'share'" :collection-key="key" @close="dialog = null" />
+      <ShareDialog :open="dialog === 'share' || dialog === 'settings'" :settings="dialog === 'settings'" :collection-key="key" @close="dialog = null" />
       <DeletedDialog :open="dialog === 'deleted'" :collection-key="key" @close="dialog = null" />
     </template>
   </div>

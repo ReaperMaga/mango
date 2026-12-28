@@ -211,19 +211,21 @@ test('a server that is away is asked again', async (t) => {
 })
 
 test('missing thumbnails are made one at a time and shared by those who may', async (t) => {
-  const tree = [entry('a', { name: 'a.png' }), entry('b', { name: 'b.glb' }), entry('c', { name: 'c.wav' }), entry('d', { name: 'd.png', size: 61 * 1024 * 1024 })]
+  const tree = [entry('a', { name: 'a.png' }), entry('b', { name: 'b.glb' }), entry('c', { name: 'c.wav' }), entry('d', { name: 'd.png', size: 61 * 1024 * 1024 }), entry('f', { name: 'f.wav', size: 9 * 1024 * 1024 })]
   const s = await setUp(t, tree)
   let at = 0
   let most = 0
-  const { thumbs, looked } = thumbsOf(t, s, { look: async () => { most = Math.max(most, ++at); await tick(5); at--; return { info: { width: 4 }, thumb: new Blob(['m']) } } })
+  const { thumbs, looked } = thumbsOf(t, s, { look: async ({ name }) => { most = Math.max(most, ++at); await tick(5); at--; return name.endsWith('.wav') ? { info: { duration: 2 }, thumb: null } : { info: { width: 4 }, thumb: new Blob(['m']) } } })
   thumbs.pause()
   const asked = tree.map(e => thumbs.ask(G, e))
   await tick(20)
   assert.deepEqual(looked, [], 'not while something is being opened')
   thumbs.resume()
-  await until(() => s.source.looks.length === 2)
+  await until(() => s.source.looks.length === 3)
   await tick(5)
-  assert.deepEqual([looked, most, asked.map(a => !!a.url.value)], [['b.glb', 'a.png'], 1, [true, true, false, false]])
+  assert.deepEqual([looked, most, asked.map(a => !!a.url.value)], [['c.wav', 'b.glb', 'a.png'], 1, [true, true, false, false, false]])
+  const c = s.store.contents.value!.entry('c')!
+  assert.deepEqual([c.look, c.info], ['info', { duration: 2 }], 'of a sound, how long it is')
   const a = s.store.contents.value!.entry('a')!
   assert.deepEqual([a.look, a.info], ['thumb', { width: 4 }])
 
@@ -233,7 +235,7 @@ test('missing thumbnails are made one at a time and shared by those who may', as
   const e = thumbs.ask(G, entry('e', { name: 'e.png' }))
   await until(() => e.url.value)
   await tick(5)
-  assert.equal(s.source.looks.length, 2, 'only shown, not saved')
+  assert.equal(s.source.looks.length, 3, 'only shown, not saved')
 })
 
 test('what cannot be opened is remembered; a viewer that hangs holds nobody up; a lost connection says nothing about the file', async (t) => {

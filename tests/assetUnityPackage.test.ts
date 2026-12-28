@@ -60,6 +60,8 @@ test('no two files get one name, and none is left out silently', async () => {
   const p = await listPackage(input(packed([...same, { path: 'Assets/crate (2).png', content: 'x', guid: '5' }])))
   assert.equal(new Set(p.files.map(f => f.path.toLowerCase())).size, 5)
   assert.ok(p.files.some(f => f.path.toLowerCase() === 'crate.png/inside.txt') && !p.files.some(f => f.path.toLowerCase() === 'crate.png'))
+  const named = await listPackage(input(packed([file('Assets/Con.txt'), file('Assets/fine.txt'), file('Assets/a:b/c.txt'), file('Assets/gpj.\u202Eexe'), { ...file('Assets/fine.txt'), guid: 'other' }])))
+  assert.deepEqual(named.files.map(f => [f.path, f.was]), [['Con-.txt', 'Con.txt'], ['fine.txt', undefined], ['a-b/c.txt', 'a:b/c.txt'], ['gpj.-exe', 'gpj.\ufffdexe'], ['fine (2).txt', 'fine.txt']], 'and it says what they were called')
   const nameless = await listPackage(gz([{ name: 'abc/asset', content: Buffer.from('x') }]))
   assert.deepEqual([nameless.files[0]!.path, nameless.changed], ['abc', 1])
   // Thousands of the same name take no longer than thousands of others.

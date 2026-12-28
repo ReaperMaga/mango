@@ -42,7 +42,7 @@ const time = ref(0)
 const playing = ref(false)
 const length = computed(() => clips.value[clip.value]?.duration ?? 0)
 
-const paint = () => view?.setColors(resolveTokens({ ground: '--bg-inset', line: '--line', accent: '--accent' }))
+const paint = () => view?.setColors(resolveTokens({ ground: '--ab-ground', line: '--ab-ground-line', accent: '--accent' }))
 
 async function ready(): Promise<ModelView | null> {
   if (view) return view
@@ -168,7 +168,7 @@ function onKey(e: KeyboardEvent) {
 
 <template>
   <div class="ab-kind" @keydown="onKey">
-    <div ref="stage" class="ab-stage" tabindex="0" role="group" :aria-label="strings.modelStage(file.name)" @pointerdown="stage?.focus({ preventScroll: true })">
+    <div ref="stage" class="ab-stage is-model" tabindex="0" role="group" :aria-label="strings.modelStage(file.name)" @pointerdown="stage?.focus({ preventScroll: true })">
       <div ref="canvas" class="ab-model__canvas" />
       <p v-if="missing.length" class="ab-model__missing m-cut" :title="missing.join('\n')">{{ strings.missing(missing.length) }}</p>
     </div>

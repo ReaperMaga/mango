@@ -1,4 +1,4 @@
-/* Built from src/ by `pnpm plugins:build`. Do not edit. 4c1f99831e1404b9508020f73f7ae878 */
+/* Built from src/ by `pnpm plugins:build`. Do not edit. 8b3cf3c15308e1ae3ceead0fb89e5a07 */
 .ab-details[data-v-2765ef30] { min-width: 0;
 }
 .ab-details__versions[data-v-2765ef30] { margin-top: 12px;
@@ -106,6 +106,11 @@
 }
 .ab-pkg__icon[data-v-29d8ee4a] { display: grid; place-items: center; color: var(--fg-subtle);
 }
+.ab-pkg__name[data-v-29d8ee4a] { display: flex; align-items: baseline; gap: 8px; min-width: 0;
+}
+/* It gives way before the name does. */
+.ab-pkg__was[data-v-29d8ee4a] { flex: 0 100 auto; min-width: 0; color: var(--fg-subtle); font-size: var(--text-xs);
+}
 .ab-pkg__size[data-v-29d8ee4a] { color: var(--fg-subtle); font-size: var(--text-xs); white-space: nowrap;
 }
 /* Looked at: room for the pictures. */
@@ -130,12 +135,17 @@
 }
 .ab-pack__sum[data-v-94e972b2] { flex: 1;
 }
+/* Behind models. A white one has to stand out in the light theme, too. */
+:root { --ab-ground: var(--bg-inset); --ab-ground-line: var(--line); }
+:root[data-theme='light'] { --ab-ground: color-mix(in oklab, var(--bg-inset), var(--fg) 12%); --ab-ground-line: color-mix(in oklab, var(--bg-inset), var(--fg) 30%); }
+
 /* The frame every preview shares: a stage, and one or two 40px bars under it. */
 .ab-preview { position: relative; flex: 1; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; }
 .ab-kind { position: absolute; inset: 0; display: flex; flex-direction: column; }
 /* Keeps its size, so nothing is measured anew when it comes back. */
 .ab-kind.is-away { visibility: hidden; }
 .ab-stage { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: var(--bg-inset); }
+.ab-stage.is-model { background: var(--ab-ground); }
 .ab-stage:focus-visible, .ab-stage :focus-visible { outline-offset: -2px; border-radius: 0; }
 .ab-foot { flex: none; display: flex; align-items: center; gap: 2px; min-width: 0; height: var(--h-bar); padding: 0 8px 0 16px; border-top: 1px solid var(--line-soft); color: var(--fg-subtle); font-size: var(--text-xs); line-height: var(--lh-xs); }
 /* One that starts with a button: its icon, not its box, stands at 16px. */
@@ -456,6 +466,8 @@ to { opacity: 0.45;
 }
 .ab-row__pic.is-pic[data-v-770c6abb] { background: var(--bg-inset);
 }
+.ab-row__pic.is-model[data-v-770c6abb] { background: var(--ab-ground);
+}
 .ab-row__pic img[data-v-770c6abb] { width: 20px; height: 20px; object-fit: contain;
 }
 .ab-row__name[data-v-770c6abb] { display: flex; align-items: baseline; gap: 8px; min-width: 0; color: var(--fg); font-size: var(--text-sm); line-height: var(--lh-sm);
@@ -467,9 +479,18 @@ to { opacity: 0.45;
 }
 .ab-tile__pic[data-v-7bd25113] { flex: none; display: grid; place-items: center; margin-bottom: 6px; border-radius: var(--radius-sm); background: var(--bg-inset); overflow: hidden;
 }
+.ab-tile__pic.is-model[data-v-7bd25113] { background: var(--ab-ground);
+}
 .ab-tile__pic img[data-v-7bd25113] { width: 100%; height: 100%; object-fit: contain;
 }
 .ab-tile__icon[data-v-7bd25113] { width: 24px; height: 24px; stroke-width: 1.5; color: var(--fg-subtle);
+}
+/* A picture is on its way: nothing at first, as most are there at once, then a faint sign of it. */
+.ab-tile__icon.is-waiting[data-v-7bd25113] { opacity: 0; animation: ab-tile-wait-7bd25113 var(--dur-med) var(--ease-out) 400ms forwards;
+}
+@keyframes ab-tile-wait-7bd25113 {
+to { opacity: 0.35;
+}
 }
 .ab-tile__name[data-v-7bd25113] { font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--fg);
 }

@@ -460,6 +460,7 @@ export const unity: Unity = {
   goesTo: 'Kommt nach',
   all: 'Alle auswählen',
   chosen: (n, of, size) => (n ? `${n === of ? files(n) : `${num(n)} von ${files(of)}`}, ${size}` : 'Nichts ausgewählt'),
+  was: name => `vorher ${name}`,
   changedNames: n => (n === 1 ? '1 Name wird geändert, damit er auf jedem System funktioniert.' : `${num(n)} Namen werden geändert, damit sie auf jedem System funktionieren.`),
   empty: 'In diesem Paket sind keine Dateien.',
   importFiles: n => (n ? `${files(n)} importieren` : 'Importieren'),
