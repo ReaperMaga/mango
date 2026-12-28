@@ -1,4 +1,4 @@
-/* Built from src/ by `pnpm plugins:build`. Do not edit. 47f82b2e3c08e65fe2474f344201ea83 */
+/* Built from src/ by `pnpm plugins:build`. Do not edit. 7f0cdf14c23022585492dc90393f09f9 */
 (function() {
 	// node_modules/.pnpm/three@0.188.0/node_modules/three/build/three.core.js
 	var De$1 = `attached`;

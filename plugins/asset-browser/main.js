@@ -1,4 +1,4 @@
-/* Built from src/ by `pnpm plugins:build`. Do not edit. 47f82b2e3c08e65fe2474f344201ea83 */
+/* Built from src/ by `pnpm plugins:build`. Do not edit. 7f0cdf14c23022585492dc90393f09f9 */
 
 let active = null
 
@@ -4757,7 +4757,9 @@ var __plugin = (function(exports, vue) {
 		probe.remove();
 		return out;
 	}
-	/** Calls `changed` after the theme, the colour scheme or a token on the root became another. Returns how to stop. */
+	/** How much larger the person has text than it is by itself. */
+	var textScale = () => Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--text-scale")) || 1;
+	/** Calls `changed` after the theme, the colour scheme, the size of text or a token on the root became another. Returns how to stop. */
 	function watchTheme(changed) {
 		let frame = 0;
 		const seen = new MutationObserver(() => {
@@ -4769,6 +4771,7 @@ var __plugin = (function(exports, vue) {
 			attributeFilter: [
 				"data-theme",
 				"data-scheme",
+				"data-text-size",
 				"style",
 				"class"
 			]
@@ -11647,7 +11650,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		m: 144,
 		l: 216
 	};
-	var TILE_TEXT = 42;
+	var tileText = (scale) => 6 + Math.ceil(20 * scale) + Math.ceil(16 * scale);
 	function section(first, count, width, least, height, gap, top) {
 		const room = Math.max(0, width - EDGE);
 		const cols = Math.max(1, Math.floor((room + gap) / (least + gap)));
@@ -11672,7 +11675,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		const everything = of.folders + of.files;
 		const folders = list ? section(0, of.folders, width, Infinity, () => row, 0, 0) : section(0, of.folders, width, FOLDER_W, () => folder, GAP, EDGE);
 		const below = bottomOf(folders) + (list || !of.folders ? 0 : EDGE);
-		const files = list ? section(of.folders, of.files, width, Infinity, () => row, 0, below) : section(of.folders, of.files, width, PICTURE[size] + 16, (w) => w + TILE_TEXT, GAP, below);
+		const files = list ? section(of.folders, of.files, width, Infinity, () => row, 0, below) : section(of.folders, of.files, width, PICTURE[size] + 16, (w) => w + tileText(of.scale ?? 1), GAP, below);
 		const sections = [folders, files].filter((s) => s.count);
 		const sectionOf = (index) => index < of.folders ? folders : files;
 		const colX = (s, col) => EDGE + col * (s.w + s.gap);
@@ -11928,6 +11931,10 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 			const width = (0, vue.ref)(0);
 			const view = (0, vue.ref)(0);
 			const top = (0, vue.ref)(0);
+			const scale = (0, vue.ref)(textScale());
+			(0, vue.onBeforeUnmount)(watchTheme(() => {
+				scale.value = textScale();
+			}));
 			const folders = (0, vue.computed)(() => {
 				let [a, b] = [0, props.entries.length];
 				while (a < b) {
@@ -11943,7 +11950,8 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 				width: width.value,
 				mode: props.mode,
 				size: props.size,
-				touch: !!props.touch
+				touch: !!props.touch,
+				scale: scale.value
 			}));
 			/** More than is seen, so a quick scroll finds tiles there; less for large ones, whose number counts. */
 			const slots = (0, vue.computed)(() => layout.value.slots(view.value + 320));

@@ -40,3 +40,11 @@ test('arrows go through folders and files as they stand', () => {
   assert.equal(list.step(0, 'ArrowDown', 700), 1)
   assert.equal(grid(0, 0).step(-1, 'Home', 700), -1)
 })
+
+test('a tile has room for its two lines in every size of text', () => {
+  const height = (scale?: number) => layoutOf({ folders: 0, files: 1, width: 600, mode: 'grid', size: 'm', scale }).rect(0).h
+  const w = layoutOf({ folders: 0, files: 1, width: 600, mode: 'grid', size: 'm' }).rect(0).w
+  // Around the picture 8 on each side, 6 under it, then a line of 20 and one of 16.
+  assert.equal(height(), w + 6 + 36)
+  for (const scale of [0.92, 1.08, 1.16]) assert.ok(height(scale) >= w + 6 + 36 * scale, String(scale))
+})
