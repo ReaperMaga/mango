@@ -2,6 +2,24 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.70.0
+
+### Orchestrator
+
+- Choose **[Office](./guide/orchestrator#office)** beside Graph to see your team at work in a live 3D office. Workers and reviewers have separate sections, and the room grows with the team.
+- Select a desk to see recent activity, inspect a step, open a chat or address a message to that person.
+
+### Planner 1.3.0
+
+- Move a folder and its contents to a Planner server in one step.
+- Preview an AI draft as a formatted page. Edit headings, lists, tables and databases in place, then apply the draft as one undoable change.
+
+### Asset Browser 1.1.1
+
+- Folder names now appear in full when they fit on one line.
+
+Update [Planner and Asset Browser](./guide/features#plugins) in **Settings > Plugins**.
+
 ## 0.69.0
 
 ### Planner
