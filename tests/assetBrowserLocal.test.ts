@@ -23,9 +23,12 @@ function setUp() {
     files,
     calls,
     hold: false,
+    /** What every command is refused with, as Tauri does it: a bare string. */
+    refuse: null as string | null,
     progress: (p: unknown) => progress(p),
     async call(command: string, args: any): Promise<unknown> {
       calls.push([command, args])
+      if (s.refuse) throw s.refuse
       switch (command) {
         case 'assets_folders': return [{ id: 'l1', name: 'Mine', dir: '/art', managed: false, missing: false }]
         case 'assets_list': return { files: [...files].map(([path, f]) => ({ path, look: null, ...f })), more: false }
@@ -50,6 +53,7 @@ function setUp() {
           out.set(head, 4)
           return out.buffer
         }
+        case 'assets_guids': return { [args.guids[0]]: ['Props/x.mat.meta'] }
         default: return null
       }
     },
@@ -139,6 +143,18 @@ test('reading in pieces of 16 MiB, and thumbnails', async () => {
   assert.deepEqual([...(await source.thumbs('l1', [entries[1]!])).keys()], ['Props/crate.png'])
   await source.look('l1', entries[1]!, { info: { width: 1 }, thumb: new Blob(['hi']) })
   assert.deepEqual([s.calls.at(-1)![1].thumb, s.calls.at(-1)![1].modifiedMs], ['aGk=', 2])
+})
+
+test('files by the ids in their .meta', async () => {
+  const id = 'a'.repeat(32)
+  const { s, source } = setUp()
+  assert.deepEqual(await source.guids('l1', [id]), new Map([[id, ['Props/x.mat.meta']]]))
+  assert.deepEqual(s.calls.at(-1), ['assets_guids', { id: 'l1', guids: [id] }])
+  // A Mango that is older than the plugin has no such command.
+  s.refuse = 'Command assets_guids not found'
+  assert.deepEqual(await source.guids('l1', [id]), new Map())
+  s.refuse = 'The folder is gone.'
+  await assert.rejects(source.guids('l1', [id]), SourceError)
 })
 
 test('the window gets the focus back: only the watched collection is read again', async () => {

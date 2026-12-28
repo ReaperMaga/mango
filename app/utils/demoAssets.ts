@@ -373,16 +373,159 @@ export function wav(seconds: number, wave: (t: number) => number, rate = 22050):
   return out
 }
 
+/* ---------------------------------------------------------------- a Unity project */
+
+const UNITY = '%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n'
+const NONE = '{fileID: 0}'
+/** Unity's own cube, ball and cylinder. */
+const SHAPES = { cube: 10202, ball: 10207, cylinder: 10206 }
+type Three = [number, number, number]
+const three = ([x, y, z]: Three) => `{x: ${x}, y: ${y}, z: ${z}}`
+
+/** The `.meta` of a file: the id others name it by, and how Unity was told to import it. */
+export const unityMeta = (guid: string, importer = 'DefaultImporter:\n  externalObjects: {}') => text(`fileFormatVersion: 2\nguid: ${guid}\n${importer}\n`)
+
+export interface UnityMaterial { color?: Three; metal?: number; smooth?: number; glow?: Three; textures?: Record<string, string>; tiles?: number }
+/** A `.mat` of the Standard shader. `textures`: the ids of pictures by the shader's names for them. */
+export function unityMaterial(name: string, m: UnityMaterial): Uint8Array {
+  const color = ([r, g, b]: Three) => `{r: ${r}, g: ${g}, b: ${b}, a: 1}`
+  const textures = Object.entries(m.textures ?? {}).map(([slot, guid]) => `    - ${slot}:
+        m_Texture: {fileID: 2800000, guid: ${guid}, type: 3}
+        m_Scale: {x: ${m.tiles ?? 1}, y: ${m.tiles ?? 1}}
+        m_Offset: {x: 0, y: 0}`)
+  return text(`${UNITY}--- !u!21 &2100000
+Material:
+  serializedVersion: 6
+  m_Name: ${name}
+  m_Shader: {fileID: 46, guid: 0000000000000000f000000000000000, type: 0}
+  m_ShaderKeywords: ${[m.textures?._BumpMap && '_NORMALMAP', m.glow && '_EMISSION'].filter(Boolean).join(' ')}
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:${textures.length ? `\n${textures.join('\n')}` : ' []'}
+    m_Floats:
+    - _BumpScale: 1
+    - _Glossiness: ${m.smooth ?? 0.3}
+    - _Metallic: ${m.metal ?? 0}
+    m_Colors:
+    - _Color: ${color(m.color ?? [1, 1, 1])}
+    - _EmissionColor: ${color(m.glow ?? [0, 0, 0])}
+`)
+}
+
+export interface UnityPart {
+  name: string
+  /** One of Unity's own shapes, or a mesh of a model by its ids. */
+  mesh: keyof typeof SHAPES | { guid: string; id: number }
+  /** The id of its material. */
+  material: string
+  at?: Three
+  size?: Three
+}
+/** A prefab: an empty object with the parts in it. */
+export function unityPrefab(name: string, parts: UnityPart[]): Uint8Array {
+  const id = (part: number, what: number) => (part + 1) * 1000 + what
+  const object = (part: number, called: string, components: number[]) => `--- !u!1 &${id(part, 1)}
+GameObject:
+  m_Component:
+${components.map(c => `  - component: {fileID: ${c}}`).join('\n')}
+  m_Name: ${called}
+  m_IsActive: 1
+`
+  const place = (part: number, at: Three, size: Three, father: string, children: number[]) => `--- !u!4 &${id(part, 4)}
+Transform:
+  m_GameObject: {fileID: ${id(part, 1)}}
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: ${three(at)}
+  m_LocalScale: ${three(size)}
+  m_Children:${children.length ? `\n${children.map(c => `  - {fileID: ${c}}`).join('\n')}` : ' []'}
+  m_Father: ${father}
+`
+  return text([
+    UNITY,
+    object(-1, name, [id(-1, 4)]),
+    place(-1, [0, 0, 0], [1, 1, 1], NONE, parts.map((_, i) => id(i, 4))),
+    ...parts.flatMap((p, i) => [
+      object(i, p.name, [id(i, 4), id(i, 33), id(i, 23)]),
+      place(i, p.at ?? [0, 0, 0], p.size ?? [1, 1, 1], `{fileID: ${id(-1, 4)}}`, []),
+      `--- !u!33 &${id(i, 33)}
+MeshFilter:
+  m_GameObject: {fileID: ${id(i, 1)}}
+  m_Mesh: ${typeof p.mesh === 'string' ? `{fileID: ${SHAPES[p.mesh]}, guid: 0000000000000000e000000000000000, type: 0}` : `{fileID: ${p.mesh.id}, guid: ${p.mesh.guid}, type: 3}`}
+--- !u!23 &${id(i, 23)}
+MeshRenderer:
+  m_GameObject: {fileID: ${id(i, 1)}}
+  m_Enabled: 1
+  m_Materials:
+  - {fileID: 2100000, guid: ${p.material}, type: 2}
+`,
+    ]),
+  ].join(''))
+}
+
+/** Paths to contents: a small one, each file with its `.meta`. */
+function unityProject(): [string, Uint8Array][] {
+  const guid = (n: number) => `a55e7${String(n).padStart(27, '0')}`
+  const [BRICKS, BUMPS, PLANKS, WALL, WOOD, BRASS, GLOW, IRON, BARREL, LAMP, STALL] = Array.from({ length: 11 }, (_, i) => guid(i + 1)) as [string, string, string, string, string, string, string, string, string, string, string]
+  const size = 256
+  /** How deep in the mortar: 0 on a brick. */
+  const joint = (x: number, y: number) => {
+    const row = Math.floor(y / 32)
+    const [u, v] = [(x + (row % 2) * 32) % 64, y % 32]
+    return Math.max(0, 1 - Math.min(u, 63 - u, v, 31 - v) / 3)
+  }
+  const [burnt, mortar] = [clouds(size, 61, [128, 52, 36], [190, 92, 62]), clouds(size, 71, [150, 144, 134], [186, 180, 170])]
+  const bricks = png(size, size, (x, y) => (joint(x, y) > 0.35 ? mortar(x, y) : burnt(x, y)))
+  const bumps = png(size, size, (x, y) => {
+    const h = (a: number, b: number) => -joint((a + size) % size, (b + size) % size)
+    const [dx, dy] = [h(x - 1, y) - h(x + 1, y), h(x, y + 1) - h(x, y - 1)]
+    const l = Math.hypot(dx, dy, 1)
+    return [dx / l, dy / l, 1 / l].map(v => Math.round((v * 0.5 + 0.5) * 255))
+  })
+  const grain = clouds(size, 81, [112, 72, 42], [172, 122, 76])
+  const planks = png(size, size, (x, y) => grain(x * 4 % size, y).map(v => (y % 64 < 3 ? v * 0.45 : v)))
+  const texture = 'TextureImporter:\n  textureType: 0'
+  const native = 'NativeFormatImporter:\n  externalObjects: {}\n  mainObjectFileID: 2100000'
+  const post = (x: number): UnityPart => ({ name: 'Post', mesh: 'cube', material: WOOD, at: [x, 1.1, -0.6], size: [0.1, 2.2, 0.1] })
+  const files: [string, string, Uint8Array, string?][] = [
+    ['Textures/bricks_color.png', BRICKS, bricks, texture],
+    ['Textures/bricks_normal.png', BUMPS, bumps, 'TextureImporter:\n  textureType: 1'],
+    ['Textures/planks_color.png', PLANKS, planks, texture],
+    ['Materials/Bricks.mat', WALL, unityMaterial('Bricks', { textures: { _MainTex: BRICKS, _BumpMap: BUMPS }, tiles: 2, smooth: 0.15 }), native],
+    ['Materials/Planks.mat', WOOD, unityMaterial('Planks', { textures: { _MainTex: PLANKS }, smooth: 0.25 }), native],
+    ['Materials/Brass.mat', BRASS, unityMaterial('Brass', { color: [0.89, 0.72, 0.36], metal: 1, smooth: 0.78 }), native],
+    ['Materials/Iron.mat', IRON, unityMaterial('Iron', { color: [0.2, 0.21, 0.23], metal: 0.9, smooth: 0.45 }), native],
+    ['Materials/Lamp Glow.mat', GLOW, unityMaterial('Lamp Glow', { color: [1, 0.86, 0.6], glow: [1, 0.7, 0.32], smooth: 0.6 }), native],
+    ['Models/keg.obj', BARREL, obj('Keg', 'keg.mtl', column(14, 0.36, 0.36, 0.9)), 'ModelImporter:\n  serializedVersion: 19\n  fileIDToRecycleName:\n    4300000: Keg\n  externalObjects: {}\n  meshes:\n    globalScale: 1\n    useFileScale: 1'],
+    ['Prefabs/Street Lamp.prefab', LAMP, unityPrefab('Street Lamp', [
+      { name: 'Foot', mesh: 'cylinder', material: IRON, at: [0, 0.1, 0], size: [0.5, 0.1, 0.5] },
+      { name: 'Pole', mesh: 'cylinder', material: IRON, at: [0, 1.4, 0], size: [0.12, 1.3, 0.12] },
+      { name: 'Ring', mesh: 'cylinder', material: BRASS, at: [0, 2.7, 0], size: [0.3, 0.05, 0.3] },
+      { name: 'Light', mesh: 'ball', material: GLOW, at: [0, 2.98, 0], size: [0.5, 0.5, 0.5] },
+    ]), 'PrefabImporter:\n  externalObjects: {}'],
+    ['Prefabs/Market Stall.prefab', STALL, unityPrefab('Market Stall', [
+      { name: 'Wall', mesh: 'cube', material: WALL, at: [0, 0.45, 0], size: [2.4, 0.9, 0.5] },
+      { name: 'Counter', mesh: 'cube', material: WOOD, at: [0, 0.95, 0], size: [2.6, 0.1, 0.7] },
+      post(-1.15), post(1.15),
+      { name: 'Roof', mesh: 'cube', material: WOOD, at: [0, 2.25, -0.15], size: [2.8, 0.1, 1.4] },
+      { name: 'Keg', mesh: { guid: BARREL, id: 4300000 }, material: WOOD, at: [1.7, 0, 0.2] },
+      { name: 'Bell', mesh: 'ball', material: BRASS, at: [-0.8, 1.1, 0], size: [0.2, 0.2, 0.2] },
+    ]), 'PrefabImporter:\n  externalObjects: {}'],
+  ]
+  return files.flatMap(([path, id, bytes, importer]) => [[`Unity/${path}`, bytes], [`Unity/${path}.meta`, unityMeta(id, importer)]] as [string, Uint8Array][])
+}
+
 /* ---------------------------------------------------------------- the collections */
 
 /** Path to content. */
 export function kitbash(): Map<string, Uint8Array> {
   const sine = (hz: number, t: number) => Math.sin(t * hz * Math.PI * 2)
   const fade = (t: number, speed: number) => Math.exp(-t * speed)
+  const grain = clouds(128, 5, [118, 78, 44], [168, 118, 70])
   const wood = png(128, 128, (x, y) => {
-    const c = clouds(128, 5, [118, 78, 44], [168, 118, 70])(x, y * 4 % 128)
+    const c = grain(x, y * 4 % 128)
     return x % 32 < 2 || y < 4 || y > 123 ? c.map(v => v * 0.5) : c
   })
+  const paint = clouds(128, 31, [150, 52, 38], [196, 84, 52])
   const hiss = random(9)
   const wind = random(21)
   let low = 0
@@ -402,7 +545,7 @@ export function kitbash(): Map<string, Uint8Array> {
     ])],
     ['Props/Barrel/barrel.obj', obj('barrel', 'barrel.mtl', box(0.6, 0.9, 0.6))],
     ['Props/Barrel/barrel.mtl', text('newmtl barrel\nKa 0.1 0.1 0.1\nKd 0.9 0.9 0.9\nKs 0.2 0.2 0.2\nNs 40\nmap_Kd barrel_color.png\n')],
-    ['Props/Barrel/barrel_color.png', png(128, 128, (x, y) => (y % 48 < 6 ? [92, 96, 104] : clouds(128, 31, [150, 52, 38], [196, 84, 52])(x, y)))],
+    ['Props/Barrel/barrel_color.png', png(128, 128, (x, y) => (y % 48 < 6 ? [92, 96, 104] : paint(x, y)))],
     ['Props/ring.glb', glb([{ name: 'Ring', mesh: torus(1, 0.34), roughness: 0.4 }])],
     ['Props/pickup_spinning.glb', glb([{ name: 'Pickup', mesh: rock(4, 0.5), color: [0.95, 0.62, 0.2], metallic: 0.6, roughness: 0.3 }], { name: 'Spin', seconds: 2 })],
     ['Props/rivet.stl', stl(column(12, 0.5, 0.35, 0.3))],
@@ -461,6 +604,7 @@ void main() {
 }
 `)],
     ['Shaders/dissolve.glsl', text('uniform sampler2D uNoise;\nuniform float uAmount;\n\nvoid main() {\n  if (texture(uNoise, vUv).r < uAmount) discard;\n}\n')],
+    ...unityProject(),
     ['Baked/level01.lightcache', Uint8Array.from({ length: 48_213 }, ((next) => () => next() * 256)(random(77)))],
   ]
   return new Map(files)

@@ -4,12 +4,14 @@
 //! - `folders.rs`: the list of collections (`asset-folders.json`). A collection is its folder; nothing of Mango's is in it.
 //! - `tree.rs`: what is in one: every path is confined to it, acts on the entry itself and never replaces silently.
 //! - `looks.rs`: what was found out by opening a file (a thumbnail, its size): a cache, in SQLite.
+//! - `guids.rs`: which file has an id that Unity's prefabs and materials name.
 //! - `target.rs`: where a file is saved: a folder of the person's, or one in a project, also in a remote environment.
 //! - `copy.rs`: copying in and out, with progress and a way to stop; `mango_cloud/assets.rs` downloads with it too.
 //! - `write.rs`: files whose bytes come from the page (unpacked, pasted).
 
 mod copy;
 mod folders;
+mod guids;
 mod looks;
 mod target;
 #[cfg(test)]
@@ -17,6 +19,7 @@ mod tests;
 mod tree;
 mod write;
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -31,12 +34,14 @@ use crate::file_ops::{failed, show};
 use crate::git::blocking;
 use crate::trash_bin::move_to_trash;
 use folders::{absolute, Folders, Saved};
+use guids::Guids;
 use looks::Looks;
 
 #[derive(Default)]
 pub struct AssetsState {
     folders: Folders,
     looks: Looks,
+    guids: Guids,
     writes: write::Writes,
     pub(crate) jobs: Jobs,
 }
@@ -146,6 +151,7 @@ pub async fn assets_folder_remove(app: AppHandle, id: String, files: bool) -> Re
         let state = app.state::<AssetsState>();
         state.folders.remove(&data_dir(&app)?, &id, files, move_to_trash)?;
         cached(looks_file(&app).and_then(|f| state.looks.with(&f, |c| looks::forget(c, &id))));
+        state.guids.forget(&id);
         Ok(())
     })
     .await
@@ -258,6 +264,11 @@ pub async fn assets_thumbs(app: AppHandle, id: String, paths: Vec<String>) -> Re
         app.state::<AssetsState>().looks.with(&looks_file(&app)?, |c| looks::pack(c, &id, &now)).map(Response::new)
     })
     .await
+}
+
+#[tauri::command]
+pub async fn assets_guids(app: AppHandle, id: String, guids: Vec<String>) -> Result<BTreeMap<String, Vec<String>>, String> {
+    blocking(move || app.state::<AssetsState>().guids.find(&id, &root(&app, &id)?, &guids)).await
 }
 
 #[tauri::command]

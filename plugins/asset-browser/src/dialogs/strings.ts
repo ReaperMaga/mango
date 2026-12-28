@@ -140,7 +140,8 @@ export const en = {
   // Details
   type: 'Type',
   kinds: {
-    model: (format: string) => `${format} model`,
+    model: (format: string) => (format === 'PREFAB' ? 'Unity prefab' : `${format} model`),
+    material: () => 'Unity material',
     image: (format: string) => `${format} picture`,
     audio: (format: string) => `${format} sound`,
     video: (format: string) => `${format} video`,
@@ -159,6 +160,7 @@ export const en = {
   vertices: 'Vertices',
   meshes: 'Meshes',
   materials: 'Materials',
+  textures: 'Textures',
   bones: 'Bones',
   clips: 'Animations',
   extent: 'Extent',

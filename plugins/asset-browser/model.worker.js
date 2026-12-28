@@ -1,4 +1,4 @@
-/* Built from src/ by `pnpm plugins:build`. Do not edit. dc2daab8e6c29fe842a04e938ee3fb88 */
+/* Built from src/ by `pnpm plugins:build`. Do not edit. 6fcf24fbae969bdf0d28fb510e27dbcd */
 (function() {
 	// node_modules/.pnpm/three@0.188.0/node_modules/three/build/three.core.js
 	var De$1 = `attached`;
@@ -6,6 +6,7 @@
 	var Fe$1 = 1001;
 	var Ie$1 = 1002;
 	var Le$1 = 1003;
+	var Be$1 = 1005;
 	var He$1 = 1006;
 	var Ge$1 = 1008;
 	var qe$1 = 1009;
@@ -1283,7 +1284,7 @@
 		}
 	};
 	z$4.DEFAULT_IMAGE = null, z$4.DEFAULT_MAPPING = 300, z$4.DEFAULT_ANISOTROPY = 1;
-	var B$4 = class {
+	var B$5 = class {
 		static {
 			this.prototype.isVector4 = !0;
 		}
@@ -2486,9 +2487,9 @@
 	var Ta = new R$3();
 	var Ea = new R$3();
 	var Da = new R$3();
-	var Oa = new B$4();
-	var ka = new B$4();
-	var Aa = new B$4();
+	var Oa = new B$5();
+	var ka = new B$5();
+	var Aa = new B$5();
 	var ja = class ja {
 		constructor(e = new R$3(), t = new R$3(), n = new R$3()) {
 			this.a = e, this.b = t, this.c = n;
@@ -3630,8 +3631,8 @@
 	var ss = new L$2();
 	var cs = new L$2();
 	var ls = new L$2();
-	var us = new B$4();
-	var ds = new B$4();
+	var us = new B$5();
+	var ds = new B$5();
 	var fs = new R$3();
 	var ps = new R$3();
 	var ms = class extends H$4 {
@@ -3741,11 +3742,11 @@
 		}
 		return u;
 	}
-	var _s = new B$4();
-	var vs = new B$4();
-	var ys = new B$4();
-	var bs = new B$4();
-	var xs = new B$4();
+	var _s = new B$5();
+	var vs = new B$5();
+	var ys = new B$5();
+	var bs = new B$5();
+	var xs = new B$5();
 	var Ss = new R$3();
 	var Cs = new q$3();
 	var ws = new V$5();
@@ -3783,7 +3784,7 @@
 			this.skeleton.pose();
 		}
 		normalizeSkinWeights() {
-			let e = new B$4(), t = this.geometry.attributes.skinWeight;
+			let e = new B$5(), t = this.geometry.attributes.skinWeight;
 			for (let n = 0, r = t.count; n < r; n++) {
 				e.fromBufferAttribute(t, n);
 				let r = 1 / e.manhattanLength();
@@ -7340,7 +7341,7 @@
 	var Xd = new R$3();
 	var Zd = class {
 		constructor(e) {
-			this.camera = e, this.intensity = 1, this.bias = 0, this.biasNode = null, this.filterNode = null, this.shadowNode = null, this.normalBias = 0, this.radius = 1, this.blurSamples = 8, this.mapSize = new L$2(512, 512), this.mapType = qe$1, this.map = null, this.mapPass = null, this.matrix = new V$5(), this.autoUpdate = !0, this.needsUpdate = !1, this._frustum = new Ws(), this._frameExtents = new L$2(1, 1), this._viewportCount = 1, this._viewports = [new B$4(0, 0, 1, 1)];
+			this.camera = e, this.intensity = 1, this.bias = 0, this.biasNode = null, this.filterNode = null, this.shadowNode = null, this.normalBias = 0, this.radius = 1, this.blurSamples = 8, this.mapSize = new L$2(512, 512), this.mapType = qe$1, this.map = null, this.mapPass = null, this.matrix = new V$5(), this.autoUpdate = !0, this.needsUpdate = !1, this._frustum = new Ws(), this._frameExtents = new L$2(1, 1), this._viewportCount = 1, this._viewports = [new B$5(0, 0, 1, 1)];
 		}
 		getViewportCount() {
 			return this._viewportCount;
@@ -8140,13 +8141,13 @@
 	for (var b$3 = new n$4(32), g$5 = 0; g$5 < 32; ++g$5) b$3[g$5] = 5;
 	var x$2 = v$3(y$3, 9, 0);
 	var S$2 = v$3(y$3, 9, 1);
-	var C$3 = v$3(b$3, 5, 0);
+	var C$4 = v$3(b$3, 5, 0);
 	var w$4 = v$3(b$3, 5, 1);
 	var T$3 = function(e) {
 		for (var t = e[0], n = 1; n < e.length; ++n) e[n] > t && (t = e[n]);
 		return t;
 	};
-	var E$3 = function(e, t, n) {
+	var E$4 = function(e, t, n) {
 		var r = t / 8 | 0;
 		return (e[r] | e[r + 1] << 8) >> (t & 7) & n;
 	};
@@ -8157,7 +8158,7 @@
 	var te$1 = function(e) {
 		return (e + 7) / 8 | 0;
 	};
-	var D$3 = function(e, t, r) {
+	var D$4 = function(e, t, r) {
 		return (t == null || t < 0) && (t = 0), (r == null || r > e.length) && (r = e.length), new n$4(e.subarray(t, r));
 	};
 	var O$1 = [
@@ -8182,7 +8183,7 @@
 		if (r.code = e, Error.captureStackTrace && Error.captureStackTrace(r, k$1), !n) throw r;
 		return r;
 	};
-	var A$1 = function(e, t, r, i) {
+	var A$2 = function(e, t, r, i) {
 		var c = e.length, l = i ? i.length : 0, d = c * 8, f = !r, m = t.i, h = f || m != 2, g = t.f || 0, _ = t.p || 0, y = t.b || 0, b = t.l, x = t.d, C = t.m, O = t.n;
 		if (!c || g && !b) return f ? new n$4(0) : r.subarray(0, t.b || 0);
 		f && (r = new n$4(c * 3));
@@ -8195,8 +8196,8 @@
 		};
 		do {
 			if (!b) {
-				g = E$3(e, _, 1);
-				var j = E$3(e, _ + 1, 3);
+				g = E$4(e, _, 1);
+				var j = E$4(e, _ + 1, 3);
 				if (_ += 3, !j) {
 					var M = te$1(_) + 4, N = e[M - 4] | e[M - 3] << 8, P = M + N;
 					if (P > c) {
@@ -8208,18 +8209,18 @@
 				}
 				if (j == 1) b = S$2, x = w$4, C = 9, O = 5;
 				else if (j == 2) {
-					var ne = E$3(e, _, 31) + 257, re = E$3(e, _ + 10, 15) + 4, ie = ne + E$3(e, _ + 5, 31) + 1;
+					var ne = E$4(e, _, 31) + 257, re = E$4(e, _ + 10, 15) + 4, ie = ne + E$4(e, _ + 5, 31) + 1;
 					_ += 14;
-					for (var ae = new n$4(ie), oe = new n$4(19), F = 0; F < re; ++F) oe[s$4[F]] = E$3(e, _ + F * 3, 7);
+					for (var ae = new n$4(ie), oe = new n$4(19), F = 0; F < re; ++F) oe[s$4[F]] = E$4(e, _ + F * 3, 7);
 					_ += re * 3;
 					for (var I = T$3(oe), se = (1 << I) - 1, L = v$3(oe, I, 1), F = 0; F < ie;) {
-						var R = L[E$3(e, _, se)];
+						var R = L[E$4(e, _, se)];
 						_ += R & 15;
 						var M = R >> 4;
 						if (M < 16) ae[F++] = M;
 						else {
 							var z = 0, B = 0;
-							for (M == 16 ? (B = 3 + E$3(e, _, 3), _ += 2, z = ae[F - 1]) : M == 17 ? (B = 3 + E$3(e, _, 7), _ += 3) : M == 18 && (B = 11 + E$3(e, _, 127), _ += 7); B--;) ae[F++] = z;
+							for (M == 16 ? (B = 3 + E$4(e, _, 3), _ += 2, z = ae[F - 1]) : M == 17 ? (B = 3 + E$4(e, _, 7), _ += 3) : M == 18 && (B = 11 + E$4(e, _, 127), _ += 7); B--;) ae[F++] = z;
 						}
 					}
 					var V = ae.subarray(0, ne), H = ae.subarray(ne);
@@ -8245,7 +8246,7 @@
 					var G = W - 254;
 					if (W > 264) {
 						var F = W - 257, K = a$3[F];
-						G = E$3(e, _, (1 << K) - 1) + u$3[F], _ += K;
+						G = E$4(e, _, (1 << K) - 1) + u$3[F], _ += K;
 					}
 					var q = x[ee$1(e, _) & le], J = q >> 4;
 					q || k$1(3), _ += q & 15;
@@ -8269,7 +8270,7 @@
 			}
 			t.l = b, t.p = U, t.b = y, t.f = g, b && (g = 1, t.m = C, t.d = x, t.n = O);
 		} while (!g && (h || y < r.length));
-		return y != r.length && f ? D$3(r, 0, y) : r.subarray(0, y);
+		return y != r.length && f ? D$4(r, 0, y) : r.subarray(0, y);
 	};
 	var j$1 = function(e, t, n) {
 		n <<= t & 7;
@@ -8390,7 +8391,7 @@
 				var G = W[P] & 31;
 				j$1(t, m, ce[G]), m += oe[G], G > 15 && (j$1(t, m, W[P] >> 5 & 127), m += W[P] >> 12);
 			}
-		} else z = x$2, B = y$3, V = C$3, H = b$3;
+		} else z = x$2, B = y$3, V = C$4, H = b$3;
 		for (var P = 0; P < d; ++P) {
 			var K = i[P];
 			if (K > 255) {
@@ -8459,7 +8460,7 @@
 			}
 			u.i = f;
 		}
-		return D$3(p, 0, c + te$1(_) + l);
+		return D$4(p, 0, c + te$1(_) + l);
 	};
 	var se$1 = (function() {
 		for (var e = /* @__PURE__ */ new Int32Array(256), t = 0; t < 256; ++t) {
@@ -8502,7 +8503,7 @@
 		}
 		return I$1(e, t.level == null ? 6 : t.level, t.mem == null ? a.l ? Math.ceil(Math.max(8, Math.min(13, Math.log(e.length))) * 1.5) : 20 : 12 + t.mem, r, i, a);
 	};
-	var B$3 = function(e, t) {
+	var B$4 = function(e, t) {
 		var n = {};
 		for (var r in e) n[r] = e[r];
 		for (var r in t) n[r] = t[r];
@@ -8533,7 +8534,7 @@
 				e: s
 			};
 		}
-		var l = B$3({}, H$3[i].e);
+		var l = B$4({}, H$3[i].e);
 		return t$2(H$3[i].c + `;$x$=` + r.toString() + `;onmessage=function(e){for(var k in e.data)self[k]=e.data[k];` + n + `}`, i, l, a);
 	};
 	var le$1 = function() {
@@ -8552,12 +8553,12 @@
 			O$1,
 			v$3,
 			T$3,
-			E$3,
+			E$4,
 			ee$1,
 			te$1,
-			D$3,
+			D$4,
 			k$1,
-			A$1,
+			A$2,
 			inflateSync,
 			J$2,
 			ue$1
@@ -8575,7 +8576,7 @@
 			m$3,
 			x$2,
 			y$3,
-			C$3,
+			C$4,
 			b$3,
 			h$4,
 			oe,
@@ -8590,7 +8591,7 @@
 			ie,
 			ae,
 			te$1,
-			D$3,
+			D$4,
 			I$1,
 			z$3,
 			deflateSync,
@@ -8736,12 +8737,12 @@
 			}
 		}, e.prototype.c = function(e) {
 			this.s.i = +(this.d = e || !1);
-			var t = this.s.b, r = A$1(this.p, this.s, this.o);
-			if (this.ondata(D$3(r, t, this.s.b), this.d), this.o = new n$4(r.buffer, r.byteOffset), this.s.b > 262144) {
+			var t = this.s.b, r = A$2(this.p, this.s, this.o);
+			if (this.ondata(D$4(r, t, this.s.b), this.d), this.o = new n$4(r.buffer, r.byteOffset), this.s.b > 262144) {
 				var i = this.o.subarray(this.s.b - 32768, this.s.b);
 				this.o.length > 1048575 && (this.o = new n$4(524288)), this.o.set(i), this.s.b = 32768;
 			}
-			this.p = D$3(this.p, this.s.p / 8 | 0), this.s.p &= 7;
+			this.p = D$4(this.p, this.s.p / 8 | 0), this.s.p &= 7;
 		}, e.prototype.push = function(e, t) {
 			this.e(e), this.c(t);
 		}, e;
@@ -8757,7 +8758,7 @@
 		return e;
 	}();
 	function inflateSync(e, t) {
-		return A$1(e, { i: 2 }, t && t.out, t && t.dictionary);
+		return A$2(e, { i: 2 }, t && t.out, t && t.dictionary);
 	}
 	(function() {
 		function e(e, t) {
@@ -8851,7 +8852,7 @@
 		return e;
 	}();
 	function unzlibSync(e, t) {
-		return A$1(e.subarray(be(e, t && t.dictionary), -4), { i: 2 }, t && t.out, t && t.dictionary);
+		return A$2(e.subarray(be(e, t && t.dictionary), -4), { i: 2 }, t && t.out, t && t.dictionary);
 	}
 	var Me = function() {
 		function e(e, t) {
@@ -8899,7 +8900,7 @@
 			var r = e[n++], i = (r > 127) + (r > 223) + (r > 239);
 			if (n + i > e.length) return {
 				s: t,
-				r: D$3(e, n - 1)
+				r: D$4(e, n - 1)
 			};
 			i ? i == 3 ? (r = ((r & 15) << 18 | (e[n++] & 63) << 12 | (e[n++] & 63) << 6 | e[n++] & 63) - 65536, t += String.fromCharCode(55296 | r >> 10, 56320 | r & 1023)) : i & 1 ? t += String.fromCharCode((r & 31) << 6 | e[n++] & 63) : t += String.fromCharCode((r & 15) << 12 | (e[n++] & 63) << 6 | e[n++] & 63) : t += String.fromCharCode(r);
 		}
@@ -8947,7 +8948,7 @@
 			var u = e.charCodeAt(i);
 			u < 128 || t ? c(u) : u < 2048 ? (c(192 | u >> 6), c(128 | u & 63)) : u > 55295 && u < 57344 ? (u = 65536 + ((u & 1023) << 10) | e.charCodeAt(++i) & 1023, c(240 | u >> 18), c(128 | u >> 12 & 63), c(128 | u >> 6 & 63), c(128 | u & 63)) : (c(224 | u >> 12), c(128 | u >> 6 & 63), c(128 | u & 63));
 		}
-		return D$3(o, 0, s);
+		return D$4(o, 0, s);
 	}
 	function strFromU8(e, t) {
 		if (t) {
@@ -9019,7 +9020,7 @@
 			var h = Je(f, o, s);
 			if (h) {
 				var g = new n$4(h - 4);
-				d = B$3(d || {}, { 1: g }), me$1(g, 0, f), me$1(g, 8, o), s >= 0 && (me$1(g, 16, s), s = 4294967295), f = o = 4294967295;
+				d = B$4(d || {}, { 1: g }), me$1(g, 0, f), me$1(g, 8, o), s >= 0 && (me$1(g, 16, s), s = 4294967295), f = o = 4294967295;
 			}
 			Z$2(e, t, r.crc), Z$2(e, t + 4, o), Z$2(e, t + 8, f);
 		}
@@ -9096,7 +9097,7 @@
 					d = [];
 				}, p = this.d;
 				this.d = 0;
-				var m = this.u.length, h = B$3(e, {
+				var m = this.u.length, h = B$4(e, {
 					f: r,
 					u: c,
 					o,
@@ -9175,7 +9176,7 @@
 			}), this.terminate = this.i.terminate);
 		}
 		return e.prototype.push = function(e, t) {
-			this.i.terminate && (e = D$3(e, 0));
+			this.i.terminate && (e = D$4(e, 0));
 			try {
 				this.i.push(e, t);
 			} catch (e) {
@@ -9270,7 +9271,7 @@
 				attrs: y,
 				size: h,
 				originalSize: g
-			})) && (p ? p == 8 ? r[_] = inflateSync(e.subarray(x, x + h), { out: new n$4(g) }) : k$1(14, `unknown compression type ` + p) : r[_] = D$3(e, x, x + h));
+			})) && (p ? p == 8 ? r[_] = inflateSync(e.subarray(x, x + h), { out: new n$4(g) }) : k$1(14, `unknown compression type ` + p) : r[_] = D$4(e, x, x + h));
 		}
 		return r;
 	}
@@ -14966,10 +14967,34 @@
 		}
 	};
 	// plugins/asset-browser/src/viewer/formats.ts
+	/** What the viewer opens, by a file's extension, and the limits it holds files to. Pure: the tests read it in plain Node. */
+	var MODELS = [
+		"glb",
+		"gltf",
+		"fbx",
+		"obj",
+		"stl",
+		"ply",
+		"dae",
+		"3ds",
+		"3mf",
+		"usdz",
+		"vox",
+		"prefab",
+		"mat"
+	];
+	function extOf(name) {
+		const file = name.slice(Math.max(name.lastIndexOf("/"), name.lastIndexOf("\\")) + 1);
+		const dot = file.lastIndexOf(".");
+		return dot < 0 ? "" : file.slice(dot + 1).toLowerCase();
+	}
+	var isModel = (ext) => MODELS.includes(ext);
 	var LIMITS = {
 		/** A model's file. Text formats become one string, which engines cap near 512 MB. */
 		modelBytes: 2 ** 31 - 1,
 		textBytes: 5e8,
+		/** Unity's prefabs, and what they are made of. */
+		unityBytes: 2e8,
 		pictureBytes: 1e9,
 		soundBytes: 4e8,
 		/** Vertices in one model. */
@@ -14987,7 +15012,15 @@
 	/** A message meant for the person, as it is. */
 	var ViewerError = class extends Error {
 		name = "ViewerError";
+		/** Files (`unity/project.ts`) without which it cannot be shown. */
+		lacks;
+		constructor(message, lacks = []) {
+			super(message);
+			this.lacks = lacks;
+		}
 	};
+	/** What an error says is lacking. */
+	var lacksOf = (error) => error instanceof ViewerError ? error.lacks : [];
 	var tooLarge = () => new ViewerError("This file is too large to show.");
 	var damaged = () => new ViewerError("This file is damaged or not what its name says.");
 	function checkSize(width, height) {
@@ -15419,17 +15452,17 @@
 			case "psd":
 			case "psb": return decodePsd(buffer);
 			case "dds": return decodeDds(buffer);
-			case "tga": return plain(new n$3().parse(buffer));
+			case "tga": return plain$2(new n$3().parse(buffer));
 			case "tif":
 			case "tiff":
 				if (!size) throw damaged();
-				return plain(new i$4().parse(buffer));
+				return plain$2(new i$4().parse(buffer));
 			case "exr": return tone(new u$2().setDataType($e$1).parse(buffer));
 			case "hdr": return tone(new o$3().setDataType($e$1).parse(buffer));
 		}
 		throw damaged();
 	}
-	function plain(raw) {
+	function plain$2(raw) {
 		const { width, height, data } = raw ?? {};
 		if (!width || !height || !data || data.length < width * height * 4) throw damaged();
 		return {
@@ -15611,7 +15644,7 @@
 				});
 			}
 			for (const material of materialsOf(node)) {
-				material.userData = {};
+				material.userData = material.userData.unity ? { unity: material.userData.unity } : {};
 				for (const [, texture] of texturesOf(material)) {
 					texture.userData = {};
 					const image = texture.source.data;
@@ -15734,8 +15767,8 @@
 	// node_modules/.pnpm/three@0.188.0/node_modules/three/examples/jsm/loaders/3MFLoader.js
 	var w$2 = Sn;
 	var T$2 = `http://schemas.microsoft.com/3dmanufacturing/beamlattice/2017/02`;
-	var E$2 = `http://schemas.microsoft.com/3dmanufacturing/beamlattice/balls/2020/07`;
-	var D$2 = class extends Fd {
+	var E$3 = `http://schemas.microsoft.com/3dmanufacturing/beamlattice/balls/2020/07`;
+	var D$3 = class extends Fd {
 		constructor(e) {
 			super(e), this.availableExtensions = [];
 		}
@@ -15931,8 +15964,8 @@
 					radius: parseFloat(e.getAttribute(`radius`)),
 					minLength: parseFloat(e.getAttribute(`minlength`)),
 					cap: e.getAttribute(`cap`) || `sphere`,
-					ballMode: e.getAttributeNS(E$2, `ballmode`) || `none`,
-					ballRadius: parseFloat(e.getAttributeNS(E$2, `ballradius`)),
+					ballMode: e.getAttributeNS(E$3, `ballmode`) || `none`,
+					ballRadius: parseFloat(e.getAttributeNS(E$3, `ballradius`)),
 					beams: [],
 					balls: []
 				}, n = e.getAttribute(`clippingmode`) || e.getAttribute(`clipping`);
@@ -15945,7 +15978,7 @@
 					}, a = n.getAttribute(`r1`), o = n.getAttribute(`r2`);
 					a !== null && (i.r1 = parseFloat(a)), o !== null && (i.r2 = parseFloat(o)), t.beams.push(i);
 				}
-				let i = e.getElementsByTagNameNS(E$2, `ball`);
+				let i = e.getElementsByTagNameNS(E$3, `ball`);
 				for (let e = 0; e < i.length; e++) {
 					let n = i[e], r = { vindex: parseInt(n.getAttribute(`vindex`), 10) }, a = n.getAttribute(`r`);
 					a !== null && (r.r = parseFloat(a)), t.balls.push(r);
@@ -18309,7 +18342,7 @@
 		return i;
 	}
 	function i$3(e, i, a, o) {
-		let s = n$2(e, o, i), c = r$2(s, o, e, i), l = new B$4(0, 0, 0, 0);
+		let s = n$2(e, o, i), c = r$2(s, o, e, i), l = new B$5(0, 0, 0, 0);
 		for (let t = 0; t <= e; ++t) {
 			let n = a[s - e + t], r = c[t], i = n.w * r;
 			l.x += n.x * i, l.y += n.y * i, l.z += n.z * i, l.w += n.w * r;
@@ -18369,7 +18402,7 @@
 			for (let r = 1; r <= e; ++r) n.add(f[u - e + r].clone().multiplyScalar(d[t][r]));
 			l[t] = n;
 		}
-		for (let e = c + 1; e <= s; ++e) l[e] = new B$4(0, 0, 0, 0);
+		for (let e = c + 1; e <= s; ++e) l[e] = new B$5(0, 0, 0, 0);
 		return l;
 	}
 	function s$2(e, t) {
@@ -18405,7 +18438,7 @@
 			this.degree = e, this.knots = t, this.controlPoints = [], this.startKnot = i || 0, this.endKnot = a || o;
 			for (let e = 0; e < s; ++e) {
 				let t = r[e];
-				this.controlPoints[e] = new B$4(t.x, t.y, t.z, t.w);
+				this.controlPoints[e] = new B$5(t.x, t.y, t.z, t.w);
 			}
 		}
 		getPoint(e, n = new R$3()) {
@@ -18424,13 +18457,13 @@
 			return e.degree = this.degree, e.knots = [...this.knots], e.controlPoints = this.controlPoints.map((e) => e.toArray()), e.startKnot = this.startKnot, e.endKnot = this.endKnot, e;
 		}
 		fromJSON(e) {
-			return super.fromJSON(e), this.degree = e.degree, this.knots = [...e.knots], this.controlPoints = e.controlPoints.map((e) => new B$4(e[0], e[1], e[2], e[3])), this.startKnot = e.startKnot, this.endKnot = e.endKnot, this;
+			return super.fromJSON(e), this.degree = e.degree, this.knots = [...e.knots], this.controlPoints = e.controlPoints.map((e) => new B$5(e[0], e[1], e[2], e[3])), this.startKnot = e.startKnot, this.endKnot = e.endKnot, this;
 		}
 	};
 	// node_modules/.pnpm/three@0.188.0/node_modules/three/examples/jsm/loaders/FBXLoader.js
 	var R$1;
 	var z$2;
-	var B$2;
+	var B$3;
 	var V$2 = class extends Fd {
 		constructor(e) {
 			super(e), this.trimAnimationClips = !1;
@@ -18464,7 +18497,7 @@
 		parse() {
 			z$2 = this.parseConnections();
 			let e = this.parseImages(), t = this.parseTextures(e), n = this.parseMaterials(t), r = this.parseDeformers(), i = new U$1().parse(r);
-			return this.parseScene(r, i, n), B$2;
+			return this.parseScene(r, i, n), B$3;
 		}
 		parseConnections() {
 			let e = /* @__PURE__ */ new Map();
@@ -18701,15 +18734,15 @@
 			return n;
 		}
 		parseScene(e, t, n) {
-			B$2 = new sa();
+			B$3 = new sa();
 			let r = this.parseModels(e.skeletons, t, n), i = R$1.Objects.Model, a = this;
 			r.forEach(function(e) {
 				let t = i[e.ID];
 				a.setLookAtProperties(e, t), z$2.get(e.ID).parents.forEach(function(t) {
 					let n = r.get(t.ID);
 					n !== void 0 && n.add(e);
-				}), e.parent === null && B$2.add(e);
-			}), this.addGlobalSceneSettings(), B$2.traverse(function(e) {
+				}), e.parent === null && B$3.add(e);
+			}), this.addGlobalSceneSettings(), B$3.traverse(function(e) {
 				if (e.userData.transformData) {
 					e.parent && (e.userData.transformData.parentMatrix = e.parent.matrix, e.userData.transformData.parentMatrixWorld = e.parent.matrixWorld);
 					let t = X$1(e.userData.transformData);
@@ -18722,14 +18755,14 @@
 				i && s.add(i.ID);
 			});
 			let c = new V$5();
-			B$2.traverse(function(e) {
+			B$3.traverse(function(e) {
 				if (e.isBone && e.ID !== void 0 && !s.has(e.ID)) {
 					let t = o[e.ID];
 					t !== void 0 && (e.parent ? (c.copy(e.parent.matrixWorld).invert(), c.multiply(t)) : c.copy(t), c.decompose(e.position, e.quaternion, e.scale), e.updateMatrix(), e.matrixWorld.copy(t));
 				}
 			}), this.bindSkeleton(e.skeletons, t, r);
 			let l = new se(this.trimAnimationClips).parse();
-			B$2.children.length === 1 && B$2.children[0].isGroup && (B$2.children[0].animations = l, Object.assign(B$2.children[0].userData, B$2.userData), B$2 = B$2.children[0]), B$2.animations = l, `GlobalSettings` in R$1 && `UpAxis` in R$1.GlobalSettings && R$1.GlobalSettings.UpAxis.value === 2 && (console.warn(`THREE.FBXLoader: You are loading an asset with a Z-UP coordinate system. The loader just rotates the asset to transform it into Y-UP. The vertex data are not converted.`), B$2.rotation.set(-Math.PI / 2, 0, 0));
+			B$3.children.length === 1 && B$3.children[0].isGroup && (B$3.children[0].animations = l, Object.assign(B$3.children[0].userData, B$3.userData), B$3 = B$3.children[0]), B$3.animations = l, `GlobalSettings` in R$1 && `UpAxis` in R$1.GlobalSettings && R$1.GlobalSettings.UpAxis.value === 2 && (console.warn(`THREE.FBXLoader: You are loading an asset with a Z-UP coordinate system. The loader just rotates the asset to transform it into Y-UP. The vertex data are not converted.`), B$3.rotation.set(-Math.PI / 2, 0, 0));
 		}
 		parseModels(e, t, r) {
 			let i = /* @__PURE__ */ new Map(), a = R$1.Objects.Model;
@@ -18877,7 +18910,7 @@
 					let n = R$1.Objects.Model[t.ID];
 					if (`Lcl_Translation` in n) {
 						let t = n.Lcl_Translation.value;
-						e.target === void 0 ? e.lookAt(new R$3().fromArray(t)) : (e.target.position.fromArray(t), B$2.add(e.target));
+						e.target === void 0 ? e.lookAt(new R$3().fromArray(t)) : (e.target.position.fromArray(t), B$3.add(e.target));
 					}
 				}
 			});
@@ -18921,10 +18954,10 @@
 					let t = R$1.GlobalSettings.AmbientColor.value, n = t[0], r = t[1], i = t[2];
 					if (n !== 0 || r !== 0 || i !== 0) {
 						let t = new U$3().setRGB(n, r, i, Sn);
-						B$2.add(new mf(t, 1));
+						B$3.add(new mf(t, 1));
 					}
 				}
-				`UnitScaleFactor` in R$1.GlobalSettings && (B$2.userData.unitScaleFactor = R$1.GlobalSettings.UnitScaleFactor.value);
+				`UnitScaleFactor` in R$1.GlobalSettings && (B$3.userData.unitScaleFactor = R$1.GlobalSettings.UnitScaleFactor.value);
 			}
 		}
 	};
@@ -19177,7 +19210,7 @@
 			let t = parseInt(e.Order);
 			if (isNaN(t)) return console.error(`THREE.FBXLoader: Invalid Order %s given for geometry ID: %s`, e.Order, e.id), new J$3();
 			let n = t - 1, i = e.KnotVector.a, a = [], o = e.Points.a;
-			for (let e = 0, t = o.length; e < t; e += 4) a.push(new B$4().fromArray(o, e));
+			for (let e = 0, t = o.length; e < t; e += 4) a.push(new B$5().fromArray(o, e));
 			let s, c;
 			if (e.Form === `Closed`) a.push(a[0]);
 			else if (e.Form === `Periodic`) {
@@ -19276,7 +19309,7 @@
 											1
 										]
 									};
-									B$2.traverse(function(t) {
+									B$3.traverse(function(t) {
 										t.ID === e.id && (a.transform = t.matrix, t.userData.transformData && (a.eulerOrder = t.userData.transformData.eulerOrder, t.userData.transformData.rotation && (a.initialRotation = t.userData.transformData.rotation)));
 									}), a.transform ||= new V$5(), `PreRotation` in e && (a.preRotation = e.PreRotation.value), `PostRotation` in e && (a.postRotation = e.PostRotation.value), t[r] = a;
 								}
@@ -19385,7 +19418,7 @@
 		generateMorphTrack(e) {
 			let t = e.DeformPercent.curves.morph, n = t.values.map(function(e) {
 				return e / 100;
-			}), r = B$2.getObjectByName(e.modelName).morphTargetDictionary[e.morphName];
+			}), r = B$3.getObjectByName(e.modelName).morphTargetDictionary[e.morphName];
 			return new Cd(e.modelName + `.morphTargetInfluences[` + r + `]`, t.times, n);
 		}
 		getTimesForAllAxes(e) {
@@ -20047,10 +20080,10 @@
 	var b$2 = new R$3();
 	var x$1 = new R$3();
 	var S$1 = new R$3();
-	var C$1 = new R$3();
+	var C$2 = new R$3();
 	var w$1 = new R$3();
 	var T$1 = new U$3();
-	function E$1() {
+	function E$2() {
 		let e = {
 			objects: [],
 			object: {},
@@ -20156,7 +20189,7 @@
 			},
 			addFaceNormal: function(e, t, n) {
 				let r = this.vertices, i = this.object.geometry.normals;
-				b$2.fromArray(r, e), x$1.fromArray(r, t), S$1.fromArray(r, n), w$1.subVectors(S$1, x$1), C$1.subVectors(b$2, x$1), w$1.cross(C$1), w$1.normalize(), i.push(w$1.x, w$1.y, w$1.z), i.push(w$1.x, w$1.y, w$1.z), i.push(w$1.x, w$1.y, w$1.z);
+				b$2.fromArray(r, e), x$1.fromArray(r, t), S$1.fromArray(r, n), w$1.subVectors(S$1, x$1), C$2.subVectors(b$2, x$1), w$1.cross(C$2), w$1.normalize(), i.push(w$1.x, w$1.y, w$1.z), i.push(w$1.x, w$1.y, w$1.z), i.push(w$1.x, w$1.y, w$1.z);
 			},
 			addColor: function(e, t, n) {
 				let r = this.colors, i = this.object.geometry.colors;
@@ -20202,7 +20235,7 @@
 		};
 		return e.startObject(``, !1), e;
 	}
-	var D$1 = class extends Fd {
+	var D$2 = class extends Fd {
 		constructor(e) {
 			super(e), this.materials = null;
 		}
@@ -20220,7 +20253,7 @@
 			return this.materials = e, this;
 		}
 		parse(t) {
-			let o = new E$1();
+			let o = new E$2();
 			t.indexOf(`\r
 `) !== -1 && (t = t.replace(/\r\n/g, `
 `)), t.indexOf(`\\
@@ -20865,7 +20898,7 @@
 					if (e.id === y$1) {
 						let t = e.readDWord();
 						this.debugMessage(`3DS file version: ` + t);
-					} else e.id === E ? this.readMeshData(e, t) : this.debugMessage(`Unknown main chunk: ` + e.hexId);
+					} else e.id === E$1 ? this.readMeshData(e, t) : this.debugMessage(`Unknown main chunk: ` + e.hexId);
 					e = r.readChunk();
 				}
 			}
@@ -20874,7 +20907,7 @@
 		readMeshData(e, t) {
 			let n = e.readChunk();
 			for (; n;) {
-				if (n.id === D) {
+				if (n.id === D$1) {
 					let e = +n.readDWord();
 					this.debugMessage(`Mesh Version: ` + e);
 				} else if (n.id === O) {
@@ -20897,7 +20930,7 @@
 		readMaterialEntry(t, n) {
 			let i = t.readChunk(), a = new Ju();
 			for (; i;) {
-				if (i.id === A) a.name = i.readString(), this.debugMessage(`   Name: ` + a.name);
+				if (i.id === A$1) a.name = i.readString(), this.debugMessage(`   Name: ` + a.name);
 				else if (i.id === L) this.debugMessage(`   Wireframe`), a.wireframe = !0;
 				else if (i.id === R) {
 					let e = i.readByte();
@@ -20913,7 +20946,7 @@
 				} else if (i.id === P) {
 					let e = this.readPercentage(i);
 					a.opacity = 1 - e, this.debugMessage(`  Transparency : ` + e), a.transparent = a.opacity < 1;
-				} else i.id === z$1 ? (this.debugMessage(`   ColorMap`), a.map = this.readMap(i, n), a.map.colorSpace = Sn) : i.id === V$1 ? (this.debugMessage(`   BumpMap`), a.bumpMap = this.readMap(i, n)) : i.id === B$1 ? (this.debugMessage(`   OpacityMap`), a.alphaMap = this.readMap(i, n)) : i.id === H$1 ? (this.debugMessage(`   SpecularMap`), a.specularMap = this.readMap(i, n)) : this.debugMessage(`   Unknown material chunk: ` + i.hexId);
+				} else i.id === z$1 ? (this.debugMessage(`   ColorMap`), a.map = this.readMap(i, n), a.map.colorSpace = Sn) : i.id === V$1 ? (this.debugMessage(`   BumpMap`), a.bumpMap = this.readMap(i, n)) : i.id === B$2 ? (this.debugMessage(`   OpacityMap`), a.alphaMap = this.readMap(i, n)) : i.id === H$1 ? (this.debugMessage(`   SpecularMap`), a.specularMap = this.readMap(i, n)) : this.debugMessage(`   Unknown material chunk: ` + i.hexId);
 				i = t.readChunk();
 			}
 			a.map !== null && a.color.setRGB(1, 1, 1), this.materials[a.name] = a;
@@ -20992,7 +21025,7 @@
 			if (t.id === x || t.id === S) {
 				let e = t.readByte(), n = t.readByte(), i = t.readByte();
 				r.setRGB(e / 255, n / 255, i / 255, Sn), this.debugMessage(`      Color: ` + r.r + `, ` + r.g + `, ` + r.b);
-			} else if (t.id === b$1 || t.id === C) {
+			} else if (t.id === b$1 || t.id === C$1) {
 				let e = t.readFloat(), n = t.readFloat(), i = t.readFloat();
 				r.setRGB(e, n, i, Sn), this.debugMessage(`      Color: ` + r.r + `, ` + r.g + `, ` + r.b);
 			} else this.debugMessage(`      Unknown color chunk: ` + t.hexId);
@@ -21070,14 +21103,14 @@
 	var b$1 = 16;
 	var x = 17;
 	var S = 18;
-	var C = 19;
+	var C$1 = 19;
 	var w = 48;
 	var T = 49;
-	var E = 15677;
-	var D = 15678;
+	var E$1 = 15677;
+	var D$1 = 15678;
 	var O = 256;
 	var k = 45055;
-	var A = 40960;
+	var A$1 = 40960;
 	var j = 40976;
 	var M = 40992;
 	var ee = 41008;
@@ -21088,7 +21121,7 @@
 	var L = 41093;
 	var R = 41095;
 	var z$1 = 41472;
-	var B$1 = 41488;
+	var B$2 = 41488;
 	var V$1 = 41520;
 	var H$1 = 41476;
 	var U = 41728;
@@ -22220,7 +22253,7 @@
 	};
 	// node_modules/.pnpm/three@0.188.0/node_modules/three/examples/jsm/loaders/usd/USDComposer.js
 	var z = /^(.+?)\/\{(\w+)=(\w+)\}\/(.+)$/;
-	var B = {
+	var B$1 = {
 		Unknown: 0,
 		Attribute: 1,
 		Connection: 2,
@@ -22343,7 +22376,7 @@
 			this.childrenByPath = /* @__PURE__ */ new Map(), this.attributesByPrimPath = /* @__PURE__ */ new Map(), this.materialsByRoot = /* @__PURE__ */ new Map(), this.shadersByMaterialPath = /* @__PURE__ */ new Map(), this.geomSubsetsByMeshPath = /* @__PURE__ */ new Map();
 			for (let e in this.specsByPath) {
 				let t = this.specsByPath[e];
-				if (t.specType === B.Prim) {
+				if (t.specType === B$1.Prim) {
 					let n = e.lastIndexOf(`/`);
 					if (n > 0) {
 						let t = e.slice(0, n), r = e.slice(n + 1);
@@ -22367,7 +22400,7 @@
 						let t = e.slice(0, n);
 						for (; t.length > 0;) {
 							let n = this.specsByPath[t];
-							if (n && n.specType === B.Prim && n.fields.typeName === `Material`) {
+							if (n && n.specType === B$1.Prim && n.fields.typeName === `Material`) {
 								this.shadersByMaterialPath.has(t) || this.shadersByMaterialPath.set(t, []), this.shadersByMaterialPath.get(t).push(e);
 								break;
 							}
@@ -22380,7 +22413,7 @@
 						let t = e.slice(0, n);
 						this.geomSubsetsByMeshPath.has(t) || this.geomSubsetsByMeshPath.set(t, []), this.geomSubsetsByMeshPath.get(t).push(e);
 					}
-				} else if (t.specType === B.Attribute || t.specType === B.Relationship) {
+				} else if (t.specType === B$1.Attribute || t.specType === B$1.Relationship) {
 					let n = e.lastIndexOf(`.`);
 					if (n > 0) {
 						let r = e.slice(0, n), i = e.slice(n + 1);
@@ -22404,7 +22437,7 @@
 			}
 			for (let { name: t, path: r } of n) {
 				let n = this.specsByPath[r];
-				if (!n || n.specType !== B.Prim) continue;
+				if (!n || n.specType !== B$1.Prim) continue;
 				let i = n.fields.typeName, a = this._getReferences(n);
 				if (a.length > 0) {
 					let o = this._getLocalVariantSelections(n.fields), s = [];
@@ -23472,7 +23505,7 @@
 			let t = [];
 			for (let e in this.specsByPath) {
 				let n = this.specsByPath[e];
-				if (n.specType !== B.Prim || n.fields.typeName !== `SkelAnimation`) continue;
+				if (n.specType !== B$1.Prim || n.fields.typeName !== `SkelAnimation`) continue;
 				let r = this._buildAnimationClip(e);
 				r && t.push(r);
 			}
@@ -23483,7 +23516,7 @@
 			let e = [];
 			for (let t in this.specsByPath) {
 				let n = this.specsByPath[t];
-				if (n.specType !== B.Prim) continue;
+				if (n.specType !== B$1.Prim) continue;
 				let r = n.fields?.typeName;
 				if (r !== `Xform` && r !== `Scope` && r !== `Mesh`) continue;
 				let i = t.split(`/`).pop(), a = t + `.xformOp:orient`, o = this.specsByPath[a];
@@ -24331,6 +24364,1534 @@
 		}
 		return new Map([...seen].filter((e) => e[1] !== null));
 	}
+	// plugins/asset-browser/src/viewer/unity/yaml.ts
+	/**
+	* Unity's own files as text: materials, prefabs, `.meta`. They are a small part of YAML, written by one program, so this reads that
+	* part and nothing more. Numbers stay text: ids have 64 bits. Pure.
+	*/
+	var DEEP$1 = 60;
+	var KEY = /^((?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s"'{[\-#][^:]*?|-[^\s:][^:]*?)):(?: +(.*)|)$/;
+	var map = () => Object.create(null);
+	/** What Unity writes when a project's assets are not kept as text. */
+	var BINARY = "This file is saved in Unity's binary form. With Asset Serialization set to Force Text in the project's settings, Unity writes it so that it can be shown.";
+	/** The objects in a file. */
+	function unityDocs(bytes) {
+		const all = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+		if (all.subarray(0, 64).includes(0)) throw new ViewerError(BINARY);
+		const text = new TextDecoder().decode(all);
+		const heads = [...text.matchAll(/^--- !u!(\d+) &(-?\d+)( stripped)?.*$/gm)];
+		if (!heads.length) throw new ViewerError("This is not one of Unity's files.");
+		return heads.map((head, i) => {
+			let data = null;
+			return {
+				cls: Number(head[1]),
+				id: head[2],
+				stripped: !!head[3],
+				get data() {
+					if (data) return data;
+					const whole = readYaml(text.slice(head.index + head[0].length, heads[i + 1]?.index));
+					return data = asMap(Object.values(whole)[0]);
+				}
+			};
+		});
+	}
+	function readYaml(text) {
+		return asMap(new Reader(text.split(/\r?\n/)).block(0, 0));
+	}
+	var Reader = class {
+		at = 0;
+		lines;
+		constructor(lines) {
+			this.lines = lines;
+		}
+		/** The next line that says something; its indentation, or -1 at the end. */
+		next() {
+			for (; this.at < this.lines.length; this.at++) {
+				const line = this.lines[this.at];
+				const indent = line.search(/\S/);
+				if (indent < 0 || line[indent] === "#" || !indent && /^(%|---|\.\.\.)/.test(line)) continue;
+				return indent;
+			}
+			return -1;
+		}
+		block(least, deep) {
+			if (deep > DEEP$1) throw damaged();
+			const indent = this.next();
+			if (indent < least) return "";
+			const first = this.lines[this.at].slice(indent);
+			if (/^-( |$)/.test(first)) return this.list(indent, deep);
+			return KEY.test(first) ? this.map(indent, deep) : this.scalar(first, indent - 1);
+		}
+		list(indent, deep) {
+			const out = [];
+			while (this.next() === indent) {
+				const line = this.lines[this.at];
+				if (!/^-( |$)/.test(line.slice(indent))) break;
+				this.lines[this.at] = `${" ".repeat(indent + 2)}${line.slice(indent + 2)}`;
+				if (line.slice(indent + 2).trim()) out.push(this.block(indent + 1, deep + 1));
+				else {
+					this.at++;
+					out.push(this.next() > indent ? this.block(indent + 1, deep + 1) : "");
+				}
+			}
+			return out;
+		}
+		map(indent, deep) {
+			const out = map();
+			while (this.next() === indent) {
+				const found = KEY.exec(this.lines[this.at].slice(indent));
+				if (!found) break;
+				const key = plain$1(found[1]);
+				let value;
+				if (found[2]?.trim()) value = this.scalar(found[2], indent);
+				else {
+					this.at++;
+					const below = this.next();
+					const list = below === indent && /^-( |$)/.test(this.lines[this.at].slice(indent));
+					value = below > indent || list ? this.block(indent, deep + 1) : "";
+				}
+				if (key === "data" && key in out) {
+					const before = out[key];
+					if (Array.isArray(before)) before.push(value);
+					else out[key] = [before, value];
+				} else out[key] = value;
+			}
+			return out;
+		}
+		/** A value that begins on this line. It goes on below for as long as lines are further in than `indent`. */
+		scalar(start, indent) {
+			this.at++;
+			const kind = start[0];
+			const parts = [start.trim()];
+			const more = () => {
+				const line = this.lines[this.at];
+				if (line === void 0 || line.trim() && line.search(/\S/) <= indent) return false;
+				this.at++;
+				parts.push(line.trim());
+				return true;
+			};
+			if (kind === "{" || kind === "[") {
+				while (!whole(parts.join(" ")) && more());
+				return new Flow(parts.join(" ")).value(0);
+			}
+			if (kind === "\"" || kind === "'") {
+				const closed = kind === "\"" ? /^"(?:[^"\\]|\\[^])*"\s*$/ : /^'(?:[^']|'')*'\s*$/;
+				while (!closed.test(folded(parts)) && more());
+				return plain$1(folded(parts));
+			}
+			while (more());
+			return folded(parts).trimEnd();
+		}
+	};
+	/** Lines of one text: a break is a space, an empty line is a break. */
+	function folded(parts) {
+		if (parts.length === 1) return parts[0];
+		let out = parts[0];
+		let empty = 0;
+		for (const part of parts.slice(1)) {
+			if (!part) {
+				empty++;
+				continue;
+			}
+			if (empty) out += "\n".repeat(empty) + part;
+			else out = /(^|[^\\])(\\\\)*\\$/.test(out) ? out.slice(0, -1) + part.replace(/^\\(?= )/, "") : `${out} ${part}`;
+			empty = 0;
+		}
+		return out;
+	}
+	function whole(text) {
+		let open = 0;
+		for (const [token] of text.matchAll(/"(?:[^"\\]|\\.)*"|[{}[\]]/g)) open += token === "{" || token === "[" ? 1 : token === "}" || token === "]" ? -1 : 0;
+		return open <= 0;
+	}
+	/** `{fileID: 0, guid: …, type: 3}` */
+	var Flow = class {
+		at = 0;
+		text;
+		constructor(text) {
+			this.text = text;
+		}
+		value(deep) {
+			if (deep > DEEP$1) throw damaged();
+			this.skip();
+			const c = this.text[this.at];
+			if (c === "[") {
+				const out = [];
+				for (this.at++; this.more("]");) out.push(this.value(deep + 1));
+				return out;
+			}
+			if (c === "{") {
+				const out = map();
+				for (this.at++; this.more("}");) {
+					const key = this.token(true);
+					this.skip();
+					if (this.text[this.at] === ":") {
+						this.at++;
+						out[key] = this.value(deep + 1);
+					} else out[key] = "";
+				}
+				return out;
+			}
+			return this.token(false);
+		}
+		skip() {
+			while (/\s/.test(this.text[this.at] ?? "")) this.at++;
+		}
+		/** Whether there is another one before `end`, which is passed otherwise. */
+		more(end) {
+			this.skip();
+			if (this.text[this.at] === ",") this.at++;
+			this.skip();
+			if (this.at < this.text.length && this.text[this.at] !== end) return true;
+			this.at++;
+			return false;
+		}
+		token(key) {
+			this.skip();
+			const rest = key ? /("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^:,}\]]*)/y : /("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^,}\]]*)/y;
+			rest.lastIndex = this.at;
+			const found = rest.exec(this.text)?.[0] ?? "";
+			this.at += Math.max(1, found.length);
+			return plain$1(found.trim());
+		}
+	};
+	var ESCAPES = {
+		n: "\n",
+		t: "	",
+		r: "\r",
+		"0": "\0",
+		a: "\x07",
+		b: "\b",
+		e: "\x1B",
+		f: "\f",
+		v: "\v",
+		_: "\xA0"
+	};
+	function plain$1(text) {
+		if (text.length > 1 && text[0] === "'" && text.at(-1) === "'") return text.slice(1, -1).replaceAll("''", "'");
+		if (text.length < 2 || text[0] !== "\"" || text.at(-1) !== "\"") return text;
+		return text.slice(1, -1).replace(/\\(?:x([0-9a-f]{2})|u([0-9a-f]{4})|U([0-9a-f]{8})|(.))/gi, (_, x, u, long, one) => {
+			const code = x ?? u ?? long;
+			if (code !== void 0) return Number.parseInt(code, 16) <= 1114111 ? String.fromCodePoint(Number.parseInt(code, 16)) : "";
+			return ESCAPES[one] ?? one;
+		});
+	}
+	var NONE = Object.freeze(map());
+	var asMap = (v) => v === void 0 || typeof v === "string" || Array.isArray(v) ? NONE : v;
+	var asList = (v) => Array.isArray(v) ? v : [];
+	var asText = (v) => typeof v === "string" ? v : "";
+	function asNumber(v, or = 0) {
+		const n = typeof v === "string" && v ? Number(v) : NaN;
+		return Number.isFinite(n) ? n : or;
+	}
+	var GUID = /^[0-9a-f]{32}$/;
+	function asRef(v) {
+		const { fileID, guid } = asMap(v);
+		const id = asText(fileID);
+		if (!/^-?\d+$/.test(id) || id === "0") return null;
+		const file = asText(guid).toLowerCase();
+		return {
+			id,
+			guid: GUID.test(file) && !/^0+$/.test(file) ? file : null
+		};
+	}
+	var BUILT_IN$1 = {
+		10202: () => new Kc(1, 1, 1),
+		10206: () => new Yc(.5, .5, 2, 32),
+		10207: () => new Du(.5, 32, 20),
+		10208: () => new qc(.5, 1, 12, 32),
+		10209: () => new Cu(10, 10, 10, 10).rotateX(-Math.PI / 2).rotateY(Math.PI),
+		10210: () => new Cu(1, 1).rotateY(Math.PI)
+	};
+	var builtInShape = (id) => BUILT_IN$1[id]?.() ?? null;
+	/** What a material is shown on. The texture goes around twice: once would be twice as wide as it is high. */
+	function ball() {
+		const sphere = new Du(1, 96, 64);
+		const uv = sphere.getAttribute("uv");
+		for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * 2 - .5);
+		return sphere;
+	}
+	/** Bytes, and how to read a number of them, by Unity's format numbers since 2019. */
+	var FORMATS = [
+		[4, (v, at) => v.getFloat32(at, true)],
+		[2, (v, at) => half(v.getUint16(at, true))],
+		[1, (v, at) => v.getUint8(at) / 255],
+		[1, (v, at) => Math.max(-1, v.getInt8(at) / 127)],
+		[2, (v, at) => v.getUint16(at, true) / 65535],
+		[2, (v, at) => Math.max(-1, v.getInt16(at, true) / 32767)],
+		[1, (v, at) => v.getUint8(at)],
+		[1, (v, at) => v.getInt8(at)],
+		[2, (v, at) => v.getUint16(at, true)],
+		[2, (v, at) => v.getInt16(at, true)],
+		[4, (v, at) => v.getUint32(at, true)],
+		[4, (v, at) => v.getInt32(at, true)]
+	];
+	function half(bits) {
+		const sign = bits & 32768 ? -1 : 1;
+		const power = bits >> 10 & 31;
+		const rest = (bits & 1023) / 1024;
+		return sign * (power === 0 ? rest * 2 ** -14 : power === 31 ? 0 : (1 + rest) * 2 ** (power - 15));
+	}
+	function hexBytes(hex) {
+		const out = new Uint8Array(hex.length >> 1);
+		for (let i = 0; i < out.length; i++) out[i] = Number.parseInt(hex.substr(i * 2, 2), 16);
+		return new DataView(out.buffer);
+	}
+	/** A mesh as Unity saves it; null for one that is empty, compressed or not made of triangles. */
+	function savedShape(mesh) {
+		const vertices = asMap(mesh.m_VertexData);
+		const count = asNumber(vertices.m_VertexCount);
+		const channels = asList(vertices.m_Channels).map(asMap);
+		const bytes = hexBytes(asText(vertices._typelessdata));
+		if (!(count > 0) || count > LIMITS.vertices || !channels.length) return null;
+		const strides = [];
+		const read = channels.map((c) => {
+			const size = asNumber(c.dimension) & 15;
+			const format = FORMATS[asNumber(c.format)];
+			const stream = asNumber(c.stream);
+			if (!size || !format || stream > 3) return null;
+			strides[stream] = Math.max(strides[stream] ?? 0, asNumber(c.offset) + (size * format[0] + 3 & -4));
+			return {
+				size,
+				format,
+				stream,
+				offset: asNumber(c.offset)
+			};
+		});
+		const starts = [];
+		let end = 0;
+		for (let s = 0; s < strides.length; s++) {
+			starts[s] = end;
+			end = end + (strides[s] ?? 0) * count + 15 & -16;
+		}
+		const channel = (index, size) => {
+			const c = read[index];
+			if (!c || c.size < Math.min(size, 3)) return null;
+			const stride = strides[c.stream];
+			const start = starts[c.stream] + c.offset;
+			if (start + stride * (count - 1) + c.size * c.format[0] > bytes.byteLength) return null;
+			const out = new Float32Array(count * size).fill(size === 4 ? 1 : 0);
+			for (let i = 0; i < count; i++) for (let k = 0; k < Math.min(size, c.size); k++) out[i * size + k] = c.format[1](bytes, start + i * stride + k * c.format[0]);
+			return out;
+		};
+		const many = channels.length > 8;
+		const position = channel(0, 3);
+		if (!position) return null;
+		const normal = channel(1, 3);
+		const color = channel(many ? 3 : 2, 4);
+		const uv = channel(many ? 4 : 3, 2);
+		for (const v of [position, normal]) if (v) for (let i = 0; i < v.length; i += 3) v[i] = -v[i];
+		const wide = asNumber(mesh.m_IndexFormat) === 1;
+		const raw = hexBytes(asText(mesh.m_IndexBuffer));
+		const indices = [];
+		const geometry = new J$3();
+		asList(mesh.m_SubMeshes).map(asMap).forEach((part, at) => {
+			const start = indices.length;
+			const size = wide ? 4 : 2;
+			const first = asNumber(part.firstByte);
+			const n = Math.min(asNumber(part.indexCount), Math.floor((raw.byteLength - first) / size));
+			if (asNumber(part.topology) === 0) for (let i = 0; i + 2 < n; i += 3) {
+				const [a, b, c] = [
+					0,
+					2,
+					1
+				].map((k) => asNumber(part.baseVertex) + (wide ? raw.getUint32(first + (i + k) * size, true) : raw.getUint16(first + (i + k) * size, true)));
+				if (a < count && b < count && c < count) indices.push(a, b, c);
+			}
+			geometry.addGroup(start, indices.length - start, at);
+		});
+		if (!indices.length) return null;
+		geometry.setIndex(indices);
+		geometry.setAttribute("position", new G$3(position, 3));
+		if (normal) geometry.setAttribute("normal", new G$3(normal, 3));
+		if (color) geometry.setAttribute("color", new G$3(color, 4));
+		if (uv) geometry.setAttribute("uv", new G$3(uv, 2));
+		return geometry;
+	}
+	// plugins/asset-browser/src/viewer/unity/project.ts
+	/**
+	* The other files of the project a Unity file is from, by the ids their `.meta` files have. Asked for through the same door as a
+	* model's textures, by paths of their own that no file of a collection can have:
+	*
+	*   unity:meta              the `.meta` of the file that is read
+	*   unity:<guid>            the file with this id, as a `File` with its name
+	*   unity:<guid>/meta       and its `.meta`
+	*   unity:<guid>/at/<path>  what that file means by a path
+	*/
+	var byGuid = (guid) => `unity:${guid}`;
+	var NAMED = /^unity:([0-9a-f]{32})(?:\/(meta)|\/at\/(.+))?$/s;
+	/** What one of the paths above asks for; null for any other path. */
+	function unityPath(path) {
+		const found = NAMED.exec(path);
+		return found && {
+			guid: found[1],
+			meta: !!found[2],
+			path: found[3] ?? null
+		};
+	}
+	/** The ids among paths. */
+	var guidsOf = (paths) => [...new Set([...paths].map((p) => unityPath(p)).filter((n) => n !== null && !n.meta && n.path === null).map((n) => n.guid))];
+	/** Unity's own things (`…e…`, `…f…`) and those of its packages, which are in no project. */
+	var UNITYS = /^0{15,}|^31321ba15b8f8eb4c954353edc038b1d$/;
+	var isUnitys = (guid) => UNITYS.test(guid);
+	var AT_ONCE = 8;
+	var MOST = 5e3;
+	var META_BYTES = 8e6;
+	var Project = class {
+		/** What was asked for and is nowhere, by its paths. */
+		missing = /* @__PURE__ */ new Set();
+		files = /* @__PURE__ */ new Map();
+		metas = /* @__PURE__ */ new Map();
+		waiting = [];
+		ask;
+		asking = 0;
+		bytes = 0;
+		constructor(ask) {
+			this.ask = ask;
+		}
+		file(guid) {
+			let found = this.files.get(guid);
+			if (!found) {
+				if (this.files.size >= MOST) throw tooLarge();
+				this.files.set(guid, found = this.fetch(guid));
+			}
+			return found;
+		}
+		async fetch(guid) {
+			if (isUnitys(guid)) return null;
+			const blob = await this.get(byGuid(guid));
+			if (!blob) {
+				this.missing.add(byGuid(guid));
+				return null;
+			}
+			this.bytes += blob.size;
+			if (this.bytes > LIMITS.unpacked) throw tooLarge();
+			return blob instanceof File ? blob : new File([blob], "");
+		}
+		/** How Unity was told to import a file (none: the one that is read): what is in its `.meta` below the id. */
+		importer(guid) {
+			const path = guid ? `${byGuid(guid)}/meta` : "unity:meta";
+			let found = this.metas.get(path);
+			if (!found) this.metas.set(path, found = this.settings(path));
+			return found;
+		}
+		async settings(path) {
+			const blob = await this.get(path);
+			if (!blob || blob.size > META_BYTES) return asMap(void 0);
+			try {
+				const whole = readYaml(await blob.text());
+				return asMap(Object.entries(whole).find(([key]) => /Importer$/.test(key))?.[1]);
+			} catch {
+				return asMap(void 0);
+			}
+		}
+		async get(path) {
+			if (this.asking >= AT_ONCE) await new Promise((go) => this.waiting.push(go));
+			else this.asking++;
+			try {
+				return await this.ask(path);
+			} finally {
+				const next = this.waiting.shift();
+				if (next) next();
+				else this.asking--;
+			}
+		}
+	};
+	// plugins/asset-browser/src/viewer/unity/material.ts
+	/**
+	* A Unity material as one of three's. What a property means is known for the shaders that come with Unity (built-in, URP and HDRP); for
+	* a studio's own one it is guessed by the names nearly everybody uses. Read in the worker; `shade.ts` does the rest in the window.
+	*/
+	/** What has no colour of its own. */
+	var PLAIN = 12106946;
+	var MAT_BYTES = 8e6;
+	var BUILT_IN = "0000000000000000f000000000000000";
+	var SHADERS = {
+		"933532a4fcc9baf4fa0491de14d08ed7": ["urp"],
+		"8d2bb70cbf9db8d4da26e15b26e74248": ["urp"],
+		"650dd9526735d5b46b79224bc6e94025": ["urp", true],
+		"6e4ae4064600d784cac1e41a9e6f2e59": ["hdrp"],
+		...Object.fromEntries([
+			"10750",
+			"10751",
+			"10752",
+			"10753",
+			"10755",
+			"200",
+			"201",
+			"202",
+			"203",
+			"204",
+			"205",
+			"206",
+			"207",
+			"208",
+			"209",
+			"211"
+		].map((id) => [`${BUILT_IN}${id}`, ["standard", true]]))
+	};
+	/** Built-in ones without settings for it: see through, or with holes. */
+	var CLEAR = /^(30|31|32|33|34|35|36|10750|10753|20\d)$/;
+	var HOLES = /^(5[0-6]|10751)$/;
+	/** `- _Color: {…}`, as it is now, and the `data: {first: {name: _Color}, second: {…}}` of before 5.5. */
+	function* properties(v) {
+		for (const one of Array.isArray(v) ? v : [asMap(v).data ?? []].flat()) {
+			const map = asMap(one);
+			if ("second" in map) yield [asText(asMap(map.first).name) || asText(map.first), map.second];
+			else yield* Object.entries(map);
+		}
+	}
+	function saved(data) {
+		const all = asMap(data.m_SavedProperties);
+		const pair = (v, or) => [asNumber(asMap(v).x, or), asNumber(asMap(v).y, or)];
+		const out = {
+			name: asText(data.m_Name).slice(0, 200),
+			shader: asRef(data.m_Shader),
+			keywords: new Set([...asText(data.m_ShaderKeywords).split(/\s+/), ...asList(data.m_ValidKeywords).map(asText)].filter(Boolean)),
+			queue: asNumber(data.m_CustomRenderQueue, -1),
+			type: asText(asMap(data.stringTagMap).RenderType),
+			dark: (asNumber(data.m_LightmapFlags) & 4) > 0,
+			textures: /* @__PURE__ */ new Map(),
+			numbers: /* @__PURE__ */ new Map(),
+			colors: /* @__PURE__ */ new Map()
+		};
+		for (const [name, v] of properties(all.m_TexEnvs)) {
+			const { guid } = asRef(asMap(v).m_Texture) ?? {};
+			out.textures.set(name, guid ? {
+				guid,
+				scale: pair(asMap(v).m_Scale, 1),
+				offset: pair(asMap(v).m_Offset, 0)
+			} : null);
+		}
+		for (const list of [all.m_Ints, all.m_Floats]) for (const [name, v] of properties(list)) out.numbers.set(name, asNumber(v));
+		for (const [name, v] of properties(all.m_Colors)) {
+			const { r, g, b, a } = asMap(v);
+			out.colors.set(name, [
+				asNumber(r),
+				asNumber(g),
+				asNumber(b),
+				asNumber(a, 1)
+			]);
+		}
+		return out;
+	}
+	var NOT_BASE = /normal|bump|metal|smooth|gloss|rough|spec|mask|occl|emiss|glow|detail|height|parallax|noise|ramp|lightmap|shadow|cube|flow|foam|dissolve|matcap|_lut|^_?ao/i;
+	var Materials = class {
+		project;
+		made = /* @__PURE__ */ new Map();
+		textures = /* @__PURE__ */ new Map();
+		constructor(project) {
+			this.project = project;
+		}
+		/** The material that `file` has under this id. */
+		of(guid, id, file) {
+			return this.once(`${guid}/${id}`, async () => {
+				const doc = file.size <= MAT_BYTES && pick(unityDocs(await file.arrayBuffer()), id);
+				return doc ? this.make(await this.whole(doc)) : plain();
+			});
+		}
+		/** One that is written in the file that is read. */
+		here(doc) {
+			return this.once(doc.id, async () => this.make(await this.whole(doc)));
+		}
+		once(key, make) {
+			let found = this.made.get(key);
+			if (!found) this.made.set(key, found = make());
+			return found;
+		}
+		/** With what it has from the material it is a variant of. */
+		async whole(doc, deep = 0) {
+			const own = saved(doc.data);
+			const parent = asRef(doc.data.m_Parent);
+			const file = parent?.guid && deep < 8 ? await this.project.file(parent.guid) : null;
+			const above = file && file.size <= MAT_BYTES ? pick(unityDocs(await file.arrayBuffer()), parent.id) : null;
+			if (!above) return own;
+			const base = await this.whole(above, deep + 1);
+			return {
+				...own,
+				shader: own.shader ?? base.shader,
+				keywords: own.keywords.size ? own.keywords : base.keywords,
+				queue: own.queue < 0 ? base.queue : own.queue,
+				type: own.type || base.type,
+				textures: new Map([...base.textures, ...own.textures]),
+				numbers: new Map([...base.numbers, ...own.numbers]),
+				colors: new Map([...base.colors, ...own.colors])
+			};
+		}
+		async make(m) {
+			const { guid = null, id = "" } = m.shader ?? {};
+			const builtIn = guid === BUILT_IN;
+			const [family, unlit = false] = SHADERS[builtIn ? guid + id : guid ?? ""] ?? [builtIn ? "standard" : "other"];
+			const other = family === "other";
+			const number = (names, or) => m.numbers.get(names.find((n) => m.numbers.has(n)) ?? "") ?? or;
+			const slot = (...names) => m.textures.get(names.find((n) => m.textures.get(n)) ?? "") ?? null;
+			const color = (...names) => m.colors.get(names.find((n) => m.colors.has(n)) ?? "") ?? null;
+			const baseName = family === "standard" ? "_MainTex" : family === "urp" ? "_BaseMap" : family === "hdrp" ? "_BaseColorMap" : baseOf(m);
+			const base = slot(baseName);
+			const [r, g, b, a] = (family === "standard" ? color("_Color", "_TintColor") : other && /main/i.test(baseName) ? color("_Color", "_BaseColor", ...TINTS) : color("_BaseColor", "_Color", ...TINTS)) ?? [
+				1,
+				1,
+				1,
+				1
+			];
+			const tint = srgb(r, g, b);
+			const mode = number(["_Mode"], 0);
+			const clear = builtIn && CLEAR.test(id) || (family === "standard" ? mode >= 2 : number(["_Surface", "_SurfaceType"], 0) === 1) || other && (m.type === "Transparent" || m.queue >= 2700);
+			const holes = !clear && (builtIn && HOLES.test(id) || (family === "standard" ? mode === 1 : number(["_AlphaClip", "_AlphaCutoffEnable"], 0) === 1) || m.keywords.has("_ALPHATEST_ON") || other && (m.type === "TransparentCutout" || m.queue >= 2450 && m.queue < 2700));
+			const adding = clear && (number(["_Blend"], 0) === 2 || builtIn && /^20[0-2]$/.test(id) || number(["_DstBlend"], 10) === 1);
+			const both = number(["_Cull", "_CullMode"], 2) === 0 || number(["_DoubleSidedEnable"], 0) === 1 || builtIn && /^(10753|2\d\d)$/.test(id);
+			const common = {
+				name: m.name,
+				color: tint,
+				map: base && await this.texture(base, base, true),
+				transparent: clear,
+				opacity: clear ? Math.min(1, Math.max(0, a)) : 1,
+				depthWrite: !clear,
+				alphaTest: holes ? Math.min(.99, Math.max(.01, number([
+					"_Cutoff",
+					"_AlphaCutoff",
+					"_AlphaClipThreshold",
+					"_AlphaClip"
+				], .5))) : 0,
+				side: both ? 2 : number(["_Cull", "_CullMode"], 2) === 1 ? 1 : 0,
+				...adding ? { blending: 2 } : {}
+			};
+			if (unlit) return new Xo(common);
+			const made = new Ku(common);
+			const channels = {};
+			const place = base ?? {
+				scale: [1, 1],
+				offset: [0, 0]
+			};
+			const map = async (s, asColor = false) => s && await this.texture(s, place, asColor);
+			const bumps = slot("_BumpMap", "_NormalMap") ?? (other ? slot("_Normal", "_NormalTex", "_BumpTex", "_Normals") : null);
+			if (bumps) {
+				const how = await this.project.importer(bumps.guid);
+				const strength = number([
+					"_BumpScale",
+					"_NormalScale",
+					"_NormalStrength"
+				], 1);
+				if (asNumber(asMap(how.bumpmap).convertToNormalMap) === 1) {
+					made.bumpMap = await map(bumps);
+					made.bumpScale = strength * asNumber(asMap(how.bumpmap).heightScale, .25) * 4;
+				} else {
+					made.normalMap = await map(bumps);
+					made.normalScale.set(strength, asNumber(how.flipGreenChannel) === 1 ? -strength : strength);
+				}
+			}
+			const specular = family === "hdrp" ? number(["_MaterialID"], 1) === 4 : builtIn ? id === "45" || id !== "46" && m.colors.has("_SpecColor") : family === "urp" && number(["_WorkflowMode"], 1) === 0;
+			const mask = family === "hdrp" ? slot("_MaskMap") : null;
+			const metals = mask ?? slot(specular ? "_SpecGlossMap" : "_MetallicGlossMap");
+			const smoothness = number(family === "standard" ? ["_Glossiness", "_Shininess"] : ["_Smoothness", "_Glossiness"], other && !m.numbers.has("_Roughness") ? .3 : .5);
+			made.metalness = specular ? 0 : Math.min(1, Math.max(0, number(["_Metallic", "_Metalness"], 0)));
+			made.roughness = 1 - Math.min(1, Math.max(0, other && m.numbers.has("_Roughness") ? 1 - m.numbers.get("_Roughness") : smoothness));
+			if (builtIn && id !== "45" && id !== "46" && !m.numbers.has("_Shininess")) made.roughness = 1;
+			const between = (name, most) => [number([`${name}RemapMin`], 0), number([`${name}RemapMax`], most)];
+			if (metals) {
+				const texture = await map(metals);
+				if (!specular) {
+					made.metalnessMap = texture;
+					made.metalness = 1;
+					channels.metal = mask ? between("_Metallic", 1) : [0, 1];
+				}
+				made.roughnessMap = texture;
+				channels.smooth = mask ? between("_Smoothness", 1) : [0, family === "standard" ? number(["_GlossMapScale"], 1) : smoothness];
+			}
+			if (made.map && !mask && (m.keywords.has("_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A") || number(["_SmoothnessTextureChannel"], 0) === 1)) {
+				made.roughnessMap = made.map;
+				channels.smooth = [0, family === "standard" ? number(["_GlossMapScale"], 1) : smoothness];
+			}
+			if (specular && !metals) {
+				const [sr, sg, sb] = color("_SpecColor") ?? [
+					.2,
+					.2,
+					.2
+				];
+				const back = srgb(sr, sg, sb);
+				const metal = Math.min(1, Math.max(0, (Math.max(back.r, back.g, back.b) - .1) / .4));
+				made.color.lerp(back, metal);
+				made.metalness = metal;
+			}
+			const shade = mask ?? slot("_OcclusionMap");
+			if (shade) {
+				made.aoMap = await map(shade);
+				made.aoMapIntensity = mask ? 1 : Math.min(1, Math.max(0, number(["_OcclusionStrength"], 1)));
+				channels.shade = mask ? between("_AO", 1) : [0, 1];
+			}
+			const glow = slot("_EmissionMap", "_EmissiveColorMap");
+			const light = family === "hdrp" ? color("_EmissiveColorLDR", "_EmissiveColor") : color("_EmissionColor");
+			if (light && Math.max(light[0], light[1], light[2]) > 0 && (family === "hdrp" || m.keywords.has("_EMISSION") || other && glow && !m.dark)) {
+				const [er, eg, eb] = light;
+				const most = Math.max(1, er, eg, eb);
+				made.emissive = srgb(er / most, eg / most, eb / most);
+				made.emissiveIntensity = Math.min(4, most);
+				made.emissiveMap = await map(glow, true);
+			}
+			made.userData = {
+				...Object.keys(channels).length ? { unity: channels } : {},
+				...other && !made.map ? { painted: true } : {}
+			};
+			return made;
+		}
+		/** A picture, laid out as `place` says. */
+		texture(slot, place, asColor) {
+			const key = [
+				slot.guid,
+				asColor,
+				place.scale,
+				place.offset
+			].join(" ");
+			let found = this.textures.get(key);
+			if (!found) this.textures.set(key, found = this.load(slot.guid, place, asColor));
+			return found;
+		}
+		async load(guid, place, asColor) {
+			const how = await this.project.importer(guid);
+			const settings = asMap(how.textureSettings);
+			const texture = new z$4({ ref: byGuid(guid) });
+			const wrap = (v) => [
+				1e3,
+				1001,
+				1002,
+				1002
+			][asNumber(v ?? settings.wrapMode)] ?? 1e3;
+			texture.wrapS = wrap(settings.wrapU);
+			texture.wrapT = wrap(settings.wrapV);
+			texture.repeat.set(...place.scale);
+			texture.offset.set(...place.offset);
+			const sharp = asNumber(settings.filterMode, 1) === 0;
+			if (sharp) {
+				texture.magFilter = Le$1;
+				texture.minFilter = Be$1;
+			}
+			if (asNumber(asMap(how.mipmaps).enableMipMap, 1) === 0) {
+				texture.minFilter = sharp ? Le$1 : He$1;
+				texture.generateMipmaps = false;
+			}
+			if (asColor) texture.colorSpace = Sn;
+			return texture;
+		}
+	};
+	var TINTS = [
+		"_MainColor",
+		"_AlbedoColor",
+		"_DiffuseColor",
+		"_BaseTint",
+		"_Tint",
+		"_TintColor",
+		"_ColorTint",
+		"_MainTint"
+	];
+	/** The texture a shader nobody knows most likely has its colours from. */
+	function baseOf(m) {
+		const there = [...m.textures].filter(([, t]) => t).map(([name]) => name);
+		return [
+			"_BaseMap",
+			"_BaseColorMap",
+			"_MainTex",
+			"_BaseTexture",
+			"_BaseTex",
+			"_Albedo",
+			"_AlbedoMap",
+			"_AlbedoTex",
+			"_Diffuse",
+			"_DiffuseMap"
+		].find((n) => there.includes(n)) ?? there.find((n) => /albedo|base|diffuse|main|colou?r/i.test(n) && !NOT_BASE.test(n)) ?? there.find((n) => !NOT_BASE.test(n)) ?? "";
+	}
+	/** A `.mat` may begin with something a render pipeline wrote down for itself. */
+	var pick = (docs, id) => docs.find((d) => d.cls === 21 && d.id === id) ?? docs.find((d) => d.cls === 21);
+	function srgb(r, g, b) {
+		const fine = (v) => Math.min(16, Math.max(0, v));
+		return new U$3().setRGB(fine(r), fine(g), fine(b), Sn);
+	}
+	var plain = () => new Ku({
+		color: PLAIN,
+		roughness: .6
+	});
+	var painted = /* @__PURE__ */ new WeakMap();
+	/** The same material, with the colours painted on this shape's vertices if it is one that shows them. */
+	function onShape(material, geometry) {
+		if (!material.userData.painted || !geometry.hasAttribute("color")) return material;
+		let other = painted.get(material);
+		if (!other) {
+			painted.set(material, other = material.clone());
+			other.vertexColors = true;
+		}
+		return other;
+	}
+	/** The first material in a file that is one. */
+	function firstMaterial(bytes) {
+		const doc = pick(unityDocs(bytes), "");
+		if (!doc) throw new ViewerError("There is no material in this file.");
+		return doc;
+	}
+	// plugins/asset-browser/src/viewer/unity/ids.ts
+	/**
+	* How prefabs name what is in a model. Unity makes an id for each object it finds in an FBX: since 2019 a hash (xxHash64) of its kind
+	* and name, so nobody can say from the id what it means, only make the ids of all there is and compare. Pure.
+	*/
+	var ALL = (1n << 64n) - 1n;
+	var A = 11400714785074694791n;
+	var B = 14029467366897019727n;
+	var C = 1609587929392839161n;
+	var D = 9650029242287828579n;
+	var E = 2870177450012600261n;
+	var turn = (x, by) => (x << by | x >> 64n - by) & ALL;
+	var mix = (sum, input) => turn(sum + input * B & ALL, 31n) * A & ALL;
+	function xxHash64(bytes) {
+		const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+		const n = bytes.length;
+		let p = 0;
+		let h;
+		if (n >= 32) {
+			const lanes = [
+				25430182151971714518n & ALL,
+				B,
+				0n,
+				ALL - A + 1n
+			];
+			for (; p <= n - 32; p += 32) for (let i = 0; i < 4; i++) lanes[i] = mix(lanes[i], view.getBigUint64(p + i * 8, true));
+			h = turn(lanes[0], 1n) + turn(lanes[1], 7n) + turn(lanes[2], 12n) + turn(lanes[3], 18n) & ALL;
+			for (const lane of lanes) h = (h ^ mix(0n, lane)) * A + D & ALL;
+		} else h = E;
+		h = h + BigInt(n) & ALL;
+		for (; p + 8 <= n; p += 8) h = turn(h ^ mix(0n, view.getBigUint64(p, true)), 27n) * A + D & ALL;
+		if (p + 4 <= n) {
+			h = turn(h ^ BigInt(view.getUint32(p, true)) * A & ALL, 23n) * B + C & ALL;
+			p += 4;
+		}
+		for (; p < n; p++) h = turn(h ^ BigInt(bytes[p]) * E & ALL, 11n) * A & ALL;
+		h = (h ^ h >> 33n) * B & ALL;
+		h = (h ^ h >> 29n) * C & ALL;
+		return h ^ h >> 32n;
+	}
+	var utf8 = new TextEncoder();
+	/** The id of the `nth` object of this kind and name. */
+	var hashedId = (type, name, nth = 0) => String(BigInt.asIntN(64, xxHash64(utf8.encode(`Type:${type}->${name}${nth}`))));
+	/** What a model as a whole is called there. Its one node at the top, if it has only one, is this too. */
+	var ROOT = "//RootNode";
+	var ROOT_PATH = "//RootNode/root";
+	/** The id that an object of a prefab has in another one, where it is placed as `instance`. */
+	var throughInstance = (instance, id) => String((BigInt(instance) ^ BigInt(id)) & 9223372036854775807n);
+	/** Unity's class numbers for what a model has objects of. */
+	var CLASSES = {
+		1: "GameObject",
+		4: "Transform",
+		23: "MeshRenderer",
+		33: "MeshFilter",
+		43: "Mesh",
+		95: "Animator",
+		137: "SkinnedMeshRenderer"
+	};
+	var thing = (name) => ({
+		name,
+		on: true,
+		position: [
+			0,
+			0,
+			0
+		],
+		rotation: [
+			0,
+			0,
+			0,
+			1
+		],
+		scale: [
+			1,
+			1,
+			1
+		],
+		drawn: null,
+		children: []
+	});
+	function* below(root) {
+		const next = [root];
+		const seen = /* @__PURE__ */ new Set();
+		while (next.length) {
+			const one = next.pop();
+			if (seen.has(one)) continue;
+			seen.add(one);
+			yield one;
+			next.push(...one.children);
+		}
+	}
+	/** Everything that is seen; `plain` is where nobody put a material. x points the other way in three. */
+	function build(root, plain) {
+		const bones = /* @__PURE__ */ new Map();
+		/** What a skinned mesh hangs on. */
+		const hung = /* @__PURE__ */ new Map();
+		const names = /* @__PURE__ */ new Map();
+		const visible = (one) => one.on && one.drawn?.on && one.drawn.shape ? one.drawn : null;
+		const hang = (one, above) => {
+			if (!one.on) return;
+			const drawn = visible(one);
+			const wanted = drawn?.skinned && drawn.shape.skin?.names;
+			for (let i = above.length - 1; wanted && i >= 0; i--) {
+				let known = names.get(above[i]);
+				if (!known) {
+					names.set(above[i], known = /* @__PURE__ */ new Map());
+					for (const inner of below(above[i])) if (!known.has(inner.name)) known.set(inner.name, inner);
+				}
+				const found = wanted.map((name) => known.get(name));
+				if (!found.every((b) => b !== void 0)) continue;
+				hung.set(drawn, found);
+				for (const b of found) if (!bones.has(b)) bones.set(b, new Ds());
+				break;
+			}
+			for (const child of one.children) hang(child, [...above, one]);
+		};
+		hang(root, []);
+		const skinned = [];
+		const make = (one) => {
+			if (!one.on) return null;
+			const drawn = visible(one);
+			const children = one.children.map(make).filter((c) => c !== null);
+			const bone = bones.get(one);
+			if (!drawn && !bone && !children.length) return null;
+			const mesh = drawn && dress(drawn);
+			const node = bone ?? mesh ?? new sa();
+			if (bone && mesh) bone.add(mesh);
+			node.name = one.name;
+			const [x, y, z] = one.position, [qx, qy, qz, qw] = one.rotation, [sx, sy, sz] = one.scale;
+			node.position.set(-x, y, z);
+			node.quaternion.set(qx, -qy, -qz, qw);
+			if (node.quaternion.lengthSq() > 0) node.quaternion.normalize();
+			else node.quaternion.identity();
+			node.scale.set(sx, sy, sz);
+			if (children.length) node.add(...children);
+			return node;
+		};
+		const dress = (drawn) => {
+			const shape = drawn.shape;
+			const fitted = Array.from({ length: shape.slots }, (_, i) => {
+				return onShape(drawn.materials[i] ?? drawn.materials.at(-1) ?? plain, shape.geometry);
+			});
+			const material = fitted.length === 1 ? fitted[0] : fitted;
+			if (!hung.has(drawn)) return new ms(shape.geometry, material);
+			const mesh = new Es(shape.geometry, material);
+			skinned.push([mesh, drawn]);
+			return mesh;
+		};
+		const made = make(root) ?? new sa();
+		made.updateMatrixWorld(true);
+		for (const [mesh, drawn] of skinned) mesh.bind(new js(hung.get(drawn).map((b) => bones.get(b)), drawn.shape.skin.binds), new V$5());
+		return made;
+	}
+	// plugins/asset-browser/src/viewer/unity/model.ts
+	/**
+	* A model file as Unity imports it: a tree of objects with Unity's ids for them, in metres. three has read it; here it gets the shape
+	* that prefabs talk about.
+	*/
+	var PARTS = {
+		GameObject: "object",
+		Transform: "transform",
+		MeshRenderer: "renderer",
+		SkinnedMeshRenderer: "renderer",
+		MeshFilter: "filter"
+	};
+	var nameOf = (node) => node.userData.originalName ?? node.name;
+	/** What stands for other materials than its own: `externalObjects` in its `.meta`. */
+	function remapped(importer) {
+		const out = /* @__PURE__ */ new Map();
+		for (const one of asList(importer.externalObjects).map(asMap)) {
+			const first = asMap(one.first);
+			const ref = asRef(one.second);
+			if (ref?.guid && /:Material$/.test(asText(first.type))) out.set(asText(first.name), ref);
+		}
+		return out;
+	}
+	/** Before 2017.3, and where it was left so, Unity took materials by their name from beside the model. */
+	function materialPaths(importer, model, material) {
+		const how = asMap(importer.materials);
+		if (!("materials" in importer) || asText(how.materialLocation) === "1" || asNumber(how.materialImportMode, 1) === 0) return [];
+		const file = (material.map?.source.data?.ref ?? "").split(/[/\\]/).pop().replace(/\.[^.]*$/, "");
+		const stem = model.replace(/\.[^.]*$/, "");
+		const name = {
+			0: file || material.name,
+			1: material.name,
+			2: `${stem}-${material.name}`
+		}[asNumber(how.materialName)] ?? "";
+		return name && !/[/\\]/.test(name) ? [`Materials/${name}.mat`] : [];
+	}
+	var Model = class {
+		/** Its own materials by their names, replaced where the `.meta` says so. */
+		materials;
+		nodes = [];
+		root;
+		table = /* @__PURE__ */ new Map();
+		scale;
+		hashed = null;
+		constructor(parsed, importer, options) {
+			const { root } = parsed;
+			const meshes = asMap(importer.meshes);
+			const unit = asNumber(meshes.useFileScale, 1) === 0 || !/\.fbx$/i.test(options.file) ? 1 : (Number(root.userData.unitScaleFactor) || 1) / 100;
+			const scale = (asNumber(meshes.globalScale, 1) || 1) * unit;
+			const shapes = /* @__PURE__ */ new Map();
+			const read = (from, turned) => {
+				if (this.nodes.length >= 5e4) throw tooLarge();
+				const mesh = from;
+				const drawn = mesh.isMesh && mesh.geometry.getAttribute("position")?.count ? mesh : null;
+				let known = drawn && shapes.get(drawn.geometry);
+				if (drawn && !known) shapes.set(drawn.geometry, known = shapeOf(drawn, scale));
+				const own = materialsOf(from);
+				const node = {
+					name: nameOf(from),
+					path: "",
+					matrix: turned ? turned.clone().multiply(from.matrix) : from.matrix.clone(),
+					shape: known?.shape ?? null,
+					materials: known ? known.order.map((i) => own[i] ?? own[0]) : [],
+					skinned: !!from.isSkinnedMesh,
+					children: []
+				};
+				this.nodes.push(node);
+				const next = [...from.children];
+				while (next.length) {
+					const child = next.shift();
+					if (child.ID !== void 0 && child.ID === from.ID) next.unshift(...child.children);
+					else node.children.push(read(child, null));
+				}
+				return node;
+			};
+			const whole = root.userData.originalName === void 0 && !root.isMesh;
+			const turned = Math.abs(root.rotation.x + Math.PI / 2) < 1e-6 && new ci().setFromRotationMatrix(root.matrix).angleTo(root.quaternion) > .001 ? new V$5().makeRotationX(-Math.PI / 2) : null;
+			const tops = (whole ? [...root.children] : [root]).map((top) => read(top, turned));
+			const alone = tops.length === 1 && asNumber(meshes.preserveHierarchy) !== 1 && !/\.obj$/i.test(options.file);
+			this.root = alone ? tops[0] : {
+				name: options.file.replace(/\.[^.]*$/, ""),
+				path: "",
+				matrix: new V$5(),
+				shape: null,
+				materials: [],
+				skinned: false,
+				children: tops
+			};
+			if (!alone) this.nodes.unshift(this.root);
+			const place = (node, path) => {
+				node.path = path;
+				const taken = /* @__PURE__ */ new Map();
+				for (const child of node.children) {
+					const n = taken.get(child.name) ?? 0;
+					taken.set(child.name, n + 1);
+					if (n) child.name = `${child.name} ${n}`;
+					place(child, `${path}/${child.name}`);
+				}
+			};
+			place(this.root, ROOT_PATH);
+			this.scale = scale;
+			this.materials = [...new Set(this.nodes.flatMap((n) => n.materials))];
+			for (const [id, name] of Object.entries(asMap(importer.fileIDToRecycleName))) this.table.set(id, asText(name));
+			for (const one of asList(importer.internalIDToNameTable).map(asMap)) this.table.set(asText(Object.values(asMap(one.first))[0]), asText(one.second));
+		}
+		/** A new one of it, to be placed, and what the ids in it stand for. */
+		instance() {
+			const things = /* @__PURE__ */ new Map();
+			const make = (node) => {
+				const out = thing(node.name);
+				const position = new R$3(), rotation = new ci(), scale = new R$3();
+				node.matrix.decompose(position, rotation, scale);
+				out.position = [
+					-position.x * this.scale,
+					position.y * this.scale,
+					position.z * this.scale
+				];
+				out.rotation = [
+					rotation.x,
+					-rotation.y,
+					-rotation.z,
+					rotation.w
+				];
+				out.scale = scale.toArray();
+				if (node.shape) out.drawn = {
+					shape: node.shape,
+					materials: [...node.materials],
+					on: true,
+					skinned: node.skinned
+				};
+				out.children = node.children.map(make);
+				const near = new Set(node.children.map((c) => /^(.*)_LOD0$/i.exec(c.name)?.[1]).filter((n) => n !== void 0));
+				node.children.forEach((c, i) => {
+					const far = /^(.*)_LOD[1-9]\d*$/i.exec(c.name);
+					if (far && near.has(far[1])) out.children[i].on = false;
+				});
+				things.set(node, out);
+				return out;
+			};
+			const root = make(this.root);
+			const found = ([part, at]) => part === "mesh" || part === "material" ? null : {
+				thing: things.get(this.nodes[at]),
+				part
+			};
+			return {
+				root,
+				find: (id) => {
+					const known = this.known(id);
+					return known && found(known);
+				},
+				ids: () => {
+					const out = [];
+					for (const id of [...this.hashes().keys(), ...this.table.keys()]) {
+						const known = found(this.known(id) ?? ["mesh", 0]);
+						if (known) out.push([id, known]);
+					}
+					return out;
+				}
+			};
+		}
+		shape(id) {
+			const [part, at] = this.known(id) ?? [];
+			const drawn = this.nodes.filter((n) => n.shape);
+			const node = part === "mesh" ? this.nodes[at] : drawn.length === 1 ? drawn[0] : null;
+			return node?.shape ? {
+				shape: node.shape,
+				skinned: node.skinned
+			} : null;
+		}
+		material(id) {
+			const [part, at] = this.known(id) ?? [];
+			return part === "material" ? this.materials[at] : this.materials.length === 1 ? this.materials[0] : null;
+		}
+		hashes() {
+			if (this.hashed) return this.hashed;
+			const all = this.hashed = /* @__PURE__ */ new Map();
+			const add = (id, part, at) => {
+				if (!all.has(id)) all.set(id, [part, at]);
+			};
+			const names = /* @__PURE__ */ new Map();
+			const nth = (kind, name) => {
+				const n = names.get(`${kind} ${name}`) ?? 0;
+				names.set(`${kind} ${name}`, n + 1);
+				return n;
+			};
+			this.nodes.forEach((node, at) => {
+				const old = node === this.root ? ROOT : node.name;
+				const n = nth("GameObject", old);
+				for (const [type, part] of Object.entries(PARTS)) {
+					if (part !== "object" && part !== "transform" && !node.shape) continue;
+					add(hashedId(type, part === "object" ? node.path : `${node.path}/${type}`), part, at);
+					add(hashedId(type, old, n), part, at);
+				}
+				if (node.shape) add(hashedId("Mesh", node.name, nth("Mesh", node.name)), "mesh", at);
+			});
+			this.materials.forEach((m, at) => add(hashedId("Material", m.name, nth("Material", m.name)), "material", at));
+			return all;
+		}
+		known(id) {
+			const found = this.hashes().get(id);
+			if (found) return found;
+			const name = this.table.get(id);
+			const cls = Math.floor(Number(id) / 1e5);
+			if (name === void 0) return null;
+			if (cls === 21) {
+				const at = this.materials.findIndex((m) => m.name === name);
+				return at < 0 ? null : ["material", at];
+			}
+			const at = name === "//RootNode" ? this.nodes.indexOf(this.root) : this.nodes.findIndex((n) => n.name === name);
+			const part = cls === 43 ? "mesh" : PARTS[CLASSES[cls] ?? ""];
+			return at < 0 || !part ? null : [part, at];
+		}
+	};
+	/** In metres, with one part for each material it uses: the first face's is the first. */
+	function shapeOf(mesh, scale) {
+		const { geometry } = mesh;
+		if (scale !== 1) geometry.scale(scale, scale, scale);
+		geometry.morphAttributes = {};
+		const { groups } = geometry;
+		const order = [...new Set(groups.map((g) => g.materialIndex ?? 0))];
+		if (order.length < 2) geometry.clearGroups();
+		else {
+			const count = geometry.index?.count ?? geometry.getAttribute("position").count;
+			if (groups.length > order.length) {
+				const sorted = new Uint32Array(count);
+				const parts = [];
+				let end = 0;
+				for (const at of order) {
+					const start = end;
+					for (const g of groups) if ((g.materialIndex ?? 0) === at) for (let i = g.start; i < Math.min(count, g.start + g.count); i++) sorted[end++] = geometry.index ? geometry.index.getX(i) : i;
+					parts.push([start, end - start]);
+				}
+				geometry.setIndex(new G$3(sorted, 1));
+				geometry.clearGroups();
+				parts.forEach(([start, n], i) => geometry.addGroup(start, n, i));
+			} else for (const g of groups) g.materialIndex = order.indexOf(g.materialIndex ?? 0);
+		}
+		const { skeleton, bindMatrix } = mesh;
+		const by = new V$5().makeScale(scale, scale, scale);
+		const back = by.clone().invert();
+		const skin = skeleton?.bones.every((b) => b) && skeleton.bones.length ? {
+			names: skeleton.bones.map(nameOf),
+			binds: skeleton.boneInverses.map((m) => by.clone().multiply(m).multiply(bindMatrix).multiply(back))
+		} : null;
+		return {
+			shape: {
+				geometry,
+				slots: Math.max(1, order.length),
+				skin
+			},
+			order: order.length ? order : [0]
+		};
+	}
+	// plugins/asset-browser/src/viewer/unity/prefab.ts
+	var OBJECT = 1;
+	var TRANSFORM = 4;
+	var RENDERER = 23;
+	var FILTER = 33;
+	var MESH = 43;
+	var SKINNED = 137;
+	var LODS = 205;
+	var INSTANCE = 1001;
+	var RECT = 224;
+	/** Prefabs in prefabs. */
+	var DEEP = 20;
+	/** Formats Unity reads itself and this does too. */
+	var MODEL = /^(fbx|obj|dae|3ds)$/;
+	var Prefabs = class {
+		project;
+		materials;
+		read;
+		models = /* @__PURE__ */ new Map();
+		texts = /* @__PURE__ */ new Map();
+		shapes = /* @__PURE__ */ new Map();
+		wishes = /* @__PURE__ */ new Map();
+		count = 0;
+		/** On what has no material, or one that is not here. */
+		none = plain();
+		/** Pictures inside the models, by the names their textures have for them here. */
+		blobs = /* @__PURE__ */ new Map();
+		constructor(project, materials, read) {
+			this.project = project;
+			this.materials = materials;
+			this.read = read;
+		}
+		async open(bytes) {
+			const { root } = await this.place(hereOf(unityDocs(bytes), null), []);
+			await Promise.all([...this.wishes.values()].map((w) => this.fulfil(w)));
+			root.position = [
+				0,
+				0,
+				0
+			];
+			root.on = true;
+			const out = build(root, this.none);
+			let any = false;
+			out.traverse((node) => {
+				any ||= !!node.isMesh;
+			});
+			if (!any) throw new ViewerError(this.project.missing.size ? "The models this prefab is made of are not in this collection." : [...below(root)].some((t) => t.drawn) ? "Nothing in this prefab can be shown: its models are in a format that is not read here." : "There is nothing to see in this prefab: it has no meshes.", guidsOf(this.project.missing));
+			return out;
+		}
+		async place(here, chain) {
+			if (chain.length > DEEP) throw tooLarge();
+			const things = /* @__PURE__ */ new Map();
+			const docs = [...here.docs.values()];
+			const of = (cls) => docs.filter((d) => d.cls === cls && !d.stripped);
+			for (const d of of(OBJECT)) {
+				this.counted();
+				const made = thing(asText(d.data.m_Name));
+				made.on = asText(d.data.m_IsActive) !== "0";
+				things.set(d.id, {
+					thing: made,
+					part: "object"
+				});
+			}
+			const instances = /* @__PURE__ */ new Map();
+			await Promise.all(docs.filter((d) => d.cls === INSTANCE).map(async (d) => {
+				const source = asRef(d.data.m_SourcePrefab)?.guid;
+				const placed = source && !chain.includes(source) ? await this.instance(source, chain) : null;
+				if (placed) instances.set(d.id, placed);
+			}));
+			let index = null;
+			/** What is in the prefabs placed here, by the ids it has here. Made when something is not found without. */
+			const inside = () => {
+				if (!index) {
+					index = /* @__PURE__ */ new Map();
+					for (const [id, placed] of instances) for (const [inner, found] of placed.ids()) index.set(throughInstance(id, inner), found);
+				}
+				return index;
+			};
+			const find = (id) => {
+				const own = things.get(id);
+				if (own) return own;
+				const doc = here.docs.get(id);
+				if (doc?.stripped) {
+					const placed = instances.get(asRef(doc.data.m_PrefabInstance ?? doc.data.m_PrefabInternal)?.id ?? "");
+					const source = asRef(doc.data.m_CorrespondingSourceObject ?? doc.data.m_PrefabParentObject);
+					const found = placed && source && placed.find(source.id);
+					if (found) return found;
+				}
+				return inside().get(id) ?? null;
+			};
+			const thingOf = (v) => {
+				const ref = asRef(v);
+				return ref && find(ref.id)?.thing || null;
+			};
+			const above = /* @__PURE__ */ new Map();
+			for (const d of docs) {
+				if (d.stripped || d.cls !== TRANSFORM && d.cls !== RECT) continue;
+				const own = thingOf(d.data.m_GameObject);
+				if (!own) continue;
+				own.position = numbers(d.data.m_LocalPosition, "xyz", own.position);
+				own.rotation = numbers(d.data.m_LocalRotation, "xyzw", own.rotation);
+				own.scale = numbers(d.data.m_LocalScale, "xyz", own.scale);
+				things.set(d.id, {
+					thing: own,
+					part: "transform"
+				});
+			}
+			for (const d of docs) {
+				if (d.stripped || d.cls !== TRANSFORM && d.cls !== RECT) continue;
+				const own = things.get(d.id)?.thing;
+				if (own) above.set(own, thingOf(d.data.m_Father));
+			}
+			for (const d of docs) if (d.cls === INSTANCE) {
+				const placed = instances.get(d.id);
+				if (!placed) continue;
+				const changes = asMap(d.data.m_Modification);
+				this.change(placed, changes, here);
+				for (const part of [changes, d.data]) {
+					for (const ref of asList(part.m_RemovedGameObjects)) {
+						const gone = placed.find(asRef(ref)?.id ?? "");
+						if (gone) gone.thing.on = false;
+					}
+					for (const ref of asList(part.m_RemovedComponents)) {
+						const gone = placed.find(asRef(ref)?.id ?? "");
+						if (gone?.part === "renderer" || gone?.part === "filter") gone.thing.drawn = null;
+					}
+				}
+				above.set(placed.root, thingOf(changes.m_TransformParent));
+			}
+			const drawn = (t) => t.drawn ??= {
+				shape: null,
+				materials: [],
+				on: false,
+				skinned: false
+			};
+			const wish = (d) => {
+				let w = this.wishes.get(d);
+				if (!w) this.wishes.set(d, w = {
+					drawn: d,
+					mesh: null,
+					materials: null
+				});
+				return w;
+			};
+			for (const d of docs) {
+				if (d.stripped || d.cls !== RENDERER && d.cls !== FILTER && d.cls !== SKINNED) continue;
+				const own = thingOf(d.data.m_GameObject);
+				if (!own) continue;
+				things.set(d.id, {
+					thing: own,
+					part: d.cls === FILTER ? "filter" : "renderer"
+				});
+				const it = drawn(own);
+				if (d.cls !== RENDERER) wish(it).mesh = meshOf(asRef(d.data.m_Mesh), here);
+				if (d.cls === FILTER) continue;
+				it.skinned = d.cls === SKINNED;
+				it.on = asText(d.data.m_Enabled) !== "0" && asText(d.data.m_CastShadows) !== "3";
+				wish(it).materials = asList(d.data.m_Materials).map((m) => ({
+					ref: asRef(m),
+					here
+				}));
+			}
+			for (const d of of(LODS)) {
+				const levels = asList(d.data.m_LODs).map((l) => asList(asMap(l).renderers).map((r) => thingOf(asMap(r).renderer)).filter((t) => t !== null));
+				const near = new Set(levels.find((l) => l.length));
+				for (const t of levels.flat()) if (!near.has(t) && t.drawn) t.drawn.on = false;
+			}
+			const tops = [];
+			for (const [one, up] of above) {
+				let at = up;
+				for (let n = 0; at && at !== one && n < above.size; n++) at = above.get(at);
+				if (up && at !== one) up.children.push(one);
+				else tops.push(one);
+			}
+			let [root] = tops;
+			if (tops.length !== 1) {
+				root = thing("");
+				root.children = tops;
+			}
+			return {
+				root,
+				find,
+				ids: () => [...inside(), ...things]
+			};
+		}
+		counted() {
+			if (++this.count > 5e4) throw tooLarge();
+		}
+		async instance(guid, chain) {
+			const text = await this.text(guid);
+			if (text) return text.docs.size ? this.place(text, [...chain, guid]) : null;
+			const placed = (await this.model(guid))?.instance();
+			if (placed) for (const _ of below(placed.root)) this.counted();
+			return placed ?? null;
+		}
+		/** What was changed on a prefab where it is placed. */
+		change(placed, changes, here) {
+			for (const one of asList(changes.m_Modifications).map(asMap)) {
+				const path = asText(one.propertyPath);
+				const found = placed.find(asRef(one.target)?.id ?? "");
+				if (!found) continue;
+				const { thing: t, part } = found;
+				const value = one.value;
+				const place = /^m_Local(Position|Rotation|Scale)\.([xyzw])$/.exec(path);
+				if (place && part === "transform") {
+					const list = place[1] === "Position" ? t.position : place[1] === "Rotation" ? t.rotation : t.scale;
+					const at = "xyzw".indexOf(place[2]);
+					if (at < list.length) list[at] = asNumber(value, list[at]);
+				} else if (path === "m_IsActive" && part === "object") t.on = asText(value) !== "0";
+				else if (path === "m_Name" && part === "object") t.name = asText(value) || t.name;
+				else if (!t.drawn || part !== "renderer" && part !== "filter") continue;
+				else if (path === "m_Enabled") t.drawn.on = asText(value) !== "0";
+				else if (path === "m_CastShadows") t.drawn.on &&= asText(value) !== "3";
+				else {
+					const w = this.wishes.get(t.drawn) ?? {
+						drawn: t.drawn,
+						mesh: null,
+						materials: null
+					};
+					const at = /^m_Materials\.Array\.(?:data\[(\d{1,3})\]|(size))$/.exec(path);
+					if (path === "m_Mesh") w.mesh = meshOf(asRef(one.objectReference), here);
+					else if (at) {
+						w.materials ??= [];
+						if (at[2]) w.materials.length = t.drawn.materials.length = Math.min(256, Math.max(0, asNumber(value)));
+						else w.materials[Number(at[1])] = {
+							ref: asRef(one.objectReference),
+							here
+						};
+					} else continue;
+					this.wishes.set(t.drawn, w);
+				}
+			}
+		}
+		async fulfil({ drawn, mesh, materials }) {
+			if (!drawn.on) return;
+			const [shape, made] = await Promise.all([mesh && this.shape(mesh.ref, mesh.here), Promise.all(Array.from(materials ?? [], (m) => m && this.material(m.ref, m.here)))]);
+			if (mesh) drawn.shape = shape?.shape ?? null;
+			made.forEach((m, i) => {
+				if (m) drawn.materials[i] = m;
+			});
+		}
+		shape(ref, here) {
+			const key = `${ref.guid ?? here.guid}/${ref.id}`;
+			let found = this.shapes.get(key);
+			if (!found) this.shapes.set(key, found = this.findShape(ref, here));
+			return found;
+		}
+		async findShape(ref, here) {
+			const whole = (geometry) => geometry && {
+				shape: {
+					geometry,
+					slots: Math.max(1, geometry.groups.length),
+					skin: null
+				},
+				skinned: false
+			};
+			if (ref.guid === "0000000000000000e000000000000000") {
+				const geometry = builtInShape(ref.id);
+				geometry?.clearGroups();
+				return whole(geometry);
+			}
+			const text = ref.guid ? await this.text(ref.guid) : here;
+			if (!text) return (await this.model(ref.guid))?.shape(ref.id) ?? null;
+			const doc = text.docs.get(ref.id);
+			return whole(doc?.cls === MESH ? savedShape(doc.data) : null);
+		}
+		async material(ref, here) {
+			if (!ref) return this.none;
+			if (!ref.guid) {
+				const doc = here.docs.get(ref.id);
+				return doc?.cls === 21 ? this.materials.here(doc) : this.none;
+			}
+			const file = await this.project.file(ref.guid);
+			if (!file) return this.none;
+			if (MODEL.test(extOf(file.name))) return (await this.model(ref.guid))?.material(ref.id) ?? this.none;
+			return this.materials.of(ref.guid, ref.id, file).catch(() => this.none);
+		}
+		/** One of Unity's own; null when it is something else. */
+		text(guid) {
+			let found = this.texts.get(guid);
+			if (!found) this.texts.set(guid, found = (async () => {
+				const file = await this.project.file(guid);
+				if (!file) return hereOf([], guid);
+				if (!/^(prefab|asset|mat|mesh)$/.test(extOf(file.name))) return null;
+				if (file.size > LIMITS.unityBytes) throw tooLarge();
+				try {
+					return hereOf(unityDocs(await file.arrayBuffer()), guid);
+				} catch {
+					return hereOf([], guid);
+				}
+			})());
+			return found;
+		}
+		model(guid) {
+			let found = this.models.get(guid);
+			if (!found) this.models.set(guid, found = this.openModel(guid));
+			return found;
+		}
+		async openModel(guid) {
+			const file = await this.project.file(guid);
+			const ext = extOf(file?.name ?? "");
+			if (!file || !isModel(ext) || !MODEL.test(ext)) return null;
+			const ask = (path) => this.project.get(`${byGuid(guid)}/at/${path}`);
+			const [importer, parsed] = await Promise.all([this.project.importer(guid), this.read(file.name, file, ask).catch(() => null)]);
+			if (!parsed) return null;
+			const named = /* @__PURE__ */ new Set();
+			parsed.root.traverse((node) => {
+				for (const material of materialsOf(node)) {
+					for (const [, texture] of texturesOf(material)) {
+						const image = texture.source.data;
+						if (!isRef(image) || named.has(image) || image.ref.startsWith("unity:")) continue;
+						named.add(image);
+						const inside = parsed.blobs.get(image.ref);
+						if (inside) this.blobs.set(image.ref = `blob:in-model/${this.blobs.size}`, inside);
+						else image.ref = `${byGuid(guid)}/at/${parsed.paths.get(image.ref) ?? image.ref}`;
+					}
+					material.vertexColors = false;
+				}
+			});
+			await dress(parsed.root, importer, file.name, this.project, this.materials, ask);
+			return new Model(parsed, importer, { file: file.name });
+		}
+	};
+	/** Gives a model the materials that its `.meta` says to use. */
+	async function dress(root, importer, name, project, materials, ask) {
+		const others = remapped(importer);
+		const all = /* @__PURE__ */ new Set();
+		root.traverse((node) => {
+			for (const m of materialsOf(node)) all.add(m);
+		});
+		const made = /* @__PURE__ */ new Map();
+		await Promise.all([...all].slice(0, 500).map(async (old) => {
+			const ref = others.get(old.name);
+			try {
+				const file = ref && await project.file(ref.guid);
+				let better = file ? await materials.of(ref.guid, ref.id, file) : null;
+				if (!better && !ref) for (const path of materialPaths(importer, name, old)) {
+					const found = await ask(path);
+					if (found) better = await materials.of(path, "", found);
+				}
+				if (better) made.set(old, better);
+			} catch {}
+		}));
+		if (!made.size) return;
+		root.traverse((node) => {
+			const mesh = node;
+			if (!mesh.material) return;
+			const other = (m) => made.has(m) ? onShape(made.get(m), mesh.geometry) : m;
+			mesh.material = Array.isArray(mesh.material) ? mesh.material.map(other) : other(mesh.material);
+		});
+	}
+	var hereOf = (docs, guid) => ({
+		docs: new Map(docs.map((d) => [d.id, d])),
+		guid
+	});
+	var meshOf = (ref, here) => ref && {
+		ref,
+		here
+	};
+	var numbers = (v, keys, or) => [...keys].map((k, i) => asNumber(asMap(v)[k], or[i]));
 	// plugins/asset-browser/src/viewer/xml.ts
 	/**
 	* XML for the worker, which has no DOMParser: as much of a document as three's Collada and 3MF loaders use. Entities a
@@ -24498,8 +26059,6 @@
 	}
 	// plugins/asset-browser/src/viewer/parse.ts
 	/** Reads a model file into three's objects: in the worker, or in the window when there is none. glTF is `load.ts`'s. */
-	/** What has no colour of its own. */
-	var PLAIN = 12106946;
 	/** No loader gets to fetch anything. */
 	function closedManager() {
 		return new Nd().setURLModifier((url) => url.startsWith("blob:") ? url : "blob:blocked");
@@ -24517,6 +26076,8 @@
 			paths: /* @__PURE__ */ new Map(),
 			missing: []
 		};
+		const project = new Project(ask);
+		const materials = new Materials(project);
 		const inFile = (parse) => collectBlobs(out.blobs, parse);
 		const mesh = (geometry, material) => {
 			out.root.add(new ms(geometry, material));
@@ -24528,7 +26089,7 @@
 				break;
 			case "obj": {
 				const text = decode(buffer);
-				const loader = new D$1(manager);
+				const loader = new D$2(manager);
 				const names = new Set([...text.matchAll(/^\s*mtllib\s+(.+?)\s*$/gm)].slice(0, 32).map((m) => m[1]));
 				let materials = "";
 				for (const path of names) {
@@ -24586,7 +26147,7 @@
 			case "3mf":
 				if (zipTotal(buffer) > LIMITS.unpacked) throw tooLarge();
 				provideDomParser();
-				out.root = inFile(() => new D$2(manager).parse(buffer));
+				out.root = inFile(() => new D$3(manager).parse(buffer));
 				break;
 			case "usdz":
 				if (zipTotal(buffer) > LIMITS.unpacked) throw tooLarge();
@@ -24599,10 +26160,21 @@
 				else for (const chunk of read.chunks) out.root.add(b(chunk));
 				break;
 			}
+			case "mat":
+				mesh(ball(), await materials.here(firstMaterial(buffer)));
+				break;
+			case "prefab": {
+				const prefabs = new Prefabs(project, materials, async (file, blob, near) => parseModel(extOf(file), file, await blob.arrayBuffer(), near));
+				out.root = await prefabs.open(buffer);
+				out.blobs = prefabs.blobs;
+				break;
+			}
 			default: throw new Error(`${format} is not read here`);
 		}
 		if (!out.root) throw damaged();
 		out.clips = out.root.animations ?? [];
+		if (format === "fbx" || format === "obj" || format === "dae" || format === "3ds") await dress(out.root, await project.importer(), name, project, materials, ask);
+		out.missing.push(...project.missing);
 		out.root.name ||= name;
 		prepare(out.root);
 		return out;
@@ -24645,14 +26217,21 @@
 	// plugins/asset-browser/src/model.worker.ts
 	/** Reads models and pictures away from the window, which stays free to draw. */
 	var scope = self;
-	var answer = null;
+	var asked = /* @__PURE__ */ new Map();
+	var asks = 0;
 	scope.onmessage = (event) => {
 		if ("job" in event.data) work(event.data.job);
-		else answer?.(event.data.found);
+		else {
+			asked.get(event.data.ask)?.(event.data.found);
+			asked.delete(event.data.ask);
+		}
 	};
 	var ask = (path) => new Promise((resolve) => {
-		answer = resolve;
-		scope.postMessage({ want: path });
+		asked.set(++asks, resolve);
+		scope.postMessage({
+			want: path,
+			ask: asks
+		});
 	});
 	async function work(job) {
 		scope.postMessage({ started: true });
@@ -24671,6 +26250,7 @@
 		} catch (error) {
 			scope.postMessage({
 				failed: sentence(error),
+				lacks: lacksOf(error),
 				own: error instanceof ReferenceError || error instanceof DOMException && error.name === "DataCloneError"
 			});
 		}

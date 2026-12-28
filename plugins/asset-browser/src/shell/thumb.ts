@@ -8,7 +8,7 @@ import { useSession } from './session.ts'
 export function useThumb(key: () => string, entry: () => Entry): { url: ComputedRef<string | null>; info: ComputedRef<Info | null>; waiting: ComputedRef<boolean> } {
   const { store } = useSession()
   const thumb = shallowRef<Thumb | null>(null)
-  watch([key, () => entry().id, () => entry().version, () => entry().look], () => {
+  watch([key, () => entry().id, () => entry().version, () => entry().look, () => entry().info?.lacks?.length], () => {
     const before = thumb.value
     thumb.value = store.thumbs.ask(key(), entry())
     before?.release()

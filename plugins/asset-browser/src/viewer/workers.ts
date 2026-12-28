@@ -99,10 +99,11 @@ export class Workers {
             clearTimeout(timer)
             timer = setTimeout(() => reject(new ViewerError('This file took too long to read.')), LIMITS.time)
           } else if ('want' in data) {
-            ask(data.want).then(found => send({ found }), () => send({ found: null }))
+            const { ask: n } = data
+            ask(data.want).then(found => send({ found, ask: n }), () => send({ found: null, ask: n }))
           } else if ('failed' in data) {
             whole = !data.own
-            reject(data.own ? new NoWorker() : new ViewerError(data.failed))
+            reject(data.own ? new NoWorker() : new ViewerError(data.failed, data.lacks))
           } else {
             whole = true
             resolve(data)

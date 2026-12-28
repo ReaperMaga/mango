@@ -703,6 +703,44 @@ async fn looks_and_pictures() {
 }
 
 #[tokio::test]
+async fn what_has_an_id_of_a_unity_project() {
+    let t = setup().await;
+    let (wood, stone, none) = ("0123456789abcdef0123456789abcdef", "ffffffffffffffffffffffffffffffff", "00000000000000000000000000000001");
+    let meta = |guid: &str| format!("fileFormatVersion: 2\r\nguid: {guid}\r\nTextureImporter:\r\n  guid: {none}\r\n");
+    let props = t.folder("Props").await;
+    let first = t.file(&props, "Wood.png.meta", &meta(wood)).await;
+    t.file("", "Wood.png", &meta(stone)).await;
+    t.file("", "readme.META", "no id in here").await;
+    let find = async |guids: Value| t.ok("POST", "/guids", json!({ "guids": guids })).await["found"].clone();
+    assert_eq!(find(json!([wood, stone, none])).await, json!({ wood: [first["id"]] }), "only from .meta files");
+
+    // Added since, with the same content elsewhere, and one that was replaced.
+    let copy = t.file("", "Copy.png.meta", &meta(wood)).await;
+    let rock = t.file("", "Rock.png.meta", &format!("\u{feff}fileFormatVersion: 2\nguid: {stone}")).await;
+    let mut both = [text(&first["id"]), text(&copy["id"])];
+    both.sort();
+    assert_eq!(find(json!([wood, stone])).await, json!({ wood: both, stone: [rock["id"]] }));
+    assert_eq!(t.put("", "Rock.png.meta", "replace", "nothing").await.0, 200);
+    t.ok("POST", "/delete", json!({ "ids": [copy["id"]] })).await;
+    assert_eq!(find(json!([wood, stone])).await, json!({ wood: [first["id"]] }));
+
+    // What was read of a content goes with it.
+    let kept = async || t.s.state.db.run(|c| c.query_row("SELECT count(*) FROM asset_guids", [], |r| r.get::<_, i64>(0)).map_err(|e| e.to_string())).await.unwrap();
+    let later = now_ms() + KEEP_DELETED + 1000;
+    blobs::clear(&t.s.state, later).await.unwrap();
+    assert_eq!(kept().await, 4, "wood is there still, and the stone as an old version");
+    t.ok("POST", "/delete", json!({ "ids": [first["id"]] })).await;
+    blobs::clear(&t.s.state, later).await.unwrap();
+    assert_eq!(kept().await, 3);
+
+    for bad in [json!(["ABC"]), json!([wood.to_uppercase()]), json!(vec![wood; 501])] {
+        assert_eq!(code(&t.on("POST", "/guids", json!({ "guids": bad })).await), (400, "invalid"));
+    }
+    let ed = t.s.browser(&t.s.person("ed", "Ed", "member"));
+    assert_eq!(ask(&t.s, &ed, "POST", &format!("/collections/{}/guids", t.col), json!({ "guids": [wood] }).to_string()).await.0, 404);
+}
+
+#[tokio::test]
 async fn contents_are_kept_once_privately_and_as_long_as_something_names_them() {
     let t = setup().await;
     let a = t.file("", "a", "same").await;

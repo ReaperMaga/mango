@@ -2759,6 +2759,8 @@ export interface Commands {
   assets_look_put: [{ id: string; path: string; size: number; modifiedMs: number; info: Record<string, unknown>; thumb: string | null }, void]
   /** Thumbnails of at most 64 files, packed as `/api/assets/…/thumbs` answers them (`id`: the path, `version`: the time). */
   assets_thumbs: [{ id: string; paths: string[] }, ArrayBuffer]
+  /** Ids Unity's prefabs and materials name files by, at most 500: for each that is there, the `.meta` files that have it. */
+  assets_guids: [{ id: string; guids: string[] }, Record<string, string[]>]
   /** In the system's file manager; `path` null is the collection's own folder. */
   assets_reveal: [{ id: string; path: string | null }, void]
   /** Files dropped or picked: every file in and under these, with the folders above it that come along. At most 20 000. */

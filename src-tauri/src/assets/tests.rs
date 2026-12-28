@@ -7,6 +7,7 @@ use serde_json::json;
 
 use super::copy::{copy_in, read, save, Jobs};
 use super::folders::Folders;
+use super::guids::Guids;
 use super::looks::{self, Looks};
 use super::*;
 use crate::trash_bin::Trashed;
@@ -251,6 +252,27 @@ fn looks_follow_a_move_and_end_with_a_change() {
     drop(cache);
     fs::write(&db, "not a database, but long enough to be looked at as one").unwrap();
     assert_eq!(Looks::default().with(&db, left).unwrap(), 0);
+}
+
+#[test]
+fn finds_files_by_the_ids_of_a_unity_project() {
+    let t = Temp::new();
+    let (kit, guids) = (t.kit(), Guids::default());
+    let (wood, stone) = ("0123456789abcdef0123456789abcdef", "ffffffffffffffffffffffffffffffff");
+    let meta = |guid: &str| format!("fileFormatVersion: 2\r\nguid: {guid}\r\nTextureImporter:\r\n  guid: {stone}\r\n");
+    put(&kit.join("Props/Wood.png.meta"), meta(wood));
+    put(&kit.join("Props/Wood.png"), meta(stone));
+    put(&kit.join(".git/Hidden.meta"), meta(stone));
+    let find = |asked: &[&str]| guids.find("k", &kit, &asked.iter().map(|g| g.to_string()).collect::<Vec<_>>());
+    assert_eq!(find(&[wood, stone]).unwrap(), [(wood.into(), vec!["Props/Wood.png.meta".into()])].into());
+
+    // Other programs change these files too: a new one, one that moved, one with another id.
+    put(&kit.join("A.META"), format!("guid: {stone}"));
+    fs::rename(kit.join("Props/Wood.png.meta"), kit.join("Wood.png.meta")).unwrap();
+    assert_eq!(find(&[wood, stone]).unwrap(), [(wood.into(), vec!["Wood.png.meta".into()]), (stone.into(), vec!["A.META".into()])].into());
+    put(&kit.join("A.META"), "no id in here");
+    assert!(find(&[stone]).unwrap().is_empty());
+    assert!(guids.find("k", &kit, &vec![wood.to_string(); 501]).is_err());
 }
 
 #[test]

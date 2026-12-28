@@ -379,6 +379,10 @@ A Unity package (`.unitypackage`) can be imported into a collection: add one and
 package as it is. The import lists what is in it, lets you choose, and keeps its folders and `.meta` files, so
 references still work in Unity. A package that is in a collection already has **Import files…** in its preview and menu. Unity itself is not needed.
 
+Unity's prefabs (`.prefab`) show put together in 3D, in their tile and in the preview, and its materials (`.mat`) on a lit ball. The
+models, materials and textures they use are found by the ids in the `.meta` files, wherever in the collection they are, so
+add a project's folders with their `.meta` files. What is not in the collection stays grey, and the preview says how many files are missing.
+
 ## The phone app
 
 In the guide: [Phone app](./ios).

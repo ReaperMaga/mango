@@ -7,7 +7,7 @@ import type { Access, Collection, Deleted, Entry, Exists, Info, Member, Person, 
 import { mimeOf } from '../store/kinds.ts'
 import { words } from '../store/words.ts'
 import { eventReader } from './events.ts'
-import { base64, cancelled, checkAborted, count, infoOf, isObject, list, text, unpackThumbs, wait, type Json } from './shape.ts'
+import { base64, cancelled, checkAborted, count, guidsOf, infoOf, isObject, list, text, unpackThumbs, wait, type Json } from './shape.ts'
 import { SourceError, type AssetSource, type BatchDone, type BatchFile, type Listing, type SourceErrorKind, type SourceEvent, type SourceStatus, type Transfer, type UploadFile } from './source.ts'
 
 export interface CloudConfig {
@@ -313,6 +313,17 @@ export class CloudSource implements AssetSource {
     const answer = await this.bytes(await this.ask('POST', `/collections/${enc(id)}/thumbs`, { json: { ids: [...versions.keys()] } }))
     // Someone may have replaced a file since its tile was drawn: that picture is of another version.
     return new Map(unpackThumbs(answer).filter(p => versions.get(p.id) === p.version).map(p => [p.id, p.blob]))
+  }
+
+  async guids(id: string, guids: readonly string[]): Promise<Map<string, string[]>> {
+    try {
+      const answer = await this.call('POST', `/collections/${enc(id)}/guids`, { json: { guids } })
+      return guidsOf(answer.found)
+    } catch (e) {
+      // A server from before it could: for the person that is the same as not having them.
+      if (e instanceof CloudError && e.code === 'not_found') return new Map()
+      throw e
+    }
   }
 
   async look(_id: string, entry: Entry, look: { info: Info; thumb: Blob | null }): Promise<void> {

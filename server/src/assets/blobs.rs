@@ -230,6 +230,7 @@ pub async fn clear(state: &AppState, now: i64) -> Result<(), ApiError> {
     db(state, move |c| {
         let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
         store::prune(&tx, now)?;
+        super::guids::prune(&tx)?;
         Ok(tx.commit()?)
     })
     .await?;

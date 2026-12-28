@@ -41,7 +41,7 @@ interface Row {
 }
 
 const BY_NAME: Sort = { by: 'name', down: false }
-const KIND_ORDER: Record<Kind, number> = { model: 0, image: 1, audio: 2, video: 3, text: 4, package: 5, other: 6 }
+const KIND_ORDER: Record<Kind, number> = { model: 0, material: 1, image: 2, audio: 3, video: 4, text: 5, package: 6, other: 7 }
 const folderFirst = (a: Row, b: Row) => (a.entry.kind === b.entry.kind ? 0 : a.entry.kind === 'folder' ? -1 : 1)
 const text = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 const byName = (a: Row, b: Row) => text(a.key, b.key) || text(a.entry.name, b.entry.name) || text(a.entry.id, b.entry.id)
@@ -182,6 +182,13 @@ export class Contents {
     void this.changed.value
     const e = this.rows.get(id)?.entry
     return e ? this.pairsOf(e.parent, e.name.toLowerCase()).find(([owner]) => owner.id === id)?.[1] ?? null : null
+  }
+  /** What a `.meta` belongs to. */
+  ownerOf(id: string): Entry | null {
+    void this.changed.value
+    const e = this.rows.get(id)?.entry
+    const owner = e ? ownerName(e.name.toLowerCase()) : null
+    return owner === null ? null : this.pairsOf(e!.parent, owner).find(([, meta]) => meta.id === id)?.[0] ?? null
   }
   isCompanion(id: string): boolean { return void this.changed.value, this.rows.get(id)?.hidden === true }
 

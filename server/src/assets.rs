@@ -8,6 +8,7 @@ mod blobs;
 mod collections;
 mod entries;
 mod files;
+mod guids;
 mod look;
 mod store;
 mod stream;
@@ -104,6 +105,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/assets/collections/{collection}/delete", post(entries::delete).layer(long()))
         .route("/api/assets/collections/{collection}/restore", post(entries::restore).layer(long()))
         .route("/api/assets/collections/{collection}/thumbs", post(look::thumbs))
+        .route("/api/assets/collections/{collection}/guids", post(guids::guids))
         .route("/api/assets/collections/{collection}/files", put(files::add))
         .route("/api/assets/collections/{collection}/batch", put(batch::add))
         .route("/api/assets/collections/{collection}/uploads", post(uploads::begin))

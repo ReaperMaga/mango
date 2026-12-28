@@ -8,7 +8,7 @@ import { ownerName } from '../store/companions.ts'
 import { mimeOf } from '../store/kinds.ts'
 import { words } from '../store/words.ts'
 import { baseOf, joined, movedTo, numbered, outermost, parentOf } from './paths.ts'
-import { base64, cancelled, checkAborted, count, infoOf, isObject, list, text, unpackThumbs, type Json } from './shape.ts'
+import { base64, cancelled, checkAborted, count, guidsOf, infoOf, isObject, list, text, unpackThumbs, type Json } from './shape.ts'
 import { SourceError, type AssetSource, type Listing, type SourceEvent, type Transfer, type UploadFile } from './source.ts'
 
 /** `mango.backend`. */
@@ -311,6 +311,16 @@ export class LocalSource implements AssetSource {
   async thumbs(id: string, entries: Entry[]): Promise<Map<string, Blob>> {
     const answer = await this.bytes('assets_thumbs', { id, paths: entries.map(e => e.id) })
     return new Map(unpackThumbs(answer).map(p => [p.id, p.blob]))
+  }
+
+  async guids(id: string, guids: readonly string[]): Promise<Map<string, string[]>> {
+    try {
+      return guidsOf(await this.call('assets_guids', { id, guids }))
+    } catch (e) {
+      // Plugins are updated by themselves, and Mango before 0.68.0 can't look them up: the same as not having them.
+      if (e instanceof Error && /\bassets_guids not found\b/.test(e.message)) return new Map()
+      throw e
+    }
   }
 
   async look(id: string, entry: Entry, look: { info: Info; thumb: Blob | null }): Promise<void> {

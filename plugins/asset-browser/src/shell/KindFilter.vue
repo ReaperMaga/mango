@@ -14,7 +14,7 @@ const emit = defineEmits<{ change: [kinds: Kind[]] }>()
 const root = ref<HTMLElement | null>(null)
 
 const counts = computed(() => {
-  const n: Record<Kind, number> = { model: 0, image: 0, audio: 0, video: 0, text: 0, package: 0, other: 0 }
+  const n = Object.fromEntries(KINDS.map(k => [k, 0])) as Record<Kind, number>
   for (const e of props.contents.all()) if (e.kind === 'file') n[kindOf(e.name)]++
   return n
 })

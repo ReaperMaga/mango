@@ -5,7 +5,7 @@ import { kindOf } from '../store/kinds.ts'
 import FileName from '../ui/FileName.vue'
 import Icon from '../ui/Icon.vue'
 import { useThumb } from './thumb.ts'
-import { detailOf, KIND_ICON } from './words.ts'
+import { detailOf, KIND_ICON, onGround } from './words.ts'
 
 /** A file in the grid: its picture, its name, what it is. One tile shows many files, one after another, as the grid scrolls. */
 const props = defineProps<{ collectionKey: string; entry: Entry; picture: number; naming: boolean }>()
@@ -16,7 +16,7 @@ const detail = computed(() => detailOf(props.entry, info.value))
 
 <template>
   <div class="ab-tile" :title="entry.name">
-    <div class="ab-tile__pic" :class="{ 'is-model': kind === 'model' }" :style="{ height: `${picture}px` }">
+    <div class="ab-tile__pic" :class="{ 'is-model': onGround(kind) }" :style="{ height: `${picture}px` }">
       <img v-if="url" :src="url" alt="" draggable="false" decoding="async">
       <Icon v-else :name="KIND_ICON[kind]" class="ab-tile__icon" :class="{ 'is-waiting': waiting }" />
     </div>

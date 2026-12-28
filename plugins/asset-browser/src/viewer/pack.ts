@@ -85,7 +85,8 @@ export function packModel(parsed: Parsed): { model: PackedModel; transfer: Array
       })
     }
     for (const material of materialsOf(node)) {
-      material.userData = {}
+      // What `unity/shade.ts` has to know.
+      material.userData = material.userData.unity ? { unity: material.userData.unity } : {}
       for (const [, texture] of texturesOf(material)) {
         texture.userData = {}
         const image: unknown = texture.source.data

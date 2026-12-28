@@ -13,10 +13,14 @@ import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js'
 import { TDSLoader } from 'three/examples/jsm/loaders/TDSLoader.js'
 import { USDLoader } from 'three/examples/jsm/loaders/USDLoader.js'
 import { buildMesh, VOXLoader } from 'three/examples/jsm/loaders/VOXLoader.js'
-import { damaged, LIMITS, tooLarge, type ModelFormat } from './formats.ts'
+import { damaged, extOf, LIMITS, tooLarge, type ModelFormat } from './formats.ts'
 import { candidates, fbxPaths } from './paths.ts'
 import { collectBlobs } from './refs.ts'
 import { zipTotal } from './sniff.ts'
+import { ball } from './unity/shapes.ts'
+import { firstMaterial, Materials, PLAIN } from './unity/material.ts'
+import { dress, Prefabs } from './unity/prefab.ts'
+import { Project } from './unity/project.ts'
 import { provideDomParser } from './xml.ts'
 
 export interface Parsed {
@@ -32,9 +36,6 @@ export interface Parsed {
 /** Another file by its path, as `Neighbour`, already tried in every form. */
 export type Ask = (path: string) => Promise<Blob | null>
 
-/** What has no colour of its own. */
-const PLAIN = 0xb8bcc2
-
 /** No loader gets to fetch anything. */
 export function closedManager(): LoadingManager {
   return new LoadingManager().setURLModifier(url => (url.startsWith('blob:') ? url : 'blob:blocked'))
@@ -42,7 +43,8 @@ export function closedManager(): LoadingManager {
 
 export function checkFile(format: ModelFormat, size: number): void {
   const text = format === 'obj' || format === 'gltf' || format === 'dae'
-  if (size > (text ? LIMITS.textBytes : LIMITS.modelBytes)) throw tooLarge()
+  const unity = format === 'prefab' || format === 'mat'
+  if (size > (unity ? LIMITS.unityBytes : text ? LIMITS.textBytes : LIMITS.modelBytes)) throw tooLarge()
   if (!size) throw damaged()
 }
 
@@ -55,6 +57,8 @@ const decode = (buffer: ArrayBuffer) => {
 export async function parseModel(format: ModelFormat, name: string, buffer: ArrayBuffer, ask: Ask): Promise<Parsed> {
   const manager = closedManager()
   const out: Parsed = { root: new Group(), clips: [], blobs: new Map(), paths: new Map(), missing: [] }
+  const project = new Project(ask)
+  const materials = new Materials(project)
   const inFile = <T>(parse: () => T) => collectBlobs(out.blobs, parse)
   const mesh = (geometry: BufferGeometry, material: Material) => {
     out.root.add(new Mesh(geometry, material))
@@ -127,10 +131,22 @@ export async function parseModel(format: ModelFormat, name: string, buffer: Arra
       else for (const chunk of read.chunks) out.root.add(buildMesh(chunk))
       break
     }
+    case 'mat':
+      mesh(ball(), await materials.here(firstMaterial(buffer)))
+      break
+    case 'prefab': {
+      const prefabs = new Prefabs(project, materials, async (file, blob, near) => parseModel(extOf(file) as ModelFormat, file, await blob.arrayBuffer(), near))
+      out.root = await prefabs.open(buffer)
+      out.blobs = prefabs.blobs
+      break
+    }
     default: throw new Error(`${format} is not read here`)
   }
   if (!out.root) throw damaged()
   out.clips = out.root.animations ?? []
+  // Beside a model from a Unity project is what its importer was told, other materials among it.
+  if (format === 'fbx' || format === 'obj' || format === 'dae' || format === '3ds') await dress(out.root, await project.importer(), name, project, materials, ask)
+  out.missing.push(...project.missing)
   out.root.name ||= name
   prepare(out.root)
   return out

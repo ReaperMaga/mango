@@ -89,7 +89,7 @@ async function preview(tools: PreviewTools, ref: string, signal: AbortSignal): P
   const line = (info: Info | null, ...more: string[]) => [entryLine(found.ref, { ...entry, info: { ...entry.info, ...info } }), ...more.filter(Boolean)].join(' | ')
   try {
     if (kind === 'text') return await text(tools, found, signal)
-    if (kind !== 'model' && kind !== 'image' && kind !== 'audio') return await known(tools, found, line)
+    if (kind !== 'model' && kind !== 'material' && kind !== 'image' && kind !== 'audio') return await known(tools, found, line)
     if (entry.size > MAX_BYTES) return [...await known(tools, found, line), `(${bytes(entry.size)} is too large to open here.)`]
 
     const viewer = await tools.viewer()
@@ -109,7 +109,7 @@ async function preview(tools: PreviewTools, ref: string, signal: AbortSignal): P
     const lacks = missing?.length ? `names files that are not in the collection: ${namesOf(missing)}` : ''
     if (!thumb) return [line(info, lacks, 'no picture of it could be made')]
     // Of a .blend there is only the picture Blender saved in it.
-    const views = info.triangles === undefined ? 'the picture saved in it:' : 'four views: from +z a little right and above, from the opposite side, straight from +z (mostly its front), straight from +x:'
+    const views = kind === 'material' ? 'on a ball:' : info.triangles === undefined ? 'the picture saved in it:' : 'four views: from +z a little right and above, from the opposite side, straight from +z (mostly its front), straight from +x:'
     return [line(info, lacks, views), { image: thumb }]
   } catch (e) {
     if (signal.aborted) throw e
@@ -118,7 +118,7 @@ async function preview(tools: PreviewTools, ref: string, signal: AbortSignal): P
 }
 
 export const namesOf = (paths: readonly string[]) => {
-  const names = paths.slice(0, 6).map(p => `"${plain(p, 120)}"`).join(', ')
+  const names = paths.slice(0, 6).map(p => (p.startsWith('unity:') ? `the one with the Unity GUID ${plain(p.slice(6), 40)}` : `"${plain(p, 120)}"`)).join(', ')
   return paths.length > 6 ? `${names} and ${count(paths.length - 6, 'more', 'more')}` : names
 }
 

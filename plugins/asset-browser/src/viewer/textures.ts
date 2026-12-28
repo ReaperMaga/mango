@@ -40,15 +40,18 @@ export class Textures {
   private async find(ref: string, flip: boolean): Promise<Filled | null> {
     const path = this.paths.get(ref) ?? ref
     const inside = ref.startsWith('blob:') || ref.startsWith('data:')
+    let there = false
     try {
       const blob = this.blobs.get(ref) ?? dataUriBlob(ref)
         ?? (ref.startsWith('blob:') ? await (await fetch(ref)).blob() : isRemote(ref) ? null : await this.ask(path))
       throwIfAborted(this.signal)
-      if (blob) return await this.decode(blob, inside ? '' : path, flip)
+      there = !!blob
+      if (blob) return await this.decode(blob, inside ? '' : blob instanceof File ? blob.name : path, flip)
     } catch (error) {
       if (isAbort(error)) throw error
     }
-    if (!inside) this.missing.add(normalisePath(path))
+    // By its id a file is there or not: one that is there and cannot be read is not waited for.
+    if (!inside && !(there && path.startsWith('unity:'))) this.missing.add(normalisePath(path))
     return null
   }
 

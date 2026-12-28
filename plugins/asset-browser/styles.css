@@ -1,4 +1,4 @@
-/* Built from src/ by `pnpm plugins:build`. Do not edit. dc2daab8e6c29fe842a04e938ee3fb88 */
+/* Built from src/ by `pnpm plugins:build`. Do not edit. 6fcf24fbae969bdf0d28fb510e27dbcd */
 .ab-details[data-v-2765ef30] { min-width: 0;
 }
 .ab-details__versions[data-v-2765ef30] { margin-top: 12px;
@@ -168,6 +168,8 @@
 .ab-note[data-v-fdc0ab6b] { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px;
 }
 .ab-note__text[data-v-fdc0ab6b] { max-width: 44ch; margin: 0; color: var(--fg-muted); font-size: var(--text-sm); line-height: var(--lh-sm); text-align: center; text-wrap: pretty; overflow-wrap: anywhere;
+}
+.ab-note__do[data-v-fdc0ab6b] { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;
 }
 .ab-note__load[data-v-fdc0ab6b] { display: grid; justify-items: center; gap: 8px; color: var(--fg-subtle); font-size: var(--text-xs); line-height: var(--lh-xs);
 }

@@ -172,6 +172,13 @@ test('a team shares a collection on Mango Cloud', { skip: !BIN && 'MANGO_CLOUD i
   assert.equal(await a.store.move(key, [props.id], null), true)
   assert.equal((await a.store.createFolder(key, crates.id, 'x/y'))!.name, 'y')
 
+  // Ben finds what a prefab names by the id in its .meta.
+  const id = 'ab'.repeat(16)
+  const mat = await a.source.upload(made.id, crates.id, upload('Wood.mat', 'x'), 'number')
+  const meta = await a.source.upload(made.id, crates.id, upload('Wood.mat.meta', `fileFormatVersion: 2\nguid: ${id}\n`), 'number')
+  assert.deepEqual(await b.source.guids(made.id, [id, 'cd'.repeat(16)]), new Map([[id, [meta.id]]]))
+  await until(() => there.ownerOf(meta.id)?.id === mat.id)
+
   // Another token takes this one's place: the source gets a new one by itself.
   await a.token()
   assert.equal((await a.source.collections()).length, 1)

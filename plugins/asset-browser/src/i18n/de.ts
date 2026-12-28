@@ -47,7 +47,7 @@ export const main: Strings = {
   search: 'Suchen',
   searchIn: name => `${name} durchsuchen`,
   filter: 'Nach Art filtern',
-  kinds: { model: 'Modelle', image: 'Bilder', audio: 'Sounds', video: 'Videos', text: 'Text', package: 'Pakete', other: 'Andere' },
+  kinds: { model: 'Modelle', material: 'Materialien', image: 'Bilder', audio: 'Sounds', video: 'Videos', text: 'Text', package: 'Pakete', other: 'Andere' },
   allKinds: 'Alle Arten zeigen',
   sort: 'Sortieren',
   sortBy: { name: 'Name', kind: 'Art', size: 'Größe', date: 'Geändert' },
@@ -83,6 +83,7 @@ export const main: Strings = {
   by: 'Von',
   contents: name => `Dateien in ${name}`,
   triangles: count => `${count} Dreiecke`,
+  textures: n => plural(n, 'Textur', 'Texturen'),
   rename: 'Umbenennen',
   newName: 'Neuer Name',
   moveTo: 'Verschieben…',
@@ -164,6 +165,7 @@ export const main: Strings = {
 
 export const preview: Preview = {
   retry: 'Erneut versuchen',
+  showText: 'Als Text zeigen',
   loadPreview: 'Vorschau laden',
   large: size => `Diese Datei hat ${size} und wird deshalb nicht von selbst geladen.`,
   loading: 'Vorschau wird geladen',
@@ -191,6 +193,8 @@ export const preview: Preview = {
   unnamedClip: n => `Animation ${n}`,
   noClip: 'Ruhepose',
   missing: n => (n === 1 ? '1 Textur wurde nicht gefunden' : `${num(n)} Texturen wurden nicht gefunden`),
+  missingFiles: n => (n === 1 ? '1 verwendete Datei ist nicht in dieser Sammlung' : `${num(n)} verwendete Dateien sind nicht in dieser Sammlung`),
+  textures: n => plural(n, 'Textur', 'Texturen'),
 
   imageStage: (name, percent) => `${name}, ${percent}`,
   badImage: 'Dieses Bild konnte nicht geöffnet werden.',
@@ -352,7 +356,8 @@ export const dialogs: Dialogs = {
 
   type: 'Art',
   kinds: {
-    model: format => `${format}-Modell`,
+    model: format => (format === 'PREFAB' ? 'Unity-Prefab' : `${format}-Modell`),
+    material: () => 'Unity-Material',
     image: format => `${format}-Bild`,
     audio: format => `${format}-Sound`,
     video: format => `${format}-Video`,
@@ -371,6 +376,7 @@ export const dialogs: Dialogs = {
   vertices: 'Punkte',
   meshes: 'Meshes',
   materials: 'Materialien',
+  textures: 'Texturen',
   bones: 'Knochen',
   clips: 'Animationen',
   extent: 'Ausdehnung',

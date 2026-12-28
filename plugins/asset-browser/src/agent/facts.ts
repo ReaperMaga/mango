@@ -4,7 +4,7 @@ import { canEdit, type Collection, type Entry, type Info, type Kind } from '../m
 import { kindOf } from '../store/kinds.ts'
 
 /** What agents call the kinds. */
-export const KINDS: Record<string, Kind> = { model: 'model', picture: 'image', sound: 'audio', video: 'video', text: 'text', package: 'package', other: 'other' }
+export const KINDS: Record<string, Kind> = { model: 'model', material: 'material', picture: 'image', sound: 'audio', video: 'video', text: 'text', package: 'package', other: 'other' }
 const KIND_WORD = Object.fromEntries(Object.entries(KINDS).map(([word, kind]) => [kind, word])) as Record<Kind, string>
 
 /** Names are other people's: none may look like a line of its own. */
@@ -35,6 +35,7 @@ export function infoFacts(info: Info | null): string[] {
   if (info.triangles) out.push(count(info.triangles, 'triangle'))
   if (info.extent) out.push(`${info.extent.map(short).join(' x ')} units (x, y, z)`)
   if (info.materials) out.push(count(info.materials, 'material'))
+  if (info.textures) out.push(count(info.textures, 'texture'))
   if (info.bones) out.push(count(info.bones, 'bone'))
   if (info.clips) out.push(count(info.clips, 'animation'))
   if (info.failed) out.push(`could not be opened: ${plain(info.failed, 200)}`)

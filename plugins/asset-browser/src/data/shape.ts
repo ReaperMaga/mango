@@ -10,7 +10,10 @@ export const text = (v: unknown) => (typeof v === 'string' ? v : '')
 export const count = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0)
 export const list = (v: unknown): Json[] => (Array.isArray(v) ? v.filter(isObject) : [])
 
-const NUMBERS = ['width', 'height', 'duration', 'sampleRate', 'channels', 'triangles', 'vertices', 'meshes', 'materials', 'bones', 'clips', 'files'] as const
+const NUMBERS = ['width', 'height', 'duration', 'sampleRate', 'channels', 'triangles', 'vertices', 'meshes', 'materials', 'bones', 'clips', 'files', 'textures'] as const
+
+/** Of what a file lacks, enough to notice when it comes. */
+export const MAX_LACKS = 12
 
 /** Only what we know, and only as the type it has: any client may have written it. */
 export function infoOf(v: unknown): Info | null {
@@ -23,8 +26,16 @@ export function infoOf(v: unknown): Info | null {
   const e = v.extent
   if (Array.isArray(e) && e.length === 3 && e.every(x => typeof x === 'number' && Number.isFinite(x))) info.extent = [e[0], e[1], e[2]] as [number, number, number]
   if (typeof v.failed === 'string' && v.failed) info.failed = v.failed.slice(0, 200)
+  if (Array.isArray(v.lacks)) {
+    const lacks = v.lacks.filter(id => typeof id === 'string' && /^[0-9a-f]{32}$/.test(id)).slice(0, MAX_LACKS) as string[]
+    if (lacks.length) info.lacks = lacks
+  }
   return info
 }
+
+/** `{ guid: [id of an entry] }` */
+export const guidsOf = (v: unknown): Map<string, string[]> =>
+  new Map(Object.entries(isObject(v) ? v : {}).map(([guid, ids]) => [guid, Array.isArray(ids) ? ids.filter(id => typeof id === 'string') : []]))
 
 /** The pictures of a binary answer: for each, the length of a JSON header (4 bytes, big endian), the header, its bytes. */
 export function unpackThumbs(answer: ArrayBuffer): { id: string; version: string; blob: Blob }[] {

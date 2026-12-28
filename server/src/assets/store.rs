@@ -47,6 +47,11 @@ CREATE TABLE asset_uploads (
   parent TEXT, name TEXT NOT NULL, clash TEXT NOT NULL, size INTEGER NOT NULL, touched_at INTEGER NOT NULL, hash TEXT, entry_id TEXT) WITHOUT ROWID;
 CREATE INDEX asset_uploads_by_hash ON asset_uploads (hash) WHERE hash IS NOT NULL;
 CREATE INDEX asset_uploads_by_collection ON asset_uploads (collection_id);
+", "
+-- What the id in a `.meta` file of Unity is, by the content of that file; empty when it has none. Read when someone first asks.
+CREATE TABLE asset_guids (hash TEXT PRIMARY KEY, guid TEXT NOT NULL) WITHOUT ROWID;
+CREATE INDEX asset_guids_by_guid ON asset_guids (guid);
+CREATE INDEX asset_entries_metas ON asset_entries (collection_id, hash) WHERE deleted_at IS NULL AND kind = 'file' AND substr(lower, -5) = '.meta';
 "] };
 
 pub const MAX_IDS: usize = 5000;

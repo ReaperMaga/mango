@@ -145,6 +145,14 @@ export class MemorySource implements AssetSource {
     await this.enter(`thumbs ${entries.map(e => e.id).join(',')}`)
     return new Map(entries.flatMap((e) => { const p = this.pictures.get(e.id); return p ? [[e.id, p] as const] : [] }))
   }
+  /** The ids of a Unity project, by the entries of the `.meta` files they are in. */
+  ids = new Map<string, string>()
+  async guids(id: string, guids: readonly string[]) {
+    await this.enter(`guids ${guids.length}`)
+    const found = new Map<string, string[]>()
+    for (const [meta, guid] of this.ids) if (guids.includes(guid) && this.entriesOf.get(id)!.has(meta)) found.set(guid, [...found.get(guid) ?? [], meta])
+    return found
+  }
   async look(_id: string, e: Entry, look: unknown) { await this.enter('look'); this.looks.push({ entry: e, look }) }
   history = null
   people = null

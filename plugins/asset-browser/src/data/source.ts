@@ -108,6 +108,8 @@ export interface AssetSource {
   part(id: string, entry: Entry, at: number, length: number, signal?: AbortSignal): Promise<Blob>
   /** At most 64 at once; those without a picture are left out. */
   thumbs(id: string, entries: Entry[]): Promise<Map<string, Blob>>
+  /** For each of these ids that is there (500 at most), the entries of the `.meta` files that have it. */
+  guids?(id: string, guids: readonly string[]): Promise<Map<string, string[]>>
   look(id: string, entry: Entry, look: { info: Info; thumb: Blob | null }): Promise<void>
 
   /** Null where a place keeps none. */

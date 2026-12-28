@@ -8,7 +8,7 @@ import FileName from '../ui/FileName.vue'
 import FolderIcon from '../ui/FolderIcon.vue'
 import Icon from '../ui/Icon.vue'
 import { useThumb } from './thumb.ts'
-import { dateOf, detailOf, KIND_ICON } from './words.ts'
+import { dateOf, detailOf, KIND_ICON, onGround } from './words.ts'
 
 /** A file or a folder in the list. `where`: the folders it is in, when a search found it. */
 const props = defineProps<{ collectionKey: string; entry: Entry; files: number; where: string; by: boolean; naming: boolean }>()
@@ -19,7 +19,7 @@ const detail = computed(() => (folder.value ? strings.files(props.files) : detai
 
 <template>
   <div class="ab-cols ab-row">
-    <span class="ab-row__pic" :class="{ 'is-pic': url, 'is-model': url && kindOf(entry.name) === 'model' }">
+    <span class="ab-row__pic" :class="{ 'is-pic': url, 'is-model': url && onGround(kindOf(entry.name)) }">
       <FolderIcon v-if="folder" />
       <img v-else-if="url" :src="url" alt="" draggable="false" decoding="async">
       <Icon v-else :name="KIND_ICON[kindOf(entry.name)]" />

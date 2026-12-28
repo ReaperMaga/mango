@@ -23,10 +23,25 @@ choose files and folders, and where they go. Each file keeps its `.meta`, so ref
 system does not allow are changed. A package that is in a collection already has **Import files…** in its preview and its menu. The
 package is unpacked piece by piece, so a large one needs no room in memory, and Unity does not have to be installed.
 
+## Unity prefabs and materials
+
+A `.prefab` shows as what it is in Unity, put together from the models, materials and textures it uses, with the prefabs in it and
+what was changed on them. A `.mat` shows on a lit ball. Both work in the tiles, the preview and for agents, without Unity.
+
+- Files are found by the ids in Unity's `.meta` files, wherever in the collection they are. Add folders of a project with their
+  `.meta` files (Unity hides these, a file manager may too); without them there is nothing to find a texture by. Pictures of prefabs that came before
+  their materials are made again once these are there.
+- Models (FBX, OBJ, DAE, 3DS) wear the materials that their `.meta` gives them, too.
+- Materials of Unity's Standard, URP and HDRP Lit shaders, and of those with the same names for their settings, look close to how they do in Unity. Of
+  others, what they have in common with these shows: a shader's own effects do not.
+- Not shown: particles, interface, sprites, terrain, scripts that make things when the game runs, and glTF or Blender files in a prefab. A file that Unity
+  saved in its binary form says so; **Edit > Project Settings > Editor > Asset Serialization > Force Text** changes that.
+- A prefab with nothing to see in 3D can be read as text.
+
 ## Agents
 
-Agents in your chats can search your collections, look at pictures, textures and models (drawn from four sides) and at a sound's
-length and waveform, and save copies into the project. Say what you need, or mention the asset browser. What an agent looks at goes to
+Agents in your chats can search your collections, look at pictures, textures, models and prefabs (drawn from four sides), at materials on a ball and at a
+sound's length and waveform, and save copies into the project. A prefab or a material brings what it uses, each with its `.meta`. Say what you need, or mention the asset browser. What an agent looks at goes to
 its model's provider. **Agents can use your collections** in the plugin's settings turns this off.
 
 ## Where files are

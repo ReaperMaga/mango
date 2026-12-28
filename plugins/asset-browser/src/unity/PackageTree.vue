@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { KIND_ICON } from '../shell/words.ts'
 import { kindOf } from '../store/kinds.ts'
 import FileName from '../ui/FileName.vue'
 import FolderIcon from '../ui/FolderIcon.vue'
@@ -17,7 +18,6 @@ const props = defineProps<{ tree: Tree; label: string; query: string; nothing: s
 const emit = defineEmits<{ 'update:ticked': [ticked: Marks] }>()
 const { Checkbox } = useHost().components
 
-const ICONS = { model: 'box', image: 'image', audio: 'audio-lines', video: 'film', text: 'file-text', package: 'package', other: 'file' } as const
 const AROUND = 8
 const id = `ab-pkg-${Math.random().toString(36).slice(2)}`
 
@@ -205,7 +205,7 @@ defineExpose({ focus: () => root.value?.focus({ preventScroll: true }) })
           <component :is="Checkbox" tabindex="-1" :model-value="states.get(n.id) === true" :indeterminate="states.get(n.id) === 'mixed'" class="ab-pkg__check" />
         </span>
         <img v-if="pictures.has(n.id)" class="ab-pkg__pic" :src="pictures.get(n.id)" alt="" draggable="false" decoding="async">
-        <span v-else class="ab-pkg__icon"><FolderIcon v-if="!n.file" /><Icon v-else :name="ICONS[kindOf(n.name)]" /></span>
+        <span v-else class="ab-pkg__icon"><FolderIcon v-if="!n.file" /><Icon v-else :name="KIND_ICON[kindOf(n.name)]" /></span>
         <span class="ab-pkg__name"><FileName :name="n.name" :title="n.id" /><span v-if="n.file?.was" class="ab-pkg__was m-cut" :title="n.file.was">{{ strings.was(n.file.was) }}</span></span>
         <span class="ab-pkg__size tabular">{{ formatSize(n.bytes) }}</span>
       </div>

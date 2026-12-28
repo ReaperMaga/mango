@@ -4,6 +4,7 @@ import { useAssets } from '../context.ts'
 import { kindOf } from '../store/index.ts'
 import type { Deleted } from '../model.ts'
 import { formatSize } from '../ui/format.ts'
+import { KIND_ICON } from '../shell/words.ts'
 import { reasonOf } from './places.ts'
 import { useShown } from './shown.ts'
 import { strings } from './strings.ts'
@@ -21,7 +22,6 @@ const SEARCH_FROM = 9
 /** Longer lists draw only what is in view, and a little around it. */
 const WINDOW_FROM = 200
 const AROUND = 8
-const ICONS = { model: 'box', image: 'image', audio: 'audio-lines', video: 'film', text: 'file-text', package: 'package', other: 'file' } as const
 
 const all = shallowRef<Deleted[] | null>(null)
 const error = ref<string | null>(null)
@@ -145,7 +145,7 @@ async function restore(what: readonly Deleted[]) {
             @click.capture="shift = $event.shiftKey"
             @update:model-value="tick(d, $event, shift)"
           />
-          <component :is="Icon" :icon="d.kind === 'folder' ? 'folder' : ICONS[kindOf(d.name)]" class="ab-gone__icon" />
+          <component :is="Icon" :icon="d.kind === 'folder' ? 'folder' : KIND_ICON[kindOf(d.name)]" class="ab-gone__icon" />
           <span class="ab-gone__m">
             <span class="m-cut" :title="d.name">{{ d.name }}</span>
             <span class="ab-gone__s m-cut" :title="exactly(d.at)">{{ [d.by ? strings.deletedBy(d.by, ago(d.at, now)) : agoFirst(d.at, now), d.size ? formatSize(d.size) : ''].filter(Boolean).join(' · ') }}</span>

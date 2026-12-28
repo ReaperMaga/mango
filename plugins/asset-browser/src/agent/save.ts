@@ -1,4 +1,4 @@
-/** `save_assets`: files of collections as files of the folder a chat works in, each model with what it names. */
+/** `save_assets`: files of collections as files of the folder a chat works in, each model, prefab and material with what it names. */
 
 import type { Entry } from '../model.ts'
 import type { ContentCache } from '../store/content.ts'
@@ -9,6 +9,7 @@ import type { Viewer } from '../viewer/types.ts'
 import { bytes, count, plain } from './facts.ts'
 import type { Found, Library } from './library.ts'
 import { listOf, namesOf } from './previews.ts'
+import { namesIds, usesOf } from './uses.ts'
 
 export const MOST_REFS = 50
 export const MOST_FILES = 200
@@ -21,7 +22,7 @@ const LINES = 60
 
 export interface SaveTools {
   library: Library
-  content: Pick<ContentCache, 'read' | 'neighbourOf' | 'namedBy'>
+  content: Pick<ContentCache, 'read' | 'neighbourOf' | 'namedBy' | 'guids'>
   viewer(): Promise<Pick<Viewer, 'look'>>
   call<T>(command: string, args: Record<string, unknown>): Promise<T>
 }
@@ -76,7 +77,7 @@ export function layout<T extends { name: string }>(above: readonly string[], nam
 
 /** A model and the files it names, found by opening it. */
 async function withNamed(tools: SaveTools, found: Found, signal: AbortSignal, notes: string[]): Promise<Planned[]> {
-  const { key, entry, contents } = found
+  const { key, entry } = found
   const alone: Planned[] = [{ found, entry, folder: '', name: entry.name }]
   const unknown = (why: string) => {
     notes.push(`${plain(entry.name)}: ${why}, so the files it may need are not known.`)
@@ -105,10 +106,31 @@ async function withNamed(tools: SaveTools, found: Found, signal: AbortSignal, no
     if (signal.aborted) throw e
     return unknown('it could not be opened')
   }
-  if (missing?.length) notes.push(`${plain(entry.name)} names files that are not in the collection: ${namesOf(missing)}.`)
+  // The materials it was given in Unity: the model's own names for its textures come first.
+  const uses = await usesOf(tools.content, found, MOST_FILES, signal)
+  for (const u of uses.files) if (!named.has(u.entry.id)) named.set(u.entry.id, u)
+  const lost = missing?.filter(path => !path.startsWith('unity:'))
+  if (lost?.length) notes.push(`${plain(entry.name)} names files that are not in the collection: ${namesOf(lost)}.`)
+  noteUnknown(entry, uses.unknown, notes)
+  return placed(found, [...named.values()])
+}
+
+/** A prefab, a material or the like and the files it needs, each in its folder as in the collection. */
+async function withUsed(tools: SaveTools, found: Found, signal: AbortSignal, notes: string[]): Promise<Planned[]> {
+  const uses = await usesOf(tools.content, found, MOST_FILES, signal)
+  noteUnknown(found.entry, uses.unknown, notes)
+  return placed(found, uses.files)
+}
+
+function noteUnknown(entry: Entry, n: number, notes: string[]) {
+  if (n) notes.push(`${plain(entry.name)} and what it uses name ${count(n, 'Unity GUID')} of no file in the collection: files that are missing, or parts of Unity packages the project needs.`)
+}
+
+function placed(found: Found, named: readonly { path: string; entry: Entry }[]): Planned[] {
+  const { entry, contents } = found
   const above = contents.folderPath(entry.parent).split('/').filter(Boolean)
-  const at = layout(above, [...named.values()])
-  return [{ ...alone[0]!, folder: at.folder }, ...at.files.map(f => ({ ...f, found }))]
+  const at = layout(above, named)
+  return [{ found, entry, folder: at.folder, name: entry.name }, ...at.files.map(f => ({ ...f, found }))]
 }
 
 const pathOf = (folder: string, p: Pick<Planned, 'folder' | 'name'>) => [folder, p.folder, p.name].filter(Boolean).join('/')
@@ -151,7 +173,7 @@ export async function saveAssets(tools: SaveTools, args: Record<string, unknown>
         }
         if (!files.length) notes.push(`${plain(found.ref)} is an empty folder.`)
       } else {
-        const all = NAMES_FILES.has(formatOf(entry.name)) ? await withNamed(tools, found, signal, notes) : [{ found, entry, folder: '', name: entry.name }]
+        const all = NAMES_FILES.has(formatOf(entry.name)) ? await withNamed(tools, found, signal, notes) : namesIds(entry) ? await withUsed(tools, found, signal, notes) : [{ found, entry, folder: '', name: entry.name }]
         for (const p of all) add({ ...p, meta: contents.companion(p.entry.id) ?? undefined })
       }
     } catch (e) {

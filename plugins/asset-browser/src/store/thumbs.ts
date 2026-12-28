@@ -9,7 +9,7 @@ import { canEdit, type Collection, type Entry, type Info } from '../model.ts'
 import { SourceError, type AssetSource } from '../data/source.ts'
 import type { Viewer } from '../viewer/types.ts'
 import type { ContentCache } from './content.ts'
-import { kindOf } from './kinds.ts'
+import { formatOf, kindOf } from './kinds.ts'
 import { words } from './words.ts'
 
 const MIB = 1024 * 1024
@@ -38,12 +38,14 @@ export interface ThumbsOptions {
   sourceOf(key: string): AssetSource | null
   collectionOf(key: string): Collection | null
   amend(key: string, id: string, version: string, patch: Partial<Entry>): void
-  content: Pick<ContentCache, 'read' | 'neighbourOf'>
+  content: Pick<ContentCache, 'read' | 'neighbourOf' | 'guids'>
   gatherMs?: number
   batch?: number
   /** Pictures kept, beside those on screen. */
   keep?: number
   retryMs?: number
+  /** How often one that lacks files is looked at for them. */
+  lackMs?: number
   /** One that takes longer to make counts as failed. */
   lookMs?: number
   urls?: { create(blob: Blob): string; revoke(url: string): void }
@@ -64,6 +66,11 @@ interface Slot {
   /** `ready`: nothing more to do, with or without a picture. */
   state: 'fetch' | 'fetching' | 'make' | 'making' | 'ready' | 'later'
   tries: number
+  /** Being looked at for what it lacks, and how much of that was there the last time. */
+  watched: boolean
+  came: number
+  /** What it lacked when it was last made again: the same once more, and it is left at that. */
+  remade: string
 }
 
 const pageVisible = {
@@ -79,7 +86,7 @@ const pageVisible = {
 export function canMake(entry: Entry): boolean {
   if (entry.kind !== 'file' || entry.look !== 'none' || entry.info?.failed || !entry.size) return false
   const kind = kindOf(entry.name)
-  return (kind === 'image' && entry.size <= 60 * MIB) || (kind === 'model' && entry.size <= 80 * MIB) || (kind === 'audio' && entry.size <= 8 * MIB)
+  return (kind === 'image' && entry.size <= 60 * MIB) || (kind === 'model' && entry.size <= (formatOf(entry.name) === 'prefab' ? 20 : 80) * MIB) || (kind === 'material' && entry.size <= MIB) || (kind === 'audio' && entry.size <= 8 * MIB)
 }
 
 export function createThumbs(options: ThumbsOptions): Thumbs {
@@ -89,6 +96,7 @@ export function createThumbs(options: ThumbsOptions): Thumbs {
   const keep = options.keep ?? 600
   const retryMs = options.retryMs ?? 3000
   const lookMs = options.lookMs ?? 60_000
+  const lackMs = options.lackMs ?? 5000
   const urls = options.urls ?? { create: (b: Blob) => URL.createObjectURL(b), revoke: (u: string) => URL.revokeObjectURL(u) }
   const visible = options.visible ?? pageVisible
 
@@ -112,9 +120,40 @@ export function createThumbs(options: ThumbsOptions): Thumbs {
 
   const newest = (state: Slot['state']) => [...slots.values()].filter(s => s.state === state && s.tiles > 0).sort((a, b) => b.asked - a.asked)
 
+  const lacksOf = (slot: Slot) => (slot.info.value ?? slot.entry.info)?.lacks ?? []
+
   function settle(slot: Slot, state: Slot['state']) {
     slot.state = state
     slot.busy.value = state !== 'ready' && state !== 'later'
+    if (state === 'ready') void watch(slot)
+  }
+
+  /**
+   * A prefab whose materials were not here yet when its picture was made: it is made again once they are. While they are still
+   * coming in (an upload), it waits until no more came since the last look.
+   */
+  async function watch(slot: Slot) {
+    const lacks = lacksOf(slot)
+    const all = lacks.join()
+    if (slot.watched || !lacks.length || slot.remade === all || !slot.tiles) return
+    slot.watched = true
+    const came = await options.content.guids.there(slot.key, lacks).catch(() => 0)
+    slot.watched = false
+    if (disposed || slots.get(slot.id) !== slot || slot.state !== 'ready') return
+    if (came === lacks.length || (came && came === slot.came)) {
+      slot.came = 0
+      slot.remade = all
+      settle(slot, 'make')
+      return make()
+    }
+    slot.came = came
+    if (slot.tiles) {
+      slot.watched = true
+      later(lackMs, () => {
+        slot.watched = false
+        void watch(slot)
+      })
+    }
   }
 
   function show(slot: Slot, blob: Blob) {
@@ -264,7 +303,7 @@ export function createThumbs(options: ThumbsOptions): Thumbs {
     if (slot) slots.delete(id)
     else {
       const failed = failures.get(id)
-      slot = { id, key, entry, tiles: 0, asked: 0, url: shallowRef(null), info: shallowRef(failed ?? null), busy: shallowRef(false), state: 'ready', tries: 0 }
+      slot = { id, key, entry, tiles: 0, asked: 0, url: shallowRef(null), info: shallowRef(failed ?? null), busy: shallowRef(false), state: 'ready', tries: 0, watched: false, came: 0, remade: '' }
       if (entry.look === 'thumb') settle(slot, 'fetch')
       else if (canMake(entry) && !failed) settle(slot, 'make')
     }
@@ -273,10 +312,16 @@ export function createThumbs(options: ThumbsOptions): Thumbs {
     slot.asked = ++clock
     // Someone else made one since.
     if (entry.look === 'thumb' && !slot.url.value && slot.entry.look !== 'thumb' && slot.state !== 'making') settle(slot, 'fetch')
+    // Or made it again, with more of what it lacked.
+    else if (entry.look === 'thumb' && slot.state === 'ready' && (entry.info?.lacks?.length ?? 0) < lacksOf(slot).length) {
+      slot.info.value = null
+      settle(slot, 'fetch')
+    }
     slot.entry = entry
     if (slot.state === 'fetch') gather()
     // Not in the middle of a scroll: what is still on screen a moment later.
     else if (slot.state === 'make') later(gatherMs, make)
+    else if (slot.state === 'ready') void watch(slot)
 
     const s = slot
     let released = false

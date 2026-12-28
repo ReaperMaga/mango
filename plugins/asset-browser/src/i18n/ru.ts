@@ -50,7 +50,7 @@ export const main: Strings = {
   search: 'Поиск',
   searchIn: name => `Искать в ${name}`,
   filter: 'Фильтр по типу',
-  kinds: { model: 'Модели', image: 'Изображения', audio: 'Звуки', video: 'Видео', text: 'Текст', package: 'Пакеты', other: 'Другое' },
+  kinds: { model: 'Модели', material: 'Материалы', image: 'Изображения', audio: 'Звуки', video: 'Видео', text: 'Текст', package: 'Пакеты', other: 'Другое' },
   allKinds: 'Показать все типы',
   sort: 'Сортировка',
   sortBy: { name: 'Имя', kind: 'Тип', size: 'Размер', date: 'Изменён' },
@@ -86,6 +86,7 @@ export const main: Strings = {
   by: 'Кем',
   contents: name => `Файлы в ${name}`,
   triangles: count => `${count} треуг.`,
+  textures: n => plural(n, 'текстура', 'текстуры', 'текстур'),
   rename: 'Переименовать',
   newName: 'Новое имя',
   moveTo: 'Переместить…',
@@ -167,6 +168,7 @@ export const main: Strings = {
 
 export const preview: Preview = {
   retry: 'Повторить',
+  showText: 'Показать как текст',
   loadPreview: 'Загрузить просмотр',
   large: size => `Размер файла ${size}, поэтому сам он не загружается.`,
   loading: 'Просмотр загружается',
@@ -194,6 +196,8 @@ export const preview: Preview = {
   unnamedClip: n => `Анимация ${n}`,
   noClip: 'Поза покоя',
   missing: n => (n === 1 ? 'Не найдена 1 текстура' : `Не найдено ${plural(n, 'текстура', 'текстуры', 'текстур')}`),
+  missingFiles: n => (n === 1 ? 'В коллекции нет 1 нужного файла' : `В коллекции нет нужных файлов: ${num(n)}`),
+  textures: n => plural(n, 'текстура', 'текстуры', 'текстур'),
 
   imageStage: (name, percent) => `${name}, ${percent}`,
   badImage: 'Не удалось открыть это изображение.',
@@ -355,7 +359,8 @@ export const dialogs: Dialogs = {
 
   type: 'Тип',
   kinds: {
-    model: format => `Модель ${format}`,
+    model: format => (format === 'PREFAB' ? 'Префаб Unity' : `Модель ${format}`),
+    material: () => 'Материал Unity',
     image: format => `Изображение ${format}`,
     audio: format => `Звук ${format}`,
     video: format => `Видео ${format}`,
@@ -374,6 +379,7 @@ export const dialogs: Dialogs = {
   vertices: 'Вершины',
   meshes: 'Меши',
   materials: 'Материалы',
+  textures: 'Текстуры',
   bones: 'Кости',
   clips: 'Анимации',
   extent: 'Габариты',

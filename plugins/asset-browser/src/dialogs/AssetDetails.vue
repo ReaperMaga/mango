@@ -43,6 +43,7 @@ const rows = computed<Row[]>(() => {
     add(strings.vertices, some(i.vertices))
     if ((i.meshes ?? 0) > 1) add(strings.meshes, some(i.meshes))
     add(strings.materials, some(i.materials))
+    add(strings.textures, some(i.textures))
     add(strings.bones, some(i.bones))
     add(strings.clips, some(i.clips))
     if (i.extent?.some(n => n > 0)) add(strings.extent, i.extent.map(measure).join(' × '))

@@ -160,6 +160,7 @@ pub fn run() {
             assets::assets_read,
             assets::assets_look_put,
             assets::assets_thumbs,
+            assets::assets_guids,
             assets::assets_reveal,
             assets::assets_outside,
             assets::assets_outside_read,

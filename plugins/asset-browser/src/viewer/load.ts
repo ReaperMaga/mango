@@ -6,7 +6,7 @@ import {
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { Info } from '../model.ts'
 import {
-  bounded, damaged, extOf, isAbort, isModel, LIMITS, sentence, throwIfAborted, tooLarge, ViewerError,
+  bounded, damaged, extOf, isAbort, isModel, lacksOf, LIMITS, sentence, throwIfAborted, tooLarge, ViewerError,
 } from './formats.ts'
 import { checkGltf, readGltf, writeGlb } from './gltf.ts'
 import { materialsOf, texturesOf } from './pack.ts'
@@ -16,12 +16,16 @@ import type { PictureTools } from './pictures.ts'
 import { dataUriBlob } from './refs.ts'
 import { Textures } from './textures.ts'
 import type { ModelSource } from './types.ts'
+import { guidsOf } from './unity/project.ts'
+import { shadeAsUnity } from './unity/shade.ts'
 
 export interface Loaded {
   root: Object3D
   clips: AnimationClip[]
   info: Info
   missing: string[]
+  /** Those of them that are files of a Unity project, by their ids. */
+  lacks: string[]
   /** In the file's units, in the pose it opened in. */
   box: Box3
   /** Vertices in that pose, x, y and z in a row: enough of them to fit a picture around it. */
@@ -61,14 +65,19 @@ export async function loadModel(source: ModelSource, tools: PictureTools, opts: 
     if (format !== 'glb' && format !== 'gltf') await bounded(textures.fill(parsed), signal)
     throwIfAborted(signal)
     tidy(root)
-    const { info, box, points } = measure(root)
+    if (format !== 'glb' && format !== 'gltf') root.traverse(node => materialsOf(node).forEach(shadeAsUnity))
+    const { info: found, box, points } = measure(root)
+    const missing = [...textures.missing]
+    const lacks = guidsOf(missing)
+    const info: Info = format === 'mat' ? { textures: pictures(root) } : found
+    if (lacks.length) info.lacks = lacks.slice(0, 12)
     if (box.isEmpty()) throw new ViewerError('There is nothing to see in this file: it has no meshes.')
     if (parsed.clips.length) info.clips = parsed.clips.length
-    return { root, clips: parsed.clips, info, missing: [...textures.missing], box, points, dispose }
+    return { root, clips: parsed.clips, info, missing, lacks, box, points, dispose }
   } catch (error) {
     dispose()
     if (isAbort(error)) throw error
-    throw new ViewerError(sentence(error))
+    throw new ViewerError(sentence(error), lacksOf(error))
   } finally {
     for (const url of urls) URL.revokeObjectURL(url)
   }
@@ -150,6 +159,13 @@ function tidy(root: Object3D): void {
     // Clay and the others are for surfaces.
     if (!mesh.isMesh) for (const m of materialsOf(mesh)) m.allowOverride = false
   })
+}
+
+/** One picture may be there for two things. */
+function pictures(root: Object3D): number {
+  const sources = new Set<unknown>()
+  root.traverse(node => { for (const material of materialsOf(node)) for (const [, texture] of texturesOf(material)) sources.add(texture.source) })
+  return sources.size
 }
 
 /** Of every this many vertices one is looked at, where their number matters. */

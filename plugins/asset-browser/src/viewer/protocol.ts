@@ -18,13 +18,14 @@ export type Job =
 export type Decoded = Pixels | Blocks
 export interface Encoded { width: number; height: number; alpha: boolean; blob: Blob }
 
-export type ToWorker = { job: Job } | { found: Blob | null }
+export type ToWorker = { job: Job } | { found: Blob | null; ask: number }
 
 export type FromWorker =
   /** The job arrived: from here on a failure is the file's. */
   | { started: true }
-  | { want: string }
+  /** Another file. Many may be asked for at once: `ask` says which one an answer is for. */
+  | { want: string; ask: number }
   | { model: PackedModel }
   | { decoded: Decoded | Encoded }
   /** `own`: something the worker lacks, not the file: it is worth trying without the worker. */
-  | { failed: string; own: boolean }
+  | { failed: string; own: boolean; lacks: string[] }

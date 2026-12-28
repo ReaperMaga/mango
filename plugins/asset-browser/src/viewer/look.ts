@@ -2,7 +2,7 @@
 import { Group, Vector3 } from 'three'
 import type { Info } from '../model.ts'
 import { blendThumbnail } from './blend.ts'
-import { bounded, extOf, isAbort, isModel, isPicture, isSound, sentence, throwIfAborted } from './formats.ts'
+import { bounded, extOf, isAbort, isModel, isPicture, isSound, lacksOf, sentence, throwIfAborted } from './formats.ts'
 import { loadModel } from './load.ts'
 import { lookAtPicture, pixelsThumbnail, THUMB, thumbnail, type PictureTools } from './pictures.ts'
 import { lookAtSound } from './sound.ts'
@@ -40,7 +40,8 @@ export class Looks {
           this.tools.decoders.dispose()
           throw new DOMException('Aborted', 'AbortError')
         }
-        return { info: { failed: sentence(error) }, thumb: null }
+        const lacks = lacksOf(error).slice(0, 12)
+        return { info: { failed: sentence(error), ...(lacks.length ? { lacks } : {}) }, thumb: null }
       }
     })
     this.last = turn.catch(() => {})
@@ -70,7 +71,7 @@ export class Looks {
         await breath()
         throwIfAborted(signal)
         const info: Info = model.info
-        const longest = Math.max(...info.extent!) || 1
+        const longest = Math.max(...model.box.getSize(new Vector3())) || 1
         model.root.updateMatrixWorld(true)
         const points = model.points.map(v => v / longest)
         const { root } = model
@@ -93,14 +94,20 @@ export class Looks {
           // Twice the size, scaled down after: thin parts stay whole.
           renderer.setPixelRatio(1)
           const wide = sheet ?? THUMB * 2
-          if (renderer.domElement.width !== wide) renderer.setSize(wide, wide, false)
+          if (renderer.domElement.width !== wide) {
+            // A canvas is only resized once all that was asked of the graphics card is done, and the window waits with it.
+            await drawn(renderer, signal)
+            renderer.setSize(wide, wide, false)
+          }
           if (sheet) {
             const canvas = document.createElement('canvas')
-            canvas.width = canvas.height = sheet * 2
+            // A ball looks the same from everywhere.
+            const sides = extOf(source.name) === 'mat' ? [VIEW] : SIDES
+            canvas.width = canvas.height = sheet * Math.min(2, sides.length)
             const on = canvas.getContext('2d')!
             on.fillStyle = SHEET_GROUND
             on.fillRect(0, 0, canvas.width, canvas.height)
-            for (const [i, side] of SIDES.entries()) {
+            for (const [i, side] of sides.entries()) {
               aim(side)
               renderer.render(scene, camera)
               await drawn(renderer, signal)

@@ -155,7 +155,7 @@ src-tauri/src/
   mcp.rs             the user's own MCP servers (`mcp_servers`, `mcp_servers_save`): mcp-servers.json, owner-only, checked on save
   plugins/           plugins (`plugins_*`): install from a git repository (or a folder in one) or a local folder, updates, confined file reads, the official catalog
   assets.rs, assets/ the Asset Browser's collections on this computer (`assets_*`): the list (folders.rs), what is in one, confined to it (tree.rs),
-                     thumbnails and facts cached in SQLite (looks.rs), copying in and out with progress (copy.rs; target.rs: where to, for agents confined to the project, also in an environment; `mango_cloud/assets.rs` downloads with it)
+                     thumbnails and facts cached in SQLite (looks.rs), files by the ids in Unity's `.meta` (guids.rs), copying in and out with progress (copy.rs; target.rs: where to, for agents confined to the project, also in an environment; `mango_cloud/assets.rs` downloads with it)
   plugin_data.rs     plugins' saved documents (`mango.data`, `plugin_data_*`): a SQLite file, a rev per document, a seq per plugin, tombstones; kept when a plugin is removed unless asked
   browser_remote.rs  a remote project's browser: SSH tunnels to the environment's localhost, and the reverse forward for its agents
   local_site.rs      local HTML files in the built-in browser: a read-only loopback server for the project (or file's folder), token-protected, alive while its tab is
@@ -348,7 +348,8 @@ mobile/              the phone app for iOS and Android (Expo SDK 58, React Nativ
 - The Asset Browser (`plugins/asset-browser/src/`) runs in Mango and in Mango Cloud's dashboard from the same source: what differs is behind
   `AssetHost` (`host.ts`; `desktop.ts` here, `server/dashboard/app/assets-host/` there), and where files are behind `AssetSource` (`data/`). Files are
   untrusted: older model formats are parsed in a worker, sizes checked before anything is unpacked (`viewer/formats.ts`, `unity/`), and nothing in a file is ever fetched
-  from the web. Nothing may hold the window: thumbnails are made one at a time and only copied once the graphics card is done (`drawn` in `viewer/stage.ts`),
+  from the web. Unity's prefabs and materials are put together there too (`viewer/unity/`: its YAML, the ids it makes up, nested prefabs): they name files by the
+  ids in `.meta` files, asked for as `unity:<guid>` and looked up by `store/guids.ts` through the server (`server/src/assets/guids.rs`) or this computer (`assets/guids.rs`). Nothing may hold the window: thumbnails are made one at a time and only copied once the graphics card is done (`drawn` in `viewer/stage.ts`),
   lists draw only what is in view. Its words are in English, German and Russian (`i18n/`; `tests/assetBrowserWords.test.ts`).
 - Plugins' tools for agents (`mango.agents.registerTools`, `plugin_tools.rs`): served as `mango-agents` is, on 127.0.0.1 with a secret URL per chat
   and server, kept while the tools stay the same (a new one would restart a kept CLI). Arguments and answers are bounded, only real raster

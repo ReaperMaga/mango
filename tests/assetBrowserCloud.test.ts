@@ -294,6 +294,28 @@ test('thumbnails are unpacked, and one of another version is left out', async (t
   assert.deepEqual([await got.get('e2')!.text(), got.get('e2')!.type], ['AA', 'image/webp'])
 })
 
+test('files by their ids; an older server has none', async (t) => {
+  const s = await serve(t)
+  const cloud = s.make()
+  const ids = ['a'.repeat(32), 'b'.repeat(32)]
+  let answer: [number, unknown] = [404, { error: { code: 'not_found', message: 'There is nothing at this address.' } }]
+  const sent: unknown[] = []
+  s.trap = async (line, req, res) => {
+    if (line !== 'POST /collections/c1/guids') return false
+    let body = ''
+    for await (const c of req) body += c
+    sent.push(JSON.parse(body))
+    res.writeHead(answer[0], { 'Content-Type': 'application/json' }).end(JSON.stringify(answer[1]))
+    return true
+  }
+  assert.deepEqual(await cloud.guids('c1', ids), new Map())
+  answer = [200, { found: { [ids[0]!]: ['e1', 7], [ids[1]!]: 'e2', short: ['e3'] } }]
+  assert.deepEqual(await cloud.guids('c1', ids), new Map([[ids[0]!, ['e1']], [ids[1]!, []], ['short', ['e3']]]))
+  assert.deepEqual(sent, [{ guids: ids }, { guids: ids }])
+  answer = [403, { error: { code: 'forbidden', message: 'No.' } }]
+  await assert.rejects(cloud.guids('c1', ids), SourceError)
+})
+
 test('a refused token is asked for anew, once for all who need it', async (t) => {
   const s = await serve(t)
   let renewed = 0

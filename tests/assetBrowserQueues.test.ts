@@ -341,3 +341,99 @@ test('what cannot be opened is remembered; a viewer that hangs holds nobody up; 
   await tick(20)
   assert.equal(looked.filter(l => l === 'bad.png').length, 1)
 })
+
+/* ---- a Unity project */
+
+const guid = (n: number) => String(n).padStart(32, 'a')
+
+test('files are found by their ids: asked for together, remembered, the nearest of two', async (t) => {
+  const s = await setUp(t, [
+    folder('one', null, 'One'), folder('two', null, 'Two'),
+    entry('p', { parent: 'two', name: 'Post.prefab' }),
+    entry('m1', { parent: 'one', name: 'Red.mat' }), entry('m1m', { parent: 'one', name: 'Red.mat.meta' }),
+    entry('m2', { parent: 'two', name: 'Red.mat' }), entry('m2m', { parent: 'two', name: 'Red.mat.meta' }),
+    entry('lost', { parent: 'one', name: 'gone.png.meta' }),
+  ])
+  s.source.ids = new Map([['m1m', guid(1)], ['m2m', guid(1)], ['lost', guid(2)]])
+  const { guids, neighbourOf } = createContent(s.store)
+  const from = s.contents.entry('p')!
+  const [red, gone, none] = await Promise.all([1, 2, 3].map(n => guids.find(G, guid(n), from)))
+  assert.equal(red!.file.id, 'm2')
+  assert.equal(red!.meta.id, 'm2m')
+  assert.deepEqual([gone, none], [null, null], 'a .meta alone is no file')
+  assert.deepEqual(s.source.asked.filter(a => a.startsWith('guids')), ['guids 3'])
+  await guids.find(G, guid(1), from)
+  await guids.find(G, guid(3), from)
+  assert.equal(s.source.asked.filter(a => a.startsWith('guids')).length, 1, 'both answers are kept')
+  s.source.put('game', entry('new', { parent: 'two', name: 'Blue.mat' }))
+  s.source.put('game', entry('newm', { parent: 'two', name: 'Blue.mat.meta' }))
+  s.source.ids.set('newm', guid(3))
+  s.contents.apply([...s.source.entriesOf.get('game')!.values()], [])
+  assert.equal((await guids.find(G, guid(3), from))?.file.id, 'new', 'what came since is found')
+
+  const read = neighbourOf(G, from)
+  const file = await read(`unity:${guid(1)}`)
+  assert.ok(file instanceof File)
+  assert.equal(file.name, 'Red.mat')
+  assert.equal(await (await read(`unity:${guid(1)}/meta`))!.text(), 'Red.mat.meta')
+  assert.equal(await read('unity:meta'), null)
+  assert.equal(await read(`unity:${guid(7)}`), null)
+})
+
+test('a prefab that lacked files gets a new picture once they are there, and no more than one', async (t) => {
+  const s = await setUp(t, [entry('p', { name: 'Post.prefab' })])
+  const lacks: string[][] = [[guid(1), guid(2)], [guid(2)], []]
+  const { thumbs, looked } = thumbsOf(t, s, {
+    lackMs: 10,
+    look: async () => {
+      const now = lacks[Math.min(looked.length - 1, 2)]!
+      return { info: { triangles: 1, ...(now.length ? { lacks: now } : {}) }, thumb: new Blob(['made']) }
+    },
+  })
+  const tile = thumbs.ask(G, s.contents.entry('p')!)
+  await until(() => tile.url.value)
+  await tick(60)
+  assert.equal(looked.length, 1, 'nothing came, nothing is made again')
+  const come = (n: number) => {
+    s.source.put('game', entry(`m${n}`, { name: `${n}.mat` }))
+    s.source.put('game', entry(`m${n}m`, { name: `${n}.mat.meta` }))
+    s.source.ids.set(`m${n}m`, guid(n))
+    s.contents.apply([...s.source.entriesOf.get('game')!.values()].filter(e => e.id !== 'p'), [])
+  }
+  come(1)
+  await until(() => looked.length === 2)
+  await tick(60)
+  assert.equal(looked.length, 2)
+  come(2)
+  await until(() => looked.length === 3)
+  await tick(60)
+  assert.equal(looked.length, 3)
+  assert.equal(tile.info.value?.lacks, undefined)
+  tile.release()
+})
+
+test('files that are there and still count as lacking are not looked for again and again', async (t) => {
+  const s = await setUp(t, [entry('p', { name: 'Post.prefab' }), entry('m', { name: '1.mat' }), entry('mm', { name: '1.mat.meta' })])
+  s.source.ids.set('mm', guid(1))
+  const { thumbs, looked } = thumbsOf(t, s, { lackMs: 5, look: async () => ({ info: { triangles: 1, lacks: [guid(1)] }, thumb: new Blob(['made']) }) })
+  const tile = thumbs.ask(G, s.contents.entry('p')!)
+  await until(() => looked.length === 2)
+  await tick(80)
+  assert.equal(looked.length, 2)
+  tile.release()
+})
+
+test('the new picture someone else made of it is fetched', async (t) => {
+  const s = await setUp(t, [entry('p', { name: 'Post.prefab', look: 'thumb', info: { lacks: [guid(1)] } })])
+  s.source.pictures.set('p', new Blob(['old']))
+  const { thumbs, looked } = thumbsOf(t, s, { lackMs: 1000 })
+  const first = thumbs.ask(G, s.contents.entry('p')!)
+  await until(() => first.url.value)
+  const old = first.url.value
+  const second = thumbs.ask(G, { ...s.contents.entry('p')!, info: { triangles: 5 } })
+  await until(() => second.url.value !== old)
+  assert.equal(looked.length, 0)
+  assert.equal(s.source.asked.filter(a => a.startsWith('thumbs')).length, 2)
+  first.release()
+  second.release()
+})

@@ -1,6 +1,6 @@
 /** What the viewer opens, by a file's extension, and the limits it holds files to. Pure: the tests read it in plain Node. */
 
-export const MODELS = ['glb', 'gltf', 'fbx', 'obj', 'stl', 'ply', 'dae', '3ds', '3mf', 'usdz', 'vox'] as const
+export const MODELS = ['glb', 'gltf', 'fbx', 'obj', 'stl', 'ply', 'dae', '3ds', '3mf', 'usdz', 'vox', 'prefab', 'mat'] as const
 export type ModelFormat = (typeof MODELS)[number]
 
 /** What an `<img>` shows by itself. */
@@ -31,6 +31,8 @@ export const LIMITS = {
   /** A model's file. Text formats become one string, which engines cap near 512 MB. */
   modelBytes: 2 ** 31 - 1,
   textBytes: 500e6,
+  /** Unity's prefabs, and what they are made of. */
+  unityBytes: 200e6,
   pictureBytes: 1e9,
   soundBytes: 400e6,
   /** Vertices in one model. */
@@ -49,7 +51,15 @@ export const LIMITS = {
 /** A message meant for the person, as it is. */
 export class ViewerError extends Error {
   override name = 'ViewerError'
+  /** Files (`unity/project.ts`) without which it cannot be shown. */
+  readonly lacks: string[]
+  constructor(message: string, lacks: string[] = []) {
+    super(message)
+    this.lacks = lacks
+  }
 }
+/** What an error says is lacking. */
+export const lacksOf = (error: unknown): string[] => (error instanceof ViewerError ? error.lacks : [])
 
 export const tooLarge = () => new ViewerError('This file is too large to show.')
 export const damaged = () => new ViewerError('This file is damaged or not what its name says.')

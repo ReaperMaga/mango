@@ -156,6 +156,21 @@ pub(super) fn list(root: &Path, max: usize) -> Result<(Vec<AssetFile>, bool), St
     Ok((files, !whole))
 }
 
+/// Unity's `.meta` files in the collection, each with its size and time.
+pub(super) fn metas(root: &Path) -> Result<Vec<(String, (u64, u64))>, String> {
+    let mut found = Vec::new();
+    let mut seen = 0;
+    walk(root, |_, path, meta| {
+        if meta.is_file() && path.len() > 5 && path.to_ascii_lowercase().ends_with(".meta") {
+            found.push((path, (meta.len(), modified_ms(meta))));
+        }
+        seen += 1;
+        seen < MAX_FILES
+    })
+    .map_err(|e| failed(&format!("list {}", root.display()), &e))?;
+    Ok(found)
+}
+
 /// Files dropped or picked: each one, and everything in the folders among them, at most `max`.
 pub(super) fn outside(paths: &[String], max: usize) -> Result<(Vec<Outside>, bool), String> {
     let mut files: Vec<Outside> = Vec::new();

@@ -308,6 +308,17 @@ export async function mockAssets(cmd: string, args: any, emit: Emit): Promise<un
         return i?.look?.thumb ? [{ path, modifiedMs: i.modifiedMs, thumb: i.look.thumb }] : []
       }))
     }
+    case 'assets_guids': {
+      if (args.guids.length > 500) throw new Error('At most 500 files can be looked up at once.')
+      const wanted = new Set<string>(args.guids)
+      const found: Record<string, string[]> = {}
+      for (const [path, item] of of(args.id).items) {
+        if (item.dir || !/\.meta$/i.test(path)) continue
+        const guid = /^guid: *([0-9a-f]{32})/m.exec(new TextDecoder().decode(await item.bytes()))?.[1]
+        if (guid && wanted.has(guid)) (found[guid] ??= []).push(path)
+      }
+      return found
+    }
     case 'assets_reveal': throw new Error('The browser preview has no file manager to show this in.')
     case 'assets_outside': {
       const files = (args.paths as string[]).flatMap(outsideAt)

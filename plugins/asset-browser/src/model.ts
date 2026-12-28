@@ -67,14 +67,18 @@ export interface Info {
   bones?: number
   clips?: number
   extent?: [number, number, number]
+  /** Materials: how many pictures are on them. */
+  textures?: number
   /** Packages: how many files are in it. */
   files?: number
   /** Why it could not be opened, in a few words; it is not tried again by itself. */
   failed?: string
+  /** Ids of files of its Unity project (`.meta`) that were not in the collection: once they are, it looks different. */
+  lacks?: string[]
 }
 
 /** What a file is, by its name. */
-export type Kind = 'model' | 'image' | 'audio' | 'video' | 'text' | 'package' | 'other'
+export type Kind = 'model' | 'material' | 'image' | 'audio' | 'video' | 'text' | 'package' | 'other'
 
 export interface Person { id: string; handle: string; name: string }
 export interface Member extends Person { access: Access; since: number }

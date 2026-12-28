@@ -10,6 +10,7 @@ const plural = counted.en
 export const en = {
   // Any file
   retry: 'Retry',
+  showText: 'Show as text',
   loadPreview: 'Load preview',
   large: (size: string) => `This file is ${size}, so it is not loaded by itself.`,
   loading: 'Loading preview',
@@ -38,6 +39,9 @@ export const en = {
   unnamedClip: (n: number) => `Animation ${n}`,
   noClip: 'Rest pose',
   missing: (n: number) => (n === 1 ? '1 texture was not found' : `${n.toLocaleString()} textures were not found`),
+  /** What a prefab or a material names by its id: only that it is not here is known of it. */
+  missingFiles: (n: number) => (n === 1 ? '1 file it uses is not in this collection' : `${n.toLocaleString()} files it uses are not in this collection`),
+  textures: (n: number) => plural(n, 'texture', 'textures'),
 
   // Pictures
   imageStage: (name: string, percent: string) => `${name}, ${percent}`,

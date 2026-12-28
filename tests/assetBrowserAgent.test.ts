@@ -69,7 +69,7 @@ test('search says what it left out, and what is wrong', async () => {
   const { library } = shelf()
   assert.match(await searchAssets(library, { query: 'crate', limit: 1 }), /not shown/)
   assert.match(await searchAssets(library, { query: 'dragon' }), /Nothing was found/)
-  await assert.rejects(searchAssets(library, { kind: 'mesh' }), /There are: model, picture/)
+  await assert.rejects(searchAssets(library, { kind: 'mesh' }), /There are: model, material, picture/)
   await assert.rejects(searchAssets(library, { collection: 'Cars' }), /There are: cloud:aaaaaaaa "Village props"/)
   await assert.rejects(searchAssets(library, { folder: 'Cars' }), /no folder/)
 })
@@ -247,4 +247,37 @@ test('a call that is over stops what is on its way and says so', async () => {
   assert.equal(calls.filter(c => c[0] === 'assets_cancel').length, 1)
   assert.match(said, /Saved.*\nreadme\.txt/)
   assert.match(said, /Not finished in the time.*\nintro\.mp4 \(5\.0 MB\)/)
+})
+
+test('a prefab is saved with the materials, models and textures it uses, and theirs, each in its folder', async () => {
+  const { tools, places } = saving()
+  const id = (n: number) => String(n).padStart(32, 'b')
+  const s = shelf()
+  const add = (e: ReturnType<typeof entry>, n: number, content = '') => {
+    s.source.put(PROPS, e)
+    s.source.put(PROPS, entry(`${e.id}m`, { parent: e.parent, name: `${e.name}.meta` }))
+    s.source.ids.set(`${e.id}m`, id(n))
+    s.source.blobs.set(e.id, new Blob([content]))
+  }
+  for (const [d, name] of [['u', 'Unity'], ['up', 'Prefabs'], ['um', 'Materials 100%'], ['ut', 'Textures']]) s.source.put(PROPS, folder(d!, d === 'u' ? null : 'u', name))
+  add(entry('fence', { parent: 'up', name: 'Fence.prefab' }), 1, `a: {fileID: 1, guid: ${id(2)}, type: 3}\nb: {fileID: 1, guid: ${id(3)}, type: 2}\nc: {fileID: 4, guid: 0000000000000000e000000000000000, type: 0}\nd: {guid: ${id(9)}}`)
+  add(entry('post', { parent: 'up', name: 'Post.prefab' }), 2, `x: {fileID: 1, guid: ${id(3)}, type: 2}\nback: {guid: ${id(1)}}`)
+  add(entry('wood', { parent: 'um', name: 'Wood.mat' }), 3, `t: {fileID: 2800000, guid: ${id(4)}, type: 3}`)
+  add(entry('grain', { parent: 'ut', name: 'grain.png' }), 4)
+  const said = await saveAssets({ ...tools, library: s.library, content: s.content }, { refs: [`${P}/Unity/Prefabs/Fence.prefab`], folder: 'Assets/Kit' }, { workdir: '/w', signal: never })
+  const files = ['Materials 100%/Wood.mat', 'Prefabs/Fence.prefab', 'Prefabs/Post.prefab', 'Textures/grain.png']
+  assert.deepEqual(places(), files.flatMap(f => [`Assets/Kit/${f}`, `Assets/Kit/${f}.meta`]).sort())
+  assert.match(said, /1 Unity GUID of no file in the collection/)
+})
+
+test('a material is shown on a ball, and files it lacks by what is known of them', async () => {
+  const s = shelf()
+  s.source.put(PROPS, entry('mat', { name: 'Wood.mat' }))
+  const said = await previewAssets({
+    library: s.library, content: s.content, sourceOf: s.store.sourceOf,
+    viewer: async () => ({ look: async () => ({ info: { textures: 1 }, thumb: new Blob(['x']), missing: [`unity:${'c'.repeat(32)}`] }) }) as never,
+    draw: {} as never,
+  }, { refs: [`${P}/Wood.mat`] }, never)
+  assert.match(said[0] as string, /\| material \| .*1 texture.*Unity GUID c{32}.*on a ball/)
+  assert.match(await searchAssets(s.library, { kind: 'material' }), /Wood\.mat/)
 })

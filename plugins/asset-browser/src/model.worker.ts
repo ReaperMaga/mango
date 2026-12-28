@@ -1,7 +1,7 @@
 /** Reads models and pictures away from the window, which stays free to draw. */
 import { decodePicture } from './viewer/decode.ts'
 import { opaque, shrink } from './viewer/pixels.ts'
-import { sentence } from './viewer/formats.ts'
+import { lacksOf, sentence } from './viewer/formats.ts'
 import { packModel } from './viewer/pack.ts'
 import { parseModel } from './viewer/parse.ts'
 import type { Decoded, Encoded, FromWorker, Job, ToWorker } from './viewer/protocol.ts'
@@ -12,16 +12,20 @@ interface Scope {
 }
 const scope = self as unknown as Scope
 
-let answer: ((blob: Blob | null) => void) | null = null
+const asked = new Map<number, (blob: Blob | null) => void>()
+let asks = 0
 
 scope.onmessage = event => {
   if ('job' in event.data) void work(event.data.job)
-  else answer?.(event.data.found)
+  else {
+    asked.get(event.data.ask)?.(event.data.found)
+    asked.delete(event.data.ask)
+  }
 }
 
 const ask = (path: string) => new Promise<Blob | null>(resolve => {
-  answer = resolve
-  scope.postMessage({ want: path })
+  asked.set(++asks, resolve)
+  scope.postMessage({ want: path, ask: asks })
 })
 
 async function work(job: Job) {
@@ -39,7 +43,7 @@ async function work(job: Job) {
       else scope.postMessage({ decoded }, ['blocks' in decoded ? decoded.blocks.buffer : decoded.data.buffer])
     }
   } catch (error) {
-    scope.postMessage({ failed: sentence(error), own: error instanceof ReferenceError || (error instanceof DOMException && error.name === 'DataCloneError') })
+    scope.postMessage({ failed: sentence(error), lacks: lacksOf(error), own: error instanceof ReferenceError || (error instanceof DOMException && error.name === 'DataCloneError') })
   }
 }
 

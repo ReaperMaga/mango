@@ -13,7 +13,7 @@ import { isPlayKey } from './player.ts'
 import Scrubber from './Scrubber.vue'
 import { strings } from './strings.ts'
 
-/** A model in 3D. One view for as long as it is mounted: another model takes the place of the one in it. */
+/** A model in 3D, or a material on a ball. One view for as long as it is mounted: another one takes the place of what is in it. */
 const props = defineProps<KindProps>()
 const emit = defineEmits<KindEvents>()
 const host = useHost()
@@ -34,6 +34,8 @@ let unwatch = () => {}
 const shown = shallowRef<PreviewFile | null>(null)
 const info = shallowRef<Info>({})
 const missing = shallowRef<string[]>([])
+/** Only its surface counts: nothing to stand on, and no other way to look at it. */
+const ball = computed(() => (shown.value ?? props.file).kind === 'material')
 const clips = shallowRef<Clip[]>([])
 /** -1: none of them, as it was modelled. */
 const clip = ref(-1)
@@ -42,6 +44,11 @@ const time = ref(0)
 const playing = ref(false)
 const length = computed(() => clips.value[clip.value]?.duration ?? 0)
 
+function dress() {
+  view?.setShading(ball.value ? 'full' : shading.value)
+  view?.setGrid(grid.value && !ball.value)
+  view?.setSkeleton(skeleton.value && !ball.value)
+}
 const paint = () => view?.setColors(resolveTokens({ ground: '--ab-ground', line: '--ab-ground-line', accent: '--accent' }))
 
 async function ready(): Promise<ModelView | null> {
@@ -50,10 +57,8 @@ async function ready(): Promise<ModelView | null> {
   if (gone || view) return view
   view = viewer.model(canvas.value!)
   view.setVisible(props.active)
-  view.setShading(shading.value)
-  view.setGrid(grid.value)
   view.setTurning(turning.value)
-  view.setSkeleton(skeleton.value)
+  dress()
   view.onTime = (t) => { if (!held) time.value = t }
   paint()
   unwatch = watchTheme(paint)
@@ -90,10 +95,8 @@ async function open(file: PreviewFile) {
 onMounted(() => open(props.file))
 watch(() => props.file, open)
 watch(() => props.active, on => view?.setVisible(on))
-watch(shading, s => view?.setShading(s))
-watch(grid, on => view?.setGrid(on))
+watch([shading, grid, skeleton, ball], dress)
 watch(turning, on => view?.setTurning(on))
-watch(skeleton, on => view?.setSkeleton(on))
 onBeforeUnmount(() => {
   gone = true
   unwatch()
@@ -138,7 +141,7 @@ const all = computed(() => formatTime(length.value, length.value < 10))
 const facts = computed(() => {
   const i = info.value
   return {
-    triangles: i.triangles === undefined ? '' : strings.triangles(i.triangles),
+    first: ball.value ? (i.textures ? strings.textures(i.textures) : formatSize(props.file.size)) : i.triangles === undefined ? '' : strings.triangles(i.triangles),
     extent: i.extent ? strings.extent(i.extent) : '',
     // Everything there is, for whoever asks.
     all: [
@@ -146,18 +149,24 @@ const facts = computed(() => {
       i.vertices ? strings.vertices(i.vertices) : '',
       i.meshes ? strings.meshes(i.meshes) : '',
       i.materials ? strings.materials(i.materials) : '',
+      i.textures ? strings.textures(i.textures) : '',
       i.bones ? strings.bones(i.bones) : '',
       i.extent ? strings.extent(i.extent) : '',
       formatSize(props.file.size),
     ].filter(Boolean).join('\n'),
   }
 })
+const lacking = computed(() => ({
+  text: missing.value.some(m => m.startsWith('unity:')) ? strings.missingFiles(missing.value.length) : strings.missing(missing.value.length),
+  all: missing.value.map(m => m.replace(/^unity:/, 'GUID ')).join('\n'),
+}))
 const shadingRows = computed<PluginMenuRow[]>(() => SHADINGS.map((s, i) => ({ label: strings.shadings[s], kbd: String(i + 1), checked: shading.value === s, onSelect: () => { shading.value = s } })))
 
 function onKey(e: KeyboardEvent) {
   if (isPlayKey(e)) { if (!clips.value.length) return; togglePlay() }
   else if (e.target !== stage.value || e.ctrlKey || e.metaKey || e.altKey) return
   else if (e.key.toLowerCase() === 'f') view?.frame()
+  else if (ball.value) return
   else if (e.key.toLowerCase() === 'g') grid.value = !grid.value
   else if (SHADINGS[Number(e.key) - 1]) shading.value = SHADINGS[Number(e.key) - 1]!
   else return
@@ -170,7 +179,7 @@ function onKey(e: KeyboardEvent) {
   <div class="ab-kind" @keydown="onKey">
     <div ref="stage" class="ab-stage is-model" tabindex="0" role="group" :aria-label="strings.modelStage(file.name)" @pointerdown="stage?.focus({ preventScroll: true })">
       <div ref="canvas" class="ab-model__canvas" />
-      <p v-if="missing.length" class="ab-model__missing m-cut" :title="missing.join('\n')">{{ strings.missing(missing.length) }}</p>
+      <p v-if="missing.length" class="ab-model__missing m-cut" :title="lacking.all">{{ lacking.text }}</p>
     </div>
     <footer v-if="mode === 'page' && clips.length" class="ab-foot is-play">
       <component :is="IconButton" :label="playing && clip >= 0 ? strings.pause : strings.play" shortcut="Space" @click="togglePlay"><Icon :name="playing && clip >= 0 ? 'pause' : 'play'" /></component>
@@ -190,9 +199,9 @@ function onKey(e: KeyboardEvent) {
       <span class="ab-foot__time tabular">{{ now }} / {{ all }}</span>
     </footer>
     <footer class="ab-foot">
-      <span class="m-grow m-cut tabular" :title="facts.all">{{ mode === 'page' ? [facts.triangles, facts.extent].filter(Boolean).join(' · ') : facts.triangles }}</span>
+      <span class="m-grow m-cut tabular" :title="facts.all">{{ mode === 'page' ? [facts.first, facts.extent].filter(Boolean).join(' · ') : facts.first }}</span>
       <component :is="IconButton" v-if="mode === 'side' && clips.length" :label="playing && clip >= 0 ? strings.pause : strings.play" shortcut="Space" @click="togglePlay"><Icon :name="playing && clip >= 0 ? 'pause' : 'play'" /></component>
-      <component :is="Menu" :items="shadingRows" placement="top-end" :width="180" :label="strings.shading">
+      <component :is="Menu" v-if="!ball" :items="shadingRows" placement="top-end" :width="180" :label="strings.shading">
         <template #default="{ toggle, open: isOpen }">
           <component :is="Button" v-if="mode === 'page'" variant="ghost" size="sm" class="ab-foot__pick" aria-haspopup="menu" :aria-expanded="isOpen" :title="strings.shading" :aria-label="`${strings.shading}: ${strings.shadings[shading]}`" @click="toggle">
             {{ strings.shadings[shading] }}<Icon name="chevron-down" class="btn__chev" />
@@ -200,8 +209,8 @@ function onKey(e: KeyboardEvent) {
           <component :is="IconButton" v-else :label="`${strings.shading}: ${strings.shadings[shading]}`" aria-haspopup="menu" :aria-expanded="isOpen" @click="toggle"><Icon name="contrast" /></component>
         </template>
       </component>
-      <component :is="IconButton" :label="strings.grid" shortcut="G" :active="grid" @click="grid = !grid"><Icon name="grid-3x3" /></component>
-      <component :is="IconButton" v-if="info.bones" :label="strings.skeleton" :active="skeleton" @click="skeleton = !skeleton"><Icon name="bone" /></component>
+      <component :is="IconButton" v-if="!ball" :label="strings.grid" shortcut="G" :active="grid" @click="grid = !grid"><Icon name="grid-3x3" /></component>
+      <component :is="IconButton" v-if="info.bones && !ball" :label="strings.skeleton" :active="skeleton" @click="skeleton = !skeleton"><Icon name="bone" /></component>
       <component :is="IconButton" :label="strings.turntable" :active="turning" @click="turning = !turning"><Icon name="rotate-3d" /></component>
       <component :is="IconButton" :label="strings.frame" shortcut="F" @click="view?.frame()"><Icon name="maximize" /></component>
     </footer>

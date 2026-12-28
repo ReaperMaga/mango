@@ -3,12 +3,13 @@
 import type { Kind } from '../model.ts'
 
 const BY_KIND: Record<Exclude<Kind, 'other'>, string> = {
-  model: 'glb gltf fbx obj stl ply dae 3ds 3mf usdz vox blend',
+  model: 'glb gltf fbx obj stl ply dae 3ds 3mf usdz vox blend prefab',
+  material: 'mat',
   image: 'png jpg jpeg gif webp avif bmp svg tga dds exr hdr tif tiff ktx2 psd psb',
   audio: 'wav mp3 ogg oga flac m4a aac opus aif aiff',
   video: 'mp4 webm mov m4v',
   text: 'txt md json xml yaml yml csv tsv glsl hlsl shader cginc hlsli frag vert geom comp wgsl metal usf ush gdshader gdshaderinc gd tscn tres mtl '
-    + 'lua cs js mjs ts py rs c h cpp hpp java kt sh bat ini cfg conf toml log atlas fnt html css meta mat asset prefab unity anim controller asmdef uss uxml srt vtt',
+    + 'lua cs js mjs ts py rs c h cpp hpp java kt sh bat ini cfg conf toml log atlas fnt html css meta asset unity anim controller asmdef uss uxml srt vtt',
   package: 'unitypackage',
 }
 
@@ -34,5 +35,5 @@ export const kindOf = (name: string): Kind => KINDS.get(formatOf(name)) ?? 'othe
 
 /** For the `Blob`. Text is always plain text, so that no page in a collection is ever shown as one. */
 export function mimeOf(name: string): string {
-  return TYPES[formatOf(name)] ?? (kindOf(name) === 'text' ? 'text/plain' : 'application/octet-stream')
+  return TYPES[formatOf(name)] ?? (kindOf(name) === 'text' || /\.(mat|prefab)$/i.test(name) ? 'text/plain' : 'application/octet-stream')
 }

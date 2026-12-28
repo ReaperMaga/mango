@@ -5,8 +5,8 @@ export function normalisePath(path: string): string {
   return path.replace(/\0[\s\S]*$/, '').trim().replace(/^["']+|["']+$/g, '').replaceAll('\\', '/').replace(/([^:/])\/{2,}/g, '$1/').replace(/^(?:\.\/)+/, '')
 }
 
-/** Asks for something on the network, which a model never gets. `file:` is only a path. */
-export const isRemote = (path: string) => /^(?!file:|[a-z]:)[a-z][a-z0-9+.-]*:|^\/\/[^/]+\.[^/]+\//i.test(path)
+/** Asks for something on the network, which a model never gets. `file:` is only a path, and so is `unity:` (`unity/project.ts`). */
+export const isRemote = (path: string) => /^(?!file:|unity:|[a-z]:)[a-z][a-z0-9+.-]*:|^\/\/[^/]+\.[^/]+\//i.test(path)
 
 /** The forms to look a path up in, most literal first: percent signs may be encoding (glTF, Collada) or part of the name. */
 export function candidates(path: string): string[] {

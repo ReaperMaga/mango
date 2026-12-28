@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, provide, ref, shallowRef, watch, type Component } from 'vue'
 import { SourceError, type Transfer } from '../data/source.ts'
 import type { Info, Kind } from '../model.ts'
+import { onGround } from '../shell/words.ts'
 import { extension, formatSize } from '../ui/format.ts'
 import { ASSET_HOST } from '../ui/host.ts'
 import { listingOf } from '../unity/listings.ts'
@@ -33,8 +34,10 @@ const LATE = 200
 const MB = 1024 ** 2
 /** Above this the side pane asks first. */
 const LARGE = (kind: Kind) => (kind === 'model' ? 150 : 100) * MB
+/** What every file of Unity's begins with when it is kept as text. */
+const UNITY_TEXT = '%YAML'
 
-const KINDS: Partial<Record<Kind, Component>> = { model: ModelPreview, image: ImagePreview, audio: AudioPreview, video: VideoPreview, text: TextPreview, package: PackagePreview }
+const KINDS: Partial<Record<Kind, Component>> = { model: ModelPreview, material: ModelPreview, image: ImagePreview, audio: AudioPreview, video: VideoPreview, text: TextPreview, package: PackagePreview }
 
 type State = 'loading' | 'ready' | 'large' | 'none' | 'failed'
 const state = ref<State>('loading')
@@ -48,6 +51,10 @@ const total = ref(0)
 const fetched = ref(false)
 /** What the preview of the kind shows is what is wanted, or was until a moment ago. */
 const showing = ref(false)
+/** It has nothing to see in 3D (a prefab of scripts alone), but can be read. */
+const readable = ref(false)
+const asText = ref(false)
+const as = computed<Kind>(() => (asText.value ? 'text' : props.kind))
 
 let job: AbortController | null = null
 let settle: ReturnType<typeof setTimeout> | undefined
@@ -77,11 +84,11 @@ function note(to: State, text = '') {
 
 function begin(wait = 0) {
   stop()
-  if (!KINDS[props.kind]) return note('none')
+  if (!KINDS[as.value]) return note('none')
   if (asks()) return note('large')
   state.value = 'loading'
-  // A preview of another kind has nothing to hand over to.
-  if (file.value?.kind !== props.kind) showing.value = false
+  // Another preview has nothing to hand over to.
+  if (!file.value || KINDS[file.value.kind] !== KINDS[as.value]) showing.value = false
   if (!props.visible) { waiting = true; showing.value = false; return }
   if (wait) settle = setTimeout(() => void open(), wait)
   else void open()
@@ -97,11 +104,12 @@ async function open() {
   stop()
   const now = (job = new AbortController())
   const { signal } = now
-  const { name, kind, size, neighbour } = props
+  const { name, size, neighbour } = props
+  const kind = as.value
   state.value = 'loading'
   done.value = 0
   total.value = size
-  fetched.value = false
+  fetched.value = readable.value = false
   lateTimer = setTimeout(() => { late.value = true; showing.value = false }, LATE)
   try {
     const t: Transfer = {
@@ -138,9 +146,15 @@ function onFailed(of: PreviewFile, text: string, broken: boolean) {
   if (of !== file.value || of.signal.aborted) return
   note('failed', text)
   if (broken) emit('info', { failed: text })
+  if (broken && onGround(of.kind)) {
+    of.blob.slice(0, 16).text().then((start) => { if (of === file.value && state.value === 'failed') readable.value = start.startsWith(UNITY_TEXT) }, () => {})
+  }
 }
 
-watch(key, () => begin(SETTLE))
+watch(key, () => {
+  asText.value = false
+  begin(SETTLE)
+})
 watch(() => props.mode, () => { if (state.value === 'large') begin() })
 watch(() => props.visible, (on) => { if (on && waiting) begin() })
 // The first file has nothing to wait for.
@@ -153,13 +167,17 @@ function again() {
   root.value?.focus({ preventScroll: true })
   void open()
 }
+function read() {
+  asText.value = true
+  again()
+}
 </script>
 
 <template>
   <div ref="root" class="ab-preview" tabindex="-1" :aria-busy="state === 'loading'">
     <component
       :is="KINDS[file.kind]"
-      v-if="file && file.kind === kind"
+      v-if="file && KINDS[file.kind] === KINDS[as]"
       :class="{ 'is-away': away }"
       :file="file"
       :mode="mode"
@@ -170,7 +188,7 @@ function again() {
       @import="emit('import')"
     />
     <div v-if="away" class="ab-kind">
-      <div class="ab-stage ab-note" :class="{ 'is-model': kind === 'model' }">
+      <div class="ab-stage ab-note" :class="{ 'is-model': onGround(as) }">
         <div v-if="state === 'loading' && late" class="ab-note__load">
           <span class="ab-note__line" role="progressbar" :aria-label="strings.loading" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="Math.round(share * 100)">
             <span class="ab-note__done" :style="{ transform: `scaleX(${fetched ? 1 : share})` }" />
@@ -179,7 +197,10 @@ function again() {
         </div>
         <template v-else-if="state === 'failed'">
           <p class="ab-note__text selectable" role="alert">{{ message }}</p>
-          <component :is="Button" size="sm" @click="again">{{ strings.retry }}</component>
+          <div class="ab-note__do">
+            <component :is="Button" v-if="readable" size="sm" @click="read">{{ strings.showText }}</component>
+            <component :is="Button" size="sm" @click="again">{{ strings.retry }}</component>
+          </div>
         </template>
         <template v-else-if="state === 'large'">
           <p class="ab-note__text">{{ strings.large(formatSize(size)) }}</p>
@@ -197,6 +218,7 @@ function again() {
 .ab-preview:focus { outline: none; }
 .ab-note { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; }
 .ab-note__text { max-width: 44ch; margin: 0; color: var(--fg-muted); font-size: var(--text-sm); line-height: var(--lh-sm); text-align: center; text-wrap: pretty; overflow-wrap: anywhere; }
+.ab-note__do { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .ab-note__load { display: grid; justify-items: center; gap: 8px; color: var(--fg-subtle); font-size: var(--text-xs); line-height: var(--lh-xs); }
 .ab-note__line { width: 160px; height: 2px; overflow: hidden; background: var(--line); }
 .ab-note__done { display: block; height: 100%; background: var(--accent); transform-origin: left; transition: transform var(--dur-med) linear; }

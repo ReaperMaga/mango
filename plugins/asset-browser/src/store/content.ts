@@ -4,7 +4,9 @@ import type { Entry } from '../model.ts'
 import { checkAborted, cancelled } from '../data/shape.ts'
 import { SourceError, type AssetSource, type Transfer } from '../data/source.ts'
 import type { Neighbour } from '../viewer/types.ts'
+import { unityPath } from '../viewer/unity/project.ts'
 import type { Contents } from './contents.ts'
+import { createGuids, type Guids } from './guids.ts'
 import { words } from './words.ts'
 
 export interface ContentOptions {
@@ -23,11 +25,13 @@ interface Download {
 }
 
 export interface ContentCache {
+  /** Files by the ids that Unity's name them by. */
+  readonly guids: Guids
   /** The content of an entry, or of an earlier version of it. The download ends when the last one who asked gives up. */
   read(key: string, entry: Entry, t?: Transfer & { version?: string }): Promise<Blob>
   /** An entry's bytes as they are asked for: a package need not be here as a whole to be looked into. `prepare` fetches what has to come first. */
   pieces(key: string, entry: Entry): Pieces
-  /** Finds what a model names (textures, `.bin`, `.mtl`): where it says, near it, or anywhere in the collection when there is only one. */
+  /** Finds what a model names (textures, `.bin`, `.mtl`): where it says, near it, or anywhere in the collection when there is only one. And what a prefab or a material does, by id. */
   neighbourOf(key: string, entry: Entry, signal?: AbortSignal): Neighbour
   /** The file that `neighbourOf` reads for a path, without reading it. */
   namedBy(key: string, entry: Entry): (path: string) => Entry | null
@@ -50,6 +54,7 @@ export function createContent(options: ContentOptions): ContentCache {
   const limit = options.limit ?? 256 * 1024 * 1024
   const kept = new Map<string, Blob>()
   let size = 0
+  const guids = createGuids(options)
   const downloads = new Map<string, Download>()
 
   function keep(id: string, blob: Blob) {
@@ -135,11 +140,25 @@ export function createContent(options: ContentOptions): ContentCache {
 
   function neighbourOf(key: string, model: Entry, signal?: AbortSignal): Neighbour {
     const named = namedBy(key, model)
+    /** Those of other files of the project, which name files themselves. */
+    const near = new Map<string, (path: string) => Entry | null>()
+    const locate = async (path: string): Promise<Entry | null> => {
+      if (path === 'unity:meta') return options.contentsOf(key)?.companion(model.id) ?? null
+      const wish = unityPath(path)
+      if (!wish) return named(path)
+      const found = await guids.find(key, wish.guid, model)
+      if (!found || wish.path === null) return (wish.meta ? found?.meta : found?.file) ?? null
+      let by = near.get(found.file.id)
+      if (!by) near.set(found.file.id, by = namedBy(key, found.file))
+      return by(wish.path)
+    }
     return async (path) => {
-      const found = named(path)
-      if (!found) return null
       try {
-        return await read(key, found, { signal })
+        const found = await locate(path)
+        if (!found) return null
+        const blob = await read(key, found, { signal })
+        // Only its name says what kind of file it is, and nothing here names it.
+        return path.startsWith('unity:') ? new File([blob], found.name, { type: blob.type }) : blob
       } catch (e) {
         // A model without one of its textures is better than none.
         if (e instanceof SourceError && e.kind !== 'cancelled') return null
@@ -170,11 +189,13 @@ export function createContent(options: ContentOptions): ContentCache {
   }
 
   return {
+    guids,
     read,
     pieces,
     neighbourOf,
     namedBy,
     clear() {
+      guids.clear()
       kept.clear()
       size = 0
       for (const d of downloads.values()) d.abort.abort()
@@ -206,7 +227,7 @@ function partsOf(path: string): { parts: string[]; absolute: boolean } {
 }
 
 function find(contents: Contents, model: Entry, path: string, names: () => Map<string, Entry | null>): Entry | null {
-  if (/^(data|blob|https?):/i.test(path)) return null
+  if (/^(data|blob|https?|unity):/i.test(path)) return null
   const { parts, absolute } = partsOf(path)
   const base = parts.at(-1)
   if (!base || base === '..') return null

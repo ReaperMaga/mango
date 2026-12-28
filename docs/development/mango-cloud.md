@@ -305,6 +305,7 @@ one may, `403 not_allowed`. An entry's address alone (`entries/…`, `files/…`
 | `POST /api/assets/entries/{e}/versions/{v}/restore` | edit | → `AssetEntry`: that content again, as a new version |
 | `PUT /api/assets/entries/{e}/look` | edit | `{ version, info, thumb }`: what a client found out by opening it: `info` an object of at most 2 KiB, `thumb` a PNG, JPEG or WebP in base64, at most 256 KiB, or null when there is nothing to show → `AssetEntry`. `updatedAt` stays. Of a version that is not the current one it is only noted |
 | `POST …/collections/{c}/thumbs` | view | `{ ids }`, at most 64 → the pictures in one binary answer (below) |
+| `POST …/collections/{c}/guids` | view | `{ guids }`, at most 500 ids of a Unity project (32 lower-case hex digits) → `{ found: Record<guid, id[]> }`: the `.meta` files of the collection that have them, as entries. One without its file counts too, and a folder that was copied has two of each. Servers up to 0.67.0 answer `404 not_found` |
 | `GET /api/assets/events` | signed in | an event stream like the Planner's: `hello`; `collections` `{}` (the list, or what this person may do, changed); `entries` `{ collection, seq }`; a comment every 25 s. It ends with the sign-in. Nothing is sent again: after each `hello` compare the `seq` of the list |
 
 The body of a `batch` is the length of a JSON header (4 bytes, big-endian; `batch.bytes` leaves 512 KiB for it), the header, and then the bytes of all files, one after another in the header's order:
