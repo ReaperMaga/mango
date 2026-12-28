@@ -1,4 +1,4 @@
-/* Built from src/ by `pnpm plugins:build`. Do not edit. 3fb2f5d89bd1b97a5e9635feccb6ce7e */
+/* Built from src/ by `pnpm plugins:build`. Do not edit. 70bc0cb63b41016954dfda1022faa5a4 */
 
 let active = null
 
@@ -24646,9 +24646,10 @@ img.ProseMirror-separator {
 		}
 		const made = await store.moveCollectionTo(c.id, place);
 		if (!made) return;
-		if (route.value.collectionId === c.id) go({ collectionId: made.id });
+		const open = made.ids.get(route.value.collectionId ?? "");
+		if (open) go({ collectionId: open });
 		mango.ui.toast({
-			title: shell.moved(made.name || shell.unnamed, label),
+			title: shell.moved(made.collection.name || shell.unnamed, label),
 			kind: "success"
 		});
 	}
@@ -37905,13 +37906,16 @@ ${request}`;
 						});
 					}
 				});
-				if (!tree.value.parent.has(node.id) && !store.allCollections.value.some((c) => c.workspace?.parentId === node.id)) {
+				const root = !tree.value.parent.has(node.id);
+				if (root && !store.allCollections.value.some((c) => c.workspace?.parentId === node.id)) {
 					const global = node.scope.kind === "everywhere";
 					rows.push({
 						label: global ? "Show in this project only" : "Show in every project",
 						icon: "globe",
 						onSelect: () => store.updateCollection(node.id, { scope: scopeOf(planner, global ? "project" : "everywhere") })
 					});
+				}
+				if (root) {
 					for (const place of store.places.value) if (place.id !== store.placeOf(node.id)) rows.push({
 						label: "Move to " + place.label + "…",
 						icon: "arrow-right-left",
@@ -41159,50 +41163,39 @@ ${request}`;
 				}];
 			});
 		}
-		/** Duplicate a folder (or page with subpages) together. Links within the new branch follow
-		* the copies. References to databases outside it deliberately still share those records. */
-		async function duplicateBranch(id) {
-			await flush();
-			const initial = treeOf(workspace.value);
-			const root = initial.byId.get(id);
-			if (!root || statusOf(id).readonly) return null;
-			if (!initial.children.has(id)) return duplicateCollection(id, { items: true });
+		/** A node and everything inside it, parents first. What is in the trash is not part of it. */
+		function branchOf(root) {
+			const { children } = treeOf(workspace.value);
 			const branch = [root];
-			for (let i = 0; i < branch.length; i++) for (const child of initial.children.get(branch[i].id) ?? []) branch.push(child);
-			const host = placeOf(id);
-			for (const c of branch) if (placeOf(c.id) !== host || !await withItems(c.id)) return null;
-			if (branch.some((c) => !workspace.value.includes(c))) {
-				toast("This folder changed. Try duplicating it again.");
-				return null;
-			}
+			for (let i = 0; i < branch.length; i++) branch.push(...children.get(branch[i].id) ?? []);
+			return branch;
+		}
+		/** Creates of a branch under new ids, its items read before. Links within it follow the copies. References to
+		* databases outside it deliberately still share those records. `change` has the last word on a collection's data. */
+		function copyBranch(branch, change, at) {
 			const copies = new Map(branch.map((c) => [c.id, newId()]));
 			const records = new Map(branch.map((c) => [c.id, new Map(items(c.id).items.map((i) => [i.id, newId()]))]));
-			const positions = placeAt(allCollections.value, [...copies.values()], { after: id });
-			const now = Date.now();
 			const ops = [];
 			for (const c of branch) {
 				const copy = copies.get(c.id);
-				const raw = rawCollection(c.id);
-				const parent = initial.parent.get(c.id);
-				const data = {
-					...raw,
-					order: positions.get(copy),
-					createdAt: now
-				};
-				if (c === root) data.name = strings$5.copyOf(c.name);
-				else if (parent) data.workspace = json({
-					...c.workspace,
-					parentId: copies.get(parent)
-				});
 				const relations = c.properties.filter((p) => p.type === "relation" && copies.has(p.target || c.id));
-				for (const p of relations) if (p.target) data.properties = applyPatch(isObject(data.properties) ? data.properties : {}, [{
-					path: [p.id, "target"],
+				const patch = relations.filter((p) => p.target).map((p) => ({
+					path: [
+						"properties",
+						p.id,
+						"target"
+					],
 					value: copies.get(p.target)
-				}]);
+				}));
+				const parent = c.workspace?.parentId && copies.get(c.workspace.parentId);
+				if (parent && c !== branch[0]) patch.push({
+					path: ["workspace", "parentId"],
+					value: parent
+				});
 				ops.push({
 					...collectionTarget(copy),
 					op: "create",
-					data
+					data: change(c, applyPatch(rawCollection(c.id), patch), copy)
 				});
 				for (const [old, fresh] of records.get(c.id)) {
 					const original = rawItem(c.id, old);
@@ -41224,11 +41217,37 @@ ${request}`;
 							...original,
 							body,
 							values,
-							createdAt: now
+							...at ? { createdAt: at } : {}
 						}
 					});
 				}
 			}
+			return {
+				copies,
+				ops
+			};
+		}
+		/** Duplicate a folder (or page with subpages) together. */
+		async function duplicateBranch(id) {
+			await flush();
+			const root = workspace.value.find((c) => c.id === id);
+			if (!root || statusOf(id).readonly) return null;
+			const branch = branchOf(root);
+			if (branch.length === 1) return duplicateCollection(id, { items: true });
+			const host = placeOf(id);
+			for (const c of branch) if (placeOf(c.id) !== host || !await withItems(c.id)) return null;
+			if (branch.some((c) => !workspace.value.includes(c))) {
+				toast("This folder changed. Try duplicating it again.");
+				return null;
+			}
+			const now = Date.now();
+			const { copies, ops } = copyBranch(branch, (c, data) => ({
+				...data,
+				createdAt: now,
+				...c === root ? { name: strings$5.copyOf(c.name) } : {}
+			}), now);
+			const positions = placeAt(allCollections.value, [...copies.values()], { after: id });
+			for (const op of ops) if (op.op === "create" && op.kind === "collection") op.data.order = positions.get(op.id);
 			if (ops.length > 2e4) {
 				toast("Duplicate fewer than 20,000 pages and records at once.");
 				return null;
@@ -41237,7 +41256,7 @@ ${request}`;
 				source.place?.(copy, host);
 				startEmpty(copy);
 			}
-			const reorder = new Map([...positions].filter(([key]) => initial.byId.has(key) && placeOf(key) === host));
+			const reorder = new Map([...positions].filter(([key]) => collection(key) && placeOf(key) === host));
 			return await mutateAndWait([...ops, ...reorderOps(reorder)], strings$5.did.duplicate) ? collection(copies.get(id)) : null;
 		}
 		async function duplicateCollection(id, opts = {}) {
@@ -41267,54 +41286,68 @@ ${request}`;
 			return mutate(ops, strings$5.did.duplicate) ? collection(copy) : null;
 		}
 		async function moveCollectionTo(id, to) {
-			if (placeOf(id) === to) return collection(id);
 			const target = places.value.find((p) => p.id === to);
-			if (!target) return null;
+			if (!target || placeOf(id) === to) return null;
 			if (!target.status.online || target.status.readonly) {
 				toast(strings$5.moveFailed(target.label), target.status.message);
 				return null;
 			}
-			const list = await withItems(id);
-			const model = collection(id);
-			const names = model ? staleNames(model) : [];
-			if (names.length) mutate([{
-				...collectionTarget(id),
-				op: "patch",
-				patch: names
-			}], null);
-			const raw = rawCollection(id);
-			if (!list || !raw || !model) return null;
-			const copy = newId();
-			source.place?.(copy, to);
-			const ops = [
-				{
-					...collectionTarget(copy),
-					op: "create",
-					data: model.workspace?.parentId ? applyPatch(raw, [{ path: ["workspace", "parentId"] }]) : raw
-				},
-				...copyRecords(id, copy, model, list),
-				{
-					...collectionTarget(id),
-					op: "delete"
-				},
-				...list.map((i) => ({
-					...itemTarget(id, i.id),
-					op: "delete"
-				}))
-			];
-			startEmpty(copy);
-			if (!await mutateAndWait(ops, strings$5.did.moveCollection)) return null;
+			await flush();
+			const from = placeOf(id);
+			const now = () => {
+				const root = collection(id);
+				return root ? branchOf(root).filter((c) => placeOf(c.id) === from) : [];
+			};
+			const ids = now().map((c) => c.id);
+			for (const key of ids) if (!await withItems(key)) return null;
+			const found = now();
+			if (!found.length || found.length !== ids.length || found.some((c) => !ids.includes(c.id))) {
+				toast("This changed while it was read. Try moving it again.");
+				return null;
+			}
+			const names = found.flatMap((c) => {
+				const patch = staleNames(c);
+				return patch.length ? [{
+					...collectionTarget(c.id),
+					op: "patch",
+					patch
+				}] : [];
+			});
+			if (names.length) mutate(names, null);
+			const branch = now();
+			const { copies, ops } = copyBranch(branch, (c, data) => c.id === id && c.workspace?.parentId ? applyPatch(data, [{ path: ["workspace", "parentId"] }]) : data);
+			if (ops.length > 2e4) {
+				toast("Move fewer than 20,000 pages and records at once.");
+				return null;
+			}
+			for (const copy of copies.values()) {
+				source.place?.(copy, to);
+				startEmpty(copy);
+			}
+			const gone = branch.flatMap((c) => [{
+				...collectionTarget(c.id),
+				op: "delete"
+			}, ...items(c.id).items.map((i) => ({
+				...itemTarget(c.id, i.id),
+				op: "delete"
+			}))]);
+			if (!await mutateAndWait([...ops, ...gone], strings$5.did.moveCollection)) return null;
 			const before = ui();
-			const view = before.views?.[id];
+			const open = before.collection && copies.get(before.collection);
+			const views = Object.entries(before.views ?? {}).flatMap(([key, view]) => copies.has(key) ? [[copies.get(key), view]] : []);
 			mango.storage.set(uiKey(), {
 				...before,
-				...before.collection === id ? { collection: copy } : {},
-				...view ? { views: {
+				...open ? { collection: open } : {},
+				...views.length ? { views: {
 					...before.views,
-					[copy]: view
+					...Object.fromEntries(views)
 				} } : {}
 			});
-			return collection(copy);
+			const moved = collection(copies.get(id));
+			return moved && {
+				collection: moved,
+				ids: copies
+			};
 		}
 		async function deleteCollection(id) {
 			const list = await withItems(id);

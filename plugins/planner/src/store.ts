@@ -94,6 +94,12 @@ export interface Move {
 export type ViewChange = Partial<Pick<View,
   'name' | 'type' | 'groupBy' | 'hiddenGroups' | 'collapsedGroups' | 'sorts' | 'filter' | 'columns' | 'widths' | 'dateProperty' | 'cardPreview'>>
 
+export interface Moved {
+  readonly collection: Collection
+  /** The new id of each collection that moved, by the one it had. */
+  readonly ids: ReadonlyMap<string, string>
+}
+
 export interface PlannerStore {
   /* ---- reading */
   /** Of loading the collections. */
@@ -144,10 +150,11 @@ export interface PlannerStore {
   duplicateBranch(id: string): Promise<Collection | null>
   duplicateCollection(id: string, options?: { items?: boolean }): Promise<Collection | null>
   /**
-   * To another place, with its items: copied there under new ids, then deleted where it was, as one step to undo.
-   * Chat links come along on this computer. The copy, or null when it could not be moved.
+   * To another place, with its items and everything inside it: copied there under new ids, then deleted where it was,
+   * as one step to undo. Links within follow the copies, chat links come along on this computer. What is in the trash
+   * stays where it is. Null when it could not be moved.
    */
-  moveCollectionTo(id: string, place: string): Promise<Collection | null>
+  moveCollectionTo(id: string, place: string): Promise<Moved | null>
   deleteCollection(id: string): Promise<boolean>
 
   /* ---- items */
@@ -1086,43 +1093,27 @@ export function createStore(mango: StoreHost, options: StoreOptions = {}): Plann
     })
   }
 
-  /** Duplicate a folder (or page with subpages) together. Links within the new branch follow
-   * the copies. References to databases outside it deliberately still share those records. */
-  async function duplicateBranch(id: string): Promise<Collection | null> {
-    await flush()
-    const initial = treeOf(workspace.value)
-    const root = initial.byId.get(id)
-    if (!root || statusOf(id).readonly) return null
-    if (!initial.children.has(id)) return duplicateCollection(id, { items: true })
+  /** A node and everything inside it, parents first. What is in the trash is not part of it. */
+  function branchOf(root: Collection): Collection[] {
+    const { children } = treeOf(workspace.value)
     const branch = [root]
-    for (let i = 0; i < branch.length; i++) {
-      for (const child of initial.children.get(branch[i]!.id) ?? []) branch.push(child)
-    }
-    const host = placeOf(id)
-    for (const c of branch) if (placeOf(c.id) !== host || !await withItems(c.id)) return null
-    if (branch.some(c => !workspace.value.includes(c))) {
-      toast('This folder changed. Try duplicating it again.')
-      return null
-    }
+    for (let i = 0; i < branch.length; i++) branch.push(...children.get(branch[i]!.id) ?? [])
+    return branch
+  }
+
+  /** Creates of a branch under new ids, its items read before. Links within it follow the copies. References to
+   * databases outside it deliberately still share those records. `change` has the last word on a collection's data. */
+  function copyBranch(branch: readonly Collection[], change: (c: Collection, data: JsonObject, copy: string) => JsonObject, at?: number) {
     const copies = new Map(branch.map(c => [c.id, newId()]))
     const records = new Map(branch.map(c => [c.id, new Map(items(c.id).items.map(i => [i.id, newId()]))]))
-    const positions = placeAt(allCollections.value, [...copies.values()], { after: id })
-    const now = Date.now()
     const ops: SourceOp[] = []
     for (const c of branch) {
       const copy = copies.get(c.id)!
-      const raw = rawCollection(c.id)!
-      const parent = initial.parent.get(c.id)
-      const data: JsonObject = { ...raw, order: positions.get(copy)!, createdAt: now }
-      if (c === root) data.name = strings.copyOf(c.name)
-      else if (parent) data.workspace = json({ ...c.workspace, parentId: copies.get(parent) })
       const relations = c.properties.filter(p => p.type === 'relation' && copies.has(p.target || c.id))
-      for (const p of relations) {
-        if (p.target) data.properties = applyPatch(isObject(data.properties) ? data.properties : {}, [
-          { path: [p.id, 'target'], value: copies.get(p.target)! },
-        ])
-      }
-      ops.push({ ...collectionTarget(copy), op: 'create', data })
+      const patch: PatchOp[] = relations.filter(p => p.target).map(p => ({ path: ['properties', p.id, 'target'], value: copies.get(p.target!)! }))
+      const parent = c.workspace?.parentId && copies.get(c.workspace.parentId)
+      if (parent && c !== branch[0]) patch.push({ path: ['workspace', 'parentId'], value: parent })
+      ops.push({ ...collectionTarget(copy), op: 'create', data: change(c, applyPatch(rawCollection(c.id)!, patch), copy) })
       for (const [old, fresh] of records.get(c.id)!) {
         const original = rawItem(c.id, old)!
         const values = isObject(original.values) ? { ...original.values } : {}
@@ -1139,18 +1130,37 @@ export function createStore(mango: StoreHost, options: StoreOptions = {}): Plann
             return prefix + kind + '/' + copies.get(target) + (row ? '/' + row : '')
           },
         ) : ''
-        ops.push({ ...itemTarget(copy, fresh), op: 'create', data: { ...original, body, values, createdAt: now } })
+        ops.push({ ...itemTarget(copy, fresh), op: 'create', data: { ...original, body, values, ...(at ? { createdAt: at } : {}) } })
       }
     }
+    return { copies, ops }
+  }
+
+  /** Duplicate a folder (or page with subpages) together. */
+  async function duplicateBranch(id: string): Promise<Collection | null> {
+    await flush()
+    const root = workspace.value.find(c => c.id === id)
+    if (!root || statusOf(id).readonly) return null
+    const branch = branchOf(root)
+    if (branch.length === 1) return duplicateCollection(id, { items: true })
+    const host = placeOf(id)
+    for (const c of branch) if (placeOf(c.id) !== host || !await withItems(c.id)) return null
+    if (branch.some(c => !workspace.value.includes(c))) {
+      toast('This folder changed. Try duplicating it again.')
+      return null
+    }
+    const now = Date.now()
+    const { copies, ops } = copyBranch(branch, (c, data) => ({ ...data, createdAt: now, ...(c === root ? { name: strings.copyOf(c.name) } : {}) }), now)
+    const positions = placeAt(allCollections.value, [...copies.values()], { after: id })
+    for (const op of ops) if (op.op === 'create' && op.kind === 'collection') op.data.order = positions.get(op.id)!
     if (ops.length > 20_000) {
       toast('Duplicate fewer than 20,000 pages and records at once.')
       return null
     }
     for (const copy of copies.values()) { source.place?.(copy, host); startEmpty(copy) }
-    const reorder = new Map([...positions].filter(([key]) => initial.byId.has(key) && placeOf(key) === host))
+    const reorder = new Map([...positions].filter(([key]) => collection(key) && placeOf(key) === host))
     return await mutateAndWait([...ops, ...reorderOps(reorder)], strings.did.duplicate) ? collection(copies.get(id)) : null
   }
-
 
   async function duplicateCollection(id: string, opts: { items?: boolean } = {}): Promise<Collection | null> {
     const list = opts.items ? await withItems(id) : []
@@ -1170,40 +1180,57 @@ export function createStore(mango: StoreHost, options: StoreOptions = {}): Plann
     return mutate(ops, strings.did.duplicate) ? collection(copy) : null
   }
 
-  async function moveCollectionTo(id: string, to: string): Promise<Collection | null> {
-    if (placeOf(id) === to) return collection(id)
+  async function moveCollectionTo(id: string, to: string): Promise<Moved | null> {
     const target = places.value.find(p => p.id === to)
-    if (!target) return null
+    if (!target || placeOf(id) === to) return null
     if (!target.status.online || target.status.readonly) {
       toast(strings.moveFailed(target.label), target.status.message)
       return null
     }
-    const list = await withItems(id)
-    const model = collection(id)
+    await flush()
+    const from = placeOf(id)
+    const now = () => {
+      const root = collection(id)
+      return root ? branchOf(root).filter(c => placeOf(c.id) === from) : []
+    }
+    const ids = now().map(c => c.id)
+    for (const key of ids) if (!await withItems(key)) return null
+    // Reading took a while: what was added or taken out meanwhile must not be left behind or brought back.
+    const found = now()
+    if (!found.length || found.length !== ids.length || found.some(c => !ids.includes(c.id))) {
+      toast('This changed while it was read. Try moving it again.')
+      return null
+    }
     // Off the server, the names written down are all there is: as they are now.
-    const names = model ? staleNames(model) : []
-    if (names.length) mutate([{ ...collectionTarget(id), op: 'patch', patch: names }], null)
-    const raw = rawCollection(id)
-    if (!list || !raw || !model) return null
-    const copy = newId()
-    source.place?.(copy, to)
-    const ops: SourceOp[] = [
-      { ...collectionTarget(copy), op: 'create', data: model.workspace?.parentId ? applyPatch(raw, [{ path: ['workspace', 'parentId'] }]) : raw },
-      ...copyRecords(id, copy, model, list),
-      { ...collectionTarget(id), op: 'delete' },
-      ...list.map((i): SourceOp => ({ ...itemTarget(id, i.id), op: 'delete' })),
-    ]
-    startEmpty(copy)
-    if (!await mutateAndWait(ops, strings.did.moveCollection)) return null
+    const names = found.flatMap((c): SourceOp[] => {
+      const patch = staleNames(c)
+      return patch.length ? [{ ...collectionTarget(c.id), op: 'patch', patch }] : []
+    })
+    if (names.length) mutate(names, null)
+    const branch = now()
+    const { copies, ops } = copyBranch(branch, (c, data) => (c.id === id && c.workspace?.parentId ? applyPatch(data, [{ path: ['workspace', 'parentId'] }]) : data))
+    if (ops.length > 20_000) {
+      toast('Move fewer than 20,000 pages and records at once.')
+      return null
+    }
+    for (const copy of copies.values()) { source.place?.(copy, to); startEmpty(copy) }
+    // Every copy is written before anything is deleted: a move that breaks off loses nothing.
+    const gone = branch.flatMap((c): SourceOp[] => [
+      { ...collectionTarget(c.id), op: 'delete' },
+      ...items(c.id).items.map((i): SourceOp => ({ ...itemTarget(c.id, i.id), op: 'delete' })),
+    ])
+    if (!await mutateAndWait([...ops, ...gone], strings.did.moveCollection)) return null
     // What was open stays open.
     const before = ui()
-    const view = before.views?.[id]
+    const open = before.collection && copies.get(before.collection)
+    const views = Object.entries(before.views ?? {}).flatMap(([key, view]) => (copies.has(key) ? [[copies.get(key)!, view] as const] : []))
     mango.storage.set(uiKey(), {
       ...before,
-      ...(before.collection === id ? { collection: copy } : {}),
-      ...(view ? { views: { ...before.views, [copy]: view } } : {}),
+      ...(open ? { collection: open } : {}),
+      ...(views.length ? { views: { ...before.views, ...Object.fromEntries(views) } } : {}),
     })
-    return collection(copy)
+    const moved = collection(copies.get(id))
+    return moved && { collection: moved, ids: copies }
   }
 
   async function deleteCollection(id: string): Promise<boolean> {

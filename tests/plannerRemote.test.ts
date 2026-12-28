@@ -382,7 +382,7 @@ test('moving a collection takes its items and links along, and can be undone', a
   await store.createItem(c.id, { title: 'two' })
   await store.flush()
 
-  const moved = (await store.moveCollectionTo(c.id, SERVER))!
+  const moved = (await store.moveCollectionTo(c.id, SERVER))!.collection
   assert.ok(moved)
   assert.notEqual(moved.id, c.id)
   assert.equal(moved.name, 'Moving')
@@ -399,6 +399,71 @@ test('moving a collection takes its items and links along, and can be undone', a
   assert.deepEqual(toasts, [])
   assert.ok(local.docs.get(`collection/${c.id}`)!.data)
   assert.equal(server.docs.get(`collection/${moved.id}`)!.data, null)
+})
+
+test('moving a folder takes everything inside along, links and relations included, and can be undone', async () => {
+  const { server, local, store, toasts } = await connected()
+  const folder = store.createCollection({ name: 'Work', workspace: { kind: 'folder' } })!
+  const inner = store.createCollection({ name: 'Inner', workspace: { kind: 'folder', parentId: folder.id } })!
+  const tasks = store.createCollection({ name: 'Tasks', workspace: { kind: 'database', parentId: inner.id } })!
+  const row = (await store.createItem(tasks.id, { title: 'Row', chats: ['t1'] }))!
+  const bugs = store.createCollection({ name: 'Bugs', workspace: { kind: 'database', parentId: folder.id } })!
+  const relation = store.addProperty(bugs.id, { name: 'Task', type: 'relation' })!
+  store.updateProperty(bugs.id, relation.id, { target: tasks.id })
+  const bug = (await store.createItem(bugs.id, { title: 'Bug' }))!
+  store.updateItem(bugs.id, bug.id, { values: { [relation.id]: [row.id] } })
+  const body = (db: string, item: string) => `[Row](planner:page/${db}/${item})`
+  store.createCollection({ name: 'Page', workspace: { kind: 'page', parentId: folder.id }, page: { body: body(tasks.id, row.id) } })
+  const binned = store.createCollection({ name: 'Binned', workspace: { kind: 'page', parentId: folder.id }, page: { body: 'private' } })!
+  store.trashNode(binned.id, true)
+  await store.flush()
+  toasts.length = 0
+  const before = store.workspace.value.length
+
+  const { collection: moved, ids } = (await store.moveCollectionTo(folder.id, SERVER))!
+  const named = (name: string) => store.workspace.value.filter(c => c.name === name)
+  assert.equal(store.workspace.value.length, before)
+  for (const name of ['Work', 'Inner', 'Tasks', 'Bugs', 'Page']) {
+    assert.equal(named(name).length, 1, name)
+    assert.equal(store.placeOf(named(name)[0]!.id), SERVER, name)
+  }
+  assert.equal(ids.get(tasks.id), named('Tasks')[0]!.id)
+  assert.equal(named('Inner')[0]!.workspace?.parentId, moved.id)
+  assert.equal(named('Tasks')[0]!.workspace?.parentId, named('Inner')[0]!.id)
+  assert.equal(named('Page')[0]!.workspace?.parentId, moved.id)
+
+  const [there] = store.items(named('Tasks')[0]!.id).items
+  assert.notEqual(there!.id, row.id)
+  assert.deepEqual(there!.chats, ['t1'])
+  assert.equal(store.items(named('Page')[0]!.id).items[0]!.body, body(named('Tasks')[0]!.id, there!.id))
+  assert.equal(named('Bugs')[0]!.properties.find(p => p.id === relation.id)!.target, named('Tasks')[0]!.id)
+  assert.deepEqual(store.items(named('Bugs')[0]!.id).items[0]!.values[relation.id], [there!.id])
+
+  // What was thrown away is not shared: it stays in the trash here.
+  assert.equal([...server.docs.values()].some(d => JSON.stringify(d).includes('private')), false)
+  assert.equal(store.placeOf(binned.id), HERE)
+  assert.deepEqual(store.trash.value.map(c => c.id), [binned.id])
+
+  store.undo()
+  await store.flush()
+  assert.deepEqual(toasts, [])
+  assert.deepEqual([folder, inner, tasks, bugs].map(c => !!local.docs.get(`collection/${c.id}`)!.data), [true, true, true, true])
+  assert.equal(store.collection(tasks.id)!.workspace?.parentId, inner.id)
+  for (const id of ids.values()) assert.equal(server.docs.get(`collection/${id}`)!.data, null)
+})
+
+test('a folder the server refuses stays whole on this computer', async () => {
+  const { server, local, store, toasts } = await connected()
+  const folder = store.createCollection({ name: 'Work', workspace: { kind: 'folder' } })!
+  const page = store.createCollection({ name: 'Page', workspace: { kind: 'page', parentId: folder.id }, page: { body: 'kept' } })!
+  await store.flush()
+  server.tokens.set('pls_write', 'read')
+  assert.equal(await store.moveCollectionTo(folder.id, SERVER), null)
+  assert.equal(toasts.length, 1)
+  assert.ok(local.docs.get(`collection/${folder.id}`)!.data)
+  assert.equal(store.collection(page.id)!.workspace?.parentId, folder.id)
+  assert.equal(store.items(page.id).items[0]!.body, 'kept')
+  assert.deepEqual(store.workspace.value.map(c => c.name).sort(), ['Page', 'Shared', 'Work'])
 })
 
 test('a read-only space locks its collections only', async () => {
@@ -578,7 +643,7 @@ test('assigning writes the name down; a rename brings it up to date; moving off 
   assert.deepEqual(found.items.map(i => i.id), [it.id])
 
   // On this computer there is no server to ask: the names written down are shown.
-  const here = await store.moveCollectionTo(c.id, HERE)
+  const here = (await store.moveCollectionTo(c.id, HERE))?.collection
   assert.ok(here)
   assert.equal(store.people(here!.id), null)
   const moved = store.items(here!.id).items[0]!

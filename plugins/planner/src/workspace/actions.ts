@@ -121,16 +121,18 @@ export function useWorkspaceActions(planner: Planner) {
           void store.duplicateBranch(node.id).then(copy => { if (copy) planner.go({ collectionId: copy.id }) })
         },
       })
-      // Changing scope or storage on a parent would strand its children, so only offer it at a root leaf.
-      if (!tree.value.parent.has(node.id) && !store.allCollections.value.some(c => c.workspace?.parentId === node.id)) {
+      const root = !tree.value.parent.has(node.id)
+      // Changing scope on a parent would strand its children, so only offer it at a root leaf.
+      if (root && !store.allCollections.value.some(c => c.workspace?.parentId === node.id)) {
         const global = node.scope.kind === 'everywhere'
         rows.push({ label: global ? 'Show in this project only' : 'Show in every project', icon: 'globe',
           onSelect: () => store.updateCollection(node.id, { scope: scopeOf(planner, global ? 'project' : 'everywhere') }) })
-        for (const place of store.places.value) if (place.id !== store.placeOf(node.id)) rows.push({
-          label: 'Move to ' + place.label + '…', icon: 'arrow-right-left', disabled: !place.status.online || place.status.readonly,
-          onSelect: () => void moveTo(planner, node, place.id, place.label),
-        })
       }
+      // Everything inside moves along. A child follows its parent, so it is offered at the root.
+      if (root) for (const place of store.places.value) if (place.id !== store.placeOf(node.id)) rows.push({
+        label: 'Move to ' + place.label + '…', icon: 'arrow-right-left', disabled: !place.status.online || place.status.readonly,
+        onSelect: () => void moveTo(planner, node, place.id, place.label),
+      })
       if (kind !== 'database') rows.push(
         { label: 'Undo', icon: 'undo-2', divider: true, disabled: !store.canUndo.value, onSelect: () => store.undo() },
         { label: 'Redo', icon: 'redo-2', disabled: !store.canRedo.value, onSelect: () => store.redo() },

@@ -128,8 +128,10 @@ export async function moveTo({ mango, store, go, route }: Planner, c: Collection
   }
   const made = await store.moveCollectionTo(c.id, place)
   if (!made) return
-  if (route.value.collectionId === c.id) go({ collectionId: made.id })
-  mango.ui.toast({ title: shell.moved(made.name || shell.unnamed, label), kind: 'success' })
+  // What is open may be inside what moved.
+  const open = made.ids.get(route.value.collectionId ?? '')
+  if (open) go({ collectionId: open })
+  mango.ui.toast({ title: shell.moved(made.collection.name || shell.unnamed, label), kind: 'success' })
 }
 
 async function removeCollection({ mango, store, go, route }: Planner, c: Collection) {

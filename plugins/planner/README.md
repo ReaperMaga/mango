@@ -91,9 +91,10 @@ either edits or only reads.
 - Connect in **Settings > Planner server** (or **Connect to a planner server…** in the command palette) with the
   server's address and an access token.
 - Each collection lives in one place. **Kept on** in a new collection's dialog chooses this computer or the server, and
-  **Move to …** in a collection's menu moves one with all its items. The move can be undone. Moving one off the server
-  takes it away from everyone else, so that is asked first. A cloud icon in the collection list marks the server's
-  collections.
+  **Move to …** and the server's name, in the menu of anything at the top of the workspace, moves it with all its items.
+  A folder or page takes everything inside it along, and links between those keep working; what is in the trash stays
+  where it was. The move can be undone. Moving something off the server takes it away from everyone else, so that is
+  asked first. A cloud icon in the workspace marks what is on the server.
 - In a shared database, **Person** properties assign people such as an assignee or reviewer. The people are who the
   space's tokens are for. You are listed first, and a filter can ask for **Me**: a "My tasks" view shows each person
   their own items, and a new item made in it is assigned to whoever made it. A new Tasks or Bugs collection on the
