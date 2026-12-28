@@ -47,10 +47,11 @@ const lead = computed(() => personaName(leadOf(run.value)))
 /* ---------- the strip ---------- */
 const looks = computed(() => [
   { value: 'graph' as const, label: t('teamUI.look.graph') },
+  { value: 'office' as const, label: t('teamUI.look.office') },
   { value: 'time' as const, label: t('teamUI.look.time') },
   { value: 'made' as const, label: t('teamUI.look.made') },
 ])
-/** A first plan to approve: there is nothing to look at but the plan. */
+/** The first plan gives the approval controls priority in the strip. */
 const unstarted = computed(() => planUnstarted(run.value))
 const lookItems = computed<MenuItem[]>(() => looks.value.map(l => ({ label: l.label, check: 'radio', checked: l.value === ui.look, onSelect: () => { ui.look = l.value } })))
 const question = computed(() => dockQuestion(run.value))
@@ -69,6 +70,9 @@ const actions = computed(() => new Set(dockActions({
 const strip = computed(() => dockStrip({
   run: run.value, steps: props.data.steps, stats: stats.value, state: state.value, archived: props.archived, prompt: prompts.value[0],
 }, words))
+/** A question may occupy the switch's space. Keep the views reachable in More. */
+const moreItems = computed<MenuItem[]>(() => strip.value.wrap || unstarted.value
+  ? [...lookItems.value, ...props.menu.map((item, i) => i ? item : { ...item, divider: true })] : props.menu)
 /** A run driven elsewhere shows its last saved copy: say so once that copy may lag behind. */
 const stale = computed(() => (props.archived ? '' : dockStale(props.data.projection.live, lookup, formatLocale())))
 const under = computed(() => [props.note, ...dockRetry(run.value, lookup, formatLocale()), elsewhere.value ? t(inEnvironment.value ? 'orchestrator.overview.inEnvironment' : 'orchestrator.overview.elsewhere') : '', stale.value].filter(Boolean).join(' · '))
@@ -249,7 +253,7 @@ const line = computed(() => error.value || ui.askError || said.value || waiting.
         <UiButton v-else-if="actions.has('newRun')" :title="t('orchestrator.overview.newRunHint')" @click="emit('newRun')">{{ t('orchestrator.overview.newRun') }}</UiButton>
         <UiButton v-else-if="actions.has('pause')" :loading="!!orch.pausing[run.id]" :title="t('orchestrator.overview.pauseHint')" @click="act(() => orch.pause(run.id))">{{ orch.pausing[run.id] ? t('orchestrator.overview.pausing') : t('orchestrator.overview.pause') }}</UiButton>
         <UiButton v-else-if="actions.has('resume')" variant="primary" :disabled="!canResume" :loading="acting" :title="resumeHint" @click="act(() => orch.resume(run.id))">{{ t('orchestrator.overview.resume') }}</UiButton>
-        <UiMenu class="dk__menu" :items="menu" :width="264" placement="top-end" :label="t('teamUI.more')">
+        <UiMenu class="dk__menu" :items="moreItems" :width="264" placement="top-end" :label="t('teamUI.more')">
           <template #default="{ toggle, open }"><UiIconButton :label="t('teamUI.more')" :active="open" aria-haspopup="menu" :aria-expanded="open" @click="toggle"><Ellipsis /></UiIconButton></template>
         </UiMenu>
       </div>
@@ -312,7 +316,7 @@ const line = computed(() => error.value || ui.askError || said.value || waiting.
 .dk__send { margin-left: 6px; background: var(--paint-accent); color: var(--accent-fg); }
 .dk__send:hover { background: var(--paint-accent-hover); color: var(--accent-fg); }
 .dk__send:disabled { opacity: 1; background: var(--bg-active); color: var(--fg-subtle); }
-@container (max-width: 660px) {
+@container (max-width: 700px) {
   .dk__looks { display: none; }
   .dk__look { display: block; }
 }
