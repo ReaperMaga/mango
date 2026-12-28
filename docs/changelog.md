@@ -2,6 +2,18 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.68.0
+
+### Asset Browser
+
+- See [Unity prefabs](./guide/features#plugins) (`.prefab`) in 3D, put together from the models, materials and textures they use, and materials (`.mat`) on a lit ball. Files are found by the ids in Unity's `.meta` files, so add a project's folders with these. Models wear the materials their `.meta` gives them, too.
+- Agents can look at prefabs and materials. Saving one into the project brings along the files it uses.
+- Upload many small files much faster: they share requests now, and the folders they need are made in one go.
+- Keep the search always in view.
+- The second line under a file's name is no longer cut off with larger text.
+
+For faster uploads and prefabs in collections on [Mango Cloud](./guide/mango-cloud#assets), update the server too.
+
 ## 0.67.0
 
 ### Asset Browser
