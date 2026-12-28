@@ -2,6 +2,17 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.69.0
+
+### Planner
+
+- Organize documents and databases in nested folders. Write with blocks, link pages with `@`, and embed live database views in a document.
+- See the same records as a table, board, list, calendar, gallery or timeline. Add attachments, relations, formulas and rollups.
+- Use **Ask AI** on a page, a selection or database rows. Type or dictate a request, review the proposed edits and choose what to apply. Undo the whole change in one step.
+- Transcribe your microphone, desktop audio or both with a local speech model. Keep the transcript as a page or use it to draft notes and linked tasks.
+
+Install or update [Planner](./guide/features#plugins) to **1.1.0** in **Settings > Plugins**. For transcription, download a speech model in **Settings > Voice**. Sending text to an AI model is optional.
+
 ## 0.68.0
 
 ### Asset Browser

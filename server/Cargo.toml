@@ -1,6 +1,6 @@
 [package]
 name = "mango-cloud"
-version = "0.68.0"
+version = "0.69.0"
 description = "Mango Cloud: environments, Lore and the Planner in one self-hosted place"
 license = "MIT"
 edition = "2021"
