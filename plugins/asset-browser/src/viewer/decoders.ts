@@ -6,6 +6,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { withoutEval } from './basis.ts'
 import { bounded, checkSize, damaged } from './formats.ts'
 import { declaredSize } from './sniff.ts'
+import { drawsSlowly } from './stage.ts'
 import type { ViewerHost } from './types.ts'
 
 /** Basis' transcoder believes the size a file gives; it is looked at first. */
@@ -50,7 +51,13 @@ export class Decoders {
       this.urls.push(plain)
       const files: Record<string, string> = { 'vendor/basis_transcoder.js': plain, 'vendor/basis_transcoder.wasm': wasm }
       const manager = new LoadingManager().setURLModifier(url => files[url] ?? (url.startsWith('blob:') ? url : 'blob:blocked'))
-      return new CheckedKTX2Loader(manager).setTranscoderPath('vendor/').setWorkerLimit(2).detectSupport(renderer)
+      const loader = new CheckedKTX2Loader(manager).setTranscoderPath('vendor/').setWorkerLimit(2).detectSupport(renderer)
+      // The processor unpacks a compressed texture for every pixel it draws: one model took half a minute.
+      if (await drawsSlowly(renderer)) {
+        const { workerConfig } = loader as unknown as { workerConfig: Record<string, boolean> }
+        for (const format of Object.keys(workerConfig)) workerConfig[format] = false
+      }
+      return loader
     })
   }
 

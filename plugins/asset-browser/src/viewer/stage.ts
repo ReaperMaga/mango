@@ -1,14 +1,16 @@
 /** What every model is seen with: the renderer's settings, the light, and where the camera goes. */
 import {
-  DirectionalLight, NeutralToneMapping, PMREMGenerator, PerspectiveCamera, Scene, SRGBColorSpace, Vector3, WebGLRenderer, type WebGLRenderTarget,
+  DirectionalLight, Mesh, NeutralToneMapping, OrthographicCamera, PMREMGenerator, PerspectiveCamera, PlaneGeometry, RawShaderMaterial, Scene,
+  SRGBColorSpace, Vector3, WebGLRenderer, WebGLRenderTarget,
 } from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
-import { ViewerError } from './formats.ts'
+import { throwIfAborted, ViewerError } from './formats.ts'
 
-export function makeRenderer(): WebGLRenderer {
+/** `keeps`: its picture is still there after the task that drew it. */
+export function makeRenderer(keeps = false): WebGLRenderer {
   let renderer: WebGLRenderer
   try {
-    renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'default' })
+    renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'default', preserveDrawingBuffer: keeps })
   } catch {
     throw new ViewerError("Models can't be shown: this computer's graphics (WebGL) could not be started.")
   }
@@ -18,6 +20,72 @@ export function makeRenderer(): WebGLRenderer {
   // Reading a program's log back waits for the graphics driver.
   renderer.debug.checkShaderErrors = false
   return renderer
+}
+
+/** Until the graphics card is done with everything asked of it: whoever copies the picture before that stops the window for as long. */
+export async function drawn(renderer: WebGLRenderer, signal?: AbortSignal): Promise<void> {
+  const gl = renderer.getContext() as WebGL2RenderingContext
+  const done = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+  if (!done) return
+  gl.flush()
+  try {
+    do {
+      await new Promise(resolve => setTimeout(resolve, 4))
+      throwIfAborted(signal)
+    } while (gl.clientWaitSync(done, 0, 0) === gl.TIMEOUT_EXPIRED)
+  } finally {
+    gl.deleteSync(done)
+  }
+}
+
+const TRIAL = 512
+let slow: Promise<boolean> | undefined
+
+/**
+ * Whether the processor does the graphics card's work here, as in a virtual machine or over a remote desktop. Browsers do not
+ * say, so a small picture that takes some arithmetic is drawn, and timed: a graphics card is done with it at once.
+ */
+export function drawsSlowly(renderer: WebGLRenderer): Promise<boolean> {
+  // Timers are slowed down in a window nobody sees: they would tell nothing.
+  if (!slow && document.visibilityState === 'hidden') return Promise.resolve(false)
+  return slow ??= trial(renderer).catch(() => false)
+}
+
+async function trial(renderer: WebGLRenderer): Promise<boolean> {
+  const material = new RawShaderMaterial({
+    vertexShader: 'in vec3 position; void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: `precision highp float; out vec4 color;
+      void main() {
+        vec2 p = gl_FragCoord.xy * 0.01;
+        for (int i = 0; i < 200; i++) p = sin(p.yx * 1.7 + vec2(0.3, 1.1)) + 0.5 * p;
+        color = vec4(p, 0.0, 1.0);
+      }`,
+    glslVersion: '300 es',
+    depthTest: false,
+    depthWrite: false,
+  })
+  const quad = new Mesh(new PlaneGeometry(2, 2), material)
+  quad.frustumCulled = false
+  const scene = new Scene().add(quad)
+  const target = new WebGLRenderTarget(TRIAL, TRIAL, { depthBuffer: false })
+  try {
+    let best = Infinity
+    // The first one has the shader compiled as well.
+    for (let i = 0; i < 3; i++) {
+      const before = renderer.getRenderTarget()
+      const began = performance.now()
+      renderer.setRenderTarget(target)
+      renderer.render(scene, new OrthographicCamera())
+      renderer.setRenderTarget(before)
+      await drawn(renderer)
+      if (i) best = Math.min(best, performance.now() - began)
+    }
+    return best > 25
+  } finally {
+    target.dispose()
+    material.dispose()
+    quad.geometry.dispose()
+  }
 }
 
 /** `forceContextLoss` gives the context back at once; browsers allow a page only a few. */

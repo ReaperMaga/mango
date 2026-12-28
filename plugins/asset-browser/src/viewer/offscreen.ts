@@ -30,7 +30,7 @@ export class Offscreen {
       // The browser took it away (sleep, a driver's restart): a new one is simpler than waiting for it.
       if (this.made?.renderer.getContext().isContextLost()) this.release()
       if (!this.made) {
-        const renderer = makeRenderer()
+        const renderer = makeRenderer(true)
         renderer.setClearColor(0x000000, 0)
         const scene = new Scene()
         const around = surround(renderer)

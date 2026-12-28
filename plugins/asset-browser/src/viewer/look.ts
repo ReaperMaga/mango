@@ -6,7 +6,7 @@ import { bounded, extOf, isAbort, isModel, isPicture, isSound, sentence, throwIf
 import { loadModel } from './load.ts'
 import { lookAtPicture, pixelsThumbnail, THUMB, thumbnail, type PictureTools } from './pictures.ts'
 import { lookAtSound } from './sound.ts'
-import { fit, VIEW } from './stage.ts'
+import { drawn, fit, VIEW } from './stage.ts'
 import type { Look, LookOptions, ModelSource } from './types.ts'
 
 const SIDES = [VIEW, new Vector3(-VIEW.x, VIEW.y, -VIEW.z), new Vector3(0, 0, 1), new Vector3(1, 0, 0)]
@@ -100,19 +100,17 @@ export class Looks {
             const on = canvas.getContext('2d')!
             on.fillStyle = SHEET_GROUND
             on.fillRect(0, 0, canvas.width, canvas.height)
-            SIDES.forEach((side, i) => {
+            for (const [i, side] of SIDES.entries()) {
               aim(side)
               renderer.render(scene, camera)
+              await drawn(renderer, signal)
               on.drawImage(renderer.domElement, (i % 2) * sheet, i > 1 ? sheet : 0)
-            })
+            }
             return { info, missing: model.missing, thumb: await new Promise<Blob | null>(done => canvas.toBlob(done, 'image/jpeg', 0.88)) }
           }
           renderer.render(scene, camera)
-          // Copied in the same task: the canvas is empty after it.
-          const copy = document.createElement('canvas')
-          copy.width = copy.height = THUMB * 2
-          copy.getContext('2d')?.drawImage(renderer.domElement, 0, 0)
-          return { info, missing: model.missing, thumb: await thumbnail(copy, THUMB * 2, THUMB * 2, true) }
+          await drawn(renderer, signal)
+          return { info, missing: model.missing, thumb: await thumbnail(renderer.domElement, THUMB * 2, THUMB * 2, true) }
         } finally {
           scene.remove(stand)
           renderer.renderLists.dispose()
