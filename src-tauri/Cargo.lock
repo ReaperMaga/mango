@@ -2992,6 +2992,7 @@ dependencies = [
  "candle-core",
  "candle-nn",
  "candle-transformers",
+ "cc",
  "dirs 6.0.0",
  "flate2",
  "gtk",

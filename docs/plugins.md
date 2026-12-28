@@ -614,6 +614,62 @@ await mango.git.refresh(path)                // after changing files, so the Cha
 
 Paths may use `\` on Windows. Remote projects (`env://…`) work with `files` and `git` too.
 
+### Ask a model
+
+Use `mango.ai` for one question the person explicitly requested. Bind `mango.ai.ModelField` to a
+`{ agent, model }` value with Vue's `v-model`, starting from `mango.ai.defaultModel()`. The field uses
+Mango's picker. It offers Claude Code, OpenCode and configured Claude-compatible providers. Codex
+is omitted because this API needs a tool-free invocation. A CLI must be installed and signed in on
+this computer. Even for a remote project, this operation runs locally.
+
+```ts
+const choice = mango.ai.defaultModel()
+const answer = await mango.ai.ask({ ...choice, prompt: 'Summarize this text.\n\n' + selectedText })
+```
+
+Mango confirms the plugin, destination model and text size before running. Show the person which
+context you intend to include. Only pass text they intend to share with that provider, whose
+billing and retention policies apply. Mango sends the prompt on stdin in an empty temporary
+directory, without a Mango chat or tools. Limits are one question per window, 192,000 UTF-8 bytes
+of input, 256,000 bytes of output and 150 seconds for the CLI. Pass an optional `signal` to cancel.
+Treat answers as untrusted text and show a preview before applying edits. Browser preview replies
+are simulated.
+
+### Transcribe speech
+
+`await mango.voice.status()` returns the selected Whisper `model`, `language` (null for automatic
+detection) and `ready`. The user downloads a missing model in **Settings > Voice**.
+
+```ts
+const session = await mango.voice.start({
+  microphone: true,
+  desktop: false,
+  onText(text, source) { appendTranscript(text, source) },
+  onError(message) { showError(message) },
+})
+// In separate user actions
+await session.pause()
+await session.resume()
+await session.stop()
+```
+
+Choose one or both sources. Start requests confirmation before capture. Obtain everyone's consent
+and show a recording indicator with controls. Pause releases devices and resume reopens them.
+Stop drains queued text. Also stop on view disposal. Startup failures reject the promise, and
+`onError` reports a terminal failure while recording. A disabled plugin or closed window ends capture.
+
+The plugin receives completed text segments labelled `mic` or `desktop`. These can arrive after a
+pause. Their order reflects processing, so they are unsuitable for precise timing or speaker
+identification. Audio stays in bounded memory buffers and Whisper runs locally. A backlog stops
+capture with an error. Try a smaller model or a single source. The browser preview simulates both
+tracks without opening devices.
+
+Desktop captures **all** sound from the default output. Linux requires PulseAudio or PipeWire's Pulse
+server and either `parec` (pulseaudio-utils) or `gst-launch-1.0` with the PulseAudio plugin. Windows
+uses WASAPI loopback. macOS 13 or later uses ScreenCaptureKit and requires permission in System
+Settings under Privacy & Security. Only audio is requested from the stream. Microphone capture uses
+Mango's dictation device setting.
+
 ### Agents
 
 ```js
@@ -802,7 +858,7 @@ messages.
 ### Escape hatches
 
 ```js
-await mango.backend.call('git_status', { path })   // any backend command in app/types/ipc.ts
+await mango.backend.call('git_status', { path })   // backend commands in app/types/ipc.ts except private AI and desktop audio calls
 await mango.backend.on('pty://data', payload => {})
 mango.stores.threads                                // Mango's Pinia stores: workspace, threads, git, files, browser
 mango.stores.byId('models')

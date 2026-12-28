@@ -134,7 +134,7 @@ const viewCtx = computed(() => {
     <UiMenu v-if="menu" :key="menu.id" ref="menuRef" :items="menuItems" :style="menuStyle" :width="220" :max-width="360" @closed="menu && closeMenu(menu.id)" />
   </Teleport>
 
-  <UiDialog :open="!!dialog" :title="dialog?.title ?? ''" :width="dialog?.kind === 'view' ? dialog.width ?? 520 : 420" @close="cancel">
+  <UiDialog :front="dialog?.kind === 'confirm'" :open="!!dialog" :title="dialog?.title ?? ''" :width="dialog?.kind === 'view' ? dialog.width ?? 520 : 420" @close="cancel">
     <template v-if="dialog">
       <p v-if="dialog.kind !== 'view' && dialog.body" class="pl__body">{{ dialog.body }}</p>
       <form v-if="dialog.kind === 'prompt'" @submit.prevent="accept">

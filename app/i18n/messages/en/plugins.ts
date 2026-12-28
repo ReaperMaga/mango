@@ -1,4 +1,20 @@
 export const plugins = {
+  assistant: {
+    ask: 'Send a question to {model}?',
+    cost: '{plugin} will send {size} bytes of text to this model. Your plan or API key may be charged.',
+    send: 'Send question',
+    record: 'Allow {plugin} to record?',
+    consent: 'Mango will transcribe {sources} on this computer and share the text with this plugin. Get permission from everyone first.',
+    both: 'your microphone and all desktop audio',
+    preview: 'This preview simulates the result. It never opens a device or contacts a model.',
+    mic: 'your microphone',
+    desktop: 'all desktop audio',
+    start: 'Start recording',
+    download: 'Download a speech model in Settings → Voice first.',
+    model: 'Choose a supported model.',
+    slow: 'Transcription fell behind. Try a smaller speech model.',
+    disconnected: 'This audio source stopped. Check your devices and try again.',
+  },
   status: {
     active: 'Active',
     loading: 'Starting…',

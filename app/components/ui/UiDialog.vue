@@ -9,8 +9,8 @@ import { useOverlay } from '~/composables/useOverlay'
  * The `note` slot sits at the footer's left: a quiet line or a "Don't ask again" box.
  */
 const props = withDefaults(
-  defineProps<{ open: boolean; title: string; width?: number; height?: number; dismissible?: boolean; flush?: boolean; islands?: boolean }>(),
-  { width: 480, height: undefined, dismissible: true, flush: false, islands: false },
+  defineProps<{ open: boolean; title: string; width?: number; height?: number; dismissible?: boolean; flush?: boolean; islands?: boolean; front?: boolean }>(),
+  { width: 480, height: undefined, dismissible: true, flush: false, islands: false, front: false },
 )
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
@@ -22,6 +22,8 @@ const titleId = useId()
 
 function onKey(e: KeyboardEvent) {
   if (e.key === 'Escape' && props.open) {
+    // A confirmation can open over the dialog that asked for it.
+    if (!props.front && document.querySelector('.dlg--front')) return
     // In an embedded terminal Escape belongs to the program; a popup over the dialog that says so closes itself first.
     if ((e.target as HTMLElement | null)?.closest?.('.xterm, [data-own-escape]')) return
     e.stopPropagation()
@@ -43,7 +45,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
 <template>
   <Teleport to="body">
     <Transition name="dlg">
-      <div v-if="open" class="dlg" :class="{ 'dlg--flush': flush || islands }" @mousedown.self="dismissible && emit('close')">
+      <div v-if="open" class="dlg" :class="{ 'dlg--front': front, 'dlg--flush': flush || islands }" @mousedown.self="dismissible && emit('close')">
         <section
           ref="panel"
           class="dlg__panel"
@@ -80,6 +82,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
 
 <style>
 .dlg { position: fixed; inset: 0; z-index: 60; display: grid; place-items: start center; padding-top: 10vh; background: var(--scrim); }
+.dlg--front { z-index: 61; }
 .dlg--flush { place-items: center; padding-top: 0; }
 .dlg__panel { display: flex; flex-direction: column; max-width: calc(100vw - 32px); max-height: 84vh; background: var(--bg-raised); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-pop); overflow: hidden; }
 .dlg__panel:focus-visible { outline: none; border-radius: var(--radius-lg); }

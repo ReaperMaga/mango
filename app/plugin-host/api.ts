@@ -11,6 +11,8 @@ import type {
   Disposable, MangoPluginApi, MenuLocation, PluginColorScheme, PluginDirEntry, PluginMenuItem, PluginSettingsPage, PluginView,
 } from './types'
 import { toolsProblem } from './agentTools'
+import { pluginAi } from './ai'
+import { pluginVoice } from './voice'
 import { createPluginData } from './data'
 import { importModule, keptModules } from './modules'
 import { DisposableScope } from './scope'
@@ -169,6 +171,8 @@ export function createApi(host: ApiHost): MangoPluginApi {
     version: host.version,
     platform: platform(),
     vue: Vue,
+    ai: pluginAi(id, scope, info.manifest.name),
+    voice: pluginVoice(id, scope, info.manifest.name),
     orchestrator: {
       get label() { return translate('setupUI.open') },
       openDraft(input) {
@@ -766,7 +770,13 @@ export function createApi(host: ApiHost): MangoPluginApi {
 
     /* ---------------------------------------------------------------- escape hatches */
     backend: {
-      call: (cmd, args) => call(cmd, args),
+      call: (cmd, args) => {
+        // Keep consent and the audio bytes inside the host, including through this escape hatch.
+        if (cmd === 'plugin_question' || cmd === 'plugin_question_cancel' || cmd === 'desktop_audio_start' || cmd === 'desktop_audio_read') {
+          return Promise.reject(new Error('Use mango.ai or mango.voice for this operation.'))
+        }
+        return call(cmd, args)
+      },
       async on(event, handler) {
         const unlisten = await on(event, (payload) => {
           try { handler(payload) } catch (e) { report(id, e, `backend event ${String(event)}`) }

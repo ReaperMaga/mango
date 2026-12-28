@@ -15,7 +15,7 @@ export type DictationPhase = 'idle' | 'starting' | 'recording' | 'transcribing'
 const MAX_SECONDS = 5 * 60
 const TARGET_RATE = 16_000
 
-const TAP = `
+export const TAP = `
 class MangoTap extends AudioWorkletProcessor {
   process(inputs) {
     const ch = inputs[0] && inputs[0][0]
@@ -27,7 +27,7 @@ registerProcessor('mango-tap', MangoTap)
 `
 let tapUrl: string | null = null
 
-function micError(e: unknown): string {
+export function micError(e: unknown): string {
   const name = e instanceof DOMException ? e.name : ''
   if (name === 'NotAllowedError' || name === 'SecurityError') return t('chat.dictation.notAllowed')
   if (name === 'NotFoundError' || name === 'OverconstrainedError') return t('chat.dictation.notFound')
@@ -227,7 +227,7 @@ export function useDictation(onText: (text: string) => void, onLive?: (text: str
 }
 
 /** The chosen microphone, or the system default when it is unplugged or none was chosen. */
-async function openMic(deviceId: string | null): Promise<MediaStream> {
+export async function openMic(deviceId: string | null): Promise<MediaStream> {
   const base = { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true }
   if (deviceId) {
     try {
@@ -241,7 +241,7 @@ async function openMic(deviceId: string | null): Promise<MediaStream> {
 }
 
 /** Joins the captured chunks and resamples them to 16 kHz 16-bit PCM. */
-async function toPcm16(chunks: Float32Array[], rate: number): Promise<Int16Array> {
+export async function toPcm16(chunks: Float32Array[], rate: number): Promise<Int16Array> {
   const length = chunks.reduce((n, c) => n + c.length, 0)
   if (!length) return new Int16Array(0)
   const joined = new Float32Array(length)

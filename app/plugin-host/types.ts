@@ -785,7 +785,35 @@ export interface PluginStores {
 
 /* ---------------------------------------------------------------- the API object */
 
+export interface PluginModel { agent: string; model: string }
+export interface PluginAiApi {
+  defaultModel(): PluginModel
+  /** Mango's model picker. Bind modelValue (PluginModel) and update:modelValue. */
+  ModelField: Component
+  /** One confirmed, tool-free request. No chat, session or project supplied by Mango. */
+  ask(input: PluginModel & { prompt: string; signal?: AbortSignal }): Promise<string>
+}
+
+export interface PluginRecording {
+  pause(): Promise<void>
+  resume(): Promise<void>
+  /** Closes capture and waits for outstanding transcripts. */
+  stop(): Promise<void>
+}
+export interface PluginVoiceApi {
+  status(): Promise<{ model: string; language: string | null; ready: boolean }>
+  /** Confirms the selected sources with the person. Only transcribed text reaches the plugin. */
+  start(options: {
+    microphone: boolean
+    desktop: boolean
+    onText(text: string, source: 'mic' | 'desktop'): void
+    onError(message: string): void
+  }): Promise<PluginRecording>
+}
+
 export interface MangoPluginApi {
+  ai: PluginAiApi
+  voice: PluginVoiceApi
   /** Preview a draft only. A person chooses the destination and confirms every import. */
   orchestrator: {
     readonly label: string

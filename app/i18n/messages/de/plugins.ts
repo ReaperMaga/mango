@@ -1,6 +1,22 @@
 import type { Messages } from '../en/index.ts'
 
 export const plugins: Messages['plugins'] = {
+  assistant: {
+    ask: 'Eine Frage an {model} senden?',
+    cost: '{plugin} sendet {size} Byte Text an dieses Modell. Je nach Tarif oder API-Schlüssel können Kosten anfallen.',
+    send: 'Frage senden',
+    record: 'Darf {plugin} aufnehmen?',
+    consent: 'Mango transkribiert die ausgewählten Quellen ({sources}) auf diesem Computer und gibt den Text an das Plugin weiter. Holen Sie zuerst die Zustimmung aller Beteiligten ein.',
+    both: 'Mikrofon und gesamter Systemton',
+    preview: 'Diese Vorschau simuliert das Ergebnis. Sie greift auf keine Geräte zu und kontaktiert kein Modell.',
+    mic: 'Mikrofon',
+    desktop: 'Gesamter Systemton',
+    start: 'Aufnahme starten',
+    download: 'Laden Sie zuerst ein Sprachmodell unter Einstellungen → Spracheingabe herunter.',
+    model: 'Wählen Sie ein unterstütztes Modell.',
+    slow: 'Die Transkription kommt nicht nach. Versuchen Sie ein kleineres Sprachmodell.',
+    disconnected: 'Die Audioquelle wurde getrennt. Prüfen Sie Ihre Geräte und versuchen Sie es erneut.',
+  },
   status: {
     active: 'Aktiv',
     loading: 'Startet …',

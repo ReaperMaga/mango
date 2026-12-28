@@ -11,6 +11,7 @@ mod browser_remote;
 mod chats;
 mod chats_remote;
 mod coordinator;
+mod desktop_audio;
 mod env_files;
 mod envs;
 mod file_ops;
@@ -103,11 +104,17 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                coordinator::cancel_questions(window.label());
+                desktop_audio::close(window.label());
+            }
             lsp::on_window_event(window, event);
             windows::on_event(window, event);
         })
         .on_page_load(|webview, payload| {
             if payload.event() == PageLoadEvent::Started {
+                coordinator::cancel_questions(webview.label());
+                desktop_audio::close(webview.label());
                 lsp::on_page_started(webview);
                 windows::on_page_started(webview);
             }
@@ -199,6 +206,10 @@ pub fn run() {
             coordinator::coordinator_check,
             coordinator::run_workspace,
             coordinator::run_question,
+            coordinator::plugin_question,
+            coordinator::plugin_question_cancel,
+            desktop_audio::desktop_audio_start,
+            desktop_audio::desktop_audio_read,
             coordinator::coordinator_start,
             coordinator::coordinator_control,
             coordinator::coordinator_message,

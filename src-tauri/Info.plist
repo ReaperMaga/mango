@@ -2,7 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>Mango transcribes desktop sound on this Mac when you choose to record it.</string>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Mango uses the microphone when you dictate a message. Speech is turned into text on this Mac.</string>
+  <string>Mango uses the microphone when you dictate or record notes. Speech is turned into text on this Mac.</string>
 </dict>
 </plist>

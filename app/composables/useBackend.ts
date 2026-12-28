@@ -16,6 +16,7 @@ import { mockMcpSave, mockMcpServers } from '~/composables/mockMcp'
 import { mockProviderAuth, mockProviderBalance, mockProviderCustomSave, mockProviderKeyClear, mockProviderKeySave, mockProviderRemoteSet, mockProvidersList } from '~/composables/mockProviders'
 import { mockGitlabHosts, mockGitlabHostsSave, mockHostingInstall, mockHostingLogin, mockHostingLogout, mockHostingStatus } from '~/composables/mockHosting'
 import { mockLoreCheck, mockLoreCli, mockLoreCloneLines, mockLoreCreate, mockLoreInstall, mockLoreLogin, mockLoreLogout, mockLoreRemove, mockLoreServers, mockLoreUpsert } from '~/composables/mockLore'
+import { mockPluginQuestion } from '~/composables/mockPluginQuestion'
 import { mockPlugins } from '~/composables/mockPlugins'
 import { followMockPluginData, mockPluginData } from '~/composables/mockPluginData'
 import { isEnvPath } from '~/utils/envPath'
@@ -600,6 +601,10 @@ const mock = (() => {
       case 'coordinator_alive': return (await import('~/coordinator/preview')).previewCoordinatorAlive(args)
       case 'coordinator_message': return (await import('~/coordinator/preview')).previewCoordinatorMessage(args)
       case 'run_workspace': return (await import('~/utils/workerWorktrees')).previewWorkspace(args.path, args.request)
+      case 'desktop_audio_start': return 'preview'
+      case 'desktop_audio_read': return ''
+      case 'plugin_question_cancel': return
+      case 'plugin_question': return mockPluginQuestion(args.prompt)
       case 'run_question': return { text: '**Simulated.** No model was contacted. You asked: ' + args.prompt.split('\nQuestion\n').at(-1), usage: 0 }
       case 'provider_custom_save': return mockProviderCustomSave(args.custom)
       case 'provider_balance': return mockProviderBalance(args.provider)

@@ -2492,6 +2492,8 @@ export interface Commands {
   coordinator_alive: [EnvRemote & { runId: string }, boolean]
   coordinator_message: [EnvRemote & { runId: string; message: { id: string; text: string; goal?: boolean; steer?: boolean; payload?: import('../utils/runInbox.ts').InboxPayload } }, void]
   run_workspace: [{ path: string; request: import('../utils/workerWorktrees.ts').WorkspaceRequest }, import('../utils/workerWorktrees.ts').WorkspaceResult]
+  plugin_question: [{ id: string; agent: string; model: string; prompt: string }, string]
+  plugin_question_cancel: [{ id: string }, void]
   run_question: [{ agent: 'claude' | 'opencode'; model: string; prompt: string; pictures: { mime: string; data: string }[] }, { text: string; usage: number }]
   /** The custom provider's endpoint and models, checked (https, or http on this computer only). Returns it as saved. */
   provider_custom_save: [{ custom: CustomProvider }, CustomProvider]
@@ -2547,6 +2549,9 @@ export interface Commands {
    */
   update_install: [Record<string, never>, void]
 
+  /** Window-owned loopback stream. Read drains base64 mono s16le at 16 kHz. */
+  desktop_audio_start: [Record<string, never>, string]
+  desktop_audio_read: [{ id: string; stop: boolean }, string]
   /** The speech models on offer and which are downloaded. */
   voice_models: [Record<string, never>, VoiceModel[]]
   /** Fetch a model from Hugging Face (pinned commit, SHA-256 checked). Emits `voice://progress`; resolves when ready. */
