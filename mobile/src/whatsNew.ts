@@ -67,6 +67,31 @@ const changes070: readonly WhatsNewItem[] = [
 /** Newest first. Add the entry when `expo.version` goes up: a test fails until the current version has one. */
 export const RELEASES: readonly PhoneRelease[] = [
   {
+    version: '0.10.0',
+    items: [
+      { kind: 'new', text: [
+        'Connect the phone to your Mango Cloud in Settings and add its environments without copying a key.',
+        'Verbinde das Telefon in den Einstellungen mit deiner Mango Cloud und füge seine Umgebungen hinzu, ohne einen Schlüssel zu kopieren.',
+        'Подключите телефон к своему Mango Cloud в настройках и добавляйте его окружения, не копируя ключ.',
+      ] },
+      { kind: 'new', text: [
+        'Sign in to Lore inside an environment from its page.',
+        'Melde dich auf der Seite einer Umgebung darin bei Lore an.',
+        'Входите в Lore внутри окружения прямо с его страницы.',
+      ] },
+      { kind: 'new', text: [
+        'Agents can take screenshots in environments with a desktop.',
+        'Agenten können in Umgebungen mit Desktop Screenshots machen.',
+        'Агенты могут делать снимки экрана в окружениях с рабочим столом.',
+      ] },
+      { kind: 'fix', text: [
+        'Mango tells you when a run fails because the environment ran out of storage.',
+        'Mango zeigt dir an, wenn ein Lauf wegen fehlenden Speicherplatzes in der Umgebung scheitert.',
+        'Mango сообщит, если запуск завершится с ошибкой из-за нехватки места в окружении.',
+      ] },
+    ],
+  },
+  {
     version: '0.9.0',
     items: [
       { kind: 'new', text: [
@@ -195,18 +220,7 @@ export const RELEASES: readonly PhoneRelease[] = [
  * Written ahead of the next release: when `expo.version` goes up, move these into `RELEASES` under
  * the new version (and empty this). Never shown to anyone from here.
  */
-export const UNRELEASED: readonly WhatsNewItem[] = [
-  { kind: 'new', text: [
-    'Connect the phone to your Mango Cloud in Settings and add its environments without copying a key.',
-    'Verbinde das Telefon in den Einstellungen mit deiner Mango Cloud und füge seine Umgebungen hinzu, ohne einen Schlüssel zu kopieren.',
-    'Подключите телефон к своему Mango Cloud в настройках и добавляйте его окружения, не копируя ключ.',
-  ] },
-  { kind: 'new', text: [
-    'Sign in to Lore inside an environment from its page.',
-    'Melde dich auf der Seite einer Umgebung darin bei Lore an.',
-    'Входите в Lore внутри окружения прямо с его страницы.',
-  ] },
-]
+export const UNRELEASED: readonly WhatsNewItem[] = []
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/
 
