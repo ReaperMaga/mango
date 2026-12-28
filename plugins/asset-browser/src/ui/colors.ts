@@ -26,14 +26,14 @@ export function resolveTokens<K extends string>(tokens: Record<K, string>): Reco
 /** How much larger the person has text than it is by itself. */
 export const textScale = () => Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--text-scale')) || 1
 
-/** Calls `changed` after the theme, the colour scheme, the size of text or a token on the root became another. Returns how to stop. */
+/** Calls `changed` after the theme, the colour scheme, the font, the size of text or a token on the root became another. Returns how to stop. */
 export function watchTheme(changed: () => void): () => void {
   let frame = 0
   const seen = new MutationObserver(() => {
     cancelAnimationFrame(frame)
     frame = requestAnimationFrame(changed)
   })
-  seen.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-scheme', 'data-text-size', 'style', 'class'] })
+  seen.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-scheme', 'data-text-size', 'data-font-ui', 'style', 'class'] })
   return () => {
     cancelAnimationFrame(frame)
     seen.disconnect()

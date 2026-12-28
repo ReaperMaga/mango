@@ -15,6 +15,8 @@ const FOLDER_H = 40
 const TOUCH_ROW = 44
 const TOUCH_FOLDER = 48
 const FOLDER_W = 200
+/** Folders get wider for a long name, up to here; one that is longer still is cut. */
+const FOLDER_MOST = 320
 const PICTURE: Record<TileSize, number> = { s: 104, m: 144, l: 216 }
 /** Around the picture, and what is under it: a name and a quiet line, as high as the person's size of text makes them. */
 const TILE_PAD = 8
@@ -48,7 +50,7 @@ function section(first: number, count: number, width: number, least: number, hei
 
 const bottomOf = (s: Section) => (s.count ? s.top + s.rows * (s.h + s.gap) - s.gap : s.top)
 
-export function layoutOf(of: { folders: number; files: number; width: number; mode: Mode; size: TileSize; touch?: boolean; scale?: number }): Layout {
+export function layoutOf(of: { folders: number; files: number; width: number; mode: Mode; size: TileSize; touch?: boolean; scale?: number; /** What the longest name of a folder needs. */ folderWidth?: number }): Layout {
   const { width, mode, size } = of
   const row = of.touch ? TOUCH_ROW : LIST_ROW
   const folder = of.touch ? TOUCH_FOLDER : FOLDER_H
@@ -56,7 +58,7 @@ export function layoutOf(of: { folders: number; files: number; width: number; mo
   const everything = of.folders + of.files
   const folders = list
     ? section(0, of.folders, width, Infinity, () => row, 0, 0)
-    : section(0, of.folders, width, FOLDER_W, () => folder, GAP, EDGE)
+    : section(0, of.folders, width, Math.min(FOLDER_MOST, Math.max(FOLDER_W, Math.ceil(of.folderWidth ?? 0))), () => folder, GAP, EDGE)
   const below = bottomOf(folders) + (list || !of.folders ? 0 : EDGE)
   const files = list
     ? section(of.folders, of.files, width, Infinity, () => row, 0, below)

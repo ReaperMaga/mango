@@ -1,4 +1,4 @@
-/* Built from src/ by `pnpm plugins:build`. Do not edit. 6fcf24fbae969bdf0d28fb510e27dbcd */
+/* Built from src/ by `pnpm plugins:build`. Do not edit. eae6ad7ce0a8b181874ac2738f10964e */
 
 let active = null
 
@@ -5130,7 +5130,7 @@ var __plugin = (function(exports, vue) {
 	}
 	/** How much larger the person has text than it is by itself. */
 	var textScale = () => Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--text-scale")) || 1;
-	/** Calls `changed` after the theme, the colour scheme, the size of text or a token on the root became another. Returns how to stop. */
+	/** Calls `changed` after the theme, the colour scheme, the font, the size of text or a token on the root became another. Returns how to stop. */
 	function watchTheme(changed) {
 		let frame = 0;
 		const seen = new MutationObserver(() => {
@@ -5143,6 +5143,7 @@ var __plugin = (function(exports, vue) {
 				"data-theme",
 				"data-scheme",
 				"data-text-size",
+				"data-font-ui",
 				"style",
 				"class"
 			]
@@ -11632,6 +11633,38 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 			}
 		};
 	}
+	// plugins/asset-browser/src/ui/textWidth.ts
+	/**
+	* How wide texts are on one line, as names are drawn inside `el`. Each character is measured once: the usual ones all together in the
+	* page, where digits have the width the interface gives them, others on a canvas, which costs no layout.
+	*/
+	function measureText(el) {
+		const known = /* @__PURE__ */ new Map();
+		const probe = document.createElement("div");
+		probe.setAttribute("aria-hidden", "true");
+		probe.style.cssText = "position:absolute;visibility:hidden;white-space:pre;font-size:var(--text-sm)";
+		for (let code = 32; code < 127; code++) {
+			const span = document.createElement("span");
+			span.style.display = "inline-block";
+			span.textContent = String.fromCharCode(code);
+			probe.append(span);
+		}
+		el.append(probe);
+		for (const span of probe.children) known.set(span.textContent, span.getBoundingClientRect().width);
+		const { fontWeight, fontSize, fontFamily } = getComputedStyle(probe);
+		probe.remove();
+		const canvas = document.createElement("canvas").getContext("2d");
+		if (canvas) canvas.font = `${fontWeight} ${fontSize} ${fontFamily}`;
+		return (text) => {
+			let sum = 0;
+			for (const char of text) {
+				let width = known.get(char);
+				if (width === void 0) known.set(char, width = canvas?.measureText(char).width ?? Number.parseFloat(fontSize));
+				sum += width;
+			}
+			return sum;
+		};
+	}
 	// plugins/asset-browser/src/shell/DropFolder.vue
 	var DropFolder_default = /* @__PURE__ */ (0, vue.defineComponent)({
 		__name: "DropFolder",
@@ -12002,6 +12035,8 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 	var TOUCH_ROW = 44;
 	var TOUCH_FOLDER = 48;
 	var FOLDER_W = 200;
+	/** Folders get wider for a long name, up to here; one that is longer still is cut. */
+	var FOLDER_MOST = 320;
 	var PICTURE = {
 		s: 104,
 		m: 144,
@@ -12030,7 +12065,7 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 		const folder = of.touch ? TOUCH_FOLDER : FOLDER_H;
 		const list = mode === "list";
 		const everything = of.folders + of.files;
-		const folders = list ? section(0, of.folders, width, Infinity, () => row, 0, 0) : section(0, of.folders, width, FOLDER_W, () => folder, GAP, EDGE);
+		const folders = list ? section(0, of.folders, width, Infinity, () => row, 0, 0) : section(0, of.folders, width, Math.min(FOLDER_MOST, Math.max(FOLDER_W, Math.ceil(of.folderWidth ?? 0))), () => folder, GAP, EDGE);
 		const below = bottomOf(folders) + (list || !of.folders ? 0 : EDGE);
 		const files = list ? section(of.folders, of.files, width, Infinity, () => row, 0, below) : section(of.folders, of.files, width, PICTURE[size] + 16, (w) => w + tileText(of.scale ?? 1), GAP, below);
 		const sections = [folders, files].filter((s) => s.count);
@@ -12289,9 +12324,13 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 			const view = (0, vue.ref)(0);
 			const top = (0, vue.ref)(0);
 			const scale = (0, vue.ref)(textScale());
-			(0, vue.onBeforeUnmount)(watchTheme(() => {
+			/** Another once the font or its size is. */
+			const widthOf = (0, vue.shallowRef)(() => 0);
+			function measureNames() {
 				scale.value = textScale();
-			}));
+				if (scroller.value) widthOf.value = measureText(scroller.value);
+			}
+			(0, vue.onBeforeUnmount)(watchTheme(measureNames));
 			const folders = (0, vue.computed)(() => {
 				let [a, b] = [0, props.entries.length];
 				while (a < b) {
@@ -12301,6 +12340,9 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 				}
 				return a;
 			});
+			const filesIn = (e) => e.kind === "folder" ? props.contents.tally(e.id).files : 0;
+			/** Around a folder's name: 8 on each side, the icon, the number of files, 8 between them, and 1 for rounding. */
+			const folderWidth = (0, vue.computed)(() => props.entries.slice(0, folders.value).reduce((most, e) => Math.max(most, 49 + widthOf.value(e.name) + widthOf.value(filesIn(e).toLocaleString(formatTag()))), 0));
 			const layout = (0, vue.computed)(() => layoutOf({
 				folders: folders.value,
 				files: props.entries.length - folders.value,
@@ -12308,7 +12350,8 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 				mode: props.mode,
 				size: props.size,
 				touch: !!props.touch,
-				scale: scale.value
+				scale: scale.value,
+				folderWidth: folderWidth.value
 			}));
 			/** More than is seen, so a quick scroll finds tiles there; less for large ones, whose number counts. */
 			const slots = (0, vue.computed)(() => layout.value.slots(view.value + 320));
@@ -12336,7 +12379,6 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 				if (a >= 0 && (a < first.value || a >= end.value)) put(a, "active");
 				return out;
 			});
-			const filesIn = (e) => e.kind === "folder" ? props.contents.tally(e.id).files : 0;
 			const whereOf = (e) => props.found ? props.contents.folderPath(e.parent) : "";
 			const spoken = (e) => `${e.name}, ${e.kind === "folder" ? strings$3.files(filesIn(e)) : detailOf(e)}`;
 			/** What stays where it is on screen while other things around it change: the active one if it is in view, else the first. */
@@ -12411,12 +12453,17 @@ void main() { vec4 c = texture2D(t, uv); gl_FragColor = vec4(mix(vec3(dot(c, m))
 					width.value = Math.min(el.clientWidth, el.offsetWidth - 8);
 					view.value = el.clientHeight;
 				};
+				measureNames();
 				measure();
+				document.fonts.addEventListener("loadingdone", measureNames);
 				sizes = new ResizeObserver(measure);
 				sizes.observe(el);
 				(0, vue.nextTick)(back);
 			});
-			(0, vue.onBeforeUnmount)(() => sizes?.disconnect());
+			(0, vue.onBeforeUnmount)(() => {
+				sizes?.disconnect();
+				document.fonts.removeEventListener("loadingdone", measureNames);
+			});
 			const entries = (0, vue.computed)(() => props.entries);
 			const { band, pressed, down: press, indexOf } = useGestures({
 				host,

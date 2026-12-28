@@ -58,7 +58,7 @@
       "name": "Asset Browser",
       "description": "Share models, textures and sounds with your team, and look at them without another program.",
       "author": "Mango",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "tags": ["game-dev", "files", "team"],
       "official": true,
       "icon": "package-open",

@@ -3,10 +3,12 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId,
 import type { Entry } from '../model.ts'
 import type { Contents, Sort } from '../store/index.ts'
 import type { UploadFile } from '../data/source.ts'
+import { formatTag } from '../i18n/language.ts'
 import { strings } from '../strings.ts'
 import { textScale, watchTheme } from '../ui/colors.ts'
 import Icon from '../ui/Icon.vue'
 import { isMod } from '../ui/keys.ts'
+import { measureText } from '../ui/textWidth.ts'
 import { DROP, type Drags } from './drag.ts'
 import DropFolder from './DropFolder.vue'
 import FileRow from './FileRow.vue'
@@ -73,7 +75,13 @@ const width = ref(0)
 const view = ref(0)
 const top = ref(0)
 const scale = ref(textScale())
-onBeforeUnmount(watchTheme(() => { scale.value = textScale() }))
+/** Another once the font or its size is. */
+const widthOf = shallowRef<(text: string) => number>(() => 0)
+function measureNames() {
+  scale.value = textScale()
+  if (scroller.value) widthOf.value = measureText(scroller.value)
+}
+onBeforeUnmount(watchTheme(measureNames))
 
 /* ---------- what is in the page */
 
@@ -87,7 +95,10 @@ const folders = computed(() => {
   }
   return a
 })
-const layout = computed(() => layoutOf({ folders: folders.value, files: props.entries.length - folders.value, width: width.value, mode: props.mode, size: props.size, touch: !!props.touch, scale: scale.value }))
+const filesIn = (e: Entry) => (e.kind === 'folder' ? props.contents.tally(e.id).files : 0)
+/** Around a folder's name: 8 on each side, the icon, the number of files, 8 between them, and 1 for rounding. */
+const folderWidth = computed(() => props.entries.slice(0, folders.value).reduce((most, e) => Math.max(most, 49 + widthOf.value(e.name) + widthOf.value(filesIn(e).toLocaleString(formatTag()))), 0))
+const layout = computed(() => layoutOf({ folders: folders.value, files: props.entries.length - folders.value, width: width.value, mode: props.mode, size: props.size, touch: !!props.touch, scale: scale.value, folderWidth: folderWidth.value }))
 /** More than is seen, so a quick scroll finds tiles there; less for large ones, whose number counts. */
 const OVER = 160
 const slots = computed(() => layout.value.slots(view.value + OVER * 2))
@@ -112,7 +123,6 @@ const shown = computed(() => {
   if (a >= 0 && (a < first.value || a >= end.value)) put(a, 'active')
   return out
 })
-const filesIn = (e: Entry) => (e.kind === 'folder' ? props.contents.tally(e.id).files : 0)
 const whereOf = (e: Entry) => (props.found ? props.contents.folderPath(e.parent) : '')
 const spoken = (e: Entry) => `${e.name}, ${e.kind === 'folder' ? strings.files(filesIn(e)) : detailOf(e)}`
 
@@ -182,12 +192,18 @@ onMounted(() => {
     width.value = Math.min(el.clientWidth, el.offsetWidth - 8)
     view.value = el.clientHeight
   }
+  measureNames()
   measure()
+  // The interface's font may come after the first names.
+  document.fonts.addEventListener('loadingdone', measureNames)
   sizes = new ResizeObserver(measure)
   sizes.observe(el)
   void nextTick(back)
 })
-onBeforeUnmount(() => sizes?.disconnect())
+onBeforeUnmount(() => {
+  sizes?.disconnect()
+  document.fonts.removeEventListener('loadingdone', measureNames)
+})
 
 /* ---------- pointer */
 

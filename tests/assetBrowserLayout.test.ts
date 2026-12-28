@@ -48,3 +48,10 @@ test('a tile has room for its two lines in every size of text', () => {
   assert.equal(height(), w + 6 + 36)
   for (const scale of [0.92, 1.08, 1.16]) assert.ok(height(scale) >= w + 6 + 36 * scale, String(scale))
 })
+
+test('folders get wider for a long name, up to a point, and stay one line high', () => {
+  const at = (folderWidth: number, width = 5000) => layoutOf({ folders: 9, files: 0, width, mode: 'grid', size: 'm', folderWidth }).rect(0)
+  assert.ok(at(0).w < at(260).w && at(260).w >= 260 && at(900).w < 400)
+  assert.equal(at(900).h, at(0).h)
+  assert.ok(at(900, 250).w <= 250, 'never wider than the tab')
+})
