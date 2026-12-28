@@ -702,7 +702,7 @@ function errorOf(status: number, body: string): CloudError {
   const answer = parsed(body)
   const error = isObject(answer) && isObject(answer.error) ? answer.error : {}
   const code = text(error.code)
-  return new CloudError(kindOfAnswer(status, code), text(error.message) || words.answered(status), status, code, isObject(answer) ? answer : {})
+  return new CloudError(kindOfAnswer(status, code), text(error.message) || (status === 413 ? words.tooLarge : words.answered(status)), status, code, isObject(answer) ? answer : {})
 }
 
 /** The bytes from the disk; a file someone is still writing may have become shorter. */
