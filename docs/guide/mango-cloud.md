@@ -109,6 +109,7 @@ Collections of models, textures, sounds and other files that a team shares. In M
 
 - Everyone can make a collection. **Share** adds people by name, each as **Can view**, **Can edit** or **Can manage**, or opens it to everyone on the server. Admins can manage every collection.
 - Add files with **Add files**, by dropping files or whole folders, or by pasting. Uploads go on while you look at other pages of the dashboard, not after you close it.
+- When names are taken in that folder, you are asked once what to do with all of them: replace, keep both or skip. If an upload broke off, add the same folder again and choose skip: only what is missing is sent.
 - Models, pictures, sounds, videos and text open in the page. **Download** saves one file as it is, and several files or a folder as a zip.
 - On a phone a tap opens a file; hold one to select several.
 - The address names the folder or file you are at, so you can send it to someone who is in the collection.

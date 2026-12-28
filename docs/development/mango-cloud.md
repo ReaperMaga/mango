@@ -282,7 +282,7 @@ one may, `403 not_allowed`. An entry's address alone (`entries/…`, `files/…`
 | | Needs | |
 |---|---|---|
 | `POST /api/assets/token` | a device | `{ url, token }`: `url` is `<publicUrl>/api/assets`; in place of the device's last one, revoked with the device. A browser gets `403 device_only` |
-| `GET /api/assets/hello` | signed in | `{ protocol: 1, server, me: { id, handle, name, role }, limits: { file, small, chunk } }`, bytes: the largest file (4 GiB), the most sent in one request (8 MiB), and a piece of an upload (8 MiB) |
+| `GET /api/assets/hello` | signed in | `{ protocol: 1, server, me: { id, handle, name, role }, limits: { file, small, chunk, batch: { files, bytes } } }`, bytes: the largest file (4 GiB), the most sent in one request (8 MiB), a piece of an upload (8 MiB), and how many files and bytes `batch` takes in one request (256, 7.5 MiB). Servers up to 0.67.0 have no `batch` |
 | `GET /api/assets/collections` | signed in | `{ collections: AssetCollection[] }`, by name |
 | `POST /api/assets/collections` | signed in | `{ name, description?, everyone? }` → `AssetCollection`. A name has 1 to 100 characters, a description up to 1000 |
 | `PATCH /api/assets/collections/{c}` `DELETE …` | manage | `{ name?, description?, everyone? }` → `AssetCollection`; delete → `{}`, for good |
@@ -290,12 +290,13 @@ one may, `403 not_allowed`. An entry's address alone (`entries/…`, `files/…`
 | `PUT …/{c}/people/{person}` `DELETE …` | manage | `{ access }` → the same answer. Anyone may take themselves out: the answer is what they may still see, `{ people: [], others: [] }` when that is nothing. Someone who is gone: `404 no_person` |
 | `GET …/{c}/entries` | view | `{ seq, entries: AssetEntry[], people: Record<id, name> }`: everything in it that is not deleted, in one answer (gzip when taken) |
 | `GET …/{c}/changes?since=N` | view | the same for what changed after `seq` N, deleted entries with `deletedAt`; `resync: true` (and no entries) when N is older than it still knows, or above its `seq` |
-| `POST …/{c}/folders` | edit | `{ parent, path }` → `{ seq, entries }`: makes what is missing of `Props/Crates` under `parent` (null: the top); the folders of that path, the last one last |
+| `POST …/{c}/folders` | edit | `{ parent, path }` → `{ seq, entries }`: makes what is missing of `Props/Crates` under `parent` (null: the top); the folders of that path, the last one last. With `paths` in place of `path` (at most 5000) → `{ seq, entries, paths }`: many at once, all of them or none; `entries` has each folder once, `paths` the ids of each path's folders |
 | `POST …/{c}/move` | edit | `{ ids, parent }` → `{ seq, entries }`. Into itself or below: `400 invalid`; a name that is taken there: `409 exists` |
 | `POST …/{c}/delete` `POST …/{c}/restore` | edit | `{ ids }` → `{ seq, entries }`, with everything that went or came back, also what was in a folder. A folder takes what is in it along, and brings it back. What comes back whose folder is gone goes to the top; whose name is taken, gets a number |
 | `GET …/{c}/deleted` | edit | `{ entries, people }`: what was deleted by someone in the last 30 days, newest first; not what went along with a folder |
 | `PATCH /api/assets/entries/{e}` | edit | `{ name }` → `AssetEntry` |
 | `PUT …/collections/{c}/files?parent=&name=&exists=` | edit | the bytes as the body, at most `small` → `AssetEntry`. No `parent`: the top; no `exists`: `refuse`. Replacing a file by the content it has changes nothing |
+| `PUT …/collections/{c}/batch` | edit | many small files in one request (below) → `{ files }`, in the same order: `{ entry, beside? }` or `{ error, entry? }`. Each is added or refused by itself; `beside` is answered the same way |
 | `POST …/collections/{c}/uploads` | edit | `{ parent, name, size, exists }` → `{ id, received: 0 }`, for anything larger |
 | `PUT /api/assets/uploads/{u}?at=N` `GET …` `DELETE …` | who began it | the piece from byte N on, at most `chunk` → `{ received }`; `409 out_of_order` with `received` when N is not what is there. A connection that broke goes on from `GET` (`{ id, received }`); a piece counts once all of it arrived. `404 no_upload` when it is over |
 | `POST /api/assets/uploads/{u}/finish` | who began it, edit | → `AssetEntry`, the same one when asked again within a day. `409 out_of_order` with `received` while something is missing. After `409 exists` or `404 no_folder` nothing has to be sent again: it can be finished once the name is free or the folder is back |
@@ -305,6 +306,11 @@ one may, `403 not_allowed`. An entry's address alone (`entries/…`, `files/…`
 | `PUT /api/assets/entries/{e}/look` | edit | `{ version, info, thumb }`: what a client found out by opening it: `info` an object of at most 2 KiB, `thumb` a PNG, JPEG or WebP in base64, at most 256 KiB, or null when there is nothing to show → `AssetEntry`. `updatedAt` stays. Of a version that is not the current one it is only noted |
 | `POST …/collections/{c}/thumbs` | view | `{ ids }`, at most 64 → the pictures in one binary answer (below) |
 | `GET /api/assets/events` | signed in | an event stream like the Planner's: `hello`; `collections` `{}` (the list, or what this person may do, changed); `entries` `{ collection, seq }`; a comment every 25 s. It ends with the sign-in. Nothing is sent again: after each `hello` compare the `seq` of the list |
+
+The body of a `batch` is the length of a JSON header (4 bytes, big-endian; `batch.bytes` leaves 512 KiB for it), the header, and then the bytes of all files, one after another in the header's order:
+`{ again, files: { parent, name, size, exists, beside?: { ending, size, exists } }[] }`. `beside` is a file that belongs to another, like Unity's `.meta`: its bytes follow that file's, it gets the name the file got there plus `ending`,
+and it is only added when the file was. `again: true` says that this was sent before and no answer came: a file that is there with the same name and content is answered as it is, and not added a second time. A body that does not fit its header is
+`400 invalid`, and nothing of it is added. Most of the time a small file takes is the way there and back and the wait for the disk; in a batch, both are shared.
 
 `exists` says what a file does when its name is taken: `replace` (a new version of it), `number` (`crate (2).png`) or `refuse` (`409 exists`, with `entry`). A folder is never replaced by a file. What an error brings along (`entry`, `received`) stands beside `error`, not in it.
 

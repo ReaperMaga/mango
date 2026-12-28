@@ -27,6 +27,8 @@ async function serve(t: TestContext) {
     entries: new Map<string, Wire>(),
     blobs: new Map<string, Buffer>(),
     uploads: new Map<string, Wire>(),
+    /** What it says of many files at once, as newer servers do. */
+    batch: null as { files: number; bytes: number } | null,
     streams: new Set<ServerResponse>(),
     asked: [] as string[],
     /** Looks at a request first: true when it dealt with it (or broke it). */
@@ -64,7 +66,7 @@ async function serve(t: TestContext) {
     const json = () => JSON.parse(body.toString()) as Wire
     if (req.headers.authorization !== `Bearer ${s.token}`) return no(401, 'unauthorized', 'This access token was revoked.')
     let m: RegExpExecArray | null
-    if (path === '/hello') return say(200, { protocol: 1, server: 'fake', me: { id: 'p1', handle: 'ana', name: 'Ana', role: 'owner' }, limits: { file: 1000, small: 8, chunk: 10 } })
+    if (path === '/hello') return say(200, { protocol: 1, server: 'fake', me: { id: 'p1', handle: 'ana', name: 'Ana', role: 'owner' }, limits: { file: 1000, small: 8, chunk: 10, ...(s.batch ? { batch: s.batch } : {}) } })
     if (path === '/events') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream' })
       res.write('event: hello\ndata: {"protocol":1}\n\n')
@@ -80,6 +82,35 @@ async function serve(t: TestContext) {
     if (path === '/collections/c1/files') {
       const e = s.add(url.searchParams.get('name')!, url.searchParams.get('parent'), body, url.searchParams.get('exists')!)
       return e ? say(200, e) : no(409, 'exists', 'The name is taken.', { entry: [...s.entries.values()].find(x => x.name === url.searchParams.get('name')) })
+    }
+    if (path === '/collections/c1/batch') {
+      const end = 4 + body.readUInt32BE(0)
+      const head = JSON.parse(body.subarray(4, end).toString()) as Wire
+      let at = end
+      const next = (size: number) => body.subarray(at, at += size)
+      const put = (name: string, parent: string | null, bytes: Buffer, exists: string): Wire => {
+        const there = [...s.entries.values()].find(e => e.parent === parent && e.name === name)
+        if (head.again && there?.hash === createHash('sha256').update(bytes).digest('hex')) return { entry: there }
+        const e = s.add(name, parent, bytes, exists)
+        return e ? { entry: e } : { error: { code: 'exists', message: `There is a file named ${name} already.` }, entry: there }
+      }
+      const files = (head.files as Wire[]).map((f) => {
+        const bytes = next(f.size)
+        const beside = f.beside && next(f.beside.size)
+        const done = put(f.name, f.parent, bytes, f.exists)
+        return beside && !done.error ? { ...done, beside: put(done.entry.name + f.beside.ending, f.parent, beside, f.beside.exists) } : done
+      })
+      assert.equal(at, body.length)
+      return say(200, { files })
+    }
+    if (path === '/collections/c1/folders') {
+      const made = new Map<string, Wire>()
+      const paths = (json().paths as string[]).map(p => p.split('/').map((name, i, all) => {
+        const full = all.slice(0, i + 1).join('/')
+        if (!made.has(full)) made.set(full, { id: `f${full}`, kind: 'folder', name, parent: i ? `f${all.slice(0, i).join('/')}` : null })
+        return `f${full}`
+      }))
+      return say(200, { seq: s.seq, entries: [...made.values()], paths })
     }
     if (path === '/collections/c1/uploads') {
       const id = `up${s.uploads.size + 1}`
@@ -169,6 +200,30 @@ test('small files go whole, and once, even when the answer is lost', async (t) =
   s.drop = null
   await assert.rejects(source.upload('c1', null, upload('a.png', 'abc'), 'refuse'), kindOf('exists'))
   await assert.rejects(source.upload('c1', null, upload('big', 'x'.repeat(1001)), 'refuse'), kindOf('invalid'))
+})
+
+test('many small files go in one request, each in or refused by itself', async (t) => {
+  const s = await serve(t)
+  s.batch = { files: 10, bytes: 1000 }
+  const source = s.make()
+  await source.hello()
+  assert.deepEqual(source.batch, s.batch)
+  s.add('taken.png', null, Buffer.from('old'), 'number')
+  const one = (name: string, content: string, exists: 'number' | 'refuse' = 'number', meta?: string) => ({ parent: null, file: upload(name, content), exists, meta: meta ? { file: upload(`${name}.meta`, meta), ending: '.meta', exists: 'refuse' as const } : null })
+  const broken = { ...one('gone.png', 'x'), file: upload('gone.png', 'x', { slice: async () => { throw new DOMException('It can not be read.', 'NotReadableError') } }) }
+  const files = [one('ö.png', 'abc'), broken, one('taken.png', 'new', 'refuse'), one('crate.fbx', 'crate', 'number', 'guid'), one('empty', '')]
+  let lost = true
+  s.drop = line => line.endsWith('/batch') && lost && !(lost = false)
+  const sent: number[] = []
+  const done = await source.uploadMany('c1', files, { progress: n => sent.push(n) })
+  assert.deepEqual(done.map(d => (d instanceof SourceError ? [d.kind, d.message] : [d.entry.name, d.meta && (d.meta as { name: string }).name])),
+    [['ö.png', null], ['unknown', 'It can not be read.'], ['exists', 'There is a file named taken.png already.'], ['crate.fbx', 'crate.fbx.meta'], ['empty', null]])
+  assert.deepEqual([...s.entries.values()].map(e => e.name), ['taken.png', 'ö.png', 'crate.fbx', 'crate.fbx.meta', 'empty'], 'sent twice, there once')
+  assert.equal(s.blobs.get((done[3] as { entry: { version: string } }).entry.version)!.toString(), 'crate')
+  assert.equal(s.asked.filter(a => a.endsWith('/batch')).length, 2)
+  assert.ok(sent.every(n => n >= 0))
+  const made = await source.folders('c1', null, ['A/B', 'A/C', 'A'])
+  assert.deepEqual(made.map(m => m.map(e => e.name)), [['A', 'B'], ['A', 'C'], ['A']])
 })
 
 test('large files go in pieces and go on after a broken connection', async (t) => {

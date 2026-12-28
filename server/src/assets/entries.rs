@@ -1,8 +1,10 @@
 //! What is in a collection: reading it, and everything that changes it without new bytes.
 
+use std::collections::HashSet;
+
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -36,13 +38,35 @@ pub async fn deleted(State(state): State<AppState>, who: Asker, Path(id): Path<S
 }
 
 #[derive(Deserialize)]
-pub struct Folders {
-    parent: Option<String>,
-    path: String,
+#[serde(untagged)]
+pub enum Folders {
+    One { parent: Option<String>, path: String },
+    Many { parent: Option<String>, paths: Vec<String> },
 }
 
-pub async fn folders(State(state): State<AppState>, who: Asker, Path(id): Path<String>, Input(new): Input<Folders>) -> ApiResult<Written> {
-    Ok(Json(act(&state, &who, move |w| w.folders(&w.need(&id, Access::Edit)?, new.parent, &new.path)).await?))
+/// One path answers its folders. Many, all of them or none, answer every folder once and, for each path, the ids of its own.
+pub async fn folders(State(state): State<AppState>, who: Asker, Path(id): Path<String>, asked: HeaderMap, Input(new): Input<Folders>) -> Result<Response, ApiError> {
+    let (parent, all) = match new {
+        Folders::One { parent, path } => {
+            let written = act(&state, &who, move |w| w.folders(&w.need(&id, Access::Edit)?, parent, &path)).await?;
+            return Ok(Json(written).into_response());
+        }
+        Folders::Many { parent, paths } => (parent, paths),
+    };
+    if all.len() > MAX_IDS {
+        return Err(ApiError::invalid(format!("That is {} folders at once. The most is {MAX_IDS}.", all.len())));
+    }
+    let made = act(&state, &who, move |w| {
+        let (mut seq, mut entries, mut seen, mut paths) = (w.need(&id, Access::Edit)?.seq, Vec::new(), HashSet::new(), Vec::with_capacity(all.len()));
+        for path in all {
+            let written = w.folders(&w.need(&id, Access::Edit)?, parent.clone(), &path)?;
+            seq = written.seq;
+            paths.push(written.entries.iter().map(|e| e.id.clone()).collect::<Vec<_>>());
+            entries.extend(written.entries.into_iter().filter(|e| seen.insert(e.id.clone())));
+        }
+        Ok(json!({ "seq": seq, "entries": entries, "paths": paths }))
+    });
+    long_json(&asked, made.await?).await
 }
 
 #[derive(Deserialize)]

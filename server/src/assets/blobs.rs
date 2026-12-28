@@ -4,12 +4,14 @@
 //! The database says which contents are in use. Between putting one in its place and naming it there, whoever does so holds
 //! `Assets::disk` to read; [`clear`] takes it to write, so nothing goes that is about to be named.
 
+use std::collections::{BTreeSet, HashSet};
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use axum::body::Bytes;
 use axum::http::StatusCode;
 use ring::digest::{Context, SHA256};
 use rusqlite::TransactionBehavior;
@@ -23,6 +25,8 @@ use crate::state::AppState;
 
 /// What is left for the database and everything else on the disk.
 const KEEP_FREE: u64 = 1 << 30;
+/// How many files are written at a time.
+const WRITERS: usize = 16;
 /// How many contents are looked at while nobody can add one.
 const AT_ONCE: usize = 500;
 
@@ -143,6 +147,50 @@ pub fn keep(state: &AppState, kind: Kind, bytes: &[u8]) -> Result<String, ApiErr
         let _ = std::fs::remove_file(file);
     }
     kept.map(|()| hash)
+}
+
+/// Do something with each of them, several at a time: a disk takes many small writes together far faster than in turn.
+fn side_by_side<T: Sync, R: Send>(all: &[T], f: impl Fn(&T) -> Result<R, ApiError> + Sync) -> Result<Vec<R>, ApiError> {
+    let share = all.len().div_ceil(WRITERS).max(1);
+    std::thread::scope(|s| {
+        let parts: Vec<_> = all.chunks(share).map(|part| s.spawn(|| part.iter().map(&f).collect::<Result<Vec<_>, _>>())).collect();
+        // All of them end before anything is said: whoever clears up after a failure is alone then.
+        let done: Vec<_> = parts.into_iter().map(|t| t.join().unwrap_or_else(|_| Err(ApiError::internal()))).collect();
+        done.into_iter().collect::<Result<Vec<_>, _>>().map(|parts| parts.into_iter().flatten().collect())
+    })
+}
+
+/// [`keep`] for many contents; their hashes, in the same order.
+pub fn keep_all(state: &AppState, contents: &[Bytes]) -> Result<Vec<String>, ApiError> {
+    let hashes = side_by_side(contents, |c| Ok(hex(ring::digest::digest(&SHA256, c).as_ref())))?;
+    let mut new: Vec<(String, &str, &Bytes)> = Vec::new();
+    let mut seen = HashSet::new();
+    let mut folders = BTreeSet::new();
+    for (hash, bytes) in hashes.iter().zip(contents).filter(|(hash, _)| seen.insert(hash.as_str())) {
+        let to = path(state, Kind::Blob, hash);
+        folders.extend(to.parent().map(Path::to_path_buf));
+        // One in its place was whole on the disk before it got there. Its name may still be on the way.
+        if std::fs::metadata(&to).map_or(true, |m| m.len() != bytes.len() as u64) {
+            new.push((id("tmp_"), hash, bytes));
+        }
+    }
+    let kept = side_by_side(&new, |(name, _, bytes)| {
+        let (mut out, _) = open_new(state, name)?;
+        out.write_all(bytes).and_then(|()| out.sync_all()).map_err(failed)
+    })
+    .and_then(|_| {
+        private_dir(&root(state).join(Kind::Blob.folder())).map_err(broken)?;
+        folders.iter().try_for_each(|f| private_dir(f)).map_err(broken)?;
+        new.iter().try_for_each(|(name, hash, _)| std::fs::rename(upload(state, name), path(state, Kind::Blob, hash))).map_err(failed)?;
+        let folders: Vec<_> = folders.iter().chain([&root(state).join(Kind::Blob.folder())]).cloned().collect();
+        side_by_side(&folders, |f| File::open(f).and_then(|d| d.sync_all()).map_err(broken))
+    });
+    if kept.is_err() {
+        for (name, ..) in &new {
+            let _ = std::fs::remove_file(upload(state, name));
+        }
+    }
+    kept.map(|_| hashes)
 }
 
 /* ---------- clearing away ---------- */

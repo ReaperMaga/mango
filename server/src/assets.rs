@@ -3,6 +3,7 @@
 //! The database holds everything but the contents, which are on the disk (`blobs`). What someone may do is asked inside the
 //! transaction that does it, and for a file once its bytes are there: a request held back does not outlive its sender's rights.
 
+mod batch;
 mod blobs;
 mod collections;
 mod entries;
@@ -98,12 +99,13 @@ pub fn router() -> Router<AppState> {
         .route("/api/assets/collections/{collection}/entries", get(entries::list))
         .route("/api/assets/collections/{collection}/changes", get(entries::changes))
         .route("/api/assets/collections/{collection}/deleted", get(entries::deleted))
-        .route("/api/assets/collections/{collection}/folders", post(entries::folders))
+        .route("/api/assets/collections/{collection}/folders", post(entries::folders).layer(long()))
         .route("/api/assets/collections/{collection}/move", post(entries::relocate).layer(long()))
         .route("/api/assets/collections/{collection}/delete", post(entries::delete).layer(long()))
         .route("/api/assets/collections/{collection}/restore", post(entries::restore).layer(long()))
         .route("/api/assets/collections/{collection}/thumbs", post(look::thumbs))
         .route("/api/assets/collections/{collection}/files", put(files::add))
+        .route("/api/assets/collections/{collection}/batch", put(batch::add))
         .route("/api/assets/collections/{collection}/uploads", post(uploads::begin))
         .route("/api/assets/uploads/{upload}", put(uploads::piece).get(uploads::received).delete(uploads::give_up))
         .route("/api/assets/uploads/{upload}/finish", post(uploads::finish))
@@ -250,6 +252,8 @@ struct Work<'a> {
     me: Person,
     now: i64,
     news: Vec<Event>,
+    /// How many more fit into a collection, once that was asked: counting them takes a while in a large one.
+    room: Option<(String, i64)>,
 }
 
 /// Do something for whoever asks, all of it or nothing.
@@ -261,9 +265,17 @@ where
     let (who, events) = (who.clone(), state.assets.events.clone());
     db(state, move |c| {
         let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let mut work = Work { me: who.still(&tx)?, c: &tx, now: now_ms(), news: Vec::new() };
+        let mut work = Work { me: who.still(&tx)?, c: &tx, now: now_ms(), news: Vec::new(), room: None };
         let value = f(&mut work)?;
-        let news = work.news;
+        let mut news = work.news;
+        // Of many writes in a row only the last says something.
+        news.dedup_by(|next, last| match (&*next, &*last) {
+            (Event::Entries { collection: a, .. }, Event::Entries { collection: b, .. }) if a == b => {
+                std::mem::swap(next, last);
+                true
+            }
+            _ => false,
+        });
         tx.commit()?;
         // Still holding the database, so streams hear of writes in the order they were made.
         for event in news {
@@ -308,7 +320,7 @@ fn hello_of(me: &Person) -> Value {
         "protocol": 1,
         "server": concat!("mango-cloud ", env!("CARGO_PKG_VERSION")),
         "me": me,
-        "limits": { "file": MAX_FILE, "small": MAX_BODY, "chunk": MAX_BODY },
+        "limits": { "file": MAX_FILE, "small": MAX_BODY, "chunk": MAX_BODY, "batch": { "files": batch::MAX_FILES, "bytes": batch::MAX_BYTES } },
     })
 }
 

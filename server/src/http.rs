@@ -35,10 +35,12 @@ const WHOLE_BODY_TIMEOUT: Duration = Duration::from_secs(60);
 /// The largest body, for everything but [`LONG_BODIES`]: strangers may send these.
 const MAX_BODY: usize = 64 << 10;
 /// Routes with bodies of any size a limit of their own allows. They ask who is asking once more when the body is there.
-const LONG_BODIES: [&str; 8] = [
+const LONG_BODIES: [&str; 10] = [
     "/api/call/{command}",
     "/planner/v1/write",
     "/api/assets/collections/{collection}/files",
+    "/api/assets/collections/{collection}/batch",
+    "/api/assets/collections/{collection}/folders",
     "/api/assets/collections/{collection}/move",
     "/api/assets/collections/{collection}/delete",
     "/api/assets/collections/{collection}/restore",

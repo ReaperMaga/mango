@@ -1,4 +1,4 @@
-/* Built from src/ by `pnpm plugins:build`. Do not edit. 7f0cdf14c23022585492dc90393f09f9 */
+/* Built from src/ by `pnpm plugins:build`. Do not edit. dc2daab8e6c29fe842a04e938ee3fb88 */
 
 let active = null
 
@@ -3808,7 +3808,10 @@ var __plugin = (function(exports, vue) {
 		};
 	}
 	// plugins/asset-browser/src/store/uploads.ts
-	/** Files on their way into a collection: three small ones at a time and a large one beside them, going on while the person does something else. */
+	/**
+	* Files on their way into a collection: small ones many in a request where the place takes that, three requests at a time, and a large
+	* one beside them, going on while the person does something else.
+	*/
 	var EMPTY = {
 		items: [],
 		active: false,
@@ -3913,12 +3916,146 @@ var __plugin = (function(exports, vue) {
 		function pump() {
 			for (const size of ["small", "large"]) while (going[size] < room[size] && queues[size].length) {
 				const job = queues[size].shift();
-				if (job.item.state === "waiting" && jobs.get(job.item.id) === job) send(job, size);
+				if (!waits(job)) continue;
+				const batch = size === "small" ? withOthers(job) : [job];
+				if (batch.length > 1) sendMany(batch);
+				else send(job, size);
 			}
+		}
+		const waits = (job) => job.item.state === "waiting" && jobs.get(job.item.id) === job;
+		const partsOf = (job) => job.meta ? 2 : 1;
+		/** The job and those behind it that go in the same request. */
+		function withOthers(first) {
+			const batch = [first];
+			const source = options.sourceOf(first.item.key);
+			const most = source?.uploadMany && source.batch;
+			const fits = (job) => !job.alone && !job.landed && job.item.key === first.item.key;
+			if (!most || !fits(first)) return batch;
+			let files = partsOf(first);
+			let bytes = first.item.size;
+			for (const queue = queues.small; queue.length;) {
+				const job = queue[0];
+				if (waits(job)) {
+					if (!fits(job) || files + partsOf(job) > most.files || bytes + job.item.size > most.bytes) break;
+					files += partsOf(job);
+					bytes += job.item.size;
+					batch.push(job);
+				}
+				queue.shift();
+			}
+			return batch;
 		}
 		function release(job) {
 			job.file.release?.();
 			job.meta?.release?.();
+		}
+		const idOf = (key) => key.slice(key.indexOf(":") + 1);
+		function arrive(key, entry) {
+			const there = arrived.get(key);
+			if (there) there.push(entry);
+			else arrived.set(key, [entry]);
+		}
+		function landed(job, entry) {
+			moved += Math.max(0, job.item.size - job.sent);
+			job.sent = job.item.size;
+			set(job, {
+				state: "done",
+				entry: entry.id
+			});
+		}
+		function fail(job, e) {
+			job.sent = 0;
+			set(job, {
+				state: "failed",
+				error: messageOf$4(e)
+			});
+			if (e instanceof SourceError && (e.kind === "full" || e.kind === "refused")) {
+				for (const other of jobs.values()) if (other.item.state === "waiting" && other.item.key === job.item.key) set(other, {
+					state: "failed",
+					error: messageOf$4(e)
+				});
+			}
+		}
+		const metaError = (e) => new SourceError(e instanceof SourceError ? e.kind : "unknown", words.metaFailed(messageOf$4(e)));
+		/** Many small ones in one request. It is given up once every one of them was cancelled. */
+		async function sendMany(batch) {
+			going.small++;
+			const { key } = batch[0].item;
+			const all = new AbortController();
+			let left = batch.length;
+			for (const job of batch) {
+				job.abort = new AbortController();
+				job.abort.signal.addEventListener("abort", () => {
+					if (!--left) all.abort(cancelled());
+				});
+				set(job, {
+					state: "going",
+					error: null
+				});
+			}
+			/** They count as sent one after another, as they are in the request. */
+			let at = 0;
+			let before = 0;
+			const progress = (done) => {
+				for (; at < batch.length; at++) {
+					const job = batch[at];
+					const sent = Math.min(job.item.size, Math.max(0, done - before));
+					moved += Math.max(0, sent - job.sent);
+					if (jobs.has(job.item.id)) job.sent = sent;
+					if (sent < job.item.size) break;
+					before += job.item.size;
+				}
+				touch();
+			};
+			try {
+				const source = options.sourceOf(key);
+				if (!source?.uploadMany) throw new SourceError("offline", words.noPlace);
+				const files = batch.map(({ parent, file, exists, meta, metaExists }) => ({
+					parent,
+					file,
+					exists,
+					meta: meta && {
+						file: meta,
+						ending: ".meta",
+						exists: metaExists
+					}
+				}));
+				const done = await source.uploadMany(idOf(key), files, {
+					signal: all.signal,
+					progress
+				});
+				batch.forEach((job, i) => settle(job, done[i]));
+			} catch (e) {
+				const alone = !(e instanceof SourceError) || e.kind === "invalid" || e.kind === "unknown" || e.kind === "gone";
+				for (const job of batch) {
+					if (job.abort.signal.aborted) continue;
+					if (!alone) fail(job, e);
+					else {
+						job.alone = true;
+						job.sent = 0;
+						set(job, { state: "waiting" });
+					}
+				}
+				if (alone) queues.small.unshift(...batch.filter(waits));
+			} finally {
+				going.small--;
+				for (const job of batch) {
+					job.abort = null;
+					if (!waits(job)) release(job);
+				}
+				pump();
+			}
+		}
+		function settle(job, done) {
+			const { key } = job.item;
+			const gone = job.abort.signal.aborted;
+			if (done instanceof SourceError) return gone ? void 0 : fail(job, done);
+			arrive(key, done.entry);
+			if (done.meta && !(done.meta instanceof SourceError)) arrive(key, done.meta);
+			if (gone) return touch();
+			job.landed = done.entry;
+			if (done.meta instanceof SourceError && done.meta.kind !== "exists") fail(job, metaError(done.meta));
+			else landed(job, done.entry);
 		}
 		async function send(job, size) {
 			going[size]++;
@@ -3931,12 +4068,7 @@ var __plugin = (function(exports, vue) {
 				const { key } = job.item;
 				const source = options.sourceOf(key);
 				if (!source) throw new SourceError("offline", words.noPlace);
-				const id = key.slice(key.indexOf(":") + 1);
-				const arrive = (entry) => {
-					const there = arrived.get(key);
-					if (there) there.push(entry);
-					else arrived.set(key, [entry]);
-				};
+				const id = idOf(key);
 				job.landed ??= await source.upload(id, job.parent, job.file, job.exists, {
 					signal: abort.signal,
 					progress(done) {
@@ -3946,34 +4078,18 @@ var __plugin = (function(exports, vue) {
 						touch();
 					}
 				});
-				arrive(job.landed);
+				arrive(key, job.landed);
 				if (job.meta) try {
-					arrive(await source.upload(id, job.landed.parent, {
+					arrive(key, await source.upload(id, job.landed.parent, {
 						...job.meta,
 						name: job.landed.name + META
 					}, job.metaExists));
 				} catch (e) {
-					if (!(e instanceof SourceError) || e.kind !== "exists") throw new SourceError(e instanceof SourceError ? e.kind : "unknown", words.metaFailed(messageOf$4(e)));
+					if (!(e instanceof SourceError) || e.kind !== "exists") throw metaError(e);
 				}
-				moved += Math.max(0, job.item.size - job.sent);
-				job.sent = job.item.size;
-				set(job, {
-					state: "done",
-					entry: job.landed.id
-				});
+				landed(job, job.landed);
 			} catch (e) {
-				if (abort.signal.aborted) return;
-				job.sent = 0;
-				set(job, {
-					state: "failed",
-					error: messageOf$4(e)
-				});
-				if (e instanceof SourceError && (e.kind === "full" || e.kind === "refused")) {
-					for (const other of jobs.values()) if (other.item.state === "waiting" && other.item.key === job.item.key) set(other, {
-						state: "failed",
-						error: messageOf$4(e)
-					});
-				}
+				if (!abort.signal.aborted) fail(job, e);
 			} finally {
 				going[size]--;
 				job.abort = null;
@@ -4064,11 +4180,19 @@ var __plugin = (function(exports, vue) {
 			const above = /* @__PURE__ */ new Set();
 			for (const path of needed) for (let at = path.lastIndexOf("/"); at > 0; at = path.lastIndexOf("/", at - 1)) above.add(path.slice(0, at));
 			const deepest = [...missing.keys()].filter((p) => needed.has(p) && !above.has(p));
-			for (const lower of deepest) {
-				const made = await source.folder(key.slice(key.indexOf(":") + 1), parent, missing.get(lower));
-				options.apply(key, made);
+			const know = (lower, made) => {
 				const names = lower.split("/");
 				made.slice(-names.length).forEach((e, i, all) => folders.set(names.slice(0, names.length - all.length + i + 1).join("/"), e.id));
+			};
+			if (source.uploadMany) await source.hello?.().catch(() => {});
+			if (source.folders && source.batch && deepest.length > 1) {
+				const made = await source.folders(idOf(key), parent, deepest.map((lower) => missing.get(lower)));
+				options.apply(key, made.flat());
+				made.forEach((entries, i) => know(deepest[i], entries));
+			} else for (const lower of deepest) {
+				const made = await source.folder(idOf(key), parent, missing.get(lower));
+				options.apply(key, made);
+				know(lower, made);
 			}
 			/** What is not sent is not waited for either. */
 			const using = /* @__PURE__ */ new Set();
@@ -4089,6 +4213,7 @@ var __plugin = (function(exports, vue) {
 						entry: null
 					},
 					landed: null,
+					alone: false,
 					abort: null,
 					sent: 0
 				};
@@ -14872,6 +14997,7 @@ onDown(e) {
 		/** Names of the people heard of so far: a changed entry says only who by id. */
 		names = /* @__PURE__ */ new Map();
 		greeting = null;
+		batch = null;
 		renewing = null;
 		/** Uploads that broke for good: tried again, they go on where they were. */
 		broken = /* @__PURE__ */ new WeakMap();
@@ -14919,6 +15045,11 @@ onDown(e) {
 				const me = isObject(a.me) ? a.me : {};
 				const limits = isObject(a.limits) ? a.limits : {};
 				const small = count$1(limits.small) || 8 * MIB;
+				const many = isObject(limits.batch) ? limits.batch : {};
+				this.batch = count$1(many.files) > 1 && count$1(many.bytes) ? {
+					files: count$1(many.files),
+					bytes: count$1(many.bytes)
+				} : null;
 				this.names.set(text$4(me.id), text$4(me.name));
 				return {
 					server: text$4(a.server),
@@ -14932,7 +15063,8 @@ onDown(e) {
 						file: count$1(limits.file) || 4096 * MIB,
 						small,
 						chunk: count$1(limits.chunk) || small
-					}
+					},
+					batch: this.batch
 				};
 			});
 			this.greeting.catch(() => {
@@ -14990,6 +15122,21 @@ onDown(e) {
 				parent,
 				path
 			} }));
+		}
+		async folders(id, parent, paths) {
+			const out = [];
+			for (let at = 0; at < paths.length;) {
+				const some = [];
+				for (let room = 4e5; at < paths.length && some.length < 1e3 && (!some.length || room > 3 * paths[at].length); room -= 3 * paths[at++].length + 3) some.push(paths[at]);
+				const a = await this.call("POST", `/collections/${enc(id)}/folders`, { json: {
+					parent,
+					paths: some
+				} });
+				const made = new Map(this.entriesOf(a).map((e) => [e.id, e]));
+				if (!Array.isArray(a.paths) || a.paths.length !== some.length) throw new SourceError("unknown", words.strange);
+				for (const ids of a.paths) out.push((Array.isArray(ids) ? ids : []).flatMap((i) => made.get(text$4(i)) ?? []));
+			}
+			return out;
 		}
 		async rename(_id, entry, name) {
 			return this.entryOf(await this.call("PATCH", `/entries/${enc(entry)}`, { json: { name } }));
@@ -15131,6 +15278,51 @@ onDown(e) {
 				if (!offline(e) || ++failed >= this.tries) throw e;
 				await this.backoff(failed, t.signal);
 			}
+		}
+		async uploadMany(id, files, t = {}) {
+			/** All of it is read first: one that can't be read any more fails alone, and not the request it is in. */
+			const read = async (file) => (await cut(file, 0, file.size)).arrayBuffer();
+			const bytes = await Promise.all(files.map((f) => Promise.all([read(f.file), f.meta ? read(f.meta.file) : null]).catch((e) => unreadable(e))));
+			checkAborted(t.signal);
+			const going = files.filter((_, i) => !(bytes[i] instanceof SourceError));
+			const parts = bytes.flatMap((b) => b instanceof SourceError ? [] : b.filter((part) => part !== null));
+			const size = parts.reduce((n, b) => n + b.byteLength, 0);
+			const send = (again) => {
+				const head = new TextEncoder().encode(JSON.stringify({
+					again,
+					files: going.map(({ parent, file, exists, meta }) => ({
+						parent,
+						name: file.name,
+						size: file.size,
+						exists,
+						beside: meta && {
+							ending: meta.ending,
+							size: meta.file.size,
+							exists: meta.exists
+						}
+					}))
+				}));
+				const length = /* @__PURE__ */ new DataView(/* @__PURE__ */ new ArrayBuffer(4));
+				length.setUint32(0, head.length);
+				const before = 4 + head.length;
+				return this.send(`/collections/${enc(id)}/batch`, new Blob([
+					length.buffer,
+					head,
+					...parts
+				]), t.signal, (n) => t.progress?.(Math.max(0, n - before), size));
+			};
+			let failed = 0;
+			const answer = going.length ? list((await this.insist(() => send(failed++ > 0), t.signal)).files) : [];
+			if (answer.length !== going.length) throw new SourceError("unknown", words.strange);
+			const told = (a) => isObject(a.entry) && !isObject(a.error) ? this.entryOf(a.entry) : errorIn(a, 0);
+			const done = answer.map((a) => {
+				const entry = told(a);
+				return entry instanceof SourceError ? entry : {
+					entry,
+					meta: isObject(a.beside) ? told(a.beside) : null
+				};
+			});
+			return bytes.map((b) => b instanceof SourceError ? b : done.shift());
 		}
 		async isSame(there, body) {
 			if (count$1(there.size) !== body.size) return false;
@@ -15510,10 +15702,15 @@ onDown(e) {
 	}
 	function errorOf$1(status, body) {
 		const answer = parsed(body);
-		const error = isObject(answer) && isObject(answer.error) ? answer.error : {};
-		const code = text$4(error.code);
-		return new CloudError(kindOfAnswer(status, code), text$4(error.message) || (status === 413 ? words.tooLarge : words.answered(status)), status, code, isObject(answer) ? answer : {});
+		return errorIn(isObject(answer) ? answer : {}, status);
 	}
+	/** The error in an answer. `status` 0: it is about one of many, and only its code says what it is. */
+	function errorIn(answer, status) {
+		const error = isObject(answer.error) ? answer.error : {};
+		const code = text$4(error.code);
+		return new CloudError(status ? kindOfAnswer(status, code) : code === "exists" ? "exists" : /^no_/.test(code) ? "gone" : code === "not_allowed" ? "refused" : "invalid", text$4(error.message) || (status === 413 ? words.tooLarge : status ? words.answered(status) : words.strange), status, code, answer);
+	}
+	var unreadable = (e) => e instanceof SourceError ? e : new SourceError("unknown", e instanceof Error ? e.message : String(e));
 	/** The bytes from the disk; a file someone is still writing may have become shorter. */
 	async function cut(file, at, length) {
 		const blob = length ? await file.slice(at, length) : new Blob([]);

@@ -22,6 +22,14 @@ impl ApiError {
     pub fn with(self, name: &'static str, value: Value) -> Self {
         Self { beside: Some((name, value)), ..self }
     }
+    /// What is answered, without the status.
+    pub fn body(self) -> Value {
+        let mut body = json!({ "error": { "code": self.code, "message": self.message } });
+        if let Some((name, value)) = self.beside {
+            body[name] = value;
+        }
+        body
+    }
     pub fn invalid(message: impl Into<String>) -> Self {
         Self::new(StatusCode::BAD_REQUEST, "invalid", message)
     }
@@ -45,11 +53,7 @@ impl From<String> for ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let mut body = json!({ "error": { "code": self.code, "message": self.message } });
-        if let Some((name, value)) = self.beside {
-            body[name] = value;
-        }
-        (self.status, Json(body)).into_response()
+        (self.status, Json(self.body())).into_response()
     }
 }
 

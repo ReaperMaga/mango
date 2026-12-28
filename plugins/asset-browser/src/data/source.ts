@@ -56,6 +56,10 @@ export type SourceEvent =
 
 export interface SourceStatus { online: boolean; message: string | null }
 
+/** A small file that is sent with others. `meta` goes right after it, under the name the file got there and its own ending. */
+export interface BatchFile { parent: string | null; file: UploadFile; exists: Exists; meta: { file: UploadFile; ending: string; exists: Exists } | null }
+export interface BatchDone { entry: Entry; meta: Entry | SourceError | null }
+
 export interface AssetSource {
   readonly place: PlaceId
   status(): SourceStatus
@@ -80,6 +84,8 @@ export interface AssetSource {
 
   /** Makes what is missing of `path` under `parent`; the folders of that path, the last one last. */
   folder(id: string, parent: string | null, path: string): Promise<Entry[]>
+  /** The same for many paths, all or none: the folders of each. For places with a `batch`. */
+  folders?(id: string, parent: string | null, paths: readonly string[]): Promise<Entry[][]>
   rename(id: string, entry: string, name: string): Promise<Entry>
   /** Several in one go, all or none; missing where a place renames only one at a time. */
   renameAll?(id: string, of: readonly { entry: string; name: string }[]): Promise<Entry[]>
@@ -92,6 +98,10 @@ export interface AssetSource {
   } | null
 
   upload(id: string, parent: string | null, file: UploadFile, exists: Exists, t?: Transfer): Promise<Entry>
+  /** How many files, and bytes of them, `uploadMany` takes at once. Missing or null: they go one by one. Known once `hello` was answered. */
+  readonly batch?: { readonly files: number; readonly bytes: number } | null
+  /** What became of each, in their order: one that is refused holds back no other. Rejects when nobody knows of any. */
+  uploadMany?(id: string, files: readonly BatchFile[], t?: Transfer): Promise<(BatchDone | SourceError)[]>
   /** The whole content of the entry's version (or another one of it). */
   read(id: string, entry: Entry, t?: Transfer & { version?: string }): Promise<Blob>
   /** Some of the bytes of a file that is read as it is needed, `length` of them from `at` on (fewer at its end). */

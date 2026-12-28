@@ -1,10 +1,13 @@
-/** Files on their way into a collection: three small ones at a time and a large one beside them, going on while the person does something else. */
+/**
+ * Files on their way into a collection: small ones many in a request where the place takes that, three requests at a time, and a large
+ * one beside them, going on while the person does something else.
+ */
 
 import { shallowRef, type ShallowRef } from 'vue'
 import type { Entry, Exists } from '../model.ts'
 import { numbered } from '../data/paths.ts'
 import { cancelled } from '../data/shape.ts'
-import { SourceError, type AssetSource, type UploadFile } from '../data/source.ts'
+import { SourceError, type AssetSource, type BatchDone, type UploadFile } from '../data/source.ts'
 import { META, ownerName } from './companions.ts'
 import type { Contents } from './contents.ts'
 import { words } from './words.ts'
@@ -67,6 +70,8 @@ interface Job {
   landed: Entry | null
   /** A folder's `.meta`: nobody is told of it unless it fails. */
   quiet: boolean
+  /** A request with others failed: it goes by itself now. */
+  alone: boolean
   abort: AbortController | null
   sent: number
 }
@@ -159,14 +164,136 @@ export function createUploads(options: UploadsOptions): Uploads {
     for (const size of ['small', 'large'] as const) {
       while (going[size] < room[size] && queues[size].length) {
         const job = queues[size].shift()!
-        if (job.item.state === 'waiting' && jobs.get(job.item.id) === job) void send(job, size)
+        if (!waits(job)) continue
+        const batch = size === 'small' ? withOthers(job) : [job]
+        if (batch.length > 1) void sendMany(batch)
+        else void send(job, size)
       }
     }
+  }
+
+  const waits = (job: Job) => job.item.state === 'waiting' && jobs.get(job.item.id) === job
+  const partsOf = (job: Job) => (job.meta ? 2 : 1)
+
+  /** The job and those behind it that go in the same request. */
+  function withOthers(first: Job): Job[] {
+    const batch = [first]
+    const source = options.sourceOf(first.item.key)
+    const most = source?.uploadMany && source.batch
+    const fits = (job: Job) => !job.alone && !job.landed && job.item.key === first.item.key
+    if (!most || !fits(first)) return batch
+    let files = partsOf(first)
+    let bytes = first.item.size
+    for (const queue = queues.small; queue.length;) {
+      const job = queue[0]!
+      if (waits(job)) {
+        if (!fits(job) || files + partsOf(job) > most.files || bytes + job.item.size > most.bytes) break
+        files += partsOf(job)
+        bytes += job.item.size
+        batch.push(job)
+      }
+      queue.shift()
+    }
+    return batch
   }
 
   function release(job: Job) {
     job.file.release?.()
     job.meta?.release?.()
+  }
+
+  const idOf = (key: string) => key.slice(key.indexOf(':') + 1)
+
+  function arrive(key: string, entry: Entry) {
+    const there = arrived.get(key)
+    if (there) there.push(entry)
+    else arrived.set(key, [entry])
+  }
+
+  function landed(job: Job, entry: Entry) {
+    moved += Math.max(0, job.item.size - job.sent)
+    job.sent = job.item.size
+    set(job, { state: 'done', entry: entry.id })
+  }
+
+  function fail(job: Job, e: unknown) {
+    job.sent = 0
+    set(job, { state: 'failed', error: messageOf(e) })
+    // No room there, or no longer allowed: the others would only find out one by one.
+    if (e instanceof SourceError && (e.kind === 'full' || e.kind === 'refused')) {
+      for (const other of jobs.values()) if (other.item.state === 'waiting' && other.item.key === job.item.key) set(other, { state: 'failed', error: messageOf(e) })
+    }
+  }
+
+  const metaError = (e: unknown) => new SourceError(e instanceof SourceError ? e.kind : 'unknown', words.metaFailed(messageOf(e)))
+
+  /** Many small ones in one request. It is given up once every one of them was cancelled. */
+  async function sendMany(batch: Job[]) {
+    going.small++
+    const { key } = batch[0]!.item
+    const all = new AbortController()
+    let left = batch.length
+    for (const job of batch) {
+      job.abort = new AbortController()
+      job.abort.signal.addEventListener('abort', () => { if (!--left) all.abort(cancelled()) })
+      set(job, { state: 'going', error: null })
+    }
+    /** They count as sent one after another, as they are in the request. */
+    let at = 0
+    let before = 0
+    const progress = (done: number) => {
+      for (; at < batch.length; at++) {
+        const job = batch[at]!
+        const sent = Math.min(job.item.size, Math.max(0, done - before))
+        moved += Math.max(0, sent - job.sent)
+        if (jobs.has(job.item.id)) job.sent = sent
+        if (sent < job.item.size) break
+        before += job.item.size
+      }
+      touch()
+    }
+    try {
+      const source = options.sourceOf(key)
+      if (!source?.uploadMany) throw new SourceError('offline', words.noPlace)
+      const files = batch.map(({ parent, file, exists, meta, metaExists }) => ({ parent, file, exists, meta: meta && { file: meta, ending: META, exists: metaExists } }))
+      const done = await source.uploadMany(idOf(key), files, { signal: all.signal, progress })
+      batch.forEach((job, i) => settle(job, done[i]!))
+    } catch (e) {
+      // It may be one of them, or that the place does not take many after all.
+      const alone = !(e instanceof SourceError) || e.kind === 'invalid' || e.kind === 'unknown' || e.kind === 'gone'
+      for (const job of batch) {
+        if (job.abort!.signal.aborted) continue
+        if (!alone) fail(job, e)
+        else {
+          job.alone = true
+          job.sent = 0
+          set(job, { state: 'waiting' })
+        }
+      }
+      if (alone) queues.small.unshift(...batch.filter(waits))
+    } finally {
+      going.small--
+      for (const job of batch) {
+        job.abort = null
+        // Those that go by themselves now still need theirs.
+        if (!waits(job)) release(job)
+      }
+      pump()
+    }
+  }
+
+  function settle(job: Job, done: BatchDone | SourceError) {
+    const { key } = job.item
+    // One that was cancelled too late is there all the same, and shows.
+    const gone = job.abort!.signal.aborted
+    if (done instanceof SourceError) return gone ? undefined : fail(job, done)
+    arrive(key, done.entry)
+    if (done.meta && !(done.meta instanceof SourceError)) arrive(key, done.meta)
+    if (gone) return touch()
+    job.landed = done.entry
+    // One is there already, and stays.
+    if (done.meta instanceof SourceError && done.meta.kind !== 'exists') fail(job, metaError(done.meta))
+    else landed(job, done.entry)
   }
 
   async function send(job: Job, size: 'small' | 'large') {
@@ -177,12 +304,7 @@ export function createUploads(options: UploadsOptions): Uploads {
       const { key } = job.item
       const source = options.sourceOf(key)
       if (!source) throw new SourceError('offline', words.noPlace)
-      const id = key.slice(key.indexOf(':') + 1)
-      const arrive = (entry: Entry) => {
-        const there = arrived.get(key)
-        if (there) there.push(entry)
-        else arrived.set(key, [entry])
-      }
+      const id = idOf(key)
       job.landed ??= await source.upload(id, job.parent, job.file, job.exists, {
         signal: abort.signal,
         progress(done) {
@@ -192,27 +314,19 @@ export function createUploads(options: UploadsOptions): Uploads {
           touch()
         },
       })
-      arrive(job.landed)
+      arrive(key, job.landed)
       if (job.meta) {
         // Even when it is cancelled now: the file is there, and must not be without it.
         try {
-          arrive(await source.upload(id, job.landed.parent, { ...job.meta, name: job.landed.name + META }, job.metaExists))
+          arrive(key, await source.upload(id, job.landed.parent, { ...job.meta, name: job.landed.name + META }, job.metaExists))
         } catch (e) {
           // One is there already, and stays.
-          if (!(e instanceof SourceError) || e.kind !== 'exists') throw new SourceError(e instanceof SourceError ? e.kind : 'unknown', words.metaFailed(messageOf(e)))
+          if (!(e instanceof SourceError) || e.kind !== 'exists') throw metaError(e)
         }
       }
-      moved += Math.max(0, job.item.size - job.sent)
-      job.sent = job.item.size
-      set(job, { state: 'done', entry: job.landed.id })
+      landed(job, job.landed)
     } catch (e) {
-      if (abort.signal.aborted) return
-      job.sent = 0
-      set(job, { state: 'failed', error: messageOf(e) })
-      // No room there, or no longer allowed: the others would only find out one by one.
-      if (e instanceof SourceError && (e.kind === 'full' || e.kind === 'refused')) {
-        for (const other of jobs.values()) if (other.item.state === 'waiting' && other.item.key === job.item.key) set(other, { state: 'failed', error: messageOf(e) })
-      }
+      if (!abort.signal.aborted) fail(job, e)
     } finally {
       going[size]--
       job.abort = null
@@ -294,11 +408,22 @@ export function createUploads(options: UploadsOptions): Uploads {
     const above = new Set<string>()
     for (const path of needed) for (let at = path.lastIndexOf('/'); at > 0; at = path.lastIndexOf('/', at - 1)) above.add(path.slice(0, at))
     const deepest = [...missing.keys()].filter(p => needed.has(p) && !above.has(p))
-    for (const lower of deepest) {
-      const made = await source.folder(key.slice(key.indexOf(':') + 1), parent, missing.get(lower)!)
-      options.apply(key, made)
+    const know = (lower: string, made: Entry[]) => {
       const names = lower.split('/')
       made.slice(-names.length).forEach((e, i, all) => folders.set(names.slice(0, names.length - all.length + i + 1).join('/'), e.id))
+    }
+    // How many go in one request is known then. Without an answer they go one by one, and say themselves what is wrong.
+    if (source.uploadMany) await source.hello?.().catch(() => {})
+    if (source.folders && source.batch && deepest.length > 1) {
+      const made = await source.folders(idOf(key), parent, deepest.map(lower => missing.get(lower)!))
+      options.apply(key, made.flat())
+      made.forEach((entries, i) => know(deepest[i]!, entries))
+    } else {
+      for (const lower of deepest) {
+        const made = await source.folder(idOf(key), parent, missing.get(lower)!)
+        options.apply(key, made)
+        know(lower, made)
+      }
     }
 
     /** What is not sent is not waited for either. */
@@ -310,6 +435,7 @@ export function createUploads(options: UploadsOptions): Uploads {
         ...of,
         item: { id, key, name: of.file.name, folder: [contents.folderPath(parent), folder].filter(Boolean).join('/'), size, state: 'waiting', sent: 0, error: null, entry: null },
         landed: null,
+        alone: false,
         abort: null,
         sent: 0,
       }

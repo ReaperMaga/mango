@@ -5,7 +5,7 @@
  */
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { SourceError } from '../plugins/asset-browser/src/data/source.ts'
+import { SourceError, type BatchDone, type BatchFile, type Transfer } from '../plugins/asset-browser/src/data/source.ts'
 import { createCollections } from '../plugins/asset-browser/src/store/collections.ts'
 import { createContent } from '../plugins/asset-browser/src/store/content.ts'
 import { createThumbs, type ThumbsOptions } from '../plugins/asset-browser/src/store/thumbs.ts'
@@ -47,6 +47,87 @@ test('uploads: folders once, three small and one large at a time', async (t) => 
   assert.equal(contents.folderPath(contents.search('s0')[0]!.parent), 'Props/New/Deep')
   uploads.clear()
   assert.equal(uploads.state.value.items.length, 0)
+})
+
+test('uploads: where a place takes many at once, small ones share a request', async (t) => {
+  const { source, store, contents } = await setUp(t, [folder('p', null, 'Props')])
+  const uploads = createUploads({ ...store, largeFrom: 50, tickMs: 5 })
+  t.after(() => uploads.dispose())
+  const sent: string[][] = []
+  let refuse: ((names: string[]) => SourceError | null) | null = null
+  let gate: Promise<void> | null = null
+  Object.assign(source, {
+    batch: { files: 5, bytes: 40 },
+    async uploadMany(id: string, files: readonly BatchFile[], tr: Transfer = {}) {
+      const names = files.map(f => f.file.name)
+      sent.push(names)
+      if (gate) await Promise.race([gate, new Promise((_, no) => tr.signal!.addEventListener('abort', () => no(new SourceError('cancelled', ''))))])
+      const no = refuse?.(names)
+      if (no) throw no
+      tr.progress?.(3, 100)
+      return Promise.all(files.map(async (f): Promise<BatchDone | SourceError> => {
+        if (f.file.name === 'bad') return new SourceError('invalid', 'Bad name.')
+        const entry = await source.upload(id, f.parent, f.file, f.exists)
+        return { entry, meta: f.meta && (f.file.name === 'c' ? new SourceError('exists', 'There.') : await source.upload(id, f.parent, { ...f.meta.file, name: entry.name + f.meta.ending }, f.meta.exists)) }
+      }))
+    },
+  })
+  // Three files and two of their .meta are five; the large one and what does not fit go on their own.
+  await uploads.add(G, null, [upload('a', 'x'), upload('a.meta', 'm'), upload('big', 'x'.repeat(60)), upload('b', 'x'), upload('c', 'x'), upload('c.meta', 'm'), upload('bad', 'x'), upload('d', 'xx'), upload('wide', 'x'.repeat(39))], never)
+  await until(() => !uploads.state.value.active)
+  assert.deepEqual(sent, [['a', 'b', 'c'], ['bad', 'd']])
+  assert.deepEqual(uploads.state.value.items.map(i => [i.name, i.state, i.error]), [['a', 'done', null], ['big', 'done', null], ['b', 'done', null], ['c', 'done', null], ['bad', 'failed', 'Bad name.'], ['d', 'done', null], ['wide', 'done', null]])
+  assert.equal(uploads.state.value.sent, uploads.state.value.total - 1, 'all but the bad one')
+  uploads.clear()
+
+  // A request that fails as a whole: each by itself then, so that one can't hold back the others.
+  sent.length = 0
+  refuse = names => (names.length > 1 ? new SourceError('unknown', 'It broke.') : null)
+  await uploads.add(G, null, ['p', 'q', 'r'].map(n => upload(n, n)), never)
+  await until(() => !uploads.state.value.active)
+  assert.deepEqual([sent, uploads.state.value.done], [[['p', 'q', 'r']], 3])
+  uploads.clear()
+  // Without a connection all of them wait for another try.
+  refuse = () => new SourceError('offline', 'Offline.')
+  await uploads.add(G, null, ['s', 't'].map(n => upload(n, n)), never)
+  await until(() => !uploads.state.value.active)
+  assert.deepEqual(uploads.state.value.items.map(i => i.error), ['Offline.', 'Offline.'])
+  refuse = null
+  uploads.retry()
+  await until(() => uploads.state.value.done === 2)
+  uploads.clear()
+
+  // Cancelled: one alone does not stop the request, all of them do.
+  let open = () => {}
+  gate = new Promise((r) => { open = r })
+  await uploads.add(G, null, ['u', 'v'].map(n => upload(n, n)), never)
+  uploads.cancel(uploads.state.value.items[0]!.id)
+  open()
+  await until(() => !uploads.state.value.active)
+  assert.deepEqual(uploads.state.value.items.map(i => [i.name, i.state]), [['v', 'done']])
+  gate = new Promise(() => {})
+  await uploads.add(G, null, ['w', 'y'].map(n => upload(n, n)), never)
+  uploads.cancelAll()
+  await until(() => !uploads.state.value.active)
+  const there = () => [...source.entriesOf.get('game')!.values()].map(e => e.name)
+  assert.ok(there().includes('u') && !there().includes('w') && !there().includes('y'), 'one that was cancelled too late is there')
+  uploads.clear()
+
+  // The folders that are missing are made in one request, before the files.
+  gate = null
+  const asked: string[][] = []
+  Object.assign(source, {
+    async folders(id: string, parent: string | null, paths: readonly string[]) {
+      asked.push([...paths])
+      const made = []
+      for (const path of paths) made.push(await source.folder(id, parent, path))
+      return made
+    },
+  })
+  await uploads.add(G, null, [['i', 'props/New/Deep'], ['j', 'Other'], ['k', 'props/New'], ['l', 'props']].map(([n, at]) => upload(n!, n!, { folder: at })), never)
+  await until(() => !uploads.state.value.active)
+  assert.deepEqual(asked, [['props/New/Deep', 'Other']])
+  assert.deepEqual(['i', 'j', 'k', 'l'].map(n => contents.folderPath(contents.search(n).find(e => e.name === n)!.parent)), ['Props/New/Deep', 'Other', 'Props/New', 'Props'])
 })
 
 test('uploads: taken names are asked about once, before anything is sent', async (t) => {

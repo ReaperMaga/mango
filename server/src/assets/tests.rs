@@ -226,7 +226,7 @@ async fn an_asset_token_is_its_devices_and_opens_nothing_else() {
     assert_eq!(ask(s, &old, "GET", "/hello", "").await.0, 401);
     let (_, hello) = ask(s, &plugin, "GET", "/hello", "").await;
     assert_eq!(hello["me"], json!({ "id": t.ana, "handle": "ana", "name": "Ana", "role": "member" }));
-    assert_eq!(hello["limits"], json!({ "file": 4294967296_u64, "small": 8388608, "chunk": 8388608 }));
+    assert_eq!(hello["limits"], json!({ "file": 4294967296_u64, "small": 8388608, "chunk": 8388608, "batch": { "files": 256, "bytes": 7864320 } }));
     assert_eq!(ask(s, &plugin, "GET", "/collections", "").await.1["collections"][0]["id"], json!(t.col));
     assert_eq!(ask(s, &laptop, "GET", "/collections", "").await.0, 200);
 
@@ -308,6 +308,23 @@ async fn names_are_there_once_and_work_everywhere() {
     assert_eq!(to("GRÖßE.png").await.1["name"], "GRÖßE.png");
     assert_eq!(code(&to("WOOD").await), (409, "exists"));
     assert_eq!(code(&to("a/b").await), (400, "invalid"));
+}
+
+#[tokio::test]
+async fn many_folders_in_one_request() {
+    let t = setup().await;
+    let made = t.ok("POST", "/folders", json!({ "parent": null, "path": "Props/Crates" })).await;
+    let ids = [text(&made["entries"][0]["id"]), text(&made["entries"][1]["id"])];
+    // Many at once: what they share is made and answered once. One bad path, and none of them are there.
+    let paths: Vec<String> = (0..300).map(|n| format!("Pack/Group {}/Set {n} {}", n % 3, "x".repeat(150))).chain(["Props/crates".into()]).collect();
+    let many = t.ok("POST", "/folders", json!({ "parent": null, "paths": paths })).await;
+    let (entries, found) = (many["entries"].as_array().unwrap(), many["paths"].as_array().unwrap());
+    assert_eq!((entries.len(), found.len(), &found[300]), (1 + 3 + 300 + 2, 301, &json!([ids[0], ids[1]])));
+    assert_eq!((found[0][0].clone(), found[0][1].clone()), (found[3][0].clone(), found[3][1].clone()));
+    assert_eq!(many["seq"], t.ok("GET", "/entries", json!({})).await["seq"]);
+    let before = t.tree().await;
+    assert_eq!(code(&t.on("POST", "/folders", json!({ "parent": null, "paths": ["New", "a//b"] })).await), (400, "invalid"));
+    assert_eq!(t.tree().await, before);
 }
 
 #[tokio::test]
@@ -539,6 +556,90 @@ async fn a_large_file_comes_in_pieces() {
     assert_eq!(code(&ask(&t.s, &t.who, "GET", &other, "").await), (404, "no_upload"));
     let more = ask(&t.s, &t.who, "PUT", &format!("/collections/{}/files?name=more", t.col), vec![0; super::MAX_BODY + 1]).await;
     assert_eq!(code(&more), (413, "too_large"));
+}
+
+/// A batch as a client sends it: the header, then every file's bytes.
+fn batch(again: bool, files: &[(Value, &[u8])]) -> Vec<u8> {
+    let head = json!({ "again": again, "files": files.iter().map(|(f, _)| f).collect::<Vec<_>>() }).to_string();
+    let mut body = (head.len() as u32).to_be_bytes().to_vec();
+    body.extend(head.as_bytes());
+    files.iter().for_each(|(_, bytes)| body.extend(*bytes));
+    body
+}
+
+fn small(parent: &str, name: &str, size: usize, exists: &str) -> Value {
+    json!({ "parent": parent, "name": name, "size": size, "exists": exists })
+}
+
+#[tokio::test]
+async fn many_small_files_in_one_request() {
+    let t = setup().await;
+    let props = t.folder("Props").await;
+    let first = t.file("", "taken.png", "old").await;
+    let path = format!("/collections/{}/batch", t.col);
+    let send = async |body: Vec<u8>| ask(&t.s, &t.who, "PUT", &path, body).await;
+    let seq = first["seq"].as_i64().unwrap();
+    // More than any other request may hold.
+    let large = vec![7; 300 << 10];
+    let mut paired = small(&props, "crate.fbx", 5, "number");
+    paired["beside"] = json!({ "ending": ".meta", "size": 4, "exists": "refuse" });
+    let files: Vec<(Value, &[u8])> = vec![
+        (small("", "large.bin", large.len(), "refuse"), &large),
+        (small("", "empty", 0, "refuse"), b""),
+        (small("", "a/b", 1, "refuse"), b"x"),
+        (small("", "taken.png", 3, "refuse"), b"new"),
+        (small("", "taken.png", 3, "number"), b"new"),
+        (small("ast_gone", "lost", 1, "refuse"), b"x"),
+        (paired.clone(), b"cratemeta"),
+        (paired, b"othermet2"),
+        (small(&props, "same.bin", 5, "refuse"), b"crate"),
+    ];
+    let (status, answer) = send(batch(false, &files)).await;
+    assert_eq!(status, 200, "{answer}");
+    let done = answer["files"].as_array().unwrap();
+    let said: Vec<_> = done.iter().map(|d| d["entry"]["name"].as_str().or(d["error"]["code"].as_str()).unwrap()).collect();
+    assert_eq!(said, ["large.bin", "empty", "invalid", "taken.png", "taken (2).png", "no_folder", "crate.fbx", "crate (2).fbx", "same.bin"]);
+    assert_eq!((&done[3]["error"]["code"], &done[3]["entry"]["id"]), (&json!("exists"), &first["id"]));
+    assert_eq!((&done[7]["beside"]["entry"]["name"], &done[7]["beside"]["entry"]["parent"]), (&json!("crate (2).fbx.meta"), &json!(props)));
+    assert_eq!(done[8]["entry"]["seq"], json!(seq + 8), "each is a write of its own");
+    assert_eq!(t.get("GET", &done[0]["entry"]["id"], &done[0]["entry"]["version"], None).await.1, large);
+    assert_eq!(t.get("GET", &done[7]["beside"]["entry"]["id"], &done[7]["beside"]["entry"]["version"], None).await.1, b"met2");
+    // Nine contents: "crate" is there once, and what was refused goes with the next clearing.
+    assert_eq!((t.disk("blobs").len(), t.disk("uploads").len()), (9, 0));
+    let before = t.tree().await;
+
+    // Nobody heard the answer: sent again, nothing comes twice, and what was refused still is.
+    let (_, again) = send(batch(true, &files)).await;
+    let ids = |a: &Value, n: usize| a["files"][n]["entry"]["id"].clone();
+    for n in [0, 1, 6, 8] {
+        assert_eq!(ids(&again, n), ids(&answer, n), "{n}");
+    }
+    assert_eq!(again["files"][6]["beside"]["entry"]["id"], done[6]["beside"]["entry"]["id"]);
+    assert_eq!(again["files"][3]["error"]["code"], "exists");
+    assert!(t.tree().await.is_superset(&before));
+
+    // Bytes and header that do not fit each other, or too many of them, and nothing of it is there.
+    let before = (t.tree().await, t.disk("blobs").len());
+    let mut short = batch(false, &[(small("", "short", 5, "refuse"), b"1234")]);
+    assert_eq!(code(&send(short.clone()).await), (400, "invalid"));
+    short.extend(b"56");
+    assert_eq!(code(&send(short).await), (400, "invalid"));
+    for body in [vec![], vec![0, 0], vec![255; 8], batch(false, &[(small("", "x", usize::MAX, "refuse"), b"1")])] {
+        assert_eq!(code(&send(body).await), (400, "invalid"));
+    }
+    let many: Vec<(Value, &[u8])> = (0..257).map(|n| (small("", &format!("n{n}"), 0, "refuse"), &b""[..])).collect();
+    assert_eq!(code(&send(batch(false, &many)).await), (400, "invalid"));
+    assert_eq!(code(&send(vec![0; super::MAX_BODY + 1]).await), (413, "too_large"));
+    assert_eq!((t.tree().await, t.disk("blobs").len()), before);
+
+    // Someone who may only look, and a stranger.
+    let ed = t.s.person("ed", "Ed", "member");
+    let who = t.s.browser(&ed);
+    let one = batch(false, &[(small("", "eds", 1, "refuse"), b"e")]);
+    assert_eq!(ask(&t.s, &who, "PUT", &path, one.clone()).await.0, 404);
+    t.ok("PUT", &format!("/people/{ed}"), json!({ "access": "view" })).await;
+    assert_eq!(code(&ask(&t.s, &who, "PUT", &path, one).await), (403, "not_allowed"));
+    assert_eq!(t.disk("blobs").len(), before.1);
 }
 
 #[tokio::test]

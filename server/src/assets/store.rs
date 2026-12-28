@@ -471,12 +471,18 @@ impl Work<'_> {
     }
 
     /// Room for `more` entries.
-    fn room(&self, of: &Collection, more: i64) -> Result<(), Refused> {
-        let sql = "SELECT count(*) FROM asset_entries WHERE collection_id = ?1 AND deleted_at IS NULL";
-        let there: i64 = self.c.prepare_cached(sql)?.query_row([&of.id], |r| r.get(0))?;
-        if there + more > MAX_ENTRIES {
+    fn room(&mut self, of: &Collection, more: i64) -> Result<(), Refused> {
+        let left = match &self.room {
+            Some((id, left)) if *id == of.id => *left,
+            _ => {
+                let sql = "SELECT count(*) FROM asset_entries WHERE collection_id = ?1 AND deleted_at IS NULL";
+                MAX_ENTRIES - self.c.prepare_cached(sql)?.query_row([&of.id], |r| r.get::<_, i64>(0))?
+            }
+        };
+        if more > left {
             return Err(ApiError::invalid(format!("A collection holds at most {MAX_ENTRIES} files and folders.")).into());
         }
+        self.room = Some((of.id.clone(), left - more));
         Ok(())
     }
 
@@ -498,7 +504,6 @@ impl Work<'_> {
         if self.path(of, parent.as_deref())?.len() + names.len() > MAX_DEPTH {
             return Err(too_deep());
         }
-        self.room(of, names.len() as i64)?;
         let (mut parent, mut entries, mut made) = (parent, Vec::new(), false);
         for name in names {
             let folder = match self.named(of, parent.as_deref(), name)? {
@@ -506,6 +511,7 @@ impl Work<'_> {
                 Some(folder) => folder,
                 None => {
                     made = true;
+                    self.room(of, 1)?;
                     let id = self.insert(of, parent.as_deref(), "folder", name)?;
                     self.get(&id)?.ok_or_else(no_entry)?
                 }
@@ -643,6 +649,13 @@ impl Work<'_> {
             (Some(e), Clash::Replace) if e.file.is_none() => Err(exists(e).into()),
             _ => Ok((of, there)),
         }
+    }
+
+    /// The file that has this name and this content already.
+    pub fn same(&self, at: &Place, hash: &str) -> Result<Option<Entry>, Refused> {
+        let of = self.need(&at.collection, Access::Edit)?;
+        let there = self.named(&of, at.parent.as_deref(), &at.name)?;
+        Ok(there.filter(|e| e.file.as_ref().is_some_and(|f| f.hash == hash)))
     }
 
     /// Put a content that is in its place on the disk into the collection. The one a file has already is no new version of it.

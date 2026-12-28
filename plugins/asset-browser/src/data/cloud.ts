@@ -8,7 +8,7 @@ import { mimeOf } from '../store/kinds.ts'
 import { words } from '../store/words.ts'
 import { eventReader } from './events.ts'
 import { base64, cancelled, checkAborted, count, infoOf, isObject, list, text, unpackThumbs, wait, type Json } from './shape.ts'
-import { SourceError, type AssetSource, type Listing, type SourceErrorKind, type SourceEvent, type SourceStatus, type Transfer, type UploadFile } from './source.ts'
+import { SourceError, type AssetSource, type BatchDone, type BatchFile, type Listing, type SourceErrorKind, type SourceEvent, type SourceStatus, type Transfer, type UploadFile } from './source.ts'
 
 export interface CloudConfig {
   /** `https://mango.example.com/api/assets`, or `/api/assets` on the server's own pages. */
@@ -35,6 +35,8 @@ export interface CloudHello {
   readonly server: string
   readonly me: Person & { readonly role: string }
   readonly limits: { readonly file: number; readonly small: number; readonly chunk: number }
+  /** Null: a server from before it took many files at once. */
+  readonly batch: { readonly files: number; readonly bytes: number } | null
 }
 
 const SECOND = 1000
@@ -89,6 +91,7 @@ export class CloudSource implements AssetSource {
   /** Names of the people heard of so far: a changed entry says only who by id. */
   private readonly names = new Map<string, string>()
   private greeting: Promise<CloudHello> | null = null
+  batch: CloudHello['batch'] = null
   private renewing: Promise<boolean> | null = null
   /** Uploads that broke for good: tried again, they go on where they were. */
   private readonly broken = new WeakMap<UploadFile, { to: string; upload: string }>()
@@ -138,11 +141,14 @@ export class CloudSource implements AssetSource {
       const me = isObject(a.me) ? a.me : {}
       const limits = isObject(a.limits) ? a.limits : {}
       const small = count(limits.small) || 8 * MIB
+      const many = isObject(limits.batch) ? limits.batch : {}
+      this.batch = count(many.files) > 1 && count(many.bytes) ? { files: count(many.files), bytes: count(many.bytes) } : null
       this.names.set(text(me.id), text(me.name))
       return {
         server: text(a.server),
         me: { id: text(me.id), handle: text(me.handle), name: text(me.name), role: text(me.role) },
         limits: { file: count(limits.file) || 4096 * MIB, small, chunk: count(limits.chunk) || small },
+        batch: this.batch,
       }
     })
     this.greeting.catch(() => { this.greeting = null })
@@ -198,6 +204,20 @@ export class CloudSource implements AssetSource {
 
   async folder(id: string, parent: string | null, path: string): Promise<Entry[]> {
     return this.entriesOf(await this.call('POST', `/collections/${enc(id)}/folders`, { json: { parent, path } }))
+  }
+
+  async folders(id: string, parent: string | null, paths: readonly string[]): Promise<Entry[][]> {
+    const out: Entry[][] = []
+    for (let at = 0; at < paths.length;) {
+      const some: string[] = []
+      // Half a megabyte is the most the server reads, and a character has up to three bytes.
+      for (let room = 400_000; at < paths.length && some.length < 1000 && (!some.length || room > 3 * paths[at]!.length); room -= 3 * paths[at++]!.length + 3) some.push(paths[at]!)
+      const a = await this.call('POST', `/collections/${enc(id)}/folders`, { json: { parent, paths: some } })
+      const made = new Map(this.entriesOf(a).map(e => [e.id, e]))
+      if (!Array.isArray(a.paths) || a.paths.length !== some.length) throw new SourceError('unknown', words.strange)
+      for (const ids of a.paths as unknown[]) out.push((Array.isArray(ids) ? ids : []).flatMap(i => made.get(text(i)) ?? []))
+    }
+    return out
   }
 
   async rename(_id: string, entry: string, name: string): Promise<Entry> {
@@ -340,6 +360,36 @@ export class CloudSource implements AssetSource {
         await this.backoff(failed, t.signal)
       }
     }
+  }
+
+  async uploadMany(id: string, files: readonly BatchFile[], t: Transfer = {}): Promise<(BatchDone | SourceError)[]> {
+    /** All of it is read first: one that can't be read any more fails alone, and not the request it is in. */
+    const read = async (file: UploadFile) => (await cut(file, 0, file.size)).arrayBuffer()
+    const bytes = await Promise.all(files.map(f => Promise.all([read(f.file), f.meta ? read(f.meta.file) : null]).catch((e: unknown) => unreadable(e))))
+    checkAborted(t.signal)
+    const going = files.filter((_, i) => !(bytes[i] instanceof SourceError))
+    const parts = bytes.flatMap(b => (b instanceof SourceError ? [] : b.filter(part => part !== null)))
+    const size = parts.reduce((n, b) => n + b.byteLength, 0)
+    const send = (again: boolean) => {
+      const head = new TextEncoder().encode(JSON.stringify({
+        again,
+        files: going.map(({ parent, file, exists, meta }) => ({ parent, name: file.name, size: file.size, exists, beside: meta && { ending: meta.ending, size: meta.file.size, exists: meta.exists } })),
+      }))
+      const length = new DataView(new ArrayBuffer(4))
+      length.setUint32(0, head.length)
+      const before = 4 + head.length
+      return this.send(`/collections/${enc(id)}/batch`, new Blob([length.buffer, head, ...parts]), t.signal, n => t.progress?.(Math.max(0, n - before), size))
+    }
+    let failed = 0
+    // Sent again, the server knows the files that got in the first time.
+    const answer = going.length ? list((await this.insist(() => send(failed++ > 0), t.signal)).files) : []
+    if (answer.length !== going.length) throw new SourceError('unknown', words.strange)
+    const told = (a: Json) => (isObject(a.entry) && !isObject(a.error) ? this.entryOf(a.entry) : errorIn(a, 0))
+    const done = answer.map((a): BatchDone | SourceError => {
+      const entry = told(a)
+      return entry instanceof SourceError ? entry : { entry, meta: isObject(a.beside) ? told(a.beside) : null }
+    })
+    return bytes.map(b => (b instanceof SourceError ? b : done.shift()!))
   }
 
   private async isSame(there: Json, body: Blob): Promise<boolean> {
@@ -700,10 +750,18 @@ function parsed(body: string): unknown {
 
 function errorOf(status: number, body: string): CloudError {
   const answer = parsed(body)
-  const error = isObject(answer) && isObject(answer.error) ? answer.error : {}
-  const code = text(error.code)
-  return new CloudError(kindOfAnswer(status, code), text(error.message) || (status === 413 ? words.tooLarge : words.answered(status)), status, code, isObject(answer) ? answer : {})
+  return errorIn(isObject(answer) ? answer : {}, status)
 }
+
+/** The error in an answer. `status` 0: it is about one of many, and only its code says what it is. */
+function errorIn(answer: Json, status: number): CloudError {
+  const error = isObject(answer.error) ? answer.error : {}
+  const code = text(error.code)
+  const kind = status ? kindOfAnswer(status, code) : code === 'exists' ? 'exists' : /^no_/.test(code) ? 'gone' : code === 'not_allowed' ? 'refused' : 'invalid'
+  return new CloudError(kind, text(error.message) || (status === 413 ? words.tooLarge : status ? words.answered(status) : words.strange), status, code, answer)
+}
+
+const unreadable = (e: unknown) => (e instanceof SourceError ? e : new SourceError('unknown', e instanceof Error ? e.message : String(e)))
 
 /** The bytes from the disk; a file someone is still writing may have become shorter. */
 async function cut(file: UploadFile, at: number, length: number): Promise<Blob> {
