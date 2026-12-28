@@ -2,6 +2,25 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.67.0
+
+### Asset Browser
+
+- Add the Asset Browser plugin for a team's game files: models, textures, sounds, videos and text. One click shows a file beside the list, and opening it gives it the whole tab. Install it in **Settings > Plugins**.
+- Share collections on [Mango Cloud](./guide/mango-cloud#assets): add people who can view, edit or manage them, in Mango or on the dashboard's new **Assets** page. Update the server to get it. Its daily backup does not contain these files.
+- Keep collections in folders on your computer, without a server.
+- Import Unity packages (`.unitypackage`) into a collection and choose which files to take.
+- Let [agents find assets](./guide/features#assets-for-agents) in your collections, look at pictures and models, and copy files into the project.
+
+### New
+
+- Plugins can give agents tools, take dropped files and open the system's file dialog.
+
+### Fixes
+
+- Fold a chat's sub-agents again from the row that opened them. Mango remembers the choice after a restart.
+- Mango Cloud: call the Lore server just "Lore" on the dashboard.
+
 ## 0.66.0
 
 ### New
