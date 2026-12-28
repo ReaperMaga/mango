@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useAssets } from '../context.ts'
+import { formatTag } from '../i18n/language.ts'
 import { canEdit, type Entry, type Version } from '../model.ts'
 import { infoOf } from '../data/shape.ts'
 import { formatOf, kindOf } from '../store/index.ts'
@@ -32,10 +33,10 @@ const rows = computed<Row[]>(() => {
   } else {
     // Checked once more: another program may have written it.
     const i = infoOf(e.info) ?? {}
-    const some = (n: number | undefined) => (n ? n.toLocaleString() : null)
+    const some = (n: number | undefined) => (n ? n.toLocaleString(formatTag()) : null)
     add(strings.type, strings.kinds[kindOf(e.name)](formatOf(e.name).toUpperCase()))
     add(strings.size, formatSize(e.size))
-    if (i.width && i.height) add(strings.dimensions, `${i.width.toLocaleString()} × ${i.height.toLocaleString()}`)
+    if (i.width && i.height) add(strings.dimensions, `${i.width.toLocaleString(formatTag())} × ${i.height.toLocaleString(formatTag())}`)
     if (i.duration) add(strings.length, formatTime(i.duration, i.duration < 10))
     if (i.sampleRate || i.channels) add(strings.sound, strings.soundOf(i.sampleRate ? strings.rate(i.sampleRate) : '', i.channels ? strings.channels(i.channels) : ''))
     add(strings.triangles, some(i.triangles))

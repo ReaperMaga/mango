@@ -37,11 +37,11 @@ const places = computed(() => [
   ...(cloud.value ? [{ value: 'cloud', label: strings.cloud, disabled: !cloud.value.online, title: cloud.value.message ?? undefined }] : []),
   ...(local.value ? [{ value: 'local', label: strings.local }] : []),
 ])
-const whoOptions = [
+const whoOptions = computed(() => [
   { value: 'chosen', label: strings.whoChosen },
   { value: 'view', label: strings.whoView },
   { value: 'edit', label: strings.whoEdit },
-]
+])
 const ready = computed(() => !!name.value.trim() && (place.value === 'cloud' ? !!cloud.value?.online : !!local.value))
 
 /** The place wanted first of those there are: what was asked for, the one of the last time, Mango Cloud. */

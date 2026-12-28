@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { formatTag } from '../i18n/language.ts'
 import type { Kind } from '../model.ts'
 import { kindOf } from '../store/kinds.ts'
 import type { Contents } from '../store/index.ts'
@@ -32,7 +33,7 @@ function onKey(e: KeyboardEvent) {
     <button v-for="k in KINDS" :key="k" type="button" class="pop-row ab-kinds__row" role="checkbox" :aria-checked="kinds.includes(k)" @click="toggle(k)">
       <span class="pop-ic"><Icon :name="KIND_ICON[k]" /></span>
       <span class="pop-label">{{ strings.kinds[k] }}</span>
-      <span class="pop-aside tabular">{{ counts[k].toLocaleString() }}</span>
+      <span class="pop-aside tabular">{{ counts[k].toLocaleString(formatTag()) }}</span>
       <span class="pop-check"><Icon v-if="kinds.includes(k)" name="check" /></span>
     </button>
     <div class="pop-foot">

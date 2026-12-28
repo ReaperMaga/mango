@@ -1,5 +1,6 @@
 /** What a file is, in the few words that fit under its name. */
 
+import { formatTag } from '../i18n/language.ts'
 import { extension, formatSize, formatTime, shortCount } from '../ui/format.ts'
 import type { Entry, Info, Kind } from '../model.ts'
 import { strings } from '../strings.ts'
@@ -18,13 +19,17 @@ export function detailOf(entry: Entry, info: Info | null = entry.info, sized = f
   return [format, fact].filter(Boolean).join(' · ')
 }
 
-/* Made once: `toLocaleDateString` makes one for every call. */
-let sameYear: Intl.DateTimeFormat | undefined
-let otherYear: Intl.DateTimeFormat | undefined
+/* Made once for each language: `toLocaleDateString` makes one for every call. */
+const made = new Map<string, Intl.DateTimeFormat>()
+function format(sameYear: boolean): Intl.DateTimeFormat {
+  const tag = formatTag()
+  const key = `${tag} ${sameYear}`
+  let of = made.get(key)
+  if (!of) made.set(key, of = new Intl.DateTimeFormat(tag, { day: 'numeric', month: 'short', ...(sameYear ? { hour: '2-digit', minute: '2-digit' } : { year: 'numeric' }) }))
+  return of
+}
 export function dateOf(at: number): string {
   if (!at) return ''
   const d = new Date(at)
-  return d.getFullYear() === new Date().getFullYear()
-    ? (sameYear ??= new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })).format(d)
-    : (otherYear ??= new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' })).format(d)
+  return format(d.getFullYear() === new Date().getFullYear()).format(d)
 }

@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import CollectionSwitcher from '../dialogs/CollectionSwitcher.vue'
 import type { PluginMenuRow } from '../host.ts'
+import { formatTag } from '../i18n/language.ts'
 import { canEdit, type Collection, type Kind } from '../model.ts'
 import type { Contents, Sort, SortBy } from '../store/index.ts'
 import { strings } from '../strings.ts'
@@ -89,7 +90,7 @@ async function menu(at: HTMLElement) {
     ...(wide.value ? [] : [
       { label: strings.view, icon: props.mode === 'grid' ? 'layout-grid' : 'list', onSelect: then(viewRows.value) },
       { label: strings.sort, icon: 'arrow-up-down', aside: strings.sortBy[props.sort.by], onSelect: then(sortRows.value) },
-      ...(cloud.value && !shares.value ? [{ label: strings.people(0), icon: 'users', aside: c.people ? c.people.toLocaleString() : undefined, onSelect: () => emit('people') }] : []),
+      ...(cloud.value && !shares.value ? [{ label: strings.people(0), icon: 'users', aside: c.people ? c.people.toLocaleString(formatTag()) : undefined, onSelect: () => emit('people') }] : []),
     ]),
     ...(editable.value ? [
       { label: strings.newFolder, icon: 'folder-plus', divider: !wide.value, onSelect: act('folder') },

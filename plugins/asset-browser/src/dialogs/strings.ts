@@ -1,8 +1,11 @@
 /** What the dialogs, the switcher, the start and the details of a file say. One object per language. */
 
+import { dialogs as de } from '../i18n/de.ts'
+import { counted, spoken } from '../i18n/language.ts'
+import { dialogs as ru } from '../i18n/ru.ts'
 import type { Access, Kind } from '../model.ts'
 
-const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`
+const plural = counted.en
 const files = (n: number) => plural(n, 'file', 'files')
 const folders = (n: number) => plural(n, 'folder', 'folders')
 
@@ -177,4 +180,4 @@ export const en = {
 }
 
 export type Strings = typeof en
-export const strings: Strings = { ...en }
+export const strings = spoken<Strings>({ en, de, ru })

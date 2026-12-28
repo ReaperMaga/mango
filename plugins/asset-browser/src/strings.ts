@@ -1,8 +1,11 @@
 /** What the Asset Browser says. One object per language, so the dashboard shows the person's own. */
 
+import { main as de } from './i18n/de.ts'
+import { counted, spoken } from './i18n/language.ts'
+import { main as ru } from './i18n/ru.ts'
 import type { Kind } from './model.ts'
 
-const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`
+const plural = counted.en
 
 export const en = {
   title: 'Assets',
@@ -23,7 +26,7 @@ export const en = {
   saveToFolder: 'Save to a folder…',
   replace: 'Replace',
   replaceTitle: (name: string) => `Replace ${name}?`,
-  replaceBody: (many: boolean) => (many ? 'A file with that name is there already. Your answer holds for every file that is there.' : 'A file with that name is there already.'),
+  replaceBody: (many: boolean): string => (many ? 'A file with that name is there already. Your answer holds for every file that is there.' : 'A file with that name is there already.'),
   pickCollectionFolder: 'Use a folder as a collection',
   files: (n: number) => plural(n, 'file', 'files'),
 
@@ -164,4 +167,4 @@ export const en = {
 }
 
 export type Strings = typeof en
-export const strings: Strings = { ...en }
+export const strings = spoken<Strings>({ en, de, ru })

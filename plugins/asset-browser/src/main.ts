@@ -78,18 +78,25 @@ export function activate(mango: MangoPluginApi) {
     restore: true,
     view: { component: App as Component, props: { session: () => start().session } },
   })
-  mango.ui.navItems.register({ id: 'assets', title: strings.title, icon: ICON, shortcut: 'assets', active: isOpen, run: () => open() })
-  mango.shortcuts.register({
-    id: 'assets',
-    label: strings.commands.open,
-    key: 'Mod+Shift+L',
-    run: () => { if (isMain()) mango.ui.tabs.close(VIEW_ID, TAB_KEY); else open() },
-  })
-
-  const KEYWORDS = 'models textures sounds pictures files library share team'
-  mango.commands.register({ id: 'open', title: strings.commands.open, icon: ICON, keywords: KEYWORDS, run: () => { open() } })
-  mango.commands.register({ id: 'new-collection', title: strings.commands.newCollection, icon: ICON, keywords: KEYWORDS, run: () => { if (open()) start().session.wish.value = 'new' } })
-  mango.commands.register({ id: 'add-files', title: strings.commands.addFiles, icon: ICON, keywords: `${KEYWORDS} upload`, run: () => { if (open()) start().session.wish.value = 'add' } })
+  const KEYWORDS = 'models textures sounds pictures files library share team assets'
+  const names = () => [
+    mango.ui.navItems.register({ id: 'assets', title: strings.title, icon: ICON, shortcut: 'assets', active: isOpen, run: () => open() }),
+    mango.shortcuts.register({
+      id: 'assets',
+      label: strings.commands.open,
+      key: 'Mod+Shift+L',
+      run: () => { if (isMain()) mango.ui.tabs.close(VIEW_ID, TAB_KEY); else open() },
+    }),
+    mango.commands.register({ id: 'open', title: strings.commands.open, icon: ICON, keywords: KEYWORDS, run: () => { open() } }),
+    mango.commands.register({ id: 'new-collection', title: strings.commands.newCollection, icon: ICON, keywords: KEYWORDS, run: () => { if (open()) start().session.wish.value = 'new' } }),
+    mango.commands.register({ id: 'add-files', title: strings.commands.addFiles, icon: ICON, keywords: `${KEYWORDS} upload`, run: () => { if (open()) start().session.wish.value = 'add' } }),
+  ]
+  // Their titles are read once: in another language they are registered again.
+  let named: { dispose(): void }[] = []
+  mango.onDispose(watch(() => strings.commands.open, () => {
+    for (const d of named) d.dispose()
+    named = names()
+  }, { immediate: true }))
 
   registerAgentTools(mango, () => start().session)
 

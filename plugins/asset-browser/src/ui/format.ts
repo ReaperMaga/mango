@@ -1,5 +1,7 @@
 /** Numbers as people read them. No words here: those are in `strings.ts`. */
 
+import { formatTag } from '../i18n/language.ts'
+
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 ** 2) return `${Math.round(bytes / 1024)} KB`
@@ -16,7 +18,7 @@ export function shortCount(n: number): string {
 
 /** Three digits that matter: 0.042, 1.85, 240. */
 export function measure(n: number): string {
-  return n === 0 ? '0' : Number(n.toPrecision(3)).toLocaleString(undefined, { maximumSignificantDigits: 3 })
+  return n === 0 ? '0' : Number(n.toPrecision(3)).toLocaleString(formatTag(), { maximumSignificantDigits: 3 })
 }
 
 /** 0:03, 12:40, 1:02:03. `fine`: with tenths, for what lasts only a moment. */

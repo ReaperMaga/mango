@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatTag } from '../i18n/language.ts'
 import type { Entry } from '../model.ts'
 import FileName from '../ui/FileName.vue'
 import FolderIcon from '../ui/FolderIcon.vue'
@@ -12,7 +13,7 @@ defineProps<{ entry: Entry; files: number; naming: boolean }>()
     <FolderIcon class="ab-fold__icon" />
     <FileName v-if="!naming" :name="entry.name" />
     <slot v-else />
-    <span class="ab-fold__n tabular">{{ files.toLocaleString() }}</span>
+    <span class="ab-fold__n tabular">{{ files.toLocaleString(formatTag()) }}</span>
   </div>
 </template>
 

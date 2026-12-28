@@ -1,8 +1,12 @@
-/** What the stores and sources say to people. `strings.ts` takes these over later. */
+/** What the stores and sources say to people. */
 
-const n = (count: number, one: string, many: string) => `${count.toLocaleString('en')} ${count === 1 ? one : many}`
+import { words as de } from '../i18n/de.ts'
+import { counted, spoken } from '../i18n/language.ts'
+import { words as ru } from '../i18n/ru.ts'
 
-export const words = {
+const n = counted.en
+
+const en = {
   connecting: 'Connecting to Mango Cloud…',
   unreachable: 'Mango Cloud cannot be reached.',
   slow: 'Mango Cloud did not answer in time.',
@@ -42,3 +46,6 @@ export const words = {
   lookSlow: 'It took too long to open.',
   lookFailed: 'It could not be opened.',
 }
+
+export type Words = typeof en
+export const words = spoken<Words>({ en, de, ru })

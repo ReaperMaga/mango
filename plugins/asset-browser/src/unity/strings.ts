@@ -1,6 +1,10 @@
 /** What importing a Unity package says. One object per language. */
 
-const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`
+import { unity as de } from '../i18n/de.ts'
+import { counted, spoken } from '../i18n/language.ts'
+import { unity as ru } from '../i18n/ru.ts'
+
+const plural = counted.en
 const files = (n: number) => plural(n, 'file', 'files')
 
 export const en = {
@@ -16,8 +20,8 @@ export const en = {
   askTitle: (n: number, name: string) => (n === 1 ? `Import the files in ${name}?` : `Import the files in ${n.toLocaleString()} Unity packages?`),
   askBody: 'Imported, its models, textures and other files are ordinary files here: you can look at them, search them and share them.',
   askRest: (n: number) => (n === 1 ? 'The other file is added either way.' : `The other ${n.toLocaleString()} files are added either way.`),
-  keep: (n: number) => (n === 1 ? 'Keep the package as one file' : 'Keep the packages as files'),
-  importThem: (n: number) => (n === 1 ? 'Import its files' : 'Import their files'),
+  keep: (n: number): string => (n === 1 ? 'Keep the package as one file' : 'Keep the packages as files'),
+  importThem: (n: number): string => (n === 1 ? 'Import its files' : 'Import their files'),
 
   // Choosing what is imported
   title: (name: string) => `Import ${name}`,
@@ -45,4 +49,4 @@ export const en = {
 }
 
 export type Strings = typeof en
-export const strings: Strings = { ...en }
+export const strings = spoken<Strings>({ en, de, ru })

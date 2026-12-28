@@ -1,8 +1,11 @@
 /** What the previews say. */
 
+import { preview as de } from '../i18n/de.ts'
+import { counted, spoken } from '../i18n/language.ts'
+import { preview as ru } from '../i18n/ru.ts'
 import { measure, shortCount } from '../ui/format.ts'
 
-const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`
+const plural = counted.en
 
 export const en = {
   // Any file
@@ -70,7 +73,7 @@ export const en = {
   channelsOf: (n: number) => (n === 1 ? 'Mono' : n === 2 ? 'Stereo' : `${n} channels`),
   rate: (hz: number) => `${(hz / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} kHz`,
   badAudio: 'This sound could not be played.',
-  badVideo: 'This video could not be played.',
+  badVideo: 'This video could not be played. This computer may not know its format: save it to open it in another program.',
 
   // Text
   lines: (n: number) => plural(n, 'line', 'lines'),
@@ -78,4 +81,4 @@ export const en = {
 }
 
 export type Strings = typeof en
-export const strings: Strings = { ...en }
+export const strings = spoken<Strings>({ en, de, ru })
