@@ -657,6 +657,11 @@ const mock = (() => {
       case 'agent_spawn': throw new Error('Agents run only inside the Mango desktop app; the browser preview simulates replies.')
       case 'agent_write': case 'agent_close_stdin': case 'agent_kill': case 'agent_reconnect_now': return
       case 'agent_transcript': return null
+      // Chats are simulated here: nothing runs in an environment.
+      case 'chat_run_start': return { id: null, unavailable: 'preview' }
+      case 'chat_run_attach': return { state: 'gone', id: null }
+      case 'chat_run_holder': return null
+      case 'chat_run_leave': case 'chat_run_stop': return
       case 'update_check': return {
         version: '0.2.0',
         currentVersion: '0.1.0',

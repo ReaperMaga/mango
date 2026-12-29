@@ -21,6 +21,8 @@
     "plugins:check": "vue-tsc --noEmit -p plugins/planner/tsconfig.json && vue-tsc --noEmit -p plugins/asset-browser/tsconfig.json",
     "coordinator:build": "node scripts/build-coordinator.ts",
     "coordinator:check": "tsc --noEmit -p app/coordinator/tsconfig.json",
+    "runner:build": "node scripts/build-chat-runner.ts",
+    "runner:check": "tsc --noEmit -p app/chatRunner/tsconfig.json",
     "server:dev": "pnpm --dir server/dashboard dev",
     "server:check": "pnpm --dir server/dashboard typecheck",
     "server:dashboard": "pnpm --dir server/dashboard build",

@@ -1,6 +1,7 @@
+import { watch } from 'vue'
 import type { AgentCommand, AgentId, AgentModel, Attachment, CliAgentId, Message, Part, QuestionAnswers, Thread } from '~/types/chat'
 import { AGENTS, awaitsUser, cliOf, isProvider } from '~/types/chat'
-import type { AgentAdapter, AgentEvent, AgentMcpServer, AgentRun, ApprovalAsk, AgentUsage, ContextUsage, SpawnFn, SpawnHandlers, ToolImage, TurnUsage } from '~/agents/types'
+import type { AgentAdapter, AgentEvent, AgentMcpServer, AgentRun, AgentRunOptions, AgentTransport, ApprovalAsk, AgentUsage, ContextUsage, SpawnFn, SpawnHandlers, ToolImage, TurnUsage } from '~/agents/types'
 import type { useThreads } from '~/stores/threads'
 import type { EnvRemote } from '~/types/ipc'
 import { call, isTauri, on } from '~/composables/useBackend'
@@ -16,7 +17,12 @@ import { resolveIn, worktreeCommands } from '~/agents/workdir'
 import { t } from '~/i18n'
 import { pluginToolsFor } from '~/plugin-host/agentToolCalls'
 import { emitAgentEvent, pluginMcpFor, pluginSystemPrompt } from '~/plugin-host/registry'
-import { decideApproval, insideRoot, protectedPath, rulesApply, writtenPaths, type RuleDecision } from '~/utils/approvalRules'
+import type { RuleDecision } from '~/utils/approvalRules'
+import { inspectAsk } from '~/utils/approvalInspect'
+import { relayRun, type RelayCursor, type RelayRun } from '~/agents/relay'
+import { startChatRun, stillHeld, stopChatRun } from '~/agents/chatRun'
+import { computerId } from '~/utils/remoteRuns'
+import { flushHistory } from '~/utils/chatHistory'
 import { enforcesReadOnly } from '~/utils/runCapabilities'
 import { useWorkspace } from '~/stores/workspace'
 import { canDelegate } from '~/utils/chatOrchestrator'
@@ -47,39 +53,21 @@ export function approvalMode(thread: Thread) {
  * A missing answer or a link leaves the request for the user. Recheck when settling a waiting card. */
 async function inspectApproval(store: Store, threadId: string, ask: ApprovalAsk, folder?: string): Promise<{ ask: ApprovalAsk; decision: RuleDecision | null }> {
   const thread = store.byId(threadId)
-  const manual = { ask: { kind: 'other' } as const, decision: null }
-  if (!thread || !rulesApply(approvalMode(thread))) return manual
+  if (!thread) return { ask: { kind: 'other' }, decision: null }
   const root = folder ?? store.workdirFor(threadId) ?? thread.projectPath
-  const { cwd } = placeOf(root)
-  const decide = (request: ApprovalAsk) => decideApproval(request, useWorkspace().rulesFor(thread.projectPath), cwd, approvalMode(thread))
-  const decision = decide(ask)
-  if (decision?.action === 'deny') return { ask, decision }
-  const paths = writtenPaths(ask, cwd)
-  if (!paths.length) return { ask, decision }
-  const rels: string[] = []
-  for (const path of paths) {
-    // Removing .. lexically could skip a symlink along the way.
-    if (path.split(/[\\/]/).includes('..')) return manual
-    const rel = insideRoot(path, cwd)
-    if (!rel || protectedPath(rel)) return { ask, decision: null }
-    rels.push(rel)
-  }
-  try {
-    const creates = await call('fs_inside', { root, paths: rels })
-    if (creates.length !== rels.length || !creates.every((v): v is boolean => typeof v === 'boolean')) return manual
-    if (ask.kind === 'write') ask = { ...ask, files: ask.files.map((f, i) => ({ ...f, create: creates[i]! })) }
-    if (ask.kind === 'command') ask = { ...ask, redirectCreates: creates }
-    return { ask, decision: decide(ask) }
-  } catch {
-    return manual
-  }
+  return inspectAsk(ask, {
+    mode: approvalMode(thread),
+    sets: useWorkspace().rulesFor(thread.projectPath),
+    cwd: placeOf(root).cwd,
+    inside: paths => call('fs_inside', { root, paths }),
+  })
 }
 
 export async function ruleDecision(store: Store, threadId: string, ask: ApprovalAsk) {
   return (await inspectApproval(store, threadId, ask)).decision
 }
 
-interface LiveRun { mode: Thread['mode']; run: AgentRun }
+interface LiveRun { mode: Thread['mode']; run: AgentRun; relay?: RelayRun }
 
 /** Live runs by thread id (not persisted: a run dies with the app). */
 const runs = new Map<string, LiveRun>()
@@ -114,6 +102,14 @@ export function interruptRun(threadId: string): boolean {
   if (!live) starting.delete(threadId)
   live?.run.interrupt()
   return !!live
+}
+
+/** Whether the chat's turn runs in its environment by itself: it goes on without this window. */
+export const runsAlone = (threadId: string) => !!runs.get(threadId)?.relay
+
+/** Stop following a turn that runs by itself; it goes on, and any device takes it up again (`Thread.run`). */
+export function leaveRun(threadId: string) {
+  runs.get(threadId)?.relay?.leave()
 }
 
 /** End a run that has answered and only waits on background work: that work stops, the turn ends done (`AgentRun.wrapUp`). */
@@ -156,7 +152,7 @@ function dispatch(id: string, deliver: (h: SpawnHandlers) => void) {
   }
 }
 
-function ensureListening() {
+export function ensureListening() {
   listening ??= Promise.all([
     on('agent://stdout', e => dispatch(e.id, h => h.onLine(e.line))),
     on('agent://stderr', e => dispatch(e.id, h => h.onStderr?.(e.line))),
@@ -189,23 +185,27 @@ function spawnFor(agent: AgentId, projectPath: string, onConnection?: (state: 'l
 function spawnAt(agent: AgentId, { cwd, remote }: { cwd: string; remote: EnvRemote | null }, onConnection?: (state: 'lost' | 'back') => void): SpawnFn {
   return async (args, given, env) => {
     await ensureListening()
-    const id = await call('agent_spawn', { agent, args, cwd, env: env ?? null, ...(remote ? { remote } : {}) })
-    const h: SpawnHandlers = onConnection
-      ? {
-          onLine: line => given.onLine(line),
-          onStderr: line => given.onStderr?.(line),
-          onExit: code => given.onExit?.(code),
-          onConnection: (state) => { given.onConnection?.(state); onConnection(state) },
-        }
-      : given
-    handlers.set(id, h)
-    for (const deliver of backlog.get(id) ?? []) deliver(h)
-    backlog.delete(id)
-    return {
-      write: line => call('agent_write', { id, data: `${line}\n` }),
-      closeStdin: () => call('agent_close_stdin', { id }),
-      kill: () => call('agent_kill', { id }),
-    }
+    return follow(await call('agent_spawn', { agent, args, cwd, env: env ?? null, ...(remote ? { remote } : {}) }), given, onConnection)
+  }
+}
+
+/** Hand the events of process `id` to `given`, those that came already first. */
+function follow(id: string, given: SpawnHandlers, onConnection?: (state: 'lost' | 'back') => void): AgentTransport {
+  const h: SpawnHandlers = onConnection
+    ? {
+        onLine: line => given.onLine(line),
+        onStderr: line => given.onStderr?.(line),
+        onExit: code => given.onExit?.(code),
+        onConnection: (state) => { given.onConnection?.(state); onConnection(state) },
+      }
+    : given
+  handlers.set(id, h)
+  for (const deliver of backlog.get(id) ?? []) deliver(h)
+  backlog.delete(id)
+  return {
+    write: line => call('agent_write', { id, data: `${line}\n` }),
+    closeStdin: () => call('agent_close_stdin', { id }),
+    kill: () => call('agent_kill', { id }),
   }
 }
 
@@ -299,7 +299,14 @@ async function keepToolImages(store: Store, threadId: string, part: Extract<Part
  * steers in mid-turn sits after the current one, and what the agent does from then on goes into
  * a new one below it; rows started earlier (a command still running) keep updating where they are.
  */
-interface Target { threadId: string; msgs: Message[]; msg: Message; ended?: boolean }
+interface Target {
+  threadId: string
+  msgs: Message[]
+  msg: Message
+  ended?: boolean
+  /** A run in an environment, followed again: the last of its lines this chat had. */
+  seen?: number
+}
 
 function findIn<T extends Part['type']>(target: Target, type: T, id: string) {
   for (let i = target.msgs.length - 1; i >= 0; i--) {
@@ -429,12 +436,53 @@ async function screenToolFor(projectPath: string): Promise<AgentMcpServer | unde
   return env ? findScreen(`${env.hostId}/${env.instance}`, () => call('screen_tool', { projectPath })) : undefined
 }
 
+/** What a turn that runs by itself needs beside its message, or how to go on with one. */
+export interface AloneOptions {
+  carried?: number
+  handoff?: true
+  /** Go on with the chat's run (`Thread.run`), attached to as process `id`, whose output starts at `cursor`. */
+  resume?: { id: string; cursor: RelayCursor }
+}
+
+/** The run's messages in a chat: from its first one on, the agent's. */
+function targetOf(store: Store, threadId: string, from: string | undefined, seen: number): Target | null {
+  const t = store.byId(threadId)
+  if (!t) return null
+  const start = from ? t.messages.findIndex(m => m.id === from) : t.messages.findIndex(m => m.role === 'agent')
+  const msgs: Message[] = start < 0 ? [] : t.messages.slice(start).filter(m => m.role === 'agent')
+  if (!msgs.length) {
+    const made = store._pushAgentMessage(threadId)
+    if (!made) return null
+    msgs.push(made)
+  }
+  return { threadId, msgs, msg: msgs.at(-1)!, seen }
+}
+
+/** The sub-agents' chats a run was still filling, by the tool call that started each. */
+function subsOf(store: Store, main: Target, runId: string): Map<string, Target> {
+  const out = new Map<string, Target>()
+  const walk = (target: Target) => {
+    for (const p of target.msgs.flatMap(m => m.parts)) {
+      if (p.type !== 'tool' || !p.id || !p.childId || out.has(p.id)) continue
+      const child = store.byId(p.childId)
+      const sub = child?.run?.id === runId && targetOf(store, child.id, undefined, child.run.seen)
+      if (!sub) continue
+      child.status = 'running'
+      out.set(p.id, sub)
+      walk(sub)
+    }
+  }
+  walk(main)
+  return out
+}
+
 /**
  * Run one turn to its end. `attachments`: files sent with `text`, already in the attachment store.
  * `idle`: Mango compacts the chat by itself, in a message that says so.
- * False when it was stopped before its agent started: that one never saw the prompt.
+ * In a remote project the turn runs in the environment by itself (`agents/relay.ts`): `alone` says more about it.
+ * False when it was stopped before its agent started (that one never saw the prompt), or goes on without this window.
  */
-export async function runAgentTurn(store: Store, threadId: string, text: string, attachments: Attachment[] = [], idle = false): Promise<boolean> {
+export async function runAgentTurn(store: Store, threadId: string, text: string, attachments: Attachment[] = [], idle = false, alone: AloneOptions = {}): Promise<boolean> {
   const thread = store.byId(threadId)
   if (!thread) return false
   /** Where the agent works: the chat's own worktree, or the project folder. */
@@ -449,29 +497,32 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
   }
   thread.simulated = false
 
+  const { resume } = alone
   const replied = lastReply(thread)
-  const first = store._pushAgentMessage(threadId)
+  const again = resume && thread.run ? targetOf(store, threadId, thread.run.from, thread.run.seen) : null
+  const first = again ? again.msgs[0]! : store._pushAgentMessage(threadId)
   if (!first) return false
   if (idle) first.idle = true
   store._setStatus(threadId, 'running')
   const turn = Symbol(threadId)
-  starting.set(threadId, turn)
+  if (!resume) starting.set(threadId, turn)
   /** Stopped (and maybe sent again) while this got ready: the chat is not this turn's any more. */
   const standDown = () => {
     const t = store.byId(threadId)
     const at = t?.messages.findIndex(m => m.id === first.id && !m.parts.length) ?? -1
     if (at >= 0) t!.messages.splice(at, 1)
+    if (t?.run?.from === first.id) delete t.run
     store.persist(threadId)
     return false
   }
 
-  const main: Target = { threadId, msgs: [first], msg: first }
+  const main: Target = again ?? { threadId, msgs: [first], msg: first }
   let runUsage: TurnUsage | null = null
   /** A compaction whose note still lacks what it came down to. */
   let compaction: { before: number; note: Extract<Part, { type: 'notice' }> } | null = null
   const place = placeOf(workdir)
   /** Sub-agents' chats, by the id of the tool call that started each. */
-  const subs = new Map<string, Target>()
+  const subs = again ? subsOf(store, main, thread.run!.id) : new Map<string, Target>()
   const targetFor = (agent: string | undefined) => (agent ? subs.get(agent) : main)
   const push = <P extends Part>(target: Target, part: P) => store._pushPart(target.threadId, target.msg, part) as P
   const pendingApprovals = () => main.msgs.some(m => m.parts.some(awaitsUser))
@@ -482,6 +533,13 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
 
   /** Show an approval: a card that waits for the user, or the line of what the rules decided. */
   const showApproval = (e: Extract<AgentEvent, { type: 'approval' }>, decided: RuleDecision | null = null) => {
+    const shown = findIn(main, 'approval', e.id)
+    if (shown) {
+      // Said again to a window that came back. An answer given here may not have arrived.
+      if (shown.state === 'allowed' || shown.state === 'denied') { if (!decided) runs.get(threadId)?.run.respondApproval(e.id, shown.state === 'allowed') }
+      else { shown.state = 'pending'; store._setStatus(threadId, 'waiting') }
+      return
+    }
     const part: Part = {
       type: 'approval', id: e.id, title: e.title, command: e.command, reason: e.reason, ask: e.ask,
       state: decided ? (decided.action === 'allow' ? 'allowed' : 'denied') : 'pending',
@@ -506,6 +564,7 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
       const t = store.byId(target.threadId)
       if (!m.parts.length && t?.messages.includes(m)) t.messages.splice(t.messages.indexOf(m), 1)
     }
+    delete store.byId(target.threadId)?.run
     // A finished sub-agent has nothing pending: it is settled, unlike a chat, which only the user settles.
     store._setStatus(target.threadId, status === 'error' ? 'error' : 'done', status)
   }
@@ -536,6 +595,8 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
   }
   let finish!: () => void
   let over = false
+  /** The run goes on without this window: nothing of the turn's end happens here. */
+  let left = false
   const finished = new Promise<void>(resolve => (finish = () => { over = true; resolve() }))
 
   // The phone applies the same events in `mobile/src/agents/turn.ts`, and the Orchestrator's coordinator in an
@@ -653,6 +714,7 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
         const first = child && store._pushAgentMessage(child.id)
         if (!child || !first) break
         subs.set(e.id, { threadId: child.id, msgs: [first], msg: first })
+        if (t.run) child.run = { id: t.run.id, seen: t.run.seen, at: t.run.at }
         // The parent's "Delegated" row opens the sub-agent's chat.
         const row = findIn(parent, 'tool', e.id)
         if (row) row.childId = child.id
@@ -694,6 +756,8 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
       case 'approval': {
         // The user's approval rules may answer it: then the chat never waits, and its line names the rules.
         const event = e
+        // A turn that runs by itself has looked at them there (this computer may have newer ones), or says it again.
+        if (event.decided || findIn(main, 'approval', event.id)) { showApproval(event, event.decided ?? null); break }
         const folder = ruleFolder
         void inspectApproval(store, threadId, event.ask, folder).then(({ ask, decision: decided }) => {
           if (over || withdrawn.delete(event.id)) return
@@ -709,6 +773,15 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
         break
       }
       case 'question': {
+        const shown = findIn(main, 'question', e.id)
+        if (shown) {
+          // As an approval said again; a secret answer was not kept, so that one is asked again.
+          const secret = e.questions.some(q => q.secret)
+          if (shown.state === 'dismissed') runs.get(threadId)?.run.answerQuestion?.(e.id, null)
+          else if (shown.state === 'answered' && shown.answers && !secret) runs.get(threadId)?.run.answerQuestion?.(e.id, shown.answers)
+          else { shown.state = 'pending'; store._setStatus(threadId, 'waiting') }
+          break
+        }
         const part: Part = { type: 'question', id: e.id, questions: e.questions, ...(e.title ? { title: e.title } : {}), ...(e.message ? { message: e.message } : {}), state: unattended ? 'dismissed' : 'pending' }
         push(main, part)
         // Nobody is there to answer ("Decide for me"): the agent decides, as in an environment.
@@ -742,6 +815,7 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
         const lastReply = t.messages[t.messages.length - 1]
         if (runUsage && lastReply?.role === 'agent') lastReply.usage = { ...runUsage }
         runs.delete(threadId)
+        delete t.run
         // A stopped or failed turn never got to ask for the window: ask now, while the chat is open.
         if (e.status !== 'done' && t.sessionId && t.context && !(t.context.max > 0)) void store.readContext(threadId)
         // Answering never settles a chat: it stays Working until the user marks it settled.
@@ -768,15 +842,100 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
     })
   }
 
-  try {
-    // Providers run only on this computer: their key stays in its keychain.
+  /** The agent took a message sent while it works: what it does next goes below that one. */
+  const steered = () => {
+    store._setIdle(threadId, false)
+    const next = store._pushAgentMessage(threadId)
+    if (next) { main.msgs.push(next); main.msg = next }
+  }
+
+  /** Follow the chat's run in its environment (`Thread.run`), from its start (`begin`) or from where it was left. */
+  const follows = (remote: EnvRemote, id: string, cursor: RelayCursor, begin?: Parameters<typeof relayRun>[0]['begin']) => {
+    const runId = thread.run!.id
+    const chat = () => { const t = store.byId(threadId); return t?.run?.id === runId ? t : null }
+    let at = cursor
+    /** Whether line `i` is new to the chat it belongs to. */
+    const fresh = (e: AgentEvent, i: number) => {
+      const sub = subs.get(('agent' in e && e.agent) || (e.type === 'subagent-end' ? e.id : ''))
+      if (!sub) return i > (main.seen ?? 0)
+      if (i <= (sub.seen ?? 0)) return false
+      const child = store.byId(sub.threadId)
+      if (child) child.run = { id: runId, ...at }
+      return true
+    }
+    const relay = relayRun({
+      device: computerId(),
+      cursor,
+      begin,
+      async open(h) {
+        // What is there already comes once this run is known as the chat's (`runs`).
+        await Promise.resolve()
+        return follow(id, h, (state) => { if (!over) store._setReconnecting(threadId, state === 'lost') })
+      },
+      detach: () => { void call('chat_run_leave', { id }).catch(() => {}); handlers.delete(id) },
+      stop: () => stopChatRun(remote, runId),
+      onCursor(c) {
+        at = c
+        const t = chat()
+        if (t && c.seen > t.run!.seen) Object.assign(t.run!, c)
+      },
+      onSteerReady: () => { if (runs.get(threadId)?.run === relay) void store._onSteerReady(threadId, steerer(relay)) },
+      onSteered: (i) => { if (i > (main.seen ?? 0)) steered() },
+      onSettled(ask, allow) {
+        const part = findIn(main, 'approval', ask) ?? findIn(main, 'question', ask)
+        if (part?.state !== 'pending') return
+        part.state = part.type === 'approval' ? (allow ? 'allowed' : 'denied') : (allow ? 'answered' : 'dismissed')
+        if (!pendingApprovals() && store.byId(threadId)?.status === 'waiting') store._setStatus(threadId, 'running')
+      },
+      stillMine: () => stillHeld(remote, runId),
+      onTaken: () => leave(),
+      saved: () => flushHistory().then((ok) => { if (!ok) throw new Error('not saved') }),
+      emit(e, i, endedAt) {
+        // The end is always said, also by the connection when nothing was read any more.
+        if (e.type !== 'turn-end' && !fresh(e, i)) return
+        emit(e)
+        const last = e.type === 'turn-end' && store.byId(threadId)?.messages.at(-1)
+        // It ended while nobody was reading.
+        if (last && endedAt && last.elapsedMs) last.elapsedMs = Math.max(0, last.elapsedMs - Math.max(0, Date.now() - endedAt))
+      },
+    })
+    const leave = () => {
+      if (over) return
+      left = true
+      runs.delete(threadId)
+      for (const sub of subs.values()) { const child = store.byId(sub.threadId); if (child && !sub.ended) child.status = 'working' }
+      store._runLeft(threadId)
+      finish()
+    }
+    // The rules it started with are this computer's: what the person allows for good meanwhile holds there too.
+    if (begin) void finished.then(watch(() => useWorkspace().rulesFor(thread.projectPath), rules => relay.setRules(rules), { deep: true }))
+    runs.set(threadId, { mode: thread.run!.mode ?? thread.mode, run: relay, relay: { ...relay, leave: () => { relay.leave(); leave() } } })
+    if (resume) store._setReconnecting(threadId, false)
+  }
+
+  const steerer = (run: AgentRun) => async (text: string, files: Attachment[]) => {
+    if (!run.steer) return false
+    const { dropped, ...input } = await agentInput(text, files, place.remote)
+    // A message with nothing that can go along waits for the next turn, which says why.
+    if (place.remote && !input.prompt.trim() && !input.images.length) return false
+    if (runs.get(threadId)?.run !== run || !(await run.steer(input))) return false
+    if (runs.get(threadId)?.run === run) {
+      // A turn that runs by itself says so in its output (`onSteered`).
+      if (!runs.get(threadId)?.relay) steered()
+      noteDropped(dropped)
+    }
+    return true
+  }
+
+  if (resume && place.remote && thread.run) {
+    follows(place.remote, resume.id, resume.cursor)
+  } else try {
     // A provider runs in a remote project only when the user allows it there (its key then goes over SSH's stdin).
     if (isProvider(thread.agent) && place.remote) {
       const providers = useProviders()
       await providers.load()
       if (!providers.canRunIn(thread.agent, thread.projectPath)) throw new Error(t('chat.errors.providerRemote', { agent: AGENTS[thread.agent].name }))
     }
-    const adapter = await adapterFor(thread.agent)
     const { dropped, ...input } = await agentInput(text, attachments, place.remote)
     noteDropped(dropped)
     if (place.remote && !input.prompt.trim() && !input.images.length) {
@@ -811,7 +970,7 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
     const appendSystemPrompt = [teamPrompt, pluginPrompt].filter(Boolean).join(cliOf(thread.agent) === 'claude' ? ' ' : '\n\n')
     if (starting.get(threadId) !== turn) return standDown()
     if (!store._dispatchJob(threadId)) return standDown()
-    const run = adapter.run({
+    const options: Omit<AgentRunOptions, 'spawn' | 'emit' | 'onSteerReady' | 'keeper' | 'readTranscript'> = {
       cwd: place.cwd,
       remote: !!place.remote,
       ...input,
@@ -824,50 +983,69 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
       ...(mcpServers.length ? { mcpServers } : {}),
       ...(appendSystemPrompt ? { appendSystemPrompt } : {}),
       ...(isProvider(thread.agent) ? { provider: AGENTS[thread.agent].name } : {}),
-      ...(place.remote
-        ? {}
-        : {
-            keeper: kept.keeperFor({ chat: threadId, agent: thread.agent, folder: workdir }, replied, () => {
-              const t = store.byId(threadId)
-              return t ? lastReply(t) : null
-            }),
-            readTranscript: (sessionId: string, maxBytes: number) => call('agent_transcript', { sessionId, maxBytes }),
-          }),
-      // Through a drop the run goes on in its environment: the chat says it is reconnecting, and stays Working.
-      spawn: spawnFor(thread.agent, workdir, (state) => { if (!over) store._setReconnecting(threadId, state === 'lost') }),
-      onSteerReady() {
-        if (runs.get(threadId)?.run === run) store._onSteerReady(threadId, steer)
-      },
-      emit,
-    })
-    runs.set(threadId, { mode: thread.mode, run })
-
-    async function steer(text: string, files: Attachment[]) {
-      if (!run.steer) return false
-      const { dropped, ...input } = await agentInput(text, files, place.remote)
-      // A message with nothing that can go along waits for the next turn, which says why.
-      if (place.remote && !input.prompt.trim() && !input.images.length) return false
-      if (runs.get(threadId)?.run !== run || !(await run.steer(input))) return false
-      // The steered message is the last one in the chat: what the agent does next goes below it.
-      if (runs.get(threadId)?.run === run) {
-        store._setIdle(threadId, false)
-        const next = store._pushAgentMessage(threadId)
-        if (next) { main.msgs.push(next); main.msg = next }
-        noteDropped(dropped)
+    }
+    // A run with a team is driven from this window, and a compaction nobody asked for leaves nothing behind.
+    if (place.remote && !thread.team && !idle) {
+      const runId = crypto.randomUUID()
+      const mode = options.mode
+      thread.run = {
+        id: runId, by: computerId(), seen: 0, at: 0, from: first.id, mode,
+        ...(alone.carried ? { carried: alone.carried } : {}), ...(alone.handoff ? { handoff: true as const } : {}),
       }
-      return true
+      store.persist(threadId)
+      // On disk before anything runs there: a run no chat knows of could be neither read nor stopped.
+      await flushHistory()
+      // First: what it says before this window listens would be lost.
+      await ensureListening()
+      const made = await startChatRun(place.remote, runId, thread.agent, place.cwd)
+      if (starting.get(threadId) !== turn) {
+        if (made.id) { void call('chat_run_leave', { id: made.id }).catch(() => {}); void stopChatRun(place.remote, runId).catch(() => {}) }
+        return standDown()
+      }
+      if (made.id) {
+        follows(place.remote, made.id, { seen: 0, at: 0 }, {
+          agent: cliOf(thread.agent), options, rules: useWorkspace().rulesFor(thread.projectPath),
+          ...(isProvider(thread.agent) ? { provider: thread.agent } : {}),
+        })
+      } else {
+        delete thread.run
+        push(main, { type: 'notice', level: 'info', text: t('chat.errors.notAlone', { reason: made.unavailable ?? '' }) })
+      }
+    }
+    if (!runs.get(threadId)?.relay) {
+      const adapter = await adapterFor(thread.agent)
+      if (starting.get(threadId) !== turn) return standDown()
+      const run = adapter.run({
+        ...options,
+        ...(place.remote
+          ? {}
+          : {
+              keeper: kept.keeperFor({ chat: threadId, agent: thread.agent, folder: workdir }, replied, () => {
+                const t = store.byId(threadId)
+                return t ? lastReply(t) : null
+              }),
+              readTranscript: (sessionId: string, maxBytes: number) => call('agent_transcript', { sessionId, maxBytes }),
+            }),
+        // Through a drop the run goes on in its environment: the chat says it is reconnecting, and stays Working.
+        spawn: spawnFor(thread.agent, workdir, (state) => { if (!over) store._setReconnecting(threadId, state === 'lost') }),
+        onSteerReady() {
+          if (runs.get(threadId)?.run === run) store._onSteerReady(threadId, steerer(run))
+        },
+        emit,
+      })
+      runs.set(threadId, { mode: thread.mode, run })
     }
   } catch (err) {
     if (starting.get(threadId) !== turn) return standDown()
     emit({ type: 'turn-end', status: 'error', error: err instanceof Error ? err.message : String(err) })
   }
 
-  starting.delete(threadId)
+  if (!resume) starting.delete(threadId)
   await finished
   await Promise.all(following)
   // The agent probably changed files: let whoever shows them (the changes panel) catch up.
   for (const path of new Set([workdir, ...moved])) window.dispatchEvent(new CustomEvent('mango:files-changed', { detail: { path } }))
-  return true
+  return !left
 }
 
 export type { Thread }

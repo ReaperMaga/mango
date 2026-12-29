@@ -5,7 +5,8 @@ import { AGENTS, PROVIDER_IDS, awaitsUser, cliOf } from '~/types/chat'
 import type { WorktreeEnvCopy } from '~/types/ipc'
 import { normalizeWorktreeEnv } from '~/utils/worktreeState'
 import { useProviders } from '~/stores/providers'
-import { answerQuestion, approvalMode, interruptRun, isRunning, readAgentContext, releaseAgents, respondApproval, ruleDecision, runAgentTurn, stopTask, wrapUpRun } from '~/agents'
+import { answerQuestion, approvalMode, ensureListening, interruptRun, isRunning, leaveRun, runsAlone, readAgentContext, releaseAgents, respondApproval, ruleDecision, runAgentTurn, stopTask, wrapUpRun } from '~/agents'
+import { attachChatRun, runCursor, stopDue, stopRunOf } from '~/agents/chatRun'
 import { useWorkspace } from '~/stores/workspace'
 import { useModels } from '~/stores/models'
 import { isDiffTab, parseDiffTab } from '~/utils/diffTabs'
@@ -36,7 +37,9 @@ import { call } from '~/composables/useBackend'
 import { isEnvPath, movedEnvPath, parseEnvPath, placeKey } from '~/utils/envPath'
 import { attachHistory, flushHistory, forgetHistory, loadMoreHistory, markChanged, openHistory, type Keep } from '~/utils/chatHistory'
 import type { Lineage } from '~/utils/chatLoad'
-import { adoptRemote, attachRemoteChats, forgetRemote } from '~/utils/remoteChats'
+import { adoptRemote, attachRemoteChats, envOf, forgetRemote, syncEnv } from '~/utils/remoteChats'
+import { computerId } from '~/utils/remoteRuns'
+import type { EnvRemote } from '~/types/ipc'
 import { useWindows } from '~/stores/windows'
 import { chatRefs, rootIds, type ChatRef } from '~/utils/windows'
 import { notifyChange } from '~/composables/notify'
@@ -401,11 +404,141 @@ export const useThreads = defineStore('threads', {
       attachRemoteChats({
         byId: id => this.byId(id),
         threads: () => this.threads,
-        busy: t => isBusy(t) || isRunning(t.id),
+        // A chat still being taken up again is not this window's yet: a newer copy there says how its turn went on.
+        busy: t => !resuming.has(t.id) && (isBusy(t) || isRunning(t.id)),
         adopt: incoming => this._adoptRemote(incoming),
         drop: ids => { for (const id of ids) if (this.byId(id)) this.remove(id) },
       })
       if (failed) useWorkspace().notice(t('shell.chat.unreadTitle'), t('shell.chat.unreadBody'))
+      // A sub-agent's chat whose turn ended without it (its own end was not saved).
+      for (const c of this.threads) if (c.run && c.parentId && this.rootOf(c.id)?.run?.id !== c.run.id) this._settleRun(c, 'error')
+      void this.resumeRuns()
+    },
+
+    /**
+     * Go on with the turns that run in their environments by themselves (`Thread.run`): this computer's own, and those
+     * no other device follows any more. `env`: only there. `shown`: also take the ones on screen from another device.
+     */
+    async resumeRuns(env?: EnvRemote, shown = false) {
+      if (env) void stopDue(env)
+      const inPane = new Set(this.panes.map(p => p.threadId))
+      for (const c of [...this.threads]) {
+        const at = c.run && !c.parentId ? envOf(c.projectPath) : null
+        if (!at || (env && (at.hostId !== env.hostId || at.instance !== env.instance))) continue
+        void this.resumeRun(c.id, shown && inPane.has(c.id))
+      }
+    },
+
+    /**
+     * Take up a chat's running turn from where it was last read. While its environment is out of reach the chat says it
+     * is reconnecting, when the turn is this computer's (or taken for it: `force`). Resolves once that is under way.
+     */
+    async resumeRun(id: string, force = false) {
+      const chat = this.byId(id)
+      const env = envOf(chat?.projectPath)
+      if (!chat?.run || !env || chat.parentId || isBusy(chat) || isRunning(id) || resuming.has(id)) return
+      const mine = force || chat.run.by === computerId()
+      const turn = ++lastTurn
+      resuming.set(id, turn)
+      if (mine) {
+        turns.set(id, turn)
+        chat.status = 'running'
+        this._setReconnecting(id, true)
+      }
+      const attaching = this._attach(id, env, turn, mine, force).finally(() => { if (resuming.get(id) === turn) resuming.delete(id) })
+      if (!mine) await attaching
+    },
+
+    async _attach(id: string, env: EnvRemote, turn: number, mine: boolean, force: boolean) {
+      /** The chat, while it still has that run and nobody stopped waiting for it. */
+      const runId = this.byId(id)?.run?.id
+      const current = () => {
+        const c = this.byId(id)
+        return c?.run && c.run.id === runId && (!mine || turns.get(id) === turn) ? c : null
+      }
+      const letGo = () => {
+        const c = this.byId(id)
+        if (mine && turns.get(id) === turn) { turns.delete(id); this._clearLive(id); if (c && isBusy(c)) c.status = 'working' }
+        if (c && !c.run) void this._sendFollowUps(id)
+      }
+      for (let wait = 2000; ; wait = Math.min(wait * 2, 30_000)) {
+        // Another device may have read it to its end, or further than this copy.
+        if (mine) await syncEnv(env)
+        const c = current()
+        if (!c) return letGo()
+        if (mine && c.status !== 'running') { c.status = 'running'; this._setReconnecting(id, true) }
+        const cursor = runCursor(c, this.threads.filter(x => x.parentId && x.run?.id === runId))
+        try {
+          // First: what the run says before this window listens would be lost, and nothing was started here yet.
+          await ensureListening()
+          const found = await attachChatRun(c, cursor, force)
+          const now = current()
+          if (found.state === 'mine' && found.id) {
+            if (!now) { await call('chat_run_leave', { id: found.id }).catch(() => {}); return letGo() }
+            turns.set(id, turn)
+            now.status = 'running'
+            now.run!.by = computerId()
+            this.persist(id)
+            void this._goOn(id, { id: found.id, cursor })
+            return
+          }
+          if (found.state === 'gone' && now) this._settleRun(now, 'error', t('chat.errors.runGone'))
+          return letGo()
+        } catch {
+          // Out of reach. Another device's turn is looked at again with the next sync.
+          if (!mine) return
+          await new Promise(r => setTimeout(r, wait))
+          if (!current()) return letGo()
+        }
+      }
+    },
+
+    /** Read a turn taken up again to its end, and do what follows one. */
+    async _goOn(id: string, resume: { id: string; cursor: { seen: number; at: number } }) {
+      const run = this.byId(id)?.run
+      const carry = run?.carried ? this.byId(id)?.carry?.slice(0, run.carried) ?? null : null
+      const handoff = !!run?.handoff
+      if (handoff) handingOff.add(id)
+      const ended = await runAgentTurn(this, id, '', [], false, { resume }).finally(() => handingOff.delete(id))
+      if (!ended) return
+      this._turnDone(id, carry, handoff)
+      await this._sendFollowUps(id)
+    },
+
+    /** The turn goes on in its environment without this window (closing, or another device has it now). */
+    _runLeft(id: string) {
+      turns.delete(id)
+      this._clearLive(id)
+      const chat = this.byId(id)
+      if (chat && isBusy(chat)) chat.status = 'working'
+      this.persist(id)
+    },
+
+    /** This window goes away: the chat's turn stays in its environment when it runs there by itself. False: it does not. */
+    leave(id: string): boolean {
+      const chat = this.byId(id)
+      // A sub-agent goes on with the turn it belongs to.
+      if (chat?.parentId) return !!this.rootOf(id)?.run
+      if (runsAlone(id)) { leaveRun(id); return true }
+      if (!resuming.has(id)) return false
+      resuming.delete(id)
+      this._runLeft(id)
+      return true
+    },
+
+    /** The chat's run is over without its end having been read. */
+    _settleRun(chat: Thread, status: Thread['status'], why?: string) {
+      delete chat.run
+      for (const p of chat.messages.flatMap(m => m.parts)) {
+        if (p.type === 'tool' && p.status === 'running') { p.status = 'error'; p.summary = 'did not finish' }
+        if ((p.type === 'approval' || p.type === 'question') && p.state === 'pending') p.state = 'cancelled'
+      }
+      chat.status = status
+      const last = why ? chat.messages.findLast(m => m.role === 'agent') : null
+      if (last) this._pushPart(chat.id, last, { type: 'notice', level: 'error', text: why! })
+      const subs = chat.parentId ? [] : this.threads.filter(c => c.parentId && c.run && this.rootOf(c.id)?.id === chat.id)
+      for (const c of subs) this._settleRun(c, 'error')
+      this.persist(chat.id)
     },
 
     /** Resolves once every saved chat is here (at once when they are): for whatever acts on a chat being absent. */
@@ -504,6 +637,7 @@ export const useThreads = defineStore('threads', {
         adoptRemote(fresh.map(t => t.id))
         // Statuses changed by loading (a run cut off when its window closed) are saved too.
         this.persist(fresh.map(t => t.id))
+        void this.resumeRuns()
       }
       const win = useWindows()
       if (win.isMain || this.panes.some(p => p.threadId)) return
@@ -1165,6 +1299,9 @@ export const useThreads = defineStore('threads', {
         for (const t of this.threads) if (t.parentId && doomed.has(t.parentId) && !doomed.has(t.id)) { doomed.add(t.id); grew = true }
       }
       void releaseAgents(p => doomed.has(p.chat))
+      // A turn in its environment ends with its chat.
+      const gone = this.byId(id)
+      if (gone?.run && !gone.parentId) { leaveRun(id); void stopRunOf(gone) }
       for (const x of doomed) { this.closeTab(x); delete this.queue[x]; held.delete(x) }
       this.threads = this.threads.filter(t => !doomed.has(t.id))
       for (const p of this.panes) if (p.threadId && doomed.has(p.threadId)) p.threadId = null
@@ -1264,6 +1401,8 @@ export const useThreads = defineStore('threads', {
       }
       if (replyTo && (directRun || isCommand(text) || !t.messages.some(m => m.id === replyTo))) replyTo = undefined
       t.archived = false // writing in an archived chat brings it back
+      // Its turn still runs, unwatched or on another device: the message is for that one.
+      if (t.run && !isBusy(t)) await this.resumeRun(id, true)
       if (isBusy(t)) {
         const queued = { directRun, id: uid('q'), text: text.trim(), attachments, replyTo, queuedAt: Date.now() }
         ;(this.queue[id] ??= []).push(queued)
@@ -1406,7 +1545,7 @@ export const useThreads = defineStore('threads', {
       const t = this.byId(id)
       const i = t?.messages.findIndex(m => m.id === messageId) ?? -1
       const old = t?.messages[i]
-      if (!t || !old || old.role !== 'user' || t.parentId || isBusy(t) || this._drivenAway(id) || (!text.trim() && !old.attachments?.length)) return
+      if (!t || !old || old.role !== 'user' || t.parentId || isBusy(t) || t.run || this._drivenAway(id) || (!text.trim() && !old.attachments?.length)) return
       const attachments = old.attachments ?? []
       this._cutBack(t, i)
       await this.send(id, text, attachments, old.replyTo)
@@ -1416,7 +1555,7 @@ export const useThreads = defineStore('threads', {
     async regenerate(id: string, messageId: string) {
       const t = this.byId(id)
       const i = t?.messages.findIndex(m => m.id === messageId) ?? -1
-      if (!t || i < 0 || t.parentId || isBusy(t) || this._drivenAway(id)) return
+      if (!t || i < 0 || t.parentId || isBusy(t) || t.run || this._drivenAway(id)) return
       let ask = i
       while (ask >= 0 && t.messages[ask]!.role !== 'user') ask--
       const old = t.messages[ask]
@@ -1500,7 +1639,7 @@ export const useThreads = defineStore('threads', {
      */
     async compact(id: string, how: 'asked' | 'idle', then?: { text: string; attachments: Attachment[]; replyTo?: string }) {
       const t = this.byId(id)
-      if (!t || t.parentId || cliOf(t.agent) !== 'claude' || isBusy(t) || this._drivenAway(id)) return
+      if (!t || t.parentId || cliOf(t.agent) !== 'claude' || isBusy(t) || t.run || this._drivenAway(id)) return
       held.delete(id)
       if (how === 'asked') {
         t.archived = false
@@ -1662,22 +1801,29 @@ export const useThreads = defineStore('threads', {
       const sent = [handOver ? t.history : null, carry ? carryLead(carry) : null, report, prompt].filter(Boolean).join('\n\n')
       // Once handed to the driver, only a definite refusal can release a manual recheck.
       if (job) job.dispatch = 'uncertain'
-      const started = await runAgentTurn(this, id, sent, attachments, idle)
+      const started = await runAgentTurn(this, id, sent, attachments, idle, { ...(carry ? { carried: carry.length } : {}), ...(handoff ? { handoff: true as const } : {}) })
         .finally(() => { if (handoff) handingOff.delete(id) })
       // Never started: the history still has to go along next time, and no turn finished.
       if (!started) {
         if (job && job.dispatch === 'uncertain') delete job.dispatch
         return this._standDown(id)
       }
-      if (t.history && (t.sessionId || this.byId(id)?.status !== 'error')) delete t.history
+      this._turnDone(id, carry, handoff)
+    },
+
+    /** A turn ran to its end: what went along with it is not sent again. */
+    _turnDone(id: string, carry: string | null, handoff: boolean) {
+      const t = this.byId(id)
+      if (!t) return
+      if (t.history && (t.sessionId || t.status !== 'error')) delete t.history
       // Calls made while this turn ran are newer than what it carried: only what went along goes.
       if (carry && t.carry?.startsWith(carry)) {
         const rest = t.carry.slice(carry.length).replace(/^\n\n---\n\n/, '')
         if (rest) t.carry = rest
         else delete t.carry
-        this.persist(id)
       }
-      emitTurnEnd(id, this.byId(id)?.status !== 'error')
+      this.persist(id)
+      emitTurnEnd(id, t.status !== 'error')
       if (handoff) this._continueIn(id)
     },
 
@@ -1758,7 +1904,7 @@ export const useThreads = defineStore('threads', {
       for (;;) {
         const t = this.byId(id)
         const waiting = this.queue[id]
-        if (!t || !waiting?.length || isBusy(t) || held.has(id)) return
+        if (!t || !waiting?.length || isBusy(t) || t.run || held.has(id)) return
         // A command goes out on its own; plain messages written in a row go out together.
         let n = 1
         if (!waiting[0]!.directRun && !isCommand(waiting[0]!.text)) while (n < waiting.length && !waiting[n]!.directRun && !isCommand(waiting[n]!.text)) n++
@@ -1859,6 +2005,14 @@ export const useThreads = defineStore('threads', {
       if (live) delete live.steer
       // A real run winds down by itself and reports 'stopped'; the simulated one is just flagged.
       if (interruptRun(id)) return
+      // Its environment is out of reach, or the turn is still being taken up again: it is ended there as soon as possible.
+      if (resuming.has(id) && t.run) {
+        resuming.delete(id)
+        void stopRunOf(t)
+        this._settleRun(t, 'working')
+        this._clearLive(id)
+        return
+      }
       stopFlags.add(id)
       // One waiting on an approval would never see the flag (nor end its turn, which sends what is queued).
       // What it asked is settled as a real run's is (`settleParts`).
@@ -2398,6 +2552,8 @@ export const isBusy = (t: Thread) => t.status === 'running' || t.status === 'que
 export const approvalWaiters = new Map<string, (allow: boolean) => void>()
 /** Chats whose queue waits for the user: the run was stopped, so nothing goes out by itself. */
 const held = new Set<string>()
+/** Chats whose turn in their environment is being taken up again (`resumeRun`). */
+const resuming = new Map<string, number>()
 export const stopFlags = new Set<string>()
 /** Chats whose `/handoff` runs: messages written meanwhile wait for the chat that follows. */
 const handingOff = new Set<string>()
@@ -2433,7 +2589,9 @@ function normalizeLoaded(t: Thread): Thread {
   // Older builds also had an 'idle' status; it is Working now.
   const interrupted = ['running', 'queued', 'waiting', 'idle'].includes(t.status)
   // A sub-agent cut off by closing the app did not finish.
-  const after: Thread['status'] = t.parentId ? 'error' : 'working'
+  // One that goes on in its environment is taken up again as it was (`resumeRun`).
+  const run = normalizeRun(t.run, t.projectPath)
+  const after: Thread['status'] = t.parentId && !run ? 'error' : 'working'
   const messages = t.messages.map(m => ({
     ...m,
     ...(Array.isArray(m.attachments) ? { attachments: m.attachments.filter(a => a && typeof a.path === 'string') } : { attachments: undefined }),
@@ -2444,8 +2602,9 @@ function normalizeLoaded(t: Thread): Thread {
         const ask = cleanAsk(rawAsk)
         const rules = cleanRuleRefs(rawRules)
         const sound = { ...rest, ...(ask ? { ask } : {}), ...(rules ? { rules } : {}), ...(rules && p.added === true ? { added: true as const } : {}) }
-        return p.state === 'pending' ? { ...sound, state: 'cancelled' } : sound
+        return p.state === 'pending' && !run ? { ...sound, state: 'cancelled' } : sound
       }
+      if (run) return p
       if (p.type === 'question' && p.state === 'pending') return { ...p, state: 'cancelled' }
       if (p.type === 'tool' && p.status === 'running') return { ...p, status: 'error', summary: 'did not finish' }
       return p
@@ -2475,7 +2634,14 @@ function normalizeLoaded(t: Thread): Thread {
   const team = t.team && typeof t.team.run === 'string' && t.team.run && typeof t.team.persona === 'string' && t.team.persona && !t.parentId
     ? { run: t.team.run, persona: t.team.persona }
     : undefined
-  return { ...t, team, callOf, carry, cache, keepContext, agent, model, mode, effort, messages, status: interrupted ? after : t.status, links: links.length ? links : undefined, worktree, awaitingWorktree, worktreeFrom, worktreeEnv, context, history: typeof t.history === 'string' && t.history ? t.history : undefined }
+  return { ...t, run, team, callOf, carry, cache, keepContext, agent, model, mode, effort, messages, status: interrupted ? after : t.status, links: links.length ? links : undefined, worktree, awaitingWorktree, worktreeFrom, worktreeEnv, context, history: typeof t.history === 'string' && t.history ? t.history : undefined }
+}
+
+/** A run as another device or an older build may have saved it: whole, and only in a remote project. */
+function normalizeRun(r: Thread['run'], projectPath: string): Thread['run'] {
+  const count = (n: unknown) => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
+  if (!r || typeof r !== 'object' || !isEnvPath(projectPath) || typeof r.id !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(r.id) || !count(r.seen) || !count(r.at)) return undefined
+  return r
 }
 
 /** What `git_worktree_add` copied into a new worktree, as a chat keeps it; nothing when there was nothing to say. */

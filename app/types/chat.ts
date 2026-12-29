@@ -185,6 +185,24 @@ export interface LinkedItem {
   linkedAt: number
 }
 
+/** How far a chat has read the turn that runs in its environment. A sub-agent's chat has its own `seen` and `at`. */
+export interface RemoteRun {
+  id: string
+  /** The last line of the run's output applied to this chat, and the byte after it. */
+  seen: number
+  at: number
+  /** The device that had the run when this copy was saved. */
+  by?: string
+  /** The run's first agent message. */
+  from?: string
+  /** The permission mode it runs in; the chat's may have been changed since. */
+  mode?: PermissionMode
+  /** How much of `Thread.carry` went along (its length). */
+  carried?: number
+  /** It answers a `/handoff`. */
+  handoff?: true
+}
+
 export interface Thread {
   id: string
   projectPath: string
@@ -276,6 +294,11 @@ export interface Thread {
   cache?: PromptCache
   /** Never offer to compact this chat after a break, nor do it. */
   keepContext?: true
+  /**
+   * A remote project's chat whose turn runs in its environment by itself (`chatRunner/protocol.ts`): there until
+   * the turn's end was read, whatever the status says. Any device goes on reading it from here.
+   */
+  run?: RemoteRun
   /** A persona's chat in an orchestration (`types/orchestration.ts`): the run's id and the persona's. */
   team?: { run: string; persona: string }
 }

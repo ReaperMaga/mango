@@ -2,7 +2,7 @@
 
 Run agents on your own Linux machines, reached over SSH: a single machine as one environment, or [Incus](https://linuxcontainers.org/incus/) containers and VMs on a server. A project in an environment works like one on your computer: chats, the terminal, Changes, Files, Pull requests and the browser all work there. Other computers and the [phone app](./ios) can pick up the same chats.
 
-Nothing of Mango's keeps running there. Every action is one `ssh` call, and Mango never sees a password. To have the same list on all your computers, and share it with your team, there is the optional [Mango Cloud](./mango-cloud#environments).
+Nothing of Mango's keeps running there except what works for you: a [chat's turn](#chats-go-on-without-mango) until it is done, and an [Orchestrator run](./orchestrator). Everything else is one `ssh` call, and Mango never sees a password. To have the same list on all your computers, and share it with your team, there is the optional [Mango Cloud](./mango-cloud#environments).
 
 Everything starts in **Settings > Environments** (also **Environments** in the command palette and on the welcome screen). The page lists your machines with their environments under them, and what others share with you under **Shared with you**. Each row says how it stands: ready, stopped, or how many sign-ins are missing.
 
@@ -145,13 +145,24 @@ The tool window's last tab (<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>H</kbd>) is na
 
 It shows the same rows as the environment's page, smaller: what is next, the agents and tools with their sign-ins, **Add agents or tools…**, and the folder, size and addresses. Its ⋯ menu has the rest, and **Environment page** opens the full one. For a project on this computer it shows the folder, opens a terminal there and offers to open a folder in an environment. It checks the environment when it opens, never in the background.
 
+## Chats go on without Mango
+
+A chat's turn runs in the environment, not on your computer or phone. Quit Mango, close the laptop, lock the phone or lose the network: the agent works on until it is done or you stop it. When you open Mango again, on any device, the chat catches up with everything that happened.
+
+- **Approvals and questions** wait for you, however long it takes. What your approval rules allow or deny is decided in the environment, so those never hold a turn up. In **Full auto** nothing asks.
+- **One device follows a turn at a time.** Open the chat on another one to go on there: the first lets go, and the turn does not notice.
+- **Stop** ends it at once. If the environment can't be reached just then, Mango ends the turn as soon as it can.
+- **Messages waiting to be sent** go out after the turn, from the device you wrote them on, so that one has to be open. The desktop does not keep them when you quit.
+- **Mango's own tools**, the built-in browser, asking other agents and plugins' tools, reach the agent only while the computer that started the turn is connected.
+- Restarting or stopping the environment ends its turns. The chat then says so.
+
+This needs Node.js 20 or newer in the environment. Where there is none, Mango puts a copy of its own under `~/.local/share/mango/chat`, checked against its published checksum; nothing else uses it. If that fails, the chat says why and runs over the connection instead: such a turn stops when nobody was connected for 30 minutes.
+
 ## Dropped connections
 
 A run keeps going in the environment when the network or the server goes away. The chat says **Reconnecting to *environment*** and stays Working. Mango attaches to the run again as soon as the server answers: it checks every few seconds, and at once when your computer is back online or the window comes to the front. Nothing the agent wrote meanwhile is lost, and messages you sent meanwhile go out once it is back.
 
 When an environment has no storage left, a run does not start there and the chat says so. A btrfs storage pool can be full while `df` still shows free space: on the server, `btrfs filesystem usage` on the pool shows whether anything is left unallocated.
-
-A run nobody is attached to for 30 minutes stops itself.
 
 A remote terminal whose connection drops says so and starts a fresh shell in the same tab when the server is back. The Changes and Files views, the shared chats and the agents' browser tools reconnect on their own too.
 

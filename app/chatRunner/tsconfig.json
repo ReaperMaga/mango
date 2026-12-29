@@ -1,0 +1,5 @@
+{
+  "extends": "../coordinator/tsconfig.json",
+  "compilerOptions": { "paths": { "~/*": ["../*"] } },
+  "include": ["main.ts", "runner.ts", "protocol.ts"]
+}

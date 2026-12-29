@@ -22,13 +22,13 @@ use tauri::{AppHandle, Emitter, State};
 use crate::envs::{self, hosts, EnvRemote};
 
 /// A CLI on this computer.
-struct Proc {
+pub(crate) struct Proc {
     stdin: Option<ChildStdin>,
     child: Arc<Mutex<Child>>,
     pid: u32,
 }
 
-enum Entry {
+pub(crate) enum Entry {
     Local(Proc),
     Remote(Arc<remote::Live>),
 }
@@ -42,13 +42,14 @@ pub struct AgentProcState {
 }
 
 impl AgentProcState {
-    fn procs(&self) -> std::sync::MutexGuard<'_, HashMap<String, Entry>> {
+    pub(crate) fn procs(&self) -> std::sync::MutexGuard<'_, HashMap<String, Entry>> {
         self.procs.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Stop every run; used when the app exits. Remote runs are stopped inside
     /// their instance too, waiting a few seconds at most (the `ssh` calls keep
-    /// going on their own if the app is gone first).
+    /// going on their own if the app is gone first). A chat's runner (`chat_runs.rs`)
+    /// goes on there: only its connection ends.
     pub fn kill_all(&self) {
         let procs: Vec<Entry> = self.procs().drain().map(|(_, p)| p).collect();
         let (tx, rx) = mpsc::channel::<()>();
@@ -58,6 +59,9 @@ impl AgentProcState {
                 Entry::Local(p) => kill_tree(p.pid, &p.child),
                 Entry::Remote(live) => {
                     live.kill();
+                    if live.stays {
+                        continue;
+                    }
                     pending += 1;
                     let tx = tx.clone();
                     let run = live.run.clone();
@@ -232,7 +236,7 @@ pub async fn agent_spawn(
             }
             None => (remote::start_line(&run.host, &run.instance, &cwd, env, &id, name, &args)?, None),
         };
-        let live = Arc::new(remote::Live::new(app.clone(), run, name));
+        let live = Arc::new(remote::Live::new(app.clone(), run, name, id.clone(), false));
         // Registered first: output can't arrive before the attach it belongs to is known.
         state.procs().insert(id.clone(), Entry::Remote(live.clone()));
         if let Err(e) = live.begin(start) {
@@ -451,7 +455,7 @@ pub(crate) mod remote {
     /// `sh -c` script (`$0` = `mango-run`, `$1` = start | attach | close, `$2` = run id) that
     /// keeps a run going without a connection. Shared verbatim with the phone app: change both.
     pub const RUN_SCRIPT: &str = r#"# mango-run: an agent run that outlives the connection. $1 = start | attach | close, $2 = run id.
-# start <id> <program> <args…>: start the run detached, then attach from the beginning.
+# start <id> <program> <args...>: start the run detached, then attach from the beginning.
 # attach <id> <out offset> <err offset>: stream its stdout and stderr from those byte offsets,
 #   feed this stdin to it, and end with the line "mango-run:exit <code>" on stderr. Offsets count
 #   only bytes after the line "mango-run:attached" each stream starts with (a login shell may print first).
@@ -467,7 +471,9 @@ start)
   login_umask=$(umask)
   umask 077
   mkdir -p "$base" || exit 1
-  find "$base" -mindepth 1 -maxdepth 1 -type d -mmin +1440 -exec rm -rf {} + 2>/dev/null
+  # A chat's run may end with nobody there to read it (`keep`, app/chatRunner/main.ts): that one stays a month.
+  find "$base" -mindepth 1 -maxdepth 1 -type d -mmin +1440 ! -exec test -e {}/keep \; -exec rm -rf {} + 2>/dev/null
+  find "$base" -mindepth 1 -maxdepth 1 -type d -mmin +43200 -exec rm -rf {} + 2>/dev/null
   mkdir "$dir" || exit 1
   # A full disk can still take new files but refuse a rename (btrfs): tried here, before anything runs.
   mkfifo "$dir/in" && : >"$dir/out" && : >"$dir/err" && echo 1 >"$dir/alive.tmp" && mv "$dir/alive.tmp" "$dir/alive" ||
@@ -585,7 +591,8 @@ exit 0"#;
     const STOP_TRIES: usize = 5;
 
     /// Stop `run`; when that fails (most likely the connection), keep it in `unstopped` for the
-    /// next reconnect. A run that can't be stopped stops itself after 30 minutes anyway.
+    /// next reconnect. One that can't be stopped stops itself after 30 minutes anyway (a chat's own runner does not:
+    /// `chat_runs.rs`, whose stops the frontend keeps).
     pub fn stop_or_keep(run: Run, unstopped: &Mutex<Vec<Run>>) {
         if run.stop(Duration::from_secs(30)).is_ok() {
             return;
@@ -611,7 +618,7 @@ exit 0"#;
     }
 
     /// The run id is the only variable the attach and close calls need.
-    fn tag(run_id: &str) -> Vec<(String, String)> {
+    pub fn tag(run_id: &str) -> Vec<(String, String)> {
         vec![(RUN_TAG.to_string(), run_id.to_string())]
     }
 
@@ -673,7 +680,7 @@ exit 0"#;
     }
 
     /// What [`RUN_SCRIPT`] accepts as a run id (Mango's are UUIDs).
-    fn valid_run_id(id: &str) -> Result<(), String> {
+    pub fn valid_run_id(id: &str) -> Result<(), String> {
         if !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
             Ok(())
         } else {
@@ -872,6 +879,11 @@ exit 0"#;
     /// A remote run, across the `ssh` processes attached to it.
     pub struct Live {
         pub run: Run,
+        /// What its events and the frontend's writes name it by: a run attached to twice (a window closed and
+        /// opened again) has another each time, so what is left of the first never reaches the second.
+        pub key: String,
+        /// The run goes on without this app: nothing but the user's stop ends it (`chat_runs.rs`).
+        pub stays: bool,
         app: AppHandle,
         program: &'static str,
         st: Mutex<LiveState>,
@@ -882,9 +894,11 @@ exit 0"#;
     }
 
     impl Live {
-        pub fn new(app: AppHandle, run: Run, program: &'static str) -> Self {
+        pub fn new(app: AppHandle, run: Run, program: &'static str, key: String, stays: bool) -> Self {
             Self {
                 run,
+                key,
+                stays,
                 app,
                 program,
                 st: Mutex::new(LiveState::default()),
@@ -902,12 +916,21 @@ exit 0"#;
         pub fn begin(self: &Arc<Self>, start: Vec<String>) -> Result<(), String> {
             let first = self.spawn(&start, 0)?;
             let me = self.clone();
-            std::thread::spawn(move || me.supervise(first));
+            std::thread::spawn(move || me.supervise(Phase::Start, first));
+            Ok(())
+        }
+
+        /// Attach to a run that is there already, from the byte of its stdout already read.
+        pub fn join(self: &Arc<Self>, out: u64) -> Result<(), String> {
+            self.out_bytes.store(out, Ordering::SeqCst);
+            let first = self.spawn(&attach_line(&self.run.host, &self.run.instance, &self.run.id, out, 0)?, 0)?;
+            let me = self.clone();
+            std::thread::spawn(move || me.supervise(Phase::Attach, first));
             Ok(())
         }
 
         fn spawn(&self, line: &[String], n: u64) -> Result<Attach, String> {
-            let log = ssh_log(&self.run.id, n);
+            let log = ssh_log(&self.key, n);
             let mut argv = ssh::argv(&self.run.host, ssh::Mode::Batch, line)?;
             if let Some(path) = &log {
                 argv.splice(1..1, ["-E".to_string(), path.to_string_lossy().into_owned()]);
@@ -934,7 +957,7 @@ exit 0"#;
         fn emit_connection(&self, state: &str) {
             let _ = self.app.emit(
                 "agent://connection",
-                ConnectionEvent { id: &self.run.id, state, host_id: &self.run.host.id, instance: &self.run.instance },
+                ConnectionEvent { id: &self.key, state, host_id: &self.run.host.id, instance: &self.run.instance },
             );
         }
 
@@ -1117,7 +1140,7 @@ exit 0"#;
                             me.out_bytes.fetch_add(raw.len() as u64, Ordering::SeqCst);
                             saw.store(true, Ordering::SeqCst);
                             if let Some(line) = text {
-                                emit_line(&me.app, "agent://stdout", &me.run.id, line);
+                                emit_line(&me.app, "agent://stdout", &me.key, line);
                             }
                         }
                     });
@@ -1166,7 +1189,7 @@ exit 0"#;
                                 return;
                             }
                             keep(&tail, said);
-                            emit_line(&me.app, "agent://stderr", &me.run.id, said.to_string());
+                            emit_line(&me.app, "agent://stderr", &me.key, said.to_string());
                         }
                     });
                     if stream.attached { rest } else { Vec::new() }
@@ -1211,8 +1234,8 @@ exit 0"#;
         }
 
         /// Look after the run until it ends or the user stops it, attaching again after each drop.
-        fn supervise(self: Arc<Self>, first: Attach) {
-            let (mut phase, mut attach, mut n) = (Phase::Start, first, 0u64);
+        fn supervise(self: Arc<Self>, first_phase: Phase, first: Attach) {
+            let (mut phase, mut attach, mut n) = (first_phase, first, 0u64);
             let mut fails = 0u32;
             loop {
                 let Some(r) = self.watch(n, attach) else {
@@ -1226,34 +1249,34 @@ exit 0"#;
                 match classify(phase, r.marker, r.code, reached, r.attached, env_gone(&said)) {
                     Outcome::Ended(code) => {
                         if let Some(line) = line_text(&r.rest_out) {
-                            emit_line(&self.app, "agent://stdout", &self.run.id, line);
+                            emit_line(&self.app, "agent://stdout", &self.key, line);
                         }
                         if let Some(line) = line_text(&r.rest_err) {
-                            emit_line(&self.app, "agent://stderr", &self.run.id, line);
+                            emit_line(&self.app, "agent://stderr", &self.key, line);
                         }
                         // It ran but printed nothing: the CLI may be missing there.
                         if !r.saw_out {
                             let all = format!("{said}\n{}", r.log);
                             if let Some(h) = hint(&self.run.host, &self.run.instance, self.program, Some(code), &all) {
-                                emit_line(&self.app, "agent://stderr", &self.run.id, h);
+                                emit_line(&self.app, "agent://stderr", &self.key, h);
                             }
                         }
                         return self.finish(Some(code));
                     }
                     Outcome::Gone => {
                         let line = format!("Mango: this run is no longer in the environment {}.", self.run.instance);
-                        emit_line(&self.app, "agent://stderr", &self.run.id, line);
+                        emit_line(&self.app, "agent://stderr", &self.key, line);
                         return self.finish(None);
                     }
                     Outcome::Failed => {
                         // What the environment said before the run started is the explanation now.
                         for line in &r.before {
-                            emit_line(&self.app, "agent://stderr", &self.run.id, line.clone());
+                            emit_line(&self.app, "agent://stderr", &self.key, line.clone());
                         }
                         // The ssh's own messages last: they explain a failed connection.
                         let all = format!("{said}\n{}", r.log);
                         if let Some(h) = hint(&self.run.host, &self.run.instance, self.program, r.code, &all) {
-                            emit_line(&self.app, "agent://stderr", &self.run.id, h);
+                            emit_line(&self.app, "agent://stderr", &self.key, h);
                         }
                         return self.finish(r.code);
                     }
@@ -1291,11 +1314,11 @@ exit 0"#;
         fn finish(&self, code: Option<i32>) {
             if let Some(state) = tauri::Manager::try_state::<AgentProcState>(&self.app) {
                 let mut procs = state.procs();
-                if matches!(procs.get(&self.run.id), Some(Entry::Remote(l)) if std::ptr::eq(Arc::as_ptr(l), self)) {
-                    procs.remove(&self.run.id);
+                if matches!(procs.get(&self.key), Some(Entry::Remote(l)) if std::ptr::eq(Arc::as_ptr(l), self)) {
+                    procs.remove(&self.key);
                 }
             }
-            let _ = self.app.emit("agent://exit", ExitEvent { id: &self.run.id, code });
+            let _ = self.app.emit("agent://exit", ExitEvent { id: &self.key, code });
         }
     }
 
@@ -1356,7 +1379,7 @@ exit 0"#;
             // The phone app embeds the same bytes (mobile/src/remote/sshBackend.ts): keep them in step.
             use sha2::{Digest, Sha256};
             let hex: String = Sha256::digest(RUN_SCRIPT.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
-            assert_eq!(hex, "93ea35d10f6bc9a30ce7d7978f1742886fe7ab82753ab3e0cf45c0bd463e0683");
+            assert_eq!(hex, "0f6f9c210215f691c412eda880c291f9c62e7c0ce8e79e73a8112d480ab79d39");
         }
 
         /// OpenCode's per-run permission rules travel as one JSON environment variable: through the ssh command

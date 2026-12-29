@@ -29,6 +29,7 @@ pnpm nuxt prepare && pnpm vue-tsc --noEmit -p .nuxt/tsconfig.app.json   # typech
 pnpm test                                                               # plain Node unit tests in tests/ (must pass)
 pnpm plugins:check && pnpm plugins:build                                # plugins built from src/ (planner, asset-browser): typecheck, then main.js, styles.css and the files beside them
 pnpm coordinator:check && pnpm coordinator:build                        # the Orchestrator's coordinator for environments: typecheck, then src-tauri/resources/coordinator.mjs
+pnpm runner:check && pnpm runner:build                                  # the program that runs remote projects' chats: typecheck, then src-tauri/resources/chat-runner.mjs
 cd src-tauri && cargo test && cargo build                               # backend tests, no new warnings
 cd src-tauri && cargo check --target x86_64-pc-windows-msvc             # Windows must keep compiling
 # macOS: CI runs `cargo check` on a Mac runner. From Linux, stub the C compiler (no Apple SDK here):
@@ -58,7 +59,7 @@ The dev port is **1420** (`nuxt.config.ts` and `src-tauri/tauri.conf.json` must 
 
 ```
 app/
-  agents/            claude.ts, codex.ts: CLI protocol -> AgentEvents. index.ts: runs turns, bridges to Rust. keeper.ts: keeps a chat's CLI process between turns. screen.ts: the screenshot tool of environments with a desktop
+  agents/            claude.ts, codex.ts: CLI protocol -> AgentEvents. index.ts: runs turns, bridges to Rust. keeper.ts: keeps a chat's CLI process between turns. screen.ts: the screenshot tool of environments with a desktop. relay.ts + chatRun.ts: following a remote chat's turn, which runs there by itself
   assets/css/        tokens.css (the only source of colour/type/space/radius/motion), base.css, parts.css (the shared parts, `m-*`: rows, tabs, bars, sections, boxes; menus `pop-*`)
   components/        AppTitlebar + AppProjectMenu, AppSidebar (projects as folders: AppSidebarProject, AppSidebarChats, AppSidebarThread, AppSidebarSub, AppSidebarOrchestrator, AppSidebarPlugins) + AppSidebarFoot (account, usage, help, settings),
                      AppToolPanel (the right tool window, its tabs) + AppToolButtons (its buttons while it is closed), AppWorkspace, ChatArea (tabs and panes), AppActivity (what needs you), AppStatusBar, AppFocusRail, CommandPalette
@@ -88,6 +89,8 @@ app/
   coordinator/       the Orchestrator's coordinator, a plain-Node program that drives a run inside a remote environment: coordinator.ts (the core), main.ts (the
                      program: real adapters as child processes), turn.ts (agent events into a chat's messages), shared.ts (the shared folders on disk),
                      tracker.ts (GitHub through `gh` there), providers.ts (the handoff), preview.ts (the same core in `pnpm dev`); built into src-tauri/resources/coordinator.mjs
+  chatRunner/        the program that runs one turn of a remote project's chat inside its environment: protocol.ts (the design, what is said both ways), runner.ts (the core), main.ts
+                     (the process); built into src-tauri/resources/chat-runner.mjs
   i18n/              interface languages: locales.ts (which one shows), messages/ (en is the source and the type de and ru must fill); plugins/i18n.ts applies the `locale` pref
   lsp/               the language server client: protocol, rpc, uri, sync, watched, convert, semanticTokens, languages, session, pool (plain-Node testable); store, service, providers wire it to Pinia and Monaco; decompiled (library source a server decompiled for go to definition); builtins + tsWorker (Monaco's workers held to one file), modelUris, editGuard
   stores/            workspace.ts (projects, layout, prefs), threads.ts (chats, tabs, panes, linked items), git.ts, gitLog.ts (jumps and the actions on a commit), files.ts, links.ts, releases.ts (GitHub releases and their runs, per project), actions.ts (the Actions window's run lists; runs' jobs are read through releases.ts), updater.ts,
@@ -152,6 +155,7 @@ src-tauri/src/
   screen.rs          `screen_tool`: whether an environment has the screenshot tool
   coordinator.rs     the Orchestrator's coordinator in an environment (`coordinator_*`): uploads the embedded script when it changed, starts it detached,
                      hands provider keys over on stdin, pause and stop through a control file, whether it is alive
+  chat_runs.rs       remote chats' turns that run by themselves (`chat_run_*`): puts the runner there, starts, attaches, lets go, stops; its scripts are in `resources/chat-run/`, shared with the phone
   plugin_tools.rs    tools plugins give agents (`plugin_tools_mcp`, `plugin_tool_answer`): an MCP server per plugin and chat; the plugin runs the call in the chat's window
   mcp.rs             the user's own MCP servers (`mcp_servers`, `mcp_servers_save`): mcp-servers.json, owner-only, checked on save
   plugins/           plugins (`plugins_*`): install from a git repository (or a folder in one) or a local folder, updates, confined file reads, the official catalog
@@ -243,8 +247,8 @@ mobile/              the phone app for iOS and Android (Expo SDK 58, React Nativ
   frontend names an id; vendor values checked against their own docs, keep the date in the comment). A provider runs in a remote
   project only when the user turned that on for it (Settings > Agents, the provider's page, "Use in remote environments": off by default,
   `remote` in `providers.json`, `providers.canRunIn`). Then the key goes to the remote process as the first line of the SSH connection's
-  standard input, which a fixed wrapper reads and exports before it runs the CLI (`prepare_remote_run`, `REMOTE_WRAP`), and to a coordinator
-  in the handoff line (`coordinator.rs`): never on a command line (a remote run's other variables do travel there), never in a file on
+  standard input, which a fixed wrapper reads and exports before it runs the CLI (`prepare_remote_run`, `REMOTE_WRAP`), and to a chat's runner
+  and a coordinator in the handoff line (`chat_runs.rs`, `coordinator.rs`): never on a command line (a remote run's other variables do travel there), never in a file on
   the server, and it lives only in that process's memory. Anyone who shares the environment can read it from the running process: the
   switch says so, and that warning must stay. The phone has no keys and never runs a provider chat. A provider is Claude Code (`cliOf`): use `cliOf(agent)` wherever
   the code means the CLI, `isProvider` where Claude's own account is meant (usage, sign-in, cost: Claude Code's cost for another
@@ -311,14 +315,28 @@ mobile/              the phone app for iOS and Android (Expo SDK 58, React Nativ
   models, reuse a model URI, trust markdown or let a link run a command. When upgrading Monaco check its deep imports
   (`monaco.ts`, `lsp/tsWorker.ts`), the suggest-controller internals in `editorFeel.ts`, and the TypeScript and
   tokenization internals in `lsp/builtins.ts`.
-- Remote environments (`src-tauri/src/envs/`): nothing of Mango's runs on the server, with one exception the owner chose: an
-  Orchestrator run's coordinator (below). Everything else is one `ssh … incus …`
+- Remote environments (`src-tauri/src/envs/`): nothing of Mango's runs on the server, with two exceptions the owner chose: a chat's
+  turn (next) and an Orchestrator run's coordinator (below). Everything else is one `ssh … incus …`
   call with the user's own keys (`BatchMode` unless a terminal is shown). Every value from the webview passes a validator in
   `envs/mod.rs` and reaches the remote shell only through `ssh::quote`; install scripts are constants in `recipes.rs`.
   Remote projects are keyed `env://<hostId>/<instance>/<dir>` (`utils/envPath.ts`). The `git_*`, `fs_*` and `gh_*`
   commands accept them (git and file access run inside the instance through `git::At`; `gh` stays local and only the
   repository is read from the remotes there; `glab` runs inside the instance, signed in there, through `gitlab::GlabAt`,
   and falls back to this computer's only when the instance has none); anything else that touches the local disk must skip them (`isEnvPath`).
+- Remote chats run by themselves (`app/chatRunner/`, `agents/relay.ts`, `agents/chatRun.ts`, `chat_runs.rs`): a remote project's turn runs in
+  its environment until the agent is done or the person stops it, whoever is connected. Never end one because a window closes, a device
+  sleeps or nobody attached for a while.
+  - The runner drives the CLI with the same adapters and writes every event as a line to the run's `out` file (`RUN_SCRIPT`). A chat remembers how far it read
+    in `Thread.run` (line and byte), saved together with what those lines did: that is what makes a crash, another device or a dropped
+    connection lose nothing and apply nothing twice. `run` is saved before the start and goes with the turn's end: while it is there, the turn is not known to be over.
+  - One device has a run (`by` in its folder, taken with `claim.sh`); another takes it when the person opens the chat or writes in it, or after 90 s without a sign of
+    the first. Every action has an id, is sent again until acknowledged and done once. A stop that cannot be delivered is kept (`mango.runsToStop`) and delivered later.
+  - Approval rules are applied in the environment (`utils/approvalInspect.ts`, one implementation for both places); anything else waits for the person, without end.
+  - Subscribe to the process events before starting or attaching (`ensureListening`): lines that come before are lost.
+  - The message, MCP servers' secrets and a provider's key go over standard input only; nothing of them may reach a file, a log or a command line there.
+  - Not run this way: a desktop-driven team's chats and a compaction Mango does by itself, and any chat where Node.js could not be put (the chat says so).
+  - Prove changes with `node --test tests/chatRelay.test.ts tests/chatRunnerBuilt.test.ts` (the built runner under the real scripts, with a fake CLI), after
+    `pnpm runner:build`: `tests/chatRunnerBuild.test.ts` fails when a bundled source changed. The desktop and the phone embed the built file.
 - Screenshots in environments (`agents/screen.ts`, `SCREENSHOT` in `recipes.rs`): the desktop components install an MCP server
   (`claude-plugins/screenshot/bin/mango-screenshot --mcp`) behind `/usr/local/bin/mango-screen-mcp`. The desktop, the phone and the
   coordinator look for that file and hand the server to the run as `mango-screen`; it is never written into a CLI's own config, so a new
