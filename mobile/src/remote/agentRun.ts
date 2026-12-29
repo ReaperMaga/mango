@@ -69,6 +69,8 @@ export interface RemoteRunOptions {
   startError(e: unknown): Error
   /** The connection of this run was lost, or is back (the backend tracks its env's state). */
   onConnection?(state: 'lost' | 'back'): void
+  /** The run is there already: `startLine` attaches to it, its output from this byte on. */
+  from?: number
   /** True right after the connections were dropped on purpose: attach again without waiting. */
   quick?(): boolean
 }
@@ -77,6 +79,8 @@ export interface RemoteRun {
   transport: AgentTransport
   /** Attach again now if the connection is lost, and send a stop or close still owed. */
   reconnectNow(): void
+  /** Let go of the run, which goes on: nothing more is said about it. */
+  leave(): void
   /** Nothing left to do: ended, and no stop owed to the environment. */
   readonly settled: boolean
   /** Between `onConnection('lost')` and `'back'`. */
@@ -85,10 +89,10 @@ export interface RemoteRun {
 
 /** Starts the run and resolves once the environment took the start command. */
 export async function startRemoteRun(o: RemoteRunOptions, h: SpawnHandlers): Promise<RemoteRun> {
-  let outBytes = 0
+  let outBytes = o.from ?? 0
   let errBytes = 0
   /** The start reached the environment: from now on a drop is reattached, not an error. */
-  let reached = false
+  let reached = o.from !== undefined
   let sawStdout = false
   let ended = false
   let killed = false
@@ -391,6 +395,17 @@ export async function startRemoteRun(o: RemoteRunOptions, h: SpawnHandlers): Pro
 
   return {
     transport,
+    leave() {
+      if (ended) return
+      ended = true
+      gen++
+      clear(retry); clear(settle); clear(grace)
+      retry = settle = grace = null
+      const p = proc
+      proc = null
+      if (p) void p.kill().catch(() => {})
+      if (lost) { lost = false; o.onConnection?.('back') }
+    },
     reconnectNow() {
       if (stopOwed) runStop()
       if (ended || killed) return

@@ -41,7 +41,7 @@ function instancesWithChats(): EnvRemote[] {
 
 /** Pull the chats of every instance this phone has chats in (failures stay quiet: offline is normal). */
 export function syncChatsEverywhere(): Promise<void> {
-  return Promise.all(instancesWithChats().map(at => syncEnv(at).catch(() => {}))).then(() => {})
+  return Promise.all(instancesWithChats().map(at => syncEnv(at).catch(() => {}))).then(() => useThreads.getState().resumeRuns())
 }
 
 /** Check every saved environment's connection, side by side. */
@@ -128,7 +128,7 @@ export function startApp(): Promise<void> {
     await useEnvs.getState().load()
     await useThreads.getState().load()
     void useServer.getState().look()
-    void refreshAll().catch(() => {}).then(() => useCaughtUp.setState({ once: true }))
+    void refreshAll().catch(() => {}).then(() => { useCaughtUp.setState({ once: true }); return useThreads.getState().resumeRuns() })
   })()
   return started
 }

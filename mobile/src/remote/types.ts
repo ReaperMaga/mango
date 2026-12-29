@@ -9,6 +9,7 @@ import type { GitBatchOptions, GitCommand, GitResult } from './gitBatch/types'
 import type { ChatPicture } from './images'
 import type { Releases } from './releases'
 import type { AgentAuth } from './auth'
+import type { ChatRuns } from './chatRuns'
 
 /**
  * The contract between the app's state/screens and a remote environment. Implemented over SSH
@@ -288,6 +289,9 @@ export interface RemoteBackend {
    * dropped connection: it is attached again (`onConnection` 'lost', then 'back'), see `agentRun.ts`.
    */
   spawnFor(agent: AgentId, projectPath: string): SpawnFn
+
+  /** Turns that run in their environment by themselves (absent in the simulation). */
+  chatRuns?: ChatRuns
 
   /**
    * The connection may be back (the network returned, the app came to the foreground): runs

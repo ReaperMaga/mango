@@ -145,6 +145,11 @@ agent adapters and chat types are shared, not copied. Only import types and plai
   Working and says "Reconnecting to …" until it is attached again from the byte offsets of the lines it had. It ends
   only on the script's end marker, when the run is gone, when the user stops it, or when the start never reached the
   environment. The native module reports each line's byte size (`LineInfo`) so the offsets are exact.
+- **A chat's turn needs no phone.** It runs in the environment under the chat runner (`~/chatRunner/`, see "Remote chats run by
+  themselves" in the root `AGENTS.md`): `src/remote/chatRuns.ts` + `chatRunsOf` in `sshBackend.ts` (the desktop's `chat_runs.rs`),
+  `src/agents/chatRun.ts` (this phone's id, stops still owed), `follows` / `resumeAgentTurn` in `src/agents/run.ts`, `resumeRuns` in
+  `src/state/threads.ts`. The scripts and the built runner are embedded by `metro.config.js` (`.expo/chat-run.js`). Prove changes
+  with `src/agents/chatRun.test.ts`.
 - **Design:** tokens only (`src/theme/tokens.ts`, kept in step with `tokens.css`), the impeccable process from the
   root `AGENTS.md`, iOS idioms (44pt targets, safe areas, sheets, back swipe). Check both themes.
   Colours, fonts, sizes and radii come from the theme (`t.colors`, `t.fonts`, `t.fontSize`, `t.type`, `t.radius`), never
