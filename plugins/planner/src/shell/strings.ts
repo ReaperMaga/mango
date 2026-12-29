@@ -8,9 +8,7 @@ export const shell = {
   everywhere: 'Everywhere',
   scope: 'Where it shows',
 
-  start: 'Plan work beside your chats',
-  startBody: 'Keep pages and databases together in folders. Start with a blank page or a database template.',
-  startList: 'Start with',
+  start: 'Start a new page',
   importCsv: 'Import a CSV file…',
   importCsvHint: 'A new collection with a property for every column.',
   importInto: 'Import CSV…',

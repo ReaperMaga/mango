@@ -49,6 +49,11 @@ function move(id?: string) {
   if (moving.value) store.moveNode(moving.value, id)
   moving.value = undefined
 }
+function home() {
+  overlay.value = false
+  store.rememberCollection(null)
+  planner.go({ collectionId: null })
+}
 function open(node: Collection) { planner.go({ collectionId: node.id }) }
 function ask() {
   const node = props.node
@@ -93,7 +98,7 @@ watch(() => props.node?.id, () => { overlay.value = false })
   <div ref="host" class="ws-shell" :class="{ 'is-overlay': small }">
     <button v-if="overlay && small" class="ws-backdrop" aria-label="Close navigation" @click="changeTree(false)" />
     <WorkspaceTree v-if="showTree" ref="treeView" :actions="actions" :active="node?.id ?? null" :recording="recording"
-      @hide="changeTree(false)" @settings="settings = true" />
+      @home="home" @hide="changeTree(false)" @settings="settings = true" />
     <div class="ws-content">
       <header class="m-bar ws-path">
         <component :is="IconButton" v-if="!showTree" label="Show workspace" @click="changeTree(true)"><Icon name="panel-left-open" /></component>
@@ -103,9 +108,9 @@ watch(() => props.node?.id, () => { overlay.value = false })
           </button>
           <CollectionIcon :collection="node" /><span class="m-cut">{{ nodeName(node) }}</span>
         </template>
-        <span v-else>Planner</span>
+        <span v-else>Home</span>
         <div class="m-bar__e">
-          <component :is="Button" v-if="planner.aiEnabled?.value" size="sm" class="ws-ask" @click="ask">
+          <component :is="Button" v-if="planner.aiEnabled?.value" :variant="node ? 'secondary' : 'ghost'" size="sm" class="ws-ask" @click="ask">
             <Icon :name="recording ? 'audio-lines' : 'sparkles'" />{{ recording ? 'View recording' : 'Ask AI' }}
           </component>
           <component :is="IconButton" v-if="node" :class="{ 'is-starred': favorite.has(node.id) }"
@@ -113,7 +118,7 @@ watch(() => props.node?.id, () => { overlay.value = false })
           <component :is="IconButton" v-if="node" label="Workspace options" aria-haspopup="menu" @click="pageMenu"><Icon name="ellipsis" /></component>
         </div>
       </header>
-      <StartScreen v-if="!node" @made="open" />
+      <StartScreen v-if="!node" :actions="actions" @open="open" />
       <slot v-else-if="kind === 'database'" />
       <template v-else>
         <div v-if="status && (status.readonly || !status.online)" class="ws-status" role="status">{{ status.message || (status.readonly ? 'Read only' : 'Offline') }}</div>
