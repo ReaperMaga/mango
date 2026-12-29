@@ -2,6 +2,12 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.72.1
+
+### Fixes
+
+- On Windows, you can start remote chats and reconnect to running chats again. This fixes the `mango-chat` shell syntax error in 0.72.0.
+
 ## 0.72.0
 
 ### Orchestrator
