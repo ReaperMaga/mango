@@ -64,7 +64,10 @@ fn valid_device(id: &str) -> Result<(), String> {
 
 /// `sh -c <script> mango-chat <args…>`, as [`remote::start_line`] takes a program.
 fn program(script: &str, args: &[&str]) -> Vec<String> {
-    ["-c", script, "mango-chat"].iter().chain(args).map(|s| s.to_string()).collect()
+    // include_str! preserves Windows line endings, so sh would read `do\r` instead of `do`.
+    let mut argv = vec!["-c".into(), script.replace("\r\n", "\n"), "mango-chat".into()];
+    argv.extend(args.iter().map(|s| s.to_string()));
+    argv
 }
 
 /// The master-side argv of one of the scripts as the agent user, in a login shell (its PATH decides which Node.js).
@@ -256,6 +259,15 @@ mod tests {
 
     fn host() -> EnvHost {
         serde_json::from_value(json!({ "id": "h", "name": "Lab", "ssh": "me@lab", "incusRemote": "os1" })).unwrap()
+    }
+
+    #[test]
+    fn windows_line_endings_are_removed_from_the_script_only() {
+        let script = "for c in node; do\r\n  echo \"$c\"\r\ndone\r\n";
+        assert_eq!(
+            program(script, &["a\r\nb"]),
+            ["-c", "for c in node; do\n  echo \"$c\"\ndone\n", "mango-chat", "a\r\nb"]
+        );
     }
 
     #[test]

@@ -1,0 +1,2 @@
+# These scripts run on Unix even when Mango is built on Windows.
+*.sh text eol=lf
