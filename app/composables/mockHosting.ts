@@ -14,7 +14,7 @@ const clis: HostingCli[] = [
   {
     id: 'gh', name: 'GitHub CLI', installed: true, version: '2.101.0', path: '/usr/bin/gh', error: null,
     accounts: [{ host: 'github.com', user: 'you', ok: true, active: true, fromEnv: false, error: null }],
-    install: { command: 'brew install gh', via: 'Homebrew' }, helpUrl: 'https://cli.github.com',
+    install: { command: 'github.com/cli/cli → ~/.local/bin/gh', via: "GitHub's official release" }, helpUrl: 'https://cli.github.com',
   },
   {
     id: 'glab', name: 'GitLab CLI', installed: false, version: null, path: null, error: null, accounts: [],
@@ -65,7 +65,7 @@ export function mockHostingLogout(tool: HostingToolId, host: string, user: strin
 export function mockHostingInstall(emit: Emit, id: string, tool: HostingToolId) {
   const c = cli(tool)
   play(emit, id, [
-    `\x1b[2m$ ${c.install?.command}\x1b[0m`,
+    `\x1b[2m${c.install?.command}\x1b[0m`,
     `==> Downloading ${tool}…`,
     `\x1b[32m✓\x1b[0m ${c.name} installed \x1b[2m(simulated: the browser preview installs nothing)\x1b[0m`,
   ], () => {

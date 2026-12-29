@@ -32,7 +32,7 @@ pub(crate) fn this_os() -> Os {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Plan {
     pub(crate) argv: Vec<String>,
-    /// The command as the user would type it.
+    /// The command as the user would type it, or for a script of Mango's own what it fetches and where that goes.
     pub(crate) display: String,
     /// Who does the installing, e.g. "WinGet", "Anthropic's installer".
     via: &'static str,
@@ -118,13 +118,21 @@ fn plan_for(tool: &str, os: Os, has: &dyn Fn(&str) -> bool) -> Option<Plan> {
             Plan::script(&["bash", "-c"], "curl -fsSL https://opencode.ai/v2/install | bash", "OpenCode's installer", &[])
         }),
 
-        // The forge CLIs (Settings > Version control). Linux has no one package source for them that Mango
-        // can run without adding repositories, so there it is Homebrew or the vendor's page.
+        // The forge CLIs (Settings > Version control). Without Homebrew, `gh` comes from its own release (`GH_SH`):
+        // distributions have it late or not at all, and GitHub's package repositories would need root.
+        // `glab` is Homebrew or the vendor's page there.
         ("gh", Os::Windows) => has("winget")
             .then(|| Plan::direct(&["winget", "install", "--id", "GitHub.cli", "-e", "--source", "winget"], "WinGet")),
         ("glab", Os::Windows) => has("winget")
             .then(|| Plan::direct(&["winget", "install", "--id", "GLab.GLab", "-e", "--source", "winget"], "WinGet")),
-        ("gh", _) => has("brew").then(|| Plan::direct(&["brew", "install", "gh"], "Homebrew")),
+        ("gh", _) if has("brew") => Some(Plan::direct(&["brew", "install", "gh"], "Homebrew")),
+        ("gh", _) => {
+            let unpack = if os == Os::Mac { "unzip" } else { "tar" };
+            (has("curl") && has("bash") && has(unpack)).then(|| Plan {
+                display: GH_SH_SHOWN.to_string(),
+                ..Plan::script(&["bash", "-c"], GH_SH, "GitHub's official release", &[])
+            })
+        }
         ("glab", _) => has("brew").then(|| Plan::direct(&["brew", "install", "glab"], "Homebrew")),
 
         // Lore (Settings > Version control > Lore): Epic's own installers, which fetch the release for this platform into
@@ -146,6 +154,66 @@ fn plan_for(tool: &str, os: Os, has: &dyn Fn(&str) -> bool) -> Option<Plan> {
 
 const LORE_SH: &str = "curl -fsSL https://raw.githubusercontent.com/EpicGames/lore/main/scripts/install.sh | bash";
 const LORE_PS1: &str = "irm https://raw.githubusercontent.com/EpicGames/lore/main/scripts/install.ps1 | iex";
+
+/// GitHub publishes no install script for `gh`, so this is Mango's: the newest release for this computer, checked
+/// against that release's own SHA-256 list, into ~/.local/bin (which `bin::find` searches). The old file, if any,
+/// is replaced only by a new one that runs. macOS comes with bash 3.2 and `shasum`.
+const GH_SH: &str = r##"set -euo pipefail
+fail() { echo "$*" >&2; exit 1; }
+get() { curl -fL --proto '=https' --retry 2 --connect-timeout 20 "$@"; }
+
+case "$(uname -s)" in
+  Linux) os=linux ext=tar.gz ;;
+  Darwin) os=macOS ext=zip ;;
+  *) fail "Mango installs the GitHub CLI this way on Linux and macOS only, not $(uname -s)." ;;
+esac
+case "$(uname -m)" in
+  x86_64|amd64) arch=amd64 ;;
+  aarch64|arm64) arch=arm64 ;;
+  *) fail "Mango installs the GitHub CLI on x86_64 and arm64 only, not $(uname -m)." ;;
+esac
+
+releases=https://github.com/cli/cli/releases
+echo "Looking for the newest GitHub CLI"
+latest=$(get -sS -o /dev/null -w '%{url_effective}' "$releases/latest")
+version=${latest##*/tag/v}
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "GitHub did not say which release is the newest ($latest)."
+
+bin="$HOME/.local/bin"
+name="gh_${version}_${os}_${arch}"
+new=
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp" ${new:+"$new"}' EXIT
+
+echo "Downloading $name.$ext"
+get --progress-bar -o "$tmp/$name.$ext" "$releases/download/v$version/$name.$ext"
+get -sS -o "$tmp/sums" "$releases/download/v$version/gh_${version}_checksums.txt"
+
+want=$(awk -v file="$name.$ext" '$2 == file { print $1 }' "$tmp/sums")
+if command -v sha256sum >/dev/null; then
+  got=$(sha256sum < "$tmp/$name.$ext")
+else
+  got=$(shasum -a 256 < "$tmp/$name.$ext")
+fi
+[ -n "$want" ] && [ "${got%% *}" = "$want" ] || fail "The download does not match its checksum. Nothing was installed; try again."
+echo "Checksum ok"
+
+if [ "$ext" = zip ]; then
+  unzip -q "$tmp/$name.zip" -d "$tmp"
+else
+  tar -xzf "$tmp/$name.tar.gz" -C "$tmp"
+fi
+mkdir -p "$bin"
+new=$(mktemp "$bin/.gh.XXXXXX")
+cat "$tmp/$name/bin/gh" > "$new"
+chmod 755 "$new"
+"$new" --version >/dev/null || fail "The downloaded GitHub CLI does not run on this computer. Nothing was installed."
+mv -f "$new" "$bin/gh"
+new=
+echo "Installed the GitHub CLI $version to ~/.local/bin/gh"
+echo "Mango finds it there. If your own terminal does not, add ~/.local/bin to its PATH."
+"##;
+const GH_SH_SHOWN: &str = "github.com/cli/cli → ~/.local/bin/gh";
 
 /// The tools the setup dialog offers: (id, name, binary, page to install by hand). Lore is optional
 /// there (only for Lore repositories); Settings > Version control > Lore installs it through this same entry, and
@@ -173,7 +241,7 @@ pub(crate) fn install_plan(tool: &str) -> Option<InstallPlan> {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InstallPlan {
-    /// The command that runs, as the user would type it.
+    /// The command that runs, as the user would type it (`Plan::display`).
     pub command: String,
     pub via: String,
 }
@@ -336,10 +404,107 @@ mod tests {
         assert!(plan_for("glab", Os::Windows, &with(&[])).is_none());
         assert_eq!(plan_for("gh", Os::Mac, &with(&["brew"])).unwrap().display, "brew install gh");
         assert_eq!(plan_for("glab", Os::Linux, &with(&["brew", "sudo", "apt-get"])).unwrap().display, "brew install glab");
-        assert!(plan_for("gh", Os::Linux, &with(&["sudo", "apt-get"])).is_none(), "no Homebrew: the vendor's page");
-        assert!(plan_for("gh", Os::Mac, &with(&[])).is_none());
+        assert!(plan_for("glab", Os::Linux, &with(&["curl", "bash", "tar"])).is_none(), "no Homebrew: the vendor's page");
         // The setup dialog keeps to what Mango itself needs.
         assert!(TOOLS.iter().all(|t| !matches!(t.0, "gh" | "glab")));
+    }
+
+    #[test]
+    fn gh_without_homebrew_comes_from_its_release() {
+        for (os, bins) in [(Os::Linux, &["curl", "bash", "tar"]), (Os::Mac, &["curl", "bash", "unzip"])] {
+            let p = plan_for("gh", os, &with(bins)).unwrap();
+            assert_eq!(p.argv, ["bash", "-c", GH_SH]);
+            assert_eq!((p.display.as_str(), p.via), (GH_SH_SHOWN, "GitHub's official release"));
+        }
+        assert!(plan_for("gh", Os::Linux, &with(&["bash", "tar"])).is_none(), "needs curl");
+        assert!(plan_for("gh", Os::Mac, &with(&["curl", "bash", "tar"])).is_none(), "a Mac's release is a zip");
+        assert!(plan_for("gh", Os::Windows, &with(&["curl", "bash", "tar"])).is_none());
+        crate::bin::assert_parses("bash", GH_SH);
+    }
+
+    /// Runs `GH_SH` with `home` as HOME and `path` ahead of PATH.
+    #[cfg(target_os = "linux")]
+    fn run_gh_sh(home: &Path, path: &Path) -> std::process::Output {
+        std::process::Command::new("bash")
+            .args(["-c", GH_SH])
+            .env("HOME", home)
+            .env("PATH", format!("{}:{}", path.display(), std::env::var("PATH").unwrap_or_default()))
+            .output()
+            .unwrap()
+    }
+
+    /// The script against a release served by a stand-in for curl: installs what matches its checksum, and leaves
+    /// what was there alone when the download was changed or does not run.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn gh_script_installs_only_what_checks_out() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("mango-gh-sh-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (home, fake) = (root.join("home"), root.join("fake"));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&fake).unwrap();
+        // Writes what the script asks for: the newest version's address, the archive, or the sums.
+        let curl = r##"#!/bin/bash
+set -e
+while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift ;; https:*) url=$1 ;; esac; shift; done
+file=${url##*/}
+case "$file" in
+  latest) printf %s https://github.com/cli/cli/releases/tag/v9.8.7 ;;
+  *.tar.gz)
+    name=${file%.tar.gz}
+    d=$(mktemp -d); mkdir -p "$d/$name/bin"
+    printf '#!/bin/sh\necho gh version 9.8.7\nexit %s\n' "$(cat "$0.exit")" > "$d/$name/bin/gh"
+    chmod 755 "$d/$name/bin/gh"
+    tar -czf "$out" -C "$d" "$name"; rm -rf "$d"
+    echo "$(sha256sum < "$out" | cut -d' ' -f1)  $file" > "$0.sums"
+    if [ -e "$0.changed" ]; then echo more >> "$out"; fi ;;
+  *_checksums.txt) cp "$0.sums" "$out" ;;
+  *) exit 22 ;;
+esac
+"##;
+        std::fs::write(fake.join("curl"), curl).unwrap();
+        std::fs::set_permissions(fake.join("curl"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let exit = |code: &str| std::fs::write(fake.join("curl.exit"), code).unwrap();
+        let bin = home.join(".local/bin");
+        let only_gh = || {
+            let names: Vec<_> = std::fs::read_dir(&bin).unwrap().map(|e| e.unwrap().file_name()).collect();
+            assert_eq!(names, ["gh"], "nothing half-made stays");
+        };
+
+        exit("0");
+        std::fs::write(fake.join("curl.changed"), "").unwrap();
+        let out = run_gh_sh(&home, &fake);
+        assert!(!out.status.success());
+        assert!(String::from_utf8_lossy(&out.stderr).contains("does not match its checksum"));
+        assert!(!bin.join("gh").exists());
+
+        std::fs::remove_file(fake.join("curl.changed")).unwrap();
+        let out = run_gh_sh(&home, &fake);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(crate::bin::is_executable(&bin.join("gh")));
+        only_gh();
+
+        let before = std::fs::read(bin.join("gh")).unwrap();
+        exit("1");
+        assert!(!run_gh_sh(&home, &fake).status.success());
+        assert_eq!(std::fs::read(bin.join("gh")).unwrap(), before);
+        only_gh();
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The real download, into a scratch HOME: `cargo test real_gh_script -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    #[cfg(target_os = "linux")]
+    fn real_gh_script() {
+        let home = std::env::temp_dir().join(format!("mango-gh-real-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        let out = run_gh_sh(&home, &home);
+        println!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        assert!(out.status.success());
+        println!("{:?}", crate::agents::version_of(&home.join(".local/bin/gh")));
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
