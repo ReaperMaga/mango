@@ -1272,8 +1272,8 @@ export interface UpdateInfo {
 }
 export interface UpdateProgress { downloaded: number; total: number | null }
 
-/** A Whisper speech model for voice input (`voice_models`). Multilingual; runs on this computer. */
-export type VoiceModelId = 'tiny' | 'base' | 'small'
+/** A speech model for voice input (`voice_models`): NVIDIA's Parakeet, the others are Whisper's. Multilingual; runs on this computer. */
+export type VoiceModelId = 'parakeet' | 'tiny' | 'base' | 'small'
 export interface VoiceModel {
   id: VoiceModelId
   name: string
@@ -1285,7 +1285,7 @@ export interface VoiceModel {
 export interface VoiceProgress { model: VoiceModelId; downloaded: number; total: number }
 export interface Transcript {
   text: string
-  /** Whisper language code that was used, e.g. "en"; detected unless one was asked for. */
+  /** Language code Whisper used, e.g. "en"; detected unless one was asked for. Null from Parakeet, which doesn't say. */
   language: string | null
   /** Seconds of audio. */
   duration: number
@@ -2561,7 +2561,7 @@ export interface Commands {
   voice_delete: [{ model: VoiceModelId }, void]
   /**
    * Speech to text, locally. `audio` is base64 of 16 kHz mono 16-bit little-endian PCM, at most 10 minutes.
-   * `language` is a Whisper code such as "en"; null detects it.
+   * `language` is a code such as "en"; null detects it. Parakeet always detects it, and rejects one it doesn't know.
    */
   voice_transcribe: [{ model: VoiceModelId; audio: string; language: string | null }, Transcript]
 

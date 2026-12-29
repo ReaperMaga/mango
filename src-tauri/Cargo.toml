@@ -4,7 +4,7 @@ version = "0.70.0"
 description = "Mango, a desktop agent workbench"
 license = "MIT"
 edition = "2021"
-rust-version = "1.90"
+rust-version = "1.94"
 
 [lib]
 name = "mango_lib"
@@ -40,6 +40,9 @@ similar = "2"
 candle-core = "0.11"
 candle-nn = "0.11"
 candle-transformers = "0.11"
+# Voice input: Parakeet from its ONNX files, also in pure Rust.
+rten = { version = "0.28", features = ["fft", "mmap"] }
+rten-tensor = "0.28"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 sha2 = "0.10"
@@ -85,7 +88,7 @@ mango-envs = { path = "../crates/mango-envs", features = ["test-util"] }
 # Terminals in tests (terminals the app opens are the crate's).
 portable-pty = "0.9"
 
-# Whisper is unusably slow unoptimised; keep debug builds of the app fast to iterate on
+# Speech models are unusably slow unoptimised; keep debug builds of the app fast to iterate on
 # while its math runs at release speed.
 [profile.dev.package.candle-core]
 opt-level = 3
@@ -100,4 +103,20 @@ opt-level = 3
 [profile.dev.package.gemm-f32]
 opt-level = 3
 [profile.dev.package.half]
+opt-level = 3
+[profile.dev.package.rten]
+opt-level = 3
+[profile.dev.package.rten-base]
+opt-level = 3
+[profile.dev.package.rten-gemm]
+opt-level = 3
+[profile.dev.package.rten-parallel]
+opt-level = 3
+[profile.dev.package.rten-simd]
+opt-level = 3
+[profile.dev.package.rten-tensor]
+opt-level = 3
+[profile.dev.package.rten-vecmath]
+opt-level = 3
+[profile.dev.package.rustfft]
 opt-level = 3

@@ -130,7 +130,12 @@ Pictures a tool hands back show on that tool's row: a screenshot from an MCP ser
 
 ### Voice input
 
-Press the microphone in the message box (or `Ctrl/⌘ Shift Space`) and speak; the words appear in the box as you say them (re-transcribed every second or two), and pressing it again settles the final text at the caret (Esc discards). Speech is turned into text on your computer by OpenAI's Whisper (run in Rust with candle), in any of its ~100 languages, detected automatically. In Settings > Voice pick a model (Tiny 154 MB, Base 293 MB, Small 969 MB), download it once from Hugging Face (pinned and checksum-verified), choose and test the microphone, fix the language, and optionally send as soon as the transcript is in.
+Press the microphone in the message box (or `Ctrl/⌘ Shift Space`) and speak; the words appear in the box as you say them (re-transcribed every second or two), and pressing it again settles the final text at the caret (Esc discards). Speech is turned into text on your computer, and the language is detected automatically. In Settings > Voice pick a model, download it once from Hugging Face (pinned and checksum-verified), choose and test the microphone, fix the language, and optionally send as soon as the transcript is in.
+
+- **Parakeet** (660 MB) is the one to start with: more accurate and much faster than the Whisper models here. It knows 25 European languages (Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish, Ukrainian) and always detects which one you speak.
+- **Whisper** Tiny (154 MB), Base (293 MB) and Small (969 MB) know about 100 languages, among them Turkish, Japanese, Chinese, Korean and Hindi.
+
+A model you already use stays chosen until you pick another. Parakeet is [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by NVIDIA, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), in an [ONNX conversion](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx) with 8-bit weights.
 
 ### Context window
 

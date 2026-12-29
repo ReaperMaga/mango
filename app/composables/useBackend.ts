@@ -380,9 +380,10 @@ const mock = (() => {
 
   /* Voice: models "download" in a few seconds; transcription answers with a labelled stand-in. */
   const voiceModels: VoiceModel[] = [
-    { id: 'tiny', name: 'Tiny', sizeBytes: 153_544_121, downloaded: false, downloading: false },
-    { id: 'base', name: 'Base', sizeBytes: 292_886_385, downloaded: false, downloading: false },
-    { id: 'small', name: 'Small', sizeBytes: 969_477_513, downloaded: false, downloading: false },
+    { id: 'parakeet', name: 'Parakeet', sizeBytes: 660_162_990, downloaded: false, downloading: false },
+    { id: 'tiny', name: 'Whisper Tiny', sizeBytes: 153_544_121, downloaded: false, downloading: false },
+    { id: 'base', name: 'Whisper Base', sizeBytes: 292_886_385, downloaded: false, downloading: false },
+    { id: 'small', name: 'Whisper Small', sizeBytes: 969_477_513, downloaded: false, downloading: false },
   ]
   const voiceCancel = new Set<VoiceModelId>()
   async function fakeVoiceDownload(id: VoiceModelId) {
@@ -756,7 +757,7 @@ const mock = (() => {
       case 'voice_transcribe': {
         const duration = Math.round((atob(args.audio).length / 2 / 16000) * 10) / 10
         await new Promise(r => setTimeout(r, 700))
-        return { text: `Simulated transcription of ${duration} s of audio; the desktop app runs Whisper here.`, language: args.language ?? 'en', duration }
+        return { text: `Simulated transcription of ${duration} s of audio; the desktop app runs the speech model here.`, language: args.language ?? 'en', duration }
       }
     }
     // Project env files, not remote environments: the in-memory project answers them.
