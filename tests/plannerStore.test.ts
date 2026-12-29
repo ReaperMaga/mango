@@ -462,6 +462,36 @@ test('collections follow the project; what was open is remembered per project', 
   assert.equal(store.lastView(c.id), 'v')
 })
 
+test('recently opened pages and databases follow project, visibility and opening order', async () => {
+  const { store, switchTo, c } = await withTasks()
+  const folder = store.createCollection({ name: 'Work', workspace: { kind: 'folder' } })!
+  const page = store.createCollection({ name: 'Notes', workspace: { kind: 'page', parentId: folder.id } })!
+  const ids = () => store.recentlyOpened().map(entry => entry.node.id)
+  const start = Date.now()
+  for (const id of [page.id, c.id, page.id, folder.id, 'missing', null]) store.rememberCollection(id)
+  assert.equal(store.lastCollection(), null)
+  assert.deepEqual(ids(), [page.id, c.id])
+  assert.ok(store.recentlyOpened().every(entry => entry.openedAt >= start && entry.openedAt <= Date.now()))
+  switchTo('/other')
+  assert.deepEqual(ids(), [])
+  switchTo('/p')
+  store.trashNode(folder.id, true)
+  assert.deepEqual(ids(), [c.id])
+  store.trashNode(folder.id, false)
+  store.updateCollection(c.id, { scope: { kind: 'project', path: '/other' } })
+  assert.deepEqual(ids(), [page.id])
+})
+
+test('recently opened keeps the latest twenty distinct visits', async () => {
+  const { store } = open(new Db())
+  await ready(store)
+  for (let i = 0; i < 21; i++) {
+    const page = store.createCollection({ name: String(i), workspace: { kind: 'page' } })!
+    store.rememberCollection(page.id)
+  }
+  assert.deepEqual(store.recentlyOpened().map(e => e.node.name), Array.from({ length: 20 }, (_, i) => String(20 - i)))
+})
+
 test('duplicates, chats, and csv in and out', async () => {
   const { store, c, x, y } = await withTasks()
   const copies = store.duplicateItems(c.id, [x.id, y.id])

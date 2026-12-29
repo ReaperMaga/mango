@@ -217,6 +217,7 @@ export interface PlannerStore {
   redo(): void
 
   /* ---- what was open, per project, kept across restarts */
+  recentlyOpened(): Array<{ node: Collection; openedAt: number }>
   lastCollection(): string | null
   rememberCollection(collectionId: string | null): void
   lastView(collectionId: string): string | null
@@ -276,7 +277,10 @@ interface Entry {
 }
 
 interface MutableItems { status: LoadStatus; error: string | null; items: readonly Item[] }
-interface UiState { collection?: string; views?: Record<string, string> }
+interface Recent { id: string; openedAt: number }
+interface UiState { collection?: string; views?: Record<string, string>; recent?: Recent[] }
+
+const RECENT_MAX = 20
 
 const DEFER_MS = 400
 const UNDO_MAX = 100
@@ -1227,6 +1231,7 @@ export function createStore(mango: StoreHost, options: StoreOptions = {}): Plann
     mango.storage.set(uiKey(), {
       ...before,
       ...(open ? { collection: open } : {}),
+      recent: recentEntries(before).map(({ id, openedAt }) => ({ id: copies.get(id) ?? id, openedAt })),
       ...(views.length ? { views: { ...before.views, ...Object.fromEntries(views) } } : {}),
     })
     const moved = collection(copies.get(id))
@@ -1760,6 +1765,37 @@ export function createStore(mango: StoreHost, options: StoreOptions = {}): Plann
     return isObject(v) ? (v as UiState) : {}
   }
 
+  function recentEntries(state: UiState): Recent[] {
+    if (!Array.isArray(state.recent)) return []
+    const seen = new Set<string>()
+    return state.recent.filter(entry => {
+      if (typeof entry?.id !== 'string' || seen.has(entry.id) || !Number.isFinite(entry.openedAt) || entry.openedAt <= 0) return false
+      seen.add(entry.id)
+      return true
+    }).slice(0, RECENT_MAX)
+  }
+
+  function openable(id: string) {
+    const node = tree.value.byId.get(id)
+    return node && !tree.value.hidden.has(id) && kindOfNode(node) !== 'folder' ? node : undefined
+  }
+
+  function recentlyOpened() {
+    return recentEntries(ui()).flatMap(({ id, openedAt }) => {
+      const node = openable(id)
+      return node ? [{ node, openedAt }] : []
+    })
+  }
+
+  function rememberCollection(id: string | null) {
+    const state = { ...ui(), collection: id ?? undefined }
+    if (id && openable(id)) {
+      const previous = recentEntries(state).filter(entry => entry.id !== id)
+      state.recent = [{ id, openedAt: Date.now() }, ...previous].slice(0, RECENT_MAX)
+    }
+    mango.storage.set(uiKey(), state)
+  }
+
   /* ---- living */
 
   let namesSoon = false
@@ -1861,7 +1897,7 @@ export function createStore(mango: StoreHost, options: StoreOptions = {}): Plann
     undo, redo,
 
     lastCollection: () => ui().collection ?? null,
-    rememberCollection: (id) => { mango.storage.set(uiKey(), { ...ui(), collection: id ?? undefined }) },
+    rememberCollection, recentlyOpened,
     lastView: id => ui().views?.[id] ?? null,
     rememberView: (id, viewId) => { mango.storage.set(uiKey(), { ...ui(), views: { ...ui().views, [id]: viewId } }) },
 

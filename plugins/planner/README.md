@@ -3,6 +3,14 @@
 Keep documents, databases and transcripts together in the project workspace. Open **Planner** under **Plugins**
 with <kbd>Ctrl/⌘</kbd> <kbd>Shift</kbd> <kbd>D</kbd> or from the command palette.
 
+## Home
+
+Choose **Home** in the sidebar to start a blank page, use the Tasks, Bug tracker or Notes template, create an
+empty table or import a CSV file. **This project** and **Everywhere** control where the new page or database appears.
+
+**Recently opened** keeps up to 20 pages and databases per project on this computer. Filter the list by type or
+favorites. Click the star beside a page to add it to **Favorites** in the sidebar.
+
 ## Pages and folders
 
 - Use **New page** to write, the arrow beside it to create a database, or the folder button beside **Workspace**.

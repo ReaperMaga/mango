@@ -5,11 +5,12 @@ import type { Collection } from '../model.ts'
 import type { Position } from '../order.ts'
 import { canContain, kindOfNode, nodeName } from '../workspace.ts'
 import CollectionIcon from '../shell/CollectionIcon.vue'
+import { keyLabel } from '../shell/keys.ts'
 import Icon from '../ui/Icon.vue'
 import type { WorkspaceActions } from './actions.ts'
 
 const props = defineProps<{ actions: WorkspaceActions; active: string | null; recording: boolean }>()
-const emit = defineEmits<{ hide: []; settings: [at: HTMLElement] }>()
+const emit = defineEmits<{ hide: []; home: []; settings: [at: HTMLElement] }>()
 const planner = usePlanner()
 const { store, mango } = planner
 const { Button, IconButton, Search } = mango.ui.components
@@ -26,6 +27,11 @@ const root = ref<HTMLElement>()
 const input = ref<{ focus(): void }>()
 const query = ref('')
 const searching = ref(false)
+const searchButton = ref<HTMLButtonElement>()
+const searchKey = computed(() => {
+  const node = props.active && tree.value.byId.get(props.active)
+  return node && kindOfNode(node) === 'database' ? keyLabel(mango, 'Shift', 'F') : keyLabel(mango, 'F')
+})
 
 function search() {
   searching.value = true
@@ -138,20 +144,25 @@ function context(node: Collection, e: MouseEvent) {
 <template>
   <nav class="ws-nav" aria-label="Planner navigation">
     <div class="m-bar ws-nav__head">
-      <b class="m-grow">Planner</b>
-      <component :is="IconButton" label="Search Planner" :active="searching" @click="searching ? clear() : search()"><Icon name="search" /></component>
+      <Icon name="square-kanban" /><b class="m-grow">Planner</b>
       <component :is="IconButton" label="Hide workspace" @click="emit('hide')"><Icon name="panel-left-close" /></component>
     </div>
     <div class="ws-new">
-      <component :is="Button" @click="create('page', inside)"><Icon name="plus" />New page</component>
-      <component :is="IconButton" label="More creation options" aria-haspopup="menu" @click="(e: MouseEvent) => mango.ui.contextMenu(e.currentTarget as HTMLElement, newRows(inside))"><Icon name="chevron-down" /></component>
+      <component :is="Button" :variant="active === null ? 'primary' : 'secondary'" @click="create('page', inside)"><Icon name="plus" />New page</component>
+      <component :is="Button" :variant="active === null ? 'primary' : 'secondary'" aria-label="More creation options" title="More creation options" aria-haspopup="menu" @click="(e: MouseEvent) => mango.ui.contextMenu(e.currentTarget as HTMLElement, newRows(inside))"><Icon name="chevron-down" /></component>
+    </div>
+    <div class="ws-actions">
+      <button class="m-row" :aria-current="active === null ? 'page' : undefined" @click="clear(); emit('home')"><Icon name="house" /><span>Home</span></button>
+      <button ref="searchButton" class="m-row" aria-label="Search Planner" :aria-expanded="searching" @click="searching ? clear() : search()">
+        <Icon name="search" /><span>Search</span><span class="m-row__e">{{ searchKey }}</span>
+      </button>
     </div>
     <div v-if="planner.aiEnabled?.value" class="ws-actions">
       <button class="m-row" @click="planner.ask?.({ kind: 'new', folderId: inside })"><Icon name="sparkles" /><span>Create with AI</span></button>
       <button class="m-row" @click="planner.ask?.({ kind: 'capture', folderId: inside })"><Icon name="audio-lines" /><span>{{ recording ? 'View recording' : 'Transcribe audio' }}</span></button>
     </div>
     <div v-if="searching" class="ws-search">
-      <component :is="Search" ref="input" v-model="query" label="Search pages and rows" @keydown.esc="clear" @keydown.enter="results[0] && open(results[0].node, results[0].itemId)" />
+      <component :is="Search" ref="input" v-model="query" label="Search pages and rows" @keydown.esc.stop="if (!query) { clear(); searchButton?.focus() }" @keydown.enter="results[0] && open(results[0].node, results[0].itemId)" />
     </div>
     <div ref="root" class="ws-scroll">
       <template v-if="query.trim()">
@@ -172,6 +183,7 @@ function context(node: Collection, e: MouseEvent) {
           <b class="m-grow">Workspace</b>
           <component :is="IconButton" label="New folder" @click="create('folder')"><Icon name="folder-plus" /></component>
         </div>
+        <p v-if="!rows.length" class="m-head">New pages will appear here.</p>
         <div class="ws-tree">
           <div
             v-for="{ node, depth, branches, last } in rows" :key="node.id" class="ws-line"
@@ -189,12 +201,10 @@ function context(node: Collection, e: MouseEvent) {
               <span class="m-cut" :class="{ 'm-name': node.workspace?.kind === 'folder' }">{{ nodeName(node) }}</span>
               <span class="m-row__e"><Icon v-if="store.placeOf(node.id) !== 'local'" name="cloud" /></span>
             </button>
-            <div class="ws-tail">
-              <component :is="IconButton" class="ws-more" :label="'Options for ' + nodeName(node)" aria-haspopup="menu" @click="(e: MouseEvent) => context(node,e)"><Icon name="ellipsis" /></component>
-              <component :is="IconButton" v-if="tree.children.has(node.id)" :label="(collapsed.has(node.id) ? 'Expand ' : 'Collapse ') + nodeName(node)" :aria-expanded="!collapsed.has(node.id)" @click="toggle(node.id)">
-                <Icon :name="collapsed.has(node.id) ? 'chevron-right' : 'chevron-down'" />
-              </component>
-            </div>
+            <component :is="IconButton" class="ws-more" :label="'Options for ' + nodeName(node)" aria-haspopup="menu" @click="(e: MouseEvent) => context(node,e)"><Icon name="ellipsis" /></component>
+            <component :is="IconButton" v-if="tree.children.has(node.id)" class="ws-toggle" :label="(collapsed.has(node.id) ? 'Expand ' : 'Collapse ') + nodeName(node)" :aria-expanded="!collapsed.has(node.id)" @click="toggle(node.id)">
+              <Icon :name="collapsed.has(node.id) ? 'chevron-right' : 'chevron-down'" />
+            </component>
           </div>
         </div>
       </template>
@@ -207,30 +217,41 @@ function context(node: Collection, e: MouseEvent) {
 </template>
 
 <style scoped>
-.ws-nav { display: flex; flex-direction: column; min-height: 0; width: 224px; flex: none; border-right: 1px solid var(--line-soft); background: var(--bg-canvas); }
-.ws-nav__head { padding: 0 10px 0 16px; border-bottom: 0; }
-.ws-new { display: flex; padding: 8px 16px; }
-.ws-new :deep(.btn) { flex: 1; justify-content: flex-start; border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
-.ws-new :deep(.icon-btn) { height: var(--h-ctl); width: var(--h-ctl); background: var(--bg-raised); border: 1px solid var(--line); border-left: none; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
-.ws-new :deep(.icon-btn:hover) { background: var(--bg-hover); }
-.ws-actions, .ws-search, .ws-foot { padding: 0 8px 8px; }
-.ws-actions > button:first-child svg { color: var(--accent-ink); }
-.ws-scroll { flex: 1; min-height: 0; overflow: hidden auto; padding: 0 8px; }
-.ws-foot { border-top: 1px solid var(--line-soft); padding-top: 8px; margin-top: 8px; }
+.ws-nav { display: flex; flex-direction: column; min-height: 0; width: clamp(216px, 19cqw, 272px); flex: none; overflow: auto; border-right: 1px solid var(--line-soft); background: var(--bg-app); }
+.ws-nav__head { gap: 8px; padding: 0 10px 0 16px; border-bottom: 0; font-size: var(--text-lg); }
+.ws-nav__head > svg { width: 18px; height: 18px; }
+.ws-new { display: flex; padding: 8px 16px 16px; }
+.ws-new :deep(.btn:first-child) { flex: 1; border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+.ws-new :deep(.btn:last-child) { width: var(--h-ctl); padding: 0; border-left: none; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+.ws-new :deep(.btn--primary:last-child) { border-left: 1px solid color-mix(in oklab, var(--accent-fg) 20%, transparent); }
+.ws-actions, .ws-search { padding: 0 8px; }
+.ws-actions [aria-current] > svg { color: var(--accent-ink); }
+.ws-search { margin-top: 8px; }
+.ws-nav .m-row:not(.is-two) { min-height: var(--h-ctl); }
+.ws-scroll { flex: 1; min-height: 120px; overflow: hidden auto; padding: 0 8px 16px; }
+.ws-scroll p.m-head { margin: 0; height: auto; }
+.ws-scroll div.m-head { margin: 20px 0 4px; }
+.ws-foot { border-top: 1px solid var(--line-soft); padding: 8px 0; margin: 0 8px; }
 .ws-line { position: relative; }
-.ws-line .m-row { grid-template-columns: 16px minmax(0, 1fr) auto; }
-.ws-line .m-row .m-name { color: var(--fg); }
-.ws-tail { position: absolute; top: 0; right: 2px; display: flex; }
-.ws-line:has(.ws-tail > :nth-child(2)) .m-row { padding-right: 28px; }
-.ws-line .ws-more { visibility: hidden; }
+.ws-line .m-row { padding-left: calc(32px + var(--d) * 16px); }
+.ws-line .m-tw { --y: calc(var(--h-ctl) / 2); left: calc(var(--l) * 16px); }
+.ws-toggle, .ws-more { position: absolute; top: 50%; transform: translateY(-50%); }
+.ws-toggle { left: calc(2px + var(--d) * 16px); }
+.ws-toggle svg { width: 14px; height: 14px; }
+.ws-more { right: 2px; visibility: hidden; }
 .ws-line:is(:hover, :focus-within) .ws-more { visibility: visible; }
 .ws-line:is(:hover, :focus-within) .m-row { padding-right: 32px; }
-.ws-line:is(:hover, :focus-within):has(.ws-tail > :nth-child(2)) .m-row { padding-right: 56px; }
 .ws-line:is(:hover, :focus-within) .m-row__e { display: none; }
 .is-dragging { opacity: 0.5; }
 .is-inside { background: var(--accent-soft); border-radius: var(--radius-sm); }
 .ws-line:is(.is-before, .is-after)::after { content: ''; position: absolute; left: 8px; right: 8px; top: 0; height: 2px; background: var(--accent); pointer-events: none; }
 .ws-line.is-after::after { top: auto; bottom: 0; }
 @container planner (max-width: 930px) { .ws-nav { width: 192px; } }
-@media (max-height: 700px) { .ws-new { padding-block: 4px; } .ws-actions { padding-bottom: 4px; } }
+@media (max-height: 700px) {
+  .ws-new { padding-block: 4px 8px; }
+  .ws-nav .m-row:not(.is-two) { min-height: var(--h-row); }
+  .ws-line .m-tw { --y: calc(var(--h-row) / 2); }
+  .ws-scroll div.m-head { margin: 8px 0 0; }
+  .ws-foot { padding-block: 4px; }
+}
 </style>
