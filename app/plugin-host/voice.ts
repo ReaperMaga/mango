@@ -1,11 +1,12 @@
 import { call, isTauri } from '~/composables/useBackend'
-import { TAP, micError, openMic, toPcm16 } from '~/composables/useDictation'
+import { micError, toPcm16 } from '~/composables/useDictation'
 import { t } from '~/i18n'
 import { useVoice } from '~/stores/voice'
 import type { DisposableScope } from './scope'
 import type { PluginRecording, PluginVoiceApi } from './types'
 import { openDialog } from './uiState'
-import { voiceChunks } from './voiceChunks'
+import { voiceChunks } from '~/utils/voiceChunks'
+import { captureMic } from '~/utils/microphone'
 
 type Source = 'mic' | 'desktop'
 type Options = Parameters<PluginVoiceApi['start']>[0]
@@ -16,7 +17,7 @@ const cancelled = () => new DOMException('Cancelled', 'AbortError')
 /** Stop releases devices immediately. Previously captured segments finish in order. */
 async function capture(scope: DisposableScope, { microphone, desktop, onText, onError }: Options): Promise<PluginRecording> {
   const voice = useVoice()
-  const language = voice.language
+  const { model, language } = voice
   const devices = new Set<Close>()
   let ending = false
   let failed = false
@@ -34,44 +35,32 @@ async function capture(scope: DisposableScope, { microphone, desktop, onText, on
   }
 
   function track(source: Source, rate: number) {
-    return voiceChunks(rate, data => {
+    return voiceChunks(rate, ({ frames }) => {
       if (failed || scope.disposed) return
       if (pending >= 6) { fail(t('plugins.assistant.slow')); return }
       pending++
       queue = queue.then(async () => {
         if (failed || scope.disposed) return
-        const pcm = await toPcm16(data, rate)
-        const { text } = await voice.transcribe(pcm, language)
+        const pcm = await toPcm16(frames, rate)
+        const { text } = await voice.transcribe(pcm, language, model)
         if (!failed && !scope.disposed && text.trim()) onText(text.trim(), source)
       }).catch(fail).finally(() => { pending-- })
     })
   }
 
   async function startMic(mine: number) {
-    const stream = await openMic(voice.micId).catch(e => { throw new Error(micError(e)) })
-    const release = () => stream.getTracks().forEach(track => track.stop())
-    if (mine !== generation) { release(); throw cancelled() }
-    let ctx: AudioContext
-    try { ctx = new AudioContext() } catch (e) { release(); throw e }
-    const audio = track('mic', ctx.sampleRate)
-    let tap: AudioWorkletNode | undefined
-    devices.add(async () => {
-      release()
-      if (tap) { tap.port.close(); tap.disconnect() }
-      audio.flush()
-      await ctx.close()
-    })
-    for (const input of stream.getAudioTracks()) input.onended = () => {
+    let audio: ReturnType<typeof voiceChunks> | undefined
+    const mic = captureMic(voice.micId, (data, rate) => {
+      audio ??= track('mic', rate)
+      audio.push(data)
+    }, () => {
       if (mine === generation) fail(t('plugins.assistant.disconnected'))
-    }
-    const url = URL.createObjectURL(new Blob([TAP], { type: 'text/javascript' }))
-    try { await ctx.audioWorklet.addModule(url) } finally { URL.revokeObjectURL(url) }
-    if (mine !== generation) throw cancelled()
-    tap = new AudioWorkletNode(ctx, 'mango-tap')
-    tap.onprocessorerror = () => { if (mine === generation) fail(t('plugins.assistant.disconnected')) }
-    tap.port.onmessage = (e: MessageEvent<Float32Array>) => { if (mine === generation) audio.push(e.data) }
-    ctx.createMediaStreamSource(stream).connect(tap)
-    await ctx.resume()
+    })
+    devices.add(async () => {
+      mic.close()
+      audio?.flush()
+    })
+    await mic.ready.catch(e => { throw new Error(micError(e)) })
   }
 
   async function startDesktop(mine: number) {
@@ -152,7 +141,7 @@ async function capture(scope: DisposableScope, { microphone, desktop, onText, on
       }
       if (mine !== generation) throw cancelled()
     } catch (e) {
-      await pause().catch(() => {})
+      if (mine === generation) await pause().catch(() => {})
       throw e
     }
   }

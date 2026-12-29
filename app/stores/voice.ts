@@ -153,8 +153,8 @@ export const useVoice = defineStore('voice', {
     },
 
     /** `pcm` is 16 kHz mono 16-bit audio. Rejects with a message a person can act on. */
-    async transcribe(pcm: Int16Array, language?: string | null): Promise<Transcript> {
-      return call('voice_transcribe', { model: this.model, audio: toBase64(pcm), language: language === undefined ? this.language : language })
+    async transcribe(pcm: Int16Array, language?: string | null, model?: VoiceModelId): Promise<Transcript> {
+      return call('voice_transcribe', { model: model ?? this.model, audio: toBase64(pcm), language: language === undefined ? this.language : language })
     },
   },
 })
