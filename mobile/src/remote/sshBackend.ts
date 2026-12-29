@@ -1,5 +1,6 @@
 import { coordinatorGone, wrapRun } from '~/utils/sharedRuns'
-import { componentScripts, coordinatorCode } from './coordinatorCode'
+import { chatRunCode, componentScripts, coordinatorCode } from './coordinatorCode'
+import { HOLDER, lastLine, validDevice, type ChatRunCode, type ChatRuns, type FollowedRun } from './chatRuns'
 import { componentCommand } from './components'
 import { ACTIVE_TEAMS, LAUNCH, CONTROL_TEAM, REFUSED, drivenThere, heldChange, heldSteer, inboxFile, pausedRecheck, readTeam, teamId, usesProvider, type TeamRun } from './teams'
 import {
@@ -9,7 +10,7 @@ import { COORDINATOR_CHECK, parseCheck } from './coordinatorCheck'
 import type { AgentId } from '~/types/chat'
 import type { Orchestration } from '~/types/orchestration'
 import type { SliceRun } from '~/types/slices'
-import type { AgentTransport, SpawnFn } from '~/agents/types'
+import type { SpawnFn, SpawnHandlers } from '~/agents/types'
 import { SCREEN_LAUNCHER } from '~/agents/screen'
 import { sessionArgs, tunnelArgs } from './sessions'
 import { fileArgs } from './workspace'
@@ -87,6 +88,8 @@ export interface SshBackendDeps {
   newId: () => string
   /** Unix ms; tests pin it. */
   now?: () => number
+  /** The chat runner and its scripts; the embedded ones when left out (there are none outside the app). */
+  chatRun?: ChatRunCode | null
 }
 
 /** A run's file as last read, of either kind. */
@@ -276,7 +279,7 @@ export function stopLine(env: Env, instance: string, runId: string): string[] {
  * close, `$2` = run id. The client side is `agentRun.ts`.
  */
 export const RUN_SCRIPT = `# mango-run: an agent run that outlives the connection. $1 = start | attach | close, $2 = run id.
-# start <id> <program> <args…>: start the run detached, then attach from the beginning.
+# start <id> <program> <args...>: start the run detached, then attach from the beginning.
 # attach <id> <out offset> <err offset>: stream its stdout and stderr from those byte offsets,
 #   feed this stdin to it, and end with the line "mango-run:exit <code>" on stderr. Offsets count
 #   only bytes after the line "mango-run:attached" each stream starts with (a login shell may print first).
@@ -292,7 +295,9 @@ start)
   login_umask=$(umask)
   umask 077
   mkdir -p "$base" || exit 1
-  find "$base" -mindepth 1 -maxdepth 1 -type d -mmin +1440 -exec rm -rf {} + 2>/dev/null
+  # A chat's run may end with nobody there to read it (\`keep\`, app/chatRunner/main.ts): that one stays a month.
+  find "$base" -mindepth 1 -maxdepth 1 -type d -mmin +1440 ! -exec test -e {}/keep \\; -exec rm -rf {} + 2>/dev/null
+  find "$base" -mindepth 1 -maxdepth 1 -type d -mmin +43200 -exec rm -rf {} + 2>/dev/null
   mkdir "$dir" || exit 1
   # A full disk can still take new files but refuse a rename (btrfs): tried here, before anything runs.
   mkfifo "$dir/in" && : >"$dir/out" && : >"$dir/err" && echo 1 >"$dir/alive.tmp" && mv "$dir/alive.tmp" "$dir/alive" ||
@@ -798,6 +803,99 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
   }
 
   const placeKey = (p: Place) => `${p.env.id}\0${p.instance}`
+
+  /** Start a run (or, with `from`, attach to one) and look after its connection until it ends. */
+  async function follow(p: Place, runId: string, program: string, argv: string[], h: SpawnHandlers, from?: number): Promise<RemoteRun> {
+    const envId = p.env.id
+    const run = await startRemoteRun({
+      ssh,
+      endpoint: p.env.endpoint,
+      instance: p.instance,
+      ...(from !== undefined ? { from } : {}),
+      startLine: line(argv),
+      attachLine: (out, err) => line(attachLine(p.env, p.instance, runId, out, err)),
+      // Resolves on any answer: a run gone already (`mango-run:gone`) has nothing left to close.
+      close: async () => { await runRemote(p.env, closeLine(p.env, p.instance, runId), { timeoutMs: 30_000 }) },
+      stop: async () => { await runRemote(p.env, stopLine(p.env, p.instance, runId), { timeoutMs: 30_000 }) },
+      hint: (code, stderr, sawStdout) => hint(p.env, p.instance, program, code, stderr, sawStdout),
+      startError: e => {
+        if (isConnectionLoss(e)) down(envId)
+        return transportError(p.env, e, now())
+      },
+      onConnection(state) {
+        const n = (lostRuns.get(envId) ?? 0) + (state === 'lost' ? 1 : -1)
+        if (n > 0) lostRuns.set(envId, n)
+        else lostRuns.delete(envId)
+        if (state === 'lost') down(envId)
+        else up(envId)
+      },
+      quick: () => now() < quickUntil,
+    }, h)
+    up(envId)
+    runs.add(run)
+    return run
+  }
+
+  /** Environments found ready to run chats by themselves, and when: asked again after a while. */
+  const readyAt = new Map<string, number>()
+
+  /** The desktop's `chat_runs.rs`. */
+  function chatRunsOf(code: ChatRunCode | null): ChatRuns | undefined {
+    if (!code) return undefined
+    const script = (p: Place, text: string, args: string[]) => inInstance(p.env, p.instance, 'batch', asAgent(null, [], ['sh', '-c', text, 'mango-chat', ...args]))
+    const ask = (p: Place, text: string, args: string[]) => runOk(p.env, script(p, text, args))
+    const followed = (run: RemoteRun): FollowedRun => ({ transport: run.transport, leave: () => { run.leave(); runs.delete(run) } })
+
+    /** Why the runner cannot run there, or null when it can. */
+    async function prepare(p: Place): Promise<string | null> {
+      if (now() - (readyAt.get(placeKey(p)) ?? 0) < 10 * 60_000) return null
+      const said = (await ask(p, code!.node + code!.prepare, [code!.hash])).split('\n').map(l => l.trim())
+      if (!said.includes('node=yes')) {
+        try { await runOk(p.env, script(p, code!.node + code!.install, []), 300_000) } catch (e) { return messageOf(e).replace(/^Mango: /, '') }
+      }
+      if (!said.includes('runner=yes')) {
+        const r = await runRemote(p.env, script(p, code!.node + code!.upload, [code!.hash]), { stdin: code!.runner, timeoutMs: 120_000 })
+        if (r.code !== 0) throw new Error(explain(p.env, r.code, r.stderr, r.stdout, now()))
+      }
+      readyAt.set(placeKey(p), now())
+      return null
+    }
+
+    return {
+      async start(projectPath, runId, agent, h) {
+        const p = placeOf(projectPath)
+        binaryFor(agent)
+        const argv = spawnLine(p.env, p.instance, p.dir === '/' ? '' : p.dir, undefined, runId, 'sh', ['-c', code.node + code.launch, 'mango-chat', code.hash])
+        const why = await prepare(p)
+        if (why) return { unavailable: why }
+        const run = await follow(p, runId, 'sh', argv, h)
+        // The handoff's place (`coordinator.rs`): the phone has no provider keys.
+        await run.transport.write('{"v":1,"providers":{}}')
+        return followed(run)
+      },
+      async attach(at, runId, device, out, force, h) {
+        const p = homeOf(at)
+        validRunId(runId)
+        if (!validDevice(device)) throw new Error('That device id is not valid.')
+        const said = lastLine(await ask(p, code.claim, [runId, device, force ? 'yes' : 'no']))
+        if (said === 'held' || said === 'gone') return said
+        if (said !== 'mine') throw new Error('The environment\'s answer about the chat\'s run was not understood.')
+        return followed(await follow(p, runId, 'sh', attachLine(p.env, p.instance, runId, out, 0), h, out))
+      },
+      async holder(at, runId) {
+        validRunId(runId)
+        const lines = (await ask(homeOf(at), HOLDER, [runId])).split('\n').map(l => l.trim()).filter(Boolean)
+        const by = lines.at(-2) ?? ''
+        return validDevice(by) ? by : null
+      },
+      async stop(at, runId) {
+        validRunId(runId)
+        const p = homeOf(at)
+        await runOk(p.env, stopLine(p.env, p.instance, runId))
+      },
+    }
+  }
+
 
   /**
    * Run `argv` as the agent user in the place's folder. A connection or environment problem is
@@ -1900,35 +1998,11 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
         const runId = newId()
         // The instance root stands for the agent's home (questions that need no project).
         const argv = spawnLine(p.env, p.instance, p.dir === '/' ? '' : p.dir, vars, runId, program, args)
-        const envId = p.env.id
-        const run = await startRemoteRun({
-          ssh,
-          endpoint: p.env.endpoint,
-          instance: p.instance,
-          startLine: line(argv),
-          attachLine: (out, err) => line(attachLine(p.env, p.instance, runId, out, err)),
-          // Resolves on any answer: a run gone already (`mango-run:gone`) has nothing left to close.
-          close: async () => { await runRemote(p.env, closeLine(p.env, p.instance, runId), { timeoutMs: 30_000 }) },
-          stop: async () => { await runRemote(p.env, stopLine(p.env, p.instance, runId), { timeoutMs: 30_000 }) },
-          hint: (code, stderr, sawStdout) => hint(p.env, p.instance, program, code, stderr, sawStdout),
-          startError: e => {
-            if (isConnectionLoss(e)) down(envId)
-            return transportError(p.env, e, now())
-          },
-          onConnection(state) {
-            const n = (lostRuns.get(envId) ?? 0) + (state === 'lost' ? 1 : -1)
-            if (n > 0) lostRuns.set(envId, n)
-            else lostRuns.delete(envId)
-            if (state === 'lost') down(envId)
-            else up(envId)
-          },
-          quick: () => now() < quickUntil,
-        }, h)
-        up(envId)
-        runs.add(run)
-        return run.transport
+        return (await follow(p, runId, program, argv, h)).transport
       }
     },
+
+    chatRuns: chatRunsOf(deps.chatRun === undefined ? chatRunCode : deps.chatRun),
 
     reconnectNow() {
       for (const run of [...runs]) {

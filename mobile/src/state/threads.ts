@@ -12,9 +12,10 @@ import { branchFromMessage, untakenName, workdirOf, worktreeName } from '~/utils
 import { t as tr } from '@/i18n'
 import { backend } from '@/remote'
 import { forgeOfProject, knownProvider } from '@/state/forges'
-import { attachRemoteChats, noteSaved } from '@/remote/chatSync'
+import { attachRemoteChats, envOf, noteSaved, syncEnv } from '@/remote/chatSync'
+import { deviceId, runCursor, stopDue, stopRunOf } from '@/agents/chatRun'
 import { cachedCatalog, modelLabel, refreshAgentModels } from '@/agents/models'
-import { answerQuestion as answerRun, interruptRun, isRunning, readAgentContext, respondApproval, runAgentTurn, steerRun, stopTask } from '@/agents/run'
+import { answerQuestion as answerRun, createBridge, interruptRun, isRunning, readAgentContext, respondApproval, resumeAgentTurn, runAgentTurn, steerRun, stopTask } from '@/agents/run'
 import { type ChatFiles, ChatHistory } from '@/state/chatHistory'
 import { chatFiles } from '@/state/chatFiles'
 import { usePrefs } from '@/state/prefs'
@@ -218,6 +219,19 @@ export interface ThreadsState {
   _appendUser(id: string, text: string, attachments: Attachment[], writtenAt?: number, replyTo?: string): void
   _runTurn(id: string, text: string, attachments: Attachment[]): Promise<void>
   _sendFollowUps(id: string): Promise<void>
+  /**
+   * Go on with the turns that run in their environments by themselves (`Thread.run`): this phone's own, and those no
+   * other device follows any more. The one on screen is taken from whichever device has it.
+   */
+  resumeRuns(): Promise<void>
+  /** Take up a chat's running turn from where it was last read (the desktop's `resumeRun`). `force`: from any device. */
+  resumeRun(id: string, force?: boolean): Promise<void>
+  _attach(id: string, env: { hostId: string; instance: string }, device: string, turn: number, mine: boolean, force: boolean): Promise<void>
+  /** The turn goes on in its environment without this phone: another device has it now. */
+  _runLeft(id: string): void
+  /** The chat's run is over without its end having been read. */
+  _settleRun(id: string, status: Thread['status'], why?: string): void
+  _turnDone(id: string, handoff: boolean): void
   /** `/handoff` answered: the new chat that goes on from it. Null when the reply is no handoff. */
   _continueIn(id: string): Thread | null
   _createSubagent(parentId: string, opts: { toolId: string; title: string; agentType?: string; prompt?: string }): Thread | null
@@ -256,6 +270,9 @@ let history: ChatHistory | null = null
 /** Chats whose queue waits for the user: the run was stopped, so nothing goes out by itself. */
 const calls = new Map<string, string>()
 const held = new Set<string>()
+/** Chats whose turn in their environment is being taken up again (`resumeRun`), and which try of it. */
+const resuming = new Map<string, number>()
+let lastTry = 0
 /** Chats whose `/handoff` runs: messages written meanwhile wait for the chat that follows. */
 const handingOff = new Set<string>()
 /** Chats whose context window was already read from the CLI while the app runs (`readContext`). */
@@ -355,12 +372,16 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
       try { threads[t.id] = normalizeLoaded(t) } catch { /* a chat that cannot be read is left out */ }
     }
     held.clear()
+    resuming.clear()
     set({ threads, loaded: true, live: {}, queue: {}, elsewhere: {}, continued: {} })
     h.attach({ threads: () => Object.values(get().threads), byId: id => get().byId(id) })
     // Remote projects' chats are kept in their environment too (see `remote/chatSync.ts`).
     attachRemoteChats(get().remoteSource())
     // Statuses changed by loading (a run cut off by closing the app) are saved too.
     h.markChanged()
+    // A sub-agent's chat whose turn ended without it (its own end was not saved).
+    for (const c of Object.values(threads)) if (c.run && c.parentId && get().rootOf(c.id)?.run?.id !== c.run.id) get()._settleRun(c.id, 'error')
+    void get().resumeRuns()
   },
 
   persist(ids) {
@@ -375,7 +396,8 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
     return {
       byId: (id: string) => get().byId(id),
       threads: () => Object.values(get().threads),
-      busy: (t: Thread) => isBusy(t) || isRunning(t.id),
+      // A chat still being taken up again is not this phone's yet: a newer copy there says how its turn went on.
+      busy: (t: Thread) => !resuming.has(t.id) && (isBusy(t) || isRunning(t.id)),
       adopt: (incoming: Thread[]) => get()._adoptRemote(incoming),
       drop: (ids: string[]) => { for (const id of ids) if (get().byId(id)) get().remove(id) },
     }
@@ -476,7 +498,10 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
       const t = get().byId(x)
       return t ? [{ id: x, projectPath: t.projectPath }] : []
     })
-    for (const x of doomed) held.delete(x)
+    // A turn in its environment ends with its chat.
+    const own = get().byId(id)
+    if (own?.run && !own.parentId) stopRunOf(own)
+    for (const x of doomed) { held.delete(x); resuming.delete(x) }
     const without = <T>(rec: Record<string, T>) => Object.fromEntries(Object.entries(rec).filter(([k]) => !doomed.has(k)))
     set(s => ({
       threads: without(s.threads),
@@ -570,7 +595,10 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
 
   setViewing(id) {
     set({ viewing: id })
-    if (id) get().markRead(id)
+    if (!id) return
+    get().markRead(id)
+    // Its turn is followed where the person looks at it.
+    void get().resumeRun(id, true)
   },
 
   markRead(id) {
@@ -617,7 +645,9 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
     const replyTo = isCommand(text) ? undefined : get().replying[id]
     if (replyTo) set(s => ({ replying: { ...s.replying, [id]: undefined } }))
     if (t.archived) get().edit(id, (d) => { d.archived = false }) // writing in an archived chat brings it back
-    if (isBusy(t)) {
+    // Its turn still runs, unwatched or on another device: the message is for that one.
+    if (t.run && !isBusy(t)) await get().resumeRun(id, true)
+    if (isBusy(get().byId(id) ?? t)) {
       const queued: QueuedMessage = { id: uid('q'), replyTo, text: text.trim(), attachments, queuedAt: Date.now() }
       set(s => ({ queue: { ...s.queue, [id]: [...(s.queue[id] ?? []), queued] } }))
       // Steer: hand it to the running turn now. Queue: it waits for the turn to end. `opposite` flips the
@@ -696,7 +726,7 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
     const t = get().byId(id)
     const i = t?.messages.findIndex(m => m.id === messageId) ?? -1
     const old = t?.messages[i]
-    if (!t || !old || old.role !== 'user' || readOnlyChat(t) || isBusy(t) || (!text.trim() && !old.attachments?.length)) return
+    if (!t || !old || old.role !== 'user' || readOnlyChat(t) || isBusy(t) || t.run || (!text.trim() && !old.attachments?.length)) return
     const attachments = old.attachments ?? []
     // The CLI's session cannot be rewound: the next turn starts a fresh one and gets what came before as text.
     get().edit(id, (d) => {
@@ -714,7 +744,7 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
   async regenerate(id, messageId) {
     const t = get().byId(id)
     const i = t?.messages.findIndex(m => m.id === messageId) ?? -1
-    if (!t || i < 0 || readOnlyChat(t) || isBusy(t)) return
+    if (!t || i < 0 || readOnlyChat(t) || isBusy(t) || t.run) return
     let ask = i
     while (ask >= 0 && t.messages[ask]!.role !== 'user') ask--
     const old = t.messages[ask]
@@ -897,11 +927,129 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
       get().edit(id, d => { delete d.carry })
     }
     if (handoff) handingOff.add(id)
-    await runAgentTurn(id, handOver ? `${t.history}\n\n${prompt}` : prompt, attachments)
+    const ended = await runAgentTurn(id, handOver ? `${t.history}\n\n${prompt}` : prompt, attachments, handoff)
       .finally(() => { if (handoff) handingOff.delete(id) })
+    if (ended) get()._turnDone(id, handoff)
+  },
+
+  _turnDone(id, handoff) {
     const after = get().byId(id)
     if (after?.history && (after.sessionId || after.status !== 'error')) get().edit(id, (d) => { delete d.history })
     if (handoff) get()._continueIn(id)
+  },
+
+  async resumeRuns() {
+    if (!backend.chatRuns) return
+    void stopDue().catch(() => {})
+    await Promise.all(Object.values(get().threads).filter(t => t.run && !t.parentId).map(t => get().resumeRun(t.id, get().viewing === t.id)))
+  },
+
+  async resumeRun(id, force = false) {
+    const chat = get().byId(id)
+    const env = envOf(chat?.projectPath)
+    if (!backend.chatRuns || !chat?.run || !env || readOnlyChat(chat) || isBusy(chat) || isRunning(id) || resuming.has(id)) return
+    const turn = ++lastTry
+    resuming.set(id, turn)
+    const device = await deviceId()
+    const mine = force || chat.run.by === device
+    if (mine) {
+      get().edit(id, (d) => { d.status = 'running' })
+      get()._setReconnecting(id, true)
+    }
+    const attaching = get()._attach(id, env, device, turn, mine, force).finally(() => { if (resuming.get(id) === turn) resuming.delete(id) })
+    if (!mine) await attaching
+  },
+
+  async _attach(id, env, device, turn, mine, force) {
+    const runId = get().byId(id)?.run?.id
+    /** The chat, while it still has that run and nobody stopped waiting for it. */
+    const current = () => {
+      const c = get().byId(id)
+      return c?.run && c.run.id === runId && resuming.get(id) === turn ? c : null
+    }
+    const letGo = () => {
+      if (resuming.get(id) !== turn) return
+      resuming.delete(id)
+      const c = get().byId(id)
+      if (mine && c) {
+        get()._clearLive(id)
+        if (isBusy(c)) get().edit(id, (d) => { d.status = 'working' })
+      }
+      if (c && !c.run) void get()._sendFollowUps(id)
+    }
+    for (let wait = 2000; ; wait = Math.min(wait * 2, 30_000)) {
+      // Another device may have read it to its end, or further than this copy.
+      if (mine) await syncEnv(env).catch(() => {})
+      const c = current()
+      if (!c) return letGo()
+      if (mine && c.status !== 'running') { get().edit(id, (d) => { d.status = 'running' }); get()._setReconnecting(id, true) }
+      const cursor = runCursor(c, Object.values(get().threads))
+      const bridge = createBridge()
+      try {
+        const found = await backend.chatRuns!.attach(env, runId!, device, cursor.at, force, bridge.handlers)
+        if (typeof found === 'string') {
+          if (found === 'gone' && current()) get()._settleRun(id, 'error', tr('chat.errors.runGone'))
+          return letGo()
+        }
+        if (!current()) { found.leave(); return letGo() }
+        get().edit(id, (d) => { d.status = 'running'; d.run = { ...d.run!, by: device } })
+        set(s => ({ elsewhere: Object.fromEntries(Object.entries(s.elsewhere).filter(([k]) => k !== id)) }))
+        get().persist(id)
+        const run = get().byId(id)!.run!
+        const handoff = !!run.handoff
+        const { carried } = run
+        const carry = carried ? get().byId(id)!.carry?.slice(0, carried) : undefined
+        if (handoff) handingOff.add(id)
+        void resumeAgentTurn(id, env, device, found, bridge.attach, cursor).finally(() => handingOff.delete(id)).then((ended) => {
+          if (!ended) return
+          // What went along with the desktop's message is not sent again; what was added since is.
+          if (carry && get().byId(id)?.carry?.startsWith(carry)) {
+            get().edit(id, (d) => {
+              const rest = d.carry!.slice(carry.length).replace(/^\n\n---\n\n/, '')
+              if (rest) d.carry = rest
+              else delete d.carry
+            })
+          }
+          get()._turnDone(id, handoff)
+          get().persist(id)
+          return get()._sendFollowUps(id)
+        })
+        return
+      } catch {
+        // Out of reach. Another device's turn is looked at again with the next catching up.
+        if (!mine) return letGo()
+        await new Promise(done => setTimeout(done, wait))
+        if (!current()) return letGo()
+      }
+    }
+  },
+
+  _runLeft(id) {
+    get()._clearLive(id)
+    const t = get().byId(id)
+    if (t && isBusy(t)) {
+      const run = runElsewhere(t)
+      get().edit(id, (d) => { d.status = 'working' })
+      if (run) set(s => ({ elsewhere: { ...s.elsewhere, [id]: run } }))
+    }
+    get().persist(id)
+  },
+
+  _settleRun(id, status, why) {
+    const t = get().byId(id)
+    if (!t) return
+    get().edit(id, (d) => {
+      delete d.run
+      for (const p of d.messages.flatMap(m => m.parts)) {
+        if (p.type === 'tool' && p.status === 'running') { p.status = 'error'; p.summary = 'did not finish' }
+        if ((p.type === 'approval' || p.type === 'question') && p.state === 'pending') p.state = 'cancelled'
+      }
+      if (why) d.messages.findLast(m => m.role === 'agent')?.parts.push({ type: 'notice', level: 'error', text: why })
+      d.status = status
+    }, 'all')
+    if (get().elsewhere[id]) set(s => ({ elsewhere: Object.fromEntries(Object.entries(s.elsewhere).filter(([k]) => k !== id)) }))
+    get().persist(id)
+    if (!t.parentId) for (const c of Object.values(get().threads)) if (c.parentId && c.run && get().rootOf(c.id)?.id === id) get()._settleRun(c.id, 'error')
   },
 
   /**
@@ -967,7 +1115,7 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
     for (;;) {
       const t = get().byId(id)
       const waiting = get().queue[id]
-      if (!t || readOnlyChat(t) || !waiting?.length || isBusy(t) || held.has(id)) return
+      if (!t || readOnlyChat(t) || !waiting?.length || isBusy(t) || t.run || held.has(id)) return
       // A command goes out on its own; plain messages written in a row go out together.
       let n = 1
       if (!isCommand(waiting[0]!.text)) while (n < waiting.length && !isCommand(waiting[n]!.text)) n++
@@ -1025,6 +1173,13 @@ export const useThreads = create<ThreadsState>()((set, get) => ({
     if (child) return get().stop(child)
     // A run winds down by itself and reports 'stopped'.
     if (interruptRun(id)) return
+    // Its environment is out of reach, or the turn is still being taken up again: it is ended there as soon as possible.
+    if (t.run && resuming.delete(id)) {
+      stopRunOf(t)
+      get()._clearLive(id)
+      get()._settleRun(id, 'working')
+      return
+    }
     // No run behind the status (it was cut off): just put the chat back.
     get()._clearLive(id)
     for (const c of get().childrenOf(id)) if (c.status === 'running') get().edit(c.id, (d) => { d.status = 'error' })

@@ -17,6 +17,7 @@ import type { Env } from './types'
 
 /** Stands for the coordinator where only its start matters: says how it was started, and ends. No agent runs. */
 vi.mock('./coordinatorCode', () => ({
+  chatRunCode: null,
   componentScripts: {},
   coordinatorCode: 'import { writeFileSync } from "node:fs"\nimport { homedir } from "node:os"\nwriteFileSync(homedir() + "/started.json", JSON.stringify(process.argv.slice(2)))\n',
 }))

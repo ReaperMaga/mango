@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch, watchEffect } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { PLANNER, readRoute, VIEW_ID, type Planner, type Route } from './context.ts'
 import type { MangoPluginApi, TabContext } from './host.ts'
 import ItemPage from './item/ItemPage.vue'
@@ -32,9 +32,10 @@ const { Button } = props.mango.ui.components
 
 const route = computed<Route>(() => {
   const r = readRoute(props.ctx.state)
-  if (r?.collectionId && workspace.value.some(c => c.id === r.collectionId)) return r
-  const last = workspace.value.find(c => c.id === props.store.lastCollection())
-  return { collectionId: (last ?? workspace.value[0])?.id ?? null }
+  // An explicit null is Home. A tab with no saved route resumes its last page.
+  const id = r ? r.collectionId : props.store.lastCollection()
+  if (!id || !workspace.value.some(c => c.id === id)) return { collectionId: null }
+  return r ?? { collectionId: id }
 })
 function go(next: Partial<Route>) {
   const elsewhere = next.collectionId !== undefined && next.collectionId !== route.value.collectionId
@@ -65,11 +66,10 @@ const list = computed(() => (collection.value ? props.store.items(collection.val
 const here = computed(() => (collection.value ? props.store.statusOf(collection.value.id) : sourceStatus.value))
 const readonly = computed(() => here.value.readonly)
 
-// The one shown for want of another too: it stays when the list changes.
-watchEffect(() => {
-  const id = route.value.collectionId
-  if (id && props.store.lastCollection() !== id) props.store.rememberCollection(id)
-})
+// An edit to the current page or a change of view isn't another visit.
+watch([() => route.value.collectionId, props.store.projectPath], ([id, project]) => {
+  if (id && project === props.ctx.projectPath) props.store.rememberCollection(id)
+}, { immediate: true })
 function show(c: Collection) {
   go({ collectionId: c.id })
   void nextTick(focusView)

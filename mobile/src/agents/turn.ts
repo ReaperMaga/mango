@@ -1,4 +1,4 @@
-import type { Attachment, Message, Part, Thread } from '~/types/chat'
+import type { Attachment, Message, Part, QuestionAnswers, Thread } from '~/types/chat'
 import { awaitsUser } from '~/types/chat'
 import { decideApproval, writtenPaths, type ApprovalRule } from '~/utils/approvalRules'
 import type { AgentEvent, ToolImage } from '~/agents/types'
@@ -27,7 +27,14 @@ type ToolPart = Extract<Part, { type: 'tool' }>
  * steers in mid-turn sits after the current one, and what the agent does from then on goes into
  * a new one below it; rows started earlier (a command still running) keep updating where they are.
  */
-export interface Target { threadId: string; msgIds: string[]; msgId: string; ended?: boolean }
+export interface Target {
+  threadId: string
+  msgIds: string[]
+  msgId: string
+  ended?: boolean
+  /** A run in an environment, followed again: the last of its lines this chat had. */
+  seen?: number
+}
 
 /**
  * Where the agent's CLI runs for a project: `cwd` is the folder inside its instance (the adapter
@@ -74,8 +81,52 @@ function dropEmpty(t: Thread, msgIds: string[]) {
 
 const TASK_END_SUMMARY = { done: 'finished', error: 'failed', stopped: 'stopped' } as const
 
+/** A chat's run taken up again: its messages, and the sub-agents' chats it was still filling. */
+export interface Again { main: Target; subs: Map<string, Target> }
+
+/** The chat's messages of its run (`Thread.run`), the agent's from its first one on. */
+function targetOf(store: Store, threadId: string, from: string | undefined, seen: number): Target | null {
+  const t = store.byId(threadId)
+  if (!t) return null
+  const start = t.messages.findIndex(m => (from ? m.id === from : m.role === 'agent'))
+  const msgIds = start < 0 ? [] : t.messages.slice(start).filter(m => m.role === 'agent').map(m => m.id)
+  if (!msgIds.length) {
+    const made = store._pushAgentMessage(threadId)
+    if (!made) return null
+    msgIds.push(made.id)
+  }
+  return { threadId, msgIds, msgId: msgIds.at(-1)!, seen }
+}
+
+export function takeUp(store: Store, threadId: string): Again | null {
+  const run = store.byId(threadId)?.run
+  const main = run && targetOf(store, threadId, run.from, run.seen)
+  if (!run || !main) return null
+  const subs = new Map<string, Target>()
+  const walk = (target: Target) => {
+    for (const p of store.byId(target.threadId)?.messages.filter(m => target.msgIds.includes(m.id)).flatMap(m => m.parts) ?? []) {
+      if (p.type !== 'tool' || !p.id || !p.childId || subs.has(p.id)) continue
+      const child = store.byId(p.childId)
+      const sub = child?.run?.id === run.id ? targetOf(store, child.id, undefined, child.run.seen) : null
+      if (!sub) continue
+      store.edit(sub.threadId, (d) => { d.status = 'running' })
+      subs.set(p.id, sub)
+      walk(sub)
+    }
+  }
+  walk(main)
+  return { main, subs }
+}
+
 export interface Turn {
   emit(e: AgentEvent): void
+  /** Line `i` of a run that runs by itself (the bytes up to `at` are read): applied unless the chat it is for has it. */
+  emitLine(e: AgentEvent, i: number, at: number, endedAt?: number): void
+  /** The person answered this on another device. */
+  settled(id: string, allow: boolean): void
+  /** The run goes on without this phone: nothing of the turn's end happens here. */
+  leave(): void
+  readonly left: boolean
   /** Resolves after `turn-end` was applied. */
   finished: Promise<void>
   readonly ended: boolean
@@ -102,17 +153,19 @@ export type ToolPreviews = (images: ToolImage[]) => Promise<Attachment[]>
 
 let rules: ApprovalRule[] = []
 let byProject: Record<string, ApprovalRule[]> = {}
+/** This phone's rules for a project's chats, for a run that decides by itself. */
+export const rulesFor = (projectPath: string) => ({ project: byProject[projectPath] ?? [], global: rules })
 export function setApprovalRules(value: ApprovalRule[], projects: typeof byProject = {}) {
   rules = value
   byProject = projects
 }
 
-export function createTurn(store: Store, threadId: string, first: Message, workdir: string, onEnd: () => void = () => {}, previews?: ToolPreviews, respond?: (id: string, allow: boolean) => void): Turn {
-  const main: Target = { threadId, msgIds: [first.id], msgId: first.id }
+export function createTurn(store: Store, threadId: string, first: Message, workdir: string, onEnd: () => void = () => {}, previews?: ToolPreviews, respond?: (id: string, allow: boolean) => void, again?: Again, answer?: (id: string, answers: QuestionAnswers | null) => void): Turn {
+  const main: Target = again?.main ?? { threadId, msgIds: [first.id], msgId: first.id }
   const place = placeOf(workdir)
-  const mode = store.byId(threadId)?.mode
+  const mode = store.byId(threadId)?.run?.mode ?? store.byId(threadId)?.mode
   /** Sub-agents' chats, by the id of the tool call that started each. */
-  const subs = new Map<string, Target>()
+  const subs = again?.subs ?? new Map<string, Target>()
   const targetFor = (agent: string | undefined) => (agent ? subs.get(agent) : main)
   const editIn = <R>(to: Target, fn: (t: Thread) => R) => store.edit(to.threadId, fn, to.msgIds)
   const pendingApprovals = () => {
@@ -123,6 +176,7 @@ export function createTurn(store: Store, threadId: string, first: Message, workd
   /** What the run has used so far (each `usage` event replaces the one before). */
   let runUsage: { input: number; output: number; costUsd?: number } | null = null
   let ended = false
+  let left = false
   let finish!: () => void
   const finished = new Promise<void>(resolve => (finish = resolve))
 
@@ -134,6 +188,7 @@ export function createTurn(store: Store, threadId: string, first: Message, workd
       settleParts(t, target.msgIds, status)
       if (status === 'stopped') push(t, target, { type: 'notice', level: 'info', text: 'Stopped.' })
       dropEmpty(t, target.msgIds)
+      delete t.run
     })
     // A finished sub-agent has nothing pending: it is settled, unlike a chat, which only the user settles.
     store._setStatus(target.threadId, status === 'error' ? 'error' : 'done', status)
@@ -144,6 +199,46 @@ export function createTurn(store: Store, threadId: string, first: Message, workd
     if (!next) return
     main.msgIds.push(next.id)
     main.msgId = next.id
+  }
+
+  const reopen = (type: 'approval' | 'question', id: string) => {
+    editIn(main, (d) => { const part = findIn(d, main, type, id); if (part) part.state = 'pending' })
+    store._setStatus(threadId, 'waiting')
+  }
+
+  const emitLine = (e: AgentEvent, i: number, at: number, endedAt?: number) => {
+    const sub = subs.get(('agent' in e && e.agent) || (e.type === 'subagent-end' ? e.id : ''))
+    // The end is always said, also by the connection when nothing was read any more.
+    if (e.type !== 'turn-end' && i <= ((sub ?? main).seen ?? 0)) return
+    // In place: it changes with every line, and nothing shows it. Saved with what the line does.
+    const run = sub && store.byId(sub.threadId)?.run
+    if (run) Object.assign(run, { seen: i, at })
+    emit(e)
+    if (e.type !== 'turn-end' || !endedAt) return
+    // It ended while nobody was reading.
+    const late = Math.max(0, Date.now() - endedAt)
+    const last = store.byId(threadId)?.messages.at(-1)
+    if (last?.elapsedMs) store.edit(threadId, (d) => { const m = d.messages.at(-1)!; m.elapsedMs = Math.max(0, m.elapsedMs! - late) }, [last.id])
+  }
+
+  const settled = (id: string, allow: boolean) => {
+    if (ended) return
+    editIn(main, (d) => {
+      const approval = findIn(d, main, 'approval', id)
+      const question = findIn(d, main, 'question', id)
+      if (approval?.state === 'pending') approval.state = allow ? 'allowed' : 'denied'
+      if (question?.state === 'pending') question.state = allow ? 'answered' : 'dismissed'
+    })
+    if (!pendingApprovals() && store.byId(threadId)?.status === 'waiting') store._setStatus(threadId, 'running')
+  }
+
+  const leave = () => {
+    if (ended) return
+    ended = left = true
+    onEnd()
+    for (const sub of subs.values()) if (!sub.ended) store.edit(sub.threadId, (d) => { d.status = 'working' })
+    store._runLeft(threadId)
+    finish()
   }
 
   const emit = (e: AgentEvent) => {
@@ -283,6 +378,8 @@ export function createTurn(store: Store, threadId: string, first: Message, workd
         const first = child && store._pushAgentMessage(child.id)
         if (!child || !first) break
         subs.set(e.id, { threadId: child.id, msgIds: [first.id], msgId: first.id })
+        const run = store.byId(threadId)?.run
+        if (run) store.edit(child.id, (d) => { d.run = { id: run.id, seen: run.seen, at: run.at } })
         // The parent's "Delegated" row opens the sub-agent's chat.
         editIn(parent, (d) => {
           const row = findIn(d, parent, 'tool', e.id)
@@ -331,11 +428,18 @@ export function createTurn(store: Store, threadId: string, first: Message, workd
         break
       }
       case 'approval': {
+        const shown = findIn(t, main, 'approval', e.id)
+        if (shown) {
+          // Said again to a phone that came back. An answer given here may not have arrived.
+          if (shown.state === 'allowed' || shown.state === 'denied') { if (!e.decided) respond?.(e.id, shown.state === 'allowed') }
+          else reopen('approval', e.id)
+          break
+        }
         const project = byProject[store.byId(threadId)?.projectPath ?? ''] ?? []
-        const decision = respond && mode && e.ask && (rules.length || project.length)
-          ? decideApproval(e.ask, { project, global: rules }, place.cwd, mode) : null
+        const decision = e.decided ?? (respond && mode && e.ask && (rules.length || project.length)
+          ? decideApproval(e.ask, { project, global: rules }, place.cwd, mode) : null)
         // Never allow redirects or writes automatically without checking symlinks in the environment.
-        const automatic = decision && (decision.action === 'deny' || !writtenPaths(e.ask, place.cwd).length) ? decision : null
+        const automatic = decision && (e.decided || decision.action === 'deny' || !writtenPaths(e.ask, place.cwd).length) ? decision : null
         const part: Part = { type: 'approval', id: e.id, title: e.title, command: e.command, reason: e.reason,
           ...(automatic ? { rules: automatic.rules } : {}), state: automatic ? automatic.action === 'allow' ? 'allowed' : 'denied' : 'pending' }
         editIn(main, (d) => {
@@ -349,11 +453,19 @@ export function createTurn(store: Store, threadId: string, first: Message, workd
         })
         if (automatic) {
           store.persist(threadId)
-          respond?.(e.id, automatic.action === 'allow')
+          if (!e.decided) respond?.(e.id, automatic.action === 'allow')
         } else store._setStatus(threadId, 'waiting')
         break
       }
       case 'question': {
+        const shown = findIn(t, main, 'question', e.id)
+        if (shown) {
+          // A secret answer was not kept: that one is asked again.
+          if (shown.state === 'dismissed') answer?.(e.id, null)
+          else if (shown.state === 'answered' && shown.answers && !e.questions.some(q => q.secret)) answer?.(e.id, shown.answers)
+          else reopen('question', e.id)
+          break
+        }
         const part: Part = { type: 'question', id: e.id, questions: e.questions, ...(e.title ? { title: e.title } : {}), ...(e.message ? { message: e.message } : {}), state: 'pending' }
         editIn(main, d => push(d, main, part))
         store._setStatus(threadId, 'waiting')
@@ -383,6 +495,7 @@ export function createTurn(store: Store, threadId: string, first: Message, workd
           // What the turn spent goes on its last reply, beside how long it took.
           const lastReply = d.messages[d.messages.length - 1]
           if (runUsage && lastReply?.role === 'agent' && main.msgIds.includes(lastReply.id)) lastReply.usage = { ...runUsage }
+          delete d.run
         })
         onEnd()
         store._clearLive(threadId)
@@ -404,6 +517,10 @@ export function createTurn(store: Store, threadId: string, first: Message, workd
 
   return {
     emit,
+    emitLine,
+    settled,
+    leave,
+    get left() { return left },
     finished,
     get ended() { return ended },
     place,

@@ -1,5 +1,5 @@
 import type { AgentId, OpenParts, Part, Thread } from '~/types/chat'
-import { AGENTS, isProvider, openParts, waitingFor, withOpenParts } from '~/types/chat'
+import { AGENTS, awaitsUser, isProvider, openParts, waitingFor, withOpenParts } from '~/types/chat'
 import { normalizeCache, normalizeContext } from '~/agents/context'
 import { savedWorktree } from '~/agents/workdir'
 
@@ -43,13 +43,15 @@ export interface ElsewhereRun {
 }
 
 /** The run another computer has going in this copy of a chat, if it has one. */
-export function runElsewhere(raw: Pick<Thread, 'status' | 'updatedAt' | 'messages'>): ElsewhereRun | null {
-  if (raw.status !== 'running' && raw.status !== 'queued' && raw.status !== 'waiting') return null
+export function runElsewhere(raw: Pick<Thread, 'status' | 'updatedAt' | 'messages' | 'run'>): ElsewhereRun | null {
+  // One that runs in its environment by itself goes on after the device that followed it went away.
+  const status = raw.status === 'working' && raw.run ? raw.messages.some(m => m.parts.some(awaitsUser)) ? 'waiting' : 'running' : raw.status
+  if (status !== 'running' && status !== 'queued' && status !== 'waiting') return null
   const steps = openParts(raw.messages, false)
   return {
-    status: raw.status,
+    status,
     at: typeof raw.updatedAt === 'number' ? raw.updatedAt : 0,
-    ...(raw.status === 'waiting' ? { asks: waitingFor(raw) } : {}),
+    ...(status === 'waiting' ? { asks: waitingFor(raw) } : {}),
     ...(Object.keys(steps).length ? { steps } : {}),
   }
 }
@@ -92,11 +94,14 @@ export function normalizeLoaded(t: Thread): Thread {
   // Older builds also had an 'idle' status; it is Working now.
   const interrupted = ['running', 'queued', 'waiting', 'idle'].includes(t.status)
   // A sub-agent cut off by closing the app did not finish.
-  const after: Thread['status'] = t.parentId ? 'error' : 'working'
+  // One that goes on in its environment is taken up again as it was (`resumeRun`).
+  const run = normalizeRun(t.run)
+  const after: Thread['status'] = t.parentId && !run ? 'error' : 'working'
   const messages = t.messages.map(m => ({
     ...m,
     ...(Array.isArray(m.attachments) ? { attachments: m.attachments.filter(a => a && typeof a.path === 'string') } : { attachments: undefined }),
     parts: m.parts.map((p): Part => {
+      if (run) return p
       if ((p.type === 'approval' || p.type === 'question') && p.state === 'pending') return { ...p, state: 'cancelled' }
       if (p.type === 'tool' && p.status === 'running') return { ...p, status: 'error', summary: 'did not finish' }
       return p
@@ -117,7 +122,14 @@ export function normalizeLoaded(t: Thread): Thread {
   const context = normalizeContext(t.context)
   const cache = normalizeCache(t.cache)
   const keepContext = t.keepContext === true ? true as const : undefined
-  return { ...t, cache, keepContext, agent, model, mode, effort, messages, status: interrupted ? after : t.status, links: links.length ? links : undefined, worktree, awaitingWorktree, context, history: typeof t.history === 'string' && t.history ? t.history : undefined }
+  return { ...t, run, cache, keepContext, agent, model, mode, effort, messages, status: interrupted ? after : t.status, links: links.length ? links : undefined, worktree, awaitingWorktree, context, history: typeof t.history === 'string' && t.history ? t.history : undefined }
+}
+
+/** A run as another device or an older build may have saved it: whole, or none. */
+function normalizeRun(r: Thread['run']): Thread['run'] {
+  const count = (n: unknown) => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
+  if (!r || typeof r !== 'object' || typeof r.id !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(r.id) || !count(r.seen) || !count(r.at)) return undefined
+  return { ...r }
 }
 
 /** The reason in a rejected call or a thrown error, without a trailing period. */

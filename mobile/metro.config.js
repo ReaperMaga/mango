@@ -9,6 +9,14 @@ const coordinator = fs.readFileSync(path.resolve(__dirname, '../src-tauri/resour
 fs.mkdirSync(path.join(__dirname, '.expo'), { recursive: true })
 fs.writeFileSync(path.join(__dirname, '.expo/coordinator.js'), 'module.exports = ' + JSON.stringify(coordinator))
 
+// The chat runner and its scripts, the same files the desktop embeds (`src-tauri/src/chat_runs.rs`).
+const chatRun = { runner: fs.readFileSync(path.resolve(__dirname, '../src-tauri/resources/chat-runner.mjs'), 'utf8') }
+for (const name of ['node', 'prepare', 'upload', 'install', 'launch', 'claim']) {
+  chatRun[name] = fs.readFileSync(path.resolve(__dirname, `../src-tauri/resources/chat-run/${name}.sh`), 'utf8')
+}
+chatRun.hash = require('node:crypto').createHash('sha256').update(chatRun.runner).digest('hex').slice(0, 12)
+fs.writeFileSync(path.join(__dirname, '.expo/chat-run.js'), 'module.exports = ' + JSON.stringify(chatRun))
+
 fs.writeFileSync(path.join(__dirname, '.expo/components.js'), 'module.exports = ' + JSON.stringify(require('./scripts/components.cjs')))
 
 const config = getDefaultConfig(__dirname)

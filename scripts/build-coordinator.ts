@@ -29,15 +29,16 @@ export function sourceHash(files: string[]): string {
 }
 
 /** The hash and the source files the built file names; null when it carries none. */
-export function builtSources(): { hash: string; files: string[] } | null {
-  if (!existsSync(OUT)) return null
-  const [first = '', second = ''] = readFileSync(OUT, 'utf8').split(/\r?\n/, 2)
+export function builtSources(out = OUT): { hash: string; files: string[] } | null {
+  if (!existsSync(out)) return null
+  const [first = '', second = ''] = readFileSync(out, 'utf8').split(/\r?\n/, 2)
   const hash = /([0-9a-f]{32})$/.exec(first)?.[1]
   const files = second.startsWith('// Sources: ') ? second.slice('// Sources: '.length).split(' ').filter(Boolean) : []
   return hash && files.length ? { hash, files } : null
 }
 
-export async function buildCoordinator(): Promise<string> {
+/** One of the programs that run inside environments, as one file (`build-chat-runner.ts` makes the other). */
+export async function buildCoordinator(entry = ENTRY, banner = BANNER): Promise<string> {
   const { build } = await import('vite')
   const result = await build({
     configFile: false,
@@ -48,7 +49,7 @@ export async function buildCoordinator(): Promise<string> {
       write: false,
       minify: false,
       target: 'node20',
-      ssr: ENTRY,
+      ssr: entry,
       rolldownOptions: {
         external: [...builtinModules, ...builtinModules.map(m => `node:${m}`)],
         output: { format: 'es', sourcemap: false, codeSplitting: false },
@@ -68,7 +69,7 @@ export async function buildCoordinator(): Promise<string> {
     .sort()
   const outside = chunk.moduleIds.filter(id => id.includes('node_modules'))
   if (outside.length) throw new Error(`The coordinator must not bundle packages: ${outside.join(', ')}`)
-  return `// ${BANNER} ${sourceHash(files)}\n// Sources: ${files.join(' ')}\n${toLf(chunk.code).trim()}\n`
+  return `// ${banner} ${sourceHash(files)}\n// Sources: ${files.join(' ')}\n${toLf(chunk.code).trim()}\n`
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

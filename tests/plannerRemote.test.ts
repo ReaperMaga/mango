@@ -420,7 +420,9 @@ test('moving a folder takes everything inside along, links and relations include
   toasts.length = 0
   const before = store.workspace.value.length
 
+  store.rememberCollection(tasks.id)
   const { collection: moved, ids } = (await store.moveCollectionTo(folder.id, SERVER))!
+  assert.deepEqual(store.recentlyOpened().map(e => e.node.id), [ids.get(tasks.id)])
   const named = (name: string) => store.workspace.value.filter(c => c.name === name)
   assert.equal(store.workspace.value.length, before)
   for (const name of ['Work', 'Inner', 'Tasks', 'Bugs', 'Page']) {

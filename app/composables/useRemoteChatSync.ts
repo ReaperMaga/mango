@@ -38,13 +38,16 @@ export function useRemoteChatSync(ready: Ref<boolean>) {
     return [...seen.values()]
   }
 
-  const look = (force = false) => {
+  /** `back`: the person came back to this window. */
+  const look = (force = false, back = false) => {
+    const threads = useThreads()
     const now = Date.now()
     for (const e of envs()) {
       const key = `${e.hostId}/${e.instance}`
       if (!force && now - (last.get(key) ?? 0) < MIN_GAP_MS) continue
       last.set(key, now)
-      void syncEnv(e)
+      // Turns that run there by themselves and nobody follows; the one on screen is followed where the person is.
+      void syncEnv(e).then(() => threads.resumeRuns(e, back))
       // Orchestrator runs kept there too, in the same look.
       void syncRunsEnv(e)
     }
@@ -89,7 +92,7 @@ export function useRemoteChatSync(ready: Ref<boolean>) {
     }
   }, WATCH_MS)
 
-  const onFocus = () => look()
+  const onFocus = () => look(false, true)
   const onVisible = () => { if (!document.hidden) look() }
   const timer = setInterval(() => { if (!document.hidden && document.hasFocus()) look() }, EVERY_MS)
   window.addEventListener('focus', onFocus)

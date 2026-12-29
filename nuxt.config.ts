@@ -79,5 +79,5 @@ export default defineNuxtConfig({
   ignore: ['src-tauri/**', 'docs/**'],
   // The coordinator's Node program (built by `scripts/build-coordinator.ts`, run inside environments) uses Node's own
   // modules, which the app's typecheck has no types for; its logic beside them is checked with the app.
-  typescript: { tsConfig: { exclude: ['main', 'shared', 'workspace', 'sliceDisk', 'commands'].map(f => `../app/coordinator/${f}.ts`) } },
+  typescript: { tsConfig: { exclude: ['coordinator/main', 'coordinator/shared', 'coordinator/workspace', 'coordinator/sliceDisk', 'coordinator/commands', 'chatRunner/main'].map(f => `../app/${f}.ts`) } },
 })

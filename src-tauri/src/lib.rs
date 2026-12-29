@@ -10,6 +10,7 @@ mod browser_mcp;
 mod browser_remote;
 mod chats;
 mod chats_remote;
+mod chat_runs;
 mod coordinator;
 mod desktop_audio;
 mod env_files;
@@ -78,6 +79,7 @@ pub fn run() {
             _ => PermissionResponse::Default,
         })
         .manage(agent_proc::AgentProcState::default())
+        .manage(chat_runs::ChatRunsState::default())
         .manage(projects::ProjectsState::default())
         .manage(updater::UpdaterState::default())
         .manage(voice::VoiceState::default())
@@ -193,6 +195,11 @@ pub fn run() {
             agent_proc::agent_close_stdin,
             agent_proc::agent_kill,
             agent_proc::agent_reconnect_now,
+            chat_runs::chat_run_start,
+            chat_runs::chat_run_attach,
+            chat_runs::chat_run_holder,
+            chat_runs::chat_run_leave,
+            chat_runs::chat_run_stop,
             agent_sessions::agent_transcript,
             attachments::attachment_save,
             attachments::attachment_import,

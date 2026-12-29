@@ -1939,6 +1939,20 @@ export interface Commands {
    */
   agent_reconnect_now: [{ hostId: string | null }, void]
 
+  /**
+   * A remote project's turn that runs in its environment by itself (`agents/relay.ts`, `chatRunner/`). `id` names it
+   * for `agent_write` and the `agent://…` events; `unavailable`: why this environment cannot (Node.js could not be put there).
+   */
+  chat_run_start: [{ remote: EnvRemote; runId: string; agent: AgentId; cwd: string }, { id: string | null; unavailable: string | null }]
+  /** Take a run for this device (`force`: also from one that has it) and read its output from byte `out`. */
+  chat_run_attach: [{ remote: EnvRemote; runId: string; device: string; out: number; force: boolean }, { state: 'mine' | 'held' | 'gone'; id: string | null }]
+  /** The device that has the run; null when it is not there. */
+  chat_run_holder: [{ remote: EnvRemote; runId: string }, string | null]
+  /** Stop reading a run (the `id` of a start or an attach): it goes on. */
+  chat_run_leave: [{ id: string }, void]
+  /** End a run in its environment; rejects when it could not be reached. */
+  chat_run_stop: [{ remote: EnvRemote; runId: string }, void]
+
   agent_auth_status: [{ agent: AgentId }, AuthStatus]
 
   /** Git and the agent CLIs: installed or not, and how Mango would install the missing ones here. */

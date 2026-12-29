@@ -60,7 +60,7 @@ In a chat you can:
 
 While a chat or a project's list is open, the phone looks at the environment every few seconds. A chat the desktop is running shows as **Working on another computer**, and its new messages appear without a pull to refresh. It only watches: no notification, and nothing is sent to that run.
 
-Runs reattach after a dropped connection, a switch between Wi-Fi and cellular, or a return from the background, and the app says when it has no internet connection.
+A chat's turn runs in the environment, so it goes on when you lock the phone, switch apps or close Mango, until it is done or you stop it. When you come back, the chat catches up, and an approval or a question is still waiting for you. It also reattaches after a dropped connection or a switch between Wi-Fi and cellular, and the app says when it has no internet connection. While the app is closed it can't notify you. See [Chats go on without Mango](./environments#chats-go-on-without-mango).
 
 Hold a message, or tap its **…**, to reply with a quote, copy or pin it, edit and send one of yours again, ask for another reply, or branch into a new chat from there. Tap a quote to return to the original message. **Find in chat**, in the chat's **…**, searches the messages. With an empty search it lists the pinned ones and your prompts.
 

@@ -486,6 +486,8 @@ export const chat = {
   errors: {
     usage: '{agent} cannot report its usage.',
     providerRemote: '{agent} is not turned on for remote environments. Turn on “Use in remote environments” for it in Settings > Agents, or pick another agent for this chat.',
+    notAlone: 'This chat could not be started to run in its environment by itself, so it needs Mango connected: {reason}',
+    runGone: 'This turn is no longer in its environment, so its end could not be read. Send a message to go on.',
     worktreeBusy: 'A chat is still working in this {term}. Stop it first.',
     generic: 'Something went wrong',
   },

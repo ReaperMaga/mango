@@ -272,6 +272,12 @@ export const problems = {
   tooManyChats: ['At most {n} chat at a time. | At most {n} chats at a time.', 'Höchstens {n} Chat auf einmal. | Höchstens {n} Chats auf einmal.', 'Не больше {n} чата за раз. | Не больше {n} чатов за раз. | Не больше {n} чатов за раз.'],
   badRunId: ['That run id is not valid.', 'Diese Lauf-ID ist ungültig.', 'Недопустимый идентификатор запуска.'],
   badRun: ['bad run id.', 'ungültige Lauf-ID.', 'недопустимый идентификатор запуска.'],
+  badDeviceId: ['That device id is not valid.', 'Diese Geräte-ID ist ungültig.', 'Недопустимый идентификатор устройства.'],
+  runAnswerUnclear: [
+    'The environment\'s answer about the chat\'s run was not understood.',
+    'Die Antwort der Umgebung zum Durchlauf des Chats wurde nicht verstanden.',
+    'Не удалось понять ответ окружения о запуске чата.',
+  ],
   badTeamId: ['Invalid run id', 'Ungültige Lauf-ID', 'Недопустимый идентификатор запуска'],
   badOffsets: ['Bad output offsets.', 'Ungültige Positionen in der Ausgabe.', 'Недопустимые позиции в выводе.'],
   unknownAgent: ['Unknown agent "{agent}"', 'Unbekannter Agent „{agent}“', 'Неизвестный агент «{agent}»'],
