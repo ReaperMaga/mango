@@ -489,6 +489,8 @@ export const chat: Messages['chat'] = {
   errors: {
     usage: '{agent} kann die Nutzung nicht melden.',
     providerRemote: '{agent} ist für entfernte Umgebungen nicht eingeschaltet. Schalte „In entfernten Umgebungen verwenden“ für ihn unter Einstellungen > Agenten ein, oder wähle für diesen Chat einen anderen Agenten.',
+    notAlone: 'Dieser Chat konnte nicht eigenständig in seiner Umgebung gestartet werden und braucht deshalb eine Verbindung zu Mango: {reason}',
+    runGone: 'Dieser Durchlauf ist nicht mehr in seiner Umgebung, sein Ende konnte nicht gelesen werden. Schick eine Nachricht, um weiterzumachen.',
     worktreeBusy: 'In diesem {term} arbeitet noch ein Chat. Stoppe ihn zuerst.',
     generic: 'Etwas ist schiefgelaufen',
   },

@@ -81,7 +81,7 @@ jobs:
             # mobile/ imports the desktop's shared code directly, makes its color schemes from tokens.css, and
             # its tests compare a script with the backend's and the components with the shared crate's.
             mobile:
-              - '{mobile/**,app/agents/**,app/types/**,app/utils/**,app/composables/**,app/i18n/**,app/assets/css/tokens.css,src-tauri/resources/coordinator.mjs,src-tauri/src/images.rs,crates/**,.github/workflows/ci.yml}'
+              - '{mobile/**,app/agents/**,app/types/**,app/utils/**,app/composables/**,app/i18n/**,app/assets/css/tokens.css,app/chatRunner/**,src-tauri/resources/{coordinator.mjs,chat-runner.mjs,chat-run/**},src-tauri/src/images.rs,crates/**,.github/workflows/ci.yml}'
             server:
               - '{plugins/planner/server/**,.github/workflows/ci.yml}'
             # Its live test runs the planner's own client, and the crate's tests compare its commands with ipc.ts.

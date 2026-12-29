@@ -1,4 +1,5 @@
 import type { AgentCommand, AgentId, AgentModel, DiffLine, ToolKind } from '~/types/chat'
+import type { RuleDecision } from '~/utils/approvalRules'
 
 /**
  * How an agent CLI is driven. One `run()` is one turn: the adapter starts (or
@@ -192,9 +193,10 @@ export type AgentEvent =
    * The agent needs a yes/no from the user. Answer with `AgentRun.respondApproval(id, allow)`.
    * `toolId` (optional) is the tool-start id this request is about, so the UI can show it next to that row.
    * `ask` is what it asks for, as data: the user's approval rules (`utils/approvalRules.ts`) are matched
-   * against it, never against the title.
+   * against it, never against the title. `decided`: the rules answered it already, in the chat's environment
+   * (`chatRunner/`); it is only shown.
    */
-  | { type: 'approval'; id: string; title: string; command: string; reason: string; toolId?: string; ask: ApprovalAsk }
+  | { type: 'approval'; id: string; title: string; command: string; reason: string; toolId?: string; ask: ApprovalAsk; decided?: RuleDecision }
   /**
    * The agent asks the user to pick from options (one card, several questions). Answer with
    * `AgentRun.answerQuestion(id, answers)`. `toolId` is the tool call it belongs to.

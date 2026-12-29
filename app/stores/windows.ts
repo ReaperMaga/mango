@@ -473,10 +473,10 @@ export const useWindows = defineStore('windows', {
       await this._post({ t: 'bye', id: this.self })
     },
 
-    /** Stop this window's runs and terminals, and save its chats. */
+    /** Stop this window's runs and terminals, and save its chats. Turns in remote environments go on there. */
     async _shutDown() {
       const threads = useThreads()
-      for (const c of threads.heldRefs()) if (threads.isBusyChat(c.id)) threads.stop(c.id)
+      for (const c of threads.heldRefs()) if (threads.isBusyChat(c.id) && !threads.leave(c.id)) threads.stop(c.id)
       const ws = useWorkspace()
       for (const t of ws.terminalTabs) if (t.ptyId && !t.exited) await call('pty_kill', { id: t.ptyId }).catch(() => {})
       // What was typed while it got this far.

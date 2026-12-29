@@ -9,7 +9,9 @@ const remote = vi.hoisted(() => ({
   gitWorktreeAdd: vi.fn(async (_path: string, branch: string): Promise<{ path: string; branch: string | null; isMain: boolean }> => ({ path: `env://h1/dev/home/agent/shop.worktrees/${branch}`, branch, isMain: false })),
 }))
 vi.mock('@/remote', () => ({ backend: { real: true, gitState: async () => ({ branch: null }), hasScreen: async () => false, ...remote } }))
-vi.mock('@/remote/chatSync', () => ({ attachRemoteChats: vi.fn(), noteSaved: vi.fn() }))
+vi.mock('@/remote/chatSync', async () => ({
+  attachRemoteChats: vi.fn(), noteSaved: vi.fn(), syncEnv: vi.fn(async () => {}), envOf: (await import('@/remote/chatSyncCore')).envOf,
+}))
 
 const { setStatusHook, useThreads } = await import('@/state/threads')
 const { usePrefs } = await import('@/state/prefs')

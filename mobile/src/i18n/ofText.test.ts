@@ -326,6 +326,7 @@ const ALLOWED: Array<[RegExp, string]> = [
   [/^(?:The agent stopped unexpectedly\.|New conversation\. |Continues “|Continued in a new chat: |Could not make a worktree for this chat: )/, 'a notice of the desktop\'s: `noticeText`, see chat/texts.test.ts'],
   [/^Your answer was sent\. Refresh to check/, 'compared where it is caught (run/useTeam.ts), never shown'],
   [/^Empty model list$/, 'marks the list as failed, never shown'],
+  [/^not saved$/, 'the relay tries the save again, never shown (agents/run.ts)'],
   [/Diff truncated at 400 KB$/, 'a mark in a diff that ChatDiff reads'],
   [/^(?:This worktree|The folder \u27e8folder\.slice)/, 'the beginning of a sentence: tried whole below'],
   [/^(?:Check GitHub for "|Only if no issue was created)/, 'two of a question that is tried whole below'],
