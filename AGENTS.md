@@ -115,6 +115,7 @@ app/
                      runSteps.ts (a run as steps, layer by layer: what the graph, the timeline and the Run tool window draw), runFind.ts (finding a step in it),
                      runWords.ts, runDock.ts, runNotes.ts, runStepDetail.ts, runTimeline.ts, runResults.ts, runBriefText.ts (what a run says and shows, words made from any `t`) and runDraft.ts
                      (every edit of a draft or a resting run): shared by the desktop's components and the phone's `mobile/src/run/`, plain-Node testable,
+                     voiceModels.ts (which speech model is used while none is picked, what languages each knows; plain-Node testable),
                      treeLines.ts (the lines of a tree of flat rows), fileFind.ts (finding a file by part of its name), forgeState.ts (icon and tone of a workflow run's state),
                      envProgress.ts + envSignIn.ts (how far an install in an environment is, what a CLI signing in there asks for; plain-Node testable),
                      sharedRuns.ts + remoteRuns.ts (a remote project's runs mirrored into its environment, and who may drive one), envShared.ts (`env://@` in shared files),
@@ -179,7 +180,7 @@ src-tauri/src/
                      lore.rs (a Lore server in an instance: its URLs, publishing it outside the server with Incus proxy devices),
                      server.rs (install, set up and update Incus on the server), machine.rs (a single machine without Incus: adding it
                      with a key of its own, setting it up, its Lore server, removing it, moving older Lore machine entries here)
-  voice.rs           voice input: pinned Whisper download (SHA-256 checked) and local transcription (candle)
+  voice.rs, voice/   voice input: pinned model downloads (SHA-256 checked) and local transcription: Whisper (candle), parakeet.rs (NVIDIA's Parakeet, rten)
   bin.rs             finding binaries on PATH, `hide_console`
 scripts/try-agent.ts run an adapter against the real CLI
 plugins/             the official plugins (one folder each) and catalog.json, the catalog Settings > Plugins > Browse shows (also compiled in as the offline copy); planner/ and asset-browser/ are built from their src/,

@@ -48,7 +48,7 @@ system's keychain, and only to the Claude Code runs that use it.
 - **A browser for agents.** Real web pages in tabs that agents can drive through built-in MCP tools.
 - **Remote environments.** Run agents in Incus containers or VMs on your own server over SSH, and pick the
   chats up from another computer or your phone.
-- **And more:** voice input with local Whisper, MCP servers, plugins, multiple windows, usage limits,
+- **And more:** voice input with local speech models, MCP servers, plugins, multiple windows, usage limits,
   notifications, self-updates, and English, German and Russian.
 
 Every feature in detail: [Feature reference](https://reapermaga.github.io/mango/guide/features).

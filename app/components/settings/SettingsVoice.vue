@@ -18,6 +18,12 @@ const size = (bytes: number) => bytes >= 1e9
   : t('agents.voice.mb', { n: Math.round(bytes / 1e6) })
 const percent = (id: VoiceModelId) => Math.round((voice.fraction(id) ?? 0) * 100)
 
+/** What choosing a language does depends on the model: Parakeet only ever detects it, and knows fewer. */
+const languageHint = computed(() => {
+  if (!voice.fits) return t('agents.voice.languageUnknown', { language: languageName(voice.language) })
+  return voice.model === 'parakeet' ? t('agents.voice.languageHeard') : t('agents.voice.languageHint')
+})
+
 const languageName = (code: string | null) => t(`agents.voice.languages.${code ?? 'auto'}`)
 /** The choices as UiSelect takes them: '' detects the language. */
 const languageOptions = computed(() => VOICE_LANGUAGES.map(code => ({ value: code ?? '', label: languageName(code) })))
@@ -156,7 +162,7 @@ onBeforeUnmount(() => {
         </template>
       </SettingsRow>
 
-      <SettingsRow :label="t('agents.voice.language')" :hint="t('agents.voice.languageHint')">
+      <SettingsRow :label="t('agents.voice.language')" :hint="languageHint">
         <template #default="{ labelId: id }">
           <UiSelect :model-value="voice.language ?? ''" :options="languageOptions" :labelledby="id" :label="t('agents.voice.language')" @update:model-value="v => voice.setLanguage(v || null)" />
         </template>

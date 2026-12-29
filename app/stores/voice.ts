@@ -2,21 +2,20 @@ import { defineStore } from 'pinia'
 import type { Transcript, VoiceModel, VoiceModelId, VoiceProgress } from '~/types/ipc'
 import { call, on } from '~/composables/useBackend'
 import { t } from '~/i18n'
+import { MODEL_IDS, defaultModel, knowsLanguage } from '~/utils/voiceModels'
 
 /**
- * Voice input: which Whisper model to use, its download, and transcription.
+ * Voice input: which speech model to use, its download, and transcription.
  * Speech is turned into text on this computer (src-tauri/src/voice.rs); the
  * model is fetched once from Hugging Face. Recording lives in `useDictation`.
  */
 
 const KEY = 'mango.voice'
 
-/** Languages offered in Settings. Whisper knows ~100; these are the common ones, null detects it. Named in `agents.voice.languages`. */
+/** Languages offered in Settings. Whisper knows ~100 and Parakeet 25; these are the common ones, null detects it. Named in `agents.voice.languages`. */
 export const VOICE_LANGUAGES: Array<string | null> = [
   null, 'en', 'de', 'fr', 'es', 'it', 'pt', 'nl', 'pl', 'uk', 'ru', 'tr', 'sv', 'ja', 'zh', 'ko', 'hi',
 ]
-
-const MODEL_IDS: VoiceModelId[] = ['tiny', 'base', 'small']
 
 interface Prefs { model?: VoiceModelId; language?: string | null; micId?: string | null; sendAfter?: boolean }
 function loadPrefs(): Prefs {
@@ -42,8 +41,8 @@ export const useVoice = defineStore('voice', {
     return {
       models: [] as VoiceModel[],
       loaded: false,
-      /** The model dictation uses. */
-      model: (prefs.model ?? 'base') as VoiceModelId,
+      /** The model the person picked; null uses the best one that is here (`model`). */
+      picked: (prefs.model ?? null) as VoiceModelId | null,
       language: (prefs.language ?? null) as string | null,
       /** Chosen input device (`MediaDeviceInfo.deviceId`); null follows the system default. */
       micId: (prefs.micId ?? null) as string | null,
@@ -57,7 +56,11 @@ export const useVoice = defineStore('voice', {
   },
 
   getters: {
-    current: (s): VoiceModel | null => s.models.find(m => m.id === s.model) ?? null,
+    /** The model dictation uses. */
+    model: (s): VoiceModelId => s.picked ?? defaultModel(s.models, s.language),
+    current(): VoiceModel | null { return this.models.find(m => m.id === this.model) ?? null },
+    /** The chosen language is one the model knows. */
+    fits(): boolean { return knowsLanguage(this.model, this.language) },
     /** The chosen model is on disk, so dictation can start right away. */
     ready(): boolean { return !!this.current?.downloaded },
     fraction: s => (id: VoiceModelId): number | null => {
@@ -69,7 +72,7 @@ export const useVoice = defineStore('voice', {
   actions: {
     persist() {
       try {
-        localStorage.setItem(KEY, JSON.stringify({ model: this.model, language: this.language, micId: this.micId, sendAfter: this.sendAfter }))
+        localStorage.setItem(KEY, JSON.stringify({ model: this.picked ?? undefined, language: this.language, micId: this.micId, sendAfter: this.sendAfter }))
       } catch { /* not persisted */ }
     },
 
@@ -108,7 +111,7 @@ export const useVoice = defineStore('voice', {
     },
 
     setModel(id: VoiceModelId) {
-      this.model = id
+      this.picked = id
       this.persist()
     },
 

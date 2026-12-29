@@ -5,7 +5,7 @@ import { t } from '~/i18n'
  * Records the microphone and turns it into text with the voice store.
  *
  * Audio is captured at the device's own rate through an AudioWorklet, then
- * resampled to Whisper's 16 kHz mono by an OfflineAudioContext when recording
+ * resampled to the speech model's 16 kHz mono by an OfflineAudioContext when recording
  * stops. Nothing is sent anywhere: the backend transcribes on this computer.
  */
 
@@ -76,7 +76,7 @@ export function useDictation(onText: (text: string) => void, onLive?: (text: str
   let liveBusy = false
   /** Samples of silence at the end of what was captured so far. */
   let quietRun = 0
-  /** Language Whisper settled on for this recording (only when none is chosen in Settings). */
+  /** Language Whisper settled on for this recording (only when none is chosen in Settings; Parakeet names none). */
   let heard: string | null = null
 
   const join = (a: string, b: string) => [a, b].filter(Boolean).join(' ')

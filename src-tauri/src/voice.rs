@@ -1,14 +1,16 @@
-//! Voice input: speech to text with OpenAI's Whisper, run locally.
+//! Voice input: speech to text with NVIDIA's Parakeet or OpenAI's Whisper, run locally.
 //!
 //! The webview records the microphone and hands over 16 kHz mono PCM; this module
-//! turns it into text with Whisper running on the CPU through `candle` (pure Rust,
-//! so no C++ toolchain is needed to build Mango). Nothing leaves the machine except
-//! the one-time model download from Hugging Face, which is pinned to a commit and
-//! checked against SHA-256 hashes before it is used.
+//! turns it into text on the CPU: Parakeet (`parakeet.rs`) through `rten`, Whisper
+//! through `candle` (both pure Rust, so no C++ toolchain is needed to build Mango).
+//! Nothing leaves the machine except the one-time model download from Hugging Face,
+//! which is pinned to a commit and checked against SHA-256 hashes before it is used.
 //!
 //! The Whisper tokenizer is only ever *decoded* here, so instead of pulling in a
 //! tokenizer crate we read the vocabulary from `tokenizer.json` and undo GPT-2's
 //! byte-level encoding ourselves.
+
+mod parakeet;
 
 use std::collections::HashMap;
 use std::fs;
@@ -26,6 +28,11 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use parakeet::Parakeet;
+
+/// Every model here takes 16 kHz mono.
+const SAMPLE_RATE: usize = wh::SAMPLE_RATE;
+
 // ---------------------------------------------------------------------------
 // The models on offer
 // ---------------------------------------------------------------------------
@@ -39,22 +46,49 @@ struct ModelFile {
 struct ModelSpec {
     id: &'static str,
     name: &'static str,
+    kind: Kind,
+    /// Its folder in the app data's `models`.
+    folder: &'static str,
     /// Hugging Face repository and the commit every file is fetched from.
     repo: &'static str,
     revision: &'static str,
-    files: [ModelFile; 3],
+    files: &'static [ModelFile],
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Parakeet,
+    Whisper,
 }
 
 const TOKENIZER_SHA: &str = "27fc476bfe7f17299480be2273fc0608e4d5a99aba2ab5dec5374b4482d1a566";
 
-/// Multilingual Whisper checkpoints (they detect the spoken language themselves).
-const MODELS: [ModelSpec; 3] = [
+/// Parakeet for the European languages it knows, and multilingual Whisper checkpoints for
+/// all others. Each detects the spoken language itself.
+const MODELS: [ModelSpec; 4] = [
+    ModelSpec {
+        id: "parakeet",
+        name: "Parakeet",
+        kind: Kind::Parakeet,
+        folder: "parakeet-tdt-0.6b-v3-int8",
+        // nvidia/parakeet-tdt-0.6b-v3 as ONNX files with 8-bit weights.
+        repo: "istupakov/parakeet-tdt-0.6b-v3-onnx",
+        revision: "14bad591109f9512ad41f964d38c55b3c5d4a67e",
+        files: &[
+            ModelFile { name: "vocab.txt", size: 93939, sha256: "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d" },
+            ModelFile { name: "nemo128.onnx", size: 138778, sha256: "52a876971ab68a567d3654ae5790234601146ca2808381204e00fdc5b99a3c07" },
+            ModelFile { name: "decoder_joint-model.int8.onnx", size: 23543873, sha256: "4a4a463225c6fb65618ce2d26b4a38e825a372a170b7dcbc1cd23a3e6d6dc5b0" },
+            ModelFile { name: "encoder-model.int8.onnx", size: 636386400, sha256: "9aae7296cc0207f48dab8f983a8a359ec21cf7bdc224d0e70af1a817681cc441" },
+        ],
+    },
     ModelSpec {
         id: "tiny",
-        name: "Tiny",
+        name: "Whisper Tiny",
+        kind: Kind::Whisper,
+        folder: "whisper-tiny",
         repo: "openai/whisper-tiny",
         revision: "169d4a4341b33bc18d8881c4b69c2e104e1cc0af",
-        files: [
+        files: &[
             ModelFile { name: "config.json", size: 1983, sha256: "ffdccec4f3211f4c63310f2b7098f309fe70f3952cedc5e4d11e43f5b2379b98" },
             ModelFile { name: "tokenizer.json", size: 2480466, sha256: TOKENIZER_SHA },
             ModelFile { name: "model.safetensors", size: 151061672, sha256: "7ebd0e69e78190ffe1438491fa05cc1f5c1aa3a4c4db3bc1723adbb551ea2395" },
@@ -62,10 +96,12 @@ const MODELS: [ModelSpec; 3] = [
     },
     ModelSpec {
         id: "base",
-        name: "Base",
+        name: "Whisper Base",
+        kind: Kind::Whisper,
+        folder: "whisper-base",
         repo: "openai/whisper-base",
         revision: "e37978b90ca9030d5170a5c07aadb050351a65bb",
-        files: [
+        files: &[
             ModelFile { name: "config.json", size: 1983, sha256: "a153c53883a6799b6f056b4a8d1a515c9926d03994682ba88a7616618d7da0c1" },
             ModelFile { name: "tokenizer.json", size: 2480466, sha256: TOKENIZER_SHA },
             ModelFile { name: "model.safetensors", size: 290403936, sha256: "07cadb9f25677c8d50df603e66a98fbd842cce45047139baeb16e6219a1e807b" },
@@ -73,10 +109,12 @@ const MODELS: [ModelSpec; 3] = [
     },
     ModelSpec {
         id: "small",
-        name: "Small",
+        name: "Whisper Small",
+        kind: Kind::Whisper,
+        folder: "whisper-small",
         repo: "openai/whisper-small",
         revision: "973afd24965f72e36ca33b3055d56a652f456b4d",
-        files: [
+        files: &[
             ModelFile { name: "config.json", size: 1967, sha256: "e6a2b489da1b5aed65a8eb8d1e7466fa867ad5643a8bc138ba708bd56b2875c4" },
             ModelFile { name: "tokenizer.json", size: 2480466, sha256: TOKENIZER_SHA },
             ModelFile { name: "model.safetensors", size: 966995080, sha256: "1d7734884874f1a1513ed9aa760a4f8e97aaa02fd6d93a3a85d27b2ae9ca596b" },
@@ -105,7 +143,7 @@ fn models_dir(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 fn model_dir(app: &AppHandle, m: &ModelSpec) -> Result<PathBuf, String> {
-    Ok(models_dir(app)?.join(format!("whisper-{}", m.id)))
+    Ok(models_dir(app)?.join(m.folder))
 }
 
 /// Downloaded and complete. Hashes were checked when the files were written;
@@ -130,7 +168,31 @@ pub struct VoiceState {
 
 struct Loaded {
     id: &'static str,
-    engine: Engine,
+    engine: AnyEngine,
+}
+
+// One is loaded at a time, so the difference in size costs nothing.
+#[allow(clippy::large_enum_variant)]
+enum AnyEngine {
+    Parakeet(Parakeet),
+    Whisper(Engine),
+}
+
+impl AnyEngine {
+    fn load(kind: Kind, dir: &Path) -> Result<Self, E> {
+        Ok(match kind {
+            Kind::Parakeet => Self::Parakeet(Parakeet::load(dir)?),
+            Kind::Whisper => Self::Whisper(Engine::load(dir)?),
+        })
+    }
+
+    /// The text, and the language when the model says which one it heard.
+    fn transcribe(&mut self, samples: &[f32], language: Option<&str>) -> Result<(String, Option<String>), E> {
+        match self {
+            Self::Parakeet(p) => Ok((p.transcribe(samples)?, None)),
+            Self::Whisper(w) => w.transcribe(samples, language),
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -160,7 +222,7 @@ pub struct VoiceProgress {
 #[serde(rename_all = "camelCase")]
 pub struct Transcript {
     pub text: String,
-    /// The language that was used, e.g. "en"; detected unless one was asked for.
+    /// The language Whisper used, e.g. "en"; detected unless one was asked for. Parakeet doesn't say.
     pub language: Option<String>,
     /// Seconds of audio that were transcribed.
     pub duration: f32,
@@ -186,7 +248,7 @@ pub async fn voice_models(app: AppHandle, state: State<'_, VoiceState>) -> Resul
             id: m.id.into(),
             name: m.name.into(),
             size_bytes: m.total_size(),
-            downloaded: is_downloaded(&root.join(format!("whisper-{}", m.id)), m),
+            downloaded: is_downloaded(&root.join(m.folder), m),
             downloading: active.iter().any(|a| a == m.id),
         })
         .collect())
@@ -244,7 +306,8 @@ pub async fn voice_delete(app: AppHandle, state: State<'_, VoiceState>, model: S
 }
 
 /// Transcribes `audio`: base64 of little-endian 16-bit PCM, mono, 16 kHz.
-/// `language` is a Whisper code such as "en" or "de"; null detects it.
+/// `language` is a code such as "en" or "de"; null detects it. Parakeet always detects it, and
+/// refuses a language it doesn't know instead of answering with made-up words.
 #[tauri::command]
 pub async fn voice_transcribe(
     app: AppHandle,
@@ -258,13 +321,16 @@ pub async fn voice_transcribe(
     if !is_downloaded(&dir, m) {
         return Err(format!("The {} speech model is not downloaded yet. Download it in Settings > Voice.", m.name));
     }
+    if m.kind == Kind::Parakeet && language.as_deref().is_some_and(|l| !parakeet::LANGUAGES.contains(&l)) {
+        return Err(format!("{} doesn't know the language chosen in Settings > Voice. Use a Whisper model there, or let the language be detected.", m.name));
+    }
     let samples = decode_pcm(&audio)?;
     let loaded = state.loaded.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let mut slot = loaded.lock().map_err(|_| "The speech model is unavailable.")?;
         if slot.as_ref().is_none_or(|l| l.id != m.id) {
             *slot = None; // free the old model before loading the next
-            *slot = Some(Loaded { id: m.id, engine: Engine::load(&dir).map_err(|e| format!("Could not load the speech model: {e}"))? });
+            *slot = Some(Loaded { id: m.id, engine: AnyEngine::load(m.kind, &dir).map_err(|e| format!("Could not load the speech model: {e}"))? });
         }
         let engine = &mut slot.as_mut().expect("loaded above").engine;
         let duration = samples.len() as f32 / wh::SAMPLE_RATE as f32;
@@ -304,7 +370,7 @@ async fn download(app: &AppHandle, m: &ModelSpec, dir: &Path, cancel: &AtomicBoo
     };
     emit(0, true);
 
-    for f in &m.files {
+    for f in m.files {
         let target = dir.join(f.name);
         if fs::metadata(&target).map(|md| md.len() == f.size).unwrap_or(false) {
             done += f.size;
@@ -726,28 +792,34 @@ mod tests {
     fn model_specs_are_complete() {
         for m in &MODELS {
             assert_eq!(m.revision.len(), 40);
-            for f in &m.files {
+            for f in m.files {
                 assert_eq!(f.sha256.len(), 64);
             }
         }
+        assert!(spec("parakeet").is_ok());
         assert!(spec("base").is_ok());
         assert!(spec("../x").is_err());
     }
 
-    /// Runs a real model over a WAV file. Needs a downloaded model:
-    /// `MANGO_WHISPER_DIR=<app data>/models/whisper-base MANGO_WHISPER_WAV=clip.wav cargo test real_whisper -- --ignored --nocapture`
+    /// Runs a real model over a WAV file (16 kHz, mono, 16-bit). Needs a downloaded model:
+    /// `MANGO_VOICE_MODEL=parakeet MANGO_VOICE_DIR=<app data>/models/parakeet-tdt-0.6b-v3-int8 MANGO_VOICE_WAV=clip.wav cargo test real_voice -- --ignored --nocapture`
     #[test]
     #[ignore]
-    fn real_whisper() {
-        let dir = PathBuf::from(std::env::var("MANGO_WHISPER_DIR").expect("MANGO_WHISPER_DIR"));
-        let wav = fs::read(std::env::var("MANGO_WHISPER_WAV").expect("MANGO_WHISPER_WAV")).unwrap();
-        // 16 kHz mono 16-bit PCM WAV: the samples follow the "data" chunk header.
+    fn real_voice() {
+        let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("{name}"));
+        let m = spec(&var("MANGO_VOICE_MODEL")).unwrap();
+        let dir = PathBuf::from(var("MANGO_VOICE_DIR"));
+        assert!(is_downloaded(&dir, m), "{} is not all there", dir.display());
+        let wav = fs::read(var("MANGO_VOICE_WAV")).unwrap();
+        // The samples follow the "data" chunk header.
         let at = wav.windows(4).position(|w| w == b"data").expect("a WAV file") + 8;
         let samples: Vec<f32> = wav[at..].chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0).collect();
-        let mut engine = Engine::load(&dir).unwrap();
+        let mut engine = AnyEngine::load(m.kind, &dir).unwrap();
         let t = Instant::now();
         let (text, lang) = engine.transcribe(&samples, None).unwrap();
         println!("[{lang:?}] {text} ({:.1}s)", t.elapsed().as_secs_f32());
         assert!(!text.is_empty());
+        // Silence says nothing.
+        assert_eq!(engine.transcribe(&vec![0.0; SAMPLE_RATE * 2], None).unwrap().0, "");
     }
 }
