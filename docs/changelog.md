@@ -2,6 +2,13 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.71.0
+
+### New
+
+- Dictate with **[Parakeet](./guide/features#voice-input)**, a new speech model that is faster and more accurate than the Whisper models. It knows 25 European languages, including English, German and Russian, and runs on your computer like they do.
+- If you already use voice input, download Parakeet in **Settings > Voice** and choose **Use** if it isn't in use yet. Whisper stays for all other languages.
+
 ## 0.70.0
 
 ### Orchestrator
