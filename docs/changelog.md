@@ -2,7 +2,7 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
-## Unreleased
+## 0.72.0
 
 ### Orchestrator
 
@@ -14,6 +14,15 @@ All notable changes to Mango. Versions follow [semantic versioning](https://semv
 - In a remote project a run works in its environment, also with Mango closed, and the phone can start and steer it.
 - New runs no longer have teams of personas, workflows, planning on GitHub issues or a pull request for each phase. A run on its own branch ends with one pull request. New runs need Git: they do not work with Unity Version Control, Lore or folders without Git.
 - Runs you already have [finish as before](./guide/orchestrator-teams).
+
+### New
+
+- Start from a template or reopen a recent page from Planner Home.
+- Remote chats keep running when you close Mango.
+
+### Fixes
+
+- Voice input keeps the microphone available for calls on Mac and protects dictated drafts.
 
 ## 0.71.0
 
