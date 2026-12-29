@@ -2571,11 +2571,14 @@ export interface Commands {
   /** Stops a download in progress; `voice_download` then rejects with "Download cancelled.". */
   voice_download_cancel: [{ model: VoiceModelId }, void]
   voice_delete: [{ model: VoiceModelId }, void]
+  /** Warm the already-downloaded model during recording. */
+  voice_prepare: [{ model: VoiceModelId }, void]
+  voice_transcribe_cancel: [{ requestId: string }, void]
   /**
    * Speech to text, locally. `audio` is base64 of 16 kHz mono 16-bit little-endian PCM, at most 10 minutes.
    * `language` is a code such as "en"; null detects it. Parakeet always detects it, and rejects one it doesn't know.
    */
-  voice_transcribe: [{ model: VoiceModelId; audio: string; language: string | null }, Transcript]
+  voice_transcribe: [{ model: VoiceModelId; audio: string; language: string | null; requestId?: string }, Transcript]
 
   /* remote environments (see EnvHost) */
   env_hosts: [Record<string, never>, EnvHost[]]

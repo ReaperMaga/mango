@@ -386,6 +386,7 @@ const mock = (() => {
     { id: 'small', name: 'Whisper Small', sizeBytes: 969_477_513, downloaded: false, downloading: false },
   ]
   const voiceCancel = new Set<VoiceModelId>()
+  const transcribing = new Map<string, () => void>()
   async function fakeVoiceDownload(id: VoiceModelId) {
     const m = voiceModels.find(x => x.id === id)
     if (!m) throw new Error(`There is no speech model called "${id}".`)
@@ -772,9 +773,17 @@ const mock = (() => {
       case 'voice_download': return fakeVoiceDownload(args.model)
       case 'voice_download_cancel': voiceCancel.add(args.model); return
       case 'voice_delete': { const m = voiceModels.find(x => x.id === args.model); if (m) m.downloaded = false; return }
+      case 'voice_prepare': return
+      case 'voice_transcribe_cancel': transcribing.get(args.requestId)?.(); return
       case 'voice_transcribe': {
         const duration = Math.round((atob(args.audio).length / 2 / 16000) * 10) / 10
-        await new Promise(r => setTimeout(r, 700))
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(resolve, 700)
+          if (args.requestId) transcribing.set(args.requestId, () => {
+            clearTimeout(timer)
+            reject(new Error('Transcription cancelled.'))
+          })
+        }).finally(() => { if (args.requestId) transcribing.delete(args.requestId) })
         return { text: `Simulated transcription of ${duration} s of audio; the desktop app runs the speech model here.`, language: args.language ?? 'en', duration }
       }
     }

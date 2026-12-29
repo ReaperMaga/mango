@@ -13,7 +13,7 @@ use rten::{Model, ModelOptions, NodeId, Value, ValueOrView};
 use rten_tensor::prelude::*;
 use rten_tensor::{NdTensor, Tensor};
 
-use super::{trim_silence, E, SAMPLE_RATE};
+use super::{check_cancelled, trim_silence, AtomicBool, E, SAMPLE_RATE};
 
 /// The languages the model knows, from its model card.
 pub const LANGUAGES: [&str; 25] = [
@@ -86,7 +86,7 @@ impl Parakeet {
         })
     }
 
-    pub fn transcribe(&self, samples: &[f32]) -> Result<String, E> {
+    pub fn transcribe(&self, samples: &[f32], cancel: &AtomicBool) -> Result<String, E> {
         let mut texts = Vec::new();
         for piece in pieces(trim_silence(samples)) {
             // A piece of a long recording can be all pause, which invites made-up words.
@@ -94,7 +94,7 @@ impl Parakeet {
             if piece.len() < SAMPLE_RATE / 4 {
                 continue;
             }
-            let text = text_of(&self.vocab, &self.tokens(piece)?);
+            let text = text_of(&self.vocab, &self.tokens(piece, cancel)?);
             if !text.is_empty() {
                 texts.push(text);
             }
@@ -102,10 +102,11 @@ impl Parakeet {
         Ok(texts.join(" "))
     }
 
-    fn tokens(&self, samples: &[f32]) -> Result<Vec<usize>, E> {
+    fn tokens(&self, samples: &[f32], cancel: &AtomicBool) -> Result<Vec<usize>, E> {
         let wave = NdTensor::from_data([1, samples.len()], samples.to_vec());
         let length = NdTensor::from_data([1], vec![samples.len() as i32]);
         let [features, length] = self.mel.run([wave.view().into(), length.view().into()])?;
+        check_cancelled(cancel)?;
         let [encoded, length] = self.encoder.run([features.into(), length.into()])?;
 
         let encoded: Tensor<f32> = encoded.into_tensor().ok_or("the encoder's answer is not numbers")?;
@@ -118,6 +119,7 @@ impl Parakeet {
         let one = NdTensor::from_data([1], vec![1i32]);
         let (mut at, mut last, mut said_here, mut said) = (0, self.blank, 0, Vec::new());
         while at < frames {
+            check_cancelled(cancel)?;
             let frame: Vec<f32> = (0..size).map(|row| encoded[row * width + at]).collect();
             let frame = NdTensor::from_data([1, size, 1], frame);
             let target = NdTensor::from_data([1, 1], vec![last as i32]);

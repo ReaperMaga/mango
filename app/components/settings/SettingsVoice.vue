@@ -2,6 +2,7 @@
 import { Trash2 } from 'lucide-vue-next'
 import type { VoiceModelId } from '~/types/ipc'
 import { useVoice, VOICE_LANGUAGES } from '~/stores/voice'
+import { captureMic, micMeter } from '~/utils/microphone'
 import { modLabel } from '~/composables/useShortcuts'
 import { formatLocale } from '~/i18n'
 import SettingsSection from './SettingsSection.vue'
@@ -41,35 +42,23 @@ const micOptions = computed(() => [
 const testing = ref(false)
 const testLevel = ref(0)
 const testError = ref<string | null>(null)
-let testStream: MediaStream | null = null
-let testCtx: AudioContext | null = null
-let testFrame = 0
+let test: ReturnType<typeof captureMic> | undefined
 
 async function startTest() {
   stopTest()
   testError.value = null
+  testing.value = true
+  const meter = micMeter(value => { testLevel.value = value })
+  const input = captureMic(voice.micId, meter, () => {
+    stopTest()
+    testError.value = t('chat.dictation.interrupted')
+  })
+  test = input
   try {
-    const base = { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
-    testStream = await navigator.mediaDevices.getUserMedia({
-      audio: voice.micId ? { ...base, deviceId: { exact: voice.micId } } : base,
-    })
-    testCtx = new AudioContext()
-    const analyser = testCtx.createAnalyser()
-    analyser.fftSize = 1024
-    testCtx.createMediaStreamSource(testStream).connect(analyser)
-    const data = new Float32Array(analyser.fftSize)
-    testing.value = true
-    const tick = () => {
-      analyser.getFloatTimeDomainData(data)
-      let sum = 0
-      for (const x of data) sum += x * x
-      const target = Math.min(1, Math.sqrt(sum / data.length) * 6)
-      testLevel.value = target > testLevel.value ? target : testLevel.value * 0.85 + target * 0.15
-      testFrame = requestAnimationFrame(tick)
-    }
-    tick()
-    void voice.loadMics() // names become readable once recording is allowed
+    await input.ready
+    if (test === input) void voice.loadMics() // names become readable once recording is allowed
   } catch (e) {
+    if (test !== input) return
     stopTest()
     testError.value = e instanceof DOMException && e.name === 'NotAllowedError'
       ? t('agents.voice.micDenied')
@@ -78,11 +67,8 @@ async function startTest() {
 }
 
 function stopTest() {
-  cancelAnimationFrame(testFrame)
-  testStream?.getTracks().forEach(track => track.stop())
-  testStream = null
-  void testCtx?.close().catch(() => {})
-  testCtx = null
+  test?.close()
+  test = undefined
   testing.value = false
   testLevel.value = 0
 }

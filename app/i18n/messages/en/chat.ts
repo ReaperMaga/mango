@@ -492,6 +492,7 @@ export const chat = {
     generic: 'Something went wrong',
   },
   dictation: {
+    interrupted: 'Microphone input stopped. Check your microphone and try again.',
     notAllowed: 'Mango is not allowed to use the microphone. Allow it in your system\'s privacy settings, then try again.',
     notFound: 'No microphone was found. Connect one and try again.',
     inUse: 'The microphone is in use by another app or could not be started.',

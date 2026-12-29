@@ -671,6 +671,7 @@ defineExpose({ toggleList: () => { listOpen.value = !listOpen.value } })
         <!-- One box: what is going on, the text, the controls. -->
         <ChatComposer
           v-else
+          :key="thread.id"
           ref="composer"
           v-model:text="text"
           v-model:attachments="files"
@@ -717,6 +718,7 @@ defineExpose({ toggleList: () => { listOpen.value = !listOpen.value } })
         </i18n-t>
         <ChatComposer
           v-if="thread"
+          :key="thread.id"
           ref="composer"
           v-model:text="text"
           v-model:attachments="files"
@@ -735,6 +737,7 @@ defineExpose({ toggleList: () => { listOpen.value = !listOpen.value } })
         />
         <ChatComposer
           v-else
+          :key="ws.activeProjectPath ?? undefined"
           ref="composer"
           v-model:text="draftText"
           v-model:attachments="draftFiles"

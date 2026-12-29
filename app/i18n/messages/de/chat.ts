@@ -494,6 +494,7 @@ export const chat: Messages['chat'] = {
     generic: 'Etwas ist schiefgelaufen',
   },
   dictation: {
+    interrupted: 'Die Aufnahme wurde unterbrochen. Prüfe dein Mikrofon und versuch es erneut.',
     notAllowed: 'Mango darf das Mikrofon nicht verwenden. Erlaube es in den Datenschutzeinstellungen deines Systems und versuch es erneut.',
     notFound: 'Kein Mikrofon gefunden. Schließ eines an und versuch es erneut.',
     inUse: 'Das Mikrofon wird von einer anderen App verwendet oder konnte nicht gestartet werden.',

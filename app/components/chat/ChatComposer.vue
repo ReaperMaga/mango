@@ -67,7 +67,7 @@ function autosize() {
 watch(text, () => nextTick(autosize))
 
 const canSend = computed(() => !!(text.value.trim() || attachments.value.length) && !pending.value.length &&
-  (!props.explicitSend || dictationPhase.value === 'idle'))
+  dictationPhase.value === 'idle')
 
 function submit() {
   if (!canSend.value) return
@@ -97,10 +97,10 @@ function onKey(e: KeyboardEvent) {
   if (onHistoryKey(e)) return
   if (e.code === 'Space' && e.shiftKey && isMod(e)) {
     e.preventDefault()
-    toggleDictation()
+    if (!e.repeat && !e.isComposing) void toggleDictation()
     return
   }
-  if (e.key === 'Escape' && listening.value) {
+  if (e.key === 'Escape' && dictationPhase.value !== 'idle') {
     // Discard the recording; the pane's Escape (stop the agent) waits for the next press.
     e.preventDefault()
     e.stopPropagation()
@@ -250,46 +250,20 @@ const { pending, attachError, fileInput, dropping, pick, onFileInput, onPaste, r
 
 const voice = useVoice()
 
-/**
- * The words shown while recording: where they go (the text around them) and
- * what the field held after the last update. Typing in the field during a
- * recording ends the live preview; the final text is then inserted at the caret.
- */
-let live: { before: string, after: string, shown: string } | null = null
+// Preview the words separately so editing, cancelling and switching chats
+// never puts a partial transcript in the draft or deletes a selection.
+const live = ref('')
+const preview = ref<HTMLElement | null>(null)
+watch(live, () => {
+  if (preview.value) preview.value.scrollTop = preview.value.scrollHeight
+}, { flush: 'post' })
 
-/** Shows the words said so far in place; `null` takes the preview back out. */
-function showLive(words: string | null) {
-  if (live && text.value !== live.shown) live = null // the user edited: leave their text alone
-  if (words === null) {
-    if (live) text.value = live.before + live.after
-    live = null
-    return
-  }
-  if (!live) {
-    const el = ta.value
-    const value = text.value
-    const from = el?.selectionStart ?? value.length
-    const to = el?.selectionEnd ?? value.length
-    live = { before: value.slice(0, from), after: value.slice(to), shown: value }
-  }
-  const { before, after } = live
-  const lead = before && !/\s$/.test(before) ? ' ' : ''
-  const trail = after && !/^\s/.test(after) ? ' ' : ''
-  live.shown = text.value = before + lead + words + trail + after
-}
-
-/** Puts dictated text where the caret is, with a space on either side where needed. */
-function insertText(words: string) {
+function insertText(words: string, complete: boolean) {
   const el = ta.value
-  let value = text.value
-  let from = el?.selectionStart ?? value.length
-  let to = el?.selectionEnd ?? value.length
-  if (live && value === live.shown) {
-    // Replace the preview with the final text.
-    value = live.before + live.after
-    from = to = live.before.length
-  }
-  live = null
+  if (!el) return
+  const value = text.value
+  const from = el.selectionStart
+  const to = el.selectionEnd
   const before = value.slice(0, from)
   const after = value.slice(to)
   const lead = before && !/\s$/.test(before) ? ' ' : ''
@@ -297,13 +271,14 @@ function insertText(words: string) {
   text.value = before + lead + words + trail + after
   const caret = (before + lead + words + trail).length
   nextTick(() => {
-    el?.focus()
-    el?.setSelectionRange(caret, caret)
-    if (voice.sendAfter && !props.explicitSend) submit()
+    if (ta.value !== el) return
+    el.focus()
+    el.setSelectionRange(caret, caret)
+    if (complete && voice.sendAfter && !props.explicitSend) submit()
   })
 }
 
-const dictation = useDictation(insertText, showLive)
+const dictation = useDictation(insertText, words => { live.value = words ?? '' })
 const { phase: dictationPhase, error: dictationError } = dictation
 const listening = computed(() => dictationPhase.value === 'recording' || dictationPhase.value === 'starting')
 const dictationShortcut = computed(() => `${modLabel()}+Shift+Space`)
@@ -322,6 +297,7 @@ const bars = computed(() => [0.08, 0.2, 0.35, 0.55, 0.75].map(step => dictation.
 async function toggleDictation() {
   if (dictationPhase.value === 'idle') {
     await voice.ensureLoaded()
+    if (!ta.value || dictationPhase.value !== 'idle') return
     if (!voice.ready) {
       ws.openSettings('voice')
       return
@@ -469,6 +445,8 @@ const sendTitle = computed(() => (props.busy
       @focus="focused = true"
       @blur="focused = false"
     />
+    <p v-if="live" ref="preview" class="cp__preview m-second">{{ live }}</p>
+    <p v-if="dictationError" class="cp__preview m-small is-fail" role="alert">{{ dictationError }}</p>
     <ChatCommandMenu
       v-if="menuOpen"
       :id="menuId"
@@ -540,7 +518,7 @@ const sendTitle = computed(() => (props.busy
           <span class="cp__meter" aria-hidden="true"><i v-for="(on, i) in bars" :key="i" :class="{ 'is-on': on }" /></span>
         </template>
         <template v-else-if="dictationPhase === 'transcribing'">{{ t('chat.composer.transcribing') }}</template>
-        <span v-else-if="dictationError || attachError" class="m-cut is-fail" :title="(dictationError || attachError)!">{{ dictationError || attachError }}</span>
+        <span v-else-if="attachError" class="m-cut is-fail" :title="attachError">{{ attachError }}</span>
       </div>
       <UiButton
         v-if="contextText && !listening"
@@ -556,7 +534,7 @@ const sendTitle = computed(() => (props.busy
       >
         {{ contextText }}
       </UiButton>
-      <UiIconButton v-if="listening" :label="t('chat.composer.discard')" shortcut="Esc" @click="dictation.cancel()"><X /></UiIconButton>
+      <UiIconButton v-if="dictationPhase !== 'idle'" :label="t('chat.composer.discard')" shortcut="Esc" @click="dictation.cancel()"><X /></UiIconButton>
       <UiIconButton v-else :label="t('chat.composer.attach')" @click="pick"><Paperclip /></UiIconButton>
       <UiIconButton
         :label="micLabel"
@@ -595,7 +573,8 @@ const sendTitle = computed(() => (props.busy
 .cp__send:hover { background: var(--paint-accent-hover); color: var(--accent-fg); }
 .cp__send:disabled { opacity: 1; background: var(--bg-active); color: var(--fg-subtle); }
 
-/* Dictation: how long, how loud. */
+/* Dictation: show the latest lines without changing the editable text. */
+.cp__preview { margin: 0 23px 4px; max-height: 3lh; overflow: auto; overflow-wrap: anywhere; }
 .cp__voice { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 0 4px; }
 .cp__rec { width: 8px; height: 8px; border-radius: 50%; background: var(--ripe-error); animation: cp-rec 1.4s var(--ease-in-out) infinite; }
 @keyframes cp-rec { 50% { opacity: 0.35; } }

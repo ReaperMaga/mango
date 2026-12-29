@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { voiceChunks } from '../app/plugin-host/voiceChunks.ts'
+import { voiceChunks } from '../app/utils/voiceChunks.ts'
 
 function recorder() {
   const segments: number[] = []
-  const audio = voiceChunks(16000, frames => segments.push(frames.reduce((sum, frame) => sum + frame.length, 0)))
+  const audio = voiceChunks(16000, ({ frames }) => segments.push(frames.reduce((sum, frame) => sum + frame.length, 0)))
   function feed(tenths: number, loudness: number) {
     for (let i = 0; i < tenths; i++) audio.push(new Float32Array(1600).fill(loudness))
   }
