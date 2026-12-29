@@ -1,6 +1,6 @@
 # Run graph integration check
 
-Tested on Windows with Node 26.13, headless Chromium and the browser preview from `pnpm dev`. The inputs, project and agent calls were simulated. See the [run graph guide](../guide/orchestrator.md#run-graph).
+Tested on Windows with Node 26.13, headless Chromium and the browser preview from `pnpm dev`. The inputs, project and agent calls were simulated. See the [run graph guide](../guide/orchestrator-teams.md#run-graph).
 
 ## Execution and persistence
 

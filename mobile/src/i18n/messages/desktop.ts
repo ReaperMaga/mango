@@ -64,6 +64,7 @@ import { worktrees as ruWorktrees } from '~/i18n/messages/ru/worktrees'
 import { graphUI } from '~/i18n/messages/graphUI'
 import { runUI } from '~/i18n/messages/runUI'
 import { setupUI } from '~/i18n/messages/setupUI'
+import { slices } from '~/i18n/messages/slices'
 import { teamUI } from '~/i18n/messages/teamUI'
 
 /** The desktop's messages the phone shows too, by the desktop's own keys (`shell.status.error`). Its index also holds what the phone has no use for. */
@@ -92,6 +93,7 @@ const en = {
   graphUI: graphUI.en,
   runUI: runUI.en,
   setupUI: setupUI.en,
+  slices: slices.en,
   teamUI: teamUI.en,
 }
 
@@ -125,6 +127,7 @@ const de: Translated<Desktop> = {
   graphUI: graphUI.de,
   runUI: runUI.de,
   setupUI: setupUI.de,
+  slices: slices.de,
   teamUI: teamUI.de,
 }
 
@@ -153,6 +156,7 @@ const ru: Translated<Desktop> = {
   graphUI: graphUI.ru,
   runUI: runUI.ru,
   setupUI: setupUI.ru,
+  slices: slices.ru,
   teamUI: teamUI.ru,
 }
 

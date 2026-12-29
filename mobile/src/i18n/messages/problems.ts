@@ -191,7 +191,6 @@ export const problems = {
   runNotStarted: ['Coordinator failed to start.', 'Der Koordinator ist nicht gestartet.', 'Координатор не запустился.'],
   runInactive: ['Coordinator is not active.', 'Der Koordinator ist nicht aktiv.', 'Координатор не активен.'],
   runSilent: ['The coordinator did not respond.', 'Der Koordinator hat nicht geantwortet.', 'Координатор не ответил.'],
-  runOtherRepo: ['The project does not match the requested repository.', 'Das Projekt gehört nicht zum angegebenen Repository.', 'Проект не соответствует указанному репозиторию.'],
 
   /* How a turn ended, as Mango says it (the scripts and `hint` in `sshBackend.ts`, after "Mango: "). */
   runGone: ['this run is no longer in the environment {name}.', 'Dieser Lauf ist nicht mehr in der Umgebung {name}.', 'Этого запуска больше нет в окружении {name}.'],
@@ -349,4 +348,17 @@ export const problems = {
   serverEnvRefused: ['{name} does not let this phone in any more. See Settings > Mango Cloud.', '{name} lässt dieses Gerät nicht mehr herein. Sieh unter Einstellungen > Mango Cloud nach.', '{name} больше не пускает этот телефон. Откройте «Настройки > Mango Cloud».'],
   loreAddress: ['That is not a Lore server address. Use one like lores://lore.example.com:41337.', 'Das ist keine Adresse eines Lore-Servers. Verwende eine wie lores://lore.example.com:41337.', 'Это не адрес сервера Lore. Нужен такой: lores://lore.example.com:41337.'],
   loreMissing: ['The Lore CLI is not installed in this environment. Install it from the environment\'s components first.', 'Die Lore-CLI ist in dieser Umgebung nicht installiert. Installiere sie zuerst über die Komponenten der Umgebung.', 'CLI Lore не установлен в этом окружении. Сначала установите его через компоненты окружения.'],
+
+  /* A run of slices (`SLICE_REFUSED` in `remote/slices.ts`). */
+  sliceGone: ['This run is not there any more.', 'Diesen Lauf gibt es nicht mehr.', 'Этого запуска больше нет.'],
+  sliceMoved: ['This run has moved on in the meantime. Look at it again.', 'Der Lauf ist inzwischen weiter. Sieh ihn dir noch einmal an.', 'Запуск уже продвинулся дальше. Посмотрите на него ещё раз.'],
+  sliceReplanned: ['The plan has changed in the meantime. Read it again before you approve it.', 'Der Plan hat sich inzwischen geändert. Lies ihn noch einmal, bevor du zustimmst.', 'План уже изменился. Прочитайте его ещё раз, прежде чем одобрить.'],
+  sliceProvider: ['This run uses an API provider. Its key stays on your computers, so start or resume it there.', 'Dieser Lauf nutzt einen API-Anbieter. Dessen Schlüssel bleibt auf deinen Computern, starte ihn also dort oder setze ihn dort fort.', 'Этот запуск использует API-провайдера. Ключ остаётся на ваших компьютерах, поэтому запустите или продолжите его там.'],
+  sliceUnfinished: ['This project already has a run that is not finished.', 'Dieses Projekt hat schon einen Lauf, der nicht fertig ist.', 'В этом проекте уже есть незавершённый запуск.'],
+  sliceResting: ['Nothing is at work on this run right now.', 'An diesem Lauf arbeitet gerade niemand.', 'Сейчас над этим запуском никто не работает.'],
+  sliceWorking: ['This run is at work. Pause it first.', 'Dieser Lauf arbeitet gerade. Pausiere ihn zuerst.', 'Этот запуск работает. Сначала поставьте его на паузу.'],
+  sliceNoGoal: ['Say what you want first.', 'Sag zuerst, was du willst.', 'Сначала скажите, что нужно.'],
+  sliceLong: ['That is too long. Shorten it to {n} characters.', 'Das ist zu lang. Kürze es auf {n} Zeichen.', 'Слишком длинно. Сократите до {n} символов.'],
+  sliceLarge: ['That is too large to send. Attach fewer or smaller files.', 'Das ist zu groß zum Senden. Hänge weniger oder kleinere Dateien an.', 'Слишком много для отправки. Прикрепите меньше файлов или файлы поменьше.'],
+  sliceStart: ['The run could not be started in its environment. It is paused, and Resume tries again.', 'Der Lauf ließ sich in seiner Umgebung nicht starten. Er ist pausiert, und „Fortsetzen“ versucht es noch einmal.', 'Не удалось начать запуск в его окружении. Он на паузе, «Продолжить» попробует ещё раз.'],
 } satisfies Area

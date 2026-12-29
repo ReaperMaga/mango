@@ -50,14 +50,15 @@ src/ssh/             types.ts (the contract), native.ts (wrapper), mock.ts, inde
 src/remote/          the environment: auth.ts (agent sign-in status: the desktop's `auth.rs`, read-only), shell.ts (quoting, command lines, validators: ports of envs/ssh.rs and envs/mod.rs),
                      shareLink.ts (envs/token.rs, join.rs), git.ts, sshBackend.ts (chats_remote.rs, git.rs, agent_proc.rs),
                      agentRun.ts (a run that reattaches after a dropped connection),
-                     teams.ts (runs: what the phone reads, sends and saves; `writable` says which runs it may change at all) + coordinatorCheck.ts (Node, CLIs and gh
+                     slices.ts (runs of slices: reading them and what the person does; while a coordinator has a run the phone only writes to its inbox), teams.ts (runs with a team: what the phone reads, sends and saves; `writable` says which runs it may change at all) + coordinatorCheck.ts (Node, CLIs and gh
                      before a start: `CHECK` of coordinator.rs byte for byte),
                      github.ts + releases.ts (gh inside the environment: pull requests, jobs, releases; ports of github.rs, releases.rs),
                      gitlab.ts + gitlabItems.ts + gitlabReleases.ts (glab inside the environment: forge detection, merge requests, CI job traces,
                      releases and pipelines; ports of gitlab.rs, gitlab_items.rs, gitlab_releases.rs), forge.ts (links on either forge),
                      mockGitlab.ts (the preview's `scratch` project is on gitlab.com); `state/forges.ts`: each project's forge, for words and `/create-pr`
                      mockBackend.ts (its releases are the desktop preview's story, `~/composables/mockReleases`), mockStates.ts (the preview's `?mock=slow|empty|fail`, and `none`: no environment yet),
-                     mockRuns.ts (simulated Orchestrator runs, `?runs=<state>[,…]` or `all`: plan, approval, work, review, question, signoff, paused, failed, notmet, done, elsewhere, legacy),
+                     mockRuns.ts (simulated runs with a team, `?runs=<state>[,…]` or `all`: plan, approval, work, review, question, signoff, paused, failed, notmet, done, elsewhere, legacy),
+                     mockSlices.ts (runs of slices, `?slices=<state>[,…]` or `all`; `replanned` is a plan changed after the person's words, `live` is planned as the page opens and built by the desktop's own engine),
                      chatSync*.ts (app/utils/remoteChats.ts), index.ts (`backend`)
                      sessions.ts + workspace.ts: the terminal, the tunnel behind Browser and the Files tool (Python 3 in the environment); agents' installers and sign-in
                      components.ts: Node.js, Java, gh and glab in an owner's instance, with the desktop's scripts (`scripts/components.cjs` reads them out of recipes.rs)
@@ -79,7 +80,7 @@ src/agents/          run.ts + turn.ts (app/agents/index.ts: drives the desktop's
 src/state/           envs.ts, threads.ts, network.ts, prefs.ts (zustand), prefsModel.ts (Settings choices, pure),
                      chatHistory.ts + chatFiles*.ts (the phone's working copy of chats)
                      server.ts (Settings > Mango Cloud: connecting, what the account sees, taking an environment, leaving) + secrets*.ts (its token, native: expo-secure-store)
-                     links.ts, releases.ts, teamRuns.ts: linked pull requests, a project's releases and its runs, as last read; undo.ts (the bar's offer)
+                     links.ts, releases.ts, teamRuns.ts, sliceRuns.ts: linked pull requests, a project's releases and its runs of either kind, as last read; undo.ts (the bar's offer)
                      commitDrafts.ts (commit messages per folder, over a restart), folderBusy.ts (nothing changes a folder while a chat works in it)
                      `threads.elsewhere`: a run another computer has going, read from the copy it saved (loading turns `running` into Working, so it is
                      noted in `_adoptRemote` before that; never saved). `screens/livePoll.ts` + `useLiveChats.ts`: an open chat / project list syncs its env every 4 / 8 s
@@ -102,11 +103,16 @@ src/chat/            chat components (presentational), each naming the desktop c
                      ChatMissing.tsx + missing.ts: a chat this phone does not have; ComposerRow.tsx: the composer's box and the rows above its input (ChatWorking, ChatQueue, ChatReplyTo, ChatAnswer);
                      RunSheet.tsx: model, effort, context and mode; texts.ts + time.ts: texts a chat file keeps in English, in the phone's language;
                      rowText.ts: a chat row's second line
-src/run/             an Orchestrator run (`app/team.tsx`): RunPage.tsx (Graph, Timeline, Results, find), RunDock.tsx + dock/ (the one box: state, questions, messages, Pause),
+src/run/             an Orchestrator run with a team, the earlier kind (`app/team.tsx`; nobody can start one, those that exist go on): RunPage.tsx (Graph, Timeline, Results, find), RunDock.tsx + dock/ (the one box: state, questions, messages, Pause),
                      StepPage.tsx + step/, TeamPage.tsx, RunList.tsx, RunMenu.tsx + menu/ (goal, settings), data.ts (a read run as the parts get it: `useRunData`), view.ts (what is
                      open), problem.ts + saidRun.ts (a run's notes, questions and events in the phone's language: `data.run` is that copy, to show;
                      `data.team` is the record, for everything that acts or saves). What a run says and how it changes is the desktop's: `~/utils/run{Words,Dock,Draft,Notes,StepDetail,Timeline,Results,Steps,Find}`; never copy it
-src/runSetup/        setting a run up (`app/team-setup.tsx`, `team-member.tsx`): draft.ts (the desktop's draft record, kept on the phone until Start), start.ts (pure: what stops a start, what it will do)
+src/slices/          a run of slices (`run.format === 3`; the same routes choose by kind): SlicePage.tsx, SliceStepPage.tsx, SliceDock.tsx (the one box), line.ts (a run in a list),
+                     sync.ts (reading both kinds, and what the person does, shown at once), fold.ts (a long text's first lines), settle.ts (no press on a button that just changed),
+                     branch.ts (whose branch a pull request needs), setup/ (a new goal). What it says and which step is next come from the
+                     desktop's `~/slices/view` and `~/slices/words`: never work that out here a second time. `src/remote/slices.ts` has the rules of the environment. The preview's `?slices=` shows every state
+src/runSetup/        what a run of the earlier kind still needs of its setup: the rows of its settings (RunSettingsRows, PersonaForm), RunPicker (agent and model, also for a new
+                     goal), draft.ts (a draft somebody left on this phone hands its goal to a new one)
 src/dev/             the gallery: every control in every state, at /dev/gallery (`?part=lists|controls|messages|chat`, `?scheme=dark|light`, `?sheet=sheet|select|form|confirm`)
 src/app/             routes (expo-router); settings/ is one screen per category (SettingsPage: tab strip + page)
 src/screens/         shared screen code and the app lifecycle; ProjectTree.tsx + projectRows.ts (pure): Home's folders with their run and chats;

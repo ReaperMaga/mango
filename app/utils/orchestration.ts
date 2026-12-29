@@ -41,7 +41,7 @@ import type {
 import type { FeedbackItem } from '../types/orchestration.ts'
 import { assignmentProvenance, assignmentValidity } from './runAssignments.ts'
 import {
-  emptyAssignmentReason, leadOnlyPhase, missingWorkers, stageGuide, stageLines, workflowOutline, MAX_WORKERS, stagedWorkflow, validGroups, validRunId, setWorkerGroups,
+  emptyAssignmentReason, leadOnlyPhase, missingWorkers, stageGuide, stageLines, workflowOutline, MAX_WORKERS, stagedWorkflow, validGroups, validRunId,
   buildsOnEvidence, maskCredentials, priorEvidence, requiredStages, restoreStages, stageChecks, stageGoal, stageTitle, workflowProblems,
 } from './runWorkflow.ts'
 import { conflicts, parseGraph, placements, taskComplete, validGraph } from './runTasks.ts'
@@ -65,8 +65,6 @@ export const MAX_TASKS = 8
 export const MAX_FINDINGS = 20
 /** A team the user builds by hand. */
 export const MAX_TEAM = 12
-/** A team an agent generates. */
-export const MAX_GENERATED = 8
 /** Completion checks in a run. */
 export const MAX_CHECKS = 2
 /** Phases completion checks may add in a run, in total. */
@@ -286,8 +284,6 @@ export const personaOf = (o: Orchestration, id: string | undefined): Persona | u
 
 export type TeamProblemCode =
   | 'no-goal' | 'no-workers' | 'no-lead' | 'many-leads' | 'unnamed' | 'duplicate-name' | 'no-model' | 'too-many' | 'provider-remote'
-  /** The run plans on GitHub and the project cannot now (see `TrackerState`). */
-  | 'tracker-unavailable'
   /**
    * A run driven in its environment (`settings.where`): `environment-local` the project is on this computer;
    * `environment-checking` the environment was not looked at yet; `environment-mode` not Full auto (nobody is there to
@@ -304,17 +300,8 @@ export interface EnvironmentCheck {
   gh: 'ready' | 'signed-out' | 'missing'
 }
 
-/**
- * Whether a project can plan on GitHub (`Orchestration.tracker`): `ready`; `checking` (not known yet); `no-repo` (no git
- * remote on GitHub); `not-github` (its repository is on GitLab: GitHub only in this version); `no-gh` (the GitHub CLI is
- * not installed); `signed-out` (gh is not signed in to the repository's host); `error` (could not be read).
- */
-export type TrackerState = 'ready' | 'checking' | 'no-repo' | 'not-github' | 'no-gh' | 'signed-out' | 'error'
-
 /** What `teamProblems` needs to know beyond the record. */
 export interface ProblemContext {
-  /** The project's `TrackerState`, for a run that plans on GitHub (unknown counts as not ready). */
-  tracker?: TrackerState
   /** What the project's environment has, for a run driven there (`coordinator_check`); unknown: not checked yet. */
   environment?: EnvironmentCheck | null
   /** The providers the user lets run in remote environments (`runsRemotely` in `utils/providers.ts`); missing: none. */
@@ -345,8 +332,6 @@ export function teamProblems(o: Orchestration, ctx: ProblemContext = {}): TeamPr
     }
     if (o.settings.mode !== 'auto') out.push({ code: 'environment-mode' })
   }
-  // In the environment GitHub is reached from there (`environment-gh`), not through this computer's gh.
-  if (o.tracker && ctx.tracker !== 'ready' && o.settings.where !== 'environment') out.push({ code: 'tracker-unavailable' })
   const leads = o.personas.filter(p => p.role === 'lead')
   if (!leads.length) out.push({ code: 'no-lead' })
   else if (leads.length > 1) for (const p of leads.slice(1)) out.push({ code: 'many-leads', persona: p.id })
@@ -639,20 +624,6 @@ function needsRecheck(o: Orchestration, p: Phase, v: Review) {
 export function roundNeedsFix(p: Phase, r: number, o?: Orchestration): boolean {
   return !!p.rounds[r]?.reviews.some(v => v.verdict !== 'incomplete' &&
     (o && managed(o) && v.verdict === 'changes' || findingsOf(p, v.persona).some(f => blockingFinding(o, v.persona, f))))
-}
-
-/** The personas a job runs in. */
-export function jobPersonas(o: Orchestration, job: Job): string[] {
-  const lead = leadOf(o)?.id
-  switch (job.kind) {
-    case 'work': {
-      const tasks = o.phases[job.phase]?.tasks ?? []
-      return job.tasks.map(id => tasks.find(t => t.id === id)?.persona).filter((x): x is string => !!x)
-    }
-    case 'review': return job.personas
-    case 'hold': case 'close': case 'done': return []
-    default: return lead ? [lead] : []
-  }
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -1788,10 +1759,9 @@ export const REPLY_FORMATS: Record<ReplyTag, string> = {
   'mango-review': '```mango-review\n{"verdict": "approve or changes", "summary": "One or two sentences", "findings": [{"severity": "blocker, major or minor", "title": "Short title", "detail": "What is wrong and what right looks like", "where": "path/to/file:line"}], "fixed": []}\n```',
   'mango-check': '```mango-check\n{"complete": false, "phases": [{"title": "Short title", "goal": "What this phase delivers"}]}\n```',
   'mango-steer': '```mango-steer\n{"change": true, "phases": [{"title": "Short title", "goal": "What this phase delivers and how to tell it works"}]}\n```',
-  'mango-team': '```mango-team\n{"personas": [{"name": "Name", "role": "lead, worker or reviewer", "focus": "One line", "brief": "Its instructions", "strictness": 3}]}\n```',
 }
 
-export type ReplyTag = 'mango-plan' | 'mango-tasks' | 'mango-review' | 'mango-check' | 'mango-steer' | 'mango-team'
+export type ReplyTag = 'mango-plan' | 'mango-tasks' | 'mango-review' | 'mango-check' | 'mango-steer'
 
 /** The tag a job's reply must carry; null for replies that are prose (work, build, fix, wrap). */
 export function replyTagOf(job: Job): ReplyTag | null {
@@ -2225,27 +2195,6 @@ export function repairPrompt(tag: ReplyTag, github = false, o?: Orchestration, r
   ].filter(Boolean).join('\n\n')
 }
 
-/** Asks an agent for a team fitted to what the user described. */
-export function reviewerPrompt(description: string, count: number) {
-  return [
-    'Design specialist reviewers only. Do not change files. Use the goal and attachments as context.',
-    'What to build:\n' + description.slice(0, GOAL_MAX),
-    'Make ' + clampInt(count, 1, 11, 2) + ' reviewers with complementary scopes. No workers or lead.',
-    'Reply in a fenced mango-team block: {"personas":[{"name":"QA","role":"reviewer","focus":"Regression risk","strictness":3,"brief":"Check regression tests."}]}',
-  ].join('\n\n')
-}
-
-export function parseReviewers(text: string, defaults: PersonaDefaults): Persona[] | null {
-  const block = taggedJson(text, 'mango-team')
-  const rows = block?.personas
-  if (!Array.isArray(rows) || !rows.length || rows.length > 11 || rows.some(x =>
-    x?.role !== 'reviewer' || !str(x.name).trim() || !str(x.brief).trim())) return null
-  const list = rows.map(x => ({ ...newPersona('reviewer', defaults),
-    name: clean(x.name, LEN.name), brief: clean(x.brief, LEN.brief, true), focus: clean(str(x.focus), LEN.focus),
-    strictness: clampStrictness(x.strictness) ?? DEFAULT_STRICTNESS }))
-  return new Set(list.map(p => p.name.toLowerCase())).size === list.length ? list : null
-}
-
 export function submitReview(o: Orchestration, items: FeedbackItem[], id = uid('batch')) {
   if (!o.format || !validRunId(id) || !Array.isArray(items) || !items.length || items.length > 30 ||
     (o.batches?.length ?? 0) >= 30 || o.batches?.some(b => b.id === id) ||
@@ -2256,18 +2205,6 @@ export function submitReview(o: Orchestration, items: FeedbackItem[], id = uid('
   if (text.length > MESSAGE_MAX || attachments.length > MAX_ATTACHMENTS || !addMessage(o, text, { id, batch: id, attachments })) return false
   ;(o.batches ??= []).push({ id, at: Date.now(), items: items.map(x => ({ ...x, status: 'open' })) })
   return true
-}
-
-export function teamPrompt(description: string, count: number): string {
-  const n = clampInt(count, 1, MAX_GENERATED, 4)
-  return [
-    'Design a team of AI agents that will build the software described below together. Do not change any files and do not run anything that changes the project.',
-    `What to build:\n${description.trim()}`,
-    `Make ${n} persona${n === 1 ? '' : 's'}. Exactly one is the "lead": it plans in phases, briefs the others, integrates and fixes. "worker"s implement the tasks the lead hands out. "reviewer"s inspect each phase and never change files; each looks after one concern that matters for THIS product (its domain, its users, its risks), so think about what could go wrong with it and who would catch it. Do not fall back on a stock list of roles: invent the personas this product needs.`,
-    'For each: a short name (a role name, not a person\'s), a one-line focus, and a brief of 3 to 5 sentences in the second person ("You ...") saying what it looks after, what it checks or builds, and how strict it is. Write plain sentences.',
-    'Give each reviewer a "strictness" from 1 (relaxed) to 5 (relentless). Reviewers are strict (3) by default; set 4 or 5 where being wrong is costly for this product (security, money, data loss) and 2 where it is a matter of taste. Leave it out for the lead and the workers.',
-    `Reply with only the block:\n\n${REPLY_FORMATS['mango-team']}`,
-  ].join('\n\n')
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -2678,46 +2615,6 @@ export function parseSteer(text: string): ParsedSteer | null {
   }
   const change = v.change === true || v.change === 'true' || (v.change === undefined && phases.length > 0)
   return { change, phases: change ? phases : [] }
-}
-
-/**
- * A generated team: up to `MAX_GENERATED` personas on the given agent and model, with exactly one lead (the first
- * one named, else a lead from the template is added in front). Null when no persona could be read.
- */
-export function parseTeam(text: string, defaults: PersonaDefaults): Persona[] | null {
-  const v = taggedJson(text, 'mango-team')
-  const list = v ? (v.personas ?? v.team) : undefined
-  if (!Array.isArray(list)) return null
-  const out: Persona[] = []
-  const names = new Set<string>()
-  for (const x of list) {
-    if (out.length >= MAX_GENERATED) break
-    if (!isObject(x)) continue
-    let name = clean(str(x.name), LEN.name)
-    const brief = clean(str(x.brief ?? x.instructions), LEN.brief, true)
-    if (!name && !brief) continue
-    const r = str(x.role).trim().toLowerCase()
-    const role: PersonaRole = r === 'lead' ? 'lead' : r === 'reviewer' || r === 'review' ? 'reviewer' : 'worker'
-    name ||= role === 'reviewer' ? 'Reviewer' : 'Worker'
-    for (let n = 2; names.has(name.toLowerCase()); n++) name = `${name.replace(/ \d+$/, '').slice(0, LEN.name - 4)} ${n}`
-    names.add(name.toLowerCase())
-    const strictness = role === 'reviewer' ? clampStrictness(x.strictness) : undefined
-    out.push({ ...newPersona(role, defaults), name, focus: clean(str(x.focus), LEN.focus), brief, ...(strictness ? { strictness } : {}) })
-  }
-  if (!out.length) return null
-  const leads = out.filter(p => p.role === 'lead')
-  for (const p of leads.slice(1)) p.role = 'worker'
-  if (!leads.length) {
-    const lead = newPersona('lead', defaults, 'lead')
-    if (names.has(lead.name.toLowerCase())) lead.name = 'Team lead'
-    out.unshift(lead)
-    if (out.length > MAX_GENERATED) out.pop()
-  } else {
-    // The lead first.
-    out.splice(out.indexOf(leads[0]!), 1)
-    out.unshift(leads[0]!)
-  }
-  return out
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -3267,21 +3164,6 @@ export function statsOf(o: Orchestration, chats: Thread[], now = Date.now()): Or
 
 // ---------------------------------------------------------------------------------------------------------
 // Demo data, for the browser preview and tests
-
-/** A draft with a goal and a small team, nothing run yet. */
-export function demoDraft(projectPath: string, now = Date.now()): Orchestration {
-  const d: PersonaDefaults = { agent: 'claude', model: 'opus', effort: 'high' }
-  const o = newOrchestration(projectPath, { ...d, mode: 'auto' }, now)
-  o.title = 'Invoicing app'
-  o.goal = 'A small invoicing app for freelancers: clients, invoices with line items and VAT, PDF export, and a dashboard of what is unpaid.'
-  o.personas.push(
-    { ...newPersona('worker', { agent: 'codex', model: 'default', effort: 'medium' }, 'builder') },
-    { ...newPersona('reviewer', { agent: 'claude', model: 'sonnet' }, 'ui-ux') },
-    { ...newPersona('reviewer', d, domainExpert('Accounting')) },
-  )
-  setWorkerGroups(o, [{ id: uid('g'), agent: 'codex', model: 'default', effort: 'medium', count: 2 }])
-  return o
-}
 
 /** A run in the middle of its third phase of five: two done, the third in its second review round. */
 export function demoOrchestration(projectPath: string, now = Date.now()): Orchestration {

@@ -2,9 +2,13 @@ import { coordinatorGone, wrapRun } from '~/utils/sharedRuns'
 import { componentScripts, coordinatorCode } from './coordinatorCode'
 import { componentCommand } from './components'
 import { ACTIVE_TEAMS, LAUNCH, CONTROL_TEAM, REFUSED, drivenThere, heldChange, heldSteer, inboxFile, pausedRecheck, readTeam, teamId, usesProvider, type TeamRun } from './teams'
+import {
+  SLICE_REFUSED, agentsOf, mayBeHeld, notStarted, readSlices, restingRun, sliceMessage, startingRun, withoutCoordinator, wrapSlices, type SliceTeam,
+} from './slices'
 import { COORDINATOR_CHECK, parseCheck } from './coordinatorCheck'
 import type { AgentId } from '~/types/chat'
 import type { Orchestration } from '~/types/orchestration'
+import type { SliceRun } from '~/types/slices'
 import type { AgentTransport, SpawnFn } from '~/agents/types'
 import { SCREEN_LAUNCHER } from '~/agents/screen'
 import { sessionArgs, tunnelArgs } from './sessions'
@@ -84,6 +88,9 @@ export interface SshBackendDeps {
   /** Unix ms; tests pin it. */
   now?: () => number
 }
+
+/** A run's file as last read, of either kind. */
+type SavedRun = { kind: 'team'; team: TeamRun } | { kind: 'slices'; team: SliceTeam }
 
 /** Where a command runs: a folder inside an instance of an env (the desktop's `EnvAt`). */
 interface Place {
@@ -718,7 +725,7 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
   /** Environments (env, instance) whose tools only the login shell finds. */
   const loginOnly = new Set<string>()
   /** Work tree roots of project folders, so an action costs one round trip instead of two. */
-  const teamCache = new Map<string, Map<string, TeamRun>>()
+  const runCache = new Map<string, Map<string, SavedRun>>()
   const roots = new Map<string, string>()
   /** The last status of each project folder (renames and untracked files, for `gitDiff`). */
   const lastFiles = new Map<string, GitFile[]>()
@@ -1025,13 +1032,66 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
     }
   }
 
-  /** Saves a run over revision `base` with no driver; the new revision. Refused when it changed or its team is at work. */
-  async function putRun(at: EnvRemote, run: Orchestration, base: number): Promise<number> {
+  /** Saves a run's file over revision `base`; the new revision. Refused when it changed or somebody is at work on it. */
+  async function putRunFile(at: EnvRemote, id: string, file: string, base: number, refused: { busy: string; changed: string }): Promise<number> {
     const rev = Math.max(now(), base + 1)
-    const answer = (await chatScript(at, RUN_PUT, [teamId(run.id), String(base), String(rev)], wrapRun(JSON.stringify(run), null, at))).trim()
-    if (answer === 'busy') throw new Error(REFUSED.driven)
-    if (answer !== 'ok') throw new Error(REFUSED.changed)
+    const answer = (await chatScript(at, RUN_PUT, [teamId(id), String(base), String(rev)], file)).trim()
+    if (answer === 'busy') throw new Error(refused.busy)
+    if (answer !== 'ok') throw new Error(refused.changed)
     return rev
+  }
+  const putRun = (at: EnvRemote, run: Orchestration, base: number) =>
+    putRunFile(at, run.id, wrapRun(JSON.stringify(run), null, at), base, { busy: REFUSED.driven, changed: REFUSED.changed })
+  const putSlices = (at: EnvRemote, run: SliceRun, held: boolean, base: number) =>
+    putRunFile(at, run.id, wrapSlices(run, held, at), base, { busy: SLICE_REFUSED.working, changed: SLICE_REFUSED.moved })
+
+  /** Starts the coordinator for a run saved at `rev`. */
+  async function launch(p: Place, id: string, rev: number): Promise<void> {
+    const result = await execRaw(p, true, [[RUN_TAG, 'coord-' + id]], ['sh', '-c', LAUNCH, 'mango', id, String(rev), RUN_SCRIPT, p.dir], { stdin: coordinatorCode })
+    if (result.code !== 0) throw new Error(result.stderr || 'Coordinator failed to start.')
+  }
+  /** A word for the coordinator that has a run: `stdin` is the message of `steer`. */
+  async function tellCoordinator(p: Place, id: string, what: 'steer' | 'pause' | 'stop', messageId: string, stdin: string): Promise<void> {
+    const result = await execRaw(p, false, [], ['sh', '-c', CONTROL_TEAM, 'mango', id, what, messageId], { stdin })
+    if (result.code !== 0) throw new Error(result.stderr || 'The coordinator did not respond.')
+  }
+  const newMessageId = () => teamId('msg-' + now().toString(36) + newId().replace(/[^A-Za-z0-9]/g, '').slice(-8))
+
+  /** Every run kept in an environment, as saved there: one listing, and only what changed since the last look is fetched. */
+  async function savedRuns(at: EnvRemote): Promise<SavedRun[]> {
+    const key = at.hostId + '/' + at.instance
+    const cached = runCache.get(key)
+    const list = await chatScript(at, LIST.replace('/mango/chats', '/mango/runs'), [])
+    const revisions = new Map(parseList(list).map(e => [e.id, e.rev]))
+    const runs = new Map<string, SavedRun>()
+    const ids: string[] = []
+    for (const [id, rev] of revisions) {
+      if (rev == null) continue
+      const hit = cached?.get(id)
+      if (hit?.team.rev === rev) runs.set(id, hit)
+      else ids.push(id)
+    }
+    for (let i = 0; i < ids.length; i += 50) {
+      const batch = await chatScript(at, FETCH.replace('/mango/chats', '/mango/runs'), ids.slice(i, i + 50))
+      for (const json of parseFetch(batch)) {
+        const slices = readSlices(at, json, revisions)
+        const team = slices ? null : readTeam(at, json, revisions)
+        if (slices) runs.set(slices.run.id, { kind: 'slices', team: slices })
+        else if (team) runs.set(team.run.id, { kind: 'team', team })
+      }
+    }
+    runCache.set(key, runs)
+    return [...runs.values()]
+  }
+
+  /** Which of these runs have a coordinator that is alive. */
+  async function aliveRuns(at: EnvRemote, ids: string[]): Promise<Set<string>> {
+    const alive = new Set<string>()
+    for (let i = 0; i < ids.length; i += 100) {
+      const active = await chatScript(at, ACTIVE_TEAMS, ids.slice(i, i + 100).map(teamId))
+      for (const id of active.split('\n')) alive.add(id)
+    }
+    return alive
   }
 
   const statusCmd = (untracked: boolean): BatchCmd => ({
@@ -1141,38 +1201,58 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
       await runOk(env, ['incus', action === 'start' ? 'start' : 'stop', target(env, instance)], 90000)
     },
 
-    async teamRuns(path) {
+    async allRuns(path) {
       const at = typeof path === 'string' ? parseProjectPath(path) : path
-      const key = at.hostId + '/' + at.instance
-      const cached = teamCache.get(key)
-      const list = await chatScript(at, LIST.replace('/mango/chats', '/mango/runs'), [])
-      const revisions = new Map(parseList(list).map(e => [e.id, e.rev]))
-      const teams = new Map<string, TeamRun>()
-      const ids: string[] = []
-      for (const [id, rev] of revisions) {
-        if (rev == null) continue
-        const hit = cached?.get(id)
-        if (hit?.rev === rev) teams.set(id, hit)
-        else ids.push(id)
+      const scoped = (await savedRuns(at)).filter(r => typeof path !== 'string' || r.team.run.projectPath === path)
+      const drivenTeam = (t: TeamRun) => t.driver === 'environment' && t.run.status === 'running'
+      const asked = scoped.filter(r => (r.kind === 'team' ? drivenTeam(r.team) : mayBeHeld(r.team)))
+      const alive = await aliveRuns(at, asked.map(r => r.team.run.id))
+      const teams: TeamRun[] = []
+      const slices: SliceTeam[] = []
+      for (const r of scoped) {
+        const gone = !alive.has(r.team.run.id)
+        if (r.kind === 'slices') slices.push(!mayBeHeld(r.team) ? r.team : gone ? withoutCoordinator(r.team) : { ...r.team, held: true })
+        else teams.push(drivenTeam(r.team) && gone ? { ...r.team, driver: null, run: coordinatorGone({ ...r.team.run, status: 'paused' }) } : r.team)
       }
-      for (let i = 0; i < ids.length; i += 50) {
-        const batch = await chatScript(at, FETCH.replace('/mango/chats', '/mango/runs'), ids.slice(i, i + 50))
-        for (const json of parseFetch(batch)) {
-          const team = readTeam(at, json, revisions)
-          if (team) teams.set(team.run.id, team)
-        }
+      const newest = (a: { run: { updatedAt: number } }, b: { run: { updatedAt: number } }) => b.run.updatedAt - a.run.updatedAt
+      return { teams: teams.sort(newest), slices: slices.sort(newest) }
+    },
+
+    async teamRuns(path) { return (await this.allRuns(path)).teams },
+
+    async sliceAction(path, action) {
+      const at = parseProjectPath(path)
+      const p = placeOf(path)
+      const seen = action.kind === 'start' ? action.run : action.team.run
+      const id = teamId(seen.id)
+      if (seen.projectPath !== path) throw new Error(REFUSED.workspace)
+      const all = await this.allRuns(path)
+      const latest = all.slices.find(t => t.run.id === id)
+      if (!latest && action.kind !== 'start') throw new Error(SLICE_REFUSED.gone)
+      if (latest?.held && action.kind !== 'start' && action.kind !== 'archive') {
+        const messageId = newMessageId()
+        // Another device made it go on meanwhile: then Resume is the word to try again.
+        const act = action.kind === 'act' ? action.action : action.kind === 'resume' ? { kind: 'now' } as const : null
+        const message = act ? JSON.stringify(sliceMessage(latest, action.team, act, messageId, now())) : ''
+        await tellCoordinator(p, id, action.kind === 'pause' || action.kind === 'stop' ? action.kind : 'steer', messageId, message)
+        return null
       }
-      teamCache.set(key, teams)
-      const scoped = [...teams.values()].filter(t => typeof path !== 'string' || t.run.projectPath === path)
-      const driven = scoped.filter(t => t.driver === 'environment' && t.run.status === 'running')
-      const alive = new Set<string>()
-      for (let i = 0; i < driven.length; i += 100) {
-        const active = await chatScript(at, ACTIVE_TEAMS, driven.slice(i, i + 100).map(t => teamId(t.run.id)))
-        for (const id of active.split('\n')) alive.add(id)
+      // Nobody has it: the phone writes the record, and hands it over when it has to go on.
+      const run = action.kind === 'start' ? startingRun(action.run, all, now()) : restingRun(latest!, action, now())
+      const base = latest?.rev ?? 0
+      if (run.status !== 'running') return { run, held: false, rev: await putSlices(at, run, false, base) }
+      if (!coordinatorCode) throw new Error(SLICE_REFUSED.start)
+      const installed = await this.agentsInstalled(p.env, p.instance)
+      if (agentsOf(run).some(agent => !installed.includes(agent))) throw new Error(SLICE_REFUSED.agents)
+      const rev = await putSlices(at, run, true, base)
+      try {
+        await launch(p, id, rev)
+      } catch (e) {
+        // Refused while a coordinator is there after all: then the run is its own, and stays as it is.
+        await putSlices(at, notStarted(run, now()), false, rev).catch(() => {})
+        throw new Error(`${SLICE_REFUSED.start}\n${messageOf(e)}`)
       }
-      return scoped.map((team): TeamRun => driven.includes(team) && !alive.has(team.run.id)
-        ? { ...team, driver: null, run: coordinatorGone({ ...team.run, status: 'paused' }) }
-        : team).sort((a, b) => b.run.updatedAt - a.run.updatedAt)
+      return { run, held: true, rev }
     },
 
     async coordinatorCheck(path) {
@@ -1185,31 +1265,28 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
     async teamAction(path, action) {
       const at = parseProjectPath(path)
       const p = placeOf(path)
-      const run = action.kind === 'start' ? action.run : action.team.run
+      const { run } = action.team
       const id = teamId(run.id)
       if (run.projectPath !== path) throw new Error(REFUSED.workspace)
       if (run.settings.where !== 'environment') throw new Error(REFUSED.elsewhere)
       if ((action.kind === 'pause' || action.kind === 'stop') && usesProvider(run)) throw new Error(REFUSED.provider)
-      if (action.kind === 'start' || action.kind === 'resume') {
+      if (action.kind === 'resume') {
         if (!coordinatorCode || run.settings.mode !== 'auto' || usesProvider(run)) throw new Error('Use a CLI team in full auto mode.')
-        if (action.kind === 'resume' && !['draft', 'paused', 'failed'].includes(run.status)) throw new Error('Refresh the run before resuming.')
+        if (!['draft', 'paused', 'failed'].includes(run.status)) throw new Error('Refresh the run before resuming.')
         const installed = await this.agentsInstalled(p.env, p.instance)
         if (run.personas.some(person => !installed.includes(person.agent))) throw new Error('Install the selected agents in Settings first.')
-        let rev = action.kind === 'start' ? 0 : action.team.rev
-        if (action.kind === 'start') {
-          rev = await putRun(at, run, 0)
-        } else if (action.recheck) {
+        let { rev } = action.team
+        if (action.recheck) {
           const latest = (await this.teamRuns(path)).find(t => t.run.id === id)
           const updated = latest && pausedRecheck(latest, action)
           if (!latest || !updated) throw new Error('Refresh the run before resuming.')
           rev = await putRun(at, updated, latest.rev)
         }
-        const result = await execRaw(p, true, [[RUN_TAG, 'coord-' + id]], ['sh', '-c', LAUNCH, 'mango', id, String(rev), RUN_SCRIPT, p.dir], { stdin: coordinatorCode })
-        if (result.code !== 0) throw new Error(result.stderr || 'Coordinator failed to start.')
+        await launch(p, id, rev)
       } else {
         const latest = (await this.teamRuns(path)).find(t => t.run.id === id)
         if (!latest) throw new Error(REFUSED.changed)
-        const messageId = teamId('msg-' + now().toString(36) + newId().replace(/[^A-Za-z0-9]/g, '').slice(-8))
+        const messageId = newMessageId()
         if (action.kind === 'change' || action.kind === 'steer' && latest.run.status !== 'running') {
           await putRun(at, action.kind === 'change' ? heldChange(latest, action, now()) : heldSteer(latest, action, messageId, now()), latest.rev)
           return
@@ -1220,8 +1297,7 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
           throw new Error('Refresh this team before controlling it.')
         }
         const message = action.kind === 'steer' ? inboxFile(latest, action, messageId) : null
-        const result = await execRaw(p, false, [], ['sh', '-c', CONTROL_TEAM, 'mango', id, action.kind, messageId], { stdin: message ? JSON.stringify(message) : '' })
-        if (result.code !== 0) throw new Error(result.stderr || 'The coordinator did not respond.')
+        await tellCoordinator(p, id, action.kind, messageId, message ? JSON.stringify(message) : '')
         // Only what is not a message gets a receipt.
         if (message && message.payload.kind !== 'message') {
           for (let attempt = 0; attempt < 6; attempt++) {
@@ -1867,7 +1943,7 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
     },
 
     async reset(env) {
-      teamCache.clear()
+      runCache.clear()
       const list = env ? [env] : [...used.values()]
       // Runs whose channels this closes attach again right away, not after a backoff.
       quickUntil = now() + 5000

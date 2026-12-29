@@ -37,7 +37,7 @@ use crate::agent_proc::remote::{stop_line, RUN_SCRIPT, RUN_TAG};
 use crate::envs::{self, hosts, ssh, EnvHost, AGENT_HOME};
 
 /// The coordinator script, as built (`src-tauri/resources/coordinator.mjs`).
-const SCRIPT: &str = include_str!("../resources/coordinator.mjs");
+pub(crate) const SCRIPT: &str = include_str!("../resources/coordinator.mjs");
 /// The first line of the placeholder that stands in until the real script is built: never started.
 const PLACEHOLDER: &str = "// mango-coordinator: placeholder";
 /// `.alive` younger than this: the coordinator is there.
@@ -90,11 +90,13 @@ echo ok
 /// Run as the agent user in the project folder, tagged `MANGO_RUN=coord-<runId>`. `$1` = the detached run script,
 /// `$2` = the detached run's id, then the program and its arguments. Stdin: the handoff line. Starts the run detached
 /// (its own attach keeps it from stopping itself for want of one, and ends with it), writes the handoff into its
-/// input and closes that, so nothing waits on this connection. A coordinator still running is left alone.
+/// input and closes that, so nothing waits on this connection. A coordinator still running is left alone. A Pause or Stop
+/// its predecessor never read is not for this one.
 const START: &str = r#"IFS= read -r handoff || { echo "Mango: the coordinator's handoff did not arrive." >&2; exit 1; }
 run=$1; shift
 dir="$HOME/.cache/mango/runs/$1"
 if [ -f "$dir/pid" ] && kill -0 "$(cat "$dir/pid")" 2>/dev/null; then echo running; exit 0; fi
+rm -f "$HOME/.local/share/mango/coordinator/${1#coord-}.control"
 rm -rf "$dir"
 setsid sh -c "$run" mango-run start "$@" </dev/null >/dev/null 2>&1 &
 i=0
@@ -963,7 +965,14 @@ mod tests {
         assert_eq!(run(START, &[RUN_SCRIPT, "coord-o-1", "sh", "-c", "true"], "{}\n", &tag).trim(), "running");
         // Stop: the stand-in sees the control file and ends; the script says so.
         assert_eq!(run(CONTROL, &["o-1", "stop", "50"], "", &[]).trim(), "exited");
-        assert_eq!(std::fs::read_to_string(home.join(".local/share/mango/coordinator/o-1.control")).unwrap(), "stop\n");
+        let control = home.join(".local/share/mango/coordinator/o-1.control");
+        assert_eq!(std::fs::read_to_string(&control).unwrap(), "stop\n");
+        // That Stop is not for the next one: it lives until it gets its own.
+        assert_eq!(run(START, &[RUN_SCRIPT, "coord-o-1", "sh", "-c", &program], "{}\n", &tag).trim(), "started");
+        assert!(!control.exists());
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(parse_state(&run(STATE, &["o-1"], "", &[])).process);
+        assert_eq!(run(CONTROL, &["o-1", "stop", "50"], "", &[]).trim(), "exited");
         let _ = std::fs::remove_dir_all(&home);
     }
 }

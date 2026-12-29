@@ -2,6 +2,19 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## Unreleased
+
+### Orchestrator
+
+- The [Orchestrator](./guide/orchestrator) works in a new way. Say what you want to have at the end, and an agent writes a plan of small slices with the commands that prove each point. Change any line by hand, or say what should be different and get an answer.
+- Up to four slices are built side by side, each in its own copy. Mango runs the checks itself, a second model reviews every change, and what passes lands on your branch one commit at a time.
+- A slice that gets stuck waits for you with the reason and the buttons for it, while the others go on. Leave it out, let it land on your word, or take it out again later.
+- A finished run lists what is still open. **Have them fixed** makes one more slice of it.
+- Write to the whole run or to one slice at any time. Watch the slices in the list or in the Office.
+- In a remote project a run works in its environment, also with Mango closed, and the phone can start and steer it.
+- New runs no longer have teams of personas, workflows, planning on GitHub issues or a pull request for each phase. A run on its own branch ends with one pull request. New runs need Git: they do not work with Unity Version Control, Lore or folders without Git.
+- Runs you already have [finish as before](./guide/orchestrator-teams).
+
 ## 0.71.0
 
 ### New
@@ -13,7 +26,7 @@ All notable changes to Mango. Versions follow [semantic versioning](https://semv
 
 ### Orchestrator
 
-- Choose **[Office](./guide/orchestrator#office)** beside Graph to see your team at work in a live 3D office. Workers and reviewers have separate sections, and the room grows with the team.
+- Choose **[Office](./guide/orchestrator-teams#while-it-runs)** beside Graph to see your team at work in a live 3D office. Workers and reviewers have separate sections, and the room grows with the team.
 - Select a desk to see recent activity, inspect a step, open a chat or address a message to that person.
 
 ### Planner 1.3.0

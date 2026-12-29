@@ -20,6 +20,8 @@ export interface ComposerRowProps {
   children: ReactNode
   /** Its buttons, the next one last. They go under the text when there is no room beside it. */
   end?: ReactNode
+  /** It says a word or two: its buttons stay beside it on the smallest phone too. */
+  brief?: boolean
   /** Pressing what it says (not its buttons). */
   onPress?: () => void
   label?: string
@@ -29,7 +31,7 @@ export interface ComposerRowProps {
 }
 
 /** One line on top of the text (`m-comp__s`): the turn under way, a waiting message, a question, what is replied to. */
-export function ComposerRow({ leading, children, end, onPress, label, hint, last }: ComposerRowProps) {
+export function ComposerRow({ leading, children, end, brief, onPress, label, hint, last }: ComposerRowProps) {
   const s = useStyles()
   const what = (
     <>
@@ -47,12 +49,12 @@ export function ComposerRow({ leading, children, end, onPress, label, hint, last
               accessibilityRole="button"
               accessibilityLabel={label}
               accessibilityHint={hint}
-              style={({ pressed }) => [s.what, pressed && s.pressed]}
+              style={({ pressed }) => [s.what, brief && s.brief, pressed && s.pressed]}
             >
               {what}
             </Pressable>
           )
-        : <View style={s.what}>{what}</View>}
+        : <View style={[s.what, brief && s.brief]}>{what}</View>}
       {end ? <View style={s.end}>{end}</View> : null}
     </View>
   )
@@ -102,6 +104,7 @@ const useStyles = makeStyles(t => ({
     gap: space[2],
     borderRadius: t.radius.sm,
   },
+  brief: { flexBasis: 90 },
   pressed: { backgroundColor: t.colors.bgHover },
   leading: { width: 18, alignItems: 'center' },
   text: { flex: 1, minWidth: 0 },

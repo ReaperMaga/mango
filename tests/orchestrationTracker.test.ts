@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Orchestration } from '../app/types/orchestration.ts'
-import { applyPlan, newPersona, nextJob, newOrchestration, normalizeOrchestration, parsePlan, promptFor, repairPrompt, teamProblems } from '../app/utils/orchestration.ts'
+import { applyPlan, newPersona, nextJob, newOrchestration, normalizeOrchestration, parsePlan, promptFor, repairPrompt } from '../app/utils/orchestration.ts'
 import {
   MARKER, applyPhaseIssue, bodyText, isMine, needsPublish, notesFrom, parseRepo, phaseDoneComment, phaseIssue, phaseToRead,
   phasesToClose, readPhaseIssue, repoName, runIssue, trustedComments, type IssueComment, type IssueThread,
@@ -185,16 +185,6 @@ test('repositories and issue references are checked on load; the run keeps them'
   assert.equal(back.phases[1]!.issue, undefined)
   assert.deepEqual(back.tracker, { kind: 'github', issue: { number: 4, url: 'https://github.com/you/p/issues/4' }, problem: 'x' })
   assert.equal(normalizeOrchestration({ ...o, tracker: { kind: 'gitlab' } })!.tracker, undefined)
-})
-
-test('a run that plans on GitHub cannot start until the project can', () => {
-  const o = run()
-  o.status = 'draft'
-  assert.deepEqual(teamProblems(o).map(p => p.code), ['tracker-unavailable'])
-  assert.deepEqual(teamProblems(o, { tracker: 'signed-out' }).map(p => p.code), ['tracker-unavailable'])
-  assert.deepEqual(teamProblems(o, { tracker: 'ready' }), [])
-  delete o.tracker
-  assert.deepEqual(teamProblems(o), [])
 })
 
 test('defaults: new runs have them, older runs take the lead\'s', () => {

@@ -3,13 +3,13 @@ import assert from 'node:assert/strict'
 import type { Orchestration } from '../app/types/orchestration.ts'
 import {
   addMessage, applyBuild, applyPlan, applyReview, applyTasks, beginJob,
-  newOrchestration, newPersona, nextJob, normalizeOrchestration, parallelWork, parsePlan, parseReviewers, parseTasks,
+  newOrchestration, newPersona, nextJob, normalizeOrchestration, parallelWork, parsePlan, parseTasks,
   resume, startRun, submitReview, validReview, workersOf,
 } from '../app/utils/orchestration.ts'
 import { drive, createControl, type EngineDeps } from '../app/utils/orchestrationEngine.ts'
 import { mockTeamReply } from '../app/utils/mockTeam.ts'
 import { answerDecision, closureHolds, confirmFeedback, editPlan, invalidate, recordEvidence } from '../app/utils/runDecisions.ts'
-import { convertDraft, setWorkerGroups, suggestedGroups, validateWorkflow, WORKFLOWS } from '../app/utils/runWorkflow.ts'
+import { setWorkerGroups, validateWorkflow, WORKFLOWS } from '../app/utils/runWorkflow.ts'
 
 const model = { agent: 'codex' as const, model: 'default' }
 const block = (tag: string, value: unknown) => '```mango-' + tag + '\n' + JSON.stringify(value) + '\n```'
@@ -39,7 +39,7 @@ function driver(opts: Partial<EngineDeps> = {}): EngineDeps {
   }, ...opts }
 }
 
-test('general slots are stable, bounded independently of reviewers and converted only on acceptance', () => {
+test('general slots are stable, and bounded independently of reviewers', () => {
   const o = run()
   for (let i = 0; i < 11; i++) o.personas.push({ ...newPersona('reviewer', model), name: 'R' + i })
   const groups = [{ ...model, id: 'a', count: 3 }, { ...model, id: 'b', count: 5 }]
@@ -51,15 +51,7 @@ test('general slots are stable, bounded independently of reviewers and converted
   o.status = 'paused'
   assert.ok(setWorkerGroups(o, groups.map(g => ({ ...g, model: 'future' }))))
   assert.deepEqual(workersOf(o).map(w => w.id), ids)
-  assert.equal(parseReviewers(block('team', { personas: [{ role: 'worker', name: 'W', brief: 'x' }] }), model), null)
-  const legacy = run(3)
-  delete legacy.format
-  legacy.settings.parallel = 2
-  const proposed = suggestedGroups(legacy)
-  assert.equal(workersOf(legacy).length, 3)
-  assert.ok(convertDraft(legacy, proposed))
-  assert.equal(workersOf(legacy).length, 2)
-  assert.equal(normalizeOrchestration({ ...legacy, format: 3 }), null)
+  assert.equal(normalizeOrchestration({ ...o, format: 3 }), null)
 })
 
 test('graph rejects bad references and paths, runs disjoint work, serializes uncertain and overlapping writes', () => {

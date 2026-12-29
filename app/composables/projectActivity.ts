@@ -1,25 +1,23 @@
-import { useOrchestrator } from '~/stores/orchestrator'
 import { useThreads } from '~/stores/threads'
+import { projectRunAt, runLine } from '~/composables/projectRun'
 import { t } from '~/i18n'
-import { runState, runTone } from '~/utils/orchestratorView'
 import { sidebarActivity } from '~/utils/sidebar'
 
-/** What goes on in some projects, counted: their chats, and each Orchestrator run as one thing. */
+/** What goes on in some projects, counted: their chats, and its Orchestrator run: what needs the person in it, else as one thing. */
 export function projectActivity(paths: readonly string[]) {
   const threads = useThreads()
-  const orch = useOrchestrator()
   const sum = { waiting: 0, failed: 0, running: 0 }
   for (const path of paths) {
     const chats = sidebarActivity(threads.forProject(path))
     sum.waiting += chats.waiting
     sum.failed += chats.failed
     sum.running += chats.running
-    const run = orch.current(path)
-    if (!run || run.status === 'draft') continue
-    const tone = runTone(runState(run, orch.statsOf(run.id), !!orch.pausing[run.id]))
-    if (tone === 'waiting' || run.decisions?.some(d => d.status === 'pending')) sum.waiting++
-    else if (run.status === 'running') sum.running++
-    else if (tone === 'error') sum.failed++
+    const at = projectRunAt(path)
+    const run = at && runLine(at)
+    if (!run || run.draft) continue
+    if (run.needs) sum.waiting += run.needs
+    else if (run.going) sum.running++
+    else if (run.tone === 'is-fail') sum.failed++
   }
   return sum
 }

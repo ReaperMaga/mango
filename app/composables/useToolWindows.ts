@@ -4,7 +4,7 @@ import { useWorkspace, isForgeTool, type ToolView } from '~/stores/workspace'
 import { useForgeTools, type ForgeMark } from '~/composables/useForgeTools'
 import { useGit, refreshGit } from '~/stores/git'
 import { useThreads } from '~/stores/threads'
-import { useOrchestrator } from '~/stores/orchestrator'
+import { projectRunAt } from '~/composables/projectRun'
 import { useWorktreeEnd } from '~/composables/useWorktreeEnd'
 import { pluginToolWindow, read, shown } from '~/plugin-host/registry'
 import { iconComponent } from '~/plugin-host/icons'
@@ -40,7 +40,6 @@ export function useToolWindows() {
   const ws = useWorkspace()
   const git = useGit()
   const threads = useThreads()
-  const runs = useOrchestrator()
   const forge = useForgeTools()
 
   const workdir = computed(() => threads.workdir ?? ws.activeProjectPath)
@@ -83,7 +82,7 @@ export function useToolWindows() {
   })
 
   /** The run shown beside the chats: while the project has one (a draft is set up in its own tab). */
-  const run = computed(() => (ws.activeProjectPath ? runs.current(ws.activeProjectPath) : null))
+  const run = computed(() => projectRunAt(ws.activeProjectPath)?.run)
   const place = computed(() => remotePlace(ws.activeProjectPath))
   const plugin = computed(() => {
     const ref = isPluginRef(ws.toolPanel) ? ws.toolPanel : ws.lastPluginTool

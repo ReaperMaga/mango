@@ -10,7 +10,7 @@ mod framing;
 mod resolve;
 mod servers;
 mod session;
-mod tree;
+pub(crate) mod tree;
 mod watch;
 
 #[cfg(test)]

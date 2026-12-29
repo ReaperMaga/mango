@@ -17,8 +17,9 @@ export interface CoordinatorStore {
   /**
    * `PUT`: saves `data` as revision `rev`, unless the copy there is newer than `base` (`stale`) or was deleted (`gone`).
    * A run's save keeps the copy it replaces as a checkpoint as `RUN_PUT` does, and always when `checkpoint` is set.
+   * `spaced`: only when the newest checkpoint is ten minutes older, also when the copy is a coordinator's own.
    */
-  put(kind: Kind, id: string, base: number, rev: number, data: string, checkpoint?: boolean): PutResult
+  put(kind: Kind, id: string, base: number, rev: number, data: string, checkpoint?: boolean | 'spaced'): PutResult
   /**
    * Makes this process the run's only coordinator (`<runId>.owner`, its pid): false while another live process holds
    * it. `release` gives it up (only if it is still this process's).
@@ -42,6 +43,20 @@ export interface CoordinatorStore {
    */
   takeMessages?(): unknown[]
 }
+
+/** What the coordinator of a run of slices (`sliceCoordinator.ts`) needs beside that. */
+export interface SliceStore extends CoordinatorStore {
+  /**
+   * What is in the run's inbox, oldest first. Each stays there until it is dropped, once what it asks for is saved.
+   * `message` is any JSON value; null when it is none.
+   */
+  messages(): InboxFile[]
+  /** False: it could not be removed. */
+  dropMessage(name: string): boolean
+  /** Keeps a picture with the chats' attachments, as `saveScreenshot` does. `data` is base64. */
+  savePicture(picture: { name: string; mime: string; data: string }): Promise<Attachment>
+}
+export interface InboxFile { name: string; message: unknown }
 
 /** Revisions that only rise: now, but always past the base and the last one handed out. */
 export function revisions(now: () => number = Date.now) {

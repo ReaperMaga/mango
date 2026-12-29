@@ -25,7 +25,7 @@
 //! the revision and writing are one step), refused (`busy`) while the run's coordinator is alive (only it writes the
 //! run then: Pause, Stop and messages go through its control file and inbox), and the copy it replaces is kept as a
 //! checkpoint when the newest one is ten minutes older, or when it was the coordinator's. Keep
-//! `app/coordinator/shared.ts` in step.
+//! `app/coordinator/shared.ts` in step. Deleting one (`RUN_REMOVE`) is refused in the same way while its coordinator is alive.
 //!
 //! The phone app reads and writes `chats/` only (`mobile/src/remote/`): `runs/` is never in its way.
 //!
@@ -265,6 +265,24 @@ mkdir -p "$d" && chmod 700 "$d" && cd "$d" || exit 1
 for id; do : > "$id.gone" && rm -f -- "$id.json" "$id.at" || exit 1; done
 "#;
 
+/// A run's `REMOVE`: one whose coordinator is alive (as in `RUN_PUT`) stays, and is printed.
+const RUN_REMOVE: &str = r#"
+d="$HOME/.local/share/mango/runs"
+c="$HOME/.local/share/mango/coordinator"
+mkdir -p "$d" && chmod 700 "$d" && cd "$d" || exit 1
+alive() {
+  for p in "$c/$1.owner" "$HOME/.cache/mango/runs/coord-$1/pid"; do
+    if [ -f "$p" ] && kill -0 "$(head -n 1 -- "$p")" 2>/dev/null; then return 0; fi
+  done
+  [ -f "$c/$1.alive" ] && [ $(( $(date +%s) - $(stat -c %Y "$c/$1.alive") )) -lt 90 ]
+}
+for id; do
+  if alive "$id"; then printf '%s\n' "$id"; continue; fi
+  : > "$id.gone" && rm -f -- "$id.json" "$id.at" || exit 1
+done
+exit 0
+"#;
+
 fn ids_checked(ids: &[String]) -> Result<(), String> {
     if ids.len() > MAX_IDS {
         return Err(format!("At most {MAX_IDS} chats at a time."));
@@ -311,9 +329,12 @@ fn put_in(app: AppHandle, kind: Kind, host_id: String, instance: String, id: Str
     }
 }
 
-fn remove_in(app: AppHandle, kind: Kind, host_id: String, instance: String, ids: Vec<String>) -> Result<(), String> {
+/// The ids that stay (runs only).
+fn remove_in(app: AppHandle, kind: Kind, host_id: String, instance: String, ids: Vec<String>) -> Result<Vec<String>, String> {
     let env = env_at(&app, &host_id, &instance)?;
-    sh(&env, kind, REMOVE, &ids, None, 4096, LOCAL_TIMEOUT).map(|_| ())
+    let script = if kind == Kind::Runs { RUN_REMOVE } else { REMOVE };
+    let out = sh(&env, kind, script, &ids, None, 64 * 1024, LOCAL_TIMEOUT)?;
+    Ok(out.text().lines().map(|l| l.trim().to_string()).filter(|l| ids.contains(l)).collect())
 }
 
 /// Every chat saved in the environment, with when it last changed (no contents).
@@ -355,7 +376,7 @@ pub async fn chats_remote_remove(app: AppHandle, host_id: String, instance: Stri
     if ids.is_empty() {
         return Ok(());
     }
-    blocking(move || remove_in(app, Kind::Chats, host_id, instance, ids)).await
+    blocking(move || remove_in(app, Kind::Chats, host_id, instance, ids).map(|_| ())).await
 }
 
 /// Every Orchestrator run saved in the environment, with its revision (no contents). Same rules as the chats'.
@@ -389,12 +410,13 @@ pub async fn runs_remote_put(
     blocking(move || put_in(app, Kind::Runs, host_id, instance, id, base, rev, data)).await
 }
 
-/// Delete runs from the environment, leaving a mark so other computers drop them too.
+/// Delete runs from the environment, leaving a mark so other computers drop them too. Answers with the ones that stay:
+/// their coordinator is alive.
 #[tauri::command]
-pub async fn runs_remote_remove(app: AppHandle, host_id: String, instance: String, ids: Vec<String>) -> Result<(), String> {
+pub async fn runs_remote_remove(app: AppHandle, host_id: String, instance: String, ids: Vec<String>) -> Result<Vec<String>, String> {
     ids_checked(&ids)?;
     if ids.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     blocking(move || remove_in(app, Kind::Runs, host_id, instance, ids)).await
 }
@@ -469,7 +491,7 @@ mod tests {
         assert_eq!(runs(PUT, &["o-1", "3", "8"], "{}").trim(), "stale");
         assert_eq!(parse_list(&runs(RUN_LIST, &[], "")), vec![RemoteChatEntry { id: "o-1".into(), rev: Some(7), coordinator_gone: false }]);
         assert_eq!(parse_list(&chats(LIST, &[], "")), vec![RemoteChatEntry { id: "t-1".into(), rev: Some(5), coordinator_gone: false }]);
-        runs(REMOVE, &["o-1"], "");
+        assert_eq!(runs(RUN_REMOVE, &["o-1"], ""), "");
         assert_eq!(parse_list(&runs(RUN_LIST, &[], "")), vec![RemoteChatEntry { id: "o-1".into(), rev: None, coordinator_gone: false }]);
         // The chat is untouched.
         assert_eq!(parse_fetch(chats(FETCH, &["t-1"], "").as_bytes()), vec![r#"{"id":"t-1"}"#]);
@@ -496,6 +518,32 @@ mod tests {
         assert_eq!(kept, mine);
         assert_eq!(put(&["o-1", "1000", "3000"], "{}").trim(), "stale");
         assert!(!home.join(".local/share/mango/runs/.o-1.lock").exists());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// A run is not deleted under its coordinator, whichever of its signs of life there is; the others asked for go.
+    #[cfg(unix)]
+    #[test]
+    fn a_run_at_work_is_not_deleted() {
+        let home = std::env::temp_dir().join(format!("mango-remote-run-remove-{}", uuid::Uuid::new_v4()));
+        let there = home.join(".local/share/mango/coordinator");
+        let process = home.join(".cache/mango/runs/coord-o-pid");
+        std::fs::create_dir_all(&there).unwrap();
+        std::fs::create_dir_all(&process).unwrap();
+        let ids = ["o-owner", "o-pid", "o-alive", "o-idle"];
+        for id in ids {
+            assert_eq!(run_in(&home, Kind::Runs, RUN_PUT, &[id, "0", "5"], "{}").trim(), "ok");
+        }
+        let me = format!("{}\n", std::process::id());
+        std::fs::write(there.join("o-owner.owner"), &me).unwrap();
+        std::fs::write(process.join("pid"), &me).unwrap();
+        std::fs::write(there.join("o-alive.alive"), "").unwrap();
+        // One whose coordinator has ended long ago.
+        std::fs::write(there.join("o-idle.owner"), "999999999\n").unwrap();
+        let stays = run_in(&home, Kind::Runs, RUN_REMOVE, &ids, "");
+        assert_eq!(stays.lines().collect::<Vec<_>>(), ["o-owner", "o-pid", "o-alive"]);
+        let gone: Vec<String> = parse_list(&run_in(&home, Kind::Runs, RUN_LIST, &[], "")).into_iter().filter(|e| e.rev.is_none()).map(|e| e.id).collect();
+        assert_eq!(gone, ["o-idle"]);
         let _ = std::fs::remove_dir_all(&home);
     }
 

@@ -3,13 +3,12 @@ import { Ellipsis, Focus, Layers, Plus } from 'lucide-vue-next'
 import { envState, remotePlace } from '~/composables/envProjects'
 import { activityWord, projectActivity } from '~/composables/projectActivity'
 import { openOrchestrator } from '~/composables/orchestratorWords'
+import { projectRunAt, runSettled } from '~/composables/projectRun'
 import { useSidebarRows } from '~/composables/sidebarRows'
-import { useOrchestrator } from '~/stores/orchestrator'
 import { useThreads } from '~/stores/threads'
 import { useWindows } from '~/stores/windows'
 import { useWorkspace } from '~/stores/workspace'
 import { baseName } from '~/utils/paths'
-import { sidebarTeam } from '~/utils/sidebar'
 import { vcsTerms } from '~/utils/vcs'
 import type { ProjectInfo } from '~/types/ipc'
 import type { MenuItem } from '~/types/ui'
@@ -30,7 +29,6 @@ const emit = defineEmits<{ create: [] }>()
 
 const ws = useWorkspace()
 const threads = useThreads()
-const orch = useOrchestrator()
 const win = useWindows()
 const rows = useSidebarRows()
 const { t } = useI18n()
@@ -84,8 +82,7 @@ function keepName() {
 /* ---------- its menu ---------- */
 const menu = ref<{ showAt: (x: number, y: number) => void } | null>(null)
 const counts = computed(() => {
-  const run = orch.current(path.value)
-  const settledRun = run ? sidebarTeam(orch.chatsOf(run.id), run.status).groupSettled : false
+  const settledRun = runSettled(projectRunAt(path.value))
   return {
     settled: threads.forProject(path.value).filter(c => c.status === 'done').length + (settledRun ? 1 : 0),
     archived: threads.archivedFor(path.value).length,
@@ -108,7 +105,7 @@ const items = computed<MenuItem[]>(() => {
     ...(isGit && terms.worktrees
       ? [{ label: t('shell.chat.newInTerm', { term: terms.worktree }), kbd: current.value ? ws.keyLabel('new-chat-worktree') : undefined, onSelect: () => { ws.setActiveProject(at); threads.createAwaitingWorktree(at) } }]
       : []),
-    { label: t('shell.sidebar.newRun'), onSelect: () => openOrchestrator(at, { enable: true }) },
+    { label: t('shell.sidebar.newRun'), onSelect: () => openOrchestrator(at) },
     { label: only ? t('shell.sidebar.showAll') : t('shell.sidebar.showOnly', { name: own }), divider: true, onSelect: () => ws.showOnly(only ? null : at) },
     { label: t('shell.sidebar.rename'), onSelect: () => void rename() },
     ...past('settled', t('shell.sidebar.showSettled'), t('shell.sidebar.hideSettled')),

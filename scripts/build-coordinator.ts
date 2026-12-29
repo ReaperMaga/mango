@@ -3,7 +3,8 @@
  * its environment) into one self-contained ES module that needs nothing but Node 20 or newer:
  * `src-tauri/resources/coordinator.mjs`, which the backend embeds and uploads into the environment.
  *
- *   node scripts/build-coordinator.ts      (pnpm coordinator:build)
+ *   node scripts/build-coordinator.ts          (pnpm coordinator:build)
+ *   node scripts/build-coordinator.ts <file>   (somewhere else, to try it)
  *
  * The output depends on the source alone. Its first line carries a hash of every source file in it, and its second
  * line names those files, so `tests/coordinatorBuild.test.ts` can tell, without building, whether it is out of date.
@@ -11,7 +12,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { builtinModules } from 'node:module'
-import { dirname, join, relative } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url))
@@ -72,7 +73,8 @@ export async function buildCoordinator(): Promise<string> {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const js = await buildCoordinator()
-  mkdirSync(dirname(OUT), { recursive: true })
-  if (!existsSync(OUT) || readFileSync(OUT, 'utf8') !== js) writeFileSync(OUT, js)
-  console.log(`${relative(ROOT, OUT)}: ${(js.length / 1024).toFixed(0)} KB`)
+  const out = process.argv[2] ? resolve(process.argv[2]) : OUT
+  mkdirSync(dirname(out), { recursive: true })
+  if (!existsSync(out) || readFileSync(out, 'utf8') !== js) writeFileSync(out, js)
+  console.log(`${relative(ROOT, out)}: ${(js.length / 1024).toFixed(0)} KB`)
 }

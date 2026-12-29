@@ -26,6 +26,7 @@ import { historyOf } from './gitBatch/previewHistory'
 import { pagePreviewGit, previewOperation, seedBranches, type PreviewGitState } from './gitBatch/branchesPreview'
 import { runPreview, type PreviewRepo } from './gitBatch/preview'
 import { createMockRuns, pageMockRuns, type MockRun } from './mockRuns'
+import { createMockSlices, pageMockSlices, type MockSlices } from './mockSlices'
 import { pageMockState, withMockState, type MockState } from './mockStates'
 import { parseProjectPath } from './sshBackend'
 import { isOwner, validInstance, validInstanceDir } from './shell'
@@ -214,6 +215,7 @@ _Simulated: the preview cannot ask GitHub. In the app this is read with the GitH
  */
 export function createMockBackend(
   state: MockState | null = pageMockState, runs: readonly MockRun[] = pageMockRuns, git: PreviewGitState | null = pagePreviewGit,
+  sliceRuns: readonly MockSlices[] = pageMockSlices, slicesPace?: number,
 ): RemoteBackend {
   let lookup: (hostId: string) => Env | null = id => MOCK_ENVS.find(e => e.id === id) ?? null
   const repos = new Map<string, PreviewRepo>()
@@ -351,16 +353,20 @@ export function createMockBackend(
     return m
   }
 
+  /** A run's chat, kept in its environment. */
+  function keepChat(t: Thread, rev: number) {
+    const at = parseProjectPath(t.projectPath)
+    const m = store(at)
+    const have = m.get(t.id)
+    if (have?.rev === null) return
+    m.set(t.id, { rev: Math.max(rev, (have?.rev ?? 0) + 1), json: toShared(JSON.stringify(t), at) })
+  }
   const teams = createMockRuns(runs, {
-    chat(t, rev) {
-      const at = parseProjectPath(t.projectPath)
-      const m = store(at)
-      const have = m.get(t.id)
-      if (have?.rev === null) return
-      m.set(t.id, { rev: Math.max(rev, (have?.rev ?? 0) + 1), json: toShared(JSON.stringify(t), at) })
-    },
+    chat: keepChat,
     pull: (branch, base) => github.prCreate(mockRepoOf('shop-api'), branch, base, 'dev').number,
   })
+
+  const slices = createMockSlices(sliceRuns, { chat: keepChat, pace: slicesPace })
 
   const backend: RemoteBackend = {
     real: false,
@@ -389,6 +395,7 @@ export function createMockBackend(
       await wait(800, 1400)
       powered.set(`${env.id}/${instance}`, action === 'start' ? 'running' : 'stopped')
     },
+    async allRuns(path) { return { teams: await teams.list(path), slices: slices.list(path) } },
     async teamRuns(path) { return teams.list(path) },
     async coordinatorCheck(path) {
       await wait(200, 500)
@@ -399,6 +406,10 @@ export function createMockBackend(
     async teamAction(path, action) {
       await wait()
       await teams.act(path, action, () => Math.random().toString(36).slice(2, 10))
+    },
+    async sliceAction(path, action) {
+      await wait()
+      return slices.act(path, action, await this.allRuns(path), () => Math.random().toString(36).slice(2, 10))
     },
 
     async instances(env) {

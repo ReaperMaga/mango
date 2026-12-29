@@ -5,6 +5,7 @@ import { useThreads } from '~/stores/threads'
 import { useGit } from '~/stores/git'
 import { useLinks } from '~/stores/links'
 import { useForge } from '~/stores/forge'
+import { useSlices } from '~/stores/slices'
 import { call } from '~/composables/useBackend'
 import { linkFromItem } from '~/utils/githubLinks'
 import { siteName } from '~/utils/forge'
@@ -131,7 +132,10 @@ export function useWorktrees() {
   const term = computed(() => terms.value.worktree)
   /** Ahead/behind, merge, update and pull requests: git only. */
   const compares = computed(() => terms.value.remotes)
-  const list = computed(() => (supported.value ? git.worktrees(project.value) : []))
+  /** The copies a run of the Orchestrator works in come and go with their slices, by Mango's hand. Only one that is in view is listed. */
+  const copies = computed(() => useSlices().runs.filter(r => r.projectPath === project.value)
+    .flatMap(r => Object.values(r.folders).map(f => f.path)).filter(path => !threads.workdir || !sameFolder(path, threads.workdir)))
+  const list = computed(() => (supported.value ? git.worktrees(project.value).filter(w => !copies.value.some(path => sameFolder(path, w.path))) : []))
   /** The other working trees: every one but the project folder's own (`isCurrent`, asked about the project). */
   const linked = computed(() => list.value.filter(w => !w.isCurrent))
   const isProject = (w: GitWorktree) => w.isCurrent

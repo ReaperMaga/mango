@@ -1,5 +1,3 @@
-import type { Component } from 'vue'
-import { Accessibility, Braces, Compass, FlaskConical, Gauge, GraduationCap, Hammer, PanelsTopLeft, ShieldCheck, UserRound } from 'lucide-vue-next'
 import { runWords, type RunLookup } from '~/utils/runWords'
 import { useThreads } from '~/stores/threads'
 import { useWorkspace } from '~/stores/workspace'
@@ -19,31 +17,14 @@ export function useOrchestratorWords() {
   return { t, lookup, ...runWords({ t: lookup, modelLabel: (agent, model, where) => models.label(agent, model, where) }) }
 }
 
-/** Each ready-made persona's icon, by template id (`PERSONA_TEMPLATES`, and `domain-expert`). */
-const TEMPLATE_ICONS: Record<string, Component> = {
-  'lead': Compass,
-  'builder': Hammer,
-  'ui-ux': PanelsTopLeft,
-  'security': ShieldCheck,
-  'code-quality': Braces,
-  'qa': FlaskConical,
-  'performance': Gauge,
-  'accessibility': Accessibility,
-  'domain-expert': GraduationCap,
-}
-
-/** A template's icon; a template added later without one gets the plain persona mark, never none. */
-export const templateIcon = (id: string | undefined): Component => (id && TEMPLATE_ICONS[id]) || UserRound
-
 /**
- * Show a project's Orchestrator tab. `enable`: turn it on as well (its current run, or a new draft).
+ * Show a project's Orchestrator tab.
  * A window that holds one chat has no tabs of its own: nothing happens there.
  */
-export function openOrchestrator(projectPath?: string | null, opts: { enable?: boolean } = {}) {
+export function openOrchestrator(projectPath?: string | null) {
   const ws = useWorkspace()
   const path = projectPath ?? ws.activeProjectPath
   if (!path) return
-  if (opts.enable) void useOrchestrator().enable(path)
   if (ws.activeProjectPath !== path) ws.setActiveProject(path)
   useThreads().show(orchestratorTabId(path))
 }

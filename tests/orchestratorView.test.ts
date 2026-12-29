@@ -6,9 +6,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { isOrchestratorTab, orchestratorTabId, parseOrchestratorTab } from '../app/utils/orchestratorTabs.ts'
-import { recoveryFailure, reviewCap, closureWait, followUpNeeded, followUpQueued, recoveryAdvice, resumable, reviewLimitPhase, formatCost, phaseUnverified, runOutcomeView, personaRipeness, phaseState, repoNameFrom, repoNameProblem, whereChecks, plainLine, runHeader, runIds, runRipeness, runState, runTone, withFindingTitles } from '../app/utils/orchestratorView.ts'
-import { addMessage, nextJob, applyPlan, demoDraft, demoOrchestration, newOrchestration, newPersona, normalizeOrchestration, pushEvent, startRun, statsOf } from '../app/utils/orchestration.ts'
+import { recoveryFailure, reviewCap, closureWait, followUpNeeded, followUpQueued, recoveryAdvice, resumable, reviewLimitPhase, formatCost, phaseUnverified, runOutcomeView, personaRipeness, phaseState, whereChecks, plainLine, runHeader, runIds, runRipeness, runState, runTone, withFindingTitles } from '../app/utils/orchestratorView.ts'
+import { addMessage, nextJob, applyPlan, demoOrchestration, newOrchestration, newPersona, normalizeOrchestration, pushEvent, startRun, statsOf } from '../app/utils/orchestration.ts'
 import type { Orchestration } from '../app/types/orchestration.ts'
+import { demoDraft } from './fixtures/earlierRuns.ts'
 import type { Thread } from '../app/types/chat.ts'
 
 const project = 'C:\\work\\invoices'
@@ -117,22 +118,6 @@ test('a phase the person skipped reads as skipped, in words', () => {
   o.phases[3]!.status = 'done'
   assert.equal(phaseState(o.phases[3]!), 'skipped')
   assert.equal(phaseState(o.phases[0]!), 'done')
-})
-
-test('a GitHub repository name is checked as the backend does, and made from the folder\'s name', () => {
-  assert.equal(repoNameProblem(''), 'empty')
-  assert.equal(repoNameProblem('  '), 'empty')
-  assert.equal(repoNameProblem('fruit-stand'), null)
-  assert.equal(repoNameProblem('my.app_2'), null)
-  assert.equal(repoNameProblem('has space'), 'chars')
-  assert.equal(repoNameProblem('thing.git'), 'chars')
-  assert.equal(repoNameProblem('..'), 'chars')
-  assert.equal(repoNameProblem('x'.repeat(101)), 'chars')
-  assert.equal(repoNameFrom('/home/me/Projects/fruit-stand'), 'fruit-stand')
-  assert.equal(repoNameFrom('C:\\work\\Mein Café Projekt\\'), 'Mein-Cafe-Projekt')
-  assert.equal(repoNameFrom('env://host/dev/home/agent/app.git'), 'app')
-  assert.equal(repoNameFrom('/tmp/!!!'), 'project')
-  assert.equal(repoNameProblem(repoNameFrom('/a/' + 'é'.repeat(300))), null)
 })
 
 test('a run in the environment lists what it needs there: Node, each team CLI once, gh when it plans on GitHub, Full auto', () => {

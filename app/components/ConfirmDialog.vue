@@ -65,5 +65,5 @@ function accept() {
 
 <style scoped>
 .cd__subject { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; column-gap: 8px; align-items: center; }
-.cd__body { color: var(--fg-muted); text-wrap: pretty; overflow-wrap: anywhere; }
+.cd__body { color: var(--fg-muted); text-wrap: pretty; white-space: pre-line; overflow-wrap: anywhere; }
 </style>

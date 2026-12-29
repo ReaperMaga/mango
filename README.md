@@ -38,6 +38,8 @@ system's keychain, and only to the Claude Code runs that use it.
 - **Other model providers.** DeepSeek, the GLM, Kimi and MiniMax coding plans or any Anthropic-compatible
   endpoint, each as an agent of its own beside your Claude subscription.
 - **You decide what an agent may do.** Plan, Ask first, Accept edits or Full auto per chat, with approvals inline.
+- **Orchestrator.** Give it a goal that is too big for one chat. It plans small slices, builds them side by side,
+  tests each one, has a second model review it, and lands what passes on your branch.
 - **Worktrees.** Give a chat its own git worktree and branch, so parallel agents never step on each other.
 - **Review and commit in place.** Changes view, side-by-side diffs, branch popup, merge conflict help and a
   commit graph. Works with Git, Unity Version Control (Plastic SCM) and Epic Games' Lore.

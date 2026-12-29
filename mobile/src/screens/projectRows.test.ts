@@ -6,6 +6,8 @@ import { applyPlan, newOrchestration, startRun } from '~/utils/orchestration'
 import type { Translate } from '@/i18n'
 import { translate } from '@/i18n/translate'
 import type { TeamRun } from '@/remote/teams'
+import type { SliceRun } from '~/types/slices'
+import { sliceRuns, type SliceRunName } from '../../../tests/fixtures/sliceRuns'
 import { PAST_CHATS, activityWord, askingRuns, comesBack, currentRun, envTrouble, familyRows, homeProjects, kidsOf, knownRuns, pastCounts, projectChats, projectRows, runText, whereOf, type ChatList, type ProjectRow } from './projectRows'
 
 const en: Translate = (key, params, count) => translate('en', key, params, count)
@@ -305,5 +307,46 @@ describe('whereOf', () => {
   it('is the instance, or a shared environment\'s own name', () => {
     expect(whereOf(MANGO, null)).toBe('dev')
     expect(whereOf(MANGO, { name: 'review', joined: {} } as never)).toBe('review')
+  })
+})
+
+describe('runs of slices', () => {
+  const NOW = 1_800_000_000_000
+  const sliced = (name: SliceRunName, over: Partial<SliceRun> = {}): SliceRun => ({ ...sliceRuns(NOW)[name], id: `s-${name}`, projectPath: MANGO, ...over })
+  const text = (run: SliceRun, busy?: string) => runText(run, [], {}, en, NOW, busy)
+
+  it('says each in one line', () => {
+    expect(text(sliced('building'))).toEqual({ text: '1 of 5 landed', tone: 'running', needsYou: false })
+    expect(text(sliced('plan'))).toMatchObject({ tone: 'waiting', needsYou: true })
+    expect(text(sliced('aside'))).toEqual({ text: 'Needs you · 2', tone: 'waiting', needsYou: true })
+    expect(text(sliced('paused'))).toMatchObject({ tone: 'subtle', needsYou: false })
+    expect(text(sliced('done'))).toMatchObject({ tone: 'subtle', needsYou: false })
+    expect(text(sliced('building'), 'pausing')).toMatchObject({ tone: 'running', needsYou: false })
+  })
+
+  it('shows one run for a project: the newer one, unless the earlier kind is at work', () => {
+    const team = running(MANGO, NOW + 1)
+    const run = sliced('building', { createdAt: NOW })
+    expect(currentRun([run, team], MANGO)).toBe(team)
+    expect(currentRun([run, { ...team, status: 'done', createdAt: 1 }], MANGO)).toBe(run)
+    expect(currentRun([run, sliced('done', { createdAt: 1 })], MANGO)).toBe(run)
+    expect(currentRun([{ ...run, archived: true }], MANGO)).toBeNull()
+  })
+
+  it('counts everything in it that needs the person', () => {
+    const activity = (run: SliceRun) => homeProjects([], new Map(), [run], {})[0]!.activity
+    expect(activity(sliced('aside')).waiting).toBe(2)
+    expect(activity(sliced('plan')).waiting).toBe(1)
+    expect(activity(sliced('building'))).toEqual({ waiting: 0, failed: 0, running: 1 })
+    expect(activity(sliced('done'))).toEqual({ waiting: 0, failed: 0, running: 0 })
+    expect(askingRuns([sliced('aside'), sliced('building'), sliced('plan', { archived: true })], [], {}, en).map(r => r.id)).toEqual(['s-aside'])
+  })
+
+  it('keeps its chats to itself, also once it is put away', () => {
+    const run = sliced('building')
+    const member = chat('b', { team: { run: run.id, persona: 'charge' } as Thread['team'] })
+    expect(projectChats([member, chat('a')], [run]).live.map(c => c.id)).toEqual(['a'])
+    expect(projectChats([member, chat('a')], [{ ...run, archived: true }]).live.map(c => c.id)).toEqual(['a'])
+    expect(brief(projectRows(homeProjects([member], new Map(), [run], {})[0]!, new Map(), {}, { folds: {}, more: new Set(), subs: new Map() }))).toEqual(['project', '  run', '  empty'])
   })
 })

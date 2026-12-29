@@ -1,5 +1,6 @@
 import type { EffectScope } from 'vue'
 import type { FeedbackItem, Orchestration, Phase } from '~/types/orchestration'
+import type { SliceRun } from '~/types/slices'
 import type { Attachment } from '~/types/chat'
 import { runFreshness } from '~/utils/remoteRuns'
 import { isEnvPath } from '~/utils/envPath'
@@ -9,7 +10,9 @@ import type { RunProjection } from '~/utils/runGraph'
 import { useRunGraphProjection } from '~/composables/runGraphProjection'
 import { runningLegacyJobs } from '~/composables/runSignals'
 import { orchestratorTabId } from '~/utils/orchestratorTabs'
+import { teamStands } from '~/utils/projectRun'
 import { useOrchestrator } from '~/stores/orchestrator'
+import { useSlices } from '~/stores/slices'
 import { useThreads } from '~/stores/threads'
 import { useWorkspace } from '~/stores/workspace'
 import { awaitsUser, waitingFor } from '~/types/chat'
@@ -33,14 +36,28 @@ export function showDecisionInbox(run: string | null, question: string | null = 
 }
 export const decisionTarget = ref<{ run: string; phase?: string; view: 'results' | 'plan' } | null>(null)
 
-/** An earlier run looked at in place of a project's current one, by project. */
+/** An earlier run looked at in place of a project's current one, by project: of slices, or of the earlier kind. */
 export const viewedRuns = reactive(new Map<string, string>())
-/** The run a project's tab and its Run tool window show. */
+/** The run of the earlier kind a project has, or looks at again. Whether that is what its tab shows says `shownHere`. */
 export function shownRun(path: string | null | undefined): Orchestration | null {
   if (!path) return null
   const orch = useOrchestrator()
   const old = viewedRuns.has(path) ? orch.byId(viewedRuns.get(path)!) : null
   return old?.archived ? old : orch.current(path) ?? null
+}
+/**
+ * What a project's tab and its Run tool window show: a run of slices (`run`), or one of the earlier kind (`old`) while it
+ * is looked at again, still going, or the newest and not put away.
+ */
+export function shownHere(path: string | null | undefined): { run: SliceRun | null; old: Orchestration | null } {
+  if (!path) return { run: null, old: null }
+  const slices = useSlices()
+  const viewed = slices.byId(viewedRuns.get(path))
+  if (viewed?.archived && viewed.projectPath === path) return { run: viewed, old: null }
+  const run = slices.current(path) ?? null
+  const old = shownRun(path)
+  const stands = old && (old.archived || teamStands(old, run))
+  return stands ? { run: null, old } : { run, old: null }
 }
 
 /**

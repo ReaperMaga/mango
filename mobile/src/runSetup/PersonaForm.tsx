@@ -1,21 +1,19 @@
 import { View } from 'react-native'
 import type { AgentId } from '~/types/chat'
 import type { Orchestration, Persona } from '~/types/orchestration'
-import { clampStrictness, STRICTNESS_LEVELS, strictnessOf, teamProblems, workersOf } from '~/utils/orchestration'
-import { changeRunPersona, withWorkerOn, type PersonaPatch } from '~/utils/runDraft'
-import { recordId, setWorkerGroups } from '~/utils/runWorkflow'
+import { clampStrictness, STRICTNESS_LEVELS, strictnessOf, teamProblems } from '~/utils/orchestration'
+import { changeRunPersona, type PersonaPatch } from '~/utils/runDraft'
+import { setWorkerGroups } from '~/utils/runWorkflow'
 import { useT } from '@/i18n'
 import { space } from '@/theme'
 import { Select, Text, TextField } from '@/ui'
 import { RunPicker } from './RunPicker'
 import { useTeamWords } from './useTeamWords'
 
-export const newGroupId = () => recordId('group')
-
 /**
  * One member of a run's team (the desktop's `OrchestratorPersonaEditor`): its name, what it runs on, and for a reviewer
  * how strict it is and what it looks for. A worker is a slot: only what it runs on is its own. Knows no store: `onChange`
- * gets the change to make to the run's record, by the desktop's rules, so it serves a draft and a paused run alike.
+ * gets the change to make to the run's record, by the desktop's rules.
  */
 export function PersonaForm({ run, persona, path, onChange, installed }: {
   run: Orchestration
@@ -30,16 +28,14 @@ export function PersonaForm({ run, persona, path, onChange, installed }: {
   // Runs of the first format have workers of their own, not slots.
   if (persona.role === 'worker' && run.format) {
     const group = run.workerGroups?.find(g => g.id === persona.groupId)
-    const shared = run.status !== 'draft' && group && group.count > 1
+    const shared = group && group.count > 1
     return (
       <View style={{ gap: space[4] }}>
         <RunPicker
           path={path}
           value={persona}
           installed={installed}
-          onChange={on => onChange(copy => setWorkerGroups(copy, copy.status === 'draft'
-            ? withWorkerOn(copy, workersOf(copy).findIndex(p => p.id === persona.id), on, newGroupId)
-            : copy.workerGroups!.map(g => (g.id === persona.groupId ? { ...g, ...on } : g))))}
+          onChange={on => onChange(copy => setWorkerGroups(copy, copy.workerGroups!.map(g => (g.id === persona.groupId ? { ...g, ...on } : g))))}
         />
         {shared ? <Text variant="caption" tone="subtle">{tr('m.setup.shareModel', { n: group.count })}</Text> : null}
       </View>

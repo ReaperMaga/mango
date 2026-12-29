@@ -12,6 +12,7 @@ import { flushRemoteChats } from '~/utils/remoteChats'
 import { flushRemoteRuns } from '~/utils/remoteRuns'
 import { useEnvJobs } from '~/stores/envJobs'
 import { useFiles } from '~/stores/files'
+import { useSlices } from '~/stores/slices'
 import { useThreads } from '~/stores/threads'
 import { useWorkspace } from '~/stores/workspace'
 
@@ -476,9 +477,12 @@ export const useWindows = defineStore('windows', {
     /** Stop this window's runs and terminals, and save its chats. */
     async _shutDown() {
       const threads = useThreads()
+      // Before its chats are stopped, which an Orchestrator run would take for the person's word.
+      const runs = useSlices().close()
       for (const c of threads.heldRefs()) if (threads.isBusyChat(c.id)) threads.stop(c.id)
       const ws = useWorkspace()
       for (const t of ws.terminalTabs) if (t.ptyId && !t.exited) await call('pty_kill', { id: t.ptyId }).catch(() => {})
+      await runs
       // What was typed while it got this far.
       await useFiles().saveAll(1000)
       await flushHistory()

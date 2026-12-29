@@ -349,10 +349,16 @@ The Inset box at the bottom of a chat: text at 24px, below it the model ("Opus �
 Menus open under their control and do not jump: Raised, 10px corners, rows at 28px, second lines only when they say something. Dialogs are Raised, 24px inside, actions at the right with the primary last. Both register with `useOverlay`, because native browser views would cover them.
 
 ### Model picker (`ModelPicker`, `ModelField`)
-Wherever a model is chosen it is this one panel, 568 by 508px (404px high where there is no effort to choose, lower in a small window): agents as rows on the left, the models of the agent in view on the right with a second line on what they are for, the effort of the chosen model as one segmented row below. Its size never follows its content, so nothing moves while agents are compared. Looking picks nothing. The composer opens it from text, settings and the Orchestrator from a field that reads "Opus · High", or "Default (…)" where a setting further up decides.
+Wherever a model is chosen it is this one panel, 568 by 508px (404px high where there is no effort to choose, lower in a small window): agents as rows on the left, the models of the agent in view on the right with a second line on what they are for, the effort of the chosen model as one segmented row below. Its size never follows its content, so nothing moves while agents are compared. Looking picks nothing. The composer and the Orchestrator open it from text, settings from a field that reads "Opus · High", or "Default (…)" where a setting further up decides.
 
 ### Orchestrator run
-A run reads like a chat: the goal as the first message, the graph in the middle, the result as the answer, one composer at the bottom. The graph runs down; what happens at the same time stands side by side. The lead is a full-width block, workers and reviewers are cards, finished and planned phases are folded to a row. Details of a step open in the Run tab of the tool window.
+A run of slices is one reading column with one box at its foot. Setup is a question, the box for the goal, and a line of quiet choices under it. Planning shows the goal and who plans. The plan lists what it assumes, what must be true and the slices, each line edited where it stands. Building lists slices, then what must be true, then what happened; two icons beside the title switch to the office. Done starts with the summary and what is still open, then what must be true, then slices.
+
+What needs the person stands above the lists as hairline strips with at most two buttons: the loud place. What a slice is at is said in gray words in every state; only its ripeness dot has colour. What must be true stands beside the command that proves it in the plan, above it when done, and beside its result while building, in status ink if it failed or was let through.
+
+Text and dots start at 24px, text after a dot at 48px, row fills at 12px. Commands, times, states and buttons end 24px from the right; in a narrow pane they go under the text. The box is the composer: its strip says where the run is and has the next step, its menu says who gets the words. One button is filled: the next step, or Send once something is written.
+
+A slice or a point opens in the Run tab of the tool window. Output, diffs and chats are never put in the page, nor are cards or a graph. Runs with a team, the earlier kind, still open and keep their graph page (`OrchestratorRun.vue`); nobody can start one.
 
 ## Do's and Don'ts
 

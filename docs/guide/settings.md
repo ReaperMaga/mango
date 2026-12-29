@@ -46,7 +46,7 @@ Every shortcut in the [shortcut list](./shortcuts) can be changed. Select a key,
 Mango can tell you about a chat while you are in another window, so you can leave an agent to work.
 
 - **Desktop notifications** is the master switch. Off, nothing below applies.
-- **Notify me when**: a chat **needs you** (an approval is waiting), **finishes**, or **fails**. If the reply is ready while background tasks are still running, the finish notification gives their count. A new reply can trigger another notification. A sub-agent's chat never sends its own; its parent speaks for it, and stopping a run yourself is not a failure.
+- **Notify me when**: a chat **needs you** (an approval is waiting), **finishes**, or **fails**. If the reply is ready while background tasks are still running, the finish notification gives their count. A new reply can trigger another notification. A sub-agent's chat never sends its own; its parent speaks for it, and stopping a run yourself is not a failure. An [Orchestrator run](./orchestrator) counts like a chat: it tells you when a slice waits for you, and when the run is done.
 - **Only when Mango is in the background** keeps quiet while the window is in front. Switched off, you still hear nothing about the chat you are looking at.
 - **Show the chat and its reply**: the notification carries the chat's title and the start of the agent's last reply or the command it wants to run. Off, it only says that a chat finished, which keeps your work off a shared screen.
 - **Play a sound** uses the system's notification sound.
@@ -54,7 +54,7 @@ Mango can tell you about a chat while you are in another window, so you can leav
 
 ## Agents
 
-**Mango Orchestrator in chats** controls [starting a team from chat](./orchestrator#from-a-chat) in every project. Choose **Off** (default), **Ask** to review drafts or **Automatic** to start on direct requests. Starting a team uses agent quota.
+**Mango Orchestrator in chats** controls [starting a run from a chat](./orchestrator#from-somewhere-else) in every project. Choose **Off** (default), **Ask** to look at a draft first or **Automatic** to start planning on direct requests. A run uses agent quota.
 
 Mango runs the agent CLIs installed on your computer, and you sign in with each tool's own sign-in, so your credentials stay with it. Each agent has a row with its state, its plan and how much of its weekly limit is used; the row opens the agent's page, with its version and path, its account and plan, and its usage limits and when they reset.
 
@@ -78,7 +78,7 @@ Claude Code can also run against another model provider with your API key, as an
 
 A provider shows up in a chat's agent menu once its key is saved. Providers need Claude Code installed and run in projects on this computer.
 
-- **Use in remote environments** (on a provider's page, off by default, shown once its key is saved) lets the provider run in remote projects too: in chats there, in `/ask`, and on an Orchestrator team. Turning it on asks once. The key is sent over the SSH connection each time an agent starts in the environment and is never stored on the server, but it lives in that agent's process while it runs, so anyone who shares the environment can read it. Use it only on servers of your own. While it is off, a remote project's agent menus leave the provider out and say where to turn it on.
+- **Use in remote environments** (on a provider's page, off by default, shown once its key is saved) lets the provider run in remote projects too: in chats there, in `/ask`, and in Orchestrator runs. Turning it on asks once. The key is sent over the SSH connection each time an agent starts in the environment and is never stored on the server, but it lives in that agent's process while it runs, so anyone who shares the environment can read it. Use it only on servers of your own. While it is off, a remote project's agent menus leave the provider out and say where to turn it on.
 
 ## Chats
 

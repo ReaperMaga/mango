@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Thread } from '../app/types/chat.ts'
 import { projectLabel } from '../app/utils/paths.ts'
-import { demoDraft } from '../app/utils/orchestration.ts'
+import { demoDraft } from './fixtures/earlierRuns.ts'
 import { orchestratorTabId } from '../app/utils/orchestratorTabs.ts'
 import { chatsByProject, sidebarActivity, sidebarFoldsOf, sidebarRun, sidebarSections, sidebarShown, sidebarSubsOf, sidebarTeam } from '../app/utils/sidebar.ts'
 

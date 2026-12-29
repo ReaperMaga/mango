@@ -4,6 +4,7 @@ import { envOf, syncEnv } from '~/utils/remoteChats'
 import { syncRunsEnv } from '~/utils/remoteRuns'
 import type { EnvRemote } from '~/types/ipc'
 import { useOrchestrator } from '~/stores/orchestrator'
+import { useSlices } from '~/stores/slices'
 import { useThreads } from '~/stores/threads'
 import { parseOrchestratorTab } from '~/utils/orchestratorTabs'
 
@@ -68,6 +69,11 @@ export function useRemoteChatSync(ready: Ref<boolean>) {
       if (!e) continue
       const onScreen = shown.some(id => parseOrchestratorTab(id)?.projectPath === o.projectPath || orch.runOfChat(id)?.run.id === o.id)
       if (onScreen) out.set(`${e.hostId}/${e.instance}`, e)
+    }
+    const slices = useSlices()
+    for (const run of slices.runs) {
+      const e = slices.held[run.id] ? envOf(run.projectPath) : null
+      if (e && shown.some(id => parseOrchestratorTab(id)?.projectPath === run.projectPath || slices.ofChat(id)?.run.id === run.id)) out.set(`${e.hostId}/${e.instance}`, e)
     }
     return [...out.values()]
   }

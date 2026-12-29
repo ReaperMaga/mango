@@ -2,11 +2,14 @@ import { memo, useMemo, useState } from 'react'
 import { View } from 'react-native'
 import { Check, Ellipsis, Network, Undo2 } from 'lucide-react-native'
 import type { Orchestration } from '~/types/orchestration'
-import { useT } from '@/i18n'
+import type { SliceRun } from '~/types/slices'
+import { useT, type Translate } from '@/i18n'
 import { shortAgo } from '@/chat/time'
 import { saidNote } from '@/run/saidRun'
 import { runTitle } from '@/screens/ProjectTree'
-import { runText } from '@/screens/projectRows'
+import { isSlices, runText, type AnyRun } from '@/screens/projectRows'
+import { sliceFacts, sliceLine } from '@/slices/line'
+import { busyOf, useAsked } from '@/slices/sync'
 import { useThreads } from '@/state/threads'
 import { makeStyles, space, useTheme } from '@/theme'
 import { IconButton, ListRow, ListSection, RipenessDot, Sheet, Text, haptic, icon, type DotStatus } from '@/ui'
@@ -15,9 +18,52 @@ import { countsText, type RunCounts } from './board'
 
 const DOTS: Record<ReturnType<typeof runText>['tone'], DotStatus> = { waiting: 'waiting', running: 'running', done: 'done', error: 'error', subtle: 'working' }
 
+/** What a row and its sheet say of a run, of either kind. */
+interface About {
+  dot: DotStatus
+  tone: ReturnType<typeof runText>['tone']
+  /** Its state in a word, for the row. */
+  word: string
+  /** Decisions that wait, when there are several. */
+  asks: string
+  /** How many phases are done. */
+  phases: string
+  /** The lines of its sheet, under the project. */
+  facts: string[]
+  branch?: string
+  refs: string
+}
+
+function aboutSlices(run: SliceRun, now: number, tr: Translate, busy?: string): About {
+  const { text, tone, dot } = sliceLine(run, now, tr, busy)
+  const facts = run.slices.length ? sliceFacts(run, now, tr) : ''
+  return { dot, tone, word: text, asks: '', phases: '', facts: [text, facts], branch: run.target?.branch, refs: '' }
+}
+
+function aboutTeam(run: Orchestration, { text, tone }: ReturnType<typeof runText>, said: () => string, tr: Translate): About {
+  const word = tone === 'running' ? tr('shell.status.running') : text
+  const total = run.phases.length
+  const phases = total ? tr('orchestrator.brief.phases', { n: run.phases.filter(p => p.status === 'done' || p.skipped).length, total }) : ''
+  const asked = run.decisions?.filter(d => d.status === 'pending').length ?? 0
+  const phase = run.phases.find(p => p.status !== 'done' && !p.skipped) ?? run.phases.at(-1)
+  const delivery = phase?.delivery
+  const size = run.personas.length || Object.keys(run.chats).length
+  return {
+    dot: DOTS[tone], tone, word,
+    asks: asked > 1 ? tr('shell.activity.decisions', {}, asked) : '', phases,
+    facts: [
+      [tone === 'running' ? text : word, phases, size ? tr('m.mission.members', {}, size) : ''].filter(Boolean).join(' · '),
+      phase?.title ?? '',
+      said(),
+    ],
+    branch: delivery?.branch,
+    refs: [phase?.issue && `#${phase.issue.number}`, delivery?.pull && `PR #${delivery.pull.number}`].filter(Boolean).join(' · '),
+  }
+}
+
 /** An Orchestrator run on the board: its state as a dot and a word, its project, and how far it is. The rest is in its sheet. */
 export const RunRow = memo(function RunRow({ run, counts, filter, project, place, now, settled = false, onOpen, onSettle }: {
-  run: Orchestration
+  run: AnyRun
   counts: RunCounts
   filter: Filter | null
   project: string
@@ -26,8 +72,8 @@ export const RunRow = memo(function RunRow({ run, counts, filter, project, place
   now: number
   /** Put away on this phone: the row offers to bring it back. */
   settled?: boolean
-  onOpen: (run: Orchestration) => void
-  onSettle: (run: Orchestration, settled: boolean) => void
+  onOpen: (run: AnyRun) => void
+  onSettle: (run: AnyRun, settled: boolean) => void
 }) {
   const tr = useT()
   const t = useTheme()
@@ -35,33 +81,23 @@ export const RunRow = memo(function RunRow({ run, counts, filter, project, place
   const [menu, setMenu] = useState(false)
   const threads = useThreads(st => st.threads)
   const elsewhere = useThreads(st => st.elsewhere)
-  const { text, tone } = useMemo(() => runText(run, Object.values(threads), elsewhere, tr), [run, threads, elsewhere, tr])
+  const asked = useAsked(st => st[run.id])
+  const said = useMemo(() => (isSlices(run) ? null : runText(run, Object.values(threads), elsewhere, tr)), [run, threads, elsewhere, tr])
+  // What was said is read only while the details are open.
+  const about = isSlices(run)
+    ? aboutSlices(run, now, tr, busyOf(run, asked))
+    : aboutTeam(run, said!, () => (menu ? saidNote(run, tr) : ''), tr)
+  const { dot, tone, word } = about
 
   const title = runTitle(run, tr)
-  const word = tone === 'running' ? tr('shell.status.running') : text
-  const total = run.phases.length
-  const done = run.phases.filter(p => p.status === 'done' || p.skipped).length
-  const phases = total ? tr('orchestrator.brief.phases', { n: done, total }) : ''
-  const asked = run.decisions?.filter(d => d.status === 'pending').length ?? 0
   // Listed for what its team holds, not for its own state: the row says what that is.
-  const why = filter && counts[filter] && DOTS[tone] !== { waiting: 'waiting', finished: 'done', running: 'running', error: 'error' }[filter]
+  const why = filter && counts[filter] && dot !== { waiting: 'waiting', finished: 'done', running: 'running', error: 'error' }[filter]
     ? countsText({ waiting: 0, finished: 0, running: 0, error: 0, [filter]: counts[filter] }, tr)
     : ''
-  const line = [word, asked > 1 ? tr('shell.activity.decisions', {}, asked) : '', why, project, phases, place].filter(Boolean).join(' · ')
-  const age = run.status === 'running' || !run.updatedAt ? '' : shortAgo(run.updatedAt, now)
-
-  const phase = run.phases.find(p => p.status !== 'done' && !p.skipped) ?? run.phases.at(-1)
-  const delivery = phase?.delivery
-  const size = run.personas.length || Object.keys(run.chats).length
-  const facts = [
-    [project, place].filter(Boolean).join(' · '),
-    [tone === 'running' ? text : word, phases, size ? tr('m.mission.members', {}, size) : ''].filter(Boolean).join(' · '),
-    countsText(counts, tr),
-    phase?.title,
-    // Only while its details are open.
-    menu ? saidNote(run, tr) : '',
-  ].filter(Boolean)
-  const refs = [phase?.issue && `#${phase.issue.number}`, delivery?.pull && `PR #${delivery.pull.number}`].filter(Boolean).join(' · ')
+  const line = [word, about.asks, why, project, about.phases, place].filter(Boolean).join(' · ')
+  // A run of slices says itself when it was done.
+  const age = isSlices(run) || run.status === 'running' || !run.updatedAt ? '' : shortAgo(run.updatedAt, now)
+  const facts = [[project, place].filter(Boolean).join(' · '), about.facts[0], isSlices(run) ? '' : countsText(counts, tr), ...about.facts.slice(1)].filter(Boolean)
   const gray = { size: icon.size, strokeWidth: icon.stroke, color: t.colors.fgSubtle }
   const close = () => setMenu(false)
   const more = () => { haptic('select'); setMenu(true) }
@@ -75,7 +111,7 @@ export const RunRow = memo(function RunRow({ run, counts, filter, project, place
         subtitle={line}
         subtitleLines={2}
         subtitleTone={settled ? 'subtle' : tone}
-        leading={<RipenessDot status={DOTS[tone]} label={word} />}
+        leading={<RipenessDot status={dot} label={word} />}
         accessory="none"
         accessibilityLabel={[title, line, age].filter(Boolean).join(', ')}
         trailing={settled
@@ -92,11 +128,11 @@ export const RunRow = memo(function RunRow({ run, counts, filter, project, place
       <Sheet visible={menu} onClose={close} title={title}>
         <View style={s.facts}>
           {facts.map((fact, i) => <Text key={i} variant="caption" tone="subtle" selectable>{fact}</Text>)}
-          {delivery?.branch ? <Text variant="mono" tone="subtle" selectable>{delivery.branch}</Text> : null}
-          {refs ? <Text variant="caption" tone="subtle" selectable>{refs}</Text> : null}
+          {about.branch ? <Text variant="mono" tone="subtle" selectable>{about.branch}</Text> : null}
+          {about.refs ? <Text variant="caption" tone="subtle" selectable>{about.refs}</Text> : null}
         </View>
         <ListSection line>
-          <ListRow title={tr('m.run.progress')} leading={<Network {...gray} />} onPress={() => { close(); onOpen(run) }} />
+          <ListRow title={tr(isSlices(run) ? 'm.slices.toRun' : 'm.run.progress')} leading={<Network {...gray} />} onPress={() => { close(); onOpen(run) }} />
           <ListRow
             title={tr(settled ? 'settings.archive.restore' : 'shell.chat.markSettled')}
             leading={settled ? <Undo2 {...gray} /> : <Check {...gray} />}

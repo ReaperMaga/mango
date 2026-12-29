@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { resumable } from '~/utils/orchestratorView'
 import {
   CircleArrowUp, Columns2, Globe, Download, FlaskConical, Gauge, FolderOpen, FolderPlus, GitBranch, GitCommitHorizontal, GitFork, GitGraph, FolderTree, GitPullRequest, Laptop, Tag, Workflow, MessageSquarePlus, Settings, Settings2, Play, Cable,
-  Network, Pause,
+  Network, Pause, Square,
   Bell, Focus, Keyboard, FolderCog, FileKey, FilePen, FolderGit2, Files, Link2, Moon, PanelBottom, PanelLeft, PanelTop, Search, Plug, Puzzle, Server, SquareTerminal, Sun, History, AppWindow,
 } from 'lucide-vue-next'
 import type { Component } from 'vue'
@@ -16,9 +15,9 @@ import { useRunConfigs } from '~/stores/run'
 import { useWindows } from '~/stores/windows'
 import { useForge } from '~/stores/forge'
 import { useOrchestrator } from '~/stores/orchestrator'
-import { openOrchestrator, useOrchestratorWords } from '~/composables/orchestratorWords'
-import { titleOf } from '~/utils/orchestration'
-import { redactCredentials } from '~/utils/runRedaction'
+import { useSlices } from '~/stores/slices'
+import { openOrchestrator } from '~/composables/orchestratorWords'
+import { openRun, projectRunAt, runChats, runLine, startNextRun, steerRun } from '~/composables/projectRun'
 import { AGENTS, hasUnreadResult } from '~/types/chat'
 import type { ThreadStatus } from '~/types/chat'
 import { useOverlay } from '~/composables/useOverlay'
@@ -46,7 +45,6 @@ const wts = useWorktrees()
 const win = useWindows()
 const now = useNow()
 const orch = useOrchestrator()
-const { personaName } = useOrchestratorWords()
 useOverlay(() => ws.paletteOpen)
 
 type Group = 'Threads' | 'Actions' | 'Projects'
@@ -212,25 +210,24 @@ const actions = computed<Item[]>(() => {
       { id: 'project-mcp', group: 'Actions', label: t('shell.palette.projectMcp'), detail: ws.activeProject.name, icon: Plug, keywords: 'mcp model context protocol servers tools project unity', run: () => ws.openProjectMcp() },
     )
     const p = ws.activeProject
-    // The Orchestrator: open it (turning it on), and the controls that apply to its run now.
-    const run = orch.current(p.path)
-    const runName = run ? redactCredentials(titleOf(run)) || t('orchestrator.untitled') : p.name
-    const orchWords = 'orchestrator team personas agents phases goal lead worker reviewer review'
-    items.push({ id: 'orchestrator', group: 'Actions', label: t('orchestrator.open'), detail: runName, icon: Network, keys: ws.keyParts('orchestrator'), keywords: orchWords, run: () => openOrchestrator(p.path, { enable: true }) })
-    items.push({ id: 'orchestrator-inbox', group: 'Actions', label: t('runUI.needs'), detail: t('orchestrator.name'), icon: Network, keywords: `${orchWords} inbox decisions needs you`, run: () => { decisionInbox.value = '*' } })
-    // A run another computer drives is only looked at here.
-    const here = !!run && !orch.drivenElsewhere(run.id)
-    // The environment's coordinator takes Pause (and Stop) from any computer.
-    const inEnv = !!run && orch.drivenByEnvironment(run.id)
-    if (here && run?.status === 'draft' && !orch.problemsOf(run.id).length) {
-      items.push({ id: 'orchestrator-start', group: 'Actions', label: t('orchestrator.palette.start'), detail: runName, icon: Play, keywords: `${orchWords} start run`, run: () => { openOrchestrator(p.path); void orch.start(run.id) } })
+    // The Orchestrator: open it, what needs the person, and the controls that apply to its run now.
+    const at = projectRunAt(p.path)
+    const line = at && runLine(at)
+    const orchWords = 'orchestrator run team personas agents phases slices goal plan lead builder worker reviewer review'
+    const detail = line?.name ?? p.name
+    items.push({ id: 'orchestrator', group: 'Actions', label: t('orchestrator.open'), detail, icon: Network, keys: ws.keyParts('orchestrator'), keywords: orchWords, run: () => openOrchestrator(p.path) })
+    const waiting = waitingRuns.value
+    for (const x of waiting) {
+      items.push({ id: `orchestrator-needs:${x.line.id}`, group: 'Actions', label: t('slices.needsYou'), detail: x.line.name, icon: Network, keywords: `${orchWords} inbox decisions`, run: () => openRun(x.at) })
     }
-    if ((here || inEnv) && run?.status === 'running' && !orch.pausing[run.id]) {
-      items.push({ id: 'orchestrator-pause', group: 'Actions', label: t('orchestrator.palette.pause'), detail: runName, icon: Pause, keywords: `${orchWords} pause hold`, run: () => void orch.pause(run.id) })
+    // The dialog knows the earlier kind only: it steps back while it would be empty and something else waits.
+    if (!waiting.length || orch.runs.some(o => !o.archived && (o.decisions?.some(d => d.status === 'pending') || teamPrompts(o).length))) {
+      items.push({ id: 'orchestrator-inbox', group: 'Actions', label: t('runUI.needs'), detail: t('orchestrator.name'), icon: Network, keywords: `${orchWords} inbox decisions needs you`, run: () => { decisionInbox.value = '*' } })
     }
-    if (here && run && (run.status === 'paused' || run.status === 'failed') && resumable(run, orch.statsOf(run.id)?.job)) {
-      items.push({ id: 'orchestrator-resume', group: 'Actions', label: t('orchestrator.palette.resume'), detail: runName, icon: Play, keywords: `${orchWords} resume continue go on`, run: () => void orch.resume(run.id) })
-    }
+    if (at && line?.canPause) items.push({ id: 'orchestrator-pause', group: 'Actions', label: t('orchestrator.palette.pause'), detail, icon: Pause, keywords: `${orchWords} pause hold`, run: () => steerRun(at, 'pause') })
+    if (at && line?.canStop) items.push({ id: 'orchestrator-stop', group: 'Actions', label: t('slices.shell.stop'), detail, icon: Square, keywords: `${orchWords} stop end cancel`, run: () => steerRun(at, 'stop') })
+    if (at && line?.canResume) items.push({ id: 'orchestrator-resume', group: 'Actions', label: t('orchestrator.palette.resume'), detail, icon: Play, keywords: `${orchWords} resume continue go on`, run: () => steerRun(at, 'resume') })
+    if (at && line?.canPutAway) items.push({ id: 'orchestrator-next', group: 'Actions', label: t('slices.shell.next'), detail, icon: Network, keywords: `${orchWords} new next archive put away`, run: () => startNextRun(at) })
     if (!isEnvPath(p.path) && p.vcs !== 'lore') {
       items.push({ id: 'lore-init', group: 'Actions', label: t('shell.palette.loreInit'), detail: p.name, icon: FolderGit2, keywords: 'lore epic repository create init version control unity loreignore', run: () => { useLore().initFor = { path: p.path, name: p.name } } })
     }
@@ -259,7 +256,7 @@ const actions = computed<Item[]>(() => {
     run: () => ws.cycleTheme(),
   })
   if (project) {
-    items.push({ id: 'demo', group: 'Actions', label: t('shell.palette.demo'), detail: ws.activeProject?.name, icon: FlaskConical, keywords: 'sample example seed', run: () => { threads.loadDemo(project); orch.loadDemo(project) } })
+    items.push({ id: 'demo', group: 'Actions', label: t('shell.palette.demo'), detail: ws.activeProject?.name, icon: FlaskConical, keywords: 'sample example seed', run: () => { threads.loadDemo(project); orch.loadDemo(project); void useSlices().loadDemo(project) } })
   }
   return items.map((it, i) => ({ ...it, rank: i }))
 })
@@ -283,25 +280,28 @@ const pluginItems = computed<Item[]>(() =>
     }
   }))
 
-/** A project's Orchestrator team chats: listed under the run in the sidebar, found here like any chat. */
-const teamChats = (path: string) => {
-  const run = orch.current(path)
-  return run ? orch.chatsOf(run.id) : []
-}
-function teamDetail(chat: { id: string }) {
-  const of = orch.runOfChat(chat.id)
-  return of ? t('orchestrator.palette.teamChat', { name: personaName(of.persona) }) : ''
+/** The runs of slices that want something from the person, in every open project. */
+const waitingRuns = computed(() => ws.openProjects.flatMap((p) => {
+  const at = projectRunAt(p.path)
+  const line = at?.kind === 'slices' ? runLine(at) : null
+  return at && line?.needs ? [{ at, line }] : []
+}))
+
+/** The chats of a project's run are not in the sidebar: found here like any chat, by whose they are. */
+const chatsOfRun = (path: string) => {
+  const at = projectRunAt(path)
+  return at ? runChats(at) : []
 }
 
 const threadItems = computed<Item[]>(() =>
   ws.openProjects
-    .flatMap(p => [...threads.forProject(p.path), ...teamChats(p.path)].map(chat => ({ chat, p })))
+    .flatMap(p => [...threads.forProject(p.path).map(chat => ({ chat, label: undefined, detail: '' })), ...chatsOfRun(p.path)].map(x => ({ ...x, p })))
     .sort((a, b) => b.chat.updatedAt - a.chat.updatedAt)
-    .map(({ chat, p }, i) => ({
+    .map(({ chat, label, detail, p }, i) => ({
       id: `thread:${chat.id}`,
       group: 'Threads' as const,
-      label: chatTitle(chat.title),
-      detail: [chat.team ? teamDetail(chat) : '', p.name].filter(Boolean).join(' · '),
+      label: label ?? chatTitle(chat.title),
+      detail: [detail, p.name].filter(Boolean).join(' · '),
       end: threads.isBusyChat(chat.id) ? undefined : shortAgo(chat.updatedAt, now.value),
       status: chat.status,
       unseen: chat.status === 'waiting' || hasUnreadResult(chat),

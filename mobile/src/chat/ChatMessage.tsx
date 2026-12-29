@@ -5,7 +5,10 @@ import { AGENTS, type Attachment, type Message, type QuestionAnswers, type Threa
 import { formatCost, formatTokens } from '~/agents/context'
 import { parseEnvPath } from '~/utils/envPath'
 import { replyPreview } from '~/utils/replies'
+import { readable } from '~/slices/replies'
 import { useT } from '@/i18n'
+import { Folded } from '@/slices/parts'
+import { useSliceRuns } from '@/state/sliceRuns'
 import { useThreads } from '@/state/threads'
 import type { ToolCalls } from '@/state/prefsModel'
 import { makeStyles, space, useTheme, type Theme } from '@/theme'
@@ -51,10 +54,15 @@ export function ChatMessage(props: ChatMessageProps) {
   return props.message.role === 'user' ? <Mine {...props} /> : <Answer {...props} />
 }
 
+/** Whether a chat is one of a run of slices. Those of the earlier kind stay as they are. */
+const useInSlices = ({ team }: Thread) => useSliceRuns(st => !!team && !!st.runs[team.run])
+
 function Mine({ message, thread, onActions, source, onJump }: ChatMessageProps) {
   const t = useTheme()
   const tr = useT()
   const s = useStyles()
+  // What Mango told an agent of a run is long, and what the agent did is what the chat is read for.
+  const told = useInSlices(thread) && !!message.fromAgent
   const text = message.parts.flatMap(p => (p.type === 'text' ? [p.text] : [])).join('\n\n')
   const sent = clockOf(message.createdAt)
   return (
@@ -80,7 +88,7 @@ function Mine({ message, thread, onActions, source, onJump }: ChatMessageProps) 
           : null}
         <View style={s.mine}>
           <View style={s.said}>
-            {text ? <Text variant="chat" selectable>{text}</Text> : null}
+            {!text ? null : told ? <Folded path={thread.projectPath} text={text} lines={3} markdown boxed /> : <Text variant="chat" selectable>{text}</Text>}
             {message.attachments?.length
               ? <View style={s.files} accessibilityLabel={tr('chat.attachments')}>{message.attachments.map(a => <Attached key={a.id} file={a} />)}</View>
               : null}
@@ -105,6 +113,8 @@ function Answer({ message, thread, last = false, toolCalls = 'all', onResolveApp
     chatId: thread.id,
     folders: [workdir, thread.projectPath, thread.worktree].flatMap(p => (p ? [p, parseEnvPath(p)?.dir ?? ''] : [])).filter(Boolean),
   }), [thread.id, workdir, thread.projectPath, thread.worktree])
+  // An agent of a run answers in a form Mango reads. Here is what it says in it.
+  const inSlices = useInSlices(thread)
   const agentName = AGENTS[thread.agent].name
   const parts = message.parts
   const live = last && !idle && ['running', 'queued', 'waiting'].includes(thread.status)
@@ -136,12 +146,16 @@ function Answer({ message, thread, last = false, toolCalls = 'all', onResolveApp
                   {noticeText(p.text)}
                 </Text>
               )
-            case 'text':
+            case 'text': {
+              const text = inSlices ? readable(p.text, live) : p.text
+              // Only the block so far: there is nothing to read in it yet.
+              if (inSlices && !text) return null
               return (
                 <View key={seg.key} style={s.block}>
-                  <ChatMarkdown text={p.text} base={workdir} streaming={live && seg.i === lastText && seg.i === parts.length - 1} />
+                  <ChatMarkdown text={text} base={workdir} streaming={live && seg.i === lastText && seg.i === parts.length - 1} />
                 </View>
               )
+            }
           }
           return null
         })}

@@ -89,9 +89,8 @@ export const agents = {
   orch: {
     long: 'Shorten the goal to 20,000 characters or fewer.',
     previous: 'Carry out the last task discussed in the chat.',
-    context: 'Included chat history',
     label: 'Mango Orchestrator in chats',
-    hint: 'Use /orchestrator and direct requests in any project. Ask creates a draft. Automatic starts the team and spends quota. Agent proposals always need review.',
+    hint: 'Use /orchestrator and direct requests in any project. Ask creates a draft. Automatic starts the run and spends quota. Agent proposals always need review.',
     off: 'Off',
     ask: 'Ask',
     auto: 'Automatic',

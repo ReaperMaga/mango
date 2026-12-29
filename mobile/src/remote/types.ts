@@ -145,10 +145,15 @@ export interface RemoteBackend {
 
   /** Connect and run a trivial command; rejects with a message a person can act on. */
   check(env: Env): Promise<void>
+  /** The Orchestrator runs of an environment, or of one project: of a team, and of slices. */
+  allRuns(path: string | EnvRemote): Promise<import('./slices').AllRuns>
+  /** Only the ones of a team. */
   teamRuns(path: string | EnvRemote): Promise<import('./teams').TeamRun[]>
   /** What a run would find in the project's environment: Node, the agents' CLIs, gh's sign-in. */
   coordinatorCheck(path: string): Promise<import('~/types/ipc').CoordinatorCheck>
   teamAction(path: string, action: import('./teams').TeamAction): Promise<void>
+  /** Does something to a run of slices. The run as it was saved; null when its coordinator was told instead, and saves it itself. */
+  sliceAction(path: string, action: import('./slices').SliceAction): Promise<import('./slices').SliceTeam | null>
   installComponent(envId: string, instance: string, id: import('./components').ComponentId): Promise<void>
   power(env: Env, instance: string, action: 'start' | 'stop'): Promise<void>
   instances(env: Env): Promise<Instance[]>

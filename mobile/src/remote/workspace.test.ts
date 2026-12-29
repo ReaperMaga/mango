@@ -77,6 +77,9 @@ describe('project tools', () => {
     const dir = join(base, 'coordinator')
     mkdirSync(join(base, 'runs'), { recursive: true })
     writeFileSync(join(base, 'runs/o-1.at'), '5')
+    // A Stop the coordinator before it never read is not for this one.
+    mkdirSync(dir)
+    writeFileSync(join(dir, 'o-1.control'), 'stop\n')
     const args = ['-c', LAUNCH, 'test', 'o-1', '5', RUN_SCRIPT, cwd]
     try {
       const input = "import fs from 'node:fs'; fs.writeFileSync('answer', fs.readFileSync(0,'utf8').trim())"
@@ -84,6 +87,7 @@ describe('project tools', () => {
       const answer = join(cwd, 'answer')
       for (let i = 0; i < 50 && !existsSync(answer); i++) await new Promise(resolve => setTimeout(resolve, 50))
       expect(JSON.parse(readFileSync(answer, 'utf8'))).toEqual({ v: 1, providers: {} })
+      expect(existsSync(join(dir, 'o-1.control'))).toBe(false)
       writeFileSync(join(dir, 'o-1.alive'), '')
       execFileSync('sh', ['-c', CONTROL_TEAM, 'test', 'o-1', 'steer', 'm1'], { cwd, env, input: 'test' })
       expect(readFileSync(join(dir, 'o-1.inbox/m1.json'), 'utf8')).toBe('test')

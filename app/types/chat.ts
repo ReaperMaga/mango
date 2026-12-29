@@ -89,6 +89,25 @@ export type Part =
 /** An approval or a question still waiting for the user: while one is open, the chat needs them. */
 export const awaitsUser = (p: Part) => (p.type === 'approval' || p.type === 'question') && p.state === 'pending'
 
+/** What of a chat's messages is still going on, by message and place in it. */
+export type OpenParts = Record<string, Record<number, Part>>
+
+/**
+ * Steps under way and, with `asks`, what waits for the user. Loading a chat ends all of it, because nothing runs here: while
+ * another computer works in the chat this keeps it as that one saved it, for `withOpenParts` to show.
+ */
+export function openParts(messages: readonly Message[], asks: boolean): OpenParts {
+  const open = (p: Part) => (p.type === 'tool' && p.status === 'running') || (asks && awaitsUser(p))
+  return Object.fromEntries(messages.flatMap((m) => {
+    const parts = m.parts.flatMap((p, i) => (open(p) ? [[i, p] as const] : []))
+    return parts.length ? [[m.id, Object.fromEntries(parts)] as const] : []
+  }))
+}
+
+/** The messages with those put back. Only to show, never to save. */
+export const withOpenParts = (messages: Message[], open: OpenParts): Message[] =>
+  messages.some(m => open[m.id]) ? messages.map(m => (open[m.id] ? { ...m, parts: m.parts.map((p, i) => open[m.id]![i] ?? p) } : m)) : messages
+
 /** What a waiting chat waits for: an answer to a question, or an approval. */
 export const waitingFor = (t: Pick<Thread, 'messages'>): 'answer' | 'approval' => {
   const last = t.messages[t.messages.length - 1]

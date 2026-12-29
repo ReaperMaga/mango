@@ -2,14 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState, View } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { ClipboardPaste, QrCode } from 'lucide-react-native'
-import { titleOf } from '~/utils/orchestration'
 import type { Thread } from '~/types/chat'
-import type { Orchestration } from '~/types/orchestration'
 import { useNow } from '@/chat/time'
 import { useT, type Key } from '@/i18n'
 import { backend } from '@/remote'
 import { envOf, syncEnv } from '@/remote/chatSync'
 import type { TeamRun } from '@/remote/teams'
+import { runTitle } from '@/screens/ProjectTree'
+import { isSlices, type AnyRun } from '@/screens/projectRows'
 import { groupByProject } from '@/screens/homeGroups'
 import { filterChats } from '@/screens/homeSearch'
 import { refreshAll } from '@/screens/lifecycle'
@@ -19,7 +19,9 @@ import { placesOf } from '@/screens/places'
 import { ScreenScroll } from '@/screens/Screen'
 import { useEnvs } from '@/state/envs'
 import { useNetwork } from '@/state/network'
+import { useSliceRuns } from '@/state/sliceRuns'
 import { useTeamRuns } from '@/state/teamRuns'
+import { readRuns } from '@/slices/sync'
 import { readOnlyChat } from '@/state/threadModel'
 import { useThreads } from '@/state/threads'
 import { useUndo } from '@/state/undo'
@@ -45,11 +47,10 @@ async function syncBoard() {
   const { envs, instances } = useEnvs.getState()
   const runs = await Promise.all(placesOf(envs, instances).map(async ({ env, instance }) => {
     const at = { hostId: env.id, instance }
-    const [, teams] = await Promise.all([syncEnv(at).catch(() => {}), backend.teamRuns(at).catch(() => null)])
+    const [, teams] = await Promise.all([syncEnv(at).catch(() => {}), readRuns(at).then(all => all.teams, () => null)])
     return { teams, prefix: `env://${env.id}/${instance}/` }
   }))
   const fresh = runs.flatMap(r => r.teams ?? [])
-  useTeamRuns.getState().save(fresh)
   const cached = Object.values(useTeamRuns.getState().runs)
   const kept = runs.filter(r => !r.teams).flatMap(r => cached.filter(t => t.run.projectPath.startsWith(r.prefix)))
   return { teams: [...fresh, ...kept], incomplete: runs.some(r => !r.teams) }
@@ -76,6 +77,7 @@ export function MissionControl() {
     setBoard(next)
     setRead(true)
   }, [])
+  const slices = useSliceRuns(st => st.runs)
   const threads = useThreads(st => st.threads)
   const elsewhere = useThreads(st => st.elsewhere)
   const chatsLoaded = useThreads(st => st.loaded)
@@ -117,8 +119,10 @@ export function MissionControl() {
   const host = (path: string) => hosts.get(envOf(path)?.hostId ?? '')
   const place = (path: string) => placeOf(path, host(path) ?? null)
   const settled = new Set(settledRuns)
-  const runsHere = board.teams.filter(({ run }) => host(run.projectPath) && !run.archived && run.status !== 'draft')
-  const members = teamChats(runsHere.map(t => t.run), threads)
+  const known = [...board.teams, ...Object.values(slices)]
+  const runsHere = known.filter(({ run }) => host(run.projectPath) && !run.archived && run.status !== 'draft')
+  // A run of slices keeps its chats to itself also once it is put away.
+  const members = teamChats([...runsHere, ...Object.values(slices)].map(t => t.run), threads)
   const chats = Object.values(threads).filter(c => !c.archived && host(c.projectPath) && !members.has(c.id)
     && (!c.parentId || (elsewhere[c.id]?.status ?? c.status) === 'waiting'))
   const available = runsHere.flatMap(({ run }) => {
@@ -127,10 +131,10 @@ export function MissionControl() {
   })
   const settledTeams = runsHere.filter(({ run }) => settled.has(run.id))
   const projects = groupByProject(chats).map(({ path, name, chats }) => ({ path, name, chats }))
-  const known = new Set(projects.map(p => p.path))
+  const listed = new Set(projects.map(p => p.path))
   for (const { run: { projectPath: path } } of available) {
-    if (known.has(path)) continue
-    known.add(path)
+    if (listed.has(path)) continue
+    listed.add(path)
     projects.push({ path, name: projectName(path), chats: [] })
   }
   const labels = projectLabels(projects, place)
@@ -167,8 +171,8 @@ export function MissionControl() {
     if (by === 'Project') return [labelOf(key), places.size > 1 ? place(key) : ''].filter(Boolean).join(' · ')
     if (by === 'Status') return tr('m.mission.allChats')
     if (by !== 'Team') return key
-    const run = useTeamRuns.getState().runs[key]?.run
-    return run ? titleOf(run) : tr(key === NO_RUN ? 'm.mission.independent' : 'orchestrator.name')
+    const run = known.find(x => x.run.id === key)?.run
+    return run ? runTitle(run, tr) : tr(key === NO_RUN ? 'm.mission.independent' : 'orchestrator.name')
   }
   const blocks = new Map<string, { title: string; key: Section; chats: Thread[] }>()
   for (const key of visible) for (const chat of groups[key]) {
@@ -180,20 +184,20 @@ export function MissionControl() {
 
   const search = query.trim().toLowerCase()
   const matchingTeams = available.filter(({ run }) => !tag && (!project || project === run.projectPath) &&
-    [titleOf(run), projectName(run.projectPath), ...run.phases.flatMap(p => [p.title, p.delivery?.branch,
-      p.issue && '#' + p.issue.number, p.delivery?.pull && '#' + p.delivery.pull.number])]
+    [runTitle(run, tr), projectName(run.projectPath), ...(isSlices(run) ? run.slices.map(s => s.title) : run.phases.flatMap(p => [p.title, p.delivery?.branch,
+      p.issue && '#' + p.issue.number, p.delivery?.pull && '#' + p.delivery.pull.number]))]
       .some(value => value?.toLowerCase().includes(search)))
   const teams = matchingTeams.filter(({ section, counts }) => filter ? section === filter || counts[filter] > 0
     : !focus || section !== 'idle' || primary.some(key => counts[key] > 0))
   // A run counts for what its team holds, and at least once where it is listed for its own state.
   const counts = Object.fromEntries(primary.map(key =>
     [key, groups[key].length + matchingTeams.reduce((n, t) => n + Math.max(t.counts[key], t.section === key ? 1 : 0), 0)])) as Record<Filter, number>
-  const settle = (run: Orchestration, on: boolean) => {
+  const settle = (run: AnyRun, on: boolean) => {
     haptic('select')
     settleRun(run.id, on)
     if (on) useUndo.getState().offer(tr('m.mission.runSettled'), () => settleRun(run.id, false))
   }
-  const openRun = (run: Orchestration) => router.push({ pathname: '/team', params: { path: run.projectPath, id: run.id } })
+  const openRun = (run: AnyRun) => router.push({ pathname: '/team', params: { path: run.projectPath, id: run.id } })
 
   const foldable = !filter && !searching
   const teamsFolded = foldable && !!folds.orchestrators

@@ -3,13 +3,13 @@ import { ArrowLeft, ChevronDown, ChevronRight, FolderGit2, FolderOpen, Layers, P
 import { SIDEBAR_WIDTH, useWorkspace } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
 import { useEnvironments } from '~/stores/environments'
-import { useOrchestrator } from '~/stores/orchestrator'
 import type { Thread } from '~/types/chat'
 import type { MenuItem } from '~/types/ui'
 import { projectLabel } from '~/utils/paths'
-import { sidebarTeam, type SidebarFolds } from '~/utils/sidebar'
+import type { SidebarFolds } from '~/utils/sidebar'
 import { useNow } from '~/utils/time'
 import { activityWord, projectActivity } from '~/composables/projectActivity'
+import { projectRunAt, runSettled } from '~/composables/projectRun'
 import { holdOverlay } from '~/composables/useOverlay'
 import { openFolderFlow } from '~/composables/useShortcuts'
 import { askRemoveWorktree, useWorktrees } from '~/composables/useWorktrees'
@@ -23,7 +23,6 @@ import { SIDEBAR_ROWS } from '~/composables/sidebarRows'
 const { t } = useI18n()
 const ws = useWorkspace()
 const threads = useThreads()
-const orch = useOrchestrator()
 const envs = useEnvironments()
 const now = useNow()
 
@@ -76,8 +75,7 @@ const wts = useWorktrees()
 const past = computed(() => {
   const path = only.value?.path
   if (!path) return []
-  const run = orch.current(path)
-  const settledRun = run ? sidebarTeam(orch.chatsOf(run.id), run.status).groupSettled : false
+  const settledRun = runSettled(projectRunAt(path))
   const folds = ws.sidebarFolds[path]
   return [
     { id: 'settled' as const, title: t('shell.status.done'), count: threads.forProject(path).filter(c => c.status === 'done').length + (settledRun ? 1 : 0), open: !!folds?.settled },

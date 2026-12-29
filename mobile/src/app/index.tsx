@@ -3,7 +3,6 @@ import { View } from 'react-native'
 import { Stack, useFocusEffect, useRouter } from 'expo-router'
 import Constants from 'expo-constants'
 import { ClipboardPaste, Plus, QrCode, Radar, Server, Settings, SquarePen } from 'lucide-react-native'
-import type { Orchestration } from '~/types/orchestration'
 import { useT } from '@/i18n'
 import { sayText } from '@/i18n/ofText'
 import { makeStyles, space } from '@/theme'
@@ -15,7 +14,9 @@ import type { TeamRun } from '@/remote/teams'
 import { useEnvs } from '@/state/envs'
 import { useNetwork } from '@/state/network'
 import { usePrefs } from '@/state/prefs'
+import { useSliceRuns } from '@/state/sliceRuns'
 import { useTeamRuns } from '@/state/teamRuns'
+import { readRuns } from '@/slices/sync'
 import { useThreads } from '@/state/threads'
 import { NewChatSheet } from '@/screens/NewChat'
 import { ScreenScroll } from '@/screens/Screen'
@@ -28,7 +29,7 @@ import { NeedsYou } from '@/screens/NeedsYou'
 import { ProjectTree, RunRow } from '@/screens/ProjectTree'
 import { filterChats } from '@/screens/homeSearch'
 import { chatSections } from '@/screens/homeGroups'
-import { askingRuns, homeProjects, kidsOf, knownRuns, outsideRuns } from '@/screens/projectRows'
+import { askingRuns, homeProjects, kidsOf, knownRuns, outsideRuns, type AnyRun } from '@/screens/projectRows'
 import { knownProjects, placesOf } from '@/screens/places'
 import { OFFLINE, projectName, reconnectingText } from '@/screens/names'
 
@@ -43,6 +44,8 @@ function useRuns() {
   const envs = useEnvs(st => st.envs)
   const instances = useEnvs(st => st.instances)
   const saved = useTeamRuns(st => st.runs)
+  // Kept by `readRuns` as they are now: a run that is gone there is gone here.
+  const slices = useSliceRuns(st => st.runs)
   const [read, setRead] = useState<Record<string, TeamRun[]>>({})
   const at = useRef(new Map<string, number>())
   const places = placesOf(envs, instances).map(p => `${p.env.id}/${p.instance}`).join('\n')
@@ -55,9 +58,8 @@ function useRuns() {
       if (!force && now - (at.current.get(key) ?? 0) < RUNS_FRESH_MS) return
       at.current.set(key, now)
       try {
-        const list = await backend.teamRuns({ hostId: env.id, instance })
-        useTeamRuns.getState().save(list)
-        setRead(all => ({ ...all, [key]: list }))
+        const { teams } = await readRuns({ hostId: env.id, instance })
+        setRead(all => ({ ...all, [key]: teams }))
       } catch {
         // Out of reach: what was read or saved before stays, and the next look tries again.
         at.current.delete(key)
@@ -69,8 +71,8 @@ function useRuns() {
 
   const runs = useMemo(() => {
     const ids = new Set(envs.map(e => e.id))
-    return knownRuns(read, saved).filter(r => ids.has(envOf(r.projectPath)?.hostId ?? ''))
-  }, [read, saved, envs])
+    return [...knownRuns(read, saved), ...Object.values(slices).map(x => x.run)].filter(r => ids.has(envOf(r.projectPath)?.hostId ?? ''))
+  }, [read, saved, slices, envs])
   return { runs, reload: useCallback(() => load(true), [load]) }
 }
 
@@ -141,7 +143,7 @@ export default function Home() {
 
   const open = (id: string) => router.push({ pathname: '/chat/[id]', params: { id } })
   const openProject = (path: string) => router.push({ pathname: '/project', params: { path } })
-  const openRun = (run: Orchestration) => router.push({ pathname: '/team', params: { path: run.projectPath, id: run.id } })
+  const openRun = (run: AnyRun) => router.push({ pathname: '/team', params: { path: run.projectPath, id: run.id } })
   const start = (path?: string) => setNewChat({ open: true, path })
 
   const header = (
@@ -187,7 +189,7 @@ export default function Home() {
 
   const current = projects.flatMap(p => (p.run && !p.runSettled ? [p.run] : []))
   const asking = searching ? [] : askingRuns(runs, here, elsewhere, tr)
-  const runRow = (run: Orchestration, needsYou: boolean) =>
+  const runRow = (run: AnyRun, needsYou: boolean) =>
     <RunRow key={run.id} run={run} now={now} needsYou={needsYou} projectName={projectName(run.projectPath)} onPress={() => openRun(run)} />
   const others = current.filter(run => !asking.includes(run))
   const list = { elsewhere, now, withProject: true, onOpen: open, onLongPress: setActionsFor }

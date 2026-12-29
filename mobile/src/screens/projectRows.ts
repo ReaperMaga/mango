@@ -1,15 +1,19 @@
 import { displayStatus, hasUnreadResult, type Thread } from '~/types/chat'
 import type { Orchestration } from '~/types/orchestration'
+import type { SliceRun } from '~/types/slices'
 import { currentRun as shownRun } from '~/utils/currentRun'
 import { parseEnvPath } from '~/utils/envPath'
 import { statsOf } from '~/utils/orchestration'
 import { runState, runTone } from '~/utils/orchestratorView'
 import { projectLabel } from '~/utils/paths'
+import { projectRunOf } from '~/utils/projectRun'
 import { chatsByProject, sidebarActivity, sidebarSections, sidebarShown, sidebarTeam, type SidebarFolds } from '~/utils/sidebar'
 import { treeLines, type TreeLine } from '~/utils/treeLines'
 import type { Translate } from '@/i18n'
 import type { Env, Instance } from '@/remote/types'
+import type { SliceTeam } from '@/remote/slices'
 import type { TeamRun } from '@/remote/teams'
+import { needsIn, sliceLine } from '@/slices/line'
 import type { EnvStatus } from '@/state/envs'
 import type { ElsewhereRun } from '@/state/threadModel'
 import { projectName } from './names'
@@ -18,6 +22,10 @@ import { projectName } from './names'
  * Home's projects as data: which there are, and the rows under each one, as the desktop's sidebar works them out
  * (`AppSidebarProject.vue`, `AppSidebarChats.vue`). Plain TypeScript: `ProjectTree.tsx` draws it.
  */
+
+/** A run of either kind. */
+export type AnyRun = Orchestration | SliceRun
+export const isSlices = (run: AnyRun): run is SliceRun => run.format === 3
 
 export interface HomeProject {
   /** The project's `env://` path. */
@@ -28,8 +36,8 @@ export interface HomeProject {
   live: Thread[]
   archived: Thread[]
   /** Its Orchestrator run (`currentRun`). */
-  run: Orchestration | null
-  /** Every chat of a finished run's team is settled: the run is among the settled chats. */
+  run: AnyRun | null
+  /** Every chat of a finished run's team is settled: the run is among the settled chats. One of slices is put away instead. */
   runSettled: boolean
   /** What goes on in it, the run counted as one thing. */
   activity: ReturnType<typeof sidebarActivity>
@@ -100,33 +108,39 @@ export function familyRows(chat: Thread, depth: number, kids: Kids, elsewhere: E
 }
 
 /** The chats that are not in the team of one of these runs: those are on their run's own page. A run that is gone leaves ordinary chats. */
-export function outsideRuns(threads: readonly Thread[], runs: readonly Orchestration[]): Thread[] {
+export function outsideRuns(threads: readonly Thread[], runs: readonly AnyRun[]): Thread[] {
   const known = new Set(runs.map(r => r.id))
   const team = new Set(runs.flatMap(r => Object.values(r.chats)))
   return threads.filter(t => !team.has(t.id) && !(t.team && known.has(t.team.run)))
 }
 
 /** The run a project shows, as on the desktop: the one at work, else the newest. None that is put away or still being set up. */
-export const currentRun = (runs: readonly Orchestration[], path: string): Orchestration | null =>
-  shownRun(runs.filter(r => r.projectPath === path && !r.archived && r.status !== 'draft').sort((a, b) => b.createdAt - a.createdAt))
+export function currentRun(runs: readonly AnyRun[], path: string): AnyRun | null {
+  const here = runs.filter(r => r.projectPath === path && !r.archived && r.status !== 'draft').sort((a, b) => b.createdAt - a.createdAt)
+  return projectRunOf(shownRun(here.filter(r => !isSlices(r))), here.find(isSlices))?.run ?? null
+}
 
 /** The chats a project's page lists, without those under another one or in a run's team. `threads`: the project's own. */
-export function projectChats(threads: readonly Thread[], runs: readonly Orchestration[]): { live: Thread[]; archived: Thread[] } {
+export function projectChats(threads: readonly Thread[], runs: readonly AnyRun[]): { live: Thread[]; archived: Thread[] } {
   // A chat's worktree opened as a project keeps its chats, which name the project they started in.
   const lists = [...chatsByProject(outsideRuns(threads, runs)).values()]
   return { live: lists.flatMap(l => l.live), archived: lists.flatMap(l => l.archived) }
 }
 
 /** The team's chats of a run that are here. */
-const teamOf = (run: Orchestration, threads: readonly Thread[]) => {
+const teamOf = (run: AnyRun, threads: readonly Thread[]) => {
   const ids = new Set(Object.values(run.chats))
   return threads.filter(t => ids.has(t.id) || t.team?.run === run.id)
 }
 
 const undecided = (run: Orchestration) => run.decisions?.find(d => d.status === 'pending')
 
-/** How far a run is, short, in the desktop sidebar's words: "Phase 3 of 5", "Awaiting approval", "Done". */
-export function runText(run: Orchestration, threads: readonly Thread[], elsewhere: Elsewhere, tr: Translate) {
+/** How far a run is, short, in the desktop sidebar's words: "Phase 3 of 5", "2 of 5 landed", "Awaiting approval", "Done". */
+export function runText(run: AnyRun, threads: readonly Thread[], elsewhere: Elsewhere, tr: Translate, now = Date.now(), busy?: string) {
+  if (isSlices(run)) {
+    const { text, tone, needs } = sliceLine(run, now, tr, busy)
+    return { text, tone, needsYou: needs > 0 }
+  }
   const asked = undecided(run)
   if (asked) return { text: tr(asked.kind === 'plan' ? 'runUI.awaiting' : 'runUI.needs'), tone: 'waiting' as const, needsYou: true }
   const state = runState(run, statsOf(run, teamOf(run, threads).map(t => shownChat(t, elsewhere))))
@@ -138,7 +152,7 @@ export function runText(run: Orchestration, threads: readonly Thread[], elsewher
  * The runs known: what each environment said last, and the saved copies of those that have not answered. The newer copy
  * of a run counts (its own page saves what it reads). A run an environment no longer has is gone.
  */
-export function knownRuns(read: Record<string, readonly TeamRun[] | undefined>, saved: Record<string, TeamRun>): Orchestration[] {
+export function knownRuns<T extends TeamRun | SliceTeam>(read: Record<string, readonly T[] | undefined>, saved: Record<string, T>): T['run'][] {
   const places = Object.keys(read).filter(at => read[at]).map(at => `env://${at}/`)
   const out = Object.values(read).flatMap(list => list ?? []).map((t) => {
     const copy = saved[t.run.id]
@@ -149,16 +163,16 @@ export function knownRuns(read: Record<string, readonly TeamRun[] | undefined>, 
 }
 
 /** The runs that wait for the person, the newest first: a decision, or an approval or a question in the team's chats. */
-export const askingRuns = (runs: readonly Orchestration[], threads: readonly Thread[], elsewhere: Elsewhere, tr: Translate): Orchestration[] =>
+export const askingRuns = (runs: readonly AnyRun[], threads: readonly Thread[], elsewhere: Elsewhere, tr: Translate): AnyRun[] =>
   runs.filter(r => !r.archived && r.status !== 'draft' && runText(r, threads, elsewhere, tr).needsYou).sort((a, b) => b.createdAt - a.createdAt)
 
 /**
  * The projects with chats or a run and those `found` in the environments, the one with the newest chat first. That is
  * when the chat was made, not when it last changed: nothing moves while agents answer. Those without any follow by name.
  */
-export function homeProjects(threads: readonly Thread[], kids: Kids, runs: readonly Orchestration[], elsewhere: Elsewhere, found: readonly string[] = []): HomeProject[] {
+export function homeProjects(threads: readonly Thread[], kids: Kids, runs: readonly AnyRun[], elsewhere: Elsewhere, found: readonly string[] = []): HomeProject[] {
   const index = chatsByProject(outsideRuns(threads, runs))
-  const current = new Map<string, Orchestration>()
+  const current = new Map<string, AnyRun>()
   for (const { projectPath } of runs) {
     const run = current.has(projectPath) ? null : currentRun(runs, projectPath)
     if (run) current.set(projectPath, run)
@@ -173,7 +187,11 @@ export function homeProjects(threads: readonly Thread[], kids: Kids, runs: reado
     const team = run ? teamOf(run, threads) : []
     // Forks and called chats are counted too: folded away, the project's row is all that speaks for them.
     const activity = sidebarActivity(live.flatMap(c => [c, ...familyOf(c, kids, 0).map(x => x.chat).filter(x => !x.parentId)]).map(c => shownChat(c, elsewhere)))
-    if (run) {
+    if (run && isSlices(run)) {
+      const needs = needsIn(run)
+      if (needs) activity.waiting += needs
+      else if (run.status === 'running') activity.running++
+    } else if (run) {
       const state = runState(run, statsOf(run, team.map(t => shownChat(t, elsewhere))))
       const tone = runTone(state)
       if (tone === 'waiting' || undecided(run)) activity.waiting++
@@ -182,7 +200,7 @@ export function homeProjects(threads: readonly Thread[], kids: Kids, runs: reado
     }
     const name = names.get(path)!
     const peers = paths.filter(p => names.get(p) === name && placeKey(p) === placeKey(path))
-    return { path, name: projectLabel(name, path, peers), live, archived, run, runSettled: !!run && sidebarTeam(team, run.status).groupSettled, activity }
+    return { path, name: projectLabel(name, path, peers), live, archived, run, runSettled: !!run && !isSlices(run) && sidebarTeam(team, run.status).groupSettled, activity }
   })
   return projects.sort((a, b) => made.get(b.path)! - made.get(a.path)! || a.name.localeCompare(b.name))
 }
@@ -199,7 +217,7 @@ const placeKey = (path: string) => {
 export type ProjectRow = { key: string; depth: number; lines: TreeLine[]; /** Something hangs under it. */ opens: boolean } & RowKind
 type RowKind =
   | { kind: 'project' }
-  | { kind: 'run'; run: Orchestration }
+  | { kind: 'run'; run: AnyRun }
   | { kind: 'chat'; chat: Thread }
   | { kind: 'sub'; chat: Thread }
   | { kind: 'subs'; chat: Thread; count: number; working: number; open: boolean }
@@ -252,7 +270,7 @@ export function projectRows(p: HomeProject, kids: Kids, elsewhere: Elsewhere, { 
     if (p.run && !p.runSettled) rows.push({ kind: 'run', key: p.run.id, depth: 1, run: p.run })
     list('open', open, 1)
     if (!open.length) rows.push({ kind: 'empty', key: `${p.path}:empty`, depth: 1 })
-    const past = (id: 'settled' | 'archived', chats: Thread[], run: Orchestration | null) => {
+    const past = (id: 'settled' | 'archived', chats: Thread[], run: AnyRun | null) => {
       const count = chats.length + (run ? 1 : 0)
       if (!count || !folds[id]) return
       rows.push({ kind: 'fold', key: `${p.path}:${id}`, depth: 1, id, count })

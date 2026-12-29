@@ -11,7 +11,9 @@ import { formatCost, formatTokens } from '~/agents/context'
 import { copyText } from '~/utils/clipboard'
 import { AGENTS } from '~/types/chat'
 import { useThreads } from '~/stores/threads'
-import { useOrchestrator } from '~/stores/orchestrator'
+import { useSlices } from '~/stores/slices'
+import { readable } from '~/slices/replies'
+import { chatReadOnly } from '~/composables/chatReadOnly'
 import { createdBy } from '~/utils/githubLinks'
 import { useWorkspace } from '~/stores/workspace'
 import { chatRowsKey, useChatFolders } from '~/composables/chatRows'
@@ -27,6 +29,8 @@ const ws = useWorkspace()
 
 /** Still being written. Not while the run only waits on background tasks: this answer is complete. */
 const live = computed(() => props.last && ['running', 'queued', 'waiting'].includes(props.thread.status) && !threads.live[props.thread.id]?.idle)
+/** An agent of a run answers in a form Mango reads. Here is what it says in it. */
+const inRun = computed(() => !!props.thread.team && !!useSlices().byId(props.thread.team.run))
 type Step = Extract<Part, { type: 'thinking' } | { type: 'tool' }>
 type Segment =
   | { kind: 'part'; key: string; part: Part; i: number }
@@ -119,7 +123,7 @@ const busy = computed(() => ['running', 'queued', 'waiting'].includes(props.thre
  * A sub-agent's chat is written by its parent's run only, and a team chat by whoever drives its run while that is
  * not this window: nothing to edit or ask again there.
  */
-const writable = computed(() => !props.thread.parentId && !props.message.fromAgent && !useOrchestrator().chatReadOnly(props.thread.id))
+const writable = computed(() => !props.thread.parentId && !props.message.fromAgent && !chatReadOnly(props.thread.id))
 /** Messages (this one included) that editing or asking again here would remove. */
 const cuts = computed(() => threads.cutCount(props.thread.id, props.message.id))
 const sentTitle = computed(() => (props.message.writtenAt
@@ -248,7 +252,9 @@ const lastTextIndex = computed(() => {
       <div class="selectable">
         <ChatReply v-if="source" :source="source" @jump="$emit('jump', $event)" />
         <template v-for="(p, i) in message.parts" :key="i">
-          <p v-if="p.type === 'text'" class="msg__mine">{{ p.text }}</p>
+          <!-- What Mango told an agent of a run is long, and what the agent did is what the chat is read for. -->
+          <SlicesFold v-if="p.type === 'text' && message.fromAgent && thread.team" class="msg__mine" :text="p.text" :lines="3" markdown />
+          <p v-else-if="p.type === 'text'" class="msg__mine">{{ p.text }}</p>
         </template>
         <ChatAttachmentList v-if="message.attachments?.length" class="msg__files" :attachments="message.attachments" />
       </div>
@@ -291,7 +297,7 @@ const lastTextIndex = computed(() => {
           v-else-if="seg.part.type === 'text'"
           data-message-text
           class="msg__text"
-          :text="seg.part.text"
+          :text="inRun ? readable(seg.part.text, live) : seg.part.text"
           :base="thread.projectPath"
           :thread-id="thread.id"
           :streaming="live && seg.i === lastTextIndex && seg.i === message.parts.length - 1"

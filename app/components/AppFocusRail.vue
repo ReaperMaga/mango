@@ -3,18 +3,16 @@ import { Network, Plus } from 'lucide-vue-next'
 import { useWorkspace } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
 import { displayStatus, hasUnreadResult, type Thread } from '~/types/chat'
-import { useOrchestrator } from '~/stores/orchestrator'
 import { orchestratorTabId } from '~/utils/orchestratorTabs'
-import { sidebarRun } from '~/utils/sidebar'
-import { runRipeness, runState } from '~/utils/orchestratorView'
-import { openOrchestrator, useOrchestratorWords } from '~/composables/orchestratorWords'
+import { listedRun, openRun, runLine, seatText } from '~/composables/projectRun'
+import { useOrchestratorWords } from '~/composables/orchestratorWords'
 
 /**
  * Focus mode's rail (AppWorkspace): on the window's ground at the left, in place of the sidebar. A
  * ripeness dot per chat of the active project that
  * is in play (what the sidebar's top section lists, plus the chat on screen), then New chat.
  * A project with the Orchestrator on gets its button first, in the colour of the
- * run's state. The team's chats stay off the rail (they would crowd it): only the one on screen sits under that
+ * run's state. The run's chats stay off the rail (they would crowd it): only the one on screen sits under that
  * button, so the rail still marks where you are.
  */
 const { t } = useI18n()
@@ -28,19 +26,20 @@ const chats = computed(() => {
   return threads.forProject(path).filter(c => c.status !== 'done' || c.id === current.value)
 })
 
-const orch = useOrchestrator()
-const { stateText, personaName } = useOrchestratorWords()
-const run = computed(() => ws.activeProjectPath ? sidebarRun(orch.current(ws.activeProjectPath), threads.tabs) : null)
-const runMark = computed(() => (run.value ? runState(run.value, orch.statsOf(run.value.id), !!orch.pausing[run.value.id]) : null))
+const { personaName } = useOrchestratorWords()
+const at = computed(() => (ws.activeProjectPath ? listedRun(ws.activeProjectPath)?.at ?? null : null))
+const run = computed(() => at.value && runLine(at.value))
+const RUN_INK: Record<string, string> = { running: 'is-run', waiting: 'is-wait', error: 'is-fail' }
 const orchCurrent = computed(() => !!ws.activeProjectPath && current.value === orchestratorTabId(ws.activeProjectPath))
-/** The team chat on screen, if any. */
+/** The run's chat on screen, if any. */
 const teamChat = computed(() => {
   const c = threads.byId(current.value)
   return c?.team && run.value && c.team.run === run.value.id ? c : null
 })
 function teamLabel(c: Thread) {
-  const p = run.value?.personas.find(x => x.id === c.team?.persona)
-  return t('shell.focusRail.chat', { title: personaName(p), status: t(`shell.status.${displayStatus(c)}`) })
+  const who = c.team!.persona
+  const title = at.value?.kind === 'slices' ? seatText(at.value.run, who) : personaName(at.value?.run.personas.find(x => x.id === who))
+  return t('shell.focusRail.chat', { title, status: t(`shell.status.${displayStatus(c)}`) })
 }
 
 function label(c: Thread) {
@@ -54,17 +53,17 @@ function newChat() {
 
 <template>
   <nav class="focus-rail" :aria-label="t('shell.focusRail.label')">
-    <template v-if="run && runMark">
+    <template v-if="at && run">
       <button
         type="button"
         class="focus-rail__btn focus-rail__chat focus-rail__orc"
         :class="{ 'is-current': orchCurrent }"
-        :aria-label="t('orchestrator.rail.button', { state: stateText(runMark) })"
+        :aria-label="t('orchestrator.rail.button', { state: run.state })"
         :aria-current="orchCurrent ? 'page' : undefined"
-        :title="t('orchestrator.rail.button', { state: stateText(runMark) })"
-        @click="openOrchestrator()"
+        :title="t('orchestrator.rail.button', { state: run.state })"
+        @click="openRun(at)"
       >
-        <Network aria-hidden="true" :class="{ 'is-run': runRipeness(runMark) === 'running', 'is-wait': runRipeness(runMark) === 'waiting', 'is-fail': runRipeness(runMark) === 'error' }" />
+        <Network aria-hidden="true" :class="RUN_INK[run.dot]" />
       </button>
       <button
         v-if="teamChat"

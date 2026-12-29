@@ -2,6 +2,7 @@
 import { useWorkspace } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
 import { useOrchestrator } from '~/stores/orchestrator'
+import { useSlices } from '~/stores/slices'
 import { useUpdater } from '~/stores/updater'
 import { useEnvironments } from '~/stores/environments'
 import { useBrowser } from '~/stores/browser'
@@ -35,7 +36,7 @@ onMounted(async () => {
   await win.start()
   await threads.load()
   // The Orchestrator's runs, after the chats their teams work in.
-  await useOrchestrator().load()
+  await Promise.all([useOrchestrator().load(), useSlices().load()])
   await ws.init()
   // Claim the open projects (a new window takes its project over from the window that had it).
   win.follow()
@@ -50,6 +51,7 @@ onMounted(async () => {
   await all
   loaded.value = true
   useOrchestrator().reopen()
+  useSlices().reopen()
 })
 
 useShortcuts()

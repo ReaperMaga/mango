@@ -4,6 +4,7 @@ import type { MenuItem } from '~/types/ui'
 import { useThreads } from '~/stores/threads'
 import { useWorkspace } from '~/stores/workspace'
 import { useOrchestrator } from '~/stores/orchestrator'
+import { openRun, projectRunAt, runLine, sliceAsking } from '~/composables/projectRun'
 import { titleOf } from '~/utils/orchestration'
 import { redactCredentials } from '~/utils/runRedaction'
 import { shortAgo, useNow } from '~/utils/time'
@@ -11,7 +12,8 @@ import { baseName } from '~/utils/paths'
 import UiRipenessDot from '~/components/ui/RipenessDot.vue'
 
 /**
- * What waits for the person, in every project: chats with an approval or a question, and runs with a decision.
+ * What waits for the person, in every project: chats with an approval or a question, and runs that need them. A run of
+ * slices opens its page, where that stands at the top; one of the earlier kind opens the dialog of its decisions.
  * One thing opens at once; several open a list first. Nothing is shown while nothing waits.
  */
 const { t } = useI18n()
@@ -20,12 +22,21 @@ const threads = useThreads()
 const orch = useOrchestrator()
 const now = useNow(30_000)
 
-/** Sub-agent chats belong to their parent's run. */
-const chats = computed(() => threads.threads.filter(c => !c.archived && !c.parentId && c.status === 'waiting'))
+/** Runs of slices in the projects open here. */
+const sliced = computed(() => ws.openProjects.flatMap((p) => {
+  const at = projectRunAt(p.path)
+  const line = at?.kind === 'slices' ? runLine(at, now.value) : null
+  return at?.kind === 'slices' && line?.needs ? [{ at, line, asking: sliceAsking(at.run).map(who => at.run.chats[who]!) }] : []
+}))
+/** Sub-agent chats belong to their parent's run, and what a run's chats ask is counted with the run. */
+const chats = computed(() => {
+  const counted = new Set(sliced.value.flatMap(x => x.asking))
+  return threads.threads.filter(c => !c.archived && !c.parentId && c.status === 'waiting' && !counted.has(c.id))
+})
 const runs = computed(() => orch.runs.filter(run => !run.archived)
   .map(run => ({ run, n: run.decisions?.filter(d => d.status === 'pending').length ?? 0 }))
   .filter(x => x.n))
-const count = computed(() => chats.value.length + runs.value.reduce((sum, x) => sum + x.n, 0))
+const count = computed(() => chats.value.length + runs.value.reduce((sum, x) => sum + x.n, 0) + sliced.value.reduce((sum, x) => sum + x.line.needs, 0))
 
 const projectName = (path: string) => ws.openProjects.find(p => p.path === path)?.name ?? baseName(path)
 function openChat(c: Thread) {
@@ -39,6 +50,12 @@ const items = computed<MenuItem[]>(() => [
     hint: `${t('shell.activity.decisions', n)} · ${projectName(run.projectPath)}`,
     icon: Dot,
     onSelect: () => showDecisionInbox(run.id),
+  })),
+  ...sliced.value.map(({ at, line }) => ({
+    label: line.title,
+    hint: `${line.text} · ${projectName(line.projectPath)}`,
+    icon: Dot,
+    onSelect: () => openRun(at),
   })),
   ...chats.value.map(c => ({
     label: chatTitle(c.title),

@@ -9,59 +9,36 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
   },
 }))
 
-import { patchRun } from '~/utils/runDraft'
-import { newDraft, readDraft, useRunDrafts } from './draft'
+import { newOrchestration } from '~/utils/orchestration'
+import { readDraft, useRunDrafts } from './draft'
 
 const path = 'env://h/dev/home/agent/shop'
-const D = { agent: 'claude' as const, model: 'opus', effort: 'high' }
+const old = (projectPath = path) => ({ run: { ...newOrchestration(projectPath, { agent: 'claude', model: 'opus' }), goal: 'Build it' }, pulls: true })
 const drafts = () => useRunDrafts.getState()
+async function read(text: string) {
+  useRunDrafts.setState({ ready: false, drafts: {} })
+  store.set('run-drafts.v1', text)
+  await useRunDrafts.persist.rehydrate()
+  expect(drafts().ready).toBe(true)
+}
 
 beforeEach(() => { store.clear(); useRunDrafts.setState({ drafts: {} }) })
 
-describe('the setup draft', () => {
-  it('starts as the desktop does: commits, goes on alone, driven in the environment in Full auto', () => {
-    const { run, pulls } = newDraft(path, D)
-    expect(run.settings).toMatchObject({ commit: true, unattended: true, where: 'environment', mode: 'auto' })
-    expect(run.defaults).toEqual(D)
-    expect(run.status).toBe('draft')
-    expect(pulls).toBe(false)
-  })
-
-  it('follows the defaults until somebody writes in it', () => {
-    drafts().ensure(path, { agent: 'claude', model: 'default' })
-    drafts().ensure(path, D)
-    expect(drafts().drafts[path]!.run.defaults).toEqual(D)
-    drafts().edit(path, run => patchRun(run, { goal: 'Build it' }, Date.now() + 5))
-    drafts().ensure(path, { agent: 'codex', model: 'default' })
-    expect(drafts().drafts[path]!.run).toMatchObject({ goal: 'Build it', defaults: D })
-  })
-
-  it('keeps one per project, across a restart, and drops it when it started', async () => {
-    drafts().ensure(path, D)
-    drafts().ensure(path + '2', D)
-    drafts().edit(path, run => patchRun(run, { goal: 'Build it' }))
-    drafts().setPulls(path, true)
-    await vi.waitFor(() => expect(store.get('run-drafts.v1')).toContain('"pulls":true'))
-    const saved = store.get('run-drafts.v1')!
-    useRunDrafts.setState({ drafts: {} })
-    store.set('run-drafts.v1', saved)
-    await useRunDrafts.persist.rehydrate()
-    expect(drafts().ready).toBe(true)
-    expect(drafts().drafts[path]).toMatchObject({ pulls: true, run: { goal: 'Build it' } })
+describe('a draft of the earlier kind left on the phone', () => {
+  it('is read, and dropped once its goal was taken over', async () => {
+    await read(JSON.stringify({ state: { drafts: { [path]: old(), [path + '2']: old(path + '2') } }, version: 0 }))
+    expect(drafts().drafts[path]!.run.goal).toBe('Build it')
     drafts().drop(path)
     expect(Object.keys(drafts().drafts)).toEqual([path + '2'])
+    await vi.waitFor(() => expect(Object.keys(JSON.parse(store.get('run-drafts.v1')!).state.drafts)).toEqual([path + '2']))
   })
 
-  it('starts from nothing when what was saved is broken', async () => {
-    const good = newDraft(path, D)
-    for (const bad of [null, 7, 'x', {}, { run: {} }, { run: { ...good.run, status: 'running' } }, { run: { ...good.run, personas: [] } },
-      { run: { ...good.run, projectPath: '/other' } }]) expect(readDraft(path, bad)).toBeNull()
-    expect(readDraft(path, good)?.run.id).toBe(good.run.id)
+  it('is none when what was saved is broken', async () => {
+    const { run } = old()
+    for (const bad of [null, 7, 'x', {}, { run: {} }, { run: { ...run, status: 'running' } }, { run: { ...run, projectPath: '/other' } }]) expect(readDraft(path, bad)).toBeNull()
+    expect(readDraft(path, { run })?.run.id).toBe(run.id)
     for (const text of ['{', '[]', '{"state":7,"version":0}', '{"state":{"drafts":[1,null]},"version":0}']) {
-      useRunDrafts.setState({ ready: false, drafts: {} })
-      store.set('run-drafts.v1', text)
-      await useRunDrafts.persist.rehydrate()
-      expect(drafts().ready).toBe(true)
+      await read(text)
       expect(drafts().drafts).toEqual({})
     }
   })

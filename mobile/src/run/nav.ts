@@ -22,6 +22,8 @@ export function useRunNav(path: string, id: string) {
       chat: (chat: string) => go('/chat/[id]', { id: chat }),
       run: (run: string) => go('/team', { path, id: run }),
       runs: () => go('/team', { path }),
+      /** The project's runs, with the ones put away unfolded. */
+      earlier: () => go('/team', { path, earlier: '1' }),
       setup: () => go('/team-setup', { path }),
     }
   }, [router, path, id])

@@ -1,5 +1,7 @@
 import { runUI } from '../runUI.ts'
 import { graphUI } from '../graphUI.ts'
+import { slices } from '../slices.ts'
+import { sliceStore } from '../sliceStore.ts'
 import { teamUI } from '../teamUI.ts'
 import { setupUI } from '../setupUI.ts'
 import type { Messages } from '../en/index.ts'
@@ -48,6 +50,8 @@ export const ru: Messages = {
   setupUI: setupUI.ru,
   runUI: runUI.ru,
   graphUI: graphUI.ru,
+  slices: slices.ru,
+  sliceStore: sliceStore.ru,
   teamUI: teamUI.ru,
   plugins,
   project,

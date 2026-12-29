@@ -1,5 +1,7 @@
 import { runUI } from '../runUI.ts'
 import { graphUI } from '../graphUI.ts'
+import { slices } from '../slices.ts'
+import { sliceStore } from '../sliceStore.ts'
 import { teamUI } from '../teamUI.ts'
 import { setupUI } from '../setupUI.ts'
 import { actions } from './actions.ts'
@@ -48,6 +50,8 @@ export const en = {
   setupUI: setupUI.en,
   runUI: runUI.en,
   graphUI: graphUI.en,
+  slices: slices.en,
+  sliceStore: sliceStore.en,
   teamUI: teamUI.en,
   plugins,
   project,

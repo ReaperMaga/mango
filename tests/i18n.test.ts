@@ -14,7 +14,7 @@ import { ru } from '../app/i18n/messages/ru/index.ts'
 import { graphScenarios, mockRunGraph } from '../app/utils/mockRunGraph.ts'
 import { normalizeOrchestration } from '../app/utils/orchestration.ts'
 import { projectRun } from '../app/utils/runGraph.ts'
-import { STAGES, WORKFLOWS } from '../app/utils/runWorkflow.ts'
+import { STAGES } from '../app/utils/runWorkflow.ts'
 
 type Tree = { [key: string]: string | Tree }
 const flatten = (tree: Tree, prefix = ''): Array<[string, string]> => Object.entries(tree).flatMap(([k, v]) =>
@@ -124,12 +124,12 @@ test('every key the code names exists', () => {
   }
 })
 
-/* These names are put together at run time (OrchestratorWorkflow's `stageName`), so the test above cannot see them. */
-test('every workflow and each of its stages has a name', () => {
+/* These names are put together at run time (`runStageNames.ts`), so the test above cannot see them. */
+test('every stage of a workflow has a name', () => {
   const stageKey = (type: string) => ['plan', 'fix', 'review'].includes(type) ? `${type}Stage` : type.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase())
   for (const [lang, { setupUI }] of Object.entries({ en, de, ru })) {
     const names = setupUI as Record<string, string>
-    for (const key of [...WORKFLOWS.map(w => w.id), ...STAGES.map(stageKey)]) assert.ok(names[key]?.trim(), `${lang}: setupUI.${key}`)
+    for (const key of STAGES.map(stageKey)) assert.ok(names[key]?.trim(), `${lang}: setupUI.${key}`)
   }
 })
 

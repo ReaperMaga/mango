@@ -1,8 +1,7 @@
 import type { Message, Thread } from '../types/chat.ts'
 import type { Orchestration } from '../types/orchestration.ts'
+import type { Choice, SliceRun, SliceSettings } from '../types/slices.ts'
 import { cleanExcerpt } from './orchestrationSource.ts'
-import { newOrchestration, newPersona } from './orchestration.ts'
-import { recordId, setWorkerGroups } from './runWorkflow.ts'
 
 export type ChatOrchestrator = 'off' | 'ask' | 'auto'
 export const chatAccess = (v: unknown): ChatOrchestrator => v === 'ask' || v === 'auto' ? v : 'off'
@@ -28,7 +27,7 @@ export function orchestrationRequest(text: string): string | null {
   return rest.replace(/^[\s:,.!–-]+/, '')
 }
 
-export function linkedRun(chat: Pick<Thread, 'id' | 'projectPath'>, run?: Orchestration | null) {
+export function linkedRun<R extends Pick<Orchestration, 'projectPath' | 'source'>>(chat: Pick<Thread, 'id' | 'projectPath'>, run?: R | null): R | null {
   return run?.projectPath === chat.projectPath && run.source?.kind === 'chat' && run.source.id === chat.id ? run : null
 }
 
@@ -45,19 +44,21 @@ export function chatContext(previous: Message[]) {
   return context.some(line => line.startsWith('user:')) ? context.join('\n\n').slice(-6500) : ''
 }
 
-/** A fresh run inherits the chat's model and permissions. Never reuse a configured draft. */
-export function chatRun(chat: Thread, goal: string) {
-  const { agent, model, effort, mode } = chat
-  const defaults = { agent, model, effort }
-  const run = newOrchestration(chat.projectPath, { ...defaults, mode })
-  run.source = { kind: 'chat', id: chat.id, title: cleanExcerpt(chat.title, 200), branch: chat.branch ?? undefined }
-  run.title = cleanExcerpt(goal.split('\n')[0]!, 100)
-  run.goal = goal
-  run.settings.commit = false
-  setWorkerGroups(run, [{ ...defaults, id: recordId('group'), count: 1 }])
-  const focus = /\b(ui|ux|sidebar|layout|design|oberfläche|seitenleiste|frontend)\b/i.test(goal) ? 'ui-ux' : 'code-quality'
-  run.personas.push(newPersona('reviewer', defaults, focus))
-  return run
+/** What a run of slices made from a chat starts with: its agent and model build, and its permissions hold. */
+export function sliceDraft(chat: Pick<Thread, 'id' | 'title' | 'branch' | 'agent' | 'model' | 'effort' | 'mode'>, goal: string, remote: boolean) {
+  const builder: Choice = { agent: chat.agent, model: chat.model ?? 'default', effort: chat.effort ?? null }
+  const mode: SliceSettings['mode'] = remote ? 'auto' : chat.mode === 'plan' ? 'ask' : chat.mode
+  return {
+    goal, title: cleanExcerpt(goal.split('\n')[0]!, 90), builder, mode,
+    source: { kind: 'chat' as const, id: chat.id, title: cleanExcerpt(chat.title, 200), branch: chat.branch ?? undefined },
+  }
+}
+
+/** `line`: the run in a few words, as the person reads it elsewhere. */
+export function sliceRunReport(run: SliceRun, line?: string) {
+  return JSON.stringify({ title: run.title, status: run.status, ...(line ? { now: line } : {}), slices: run.slices.filter(s => s.state !== 'dropped').length,
+    completed: run.slices.filter(s => s.state === 'merged').length,
+    result: cleanExcerpt(run.summary || '', 6000) })
 }
 
 export function chatRunReport(run: Orchestration) {

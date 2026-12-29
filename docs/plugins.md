@@ -815,7 +815,7 @@ before, so all windows share one: pass the refused token to get another, and nev
 
 ### Open a draft in Orchestrator
 
-Use `mango.orchestrator.label` for the localized menu action. Call `openDraft` when someone chooses it. Mango shows a preview, asks for a destination when needed and requires confirmation before appending to an existing draft. It never starts an agent, switches branches or publishes anything. Older hosts lack this API, so check for it first.
+Use `mango.orchestrator.label` for the localized menu action. Call `openDraft` when someone chooses it. An empty draft takes the text at once and opens. Mango asks first when it does not know the project, when the draft has a goal already, or when another run is in the way. It never starts an agent, switches branches or publishes anything. Older hosts lack this API, so check for it first.
 
 ```ts
 mango.orchestrator?.openDraft({

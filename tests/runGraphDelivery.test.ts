@@ -92,9 +92,7 @@ test('the CI node and the delivery details show the saved wait for the current c
   assert.equal(pending.limitMs, 60_000)
   assert.doesNotMatch(pending.failed.join(), /CANARY/)
   assert.equal(ciWaitView({ head }, 0), null)
-  // A draft offers the wait only when its goal asks for CI.
-  assert.equal(checksCi({ status: 'draft', goal: 'Fix the bug.\nGitHub checks must pass.', policy: undefined }), true)
-  assert.equal(checksCi({ status: 'draft', goal: 'Fix the bug', policy: undefined }), false)
+  assert.equal(checksCi({ policy: undefined }), false)
 })
 
 test('settings offer the CI wait only where the run checks CI, and delivery details and the panels show it', async () => {

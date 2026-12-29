@@ -1,42 +1,37 @@
-import { canDelegate, chatRun } from '~/utils/chatOrchestrator'
 import { defineStore } from 'pinia'
 import { observeLegacyDispatch, signalRunSave } from '~/composables/runSignals'
 import type { Attachment } from '~/types/chat'
 import type { WorkerGroup, Phase, PhaseTask, FeedbackItem, DecisionAction } from '~/types/orchestration'
-import type { RunSource } from '~/types/orchestrationSource'
-import { cleanExcerpt, normalizeSource } from '~/utils/orchestrationSource'
-import { canRecheck, nextJob, parseReviewers, requestRecheck, reviewerPrompt, waitingMessages } from '~/utils/orchestration'
-import { blankDraft, currentRun } from '~/utils/currentRun'
+import { cleanExcerpt } from '~/utils/orchestrationSource'
+import { canRecheck, nextJob, requestRecheck, waitingMessages } from '~/utils/orchestration'
+import { currentRun } from '~/utils/currentRun'
 import { resumable } from '~/utils/orchestratorView'
-import { setWorkerGroups, convertDraft, validateWorkflow } from '~/utils/runWorkflow'
+import { setWorkerGroups } from '~/utils/runWorkflow'
 import { enforcesReadOnly } from '~/utils/runCapabilities'
 import { editPlan, invalidate } from '~/utils/runDecisions'
-import { addRunPersona, applyRunDefaults, changeRunPersona, moveRunPersona, patchRun, removeRunPersona, setRunDefaults, setRunPush, setRunTracker, type OrchestrationPatch, type PersonaPatch } from '~/utils/runDraft'
+import { changeRunPersona, patchRun, setRunPush, type OrchestrationPatch, type PersonaPatch } from '~/utils/runDraft'
 import { runNote } from '~/utils/runDock'
 import { interrupted, LONG_WAITS, reopens } from '~/utils/runUnattended'
 import { applyInboxAction, runContext, observedChecks, type InboxPayload } from '~/utils/runInbox'
 import { matchingEvidence, observedResults, reusableEvidence, reusedResults, reuseNote, verifyCommands } from '~/utils/runEvidence'
 import { workspaceSession, type WorkspaceRequest } from '~/utils/workerWorktrees'
-import { useFiles } from '~/stores/files'
 import { useGit } from '~/stores/git'
 import type { AgentId, Message, ProviderId, Thread } from '~/types/chat'
 import { cliOf, isProvider } from '~/types/chat'
-import type { IssueRef, Orchestration, OrchestrationDefaults, OrchestrationNote, Persona, PersonaRole } from '~/types/orchestration'
+import type { IssueRef, Orchestration, OrchestrationNote, Persona } from '~/types/orchestration'
 import type { ChatRow } from '~/types/ipc'
 import type { LinkedItem } from '~/types/chat'
 import type { TrackerDeps } from '~/utils/orchestrationTracker'
 import { refreshHosting } from '~/composables/hostingStatus'
-import { managed, needsRepository, pinRepository, preparePolicy } from '~/utils/executionPolicy'
+import { managed, needsRepository, preparePolicy } from '~/utils/executionPolicy'
 import { orchestratorTabId } from '~/utils/orchestratorTabs'
 import { previewRepo } from '~/utils/mockWorkflow'
 import { mockJobOf } from '~/utils/mockTeam'
-import { useForge } from '~/stores/forge'
 import { useProviders } from '~/stores/providers'
 import {
-  type EnvironmentCheck, AFTER_PHASES, CASTING, MAX_TEAM, addMessage, canMessage, leadOf, liveMessagePrompt, demoOrchestration, newOrchestration, normalizeOrchestration, repoText,
-  type TrackerState,
-  pause as pauseRun, personaOf, repairPrompt, resume as resumeRun, startRun, statsOf as statsOfRun,
-  jobInput, withGoalAttachments, systemPromptFor, teamProblems, titleOf, type OrchestrationStats, type PersonaTemplate, type TeamProblem,
+  type EnvironmentCheck, AFTER_PHASES, addMessage, canMessage, leadOf, liveMessagePrompt, demoOrchestration, normalizeOrchestration, repoText,
+  pause as pauseRun, personaOf, resume as resumeRun, statsOf as statsOfRun, jobInput, withGoalAttachments, systemPromptFor, teamProblems, titleOf,
+  type OrchestrationStats,
 } from '~/utils/orchestration'
 import { interruptAttempts, observeAnswer, type TurnObserver } from '~/utils/runObservations'
 import { createControl, drive, drivenRuns, noteText, type Control, type DriveEnd, type TurnResult } from '~/utils/orchestrationEngine'
@@ -48,6 +43,7 @@ import { seedMockIssues } from '~/composables/mockGithub'
 import { seedDemoScreens } from '~/utils/demoScreens'
 import { notifyRun } from '~/composables/notify'
 import { t } from '~/i18n'
+import { readSavedRuns } from '~/utils/savedRuns'
 import { attachRemoteRuns, flushDriver, noteRunsSaved, runsReadable, syncRunsOf } from '~/utils/remoteRuns'
 import { ENVIRONMENT } from '~/utils/sharedRuns'
 import { envOf } from '~/utils/envShared'
@@ -56,12 +52,12 @@ import { askTarget } from '~/utils/runWorkspace'
 
 /**
  * The Orchestrator: per project, a team of personas that builds software from a goal (`utils/orchestration.ts`
- * holds the logic and the state machine, `types/orchestration.ts` the record). This store keeps the runs, edits
- * drafts, and runs the engine: it sends each job's prompt into the persona's chat, waits for the turn, parses
+ * holds the logic and the state machine, `types/orchestration.ts` the record). This store keeps the runs of that
+ * kind (new ones are `stores/slices.ts`'s) and runs the engine: it sends each job's prompt into the persona's chat, waits for the turn, parses
  * the reply and applies it.
  *
  * What may change when:
- * - `draft`: everything (title, goal, settings, the team).
+ * - `draft`: nothing. What is written in one goes into a new run's draft (`OrchestratorPane.vue`).
  * - `paused` and `failed`: the title, the settings (lowering `reviewRounds` closes phases that are then finished, see
  *   `settle`), and a persona's name, focus, brief, agent, model and effort. Not the goal (the plan was made for it)
  *   and not the team's make-up (roles, adding, removing): tasks and review rounds refer to its personas.
@@ -76,19 +72,6 @@ export interface OutboxMessage { id: string; text: string; at: number; goal?: tr
 export type { OrchestrationPatch, PersonaPatch }
 
 /**
- * Whether a project can plan on GitHub (`trackerState`). `repo`: its GitHub repository (`owner/repo`, or `host/owner/repo`
- * off github.com) when it has one. `canCreate`: with `no-repo`, a repository can be made for it here (`createRepository`):
- * it has no remote named `origin` (or is no git repository yet); false when a remote points somewhere Mango cannot plan on.
- * `detail`: for `error`, why (in the person's language).
- */
-export interface TrackerInfo {
-  state: TrackerState
-  repo?: string
-  canCreate?: boolean
-  detail?: string
-}
-
-/**
  * What a project's environment has for a run driven there (`coordinatorState`): `checking` until `checkCoordinator` has
  * answered, `ready` with what it found (`check`; what is missing shows as `teamProblems`), `error` when it could not be
  * looked at (`detail`, in the person's language), `local` for a project on this computer.
@@ -99,20 +82,6 @@ export interface CoordinatorInfo {
   detail?: string
 }
 
-/** What `createRepository` answers. `problem` with `ok: true`: made, but the first push from a remote project's environment failed (what to do). */
-export type CreateRepositoryResult = { ok: true; repo: string; url: string; problem?: string } | { ok: false; problem: string }
-
-/** What `generateTeam` takes. `merge`: `replace` the team (the default), or `add` the generated personas to it (its lead stays the one). */
-export interface GenerateTeamOptions {
-  attachments?: Attachment[]
-  description: string
-  count: number
-  agent: AgentId
-  model: string
-  effort?: string | null
-  merge?: 'replace' | 'add'
-}
-
 /*
  * The engine's state in this window (not reactive, not saved): each driven run's Pause/Stop control and the chats whose
  * job turn has started. `drivenRuns` (utils/orchestrationEngine.ts) lists the runs driven here.
@@ -120,7 +89,7 @@ export interface GenerateTeamOptions {
  * Windows (`stores/windows.ts`): every window reads every run, but a run is driven and saved only by the window that
  * owns its project (`mayWrite`), and its project cannot move to another window while it is driven (its chats count
  * as busy, `threads.isBusyChat`), so two windows never drive one run and a window never overwrites one being driven
- * elsewhere. Start, Resume and team generation read the saved runs again first (`load`: a newer saved copy wins).
+ * elsewhere. Resume reads the saved runs again first (`load`: a newer saved copy wins).
  */
 const controls = new Map<string, Control>()
 const startedChats = new Map<string, Set<string>>()
@@ -128,8 +97,6 @@ const startedChats = new Map<string, Set<string>>()
 const handed = new Set<string>()
 /** Each turn result's chat messages, for the checks it did or did not run (`reusedResults`). */
 const turnsOf = new WeakMap<TurnResult, Message[]>()
-/** The "Team setup" chat whose turn is writing a run's team now. */
-const casting = new Map<string, string>()
 
 /*
  * Saving (`orchestrations_save`, a table in the chat history's SQLite file): debounced and incremental, as chats are
@@ -142,8 +109,6 @@ const importedCopies = new Map<string, string>()
 const saveErrors = new Set<string>()
 /** Runs deleted in this window: only those rows are deleted. */
 const removed = new Set<string>()
-/** How long opening the Orchestrator waits for the environment's runs before it makes a draft. */
-const LOOK_MS = 8000
 let sweep = false
 let timer: ReturnType<typeof setTimeout> | null = null
 let queue: Promise<void> = Promise.resolve()
@@ -164,21 +129,10 @@ const mayWrite = (o: Orchestration) => owns(o) && !useOrchestrator().elsewhere[o
 
 export const useOrchestrator = defineStore('orchestrator', {
   state: () => ({
-    suggestions: {} as Record<string, Persona[]>,
     startErrors: {} as Record<string, string>,
     runs: [] as Orchestration[],
-    /** Run ids whose team is being generated (`generateTeam`). */
-    generating: {} as Record<string, boolean>,
-    /** Projects whose environment is asked for runs before a draft is made (`enable`), by path. */
-    looking: {} as Record<string, boolean>,
     /** Run ids asked to pause: no new job starts, and the run is paused once the turns still going have ended. */
     pausing: {} as Record<string, boolean>,
-    /** Why the last `generateTeam` of a run failed, in the person's language; cleared when another starts. */
-    generateError: {} as Record<string, string>,
-    /** By project path: whether it can plan on GitHub, as last checked (`checkTracker`). */
-    trackers: {} as Record<string, TrackerInfo>,
-    /** Where gh's account can make a repository (`repoOwners`): null until read. `error`: why the last read failed. */
-    owners: { list: null as string[] | null, loading: false, error: null as string | null },
     loaded: false,
     /**
      * Runs of remote projects that another computer drives now (`utils/remoteRuns.ts`): shown as running, with nothing to
@@ -227,10 +181,6 @@ export const useOrchestrator = defineStore('orchestrator', {
     },
     archivedFor: s => (path: string): Orchestration[] =>
       s.runs.filter(o => o.projectPath === path && o.archived).sort((a, b) => b.createdAt - a.createdAt),
-    /** The project has the Orchestrator on: a run that is not archived. */
-    isOn(): (path: string) => boolean {
-      return path => !!this.current(path)
-    },
     /** The team's chats that exist, in the team's order. */
     chatsOf(): (id: string) => Thread[] {
       return (id) => {
@@ -245,7 +195,7 @@ export const useOrchestrator = defineStore('orchestrator', {
     canSettleTeam(): (id: string) => boolean {
       return (id) => {
         const o = this.byId(id)
-        if (!o || o.archived || o.status === 'draft' || o.status === 'running' || this.generating[id]
+        if (!o || o.archived || o.status === 'draft' || o.status === 'running'
           || this.inEnvironment[id] || !mayWrite(o)) return false
         const chats = this.chatsOf(id)
         return chats.some(c => !c.archived) && !chats.some(isBusy)
@@ -259,14 +209,6 @@ export const useOrchestrator = defineStore('orchestrator', {
         return o ? statsOfRun(o, this.chatsOf(id).map(t => threads.shown(t))) : null
       }
     },
-    problemsOf(): (id: string) => TeamProblem[] {
-      return (id) => {
-        const o = this.byId(id)
-        return o ? teamProblems(o, { tracker: this.trackerState(o.projectPath).state, environment: this.coordinatorState(o.projectPath).check ?? null, remoteProviders: useProviders().remoteIds }) : []
-      }
-    },
-    /** Whether the project can plan on GitHub, as last checked; `checking` until `checkTracker` has answered. */
-    trackerState: s => (projectPath: string): TrackerInfo => s.trackers[projectPath] ?? { state: 'checking' },
     /** Messages on their way to the run's coordinator, without those its saved copy already has. */
     outboxOf(): (id: string) => OutboxMessage[] {
       return (id) => {
@@ -282,15 +224,6 @@ export const useOrchestrator = defineStore('orchestrator', {
       return (id) => {
         const o = this.byId(id)
         return !!o && canMessage(o) && (!!this.inEnvironment[id] || !this.elsewhere[id])
-      }
-    },
-    /** The lead's chat has a turn going now: Steer now can reach it. */
-    leadWorking(): (id: string) => boolean {
-      return (id) => {
-        const o = this.byId(id)
-        const lead = o ? leadOf(o) : undefined
-        const chat = lead ? useThreads().byId(o!.chats[lead.id]) : null
-        return !!chat && o!.status === 'running' && isBusy(chat)
       }
     },
     /** The run's note (why it paused or failed) in the person's language, or null when it has none. */
@@ -323,37 +256,10 @@ export const useOrchestrator = defineStore('orchestrator', {
   },
 
   actions: {
-    /** A source import is draft-only and does not change delivery or publication preferences. */
-    importDraft(projectPath: string, input: { title: string; goal: string; source: RunSource; attachments?: Attachment[] }, appendToId?: string): boolean {
-      const current = this.current(projectPath)
-      const source = normalizeSource(input.source)
-      if (!projectPath || !source || !input.goal.trim() || appendToId && current?.id !== appendToId) return false
-      if (current && (current.status !== 'draft' || this.generating[current.id] || !mayWrite(current)
-        || !appendToId && (current.goal.trim() || current.title.trim() || current.goalAttachments?.length || current.source))) return false
-      const goal = [current?.goal.trim(), input.goal.trim()].filter(Boolean).join('\n\n')
-      const files = [...new Map([...(current?.goalAttachments ?? []), ...(input.attachments ?? [])].map(f => [f.id, f])).values()]
-      if (files.length > 10 || goal.length > 20000) return false
-      const draft = current ?? this.newRun(projectPath)
-      return this.update(draft.id, { title: draft.title || input.title, goal, source, goalAttachments: files })
-    },
 
-    setGroups(id: string, groups: WorkerGroup[], convert = false): boolean {
+    setGroups(id: string, groups: WorkerGroup[]): boolean {
       const o = this.byId(id)
-      if (!o || !mayWrite(o) || this.generating[id] || !(convert ? convertDraft(o, groups) : setWorkerGroups(o, groups))) return false
-      o.updatedAt = Date.now()
-      this.persist(id)
-      return true
-    },
-
-    setWorkerGroups(id: string, groups: WorkerGroup[]) { return this.setGroups(id, groups) },
-
-    setReviewers(id: string, reviewers: Persona[]): boolean {
-      const o = this.byId(id)
-      if (!o || !mayWrite(o) || o.status !== 'draft' || reviewers.length >= MAX_TEAM || reviewers.some(p => p.role !== 'reviewer')) return false
-      const next = [...o.personas.filter(p => p.role !== 'reviewer'), ...reviewers]
-      if (new Set(next.map(p => p.id)).size !== next.length) return false
-      o.personas = next
-      delete this.suggestions[id]
+      if (!o || !mayWrite(o) || !setWorkerGroups(o, groups)) return false
       o.updatedAt = Date.now()
       this.persist(id)
       return true
@@ -434,77 +340,7 @@ export const useOrchestrator = defineStore('orchestrator', {
       return true
     },
 
-    /** Only the project window can create a run. An agent cannot choose a project or replace another draft. */
-    fromChat(chat: Thread, goal: string, attachments: Attachment[] = [], context?: string) {
-      const ws = useWorkspace()
-      if (ws.chatOrchestrator === 'off' || !canDelegate(chat)) throw new Error(t('agents.orch.disabled'))
-      if (goal.length > 20000) throw new Error(t('agents.orch.long'))
-      if (!goal || attachments.length > 10) throw new Error(t('agents.orch.goal'))
-      const run = chatRun(chat, goal)
-      if (context) run.chatContext = context
-      if (!this.loaded || !owns(run) || !ws.openProjects.some(p => p.path === chat.projectPath))
-        throw new Error(t('agents.orch.window'))
-      const open = this.forProject(chat.projectPath)
-      if (open.some(o => o.status !== 'done' || !mayWrite(o)) || this._shelve(chat.projectPath))
-        throw new Error(t('agents.orch.conflict'))
-      run.goalAttachments = attachments.map(a => ({ ...a }))
-      this.runs.push(run)
-      this.persist(run.id)
-      return this.byId(run.id)!
-    },
-
-    /**
-     * Turns the Orchestrator on for a project: its current run, or a new draft. A remote project's environment is asked
-     * first (for `LOOK_MS` at most): it may hold a run another computer made that was not read here yet.
-     */
-    async enable(projectPath: string): Promise<void> {
-      if (this.looking[projectPath] || this.current(projectPath)) return
-      if (envOf(projectPath)) {
-        this.looking[projectPath] = true
-        let timeout: ReturnType<typeof setTimeout> | undefined
-        try {
-          await Promise.race([syncRunsOf(projectPath).catch(() => {}), new Promise<void>((done) => { timeout = setTimeout(done, LOOK_MS) })])
-        } finally {
-          clearTimeout(timeout)
-          delete this.looking[projectPath]
-        }
-      }
-      if (!this.current(projectPath)) this.newRun(projectPath)
-    },
-
-    /**
-     * A project shows one run: before another takes its place, the ones in view are put away (archived; a draft
-     * nobody wrote in is dropped). A run that is working cannot be put away: it is returned, and stays the one shown.
-     */
-    _shelve(projectPath: string): Orchestration | null {
-      const open = this.runs.filter(o => o.projectPath === projectPath && !o.archived)
-      const working = open.find(o => o.status === 'running' || drivenRuns.has(o.id) || this.generating[o.id])
-      if (working) return working
-      for (const o of open) {
-        if (blankDraft(o)) this.remove(o.id)
-        else this.archive(o.id)
-      }
-      return null
-    },
-
-    /** A new draft for the project (with only the lead), on the project's chat defaults and mode. */
-    newRun(projectPath: string): Orchestration {
-      const working = this._shelve(projectPath)
-      if (working) return working
-      const defaults = useThreads().defaultsFor(projectPath)
-      const ws = useWorkspace()
-      const mode = ws.projectPrefs[projectPath]?.mode ?? ws.defaultMode
-      const o = newOrchestration(projectPath, { agent: defaults.agent, model: defaults.model, effort: defaults.effort, mode })
-      o.settings.unattended = true
-      this.runs.push(o)
-      this.persist(o.id)
-      return this.byId(o.id) ?? o
-    },
-
-    /**
-     * Title, goal and settings, as far as the run's status allows (see the top of the file). False when nothing could
-     * change. Planning on GitHub is not a setting here: `setTracker`, while a draft only.
-     */
+    /** Title and settings, as far as the run's status allows (see the top of the file). False when nothing could change. */
     update(id: string, patch: OrchestrationPatch): boolean {
       const o = this.byId(id)
       if (!o || !mayWrite(o) || !patchRun(o, patch)) return false
@@ -512,15 +348,7 @@ export const useOrchestrator = defineStore('orchestrator', {
       return true
     },
 
-    /** Adds a persona (drafts only), optionally from a template. The second lead is refused: a team has one. */
-    addPersona(id: string, role: PersonaRole, template?: string | PersonaTemplate): Persona | null {
-      const o = this.byId(id)
-      const p = o && mayWrite(o) ? addRunPersona(o, role, template, () => useThreads().defaultsFor(o.projectPath)) : null
-      if (p) this.persist(id)
-      return p
-    },
-
-    /** Edits a persona. The role changes only in a draft; nothing changes while running or done. */
+    /** Edits a persona. Nothing changes while running or done. */
     updatePersona(id: string, personaId: string, patch: PersonaPatch): boolean {
       const o = this.byId(id)
       if (!o || !mayWrite(o) || !changeRunPersona(o, personaId, patch)) return false
@@ -528,123 +356,9 @@ export const useOrchestrator = defineStore('orchestrator', {
       return true
     },
 
-    /** Removes a persona (drafts only). */
-    removePersona(id: string, personaId: string): boolean {
-      const o = this.byId(id)
-      if (!o || !mayWrite(o) || !removeRunPersona(o, personaId)) return false
-      this.persist(id)
-      return true
-    },
-
-    /** Moves a persona to `index` in the team's order (any status: the order is only how it is shown and listed). */
-    movePersona(id: string, personaId: string, index: number) {
-      const o = this.byId(id)
-      if (o && moveRunPersona(o, personaId, index)) this.persist(id)
-    },
-
-    /** Replaces the whole team (drafts only): a generated one, or a template team. */
-    setTeam(id: string, personas: Persona[]): boolean {
-      const o = this.byId(id)
-      if (!o || o.status !== 'draft') return false
-      if (o.format || !mayWrite(o)) return false
-      o.personas = personas
-      o.chats = {}
-      o.updatedAt = Date.now()
-      this.persist(id)
-      return true
-    },
-
     setPush(id: string, on: boolean) {
       const o = this.byId(id)
       if (o && setRunPush(o, on)) this.persist(id)
-    },
-
-    /** Plan on GitHub (or not): only while the run is a draft. Turning it on checks the project (`checkTracker`). */
-    setTracker(id: string, on: boolean): boolean {
-      const o = this.byId(id)
-      if (!o || !mayWrite(o) || !setRunTracker(o, on)) return false
-      if (on) void this.checkTracker(o.projectPath)
-      this.persist(id)
-      return true
-    },
-
-    /**
-     * Whether `projectPath` can plan on GitHub, read again (`trackers`, `trackerState`): its repository from its git remotes
-     * (`gh_repo_link`; a remote project's from the remotes there), then gh on this computer, installed and signed in to its
-     * host. A project with no GitHub repository says whether one can be made for it (`canCreate`).
-     */
-    async checkTracker(projectPath: string): Promise<TrackerInfo> {
-      let info: TrackerInfo
-      try {
-        const link = await call('gh_repo_link', { path: projectPath })
-        if (link?.provider === 'gitlab') info = { state: 'not-github' }
-        else if (!link) {
-          // No forge remote: a repository can be made unless a remote named origin is there (pointing elsewhere).
-          let remotes: string[] = []
-          try { remotes = (await call('git_branch_list', { path: projectPath })).remotes } catch { /* not a git repository yet */ }
-          info = { state: 'no-repo', canCreate: !remotes.includes('origin') }
-        } else {
-          const repo = repoText(link)
-          const gh = (await refreshHosting())?.find(c => c.id === 'gh')
-          if (!gh) info = { state: 'error', repo, detail: t('orchestrator.engine.github.checkFailed', { detail: 'gh' }) }
-          else if (!gh.installed) info = { state: 'no-gh', repo }
-          else if (!gh.accounts.some(a => a.ok && a.host.toLowerCase() === link.host.toLowerCase())) info = { state: 'signed-out', repo }
-          else info = { state: 'ready', repo }
-        }
-      } catch (e) {
-        info = { state: 'error', detail: t('orchestrator.engine.github.checkFailed', { detail: errorWords(e) }) }
-      }
-      this.trackers[projectPath] = info
-      return info
-    },
-
-    /** Where gh's account can make a GitHub repository: its login first, then its organisations (`owners` holds them too). */
-    async repoOwners(): Promise<string[]> {
-      this.owners.loading = true
-      try {
-        const list = await call('gh_owners', {})
-        this.owners.list = list
-        this.owners.error = null
-        return list
-      } catch (e) {
-        this.owners.error = t('orchestrator.engine.github.ownersFailed', { detail: errorWords(e) })
-        return this.owners.list ?? []
-      } finally {
-        this.owners.loading = false
-      }
-    },
-
-    /**
-     * Makes a GitHub repository for the project (local or in an environment) and makes it the project's `origin`
-     * (`gh_repo_create`), then reads the project again (`trackerState`, the forge and git). Only ever from the person's
-     * own click: nothing in Mango calls it by itself.
-     */
-    async createRepository(projectPath: string, opts: { owner: string; name: string; private: boolean }): Promise<CreateRepositoryResult> {
-      try {
-        const made = await call('gh_repo_create', { path: projectPath, owner: opts.owner, name: opts.name, private: opts.private })
-        await this.checkTracker(projectPath)
-        void useForge().read(projectPath)
-        void import('~/stores/git').then(m => m.refreshGit(projectPath)).catch(() => {})
-        return { ok: true, repo: made.repo, url: made.url, ...(made.problem ? { problem: made.problem } : {}) }
-      } catch (e) {
-        return { ok: false, problem: t('orchestrator.engine.github.createFailed', { detail: errorWords(e) }) }
-      }
-    },
-
-    /** What new personas start on (drafts only). */
-    setDefaults(id: string, defaults: OrchestrationDefaults): boolean {
-      const o = this.byId(id)
-      if (!o || !setRunDefaults(o, defaults)) return false
-      this.persist(id)
-      return true
-    },
-
-    /** Puts every persona on the run's defaults (where personas may be edited: draft, paused, failed). */
-    applyDefaults(id: string): boolean {
-      const o = this.byId(id)
-      if (!o || !applyRunDefaults(o)) return false
-      this.persist(id)
-      return true
     },
 
     /** Only change sidebar marks. A paused or failed run keeps its outcome and can still resume. */
@@ -680,7 +394,7 @@ export const useOrchestrator = defineStore('orchestrator', {
     remove(id: string, opts: { removeChats?: boolean } = {}): boolean {
       const at = this.runs.findIndex(o => o.id === id)
       const o = this.runs[at]
-      if (!o || o.status === 'running' || drivenRuns.has(id) || this.generating[id]) return false
+      if (!o || o.status === 'running' || drivenRuns.has(id)) return false
       // The team's chats: deleted with it, or kept as ordinary chats. One the person is busy in is kept.
       const threads = useThreads()
       // Its team's chats are not all here yet: it goes with them, once they are.
@@ -693,8 +407,6 @@ export const useOrchestrator = defineStore('orchestrator', {
         else if (chat.team) { delete chat.team; threads.persist(chatId) }
       }
       this.runs.splice(at, 1)
-      delete this.generating[id]
-      delete this.generateError[id]
       delete this.pausing[id]
       removed.add(id)
       this.persist(id)
@@ -703,8 +415,10 @@ export const useOrchestrator = defineStore('orchestrator', {
 
     /** The browser preview's sample: a run in the middle of its third phase. */
     loadDemo(projectPath: string): Orchestration {
-      const working = this._shelve(projectPath)
+      const open = this.runs.filter(o => o.projectPath === projectPath && !o.archived)
+      const working = open.find(o => o.status === 'running' || drivenRuns.has(o.id))
       if (working) return working
+      for (const o of open) if (o.status === 'draft') this.remove(o.id); else this.archive(o.id)
       const now = Date.now()
       const o = demoOrchestration(projectPath, now)
       o.id = `o-demo-${now.toString(36)}`
@@ -731,17 +445,17 @@ export const useOrchestrator = defineStore('orchestrator', {
     },
 
     // ------------------------------------------------------------------------------------------------
-    // The engine's part: loading and saving, generating a team, and driving runs (`utils/orchestrationEngine.ts`).
+    // The engine's part: loading and saving, and driving runs (`utils/orchestrationEngine.ts`).
 
     /**
      * Reads the saved runs (through `normalizeOrchestration`, so a run saved as running comes back paused) and starts
-     * saving. Read again later (Start, Resume, generating), a saved copy newer than the one here replaces it, unless
+     * saving. Read again later (Resume), a saved copy newer than the one here replaces it, unless
      * this window drives that run.
      */
     async load() {
       let rows: string[] = []
       try {
-        rows = await call('orchestrations_load', {})
+        rows = await readSavedRuns('runs')
       } catch (e) {
         console.error('Mango could not read the orchestrations:', e)
       }
@@ -822,7 +536,7 @@ export const useOrchestrator = defineStore('orchestrator', {
     /** Runs deleted in their environment (by another computer): gone here too, their team's chats kept as they are. */
     _dropRemote(ids: string[]) {
       for (const id of ids) {
-        if (drivenRuns.has(id) || this.generating[id]) continue
+        if (drivenRuns.has(id)) continue
         const at = this.runs.findIndex(o => o.id === id)
         if (at < 0) continue
         this.runs.splice(at, 1)
@@ -902,110 +616,6 @@ export const useOrchestrator = defineStore('orchestrator', {
         },
       ))
       return queue
-    },
-
-    /**
-     * Has an agent write a team for the user's description (`teamPrompt`, `parseTeam`, one repair ask) in the run's
-     * "Team setup" chat (persona id `casting`, so the person can read what was asked and answered), then replaces the
-     * team with it or adds it (`opts.merge`; the team keeps exactly one lead, and at most `MAX_TEAM`). While it runs,
-     * `generating[id]` is true. False when it failed, with the reason in `generateError[id]` (nothing changed then).
-     */
-    async generateTeam(id: string, opts: GenerateTeamOptions): Promise<boolean> {
-      if (this.generating[id]) return false
-      await useThreads().whenLoaded()
-      await this.load()
-      const o = this.byId(id)
-      if (!o) return false
-      const failWith = (reason: string) => { this.generateError[id] = reason; return false }
-      if (o.status !== 'draft' || !mayWrite(o)) return failWith(t('orchestrator.engine.generate.notDraft'))
-      if (opts.merge === 'add' && o.personas.filter(p => p.role !== 'worker').length >= MAX_TEAM) return failWith(t('orchestrator.engine.generate.full'))
-      delete this.suggestions[id]
-      delete this.generateError[id]
-      this.generating[id] = true
-      try {
-        const threads = useThreads()
-        const want = { title: t('orchestrator.engine.castingTitle'), agent: opts.agent, model: opts.model, effort: opts.effort ?? null, mode: 'ask' as const }
-        let chat = threads.byId(o.chats[CASTING])
-        if (chat?.team?.run !== o.id) chat = null
-        if (!chat) chat = threads.createTeamChat(o.projectPath, { run: o.id, persona: CASTING, ...want })
-        else threads.syncTeamChat(chat.id, want)
-        o.chats[CASTING] = chat.id
-        this.persist(id)
-        const chatId = chat.id
-        const ask = async ({ prompt, attachments }: ReturnType<typeof withGoalAttachments>) => {
-          try {
-            return await threads.runJob(chatId, prompt, { attachments, onStart: () => casting.set(id, chatId) })
-          } finally {
-            casting.delete(id)
-          }
-        }
-        // The writer is the dialog's pick; the personas it writes start on the run's defaults.
-        const defaults = o.defaults ?? { agent: opts.agent, model: opts.model, effort: opts.effort ?? null }
-        const read = (r: TurnResult) => parseReviewers(r.text, defaults) ?? (r.full ? parseReviewers(r.full, defaults) : null)
-        const failed = (r: TurnResult) => failWith(r.status === 'stopped'
-          ? t('orchestrator.engine.generate.stopped')
-          : r.error ? t('orchestrator.engine.generate.failed', { detail: r.error }) : t('orchestrator.engine.generate.failedPlain'))
-        const files = opts.attachments ?? o.goalAttachments ?? []
-        if (files.length > 10) return failWith(t('orchestrator.engine.generate.full'))
-        const brief = opts.description.trim() || o.goal.trim()
-        let r = await ask(withGoalAttachments({ ...o, goalAttachments: files }, reviewerPrompt(brief, opts.count)))
-        if (r.status !== 'done') return failed(r)
-        let team = read(r)
-        if (!team) {
-          r = await ask({ prompt: repairPrompt('mango-team') })
-          if (r.status !== 'done') return failed(r)
-          team = read(r)
-        }
-        if (!team) return failWith(t('orchestrator.engine.generate.unreadable'))
-        const now = this.byId(id)
-        if (!now || now.status !== 'draft') return failWith(t('orchestrator.engine.generate.notDraft'))
-        this.suggestions[id] = team.slice(0, Math.min(11, Math.max(1, opts.count)))
-        return true
-      } finally {
-        delete this.generating[id]
-      }
-    },
-
-    /**
-     * Starts a draft that has no `teamProblems` (anything else is refused, unchanged). Resolves once it runs: the team
-     * works in the background, and the run's status says how it goes.
-     */
-    async start(id: string) {
-      await useThreads().whenLoaded()
-      await this.load()
-      await this._syncRemote(id)
-      const first = this.byId(id)
-      if (!first || first.status !== 'draft' || !mayWrite(first)) return
-      delete this.startErrors[id]
-      if (!first.format && first.personas.some(p => p.role === 'worker')) {
-        this.startErrors[id] = 'Review the worker groups before converting this draft.'
-        return
-      }
-      if (!first.format && !convertDraft(first, [])) return
-      if (first.settings.planFirst && !enforcesReadOnly(leadOf(first)) ||
-        first.workflow?.readOnly && first.personas.some(p => !enforcesReadOnly(p))) {
-        this.startErrors[id] = 'Choose Codex for read-only planning and read-only workflow participants.'
-        return
-      }
-      if (first.workflow && !validateWorkflow(first.workflow)) {
-        this.startErrors[id] = 'Review the workflow stages before starting.'
-        return
-      }
-      if (first.settings.workspace && first.settings.workspace !== 'shared' && first.workerGroups?.length) {
-        try {
-          await this._workspace(first, { op: 'preflight', run: id, phase: 'preflight' })
-        } catch (e) { this.startErrors[id] = errorWords(e); return }
-      }
-      // Planning on GitHub: the project is checked again now, and the run keeps the repository it starts on.
-      if (first?.status === 'draft' && mayWrite(first)) preparePolicy(first)
-      const tracker = first && needsRepository(first) ? await this.checkTracker(first.projectPath) : null
-      if (first?.settings.where === 'environment') return this._handOver(id, 'start')
-      const o = this.byId(id)
-      if (!o || o.status !== 'draft' || teamProblems(o, { tracker: tracker?.state, remoteProviders: useProviders().remoteIds }).length || drivenRuns.has(id) || this.generating[id] || !mayWrite(o)) return
-      if (tracker?.repo) pinRepository(o, tracker.repo)
-      startRun(o)
-      this.persist(id)
-      void this._drive(id)
     },
 
     /**
@@ -1089,7 +699,7 @@ export const useOrchestrator = defineStore('orchestrator', {
       }
     },
 
-    /** Goes on from the record (`resume`, then the same loop as `start`), after a pause, a stop, a failure or a restart. */
+    /** Goes on from the record (`resume`, then `_drive`), after a pause, a stop, a failure or a restart. */
     async resume(id: string, recheck = false) {
       await useThreads().whenLoaded()
       await this.load()
@@ -1140,13 +750,13 @@ export const useOrchestrator = defineStore('orchestrator', {
       if (!o || o.archived || (o.status !== 'paused' && o.status !== 'failed') || drivenRuns.has(id) || !mayWrite(o)) return
       if (recheck ? !canRecheck(o) : !resumable(o, nextJob(o))) return
       preparePolicy(o)
-      if (o.settings.where === 'environment') return this._handOver(id, 'resume', recheck)
+      if (o.settings.where === 'environment') return this._handOver(id, recheck)
       const at = o.updatedAt
       if (needsRepository(o)) {
-        const link = await this.checkTracker(o.projectPath)
-        if (link.state === 'ready' && link.repo) {
-          if (o.tracker) o.tracker.repo = link.repo
-          if (o.policy) o.policy.origin = link.repo
+        const repo = await this._repository(o.projectPath)
+        if (repo) {
+          if (o.tracker) o.tracker.repo = repo
+          if (o.policy) o.policy.origin = repo
         }
         if ((o.status !== 'paused' && o.status !== 'failed') || drivenRuns.has(id) || !mayWrite(o)) return
       }
@@ -1156,12 +766,22 @@ export const useOrchestrator = defineStore('orchestrator', {
       void this._drive(id)
     },
 
+    /**
+     * The project's GitHub repository (`owner/repo`, or `host/owner/repo` off github.com), read from its git remotes: null
+     * unless gh on this computer is signed in to its host.
+     */
+    async _repository(projectPath: string): Promise<string | null> {
+      try {
+        const link = await call('gh_repo_link', { path: projectPath })
+        if (!link || link.provider === 'gitlab') return null
+        const gh = (await refreshHosting())?.find(c => c.id === 'gh')
+        return gh?.installed && gh.accounts.some(a => a.ok && a.host.toLowerCase() === link.host.toLowerCase()) ? repoText(link) : null
+      } catch { return null }
+    },
+
     /** The person stops the run: its turns end now, their results are dropped, and it pauses, marked as stopped. */
     async stop(id: string) {
       const threads = useThreads()
-      // Writing a team stops too.
-      const writing = casting.get(id)
-      if (writing) threads.stop(writing)
       const o = this.byId(id)
       if (!o) return
       if (this.inEnvironment[id]) {
@@ -1201,19 +821,19 @@ export const useOrchestrator = defineStore('orchestrator', {
     },
 
     /**
-     * Start or Resume a run driven in its environment: checked, marked running and sent there naming the environment as
+     * Resumes a run driven in its environment: checked, marked running and sent there naming the environment as
      * its driver, then its coordinator is started (with the provider ids the team uses: the backend hands their keys
      * over itself). Nothing is driven here; from then on this window only reads the run and its chats.
      */
-    async _handOver(id: string, how: 'start' | 'resume', recheck = false) {
+    async _handOver(id: string, recheck = false) {
       const first = this.byId(id)
       const atOffer = first?.updatedAt
       const at = parseEnvPath(first?.projectPath)
-      if (!first || !at || drivenRuns.has(id) || this.generating[id] || this.inEnvironment[id] || !mayWrite(first)) return
+      if (!first || !at || drivenRuns.has(id) || this.inEnvironment[id] || !mayWrite(first)) return
       const env = await this.checkCoordinator(first.projectPath)
       const o = this.byId(id)
       if (!o || o.archived || env.state !== 'ready' || !mayWrite(o)) return
-      if (how === 'start' ? o.status !== 'draft' : o.status !== 'paused' && o.status !== 'failed') return
+      if (o.status !== 'paused' && o.status !== 'failed') return
       const remoteProviders = useProviders().remoteIds
       if (teamProblems(o, { environment: env.check ?? null, remoteProviders }).length) return
       // A coordinator of this run still there (one Mango thought gone, or another computer's): nothing is written over its
@@ -1225,7 +845,7 @@ export const useOrchestrator = defineStore('orchestrator', {
         return
       }
       if (this.byId(id) !== o || !mayWrite(o) || this.inEnvironment[id]) return
-      if (how === 'start' ? o.status !== 'draft' : o.status !== 'paused' && o.status !== 'failed') return
+      if (o.status !== 'paused' && o.status !== 'failed') return
       delete this.startErrors[id]
       if (needsRepository(o)) {
         // The repository is read from the project's remotes there, as the coordinator's gh will. Read again on Resume:
@@ -1238,8 +858,7 @@ export const useOrchestrator = defineStore('orchestrator', {
         }
       }
       if (this.byId(id) !== o || o !== first || !mayWrite(o) || this.inEnvironment[id] || drivenRuns.has(id)) return
-      if (how === 'start') startRun(o)
-      else {
+      {
         if (recheck ? atOffer !== o.updatedAt || !requestRecheck(o) : !resumable(o, nextJob(o))) return
         resumeRun(o)
       }

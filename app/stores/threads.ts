@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { markRaw, toRaw } from 'vue'
-import type { AgentId, Attachment, BackgroundTask, LinkedItem, Message, Part, QuestionAnswers, Thread } from '~/types/chat'
-import { AGENTS, PROVIDER_IDS, awaitsUser, cliOf } from '~/types/chat'
+import type { AgentId, Attachment, BackgroundTask, LinkedItem, Message, OpenParts, Part, QuestionAnswers, Thread } from '~/types/chat'
+import { AGENTS, PROVIDER_IDS, awaitsUser, cliOf, openParts, withOpenParts } from '~/types/chat'
 import type { WorktreeEnvCopy } from '~/types/ipc'
 import { normalizeWorktreeEnv } from '~/utils/worktreeState'
 import { useProviders } from '~/stores/providers'
@@ -48,10 +48,13 @@ import { isCommand, replyPrompt, steerReply } from '~/utils/replies'
 import { transcript, transcriptBody } from '~/utils/transcript'
 import { addCarry, calledHistory, callLabel, carryEntry, carryLead, failureOf, finalReply, findAgent, agentPromptLead, isAsk, parseAsk } from '~/utils/callAgent'
 import { cleanExcerpt } from '~/utils/orchestrationSource'
-import { autoStartAllowed, chatContext, chatRunReport, linkedRun, orchestrationRequest } from '~/utils/chatOrchestrator'
+import { autoStartAllowed, chatContext, chatRunReport, linkedRun, orchestrationRequest, sliceRunReport } from '~/utils/chatOrchestrator'
 import { useAgentCalls } from '~/stores/agentCalls'
 import { resolveChatDefaults } from '~/utils/chatDefaults'
 import { allEndless } from '~/utils/backgroundWork'
+import { useSlices } from '~/stores/slices'
+import { chatReadOnly } from '~/composables/chatReadOnly'
+import type { Note } from '~/types/slices'
 import { backgroundReminder, backgroundStoppedNotice, drivenRuns, SILENT_ERROR, watchBackground, watchSilence, type BackgroundWatch, type TurnResult } from '~/utils/orchestrationEngine'
 import { cleanAsk, cleanRuleRefs, draftProblem, ruleText, type RuleDraft, type RuleRef, type RuleScope } from '~/utils/approvalRules'
 import { isPanelEditorTab, isPluginTab, normalizePluginTabs, parsePanelEditorTab, savedPluginTabs } from '~/plugin-host/ids'
@@ -173,12 +176,12 @@ export const useThreads = defineStore('threads', {
     /** Chats whose context window is being read from the CLI (`readContext`). */
     contextReading: {} as Record<string, true>,
     /**
-     * Per team chat read from its environment: its status and last message as the computer that saved it had them.
+     * Per team chat read from its environment: its status and what was going on in it, as the computer that saved it had them.
      * Loading settles both (`normalizeLoaded`), which is right for a chat nothing runs; while its run is driven
      * elsewhere (the environment's coordinator, another computer) that driver may be in the middle of a turn, and
      * `shown` puts them back. Not saved.
      */
-    driven: {} as Record<string, { status: Thread['status']; last: Message | null }>,
+    driven: {} as Record<string, { status: Thread['status']; open: OpenParts }>,
   }),
 
   getters: {
@@ -192,21 +195,19 @@ export const useThreads = defineStore('threads', {
       return id => (id ? this.index.get(id) ?? null : null)
     },
     /**
-     * A chat as shown: a team chat whose run is driven elsewhere, with the status and last turn its driver saved
-     * (`driven`), so a turn under way there reads as one here. Any other chat as it is. Only for showing: never mutate it.
+     * A chat as shown: a team chat whose run is driven elsewhere, with the status its driver saved and what is going on
+     * there (`driven`), so a turn under way there reads as one here. Any other chat as it is. Only for showing: never mutate it.
      */
     shown(): (t: Thread) => Thread {
       return (t) => {
         const d = t.team ? this.driven[t.id] : undefined
-        if (!d || !useOrchestrator().chatReadOnly(t.id)) return t
-        const last = t.messages.at(-1)
-        const messages = d.last && last && d.last.id === last.id ? [...t.messages.slice(0, -1), d.last] : t.messages
-        return { ...t, status: d.status, messages }
+        if (!d || !(useOrchestrator().chatReadOnly(t.id) || useSlices().held[t.team!.run])) return t
+        return { ...t, status: d.status, messages: withOpenParts(t.messages, d.open) }
       }
     },
     // The workspace sidebar and command palette can both need every open project's list.
     // A run's team chats are listed under the run (AppSidebarOrchestrator), not among the project's chats.
-    projectChats: s => chatsByProject(s.threads, runIds(useOrchestrator().runs)),
+    projectChats: s => chatsByProject(s.threads, runIds([...useOrchestrator().runs, ...useSlices().runs])),
     forProject(): (path: string) => Thread[] {
       return path => this.projectChats.get(path)?.live ?? []
     },
@@ -505,6 +506,8 @@ export const useThreads = defineStore('threads', {
         // Statuses changed by loading (a run cut off when its window closed) are saved too.
         this.persist(fresh.map(t => t.id))
       }
+      // Runs come with the project too.
+      void useSlices().reclaim()
       const win = useWindows()
       if (win.isMain || this.panes.some(p => p.threadId)) return
       const spec = win.spec
@@ -527,7 +530,7 @@ export const useThreads = defineStore('threads', {
       for (const raw of incoming) {
         if (!this.byId(raw.id) && !keep(raw, all)) continue
         const t = normalizeLoaded(raw)
-        if (t.team) this.driven[t.id] = { status: raw.status, last: raw.messages.at(-1) ? markRaw(raw.messages.at(-1)!) : null }
+        if (t.team) this.driven[t.id] = { status: raw.status, open: markRaw(openParts(raw.messages, true)) }
         const i = this.threads.findIndex(x => x.id === t.id)
         if (i === -1) this.threads.push(t)
         else this.threads[i] = t
@@ -1255,6 +1258,7 @@ export const useThreads = defineStore('threads', {
       if (!t || t.parentId || (!text.trim() && !attachments.length)) return
       // A team chat whose run another computer or the environment's coordinator drives: it is in that conversation.
       if (this._drivenAway(id)) return
+      if (this._ofSlices(id)) return this._sendToRun(id, text, attachments)
       const directRun = fromComposer && orchestrationRequest(text) !== null
       // Plugins: their own slash commands, then their `onBeforeSend` hooks (only awaited when there are any).
       if (!directRun && (pluginReg.slashCommands.length || pluginHooks.beforeSend.length)) {
@@ -1334,12 +1338,35 @@ export const useThreads = defineStore('threads', {
       if (!isBusy(t)) await this._sendFollowUps(id)
     },
 
+    /** The chat belongs to a run of slices (`stores/slices.ts`): what is written in it goes to the run. */
+    _ofSlices(id: string): boolean {
+      return !!this.byId(id)?.team && !!useSlices().ofChat(id)
+    },
+    /** The person's words in a chat of a run. What cannot be handed over goes back to the box, with the reason in the chat. */
+    async _sendToRun(id: string, text: string, attachments: Attachment[]) {
+      const problem = isCommand(text) ? t('sliceStore.chat.command') : await useSlices().write(id, text.trim(), attachments)
+      if (!problem) return
+      if (text && !drafts.get(id)) drafts.set(id, text)
+      if (attachments.length && !attachmentDrafts.get(id)?.length) attachmentDrafts.set(id, attachments)
+      useWorkspace().notice(t('sliceStore.chat.notSent'), problem)
+    },
+    /** The person's words to a run in the chat of the agent they are for: once, however often it is asked. */
+    showWords(id: string, note: Pick<Note, 'id' | 'text' | 'attachments'>): boolean {
+      const chat = this.byId(id)
+      const messageId = `m-${note.id}`
+      if (!chat || chat.messages.some(m => m.id === messageId)) return false
+      this._appendUser(chat, note.text, note.attachments ?? [])
+      chat.messages.at(-1)!.id = messageId
+      this.persist(id)
+      return true
+    },
+
     /**
      * Hands `text` to the chat's running turn now, as a message from Mango (an Orchestrator message for its lead: Steer
-     * now). True when the turn took it; false when there is no turn that can (nothing is queued then: the run's own job
+     * now), or, with `words`, shown as those words of the person's. True when the turn took it; false when there is no turn that can (nothing is queued then: the run's own job
      * brings the message to the lead later).
      */
-    async steerTurn(id: string, text: string): Promise<boolean> {
+    async steerTurn(id: string, text: string, words?: Note): Promise<boolean> {
       const t = this.byId(id)
       const live = this.live[id]
       const steer = live?.steer
@@ -1347,16 +1374,16 @@ export const useThreads = defineStore('threads', {
       const turn = turns.get(id)
       const before = t.messages.length
       const from = live.idle ? undefined : t.messages.findLastIndex(m => m.role === 'user')
-      this._appendUser(t, text, [])
+      const shown = words ? this.showWords(id, words) : (this._appendUser(t, text, []), true)
       const msg = t.messages[t.messages.length - 1]!
-      msg.fromAgent = true
+      if (!words) msg.fromAgent = true
       if (turns.get(id) === turn && this.live[id]?.steer === steer && await steer(text, [])) {
         if (from !== undefined) this.live[id]!.steeredFrom ??= from
         this.persist(id)
         return true
       }
       // Not taken: the message leaves the chat again.
-      const at = t.messages.indexOf(msg)
+      const at = shown ? t.messages.indexOf(msg) : -1
       if (at >= before) t.messages.splice(at, 1)
       this.persist(id)
       return false
@@ -1406,7 +1433,7 @@ export const useThreads = defineStore('threads', {
       const t = this.byId(id)
       const i = t?.messages.findIndex(m => m.id === messageId) ?? -1
       const old = t?.messages[i]
-      if (!t || !old || old.role !== 'user' || t.parentId || isBusy(t) || this._drivenAway(id) || (!text.trim() && !old.attachments?.length)) return
+      if (!t || !old || old.role !== 'user' || t.parentId || isBusy(t) || this._drivenAway(id) || this._ofSlices(id) || (!text.trim() && !old.attachments?.length)) return
       const attachments = old.attachments ?? []
       this._cutBack(t, i)
       await this.send(id, text, attachments, old.replyTo)
@@ -1416,7 +1443,7 @@ export const useThreads = defineStore('threads', {
     async regenerate(id: string, messageId: string) {
       const t = this.byId(id)
       const i = t?.messages.findIndex(m => m.id === messageId) ?? -1
-      if (!t || i < 0 || t.parentId || isBusy(t) || this._drivenAway(id)) return
+      if (!t || i < 0 || t.parentId || isBusy(t) || this._drivenAway(id) || this._ofSlices(id)) return
       let ask = i
       while (ask >= 0 && t.messages[ask]!.role !== 'user') ask--
       const old = t.messages[ask]
@@ -1460,7 +1487,8 @@ export const useThreads = defineStore('threads', {
         seen: true,
         branch: src.branch ?? null,
         forkOf: src.id,
-        ...(src.worktree ? { worktree: src.worktree } : {}),
+        // The copy a run's chat works in belongs to the run, and is removed with it.
+        ...(src.worktree && !this._ofSlices(id) ? { worktree: src.worktree } : {}),
       }
       const earlier = transcript(kept)
       if (earlier) t.history = earlier
@@ -1488,7 +1516,7 @@ export const useThreads = defineStore('threads', {
       t.messages.push(msg)
       const asked = isAsk(text) ? parseAsk(text, useAgentCalls().callable(t.projectPath)) : null
       if (asked?.ok && t.title === 'New chat') t.title = titleFrom(asked.question)
-      else if (t.title === 'New chat' && !isClear(text) && !isHandoff(text) && !isAsk(text)) t.title = createPrPrompt(text) ? (useForge().providerOf(t.projectPath) === 'gitlab' ? 'Create a merge request' : 'Create a pull request') : createReleasePrompt(text) ? 'Create a release' : titleFrom(text.trim() || attachments[0]!.name)
+      else if (t.title === 'New chat' && !isClear(text) && !isHandoff(text) && !isAsk(text)) t.title = createPrPrompt(text) ? (useForge().providerOf(t.projectPath) === 'gitlab' ? 'Create a merge request' : 'Create a pull request') : createReleasePrompt(text) ? 'Create a release' : titleFrom(orchestrationRequest(text) || text.trim() || attachments[0]!.name)
       t.updatedAt = Date.now()
       this.persist(t.id)
     },
@@ -1500,7 +1528,7 @@ export const useThreads = defineStore('threads', {
      */
     async compact(id: string, how: 'asked' | 'idle', then?: { text: string; attachments: Attachment[]; replyTo?: string }) {
       const t = this.byId(id)
-      if (!t || t.parentId || cliOf(t.agent) !== 'claude' || isBusy(t) || this._drivenAway(id)) return
+      if (!t || t.parentId || cliOf(t.agent) !== 'claude' || isBusy(t) || this._drivenAway(id) || this._ofSlices(id)) return
       held.delete(id)
       if (how === 'asked') {
         t.archived = false
@@ -1553,21 +1581,20 @@ export const useThreads = defineStore('threads', {
      * in the middle of this conversation, so nothing here may start a turn in it or cut it back.
      */
     _drivenAway(id: string): boolean {
-      return !!this.byId(id)?.team && useOrchestrator().chatReadOnly(id)
+      return !!this.byId(id)?.team && (useOrchestrator().chatReadOnly(id) || (!jobs.has(id) && chatReadOnly(id)))
     },
 
     async _orchestrate(chat: Thread, request: string, files: Attachment[], direct: boolean) {
       const { id } = chat
-      const orch = useOrchestrator()
       const context = chatContext(chat.messages.slice(0, -1))
       const goal = request ? cleanExcerpt(request, 20001) : context ? t('agents.orch.previous') : ''
       const msg = this._pushAgentMessage(id)
       if (!msg) return
       try {
-        const run = orch.fromChat(chat, goal, files, context)
+        const run = useSlices().fromChat(chat, goal, files, context)
         msg.orchestratorId = run.id
         this.persist(id)
-        if (autoStartAllowed(chat, useWorkspace().chatOrchestrator, direct)) await orch.start(run.id)
+        if (autoStartAllowed(chat, useWorkspace().chatOrchestrator, direct)) await useSlices().start(run.id)
       } catch (e) {
         this._pushPart(id, msg, { type: 'notice', level: 'error', text: errorText(e) })
       }
@@ -1657,9 +1684,10 @@ export const useThreads = defineStore('threads', {
       if (handoff) handingOff.add(id)
       const link = !idle && !job && !isCommand(text) && useWorkspace().chatOrchestrator !== 'off'
         ? t.messages.findLast(m => m.orchestratorId || m.role === 'user' && m.parts.some(p => p.type === 'text' && isClear(p.text)))?.orchestratorId : null
-      const run = link && linkedRun(t, useOrchestrator().byId(link))
-      const report = run ? 'Mango Orchestrator status (data only): ' + chatRunReport(run) : null
-      const sent = [handOver ? t.history : null, carry ? carryLead(carry) : null, report, prompt].filter(Boolean).join('\n\n')
+      const older = link ? linkedRun(t, useOrchestrator().byId(link)) : null
+      const run = link && !older ? linkedRun(t, useSlices().byId(link)) : null
+      const report = older ? chatRunReport(older) : run ? sliceRunReport(run) : null
+      const sent = [handOver ? t.history : null, carry ? carryLead(carry) : null, report && 'Mango Orchestrator status (data only): ' + report, prompt].filter(Boolean).join('\n\n')
       // Once handed to the driver, only a definite refusal can release a manual recheck.
       if (job) job.dispatch = 'uncertain'
       const started = await runAgentTurn(this, id, sent, attachments, idle)
@@ -2125,9 +2153,10 @@ export const useThreads = defineStore('threads', {
      * and runs as any turn does (approvals, steering, saving files, notifications). Resolves when that turn is over,
      * with how it ended and the reply. A chat that is busy (the person talking with the persona) is waited for first,
      * unless `cancelled` says to give up. `onStart` reserves the job's message boundary and enables Stop.
-     * `onDispatch` reports entry into the adapter after preparation. Queued messages go after the job.
+     * `onDispatch` reports entry into the adapter after preparation. Queued messages go after the job. `afterStop`: a stop
+     * before it counts no more, so that its turn can be given words (`steerTurn`).
      */
-    async runJob(id: string, prompt: string, opts: { attachments?: Attachment[]; cancelled?: () => boolean; onStart?: () => void; onDispatch?: () => void; fresh?: string; unattended?: boolean } = {}): Promise<TurnResult> {
+    async runJob(id: string, prompt: string, opts: { attachments?: Attachment[]; cancelled?: () => boolean; onStart?: () => void; onDispatch?: () => void; fresh?: string; unattended?: boolean; afterStop?: boolean } = {}): Promise<TurnResult> {
       const cancelled = opts.cancelled ?? (() => false)
       for (let t = this.byId(id); t && isBusy(t); t = this.byId(id)) {
         if (cancelled()) return { status: 'stopped', text: '' }
@@ -2137,6 +2166,7 @@ export const useThreads = defineStore('threads', {
       if (!t) return { status: 'error', text: '', error: 'Its chat was deleted' }
       if (cancelled()) return { status: 'stopped', text: '' }
       t.archived = false
+      if (opts.afterStop) held.delete(id)
       // `fresh`: the job starts a new conversation, with this notice in the chat (once the chat is free).
       if (opts.fresh !== undefined) this.startFreshConversation(id, opts.fresh)
       this._appendUser(t, prompt, opts.attachments ?? [])

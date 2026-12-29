@@ -4,13 +4,14 @@ import { answerDecision } from '../app/utils/runDecisions.ts'
 import type { Message, Thread } from '../app/types/chat.ts'
 import type { Orchestration, Persona } from '../app/types/orchestration.ts'
 import {
-  MAX_ADDED_PHASES, MAX_EVENTS, MAX_FINDINGS, MAX_GENERATED, MAX_PHASES, MAX_TASKS, PERSONA_TEMPLATES,
+  MAX_ADDED_PHASES, MAX_EVENTS, MAX_FINDINGS, MAX_PHASES, MAX_TASKS, PERSONA_TEMPLATES,
   activeMsOf, addMessage, applyBuild, applyCheck, applyFix, applyPlan, applyReview, applyTaskReport, applyTasks, applyWrap, beginJob,
-  closePhase, demoDraft, demoOrchestration, domainExpert, fail, failTask, jobPersonas, newOrchestration, newPersona,
-  nextJob, normalizeOrchestration, parseCheck, parsePlan, parseReview, parseTasks, parseTeam, pause, promptFor, proseOf,
-  firstJobLead, jobInput, pushEvent, repairPrompt, replyTagOf, resume, settle, startRun, statsOf, systemPromptFor, taggedJson, teamPrompt,
+  closePhase, demoOrchestration, domainExpert, fail, failTask, newOrchestration, newPersona,
+  nextJob, normalizeOrchestration, parseCheck, parsePlan, parseReview, parseTasks, pause, promptFor, proseOf,
+  firstJobLead, jobInput, pushEvent, repairPrompt, replyTagOf, resume, settle, startRun, statsOf, systemPromptFor, taggedJson,
   teamProblems, titleOf, validReview, reviewForRound, type Job, type ParsedReview,
 } from '../app/utils/orchestration.ts'
+import { demoDraft, jobPersonas } from './fixtures/earlierRuns.ts'
 
 const D = { agent: 'claude' as const, model: 'opus', effort: 'high' }
 const block = (tag: string, v: unknown) => `Some prose first.\n\n\`\`\`${tag}\n${JSON.stringify(v, null, 2)}\n\`\`\`\n`
@@ -197,25 +198,6 @@ test('parseCheck', () => {
   assert.deepEqual(parseCheck(block('mango-check', { complete: false, phases: [{ title: 'More', goal: 'g' }] })), { complete: false, phases: [{ title: 'More', goal: 'g' }] })
   assert.deepEqual(parseCheck(block('mango-check', { complete: false })), { complete: false, phases: [] })
   assert.equal(parseCheck('nothing'), null)
-})
-
-test('parseTeam keeps exactly one lead, first, and dedupes names', () => {
-  const t = parseTeam(block('mango-team', { personas: [
-    { name: 'Ledger', role: 'worker', focus: 'books', brief: 'You keep the books.' },
-    { name: 'Boss', role: 'lead', focus: 'leads', brief: 'You lead.' },
-    { name: 'Boss', role: 'lead', focus: 'also', brief: 'You also lead.' },
-    { name: 'Auditor', role: 'Reviewer', focus: 'audit\nlines', brief: 'You audit.' },
-  ] }), D)!
-  assert.deepEqual(t.map(p => [p.name, p.role]), [['Boss', 'lead'], ['Ledger', 'worker'], ['Boss 2', 'worker'], ['Auditor', 'reviewer']])
-  assert.equal(t[3]!.focus, 'audit lines')
-  assert.ok(t.every(p => p.agent === 'claude' && p.model === 'opus' && p.id))
-  const none = parseTeam(block('mango-team', { personas: [{ name: 'A', role: 'reviewer', brief: 'x' }] }), D)!
-  assert.deepEqual(none.map(p => p.role), ['lead', 'reviewer'])
-  const many = parseTeam(block('mango-team', { personas: Array.from({ length: 12 }, (_, i) => ({ name: `R${i}`, role: 'reviewer' })) }), D)!
-  assert.equal(many.length, MAX_GENERATED)
-  assert.equal(many[0]!.role, 'lead')
-  assert.equal(parseTeam('nope', D), null)
-  assert.equal(parseTeam(block('mango-team', { personas: [{}] }), D), null)
 })
 
 // -- the whole run -------------------------------------------------------------------------------------
@@ -676,10 +658,7 @@ test('prompts carry what each persona needs and no em dashes', () => {
   }
   assert.match(promptFor(o, { kind: 'assign', phase: 3 }, by('p-lead')), /- API builder/)
   assert.match(repairPrompt('mango-tasks'), /```mango-tasks/)
-  const tp = teamPrompt('An app for dentists', 99)
-  assert.match(tp, /Make 8 personas/)
-  assert.match(tp, /dentists/)
-  assert.ok(!/—/.test(sys + tp + review + fix + build + work))
+  assert.ok(!/—/.test(sys + review + fix + build + work))
 })
 
 // -- statistics ------------------------------------------------------------------------------------------

@@ -15,7 +15,7 @@ import { MOCK_SUMMARY, mockJobOf, mockTeamReply, type MockJob } from '~/utils/mo
 import { mockRepository } from '~/utils/mockWorkflow'
 import { MOCK_SHOT_PATH, MOCK_SHOT_PNG } from './mockPictures'
 import {
-  REFUSED, applySteer, drivenThere, heldChange, heldSteer, inboxFile, pausedRecheck, readTeam, teamId, type TeamAction, type TeamRun,
+  REFUSED, applySteer, drivenThere, heldChange, heldSteer, inboxFile, pausedRecheck, readTeam, type TeamAction, type TeamRun,
 } from './teams'
 import type { EnvRemote } from './types'
 
@@ -660,19 +660,9 @@ export function createMockRuns(names: readonly MockRun[], hooks: MockRunHooks) {
 
   async function act(path: string, action: TeamAction, newId: () => string) {
     await ready()
-    const asked = action.kind === 'start' ? action.run : action.team.run
+    const asked = action.team.run
     if (asked.projectPath !== path) throw new Error(REFUSED.workspace)
     if (asked.settings.where !== 'environment') throw new Error(REFUSED.elsewhere)
-    if (action.kind === 'start') {
-      if (runs.has(teamId(asked.id))) throw new Error(REFUSED.changed)
-      const o = clone(asked)
-      const s: Live = { o, driver: ENVIRONMENT, chats: new Map(), hub: delivery(hooks.pull), rev: Date.now(), busy: new Set() }
-      runs.set(o.id, s)
-      if (o.status === 'draft') startRun(o)
-      else takeUp(s)
-      if (o.tracker) o.tracker.repo ??= REPO
-      return go(s)
-    }
     const s = runs.get(asked.id)
     if (!s) throw new Error(REFUSED.changed)
     const latest = shown(s)
