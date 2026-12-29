@@ -31,7 +31,6 @@ export function useDictation(onText: (text: string, complete: boolean) => void, 
   let mic: ReturnType<typeof captureMic> | undefined
   let recording: Recording | undefined
   let ticker: ReturnType<typeof setInterval> | undefined
-  let liveTimer: ReturnType<typeof setTimeout> | undefined
 
   async function start() {
     if (phase.value !== 'idle') return
@@ -41,39 +40,49 @@ export function useDictation(onText: (text: string, complete: boolean) => void, 
     const { model, language } = voice
     const meter = micMeter(value => { level.value = value })
     const input = captureMic(voice.micId, (data, rate) => {
-      if (!recording) {
-        const buffer = dictationBuffer(rate, language, async (frames, lang) => {
-          const pcm = await toPcm16(frames, rate)
-          if (recording !== buffer) throw new DOMException('Cancelled', 'AbortError')
-          return voice.transcribe(pcm, lang, model)
-        })
-        recording = buffer
-      }
+      recording ??= dictationBuffer(rate, language, async (frames, lang, signal) => {
+        const pcm = await toPcm16(frames, rate)
+        return voice.transcribe(pcm, lang, model, signal)
+      })
       recording.push(data)
       meter(data, rate)
     }, () => void stop(t('chat.dictation.interrupted')))
     mic = input
 
-    async function preview() {
-      try {
-        await recording?.preview(onLive)
-        if (mic === input) error.value = null
-      } catch (e) {
-        if (mic === input) error.value = e instanceof Error ? e.message : String(e)
-      }
-      if (mic === input) liveTimer = setTimeout(preview, LIVE_EVERY_MS)
-    }
-
     try {
       await input.ready
       if (mic !== input) return
+      const prepared = voice.prepare(model)
       const startedAt = performance.now()
-      ticker = setInterval(() => {
-        seconds.value = Math.floor((performance.now() - startedAt) / 1000)
-        if (seconds.value >= MAX_SECONDS) void stop()
-      }, 250)
+      // Whisper needs more context to guess the language of a short clip.
+      let next = startedAt + (model === 'parakeet' ? 900 : LIVE_EVERY_MS)
+      let afterPause = next
+
+      async function preview() {
+        next = afterPause = Infinity
+        // Snapshot after a cold load so words spoken while loading are included.
+        await prepared
+        if (mic !== input) return
+        try {
+          await recording?.preview(onLive)
+          if (mic === input) error.value = null
+        } catch (e) {
+          if (mic === input) error.value = e instanceof Error ? e.message : String(e)
+        }
+        // Give continuous speech the usual interval after inference. During
+        // a pause we can finish the phrase early and reuse it at Stop.
+        const now = performance.now()
+        next = now + LIVE_EVERY_MS
+        afterPause = error.value ? next : now + 500
+      }
+
       phase.value = 'recording'
-      liveTimer = setTimeout(preview, LIVE_EVERY_MS)
+      ticker = setInterval(() => {
+        const now = performance.now()
+        seconds.value = Math.floor((now - startedAt) / 1000)
+        if (seconds.value >= MAX_SECONDS) void stop()
+        else if (now >= afterPause && recording?.hasNewSpeech && (now >= next || recording.paused)) void preview()
+      }, 100)
     } catch (e) {
       if (mic === input) {
         cancel()
@@ -83,7 +92,6 @@ export function useDictation(onText: (text: string, complete: boolean) => void, 
   }
 
   function release() {
-    clearTimeout(liveTimer)
     clearInterval(ticker)
     mic?.close()
     mic = undefined

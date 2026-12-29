@@ -116,7 +116,7 @@ Pictures a tool hands back show on that tool's row: a screenshot from an MCP ser
 
 ### Voice input
 
-Press the microphone in the message box or use `Ctrl/⌘ Shift Space` to dictate. A live preview appears below your draft while you speak. You can keep editing the draft. Press the microphone or shortcut again to insert the transcript at the caret or replace the selection. Press `Esc` to discard it. Switching chats in the same pane cancels an active recording or pending transcript.
+Press the microphone in the message box or use `Ctrl/⌘ Shift Space` to dictate. Mango starts loading the model as soon as recording begins. A live preview appears below your draft and updates as you speak or pause. You can keep editing the draft. Press the microphone or shortcut again to insert the transcript at the caret or replace the selection. Press `Esc` to discard it. Switching chats in the same pane cancels an active recording or pending transcript.
 
 In **Settings > Voice**, download a speech model once from Hugging Face (pinned and checksum-verified), choose and test the microphone, and optionally choose a language. Speech is transcribed on your computer. On Mac, Mango requests microphone input without voice processing so other apps can keep using the built-in mic during calls.
 

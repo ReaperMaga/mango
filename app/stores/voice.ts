@@ -152,15 +152,31 @@ export const useVoice = defineStore('voice', {
       await this.refresh()
     },
 
-    /** `pcm` is 16 kHz mono 16-bit audio. Rejects with a message a person can act on. */
-    async transcribe(pcm: Int16Array, language?: string | null, model?: VoiceModelId): Promise<Transcript> {
-      return call('voice_transcribe', { model: model ?? this.model, audio: toBase64(pcm), language: language === undefined ? this.language : language })
+    /** Best effort. Transcription loads the model itself if needed and reports errors. */
+    prepare(model: VoiceModelId) {
+      return call('voice_prepare', { model }).catch(() => {})
+    },
+
+    /** `pcm` is 16 kHz mono 16-bit audio. Each request can be stopped independently. */
+    async transcribe(pcm: Int16Array, language?: string | null, model?: VoiceModelId, signal?: AbortSignal): Promise<Transcript> {
+      if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError')
+      const requestId = crypto.randomUUID()
+      const cancel = () => { void call('voice_transcribe_cancel', { requestId }).catch(() => {}) }
+      signal?.addEventListener('abort', cancel, { once: true })
+      try {
+        return await call('voice_transcribe', {
+          requestId, model: model ?? this.model, audio: toBase64(pcm), language: language === undefined ? this.language : language,
+        })
+      } finally {
+        signal?.removeEventListener('abort', cancel)
+      }
     },
   },
 })
 
 function toBase64(pcm: Int16Array): string {
   const bytes = new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength)
+  if ('toBase64' in bytes && typeof bytes.toBase64 === 'function') return bytes.toBase64()
   let bin = ''
   const step = 0x8000
   for (let i = 0; i < bytes.length; i += step) bin += String.fromCharCode(...bytes.subarray(i, i + step))

@@ -164,6 +164,8 @@ fn is_downloaded(dir: &Path, m: &ModelSpec) -> bool {
 pub struct VoiceState {
     loaded: Arc<Mutex<Option<Loaded>>>,
     downloads: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    /// Independent of the model lock so a cancelled preview can yield it.
+    transcriptions: Mutex<HashMap<String, Arc<AtomicBool>>>,
 }
 
 struct Loaded {
@@ -187,10 +189,10 @@ impl AnyEngine {
     }
 
     /// The text, and the language when the model says which one it heard.
-    fn transcribe(&mut self, samples: &[f32], language: Option<&str>) -> Result<(String, Option<String>), E> {
+    fn transcribe(&mut self, samples: &[f32], language: Option<&str>, cancel: &AtomicBool) -> Result<(String, Option<String>), E> {
         match self {
-            Self::Parakeet(p) => Ok((p.transcribe(samples)?, None)),
-            Self::Whisper(w) => w.transcribe(samples, language),
+            Self::Parakeet(p) => Ok((p.transcribe(samples, cancel)?, None)),
+            Self::Whisper(w) => w.transcribe(samples, language, cancel),
         }
     }
 }
@@ -292,17 +294,66 @@ pub async fn voice_delete(app: AppHandle, state: State<'_, VoiceState>, model: S
     if state.downloads.lock().map_err(|_| "Voice state is unavailable.")?.contains_key(m.id) {
         return Err(format!("The {} model is downloading. Cancel the download first.", m.name));
     }
-    if let Ok(mut loaded) = state.loaded.lock() {
-        if loaded.as_ref().is_some_and(|l| l.id == m.id) {
-            *loaded = None;
-        }
-    }
     let dir = model_dir(&app, m)?;
-    match fs::remove_dir_all(&dir) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(format!("Could not delete {}: {e}", dir.display())),
+    let loaded = state.loaded.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        // Keep a concurrent warm-up from mapping files we are about to delete.
+        let mut slot = loaded.lock().map_err(|_| "The speech model is unavailable.")?;
+        if slot.as_ref().is_some_and(|l| l.id == m.id) {
+            *slot = None;
+        }
+        match fs::remove_dir_all(&dir) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(format!("Could not delete {}: {e}", dir.display())),
+        }
+    })
+    .await
+    .map_err(|e| format!("Background task failed: {e}"))?
+}
+
+fn engine_for<'a>(slot: &'a mut Option<Loaded>, m: &'static ModelSpec, dir: &Path) -> Result<&'a mut AnyEngine, String> {
+    if slot.as_ref().is_none_or(|l| l.id != m.id) {
+        if !is_downloaded(dir, m) {
+            return Err(format!("The {} speech model is not downloaded yet. Download it in Settings > Voice.", m.name));
+        }
+        *slot = None; // free the old model before loading the next
+        let engine = AnyEngine::load(m.kind, dir).map_err(|e| format!("Could not load the speech model: {e}"))?;
+        *slot = Some(Loaded { id: m.id, engine });
     }
+    Ok(&mut slot.as_mut().expect("loaded above").engine)
+}
+
+/// Overlap a cold load with recording. Don't queue speculative work behind a
+/// transcription in another window. The actual request always checks again.
+#[tauri::command]
+pub async fn voice_prepare(app: AppHandle, state: State<'_, VoiceState>, model: String) -> Result<(), String> {
+    let m = spec(&model)?;
+    let dir = model_dir(&app, m)?;
+    let loaded = state.loaded.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Ok(mut slot) = loaded.try_lock() {
+            engine_for(&mut slot, m, &dir)?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("Background task failed: {e}"))?
+}
+
+#[tauri::command]
+pub async fn voice_transcribe_cancel(state: State<'_, VoiceState>, request_id: String) -> Result<(), String> {
+    if let Some(flag) = state.transcriptions.lock().map_err(|_| "Voice state is unavailable.")?.get(&request_id) {
+        flag.store(true, Ordering::Relaxed);
+    }
+    Ok(())
+}
+
+fn check_cancelled(cancel: &AtomicBool) -> Result<(), String> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err("Transcription cancelled.".into());
+    }
+    Ok(())
 }
 
 /// Transcribes `audio`: base64 of little-endian 16-bit PCM, mono, 16 kHz.
@@ -315,32 +366,39 @@ pub async fn voice_transcribe(
     model: String,
     audio: String,
     language: Option<String>,
+    request_id: Option<String>,
 ) -> Result<Transcript, String> {
     let m = spec(&model)?;
     let dir = model_dir(&app, m)?;
-    if !is_downloaded(&dir, m) {
-        return Err(format!("The {} speech model is not downloaded yet. Download it in Settings > Voice.", m.name));
-    }
     if m.kind == Kind::Parakeet && language.as_deref().is_some_and(|l| !parakeet::LANGUAGES.contains(&l)) {
         return Err(format!("{} doesn't know the language chosen in Settings > Voice. Use a Whisper model there, or let the language be detected.", m.name));
     }
-    let samples = decode_pcm(&audio)?;
-    let loaded = state.loaded.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut slot = loaded.lock().map_err(|_| "The speech model is unavailable.")?;
-        if slot.as_ref().is_none_or(|l| l.id != m.id) {
-            *slot = None; // free the old model before loading the next
-            *slot = Some(Loaded { id: m.id, engine: AnyEngine::load(m.kind, &dir).map_err(|e| format!("Could not load the speech model: {e}"))? });
+    let cancel = Arc::new(AtomicBool::new(false));
+    if let Some(id) = &request_id {
+        let mut requests = state.transcriptions.lock().map_err(|_| "Voice state is unavailable.")?;
+        if requests.contains_key(id) {
+            return Err("This transcription is already running.".into());
         }
-        let engine = &mut slot.as_mut().expect("loaded above").engine;
-        let duration = samples.len() as f32 / wh::SAMPLE_RATE as f32;
+        requests.insert(id.clone(), cancel.clone());
+    }
+    let loaded = state.loaded.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let samples = decode_pcm(&audio)?;
+        let mut slot = loaded.lock().map_err(|_| "The speech model is unavailable.")?;
+        check_cancelled(&cancel)?;
+        let engine = engine_for(&mut slot, m, &dir)?;
+        check_cancelled(&cancel)?;
+        let duration = samples.len() as f32 / SAMPLE_RATE as f32;
         let (text, language) = engine
-            .transcribe(&samples, language.as_deref())
+            .transcribe(&samples, language.as_deref(), &cancel)
             .map_err(|e| format!("Transcription failed: {e}"))?;
         Ok(Transcript { text, language, duration })
     })
-    .await
-    .map_err(|e| format!("Background task failed: {e}"))?
+    .await;
+    if let Some(id) = request_id {
+        state.transcriptions.lock().map_err(|_| "Voice state is unavailable.")?.remove(&id);
+    }
+    result.map_err(|e| format!("Background task failed: {e}"))?
 }
 
 // ---------------------------------------------------------------------------
@@ -524,7 +582,7 @@ impl Engine {
         Ok(Self { model, vocab, filters, device, suppress, sot, eot, transcribe, no_timestamps, no_speech, languages })
     }
 
-    fn transcribe(&mut self, samples: &[f32], language: Option<&str>) -> Result<(String, Option<String>), E> {
+    fn transcribe(&mut self, samples: &[f32], language: Option<&str>, cancel: &AtomicBool) -> Result<(String, Option<String>), E> {
         let samples = trim_silence(samples);
         // Under a quarter second there is nothing to hear; Whisper would invent something.
         if samples.len() < wh::SAMPLE_RATE / 4 {
@@ -552,12 +610,17 @@ impl Engine {
         while seek < content_frames {
             let len = wh::N_FRAMES.min(frames - seek);
             let segment = mel.narrow(2, seek, len)?;
+            check_cancelled(cancel)?;
             let features = self.model.encoder.forward(&segment, true)?;
+            check_cancelled(cancel)?;
+            // Each window has new audio. Language detection and decoding of
+            // this same window can share the decoder's cross-attention cache.
+            self.model.decoder.reset_kv_cache();
             if language_token.is_none() {
                 language_token = Some(self.detect_language(&features)?);
             }
             let lang = language_token.as_ref().map(|(_, t)| *t);
-            if let Some(piece) = self.decode(&features, lang)? {
+            if let Some(piece) = self.decode(&features, lang, cancel)? {
                 let piece = piece.trim();
                 if !piece.is_empty() {
                     if !text.is_empty() {
@@ -573,8 +636,8 @@ impl Engine {
 
     fn detect_language(&mut self, features: &Tensor) -> Result<(String, u32), E> {
         let tokens = Tensor::new(&[[self.sot]], &self.device)?;
-        let ys = self.model.decoder.forward(&tokens, features, true)?;
-        let logits = self.model.decoder.final_linear(&ys.i(..1)?)?.i(0)?.i(0)?;
+        let ys = self.model.decoder.forward(&tokens, features, false)?;
+        let logits = self.model.decoder.final_linear(&ys.i((..1, ..1))?)?.i(0)?.i(0)?;
         let ids: Vec<u32> = self.languages.iter().map(|(_, i)| *i).collect();
         let ids = Tensor::new(ids.as_slice(), &self.device)?;
         let best = logits.index_select(&ids, 0)?.argmax(D::Minus1)?.to_scalar::<u32>()? as usize;
@@ -582,7 +645,7 @@ impl Engine {
     }
 
     /// Greedy decoding of one 30-second window. `None` when it holds no speech.
-    fn decode(&mut self, features: &Tensor, language: Option<u32>) -> Result<Option<String>, E> {
+    fn decode(&mut self, features: &Tensor, language: Option<u32>, cancel: &AtomicBool) -> Result<Option<String>, E> {
         let mut tokens = vec![self.sot];
         tokens.extend(language);
         tokens.extend([self.transcribe, self.no_timestamps]);
@@ -592,11 +655,12 @@ impl Engine {
         let mut no_speech_prob = 0f64;
 
         for i in 0..max_len / 2 {
+            check_cancelled(cancel)?;
             let input = Tensor::new(tokens.as_slice(), &self.device)?.unsqueeze(0)?;
-            let ys = self.model.decoder.forward(&input, features, i == 0)?;
+            let ys = self.model.decoder.forward(&input, features, false)?;
             if i == 0 {
                 if let Some(ns) = self.no_speech {
-                    let logits = self.model.decoder.final_linear(&ys.i(..1)?)?.i(0)?.i(0)?;
+                    let logits = self.model.decoder.final_linear(&ys.i((..1, ..1))?)?.i(0)?.i(0)?;
                     no_speech_prob = candle_nn::ops::softmax(&logits, 0)?.i(ns as usize)?.to_scalar::<f32>()? as f64;
                 }
             }
@@ -614,11 +678,13 @@ impl Engine {
                 logits = logits.broadcast_add(&Tensor::new(first.as_slice(), &self.device)?)?;
             }
             let next = logits.argmax(0)?.to_scalar::<u32>()?;
-            let logprob = candle_nn::ops::log_softmax(&logits, D::Minus1)?.i(next as usize)?.to_scalar::<f32>()? as f64;
             if next == self.eot || tokens.len() >= max_len - 1 {
                 break;
             }
-            sum_logprob += logprob;
+            // The confidence check below only uses log probabilities for likely silence.
+            if no_speech_prob > wh::NO_SPEECH_THRESHOLD {
+                sum_logprob += candle_nn::ops::log_softmax(&logits, D::Minus1)?.i(next as usize)?.to_scalar::<f32>()? as f64;
+            }
             tokens.push(next);
         }
 
@@ -814,12 +880,22 @@ mod tests {
         // The samples follow the "data" chunk header.
         let at = wav.windows(4).position(|w| w == b"data").expect("a WAV file") + 8;
         let samples: Vec<f32> = wav[at..].chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0).collect();
-        let mut engine = AnyEngine::load(m.kind, &dir).unwrap();
+        let cancel = AtomicBool::new(false);
+        let load = Instant::now();
+        let mut slot = None;
+        engine_for(&mut slot, m, &dir).unwrap();
+        println!("Loaded in {:.3}s", load.elapsed().as_secs_f32());
+        let engine = engine_for(&mut slot, m, &dir).unwrap();
         let t = Instant::now();
-        let (text, lang) = engine.transcribe(&samples, None).unwrap();
-        println!("[{lang:?}] {text} ({:.1}s)", t.elapsed().as_secs_f32());
+        let (text, lang) = engine.transcribe(&samples, None, &cancel).unwrap();
+        println!("[{lang:?}] {text} ({:.3}s)", t.elapsed().as_secs_f32());
         assert!(!text.is_empty());
+        // An interrupted preview must release the engine for the final pass.
+        cancel.store(true, Ordering::Relaxed);
+        assert!(engine.transcribe(&samples, None, &cancel).unwrap_err().to_string().contains("cancelled"));
+        cancel.store(false, Ordering::Relaxed);
+        assert_eq!(engine.transcribe(&samples, lang.as_deref(), &cancel).unwrap().0, text);
         // Silence says nothing.
-        assert_eq!(engine.transcribe(&vec![0.0; SAMPLE_RATE * 2], None).unwrap().0, "");
+        assert_eq!(engine.transcribe(&vec![0.0; SAMPLE_RATE * 2], None, &cancel).unwrap().0, "");
     }
 }

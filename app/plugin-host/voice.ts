@@ -138,6 +138,7 @@ async function capture(scope: DisposableScope, { microphone, desktop, onText, on
       } else {
         if (microphone) await startMic(mine)
         if (desktop && mine === generation) await startDesktop(mine)
+        if (mine === generation) void voice.prepare(model)
       }
       if (mine !== generation) throw cancelled()
     } catch (e) {

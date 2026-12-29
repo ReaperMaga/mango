@@ -100,3 +100,43 @@ test('cancel discards a pending preview and starts no more work', async () => {
   assert.deepEqual(previews, [])
   assert.equal(calls, 1)
 })
+
+test('stop aborts superseded preview work and decodes the final audio without losing any speech', async () => {
+  const started = Promise.withResolvers<void>()
+  const lengths: number[] = []
+  const buffer = dictationBuffer(rate, null, async (frames, lang, signal) => {
+    lengths.push(frames.length)
+    if (lengths.length > 1) return result('the whole phrase')
+    started.resolve()
+    return new Promise<never>((_, reject) => {
+      signal.addEventListener('abort', () => reject(new Error('interrupted')))
+    })
+  })
+  feed(buffer, 15)
+  const preview = buffer.preview(assert.fail)
+  await started.promise
+  feed(buffer, 10)
+  const final = buffer.finish()
+  await assert.rejects(preview!, /interrupted/)
+  assert.equal(await final, 'the whole phrase')
+  assert.deepEqual(lengths, [15, 25])
+})
+
+test('stop keeps useful work when a pause sealed the phrase before new speech', async () => {
+  const started = Promise.withResolvers<AbortSignal>()
+  const reply = Promise.withResolvers<ReturnType<typeof result>>()
+  const buffer = dictationBuffer(rate, null, async (frames, lang, signal) => {
+    if (frames.length < 50) return result('second')
+    started.resolve(signal)
+    return reply.promise
+  })
+  feed(buffer, 56)
+  void buffer.preview(assert.fail)
+  const signal = await started.promise
+  feed(buffer, 4, silence)
+  feed(buffer, 12)
+  const final = buffer.finish()
+  assert.equal(signal.aborted, false)
+  reply.resolve(result('first'))
+  assert.equal(await final, 'first second')
+})
