@@ -41,24 +41,6 @@ export function setWorkerGroups(o: Orchestration, groups: WorkerGroup[]): boolea
   return true
 }
 
-export function suggestedGroups(o: Orchestration): WorkerGroup[] {
-  const groups: WorkerGroup[] = []
-  for (const { id, agent, model, effort } of o.personas.filter(p => p.role === 'worker').slice(0, Math.min(MAX_WORKERS, o.settings.parallel))) {
-    const found = groups.find(g => g.agent === agent && g.model === model && g.effort === effort)
-    if (found) found.count++
-    else groups.push({ id, count: 1, agent, model, effort })
-  }
-  return groups
-}
-
-export function convertDraft(o: Orchestration, groups: WorkerGroup[]): boolean {
-  if (o.status !== 'draft' || o.startedAt || o.format || !validGroups(groups)) return false
-  o.format = 2
-  o.revision = 0
-  Object.assign(o.settings, { holdBlockers: true, workspace: 'shared' })
-  return setWorkerGroups(o, groups)
-}
-
 function workflow(id: string, name: string, sequence: string, readOnly = false): Workflow {
   return { version: 1, id, name, readOnly, stages: sequence.split(' ').map(type => ({ type })) }
 }

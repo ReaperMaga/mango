@@ -128,7 +128,7 @@ describe('t', () => {
 })
 
 it('finds the message of an error by its English text', () => {
-  expect(keyOfText('Connect this project to GitHub first.')).toBe('m.setup.connectGithub')
+  expect(keyOfText('That is the goal already.')).toBe('m.runDock.sameGoal')
   expect(keyOfText('fatal: not a git repository')).toBeUndefined()
   expect(keyOfText('toString')).toBeUndefined()
 })

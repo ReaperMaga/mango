@@ -1,4 +1,4 @@
-import type { GhCheck, GhIssueRef, GhIssueThread, GhItem, GhJob, GhJobStep, GhListItem, GhMergeMethod, GhOpenItems, GhRepoCreated, GhRepoLink, GhRunState, GitStatus } from '~/types/ipc'
+import type { GhCheck, GhIssueRef, GhIssueThread, GhItem, GhJob, GhJobStep, GhListItem, GhMergeMethod, GhOpenItems, GhRepoLink, GhRunState, GitStatus } from '~/types/ipc'
 import { baseName } from '~/utils/paths'
 import type { IssueRef, Orchestration } from '~/types/orchestration'
 import { phaseIssue, runIssue } from '~/utils/orchestrationTracker'
@@ -465,41 +465,7 @@ function madeUpItem(path: string, reference: string): GhItem {
   }
 }
 
-/* ---------- The Orchestrator's issues and making a repository, for the preview ---------- */
-
-/** Repositories made in the preview (`gh_repo_create`), by project path: they have a GitHub remote from then on. */
-const MADE_KEY = 'mango.preview.madeRepos'
-const madeRepos = new Map<string, { owner: string; repo: string }>((() => {
-  try { return Object.entries(JSON.parse(globalThis.localStorage?.getItem(MADE_KEY) || '{}') as Record<string, { owner: string; repo: string }>) } catch { return [] }
-})())
-/** Names the preview's account already has, so making one again fails as GitHub says it. */
-const TAKEN = new Set(['you/mango', 'you/orchard-api', 'you/pulp-ui', 'you/taken'])
-const OWNERS = ['you', 'acme-labs']
-
-/** `gh_repo_link` for a project the preview made a repository for (null: none made). */
-export const mockMadeRepoLink = (path: string): GhRepoLink | null => {
-  const r = madeRepos.get(path)
-  return r ? { provider: 'github', host: 'github.com', owner: r.owner, repo: r.repo } : null
-}
-
-export const mockGhOwners = (): string[] => [...OWNERS]
-
-/** `gh_repo_create` for the preview: refuses as the backend does (name, owner, an origin already there). */
-export function mockGhRepoCreate(path: string, owner: string, name: string, priv: boolean, hasOrigin: boolean): GhRepoCreated {
-  const n = name.trim()
-  if (!n) throw new Error('Name the repository.')
-  if (!/^[\w.-]{1,100}$/.test(n) || n === '.' || n === '..' || /\.git$/i.test(n)) throw new Error('A repository name may use letters, digits, \'.\', \'-\' and \'_\' (at most 100), and may not end in .git.')
-  const who = OWNERS.find(o => o.toLowerCase() === owner.trim().toLowerCase())
-  if (!who) throw new Error(`The GitHub account gh is signed in with cannot make repositories for ${owner.trim()}.`)
-  if (hasOrigin || madeRepos.has(path)) throw new Error('This project already has a remote named origin. Mango does not replace it: remove or rename it first, or plan on the repository it points at.')
-  const key = `${who}/${n}`.toLowerCase()
-  if (TAKEN.has(key)) throw new Error(`${who}/${n} already exists on GitHub. Pick another name.`)
-  TAKEN.add(key)
-  madeRepos.set(path, { owner: who, repo: n })
-  try { globalThis.localStorage?.setItem(MADE_KEY, JSON.stringify(Object.fromEntries(madeRepos))) } catch { /* the preview only */ }
-  void priv
-  return { repo: `${who}/${n}`, url: `https://github.com/${who}/${n}`, problem: null }
-}
+/* ---------- The Orchestrator's issues, for the preview ---------- */
 
 /** The preview's issues, per repository (`owner/repo`), kept across reloads like the preview's chats. */
 const ISSUES_KEY = 'mango.preview.issues'
@@ -520,7 +486,7 @@ const keepIssues = () => {
 }
 
 function issuesOf(path: string, repo: string | null): { key: string; list: Map<number, MockIssue> } {
-  const link = mockMadeRepoLink(path) ?? mockGhRepoLink(path)
+  const link = mockGhRepoLink(path)
   if (link.provider !== 'github') throw new Error('Planning on GitHub needs a GitHub repository; this project\'s is on GitLab.')
   const key = `${link.owner}/${link.repo}`
   if (repo && repo.toLowerCase() !== key.toLowerCase()) throw new Error(`The project's repository is now ${key}, not ${repo} as when the run started. Mango does not write the run's issues elsewhere.`)
@@ -605,6 +571,12 @@ export const mockGithubConsole = {
 
 /** The demo run's issues (`loadDemo`), put into the preview's GitHub under the numbers the run has. */
 export function seedMockIssues(path: string, o: Orchestration) {
+  // A project on GitLab has no issues for it: there the run keeps its plan to itself.
+  if (mockGhRepoLink(path).provider !== 'github') {
+    delete o.tracker
+    for (const p of o.phases) delete p.issue
+    return
+  }
   const { list } = issuesOf(path, null)
   const add = (ref: IssueRef | undefined, issue: ReturnType<typeof phaseIssue>, closed: boolean) => {
     if (!ref) return

@@ -8,6 +8,7 @@ import type { TeamMessage } from '~/types/orchestration'
 import { drivenThere, type TeamAction, type TeamRun } from '@/remote/teams'
 import { LIVE_LIST_MS, startPolling } from '@/screens/livePoll'
 import { messageOf } from '@/screens/names'
+import { readRuns } from '@/slices/sync'
 import { ANSWER_UNCONFIRMED, answerKey, stillSending, type SentMessage } from './dock/sending'
 import { useNetwork } from '@/state/network'
 import { useTeamRuns } from '@/state/teamRuns'
@@ -27,7 +28,7 @@ interface Asked {
 const useAsked = create<Asked>(() => ({ pausing: {}, sent: {}, answered: {} }))
 
 /** Remember what the environment has taken from this phone. */
-function note({ team, ...action }: Extract<TeamAction, { team: TeamRun }>) {
+function note({ team, ...action }: TeamAction) {
   const { run } = team
   if (!drivenThere(team)) return
   useAsked.setState((s) => {
@@ -91,10 +92,9 @@ export function useTeam(path: string, id?: string): TeamState {
   const reload = useCallback(async () => {
     const request = ++version.current
     try {
-      const list = await backend.teamRuns(path)
+      const { teams: list } = await readRuns(path)
       // An older look must not replace what a newer one, or an action after it, brought.
       if (version.current !== request) return
-      useTeamRuns.getState().save(list)
       const now = Date.now()
       lastRead.set(path, now)
       setTeams(list)
@@ -125,7 +125,7 @@ export function useTeam(path: string, id?: string): TeamState {
     try {
       // An answer the coordinator has not confirmed in time is on its way like a message.
       await backend.teamAction(path, action).catch((e: unknown) => { if (!(e instanceof Error && e.message === ANSWER_UNCONFIRMED)) throw e })
-      if (action.kind !== 'start') note(action)
+      note(action)
       await reload()
       return true
     } catch (e) {

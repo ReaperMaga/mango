@@ -6,7 +6,7 @@ import { baseName } from '~/utils/paths'
 import { mockGit, mockLoreInit, mockLoreInitInfo } from '~/composables/mockGit'
 import { mockBaseFile, mockChatImage, mockFiles } from '~/composables/mockFiles'
 import { previewRepo } from '~/utils/mockWorkflow'
-import { mockGhIssue, mockGhItem, mockGhJob, mockGhMerge, mockGhOpenItems, mockGhOwners, mockGhPrCreate, mockGhRepoCreate, mockGhRepoLink, mockGithubConsole, mockMadeRepoLink } from '~/composables/mockGithub'
+import { mockGhIssue, mockGhItem, mockGhJob, mockGhMerge, mockGhOpenItems, mockGhPrCreate, mockGhRepoLink, mockGithubConsole } from '~/composables/mockGithub'
 import { mockGhReleases, mockGhRun, mockGhRunAction, mockGhRuns, mockGhTagRun } from '~/composables/mockReleases'
 import { mockPlasticReviewCreate, mockPlasticReviews } from '~/composables/mockReviews'
 import { createMockServer } from '~/composables/mockServer'
@@ -508,9 +508,15 @@ const mock = (() => {
         }, cmd === 'runs_remote_put' ? MOCK_ENV_RUNS : MOCK_ENV_CHATS)
         return answer
       }
-      case 'chats_remote_remove': case 'runs_remote_remove':
-        mockEnvChats(args, (chats) => { for (const id of args.ids) chats[id] = { gone: true } }, cmd === 'runs_remote_remove' ? MOCK_ENV_RUNS : MOCK_ENV_CHATS)
+      case 'chats_remote_remove':
+        mockEnvChats(args, (chats) => { for (const id of args.ids) chats[id] = { gone: true } })
         return
+      case 'runs_remote_remove': {
+        const { previewCoordinatorAlive } = await import('~/coordinator/preview')
+        const stay = (args.ids as string[]).filter(runId => previewCoordinatorAlive({ runId }))
+        mockEnvChats(args, (runs) => { for (const id of args.ids) if (!stay.includes(id)) runs[id] = { gone: true } }, MOCK_ENV_RUNS)
+        return stay
+      }
       case 'open_project': {
         const existing = recent.find(r => r.path === args.path)
         return remember({ ...(existing ?? { path: args.path, name: basename(args.path), isGit: true, branch: 'main' }), lastOpened: Date.now() })
@@ -601,6 +607,19 @@ const mock = (() => {
       case 'coordinator_control': return (await import('~/coordinator/preview')).previewCoordinatorControl(args)
       case 'coordinator_alive': return (await import('~/coordinator/preview')).previewCoordinatorAlive(args)
       case 'coordinator_message': return (await import('~/coordinator/preview')).previewCoordinatorMessage(args)
+      // A local run's disk is simulated with its agents (`slices/simulated.ts`): only looks and clean-ups come here.
+      case 'slice_op': {
+        const { request } = args
+        if (request.op === 'tidy') return { closed: [] }
+        if (request.op !== 'look') return {}
+        const { simulatedLook } = await import('~/slices/simulated')
+        const status = await mockGit('git_status', { path: args.path }).catch(() => null)
+        const look = simulatedLook(args.path)
+        if (!status?.isRepo) return look
+        const branch = status.branch ?? 'main'
+        return look.problem ? { branch, commit: 'a'.repeat(40), dirty: 0 } : { ...look, branch }
+      }
+      case 'slice_op_cancel': return
       case 'run_workspace': return (await import('~/utils/workerWorktrees')).previewWorkspace(args.path, args.request)
       case 'desktop_audio_start': return 'preview'
       case 'desktop_audio_read': return ''
@@ -709,20 +728,14 @@ const mock = (() => {
       case 'gh_item': await new Promise(r => setTimeout(r, 450)); return mockGhItem(args.path, args.reference)
       case 'gh_open_items': await new Promise(r => setTimeout(r, 600)); return mockGhOpenItems(args.path)
       // As the backend: no repository behind a folder that is not a git repository.
-      case 'gh_repo_link': await new Promise(r => setTimeout(r, 150)); return mockMadeRepoLink(args.path) ?? ((await mockGit('git_status', { path: args.path })).isRepo ? mockGhRepoLink(args.path) : null)
+      case 'gh_repo_link': await new Promise(r => setTimeout(r, 150)); return (await mockGit('git_status', { path: args.path })).isRepo ? mockGhRepoLink(args.path) : null
       case 'gh_issue_create': case 'gh_issue_comment': case 'gh_issue_close': case 'gh_issue_edit': case 'gh_issue_read': case 'gh_issue_find':
         // The console plays the project's people on these issues (see `mockGithubConsole`).
         ;(window as unknown as { mangoGithub?: unknown }).mangoGithub ??= mockGithubConsole
         await new Promise(r => setTimeout(r, 250))
         return mockGhIssue(cmd, args)
-      case 'gh_owners': await new Promise(r => setTimeout(r, 300)); return mockGhOwners()
       case 'gh_run_workflow': return previewRepo(args.path).run(args.repo, args.action)
       case 'gh_repo_push': await mockGit('git_push', { path: args.path }); return
-      case 'gh_repo_create': {
-        await new Promise(r => setTimeout(r, 1200))
-        const hasOrigin = (await mockGit('git_status', { path: args.path })).isRepo
-        return mockGhRepoCreate(args.path, args.owner, args.name, args.private, hasOrigin)
-      }
       case 'gh_merge': await new Promise(r => setTimeout(r, 900)); return mockGhMerge(args.path, args.reference, args.method, args.headSha)
       case 'gh_job': await new Promise(r => setTimeout(r, 350)); return mockGhJob(args.url)
       case 'gh_releases': await new Promise(r => setTimeout(r, 650)); return mockGhReleases(args.path, args.count)

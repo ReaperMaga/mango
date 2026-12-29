@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { useOrchestrator } from '~/stores/orchestrator'
 import { openOrchestrator } from '~/composables/orchestratorWords'
+import { sliceChat } from '~/composables/projectRun'
+import { chatReadOnly } from '~/composables/chatReadOnly'
 import type { Directive } from 'vue'
 import { ArrowDown, ChevronDown, ChevronUp, Pin, Search, X } from 'lucide-vue-next'
 import { useWorkspace } from '~/stores/workspace'
@@ -39,9 +41,13 @@ const term = computed(() => t(vcsTerms(ws.openProjects.find(p => p.path === thre
 const busy = computed(() => !!thread.value && ['running', 'queued', 'waiting'].includes(thread.value.status))
 /** A team chat whose run is driven elsewhere, as that driver last saved it (`threads.shown`): only shown, never stopped from here. */
 const drivenTurn = computed(() => {
-  const t = thread.value && orch.chatReadOnly(thread.value.id) ? threads.shown(thread.value) : null
+  const t = thread.value && chatReadOnly(thread.value.id) ? threads.shown(thread.value) : null
   return t && ['running', 'queued', 'waiting'].includes(t.status) ? t : null
 })
+/** A chat of a run of slices: why nobody writes here, and the copy it works in while there is one. */
+const sliced = computed(() => (thread.value?.team ? sliceChat(thread.value.id) : null))
+/** Its own folder. A slice's copy goes before its chat does. */
+const ownFolder = computed(() => (sliced.value ? sliced.value.folder : thread.value?.worktree))
 /** A sub-agent's chat: filled by its parent's run, so it has no composer of its own. */
 const parent = computed(() => (thread.value?.parentId ? threads.byId(thread.value.parentId) : null))
 
@@ -181,7 +187,7 @@ const folderIsBranch = computed(() => {
 })
 
 /** The env files Mango copied into this chat's worktree when it made it (names only), said with its note. */
-const envCopy = computed(() => (thread.value?.worktree ? thread.value.worktreeEnv ?? null : null))
+const envCopy = computed(() => (thread.value?.worktree && ownFolder.value ? thread.value.worktreeEnv ?? null : null))
 
 /*
  * The branch a new worktree starts from, said and changeable before the first send: the chat's own pick
@@ -653,11 +659,12 @@ defineExpose({ toggleList: () => { listOpen.value = !listOpen.value } })
         </div>
 
         <!-- A team chat the environment's coordinator (or another computer) is in the middle of: no composer here. -->
-        <div v-else-if="orch.chatReadOnly(thread.id)" class="m-comp">
+        <div v-else-if="chatReadOnly(thread.id)" class="m-comp">
           <ChatWorking v-if="drivenTurn" :thread="drivenTurn" :busy="true" watch-only />
           <div class="m-comp__s pane__sub" role="note">
-            <p class="m-grow m-second">{{ orch.runOfChat(thread.id) && orch.drivenByEnvironment(orch.runOfChat(thread.id)!.run.id) ? t('orchestrator.chat.inEnvironment') : t('orchestrator.chat.elsewhere') }}</p>
-            <UiButton v-if="orch.runOfChat(thread.id)" @click="openOrchestrator(orch.runOfChat(thread.id)!.run.projectPath)">{{ t('orchestrator.open') }}</UiButton>
+            <p class="m-grow m-second">{{ sliced ? sliced.closed ?? t('slices.shell.environment') : orch.runOfChat(thread.id) && orch.drivenByEnvironment(orch.runOfChat(thread.id)!.run.id) ? t('orchestrator.chat.inEnvironment') : t('orchestrator.chat.elsewhere') }}</p>
+            <UiButton v-if="sliced" @click="sliced.open()">{{ t('orchestrator.open') }}</UiButton>
+            <UiButton v-else-if="orch.runOfChat(thread.id)" @click="openOrchestrator(orch.runOfChat(thread.id)!.run.projectPath)">{{ t('orchestrator.open') }}</UiButton>
           </div>
         </div>
 
@@ -750,7 +757,7 @@ defineExpose({ toggleList: () => { listOpen.value = !listOpen.value } })
             <span class="m-set__c"><UiSelect :items="fromItems" :text="startsFrom ?? 'HEAD'" mono search :labelledby="`from-${pane.id}`" :label="t('chat.pane.startsFrom')" /></span>
           </div>
           <!-- A chat that already has its own worktree: where it runs, said once. -->
-          <div v-if="thread?.worktree && !inWorktree" class="m-set">
+          <div v-if="thread?.worktree && ownFolder && !inWorktree" class="m-set">
             <span>
               <i18n-t :keypath="thread.branch && !folderIsBranch ? 'chat.pane.readyBranch' : 'chat.pane.readyWorktree'" tag="span" scope="global">
                 <template #agent>{{ AGENTS[thread.agent].name }}</template>
@@ -767,8 +774,8 @@ defineExpose({ toggleList: () => { listOpen.value = !listOpen.value } })
             <span class="m-set__c"><UiButton @click="linkItem">{{ t('chat.pane.linkButton') }}</UiButton></span>
           </div>
           <div v-if="ws.activeProjectPath" class="m-set">
-            <span>{{ t('chat.pane.team') }}<span class="m-set__s">{{ t('chat.pane.teamHint') }}</span></span>
-            <span class="m-set__c"><UiButton @click="openOrchestrator(ws.activeProjectPath, { enable: true })">{{ t('chat.pane.teamButton') }}</UiButton></span>
+            <span>{{ t('chat.pane.team') }}<span class="m-set__s">{{ t('slices.setup.how2') }}</span></span>
+            <span class="m-set__c"><UiButton @click="openOrchestrator(ws.activeProjectPath)">{{ t('chat.pane.teamButton') }}</UiButton></span>
           </div>
         </div>
 

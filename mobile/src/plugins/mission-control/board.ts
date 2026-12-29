@@ -1,8 +1,9 @@
 import { projectLabel } from '~/utils/paths'
 import { hasUnreadResult, type Thread } from '~/types/chat'
 import { contextPercent, formatCost, formatTokens } from '~/agents/context'
+import { isSlices, type AnyRun } from '@/screens/projectRows'
+import { needsIn } from '@/slices/line'
 import type { ElsewhereRun } from '@/state/threadModel'
-import type { Orchestration } from '~/types/orchestration'
 import type { RunResult } from '~/utils/runFacts'
 import { finishedResult, sharedOutcome, type SharedOutcome } from '~/utils/sharedRuns'
 import type { Key, Translate } from '@/i18n'
@@ -90,8 +91,9 @@ export function usageText(chat: Used, tr: Translate) {
 
 /** Count one run per row. A decision takes precedence over the live coordinator or a pause. A run that ended short
  * of its goal asks the person what next; only verified work counts as finished. */
-export function teamSection(run: Orchestration): Section | null {
+export function teamSection(run: AnyRun): Section | null {
   if (run.archived || run.status === 'draft') return null
+  if (isSlices(run)) return needsIn(run) ? 'waiting' : run.status === 'running' ? 'running' : run.status === 'done' ? 'finished' : 'idle'
   if (run.decisions?.some(d => d.status === 'pending')) return 'waiting'
   if (run.status === 'running') return 'running'
   const result = sharedOutcome(run).result
@@ -127,7 +129,7 @@ export function outcomeNoteKeys(o: SharedOutcome): Key[] {
 }
 
 /** Member chats, and their sub-agents, show on their orchestrator instead of the board. */
-export function teamChats(runs: readonly Orchestration[], threads: Record<string, Thread>) {
+export function teamChats(runs: readonly AnyRun[], threads: Record<string, Thread>) {
   const ids = new Set(runs.flatMap(run => Object.values(run.chats)))
   for (const chat of Object.values(threads)) if (chat.parentId && ids.has(chat.parentId)) ids.add(chat.id)
   return ids
@@ -136,7 +138,9 @@ export function teamChats(runs: readonly Orchestration[], threads: Record<string
 export type RunCounts = Record<typeof primary[number], number>
 
 /** What an orchestrator holds: pending decisions and requests, unread results, working and failed chats. The label leaves out working ones. */
-export function runCounts(run: Orchestration, threads: Record<string, Thread>, elsewhere: Record<string, ElsewhereRun>): RunCounts {
+export function runCounts(run: AnyRun, threads: Record<string, Thread>, elsewhere: Record<string, ElsewhereRun>): RunCounts {
+  // Its chats are its own business: what they need from the person stands in the run.
+  if (isSlices(run)) return { waiting: needsIn(run), finished: 0, running: 0, error: 0 }
   const counts: RunCounts = { waiting: run.decisions?.filter(d => d.status === 'pending').length ?? 0, finished: 0, running: 0, error: 0 }
   const members = new Set(Object.values(run.chats))
   for (const chat of Object.values(threads)) {

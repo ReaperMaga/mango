@@ -95,7 +95,7 @@ Mission Control lists every chat and run by what it needs. Pick a tab to see onl
 - **Running** includes queued chats. The oldest request comes first. **Failed** shows chats that ended with an error.
 - **Last used** shows the five most recently active idle chats. Expand **Idle** or **Settled** to see the rest.
 
-The tabs also count Orchestrator runs. A team waiting for your decision appears in **Needs you** even when its coordinator is still running. Tap the team to answer. Search by project, phase, branch or `#number` to find an issue or pull request. **Finished** also shows completed runs. Archived runs and teams settled on the desktop stay out of the active list.
+The tabs also count Orchestrator runs. A run that needs you appears in **Needs you** even while the rest of it goes on. Tap it to answer. Search by project, slice, phase, branch or `#number`. **Finished** also shows completed runs. Archived runs stay out of the active list.
 
 Review starts with the result you tapped and goes through the other results that match your filters. **Mark read** clears the unread flag. **Settle** also moves the chat to **Settled**. **Reply** uses the same draft as the chat and sends it only when you tap **Send reply**. Each action moves to the next result. **Skip** and closing the review leave the current result unread.
 
@@ -123,25 +123,21 @@ Open the project from Home: hold its folder or tap **…**, then **Open project*
 
 ## Orchestrator
 
-A run on the phone is the desktop's [run](./orchestrator), with the same words, steps and numbers. The environment drives it, so the team goes on while the phone is away.
+A run on the phone is the desktop's [run](./orchestrator), with the same words and the same buttons. The environment drives it, so it goes on while the phone is away.
 
-**Start one** with **Orchestrator** on a project's page, then **New run**. A project has one unfinished run at a time. Write or dictate the goal, attach photos or files, then put the team together: a lead, up to eight workers and up to 11 reviewers. Tap a member to choose its agent, model and effort. A reviewer also has a strictness and what to look for. Under **How it runs**:
+**Start one** with **Orchestrator** on a project's page, then **New run**. Write or dictate the goal and attach photos or files. Choose who builds, who reviews, where it lands and how many slices are in work at once. If something is missing, such as an agent that is not installed, it is listed above **Plan**, and a tap leads to it. A run always works in Full auto and needs Node.js 20 or newer in the environment. A project has one unfinished run at a time.
 
-- **Keep going without me** is on, as on the desktop: Mango approves plans, answers the team's questions and has failed work repaired. Turn it off to answer yourself.
-- **Show me the plan first** needs a Codex lead. Nothing is changed before you approve the plan.
-- **Commit after each phase** is on. **Require a passing test** is off.
-- **Pull request per phase** and **Plan on GitHub** are off, and need a project on GitHub with `gh` signed in inside the environment. With the plan on GitHub, **More options** also has **Push to GitHub**. What the goal asks for wins over these choices.
-- **More options** has the review rounds, **Ask me to approve each phase**, the run's name and the agent and model that new members start with.
+**Read the plan**, then press **Start building**. The line under the title says where the run lands and who reviews; a tap shows more. Tap a line of the plan to read all of it, or to **Remove** it. To change anything else, write it in the box and the planner changes the plan: what it added or changed is marked **new**, and **What you decided** at the end keeps your answers. Turn **Show me the plan first** off and building starts without you.
 
-**Before it can start** names what is still missing. Before the team starts, Mango says once more what will be committed, pushed or opened. A run works in Full auto and uses agent quota. The environment needs Node 20 or newer, the chosen CLIs and standard Linux tools including `flock`.
+**Follow it** on one page: what needs you, the slices, and what must be true. Tap a slice for its checks, findings, changed files and chats. What needs you has the [same reasons and buttons](./orchestrator#when-something-needs-you) as on the desktop.
 
-**Read it** in **Graph**: from the goal at the top, over the steps of each phase, to the result. Tap a phase to unfold it and a step to open its report, findings, evidence and numbers. **Timeline** shows when everyone worked, **Results** what the run made: pictures, checks, changed files with their diffs and pull requests. The magnifier searches the whole run.
+**Say something** in the box at the bottom, to the whole run or to one slice. If something is wrong with what you were to look at, say what and attach a photo. The **…** in the box has **Pause**, which lets the agents finish their turn, **Stop now**, which ends them at once, the details of the whole run, the planner's chat and **Earlier runs**. A paused run has **Resume** there.
 
-**Steer it** in the box at the bottom. It says what the team is doing, with **Pause** beside it, and asks the team's questions there: approve a plan, ask for changes, choose an answer or sign off a phase. Write to the lead, one member or the whole team, with dictation and attachments. The first answer from any device wins. Answering a paused run leaves it paused until **Resume**.
+**When it is done**, the page starts with the commits, which open in the Git log, and what the agent says about the result. **Have them fixed** beside **Still open** makes one more slice of what a reviewer still sees. **New goal** starts the next run. A run on a branch of its own ends with **Open a pull request**, which leads to Changes; if another branch is checked out in the project, Mango asks before it switches. For an earlier run, it is in **…**.
 
-**…** has the goal, the team, the run's settings, its name, a new run, earlier runs and **Stop now**, or **Archive** once it rests. The goal can be edited until the run is archived. Members and settings change while the run is paused.
+The chats of a run can only be read here. A model of a provider with an API key can neither be chosen nor resumed on the phone, because keys stay on your computers. To edit a line of the plan by hand, or to take over an earlier run again, use the desktop.
 
-A run another computer drives can only be read here, and so can the team's chats. The same goes for a run whose team has a member on an API provider: the phone has no key for it. To ask Mango about a run, edit a plan by hand, save a workflow or have an agent suggest a team, use the desktop.
+A run [with a team](./orchestrator-teams) opens here too, with its **Graph**, **Timeline** and **Results**. You can answer it, write to its members, pause and resume it. One that another computer drives can only be read.
 
 ## Changes, pull requests and releases
 

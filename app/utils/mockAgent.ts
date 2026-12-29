@@ -6,6 +6,7 @@ import { formatTokens } from '~/agents/context'
 import { baseName } from '~/utils/paths'
 import { HANDOFF_LEAD } from '~/utils/handoff'
 import { mockJobOf, mockTeamReply } from '~/utils/mockTeam'
+import { simulatedReplies } from '~/utils/simulatedReplies'
 
 /**
  * Stand-in for a real Claude Code / Codex run. Streams a plausible sequence of
@@ -35,6 +36,23 @@ export async function runMockAgent(store: Store, threadId: string, prompt: strin
   store._setStatus(threadId, 'running')
   let msg = store._pushAgentMessage(threadId)
   if (!msg) return
+  const scripted = simulatedReplies.get(threadId)
+  if (scripted) {
+    // An agent of a run of slices (`slices/simulated.ts` wrote its reply): a few tools, then what it says.
+    simulatedReplies.delete(threadId)
+    await store._onSteerReady(threadId, async () => !stopped())
+    for (const [tool, target] of [['search', 'src/**/*.ts'], ['read', 'src/app.ts'], ['bash', 'pnpm test']] as const) {
+      const part = store._pushPart(threadId, msg, { type: 'tool', tool, target, status: 'running' }) as ToolPart
+      await sleep(scripted.ms / 3)
+      if (stopped()) return
+      part.status = 'ok'
+    }
+    // Words that came in meanwhile stand after the first message: the reply goes on below them.
+    if (thread()?.messages.at(-1)?.role === 'user') msg = store._pushAgentMessage(threadId) ?? msg
+    store._pushPart(threadId, msg, { type: 'text', text: scripted.reply })
+    store._setStatus(threadId, 'working', 'done')
+    return
+  }
   if (/^\/compact(\s|$)/.test(prompt.trim())) {
     const before = thread()?.context?.used ?? 0
     await sleep(2500)
@@ -119,7 +137,7 @@ export async function runMockAgent(store: Store, threadId: string, prompt: strin
             { tool: 'edit', target: job === 'fix' ? 'src/forms/save.ts' : 'src/features/index.ts', summary: '+38 −6' },
             { tool: 'bash', target: `${cd}pnpm test`, summary: '24 passed' },
           ]
-        : job === 'repair' || job === 'team'
+        : job === 'repair'
           ? []
           : [
               { tool: 'search', label: 'Listed', target: 'src/**/*.ts', summary: '14 files' },

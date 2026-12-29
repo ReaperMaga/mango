@@ -13,6 +13,11 @@ import {
 } from '../app/utils/sharedRuns.ts'
 import { MAX_CHECKS, applyPlan, newOrchestration, normalizeOrchestration, startRun } from '../app/utils/orchestration.ts'
 import type { Orchestration } from '../app/types/orchestration.ts'
+import type { SliceRun } from '../app/types/slices.ts'
+import { startRun as startSlices } from '../app/slices/apply.ts'
+import { LIMITS } from '../app/slices/contract.ts'
+import { newRun } from '../app/slices/record.ts'
+import { copyDecision, holdsSliceTip, needsFetch, putDecision, sliceTip, unwrapSlices, wrapSlices } from '../app/utils/sharedRuns.ts'
 
 const env = { hostId: 'h1', instance: 'dev' }
 const project = 'env://h1/dev/home/agent/shop'
@@ -221,4 +226,63 @@ test('legacy runs and missing observations: older records read truthfully, gaps 
   const bare = ended({ lastCheck: 'stuck' })
   delete bare.outcome
   assert.deepEqual(sharedOutcome(mirrored(bare)), { result: 'incomplete', remote: false, partial: false })
+})
+
+/* ---------- runs of slices beside the older ones ---------- */
+
+const part = (more: Partial<SliceRun> = {}): SliceRun => ({
+  ...newRun({ id: 'o-part', projectPath: project, goal: 'Pay by card', settings: { builder: { agent: 'claude', model: 'opus', effort: null }, reviewer: { agent: 'codex', model: 'x', effort: null }, planner: null, atOnce: 2, askFirst: true, newBranch: null, mode: 'auto' } }, 1000), ...more,
+})
+
+test('each kind of run is read only by its own reader', () => {
+  const text = wrapSlices(JSON.stringify(part({ status: 'waiting', seq: 7 })), true, env)
+  assert.ok(text.includes('"env://@/home/agent/shop"'))
+  assert.equal(unwrapRun(text, env), null)
+  const shared = unwrapSlices(text, other)!
+  assert.equal(shared.run.projectPath, 'env://joined-7/dev/home/agent/shop')
+  assert.ok(shared.held, 'a coordinator stays with a run that waits')
+  assert.equal(unwrapSlices(wrapRun(JSON.stringify(run()), null, env), env), null)
+  assert.equal(unwrapSlices(wrapSlices(JSON.stringify(part({ projectPath: '/home/me/secret' })), false, env), env), null, 'never a folder of this computer')
+  assert.equal(unwrapSlices('{', env), null)
+})
+
+test('a run of slices that is held or behind is never sent', () => {
+  const none = { driving: false, handing: false, tip: undefined, meta: undefined, me: 'me' }
+  const meta = { driver: ENVIRONMENT, running: true }
+  const may = (seq: number, more: Partial<typeof none & { tip: string; meta: typeof meta; handing: boolean }>) => putDecision(part({ seq }), { ...none, ...more }, holdsSliceTip)
+  assert.equal(may(3, {}), 'send')
+  assert.equal(may(3, { meta }), 'foreign')
+  assert.equal(may(3, { tip: '4' }), 'behind')
+  assert.equal(may(3, { tip: '4', handing: true }), 'behind')
+  assert.equal(may(4, { tip: '4', meta, handing: true }), 'send')
+  assert.ok(needsFetch(part({ seq: 3 }), 5, 5, '4', holdsSliceTip))
+  assert.ok(!needsFetch(part({ seq: 4 }), 5, 5, '4', holdsSliceTip))
+  const there = part({ seq: 4 })
+  assert.equal(copyDecision(part({ seq: 5 }), there, false), 'keep')
+  assert.equal(copyDecision(part({ seq: 5 }), there, true), 'take')
+  assert.equal(copyDecision(part({ seq: 4 }), there, false), 'take')
+  assert.equal(copyDecision(null, there, false), 'take')
+})
+
+test('a copy that does not know what happened there never replaces it, however often it was changed', () => {
+  const draft = part()
+  // Finished in the environment. Here the old draft was typed in all the while.
+  const done = part({ seq: 40 })
+  startSlices(done, 2000)
+  done.events.push({ at: 3000, kind: 'done' })
+  const typed = { ...structuredClone(draft), seq: 900 }
+  const none = { driving: false, handing: false, meta: undefined, me: 'me' }
+  assert.equal(copyDecision(typed, done, false), 'take')
+  assert.equal(putDecision(typed, { ...none, tip: sliceTip(done) }, holdsSliceTip), 'behind')
+  assert.ok(needsFetch(typed, 5, 5, sliceTip(done), holdsSliceTip))
+  // What goes on from it is newer.
+  const next = structuredClone(done)
+  next.seq++
+  assert.equal(copyDecision(next, done, false), 'keep')
+  assert.equal(putDecision(next, { ...none, tip: sliceTip(done) }, holdsSliceTip), 'send')
+  // Also when the event it is told by has left its log since.
+  const long = { ...next, events: Array.from({ length: LIMITS.events }, (_, i) => ({ at: 4000 + i, kind: 'resumed' as const })) }
+  assert.ok(holdsSliceTip(long, sliceTip(done)))
+  // A copy sent by an earlier version is told by its number alone.
+  assert.ok(holdsSliceTip(done, String(done.seq)) && !holdsSliceTip(done, String(done.seq + 1)))
 })

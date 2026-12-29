@@ -4,11 +4,11 @@ import { useModels } from '~/stores/models'
 import { useProviders } from '~/stores/providers'
 
 /**
- * What a member of the team (or the agent that suggests one) runs on: agent, model and effort in one field, offering what
+ * What a member of the team runs on: agent, model and effort in one field, offering what
  * the chat's model picker offers for this project.
  */
-const props = defineProps<{ projectPath: string; agent: AgentId; model: string; effort: string | null | undefined; disabled?: boolean }>()
-const emit = defineEmits<{ change: [value: { agent: AgentId; model: string; effort: string | null }]; leave: [] }>()
+const props = defineProps<{ projectPath: string; agent: AgentId; model: string; effort: string | null | undefined }>()
+const emit = defineEmits<{ change: [value: { agent: AgentId; model: string; effort: string | null }] }>()
 
 const { t } = useI18n()
 const models = useModels()
@@ -36,11 +36,9 @@ const label = computed(() => t('settings.projects.agentAndModel'))
       :agent="agent"
       :model="model"
       :effort="effort"
-      :disabled="disabled"
       :label="label"
       @pick="pick"
       @effort="e => emit('change', { agent, model, effort: e })"
-      @leave="emit('leave')"
     />
   </UiField>
 </template>

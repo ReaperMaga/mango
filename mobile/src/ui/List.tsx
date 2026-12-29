@@ -95,6 +95,8 @@ export interface ListRowProps {
   strong?: boolean
   /** Lines the title may take before it is cut off (1 by default). */
   titleLines?: number
+  /** A small word right behind the title, in the accent's ink: "new". */
+  titleMark?: string
   /** Beside the title, quieter, at most 45% of the line: where a project runs, which project a chat is in. */
   titleEnd?: string
   /** A second line, only for what matters now: what is running, missing or waited for. */
@@ -140,7 +142,7 @@ export interface ListRowProps {
 }
 
 export function ListRow({
-  title, titleTone = 'fg', strong, titleLines = 1, titleEnd, subtitle, subtitleTone = 'subtle', subtitleMono, subtitleLines = 1, mono,
+  title, titleTone = 'fg', strong, titleLines = 1, titleMark, titleEnd, subtitle, subtitleTone = 'subtle', subtitleMono, subtitleLines = 1, mono,
   leading, detail, detailTone = 'subtle', trailing, accessory, selected, level = 0, lines, destructive, disabled,
   onPress, onLongPress, role = 'button', checked, expanded, opens = expanded, accessibilityHint,
   accessibilityLabel, a11yActions, onA11yAction,
@@ -171,6 +173,7 @@ export function ListRow({
       style={[{ lineHeight: lh }, !!titleEnd && s.name, off]}
     >
       {title}
+      {titleMark ? <Text variant="caption" tone="accent">{`  ${titleMark}`}</Text> : null}
     </Text>
   )
   const content = (
@@ -206,7 +209,7 @@ export function ListRow({
   if (!onPress && !onLongPress) {
     return <View style={box}>{selected ? <View style={[s.fill, s.selected]} /> : null}{tree}{content}{extra}{end}</View>
   }
-  const said = accessibilityLabel ?? [title, titleEnd, subtitle, detail].filter(Boolean).join(', ')
+  const said = accessibilityLabel ?? [title, titleMark, titleEnd, subtitle, detail].filter(Boolean).join(', ')
   const press = {
     onPress,
     onLongPress,

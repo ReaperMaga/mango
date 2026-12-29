@@ -626,13 +626,9 @@ test('a run whose turn throws pauses, and a run with no lead fails', async () =>
   assert.equal(n.noteCode?.code, 'noLead')
 })
 
-test('the simulated team answers every job with a readable block', () => {
-  const o = team(2, 1)
-  const reply = mockTeamReply('Design a team of AI agents that will build the software described below together.\n\nWhat to build:\nAn invoicing web app with logins\n\nMake 5 personas.')!
-  assert.match(reply, /```mango-team/)
+test('the simulated team knows a job by its prompt', () => {
   assert.equal(mockJobOf('Plan the work for the team\'s goal.'), 'plan')
   assert.equal(mockJobOf('something else'), null)
-  void o
 })
 
 // -- planning on GitHub -----------------------------------------------------------------------------------
@@ -996,7 +992,7 @@ test('a whole run asks for a fresh conversation at each phase and once more for 
 
 // -- reviewers' strictness -------------------------------------------------------------------------------
 
-import { DEFAULT_STRICTNESS, MAX_ADDED_PHASES, MAX_CHECKS, MAX_REVIEW_ROUNDS, PERSONA_TEMPLATES, STRICTNESS_LEVELS, blocksAt, newPersona as makePersona, parseTeam, roundNeedsFix, strictnessOf } from '../app/utils/orchestration.ts'
+import { DEFAULT_STRICTNESS, MAX_ADDED_PHASES, MAX_CHECKS, MAX_REVIEW_ROUNDS, PERSONA_TEMPLATES, STRICTNESS_LEVELS, blocksAt, newPersona as makePersona, roundNeedsFix, strictnessOf } from '../app/utils/orchestration.ts'
 
 /** A team whose one reviewer is at `level` and always answers with `findings` in its first round, approving after. */
 function strictRun(level: 1 | 2 | 3 | 4 | 5, findings: Array<{ severity: string; title: string }>, rounds = 3, never = false) {
@@ -1092,8 +1088,6 @@ test('strictness levels, prompts, templates, parsing and loading', () => {
   assert.match(review(3), /isolated local tests with synthetic data/)
   assert.match(review(1, 1), /Verify each earlier finding yourself/)
   for (const l of [1, 2, 3, 4, 5] as const) assert.ok(!/—/.test(review(l)))
-  const team1 = parseTeam('```mango-team\n{"personas":[{"name":"L","role":"lead","strictness":5},{"name":"Sec","role":"reviewer","strictness":9},{"name":"UX","role":"reviewer"},{"name":"Money","role":"reviewer","strictness":"4"}]}\n```', D)!
-  assert.deepEqual(team1.map(p => p.strictness), [undefined, 5, undefined, 4])
   const back = normalizeOrchestration({ ...o, personas: [{ ...o.personas[0], strictness: 4 }, { ...o.personas[1], strictness: 0.4 }] })!
   assert.deepEqual(back.personas.map(p => p.strictness), [undefined, 1])
 })

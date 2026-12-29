@@ -43,11 +43,11 @@ The button beside it sets the [permission mode](#permission-modes).
 
 OpenCode's models are grouped by provider. Type to search the models of all agents by model or provider name.
 
-The same picker sets what new chats start with (Settings > Chats, a project's page, an environment's page) and the models of the [Orchestrator's](./orchestrator) team.
+The same picker sets what new chats start with (Settings > Chats, a project's page, an environment's page) and the models that build and review for the [Orchestrator](./orchestrator).
 
 ### Asking another agent
 
-`/orchestrator <goal>` sends a task to the [Mango Orchestrator](./orchestrator#from-a-chat) in this project. Turn it on in **Settings > Agents**. Choose **Ask** to review the team first or **Automatic** to start on direct requests. For example, type `/orchestrator Add pagination and test the last page`. You can keep chatting as the team works.
+`/orchestrator <goal>` hands a goal to the [Mango Orchestrator](./orchestrator#from-somewhere-else) in this project. Turn it on in **Settings > Agents**. Choose **Ask** to look at the draft first or **Automatic** to start planning on direct requests. For example, type `/orchestrator Add pagination and test the last page`. You can keep chatting while the run works.
 
 `/ask <agent> <question>` (or **Ask another agent** in the same menu) asks another agent or provider, with any of its models (`/ask codex:gpt-5.5 …`), with this chat's conversation as context. It answers in a chat of its own, listed under this one in the sidebar, and its answer comes back here; this chat's own agent sees the exchange with your next message. With **Settings > Agents > Let agents ask other agents** switched on, the chat's agent can call other agents itself through Mango's `mango-agents` tools (off by default, since each call uses the other agent's account). See the [feature reference](features.md#asking-another-agent).
 

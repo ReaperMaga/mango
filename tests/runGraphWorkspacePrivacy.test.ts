@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { mockRunGraph } from '../app/utils/mockRunGraph.ts'
 import { graphNote, graphTitle, projectRun } from '../app/utils/runGraph.ts'
+import { sliceRunTitle } from '../app/utils/projectRun.ts'
 import { redactCredentials } from '../app/utils/runRedaction.ts'
 import { graphDetailLimits } from '../app/types/runGraph.ts'
 import { runHeader } from '../app/utils/orchestratorView.ts'
@@ -112,14 +113,21 @@ test('a failure diagnostic shown with the run passes the privacy boundary, the s
 })
 
 test('the sidebar beside Graph shows no authentication header from the title or goal (f-mxxsrn313mag)', () => {
-  const sidebar = readFileSync(new URL('../app/components/AppSidebarOrchestrator.vue', import.meta.url), 'utf8')
-  // The run's one row: its title is redacted, and nothing else a person or an agent wrote is on it.
-  assert.match(sidebar, /const title = computed\(\(\) => \(run\.value && redactCredentials\(runHeader\(run\.value\)\.title\)\)/)
-  assert.doesNotMatch(sidebar, /personaName|\.goal|run\.title|titleOf/)
+  const source = (file: string) => readFileSync(new URL(`../app/${file}`, import.meta.url), 'utf8')
+  // The run's one row shows only what `runLine` made: nothing a person or an agent wrote comes from the run itself.
+  const sidebar = source('components/AppSidebarOrchestrator.vue')
+  assert.match(sidebar, /const run = computed\(\(\) => listed\.value && runLine\(/)
+  assert.doesNotMatch(sidebar, /personaName|\.goal|at\.run\.title|titleOf/)
+  // And `runLine` names a run of either kind only redacted.
+  const lines = source('composables/projectRun.ts')
+  for (const use of lines.match(/.{0,18}(?:titleOf\(run\)|runHeader\(run\)\.title)/g) ?? []) assert.match(use, /redactCredentials\((?:titleOf\(run\)|runHeader\(run\)\.title)/)
+  assert.doesNotMatch(lines, /run\.(?:title|goal)\b/)
+  for (const run of [{ title: 'Authorization: Bearer EXAMPLECANARY', goal: 'Goal' }, { title: '', goal: 'Authorization: Bearer EXAMPLECANARY\nmore' }]) {
+    assert.doesNotMatch(sliceRunTitle(run), /EXAMPLECANARY|Bearer/)
+  }
   // The title bar's list of what waits, and the decisions behind it.
   for (const file of ['AppActivity.vue', 'orchestrator/OrchestratorInbox.vue']) {
-    const source = readFileSync(new URL(`../app/components/${file}`, import.meta.url), 'utf8')
-    for (const use of source.match(/.{0,18}titleOf\(run\)/g) ?? []) assert.match(use, /redactCredentials\(titleOf\(run\)/, file)
+    for (const use of source(`components/${file}`).match(/.{0,18}titleOf\(run\)/g) ?? []) assert.match(use, /redactCredentials\(titleOf\(run\)/, file)
   }
   const run = mockRunGraph('historical')
   for (const [title, goal] of [['Authorization: Bearer EXAMPLECANARY', 'Goal'], ['', 'Authorization: Bearer EXAMPLECANARY\nmore']]) {

@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import type { Thread } from '~/types/chat'
-import type { Orchestration } from '~/types/orchestration'
 import { ThreadRow } from '@/chat'
 import { chatTitle } from '@/chat/texts'
 import { useT } from '@/i18n'
+import { needsIn } from '@/slices/line'
 import { useThreads } from '@/state/threads'
 import { ListRow, ListSection, RipenessDot, Sheet, haptic } from '@/ui'
 import { projectName } from './names'
+import { isSlices, type AnyRun } from './projectRows'
 import { RunRow, runTitle } from './ProjectTree'
 
 /**
@@ -16,16 +17,17 @@ import { RunRow, runTitle } from './ProjectTree'
  */
 export function NeedsYou({ chats, runs, now, onOpen, onRun }: {
   chats: readonly Thread[]
-  runs: readonly Orchestration[]
+  runs: readonly AnyRun[]
   now: number
   onOpen: (id: string) => void
-  onRun: (run: Orchestration) => void
+  onRun: (run: AnyRun) => void
 }) {
   const tr = useT()
   const elsewhere = useThreads(st => st.elsewhere)
   const [listed, setListed] = useState(false)
-  const count = chats.length + runs.length
-  const one = count === 1 ? { chat: chats[0], run: runs[0] } : null
+  // A run of slices says how many things wait in it, though it is one row.
+  const count = chats.length + runs.reduce((n, run) => n + (isSlices(run) ? needsIn(run) : 1), 0)
+  const one = chats.length + runs.length === 1 ? { chat: chats[0], run: runs[0] } : null
   const close = () => setListed(false)
   const press = () => {
     haptic('select')
@@ -33,7 +35,7 @@ export function NeedsYou({ chats, runs, now, onOpen, onRun }: {
     else if (one?.chat) onOpen(one.chat.id)
     else setListed(true)
   }
-  if (!count) return null
+  if (!chats.length && !runs.length) return null
   return (
     <>
       <ListSection>

@@ -783,9 +783,6 @@ export interface GhIssueComment { author: string; association: string; body: str
 /** An issue with its newest comments (`gh_issue_read`). */
 export interface GhIssueThread { number: number; url: string; title: string; body: string; state: 'open' | 'closed'; comments: GhIssueComment[] }
 
-/** A repository Mango made (`gh_repo_create`). `problem`: made, but the first push from a remote project's environment failed. */
-export interface GhRepoCreated { repo: string; url: string; problem: string | null }
-
 /** The open pull requests and issues of a project's GitHub repository (`gh_open_items`). */
 export interface GhOpenItems {
   provider: ForgeProvider
@@ -2202,14 +2199,6 @@ export interface Commands {
   gh_issue_read: [{ path: string; repo: string | null; number: number }, GhIssueThread]
   /** The newest issue whose body carries `marker` (`creationMarker`), or null when none of the newest 100 does. */
   gh_issue_find: [{ path: string; repo: string | null; marker: string }, GhIssueRef | null]
-  /** Where gh's account can make a GitHub repository: its own login first, then its organisations. */
-  gh_owners: [Record<string, never>, string[]]
-  /**
-   * Make a GitHub repository for the project at `path` (local or `env://`) under `owner` (one of `gh_owners`, checked
-   * again there), add it as the remote `origin` and push the current branch when there is a commit. Refuses a project
-   * that already has an `origin`. Only ever from the person's own click.
-   */
-  gh_repo_create: [{ path: string; owner: string; name: string; private: boolean }, GhRepoCreated]
   /** Publish the current branch only if origin still points at this run's GitHub repository. */
   gh_run_workflow: [{ path: string; repo: string | null; action: import('../utils/orchestrationWorkflow').WorkflowAction }, unknown]
   gh_repo_push: [{ path: string; repo: string }, void]
@@ -2353,12 +2342,13 @@ export interface Commands {
   /**
    * A remote project's Orchestrator runs kept in its environment (`~/.local/share/mango/runs/`, `chats_remote.rs`), with the
    * chats' rules: the list (revisions, null once deleted), the saved envelopes, a save refused when the copy there moved on
-   * since `base`, and deletes that leave a mark. What goes in and who may drive a run: `utils/remoteRuns.ts`.
+   * since `base`, and deletes that leave a mark. What goes in and who may drive a run: `utils/remoteRuns.ts`. Unlike a chat,
+   * a run whose coordinator is alive is not deleted: `runs_remote_remove` answers with those.
    */
   runs_remote_list: [EnvRemote, (RemoteChatEntry & { coordinatorGone?: boolean })[]]
   runs_remote_fetch: [EnvRemote & { ids: string[] }, string[]]
   runs_remote_put: [EnvRemote & { id: string; base: number; rev: number; data: string }, RemotePut]
-  runs_remote_remove: [EnvRemote & { ids: string[] }, void]
+  runs_remote_remove: [EnvRemote & { ids: string[] }, string[]]
 
   /*
    * The browser. Each browser is a native webview, its own label `browser-<id>` (`id`: letters,
@@ -2504,8 +2494,16 @@ export interface Commands {
   coordinator_start: [EnvRemote & { dir: string; runId: string; providers: ProviderId[] }, void]
   coordinator_control: [EnvRemote & { runId: string; command: 'pause' | 'stop' }, void]
   coordinator_alive: [EnvRemote & { runId: string }, boolean]
-  coordinator_message: [EnvRemote & { runId: string; message: { id: string; text: string; goal?: boolean; steer?: boolean; payload?: import('../utils/runInbox.ts').InboxPayload } }, void]
+  coordinator_message: [EnvRemote & { runId: string; message: { id: string; text: string; goal?: boolean; steer?: boolean; payload?: import('../utils/runInbox.ts').InboxPayload | import('../slices/contract.ts').ActionPayload } }, void]
   run_workspace: [{ path: string; request: import('../utils/workerWorktrees.ts').WorkspaceRequest }, import('../utils/workerWorktrees.ts').WorkspaceResult]
+  /**
+   * The disk of an Orchestrator run in slices (`src-tauri/src/slices.rs`): one operation of `DiskOps` (`slices/contract.ts`,
+   * which says what each answers) for the project at `path`, done by a Node helper there. `id` names the call, for
+   * `slice_op_cancel`, which ends the command it runs with everything that started. Rejects with a sentence for the person.
+   * In a remote environment only `look`, `close` and `tidy`: its coordinator does the rest there itself.
+   */
+  slice_op: [{ path: string; id: string; request: import('../slices/contract.ts').OpRequest }, unknown]
+  slice_op_cancel: [{ id: string }, void]
   plugin_question: [{ id: string; agent: string; model: string; prompt: string }, string]
   plugin_question_cancel: [{ id: string }, void]
   run_question: [{ agent: 'claude' | 'opencode'; model: string; prompt: string; pictures: { mime: string; data: string }[] }, { text: string; usage: number }]

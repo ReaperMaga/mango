@@ -301,7 +301,7 @@ export function RunDock({ data, team: state }: RunPartProps) {
 }
 
 /** Whether the keyboard is up: the dock sits on it then, and the home indicator's room is only for when it is down. */
-function useKeyboard(): boolean {
+export function useKeyboard(): boolean {
   const [up, setUp] = useState(false)
   useEffect(() => {
     const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setUp(true))

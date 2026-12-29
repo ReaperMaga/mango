@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { View } from 'react-native'
 import { ChevronDown, Ellipsis, Network, Plus } from 'lucide-react-native'
-import type { Orchestration } from '~/types/orchestration'
 import type { SidebarFolds } from '~/utils/sidebar'
 import { runHeader } from '~/utils/orchestratorView'
+import { sliceRunTitle } from '~/utils/projectRun'
 import { redactCredentials } from '~/utils/runRedaction'
 import type { TreeLine } from '~/utils/treeLines'
 import { useT, type Translate } from '@/i18n'
@@ -13,12 +13,13 @@ import { envOf } from '@/remote/chatSync'
 import { useEnvs } from '@/state/envs'
 import { usePrefs } from '@/state/prefs'
 import { useThreads } from '@/state/threads'
+import { busyOf, useAsked } from '@/slices/sync'
 import { useUndo } from '@/state/undo'
 import { makeStyles, space, useTheme } from '@/theme'
 import { Badge, DRAWN, FolderIcon, IconButton, ListRow, ListSection, RipenessDot, Sheet, Text, haptic, icon } from '@/ui'
 import { placeOf } from './names'
 import {
-  activityWord, comesBack, envTrouble, isOpen, pastCounts, projectRows, runText, whereOf, type ChatList, type HomeProject, type Kids, type ProjectRow, type RowEnd,
+  activityWord, comesBack, envTrouble, isOpen, isSlices, pastCounts, projectRows, runText, whereOf, type AnyRun, type ChatList, type HomeProject, type Kids, type ProjectRow, type RowEnd,
 } from './projectRows'
 import { FamilyRowView, MoreRow } from './ChatListRows'
 
@@ -63,11 +64,12 @@ function FolderRow({ name, path, env, end, expanded, opens, onPress, onMore, onN
 }
 
 /** A run's title, short, without anything that looks like a secret. */
-export const runTitle = (run: Orchestration, tr: Translate) => redactCredentials(runHeader(run).title) || tr('orchestrator.name')
+export const runTitle = (run: AnyRun, tr: Translate) =>
+  (isSlices(run) ? sliceRunTitle(run) || tr('slices.untitled') : redactCredentials(runHeader(run).title) || tr('orchestrator.name'))
 
-/** A project's Orchestrator run: one row that says how far it is. Its team's chats are on its own page. */
+/** A project's Orchestrator run: one row that says how far it is. Its chats are on its own page. */
 export function RunRow({ run, now, projectName, needsYou, level, lines, onPress }: {
-  run: Orchestration
+  run: AnyRun
   now: number
   projectName?: string
   /** Among what waits for the person: with the dot every row there has. */
@@ -80,7 +82,11 @@ export function RunRow({ run, now, projectName, needsYou, level, lines, onPress 
   const tr = useT()
   const threads = useThreads(st => st.threads)
   const elsewhere = useThreads(st => st.elsewhere)
-  const { text, tone } = useMemo(() => runText(run, Object.values(threads), elsewhere, tr), [run, threads, elsewhere, tr])
+  const asked = useAsked(st => st[run.id])
+  const { text, tone } = useMemo(
+    () => runText(run, Object.values(threads), elsewhere, tr, now, isSlices(run) ? busyOf(run, asked) : undefined),
+    [run, threads, elsewhere, tr, now, asked],
+  )
   return (
     <ListRow
       title={runTitle(run, tr)}
@@ -88,7 +94,7 @@ export function RunRow({ run, now, projectName, needsYou, level, lines, onPress 
       strong={needsYou}
       subtitle={[text, projectName].filter(Boolean).join(' · ')}
       subtitleTone={tone}
-      detail={run.status === 'running' || !run.updatedAt ? undefined : shortAgo(run.updatedAt, now)}
+      detail={isSlices(run) || run.status === 'running' || !run.updatedAt ? undefined : shortAgo(run.updatedAt, now)}
       leading={needsYou ? <RipenessDot status="waiting" /> : <Network size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />}
       accessory="none"
       level={level}
@@ -108,7 +114,7 @@ export interface ProjectTreeProps {
   onOpen: (id: string) => void
   onLongPress: (id: string) => void
   onProject: (path: string) => void
-  onRun: (run: Orchestration) => void
+  onRun: (run: AnyRun) => void
   onNewChat: (path: string) => void
 }
 

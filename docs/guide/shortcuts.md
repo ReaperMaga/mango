@@ -75,12 +75,12 @@ In the model picker (the first button under the message box, and wherever a mode
 
 | Keys | Action |
 | --- | --- |
-| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> in a focused composer | Start or stop dictation |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> in the box | Start or stop dictation |
 | <kbd>Esc</kbd> during recording or transcription | Discard the pending transcript and keep existing text and files |
-| <kbd>Enter</kbd> in a multiline composer | Insert a line break |
-| <kbd>Ctrl</kbd> <kbd>Enter</kbd> in Goal on New run | Start or create a plan after validation |
-| <kbd>Ctrl</kbd> <kbd>Enter</kbd> in Messages | Send to the selected recipient, or steer the lead during an active turn when available |
-| <kbd>Ctrl</kbd> <kbd>Enter</kbd> in Ask Mango | Ask a private question about the selected run |
+| <kbd>Enter</kbd> in the box | Plan the goal or send your words. <kbd>Shift</kbd> <kbd>Enter</kbd> starts a new line. **Send with** in Settings swaps the two |
+| <kbd>Enter</kbd> / <kbd>Esc</kbd> while changing a line of the plan | Keep / discard the change |
+| <kbd>Esc</kbd> with a slice selected | Back to the whole run |
+| <kbd>Ctrl</kbd> <kbd>Enter</kbd> in the box of a [run with a team](./orchestrator-teams) | Send to the selected recipient. <kbd>Enter</kbd> starts a new line there |
 
 ## Sidebar
 
@@ -117,7 +117,7 @@ In the model picker (the first button under the message box, and wherever a mode
 
 ## Orchestrator run graph
 
-With a step of the [run graph](./orchestrator.md#run-graph) focused, use these keys. <kbd>Tab</kbd> reaches one step, the selected or running one.
+These are for a [run with a team](./orchestrator-teams.md#run-graph). With a step of its graph focused, use these keys. <kbd>Tab</kbd> reaches one step, the selected or running one.
 
 | Keys | Action |
 | --- | --- |
@@ -132,7 +132,7 @@ With a step of the [run graph](./orchestrator.md#run-graph) focused, use these k
 
 ## Orchestrator Office
 
-With the [office](./orchestrator.md#office) or one of its controls focused, you can move around the room from the keyboard.
+With the [Office](./orchestrator.md#while-it-is-built) or one of its controls focused, you can move around the room from the keyboard.
 
 | Keys | Action |
 | --- | --- |

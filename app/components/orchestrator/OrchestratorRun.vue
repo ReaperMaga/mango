@@ -65,8 +65,8 @@ onBeforeUnmount(() => clearTimeout(calm))
 function newRun() {
   if (props.run.status === 'running') return
   if (!archived.value) orch.archive(props.run.id)
+  // The pane makes the next draft.
   viewedRuns.delete(props.run.projectPath)
-  orch.newRun(props.run.projectPath)
 }
 const menu = computed<MenuItem[]>(() => {
   const o = props.run

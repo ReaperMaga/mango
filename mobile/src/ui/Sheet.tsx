@@ -89,7 +89,8 @@ function BottomSheet({ visible, onClose, title, action, size = 'auto', scroll = 
       Animated.parallel([
         Animated.timing(y, { toValue: height, duration: d, easing: easeOut, useNativeDriver: true }),
         Animated.timing(fade, { toValue: 0, duration: d, easing: easeOut, useNativeDriver: true }),
-      ]).start(() => setShown(false))
+        // Opened again on its way out: it stays.
+      ]).start(({ finished }) => { if (finished) setShown(false) })
     }
     // `shown` is what this effect produces, not an input to it.
   }, [visible, reduced, height, y, fade])

@@ -18,7 +18,6 @@ export interface TeamRun { run: Orchestration; driver: string | null; rev: numbe
  *   whether it did.
  */
 export type TeamAction =
-  | { kind: 'start'; run: Orchestration }
   | { kind: 'pause' | 'stop'; team: TeamRun }
   | { kind: 'resume'; team: TeamRun; recheck?: true }
   | SteerAction
@@ -207,6 +206,7 @@ mv -f "$tmp" "$d/mobile-$id.mjs"
 trap - EXIT
 [ "$(head -n1 "$base/runs/$id.at")" = "$rev" ] && [ ! -e "$base/runs/$id.gone" ] || { echo 'Run changed. Refresh first.' >&2; exit 1; }
 if [ -d "$p" ]; then mv "$p" "$p.previous-$$"; fi
+rm -f -- "$d/$id.control"
 setsid sh -c "$script" mango-run start "coord-$id" node "$d/mobile-$id.mjs" --run "$id" --dir "$folder" --host env://@ </dev/null >/dev/null 2>&1 9>&- &
 i=0
 while [ ! -e "$p/pid" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done

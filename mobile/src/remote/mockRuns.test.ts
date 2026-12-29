@@ -228,16 +228,4 @@ describe('acting on a simulated run', () => {
     await expect(m.act({ kind: 'steer', team, text: 'x'.repeat(4001) })).rejects.toThrow(REFUSED.messageLong)
     await expect(m.act({ kind: 'change', team, change: o => patchRun(o, { title: 'x' }) })).rejects.toThrow(REFUSED.driven)
   })
-
-  it('plays a new run from its plan to the end', async () => {
-    const m = live('plan')
-    const draft = clone((await m.get('plan')).run)
-    Object.assign(draft, { id: 'o-new', status: 'draft', attempts: [], events: [], chats: {} })
-    delete draft.startedAt
-    await m.act({ kind: 'start', run: draft })
-    await expect(m.act({ kind: 'start', run: draft })).rejects.toThrow(REFUSED.changed)
-    const { run } = await m.until('o-new', t => t.run.status === 'done')
-    expect(run.phases.length).toBeGreaterThan(1)
-    expect(run.summary).toMatch(/simulated/i)
-  })
 })

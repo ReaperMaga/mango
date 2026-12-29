@@ -23,6 +23,8 @@ use crate::envs::{self, hosts, EnvRemote};
 
 /// A CLI on this computer.
 pub(crate) struct Proc {
+    /// The label of the window that started it: only that page hears its output.
+    window: String,
     stdin: Option<ChildStdin>,
     child: Arc<Mutex<Child>>,
     pid: u32,
@@ -44,6 +46,25 @@ pub struct AgentProcState {
 impl AgentProcState {
     pub(crate) fn procs(&self) -> std::sync::MutexGuard<'_, HashMap<String, Entry>> {
         self.procs.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The page of this window is gone (closed, or loaded again), so nobody reads what its agents on this computer say, or
+    /// answers them: they end. Runs in an environment go on there, and a chat finds its own again.
+    pub fn window_gone(&self, window: &str) {
+        let gone: Vec<Proc> = {
+            let mut procs = self.procs();
+            let ids: Vec<String> = procs.iter().filter(|(_, e)| matches!(e, Entry::Local(p) if p.window == window)).map(|(id, _)| id.clone()).collect();
+            ids.iter().filter_map(|id| procs.remove(id)).filter_map(|e| if let Entry::Local(p) = e { Some(p) } else { None }).collect()
+        };
+        if gone.is_empty() {
+            return;
+        }
+        // `kill` is a program of its own: the window's thread does not wait for it.
+        std::thread::spawn(move || {
+            for p in gone {
+                kill_tree(p.pid, &p.child);
+            }
+        });
     }
 
     /// Stop every run; used when the app exits. Remote runs are stopped inside
@@ -192,6 +213,7 @@ fn emit_line(app: &AppHandle, event: &str, id: &str, line: String) {
 #[tauri::command]
 pub async fn agent_spawn(
     app: AppHandle,
+    window: tauri::Window,
     state: State<'_, AgentProcState>,
     agent: String,
     args: Vec<String>,
@@ -274,7 +296,8 @@ pub async fn agent_spawn(
     let stderr = child.stderr.take().ok_or("No stderr from the agent process")?;
     let child = Arc::new(Mutex::new(child));
 
-    state.procs().insert(id.clone(), Entry::Local(Proc { stdin, child: child.clone(), pid }));
+    state.procs().insert(id.clone(), Entry::Local(Proc { window: window.label().to_string(), stdin, child: child.clone(), pid }));
+    let noted = left::folder(&app).and_then(|dir| left::note(&dir, pid));
 
     let out = {
         let (app, id) = (app.clone(), id.clone());
@@ -293,6 +316,9 @@ pub async fn agent_spawn(
             let _ = out.join();
             let _ = err.join();
             let code = child.lock().ok().and_then(|mut c| c.wait().ok()).and_then(|s| s.code());
+            if let Some(note) = noted {
+                let _ = std::fs::remove_file(note);
+            }
             if let Some(state) = tauri::Manager::try_state::<AgentProcState>(&app) {
                 state.procs().remove(&id);
             }
@@ -301,6 +327,208 @@ pub async fn agent_spawn(
     }
 
     Ok(id)
+}
+
+#[cfg(all(test, unix))]
+mod window_tests {
+    use super::*;
+    use std::os::unix::process::CommandExt;
+
+    /// A window that is loaded again starts its chats anew: agents of the page before must not go on beside them.
+    #[test]
+    fn a_window_that_goes_takes_only_its_own_agents_along() {
+        let state = AgentProcState::default();
+        let start = |id: &str, window: &str| {
+            // With a child of its own, as an agent has.
+            let child = Command::new("sh").args(["-c", "sleep 60 & wait"]).process_group(0).spawn().unwrap();
+            let proc = Proc { window: window.into(), stdin: None, pid: child.id(), child: Arc::new(Mutex::new(child)) };
+            let there = proc.child.clone();
+            state.procs().insert(id.into(), Entry::Local(proc));
+            there
+        };
+        let (mine, other) = (start("a", "main"), start("b", "w-2"));
+        state.window_gone("main");
+        let ended = |c: &Arc<Mutex<Child>>| c.lock().unwrap().try_wait().unwrap().is_some();
+        for _ in 0..60 {
+            if ended(&mine) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(ended(&mine) && !ended(&other));
+        assert_eq!(state.procs().keys().collect::<Vec<_>>(), ["b"]);
+        state.kill_all();
+    }
+}
+
+/// Agents outlive a Mango that was killed or crashed: they go on in folders where the next Mango starts others. So each is
+/// written down while it runs, with the Mango it belongs to, and the next start ends those whose Mango is gone.
+/// Agents in an environment look after themselves ([`remote::RUN_SCRIPT`]).
+pub mod left {
+    use std::path::{Path, PathBuf};
+    use std::sync::OnceLock;
+    use std::time::Duration;
+
+    use tauri::{AppHandle, Manager};
+
+    pub fn folder(app: &AppHandle) -> Option<PathBuf> {
+        Some(app.path().app_data_dir().ok()?.join("agents"))
+    }
+
+    /// Writes down agent `pid` of this Mango. The file goes when the agent has ended.
+    pub fn note(dir: &Path, pid: u32) -> Option<PathBuf> {
+        static MINE: OnceLock<Option<String>> = OnceLock::new();
+        let mine = std::process::id();
+        let text = format!("{pid} {} {mine} {}", started(pid)?, MINE.get_or_init(|| started(mine)).as_ref()?);
+        std::fs::create_dir_all(dir).ok()?;
+        let file = dir.join(pid.to_string());
+        std::fs::write(&file, text).ok()?;
+        Some(file)
+    }
+
+    /// Ends the agents of a Mango that is gone. Waits for them, a moment at most: what this Mango starts must not meet them.
+    pub fn end(dir: &Path) {
+        let mut ending = Vec::new();
+        for file in std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()) {
+            let text = std::fs::read_to_string(&file).unwrap_or_default();
+            let words: Vec<&str> = text.split(' ').collect();
+            let [pid, since, owner, owner_since] = words[..] else {
+                let _ = std::fs::remove_file(&file);
+                continue;
+            };
+            let same = |pid: &str, since: &str| pid.parse().ok().filter(|p| *p > 1).filter(|p| started(*p).as_deref() == Some(since));
+            // Another Mango on the same data is still there: its agents are its own.
+            if same(owner, owner_since).is_some() {
+                continue;
+            }
+            if let Some(pid) = same(pid, since) {
+                signal(pid, false);
+                ending.push((pid, since.to_string()));
+            }
+            let _ = std::fs::remove_file(&file);
+        }
+        for _ in 0..30 {
+            ending.retain(|(pid, since)| started(*pid).as_deref() == Some(since));
+            if ending.is_empty() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        for (pid, _) in ending {
+            signal(pid, true);
+        }
+    }
+
+    /// When a process began, as one word: a number the system gave to another one since does not have the same. None: it is gone.
+    #[cfg(unix)]
+    fn started(pid: u32) -> Option<String> {
+        let out = std::process::Command::new("ps")
+            .args(["-o", "stat=,lstart=", "-p", &pid.to_string()])
+            .env("LC_ALL", "C")
+            .stdin(std::process::Stdio::null())
+            .output()
+            .ok()?;
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        let mut words = text.split_whitespace();
+        // One that has ended and waits to be collected is gone.
+        let running = words.next().is_some_and(|stat| !stat.starts_with('Z'));
+        let since = words.collect::<Vec<_>>().join("_");
+        (running && !since.is_empty()).then_some(since)
+    }
+
+    #[cfg(windows)]
+    fn started(pid: u32) -> Option<String> {
+        use std::os::windows::io::{FromRawHandle, OwnedHandle};
+        use windows::Win32::Foundation::{FILETIME, WAIT_TIMEOUT};
+        use windows::Win32::System::Threading::{GetProcessTimes, OpenProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE};
+        let mut times = [FILETIME::default(); 4];
+        let [made, ended, kernel, user] = &mut times;
+        // SAFETY: the handle is owned as soon as it is there, and every pointer is to a FILETIME that outlives the call.
+        unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE, false, pid).ok()?;
+            let _owned = OwnedHandle::from_raw_handle(handle.0);
+            GetProcessTimes(handle, made, ended, kernel, user).ok()?;
+            if WaitForSingleObject(handle, 0) != WAIT_TIMEOUT {
+                return None;
+            }
+        }
+        Some(format!("{}-{}", times[0].dwHighDateTime, times[0].dwLowDateTime))
+    }
+
+    /// To the agent and everything it started. `hard`: it had its chance.
+    #[cfg(unix)]
+    fn signal(pid: u32, hard: bool) {
+        // SAFETY: a plain call. The group is the agent's own: `agent_spawn` makes it the leader of one.
+        unsafe { libc::kill(-(pid as i32), if hard { libc::SIGKILL } else { libc::SIGTERM }) };
+    }
+    #[cfg(windows)]
+    fn signal(pid: u32, _hard: bool) {
+        let mut cmd = std::process::Command::new("taskkill");
+        crate::bin::hide_console(&mut cmd);
+        let _ = cmd.args(["/PID", &pid.to_string(), "/T", "/F"]).stdin(std::process::Stdio::null()).output();
+    }
+
+    #[cfg(all(test, unix))]
+    mod tests {
+        use super::*;
+        use std::os::unix::process::CommandExt;
+        use std::process::{Child, Command};
+
+        fn sleeper() -> Child {
+            // With a child of its own, and one that does not end when it is asked to.
+            Command::new("sh").args(["-c", "trap '' TERM; sleep 60 & wait; sleep 60"]).process_group(0).spawn().unwrap()
+        }
+        fn dir(name: &str) -> PathBuf {
+            let dir = std::env::temp_dir().join(format!("mango-left-{}-{name}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            dir
+        }
+        fn gone(child: &mut Child) -> bool {
+            for _ in 0..40 {
+                if child.try_wait().unwrap().is_some() {
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            false
+        }
+
+        #[test]
+        fn ends_the_agents_of_a_mango_that_is_gone() {
+            let dir = dir("gone");
+            let mut agent = sleeper();
+            let file = note(&dir, agent.id()).unwrap();
+            // As a Mango wrote it that is no more: its number is somebody else's now.
+            let text = std::fs::read_to_string(&file).unwrap();
+            let mine = started(std::process::id()).unwrap();
+            assert!(text.ends_with(&mine));
+            std::fs::write(&file, text.replace(&format!(" {} {mine}", std::process::id()), &format!(" {} Thu_Jan_1_00:00:00_1970", std::process::id()))).unwrap();
+            end(&dir);
+            assert!(gone(&mut agent));
+            // Nothing is noted there any more, so the folder is empty.
+            std::fs::remove_dir(&dir).unwrap();
+        }
+
+        #[test]
+        fn leaves_its_own_and_strangers_alone() {
+            let dir = dir("own");
+            let (mut own, mut stranger) = (sleeper(), sleeper());
+            let file = note(&dir, own.id()).unwrap();
+            // The agent is long gone, and its number went to somebody else.
+            std::fs::write(dir.join(stranger.id().to_string()), format!("{} Thu_Jan_1_00:00:00_1970 999999999 x", stranger.id())).unwrap();
+            std::fs::write(dir.join("junk"), "-1 a 0 b").unwrap();
+            std::fs::write(dir.join("empty"), "").unwrap();
+            end(&dir);
+            assert!(own.try_wait().unwrap().is_none() && stranger.try_wait().unwrap().is_none());
+            assert_eq!(std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).collect::<Vec<_>>(), [file]);
+            for child in [&mut own, &mut stranger] {
+                signal(child.id(), true);
+                child.wait().unwrap();
+            }
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+    }
 }
 
 /// The agent CLI on this computer. A provider's variables go last, after the inherited Anthropic settings

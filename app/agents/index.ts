@@ -29,6 +29,7 @@ import { canDelegate } from '~/utils/chatOrchestrator'
 import { useAgentCalls } from '~/stores/agentCalls'
 import { useProviders } from '~/stores/providers'
 import { useOrchestrator } from '~/stores/orchestrator'
+import { useSlices } from '~/stores/slices'
 
 /**
  * Runs agent turns for threads: picks the adapter, bridges its CLI process to
@@ -965,7 +966,7 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
     // An Orchestrator persona's standing instructions come first. Both adapters key a kept process on this text
     // (Claude's `processKey`, Codex's `startup`), so a persona edited while its run was paused never runs on the old one.
     // On Claude Code's command line it is one line: a CLI installed as a Windows batch file refuses line breaks.
-    const team = useOrchestrator().teamSystemPrompt(threadId)
+    const team = useOrchestrator().teamSystemPrompt(threadId) || useSlices().systemPrompt(threadId)
     const teamPrompt = cliOf(thread.agent) === 'claude' ? team.replace(/\s*\n\s*/g, ' ') : team
     const appendSystemPrompt = [teamPrompt, pluginPrompt].filter(Boolean).join(cliOf(thread.agent) === 'claude' ? ' ' : '\n\n')
     if (starting.get(threadId) !== turn) return standDown()

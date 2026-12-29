@@ -21,7 +21,7 @@ let seq = 0
 export const msgId = () => `m-${Date.now().toString(36)}${(seq++).toString(36)}${Math.random().toString(36).slice(2, 5)}`
 
 /** Close what a run left open: running rows fail, open approvals and questions are cancelled. */
-function settleParts(msgs: Message[], status: 'done' | 'error' | 'stopped') {
+export function settleParts(msgs: Message[], status: 'done' | 'error' | 'stopped') {
   for (const p of msgs.flatMap(m => m.parts)) {
     if (p.type === 'tool' && p.status === 'running') { p.status = 'error'; p.summary = status === 'stopped' ? 'stopped' : 'did not finish' }
     if ((p.type === 'approval' || p.type === 'question') && p.state === 'pending') p.state = 'cancelled'

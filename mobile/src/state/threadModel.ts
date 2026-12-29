@@ -1,5 +1,5 @@
-import type { AgentId, Part, Thread } from '~/types/chat'
-import { AGENTS, awaitsUser, isProvider, waitingFor } from '~/types/chat'
+import type { AgentId, OpenParts, Part, Thread } from '~/types/chat'
+import { AGENTS, awaitsUser, isProvider, openParts, waitingFor, withOpenParts } from '~/types/chat'
 import { normalizeCache, normalizeContext } from '~/agents/context'
 import { savedWorktree } from '~/agents/workdir'
 
@@ -38,6 +38,8 @@ export interface ElsewhereRun {
   asks?: 'approval' | 'answer'
   /** When that computer last saved the chat (ms): a run that stopped saving long ago may be gone. */
   at: number
+  /** The steps under way there: loading the chat turns them into failed ones. */
+  steps?: OpenParts
 }
 
 /** The run another computer has going in this copy of a chat, if it has one. */
@@ -45,7 +47,18 @@ export function runElsewhere(raw: Pick<Thread, 'status' | 'updatedAt' | 'message
   // One that runs in its environment by itself goes on after the device that followed it went away.
   const status = raw.status === 'working' && raw.run ? raw.messages.some(m => m.parts.some(awaitsUser)) ? 'waiting' : 'running' : raw.status
   if (status !== 'running' && status !== 'queued' && status !== 'waiting') return null
-  return { status, at: typeof raw.updatedAt === 'number' ? raw.updatedAt : 0, ...(status === 'waiting' ? { asks: waitingFor(raw) } : {}) }
+  const steps = openParts(raw.messages, false)
+  return {
+    status,
+    at: typeof raw.updatedAt === 'number' ? raw.updatedAt : 0,
+    ...(status === 'waiting' ? { asks: waitingFor(raw) } : {}),
+    ...(Object.keys(steps).length ? { steps } : {}),
+  }
+}
+
+/** A chat as it shows while another computer works in it: with the status and the steps under way there. Only to show, never to save. */
+export function shownElsewhere(t: Thread, run: ElsewhereRun | null | undefined): Thread {
+  return !run || isBusy(t) ? t : { ...t, status: run.status, messages: withOpenParts(t.messages, run.steps ?? {}) }
 }
 
 /** A saving run writes at least every 15 s; a long tool call may go quiet, so only this long a silence is called out. */

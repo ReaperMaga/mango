@@ -1,8 +1,10 @@
 import type { EnvRemote } from '~/types/ipc'
 import type { Orchestration, RunOutcome } from '~/types/orchestration'
+import type { SliceRun } from '~/types/slices'
 import { fromShared, insideEnv, toShared } from './envShared.ts'
 import { normalizeOrchestration } from './orchestration.ts'
 import { runOutcome, type RunResult } from './runFacts.ts'
+import { holdsSliceTip, openSliceEnvelope, sliceEnvelope, sliceTip, type SharedSlices } from '../slices/shared.ts'
 
 /**
  * The rules for a remote project's Orchestrator runs kept in its environment (`utils/remoteRuns.ts` does the I/O,
@@ -23,6 +25,8 @@ import { runOutcome, type RunResult } from './runFacts.ts'
  * - A run its environment's coordinator drives (`ENVIRONMENT`) is never taken by the bound: only once its coordinator
  *   is gone (`.alive`), and the environment itself refuses a desktop's save while it is alive (`busy`, `RUN_PUT` in
  *   `chats_remote.rs`). No computer sends a copy it only shows (`putDecision`), nor one behind the copy there (tips).
+ * RUNS OF SLICES (`slices/shared.ts`) follow the same rules in a simpler way: only a coordinator ever drives one of a remote
+ * project, so a copy is held by it or by nobody, and of two copies the one with the higher `seq` counts.
  * Freshness is measured on this computer's clock (when it saw the revision change), so clocks that disagree between
  * computers do no harm; a revision seen for the first time counts from its own time (the writer's clock).
  */
@@ -89,6 +93,29 @@ export function unwrapRun(text: string, e: EnvRemote): SharedRun | null {
     return null
   }
 }
+
+/** The same for a run of slices. `held`: a coordinator has it. */
+export const wrapSlices = (json: string, held: boolean, e: EnvRemote): string => toShared(sliceEnvelope(json, held), e)
+
+/** A run of slices from the environment, if the text is one and belongs there. Never throws. */
+export function unwrapSlices(text: string, e: EnvRemote): SharedSlices | null {
+  try {
+    const shared = openSliceEnvelope(JSON.parse(fromShared(text, e)))
+    return shared && insideEnv(shared.run.projectPath, e) ? shared : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * What becomes of a copy of a run of slices that was read from the environment, beside the one here:
+ * - `take`: it replaces the one here;
+ * - `keep`: the one here goes on from it and nobody else has the run: it is sent again.
+ */
+export const copyDecision = (local: Pick<SliceRun, 'seq' | 'events'> | null, copy: Pick<SliceRun, 'seq' | 'events'>, held: boolean): 'take' | 'keep' =>
+  !held && local && local.seq > copy.seq && holdsSliceTip(local, sliceTip(copy)) ? 'keep' : 'take'
+
+export { holdsSliceTip, sliceTip }
 
 /** When this computer saw a run's revision last change. */
 export interface Seen { rev: number; at: number }
@@ -198,23 +225,24 @@ export function holdsTip(o: Pick<Orchestration, 'events'>, tip: string | null | 
  *   paused after a restart, or one whose coordinator looked gone), and writing it would end that driver's work;
  * - `behind`: the copy here lacks events the copy there has: it is older, and the copy there must be read instead.
  */
-export function putDecision(o: Pick<Orchestration, 'events'>, a: {
+export function putDecision<R = Pick<Orchestration, 'events'>>(o: R, a: {
   driving: boolean
   handing: boolean
   meta: RunMeta | undefined
   tip: string | undefined
   me: string
-}): 'send' | 'foreign' | 'behind' {
+}, holds = holdsTip as (o: R, tip: string | null | undefined) => boolean): 'send' | 'foreign' | 'behind' {
   if (a.driving) return 'send'
-  if (!holdsTip(o, a.tip)) return 'behind'
+  if (!holds(o, a.tip)) return 'behind'
   if (a.handing) return 'send'
   if (a.meta?.running && a.meta.driver && a.meta.driver !== a.me) return 'foreign'
   return 'send'
 }
 
 /** Whether to fetch a run's copy from the environment: new, newer than the one last seen, or the copy here lacks its tip. */
-export function needsFetch(local: Pick<Orchestration, 'events'> | null, rev: number, known: number | undefined, tip: string | undefined): boolean {
-  return !local || rev > (known ?? 0) || !holdsTip(local, tip)
+export function needsFetch<R = Pick<Orchestration, 'events'>>(local: R | null, rev: number, known: number | undefined, tip: string | undefined,
+  holds = holdsTip as (o: R, tip: string | null | undefined) => boolean): boolean {
+  return !local || rev > (known ?? 0) || !holds(local, tip)
 }
 
 /** This computer drives the run, and the environment's copy says another computer took it over since. */

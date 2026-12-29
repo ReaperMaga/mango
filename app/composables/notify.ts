@@ -1,9 +1,14 @@
 import { t } from '~/i18n'
 import { call } from '~/composables/useBackend'
+import { formatLocale } from '~/i18n'
+import { plain, sliceWords } from '~/slices/words'
+import { lineOf, needsOf, type Need } from '~/slices/view'
+import { useModels } from '~/stores/models'
+import type { SliceRun } from '~/types/slices'
 import { useWorkspace } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
 import type { Message, Thread, ThreadStatus } from '~/types/chat'
-import { notificationFor, runNotificationFor, type NotifyKind, type RunNotifyKind } from '~/utils/notifications'
+import { notificationFor, runNotificationFor, type NotifyKind, type RunNotifyKind, type RunNotifyWords } from '~/utils/notifications'
 
 /** Which of the three things (if any) a status change is. A sub-agent's chat never counts: its parent speaks for it. */
 function kindOf(chat: Thread, before: ThreadStatus, now: ThreadStatus, outcome: Message['outcome'] | undefined): NotifyKind | null {
@@ -47,15 +52,50 @@ export function notifyChange(chat: Thread, before: ThreadStatus, outcome: Messag
  * An Orchestrator run finished, paused by itself (`note`: why, in the person's language) or failed. The same
  * preferences as chats: finished is "done", paused is "needs you", failed is "failed".
  */
-export function notifyRun(kind: RunNotifyKind, title: string, note?: string) {
+export function notifyRun(kind: RunNotifyKind, title: string, note?: string, words = teamWords()) {
   const ws = useWorkspace()
-  const outcomes = { unverified: t('orchestrator.state.unverified'), incomplete: t('orchestrator.state.incomplete'), exceptions: t('orchestrator.state.exceptions') }
-  const n = runNotificationFor(kind, title, ws.notify, document.hasFocus() && document.visibilityState === 'visible', {
-    plain: { ...outcomes, done: t('orchestrator.engine.notify.donePlain'), paused: t('orchestrator.engine.notify.pausedPlain'), failed: t('orchestrator.engine.notify.failedPlain') },
-    lead: { ...outcomes, done: t('orchestrator.engine.notify.done'), paused: t('orchestrator.engine.notify.paused'), failed: t('orchestrator.engine.notify.failed') },
-  }, note)
+  const n = runNotificationFor(kind, title, ws.notify, document.hasFocus() && document.visibilityState === 'visible', words, note)
   if (!n) return
   call('notify', { ...n, sound: ws.notify.sound }).catch(() => { /* the system declined it: the run goes on */ })
+}
+
+/** What a run with a team says of itself. */
+function teamWords(): RunNotifyWords {
+  const outcomes = { unverified: t('orchestrator.state.unverified'), incomplete: t('orchestrator.state.incomplete'), exceptions: t('orchestrator.state.exceptions') }
+  return {
+    plain: { ...outcomes, done: t('orchestrator.engine.notify.donePlain'), paused: t('orchestrator.engine.notify.pausedPlain'), failed: t('orchestrator.engine.notify.failedPlain') },
+    lead: { ...outcomes, done: t('orchestrator.engine.notify.done'), paused: t('orchestrator.engine.notify.paused'), failed: t('orchestrator.engine.notify.failed') },
+  }
+}
+/** A run of slices is done, done with something unproven, or needs the person. */
+function sliceNotifyWords(): RunNotifyWords {
+  const all = (done: string, open: string, needs: string) => ({ done, exceptions: open, paused: needs, failed: needs, unverified: needs, incomplete: needs })
+  return { plain: all(t('slices.notify.done'), t('slices.notify.done'), t('slices.notify.needs')), lead: all(t('slices.head.done'), t('slices.head.doneOpen'), t('slices.needsYou')) }
+}
+
+/** A run of slices in the words its page uses. */
+const wordsOf = (run: SliceRun) => sliceWords({
+  t: (key, values = {}, count) => (count === undefined ? t(key, values) : t(key, values, count)),
+  locale: formatLocale, model: c => useModels().label(c.agent, c.model, run.projectPath),
+})
+
+/** The run in a few words. */
+export const sliceLine = (run: SliceRun): string => wordsOf(run).line(lineOf(run), Date.now())
+
+const titleOf = (run: SliceRun): string => run.title || run.goal.trim().split('\n')[0]!.slice(0, 80)
+
+/** Something in a run needs the person while the rest of it goes on. */
+export function notifyNeed(run: SliceRun, need: Need) {
+  notifyRun('paused', titleOf(run), [need.title, plain(wordsOf(run).need(need, Date.now()).said)].filter(Boolean).join(': '), sliceNotifyWords())
+}
+
+/** A run of slices is done, waits for the person, or came to rest without them. Not for what they did themselves. */
+export function notifySlices(run: SliceRun) {
+  const title = titleOf(run)
+  if (run.status === 'done') return notifyRun(run.checks.some(c => c.state !== 'passed' && c.state !== 'left-out') ? 'exceptions' : 'done', title, undefined, sliceNotifyWords())
+  const words = wordsOf(run)
+  const need = run.status === 'waiting' && needsOf(run).find(n => !n.quiet)
+  notifyRun('paused', title, need ? plain(words.need(need, Date.now()).said) : run.rest?.reason === 'gone' ? t('slices.head.gone') : sliceLine(run), sliceNotifyWords())
 }
 
 /** The Test button in Settings: shows a notification regardless of the toggles, and says why it failed. */

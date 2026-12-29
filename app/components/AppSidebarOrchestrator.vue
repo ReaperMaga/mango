@@ -1,66 +1,58 @@
 <script setup lang="ts">
 import { CircleCheck, Network, Undo2, X } from 'lucide-vue-next'
 import { orchestratorTabId } from '~/utils/orchestratorTabs'
-import { redactCredentials } from '~/utils/runRedaction'
-import { runHeader, runState, runTone } from '~/utils/orchestratorView'
-import { sidebarTeam } from '~/utils/sidebar'
-import { shortAgo } from '~/utils/time'
 import type { TreeLine } from '~/utils/treeLines'
 import { useOrchestrator } from '~/stores/orchestrator'
 import { useThreads } from '~/stores/threads'
-import { openOrchestrator, useOrchestratorWords } from '~/composables/orchestratorWords'
+import { listedRun, openRun, putRunAway, runLine } from '~/composables/projectRun'
 import { useSidebarRows } from '~/composables/sidebarRows'
 
-/** A project's Orchestrator run: one row that says how far it is. Its team's chats are on the run's own page. */
+/** A project's Orchestrator run: one row that says how far it is. Its chats are on the run's own page. */
 const props = defineProps<{ projectPath: string; depth: number; lines: TreeLine[] }>()
 
 const orch = useOrchestrator()
 const threads = useThreads()
 const rows = useSidebarRows()
-const { t, stateText } = useOrchestratorWords()
+const { t } = useI18n()
 
-const run = computed(() => orch.current(props.projectPath))
-const title = computed(() => (run.value && redactCredentials(runHeader(run.value).title)) || t('orchestrator.name'))
-const awaiting = computed(() => run.value?.decisions?.find(d => d.status === 'pending'))
+const listed = computed(() => listedRun(props.projectPath))
+const run = computed(() => listed.value && runLine(listed.value.at, rows.now.value))
+const settled = computed(() => !!listed.value?.settled)
 const tabId = computed(() => orchestratorTabId(props.projectPath))
-const settled = computed(() => !!run.value && sidebarTeam(orch.chatsOf(run.value.id), run.value.status).groupSettled)
-
-const TONES: Record<string, string> = { waiting: 'is-wait', error: 'is-fail', running: 'is-run' }
-/** How far it is, short: "Phase 3 of 5", "Plan to approve", "Done · 2h". */
-const state = computed(() => {
-  const o = run.value
-  if (!o) return null
-  if (awaiting.value) return { text: t(awaiting.value.kind === 'plan' ? 'runUI.awaiting' : 'runUI.needs'), tone: 'is-wait' }
-  const s = runState(o, orch.statsOf(o.id), !!orch.pausing[o.id])
-  const text = s.key === 'phase' ? t('shell.sidebar.phase', { n: s.n, total: s.total }) : stateText(s)
-  if (o.status === 'done' && o.updatedAt) return { text: `${text} · ${shortAgo(o.updatedAt, rows.now.value)}`, tone: TONES[runTone(s)] ?? '' }
-  return { text, tone: o.status === 'running' && s.key !== 'pausing' ? TONES[runTone(s)] ?? 'is-run' : TONES[runTone(s)] ?? '' }
-})
 const current = computed(() => threads.activePane.threadId === tabId.value)
+const open = () => { if (listed.value) openRun(listed.value.at) }
+
+/** Out of the way once it is over: a team's chats are marked settled (and back), a run of slices goes to the earlier ones. */
+const away = computed(() => (listed.value?.at.kind === 'slices' ? t('slices.shell.putAway') : t(settled.value ? 'shell.chat.markWorking' : 'shell.chat.markSettled')))
+function putAway() {
+  const at = listed.value?.at
+  if (at?.kind === 'slices') void putRunAway(at.run)
+  else if (at) orch.setTeamStatus(at.run.id, settled.value ? 'working' : 'done')
+}
 </script>
 
 <template>
   <div
-    v-if="run && state"
+    v-if="run"
     class="m-row is-two sbo"
     :class="{ 'is-kid': depth, 'is-on': current, 'is-beside': !current && rows.visible.value.has(tabId) }"
     :style="{ '--d': depth }"
     role="button"
     tabindex="0"
     :aria-current="current || undefined"
-    :title="t('orchestrator.sidebar.open', { title })"
-    @click="openOrchestrator(projectPath)"
-    @keydown.enter.self.prevent="openOrchestrator(projectPath)"
+    :title="t('orchestrator.sidebar.open', { title: run.title })"
+    @click="open"
+    @keydown.enter.self.prevent="open"
   >
     <Network aria-hidden="true" />
     <span class="m-row__m">
-      <span class="m-row__t"><span class="m-cut">{{ title }}</span></span>
-      <span class="m-row__s" :class="state.tone">{{ state.text }}</span>
+      <span class="m-row__t"><span class="m-cut">{{ run.title }}</span></span>
+      <span class="m-row__s" :class="run.tone">{{ run.text }}</span>
     </span>
     <span class="m-row__e sbo__e" @click.stop @keydown.stop>
       <span class="m-row__hover">
-        <UiIconButton v-if="run.status === 'draft'" :label="t('shell.tabs.closeTab', { title })" @click="threads.closeTab(tabId)"><X /></UiIconButton>
-        <UiIconButton v-else-if="orch.canSettleTeam(run.id)" :label="t(settled ? 'shell.chat.markWorking' : 'shell.chat.markSettled')" @click="orch.setTeamStatus(run.id, settled ? 'working' : 'done')">
+        <UiIconButton v-if="run.draft" :label="t('shell.tabs.closeTab', { title: run.title })" @click="threads.closeTab(tabId)"><X /></UiIconButton>
+        <UiIconButton v-else-if="run.over" :label="away" @click="putAway">
           <Undo2 v-if="settled" /><CircleCheck v-else />
         </UiIconButton>
       </span>

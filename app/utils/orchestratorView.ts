@@ -10,7 +10,7 @@ import type { EnvironmentCheck, Job, OrchestrationStats, PersonaState } from './
 import { clampRounds, dueReviewers, findingBlocks, ISSUE_PREFIX, MAX_CHECKS, reviewersOf, roundNeedsFix, waitingMessages } from './orchestration.ts'
 import { owedRechecks } from './runReviewImpact.ts'
 import { canRequestRewrite, rewriteBlocked } from './runDecisions.ts'
-import { instructions, managed } from './executionPolicy.ts'
+import { managed } from './executionPolicy.ts'
 import { managedReviewComplete } from './orchestrationWorkflow.ts'
 import { criterionState } from './criterionEvidence.ts'
 import { redactCredentials } from './runRedaction.ts'
@@ -159,25 +159,6 @@ export function plainLine(text: string): string {
     .trim()
 }
 
-/**
- * Why a GitHub repository name will not do, as the backend checks it (`github.rs` `valid_repo_name`): `empty`, or
- * `chars` (letters, digits, `.`, `-` and `_`, at most 100, not `.`/`..`, not ending in `.git`); null when it will.
- */
-export function repoNameProblem(name: string): 'empty' | 'chars' | null {
-  const n = name.trim()
-  if (!n) return 'empty'
-  if (n.length > 100 || n === '.' || n === '..' || !/^[A-Za-z0-9._-]+$/.test(n) || n.toLowerCase().endsWith('.git')) return 'chars'
-  return null
-}
-
-/** A repository name from the project's folder name, made valid: other characters become `-`. */
-export function repoNameFrom(projectPath: string): string {
-  const folder = projectPath.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? ''
-  let n = folder.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/-{2,}/g, '-')
-  n = n.replace(/^[-.]+|[-.]+$/g, '').replace(/\.git$/i, '').slice(0, 100).replace(/[-.]+$/, '')
-  return n && n !== '.' && n !== '..' ? n : 'project'
-}
-
 /** What `coordinator_check` found in an environment (`EnvironmentCheck`, the engine's). */
 export type CoordinatorCheck = EnvironmentCheck
 
@@ -189,7 +170,7 @@ export type WhereCheck =
   | { id: 'mode'; ok: boolean }
 
 /**
- * What a run driven in the environment needs, as the setup lists it: Node 20 or newer, each team agent's CLI (a
+ * What a run driven in the environment needs, as its settings list it: Node 20 or newer, each team agent's CLI (a
  * provider runs Claude Code), `gh` signed in there when it plans on GitHub, and Full auto (nobody is there to answer).
  * Without a check yet only the mode is known.
  */
@@ -417,11 +398,8 @@ export function recoveryAdvice(o: Orchestration, next: Job | null | undefined, v
 /** The waits Settings offers for pending CI, in minutes (`settings.ciWaitMs`; 0 is off, the default). */
 export const CI_WAIT_MINUTES = [0, 5, 10, 20, 30] as const
 
-/** Whether the run checks GitHub CI on its commits: its policy says so, or (a draft) its goal asks for it. */
-export function checksCi(o: Pick<Orchestration, 'policy' | 'goal' | 'status'>): boolean {
-  if (o.policy) return !!o.policy.ci
-  return o.status === 'draft' && !!instructions(o.goal).ci
-}
+/** Whether the run checks GitHub CI on its commits: its policy says so. */
+export const checksCi = (o: Pick<Orchestration, 'policy'>): boolean => !!o.policy?.ci
 
 export interface CiWaitView {
   readonly state: CiWait['state']

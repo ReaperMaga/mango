@@ -21,11 +21,7 @@ import { browserTitle, useBrowser, type Browser } from '~/stores/browser'
 import { isBrowserTab, isBlank } from '~/utils/browserTabs'
 import { isTerminalTab, parseTerminalTab } from '~/utils/terminalTabs'
 import { isOrchestratorTab, parseOrchestratorTab } from '~/utils/orchestratorTabs'
-import { titleOf } from '~/utils/orchestration'
-import { redactCredentials } from '~/utils/runRedaction'
-import { runHeader, runState } from '~/utils/orchestratorView'
-import { useOrchestrator } from '~/stores/orchestrator'
-import { useOrchestratorWords } from '~/composables/orchestratorWords'
+import { projectRunAt, runLine } from '~/composables/projectRun'
 import { dragJustEnded, pressChatTab, pressOtherTab, pressPanelTab, pressTerminalTab, tabDrag, type TabLook } from '~/composables/useTabDrag'
 import { useWindows } from '~/stores/windows'
 import { isEnvPath } from '~/utils/envPath'
@@ -50,8 +46,6 @@ const threads = useThreads()
 const files = useFiles()
 const browsers = useBrowser()
 const win = useWindows()
-const orch = useOrchestrator()
-const { stateText: orchState } = useOrchestratorWords()
 const mod = ref('Ctrl')
 onMounted(() => (mod.value = modLabel()))
 
@@ -114,7 +108,7 @@ const tabs = computed<Tab[]>(() => {
       continue
     }
     const orchestrator = parseOrchestratorTab(id)
-    if (orchestrator) { out.push({ id, kind: 'orchestrator', title: runName(orchestrator.projectPath), projectPath: orchestrator.projectPath }); continue }
+    if (orchestrator) { out.push({ id, kind: 'orchestrator', title: runOf(orchestrator.projectPath)?.title ?? t('orchestrator.name'), projectPath: orchestrator.projectPath }); continue }
     const chat = threads.byId(id)
     if (chat) out.push({ id, kind: 'chat', title: chatTitle(chat.title), thread: chat })
   }
@@ -149,16 +143,10 @@ const wtTerm = (projectPath: string) => vcsTerms(ws.openProjects.find(p => p.pat
 /** A status in words takes its colour. */
 const STATUS_INK: Partial<Record<Thread['status'], string>> = { running: 'is-run', waiting: 'is-wait', error: 'is-fail', done: 'is-done' }
 
-/** An Orchestrator tab is named after its run; "Orchestrator" until there is one with a name. */
-function runName(projectPath: string) {
-  const run = orch.current(projectPath)
-  return (run && redactCredentials(runHeader(run).title)) || t('orchestrator.name')
-}
-
-/** A project's Orchestrator in words ("Phase 2 of 5: reviewing"), or '' with no run. */
-function orchStateOf(projectPath: string) {
-  const run = orch.current(projectPath)
-  return run ? orchState(runState(run, orch.statsOf(run.id), !!orch.pausing[run.id])) : ''
+/** An Orchestrator tab is named after its project's run, and says where that is ("Phase 2 of 5: reviewing", "2 of 5 landed"). */
+function runOf(projectPath: string) {
+  const at = projectRunAt(projectPath)
+  return at && runLine(at)
 }
 
 /** A tab's tooltip: what it shows, who opened it, and its shortcut. */
@@ -171,8 +159,8 @@ function tabTitle(tab: Tab, i: number) {
   if (tab.kind === 'decompiled') return `${tab.symbol}${keys}
 ${tab.assembly ? t('shell.tabs.decompiledFrom', { assembly: tab.assembly }) : t('shell.tabs.decompiledReadOnly')}`
   if (tab.kind === 'orchestrator') {
-    const run = orch.current(tab.projectPath)
-    return `${t('orchestrator.name')}${run ? `: ${redactCredentials(titleOf(run)) || t('orchestrator.untitled')}\n${orchStateOf(tab.projectPath)}` : ''}${keys}`
+    const run = runOf(tab.projectPath)
+    return `${t('orchestrator.name')}${run ? `: ${run.name}\n${run.state}` : ''}${keys}`
   }
   if (tab.kind === 'plugin' || tab.kind === 'panel') return `${tab.title}${tab.plugin ? `\n${t('shell.tabs.from', { plugin: tab.plugin })}` : ''}${keys}`
   if (tab.kind === 'terminal') {
@@ -494,7 +482,7 @@ function lookOf(tab: { id: string, kind: string, file: string }) {
                 <Network v-else-if="tab.kind === 'orchestrator'" aria-hidden="true" />
                 <span class="m-cut m-name" :title="tab.title">{{ tab.title }}</span>
                 <span v-if="tab.kind === 'chat'" class="m-small" :class="STATUS_INK[tab.thread.status] ?? 'm-quiet'">{{ t(`shell.status.${tab.thread.status}`) }}</span>
-                <span v-else-if="tab.kind === 'orchestrator' && orchStateOf(tab.projectPath)" class="m-small m-quiet m-cut">{{ orchStateOf(tab.projectPath) }}</span>
+                <span v-else-if="tab.kind === 'orchestrator' && runOf(tab.projectPath)" class="m-small m-quiet m-cut">{{ runOf(tab.projectPath)!.state }}</span>
               </div>
             </template>
             <template v-else>

@@ -2,10 +2,10 @@
 import { ChevronDown, ChevronRight, Ellipsis, Plus } from 'lucide-vue-next'
 import { useWorkspace } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
-import { useOrchestrator } from '~/stores/orchestrator'
 import { hasUnreadResult, type Thread } from '~/types/chat'
-import { sidebarRun, sidebarSections, sidebarShown, sidebarTeam, type SidebarFolds } from '~/utils/sidebar'
+import { sidebarSections, sidebarShown, type SidebarFolds } from '~/utils/sidebar'
 import { sharedLines, treeLines, type TreeLine } from '~/utils/treeLines'
+import { listedRun } from '~/composables/projectRun'
 import { useSidebarRows } from '~/composables/sidebarRows'
 
 /**
@@ -20,7 +20,6 @@ const emit = defineEmits<{ create: [] }>()
 const { t } = useI18n()
 const ws = useWorkspace()
 const threads = useThreads()
-const orch = useOrchestrator()
 const rows = useSidebarRows()
 
 type Row = { key: string; depth: number; lines: TreeLine[] } & (
@@ -59,13 +58,12 @@ function withFamily(chat: Thread, depth: number, group: string): Loose[] {
 const list = computed<Row[]>((before) => {
   const { path, flat } = props
   const d = flat ? 0 : 1
-  const run = sidebarRun(orch.current(path), threads.tabs)
-  const runSettled = !!run && sidebarTeam(orch.chatsOf(run.id), run.status).groupSettled
+  const run = listedRun(path)
   const folds: SidebarFolds = ws.sidebarFolds[path] ?? {}
   const parts = sidebarSections(threads.forProject(path), threads.archivedFor(path), () => true)
   const out: Loose[] = []
 
-  if (run && !runSettled) {
+  if (run && !run.settled) {
     if (flat) out.push({ kind: 'head', key: 'h:run', depth: 0, title: t('shell.sidebar.runs') })
     out.push({ kind: 'run', key: 'run', depth: d })
   }
@@ -92,7 +90,7 @@ const list = computed<Row[]>((before) => {
     if (withRun) out.push({ kind: 'run', key: 'run', depth: flat ? 0 : 2 })
     out.push(...chats.flatMap(c => withFamily(c, flat ? 0 : 2, `${path}|${id}`)))
   }
-  past('settled', t('shell.status.done'), parts.settled, runSettled)
+  past('settled', t('shell.status.done'), parts.settled, !!run?.settled)
   past('archived', t('shell.status.archived'), parts.archived)
 
   const lines = treeLines(out.map(r => r.depth))

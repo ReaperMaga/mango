@@ -22,7 +22,8 @@ fs.writeFileSync(path.join(__dirname, '.expo/components.js'), 'module.exports = 
 const config = getDefaultConfig(__dirname)
 const shared = path.resolve(__dirname, '../app')
 
-config.watchFolders = [shared]
+// The preview shows the desktop's example runs (`src/remote/mockSlices.ts`).
+config.watchFolders = [shared, path.resolve(__dirname, '../tests/fixtures')]
 const resolve = config.resolver.resolveRequest
 config.resolver.resolveRequest = (context, name, platform) => {
   const next = resolve ?? context.resolveRequest

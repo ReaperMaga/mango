@@ -1,6 +1,7 @@
 import { applyPlan, newOrchestration } from '~/utils/orchestration'
 import { describe, expect, it } from 'vitest'
 import type { Thread } from '~/types/chat'
+import { sliceRuns } from '../../../../tests/fixtures/sliceRuns'
 import type { SharedOutcome } from '~/utils/sharedRuns'
 import type { Key, Params } from '@/i18n'
 import { translate } from '@/i18n/translate'
@@ -134,5 +135,13 @@ describe('the words on the board', () => {
     c.messages[0]!.createdAt = now
     expect(usageReport([c], 7, 'Agent', now, x => usageText(x, tr('en')))).toEqual([['Claude Code', '2.5k tokens · $0.50']])
     expect(usageReport([c], 7, 'Agent', now, x => usageText(x, tr('ru')))[0]![1]).toBe(usageText({ messages: c.messages }, tr('ru')))
+  })
+
+  it('puts a run of slices where it belongs, counted by what needs the person', () => {
+    const runs = sliceRuns(1_800_000_000_000)
+    expect([runs.aside, runs.plan, runs.building, runs.done, runs.paused, runs.draft].map(teamSection)).toEqual(['waiting', 'waiting', 'running', 'finished', 'idle', null])
+    const member = chat('b', { status: 'waiting', team: { run: runs.building.id, persona: 'charge' } })
+    expect(runCounts(runs.building, { b: member }, {})).toEqual({ waiting: 0, finished: 0, running: 0, error: 0 })
+    expect(runCounts(runs.aside, {}, {}).waiting).toBe(2)
   })
 })

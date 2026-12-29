@@ -157,6 +157,9 @@ fn load_runs(conn: &Connection) -> rusqlite::Result<Vec<String>> {
     Ok(rows)
 }
 
+/// Two kinds of runs share the table, told apart by `format`: teams (2; the oldest have none) and slices (3). A row keeps its kind,
+/// a team's only gives way to a higher `revision`, and one of a newer Mango than this is neither written over nor deleted.
+/// Which copy of a run of slices counts is decided by the one window that saves it (`utils/sliceSaves.ts`).
 fn save_runs(conn: &mut Connection, upsert: &[ChatRow], remove: &[String]) -> Result<(), String> {
     for row in upsert {
         if row.id.is_empty() || serde_json::from_str::<serde::de::IgnoredAny>(&row.data).is_err() {
@@ -174,7 +177,8 @@ fn save_runs(conn: &mut Connection, upsert: &[ChatRow], remove: &[String]) -> Re
                  WHERE orchestrations.data = excluded.data OR
                      (json_extract(orchestrations.data, '$.format') IS NULL OR
                        (json_extract(orchestrations.data, '$.format') = 2 AND json_extract(excluded.data, '$.format') = 2
-                        AND json_extract(excluded.data, '$.revision') > coalesce(json_extract(orchestrations.data, '$.revision'), 0)))",
+                        AND json_extract(excluded.data, '$.revision') > coalesce(json_extract(orchestrations.data, '$.revision'), 0)) OR
+                       (json_extract(orchestrations.data, '$.format') = 3 AND json_extract(excluded.data, '$.format') = 3))",
             )
             .map_err(fail)?;
         for row in upsert {
@@ -182,7 +186,7 @@ fn save_runs(conn: &mut Connection, upsert: &[ChatRow], remove: &[String]) -> Re
                 return Err("A newer copy of the run exists. Reload Mango before continuing.".into());
             }
         }
-        let mut del = tx.prepare_cached("DELETE FROM orchestrations WHERE id = ?1 AND coalesce(json_extract(data, '$.format'), 1) IN (1, 2)").map_err(fail)?;
+        let mut del = tx.prepare_cached("DELETE FROM orchestrations WHERE id = ?1 AND coalesce(json_extract(data, '$.format'), 1) IN (1, 2, 3)").map_err(fail)?;
         for id in remove {
             del.execute([id]).map_err(fail)?;
         }
@@ -309,9 +313,27 @@ mod tests {
         assert!(save_runs(&mut c, &[row("run", r#"{"id":"run"}"#)], &[]).is_err());
         assert!(save_runs(&mut c, &[row("run", r#"{"id":"run","format":2,"revision":2}"#)], &[]).is_err());
         assert_eq!(load_runs(&c).unwrap(), [original]);
-        save_runs(&mut c, &[row("newer", r#"{"id":"newer","format":3}"#)], &[]).unwrap();
+        save_runs(&mut c, &[row("newer", r#"{"id":"newer","format":4}"#)], &[]).unwrap();
+        assert!(save_runs(&mut c, &[row("newer", r#"{"id":"newer","format":3,"seq":9}"#)], &[]).is_err());
         save_runs(&mut c, &[], &["newer".into()]).unwrap();
         assert_eq!(load_runs(&c).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn runs_of_slices_are_saved_again_and_deleted() {
+        let mut c = mem();
+        let slices = |seq: u32| format!(r#"{{"id":"s","format":3,"seq":{seq}}}"#);
+        save_runs(&mut c, &[row("s", &slices(0)), row("team", r#"{"id":"team","format":2,"revision":1}"#)], &[]).unwrap();
+        for seq in [1, 2, 2] {
+            save_runs(&mut c, &[row("s", &slices(seq))], &[]).unwrap();
+            assert_eq!(load_runs(&c).unwrap()[0], slices(seq));
+        }
+        // Each keeps its kind.
+        assert!(save_runs(&mut c, &[row("s", r#"{"id":"s","format":2,"revision":9}"#)], &[]).is_err());
+        assert!(save_runs(&mut c, &[row("team", r#"{"id":"team","format":3,"seq":9}"#)], &[]).is_err());
+        assert_eq!(load_runs(&c).unwrap()[0], slices(2));
+        save_runs(&mut c, &[], &["s".into()]).unwrap();
+        assert_eq!(load_runs(&c).unwrap().len(), 1);
     }
 
     #[test]

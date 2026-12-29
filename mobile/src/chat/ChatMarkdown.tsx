@@ -26,6 +26,8 @@ export interface ChatMarkdownProps {
   streaming?: boolean
   /** The chat's folder in its environment (`env://…`): pictures are read there. None: alt text only. */
   base?: string | null
+  /** It stands in a box: code keeps to its column instead of standing out to the box's edge. */
+  boxed?: boolean
 }
 
 const SAFE_LINK = /^https?:\/\//i
@@ -43,7 +45,7 @@ function decode(s: string): string {
   })
 }
 
-export function ChatMarkdown({ text, streaming = false, base = null }: ChatMarkdownProps) {
+export function ChatMarkdown({ text, streaming = false, base = null, boxed = false }: ChatMarkdownProps) {
   const s = useStyles()
   const grow = useTextGrowth()
   const cell = useTheme().type.bodySm.fontSize * grow
@@ -57,7 +59,7 @@ export function ChatMarkdown({ text, streaming = false, base = null }: ChatMarkd
   }, [text])
   if (!tokens) return <Text variant="chat" selectable>{text}</Text>
   const blocks = tokens.filter(t => t.type !== 'space' && t.type !== 'def')
-  return <View style={s.root}>{renderBlocks(blocks, { s, base, grow, cell, picture, depth: 0, tone: 'fg' }, streaming)}</View>
+  return <View style={s.root}>{renderBlocks(blocks, { s, base, grow, cell, picture, depth: boxed ? 1 : 0, tone: 'fg' }, streaming)}</View>
 }
 
 type S = ReturnType<typeof useStyles>

@@ -8,7 +8,7 @@
  */
 
 import { execFile, spawn } from 'node:child_process'
-import { existsSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads'
@@ -18,8 +18,10 @@ import codexAdapter from '../agents/codex.ts'
 import opencodeAdapter from '../agents/opencode.ts'
 import { SCREEN_LAUNCHER } from '../agents/screen.ts'
 import { startCoordinator } from './coordinator.ts'
+import { isSliceRun, startSliceCoordinator } from './sliceCoordinator.ts'
 import { parseHandoff, providerSpawn, type Handoff, type HandoffProvider } from './providers.ts'
 import { diskStore, diskTemp } from './shared.ts'
+import { sliceOperation } from './sliceDisk.ts'
 import { workspaceOperation } from './workspace.ts'
 import { workspaceRunner, workspaceWorker, type WorkspaceWorkerData } from './workspaceRunner.ts'
 import { environmentWorkflow } from './workflow.ts'
@@ -71,8 +73,83 @@ function searchPath(): string {
   return [...(process.env.PATH ?? '').split(delimiter).filter(Boolean), ...more].filter((x, i, a) => a.indexOf(x) === i).join(delimiter)
 }
 
-/** Starts a CLI as a child process in the project folder (as `scripts/try-agent.ts` does), in its own process group. */
-function spawnFor(dir: string, path: string) {
+/** The numbers of all processes. Only Linux has them in `/proc`. */
+function processes(): number[] {
+  try { return readdirSync('/proc').filter(n => /^\d+$/.test(n)).map(Number) } catch { return [] }
+}
+function procOf(pid: number, file: 'cmdline' | 'environ' | 'stat'): string {
+  try { return readFileSync(`/proc/${pid}/${file}`, 'utf8') } catch { return '' }
+}
+/** Its parent and its process group. The name before them may hold spaces and brackets. */
+function placeOf(pid: number): { parent: number; group: number } {
+  const [, parent, group] = (/^[^]*\) (.*)/.exec(procOf(pid, 'stat'))?.[1] ?? '').split(' ').map(Number)
+  return { parent: parent || 0, group: group || 0 }
+}
+const argvOf = (pid: number) => procOf(pid, 'cmdline').split('\0')
+
+/**
+ * Whether it is OpenCode's background service or runs in it. OpenCode keeps one service per user (`opencode serve --service`),
+ * which the first `opencode acp` starts with its own environment and every OpenCode chat on the machine then uses, also the
+ * person's own. It belongs to no run, whatever its environment says.
+ */
+function ofService(pid: number): boolean {
+  for (let at = pid, i = 0; at > 1 && i < 64; at = placeOf(at).parent, i++) {
+    const argv = argvOf(at)
+    if (argv.includes('serve') && argv.includes('--service')) return true
+  }
+  return false
+}
+
+/**
+ * Ends a CLI's process group. False: nothing of it is left. OpenCode starts its service in a session of its own (`detached`),
+ * so it is not in the group. Should that ever change, the others are ended one by one.
+ */
+function endGroup(group: number, signal: NodeJS.Signals): boolean {
+  try { process.kill(-group, 0) } catch { return false }
+  const members = processes().filter(pid => placeOf(pid).group === group)
+  const ours = members.filter(pid => !ofService(pid))
+  try {
+    if (ours.length === members.length) process.kill(-group, signal)
+    else for (const pid of ours) process.kill(pid, signal)
+  } catch { return false }
+  return ours.length > 0 || !members.length
+}
+
+/** Marks the agents of a run of slices, so that those of a coordinator that was killed are found again (`endLeftBehind`). */
+const AGENT_OF = 'MANGO_SLICES_AGENT'
+/**
+ * OpenCode's service and the commands of every chat in it inherit what the CLI was started with. So its mark is another one,
+ * which counts only for `opencode acp` itself.
+ */
+const markOf = (run: string, bin: string) => bin === 'opencode' ? `${run}:acp` : run
+
+/**
+ * Agents a killed coordinator left at work go on writing in the copies of the run: they are ended before it goes on. What an
+ * OpenCode agent had started runs in the service and is not found here.
+ */
+async function endLeftBehind(run: string) {
+  const find = () => processes().filter((pid) => {
+    if (pid === process.pid) return false
+    const env = procOf(pid, 'environ').split('\0')
+    if (env.includes(`${AGENT_OF}=${markOf(run, 'opencode')}`)) return argvOf(pid).includes('acp')
+    return env.includes(`${AGENT_OF}=${run}`) && !ofService(pid)
+  })
+  for (const signal of ['SIGTERM', 'SIGKILL'] as const) {
+    let left = find()
+    for (const pid of left) try { process.kill(pid, signal) } catch { /* it ended by itself */ }
+    for (let i = 0; left.length && i < 20; i++) {
+      await new Promise(resolve => setTimeout(resolve, 100))
+      left = find()
+    }
+    if (!left.length) return
+  }
+}
+
+/**
+ * Starts a CLI as a child process in the project folder (as `scripts/try-agent.ts` does), in its own process group. `slices`:
+ * for a turn in that run, after which nothing the CLI started may go on.
+ */
+function spawnFor(dir: string, path: string, slices?: string) {
   return (bin: string, provider?: HandoffProvider, workdir?: string): SpawnFn => async (cliArgs, handlers, extra) => {
     let env: Record<string, string> = {}
     for (const [k, v] of Object.entries(process.env)) if (typeof v === 'string') env[k] = v
@@ -82,7 +159,9 @@ function spawnFor(dir: string, path: string) {
       env = p.env
       argv = [...cliArgs, ...p.args]
     }
-    Object.assign(env, extra ?? {}, { PATH: path })
+    Object.assign(env, extra ?? {}, { PATH: path }, slices ? { [AGENT_OF]: markOf(slices, bin) } : {})
+    // The backend ends everything with this tag when it stops the coordinator: OpenCode's service must not have it.
+    if (slices && bin === 'opencode') delete env.MANGO_RUN
     const child = spawn(bin, argv, { cwd: workdir || dir, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true })
     const lines = (stream: NodeJS.ReadableStream | null, cb?: (l: string) => void) => {
       let buf = ''
@@ -100,15 +179,30 @@ function spawnFor(dir: string, path: string) {
     lines(child.stdout, handlers.onLine)
     lines(child.stderr, handlers.onStderr)
     let exited = false
-    child.on('exit', (code) => { exited = true; handlers.onExit?.(code) })
-    child.on('error', (e) => { if (!exited) { exited = true; handlers.onStderr?.(`Could not start ${bin}: ${e.message}`); handlers.onExit?.(127) } })
+    let told = false
+    const tell = (code: number | null) => {
+      if (told) return
+      told = true
+      handlers.onExit?.(code)
+    }
+    child.on('exit', (code) => {
+      exited = true
+      const { pid } = child
+      if (slices && pid && endGroup(pid, 'SIGTERM')) setTimeout(() => endGroup(pid, 'SIGKILL'), 1000)
+      // Its last lines may not have been read yet, so its end is told on `close`. What it left in the background can hold its output open.
+      setTimeout(() => tell(code), 2000)
+    })
+    child.on('close', tell)
+    // A CLI that has just ended does not take what is written to it. Its exit says the rest.
+    child.stdin?.on('error', () => {})
+    child.on('error', (e) => { if (!exited) { exited = true; handlers.onStderr?.(`Could not start ${bin}: ${e.message}`); tell(127) } })
     const transport: AgentTransport = {
       write: async (line) => { child.stdin?.write(`${line}\n`) },
       closeStdin: async () => { child.stdin?.end() },
       kill: async () => {
         if (exited || !child.pid) return
-        try { process.kill(-child.pid, 'SIGTERM') } catch { child.kill('SIGTERM') }
-        setTimeout(() => { if (!exited && child.pid) { try { process.kill(-child.pid, 'SIGKILL') } catch { /* gone */ } } }, 5000).unref()
+        if (!endGroup(child.pid, 'SIGTERM')) child.kill('SIGTERM')
+        setTimeout(() => { if (!exited && child.pid) endGroup(child.pid, 'SIGKILL') }, slices ? 1000 : 5000).unref()
       },
     }
     return transport
@@ -126,6 +220,31 @@ function commandExec(bin: 'gh' | 'git', path: string, cwd?: string): GhExec {
     if (input !== undefined) child.stdin?.end(input)
     else child.stdin?.end()
   })
+}
+
+/**
+ * `--slices`: one operation on the disk for a run in slices (`sliceDisk.ts`) in the current folder, for the desktop
+ * (`slices.rs`). The request comes in `MANGO_SLICES_REQUEST`, the result goes to standard output, a sentence for the person
+ * to standard error. SIGTERM, or Mango gone, ends the command it runs with everything that started; Git work is finished.
+ */
+async function sliceHelper(request: string) {
+  const ended = new AbortController()
+  for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(sig, () => ended.abort())
+  const parent = process.ppid
+  const watch = setInterval(() => { if (process.ppid !== parent) ended.abort() }, 500)
+  // Nobody listens any more: what was begun is still finished.
+  process.stdout.on('error', () => {})
+  process.stderr.on('error', () => {})
+  let code = 0
+  try {
+    const result = await sliceOperation(process.cwd(), JSON.parse(request), ended.signal)
+    await new Promise<void>((resolve) => { process.stdout.write(JSON.stringify(result), () => resolve()) })
+  } catch (e) {
+    code = 1
+    await new Promise<void>((resolve) => { process.stderr.write(e instanceof Error ? e.message : 'The project folder could not be used.', () => resolve()) })
+  }
+  clearInterval(watch)
+  process.exit(code)
 }
 
 async function main() {
@@ -146,17 +265,38 @@ async function main() {
     }
     return
   }
+  if (process.argv[2] === '--slices' && process.env.MANGO_SLICES_REQUEST) {
+    const request = process.env.MANGO_SLICES_REQUEST
+    delete process.env.MANGO_SLICES_REQUEST
+    return sliceHelper(request)
+  }
   const a = args(process.argv.slice(2))
   if (!a) {
     console.log(USAGE)
     process.exit(2)
   }
+  // Nobody may read the log any more, or the disk is full: that ends nothing.
+  process.stdout.on('error', () => {})
+  process.stderr.on('error', () => {})
+  const log = (line: string) => {
+    try { process.stdout.write(`${new Date().toISOString().slice(11, 19)} ${line}\n`) } catch { /* only a log */ }
+  }
+  let handle: { done: Promise<{ code: number }>; terminate(): void; fail?(e: unknown): void } | undefined
+  let failed = false
+  const stumble = (e: unknown) => {
+    failed = true
+    if (handle?.fail) return handle.fail(e)
+    log(`Something went wrong that nobody foresaw: ${e instanceof Error ? e.stack ?? e.message : String(e)}`)
+    if (!handle) process.exit(1)
+    handle.terminate()
+  }
+  process.on('uncaughtException', stumble)
+  process.on('unhandledRejection', stumble)
   let handoff: Handoff | null = parseHandoff(await firstLine())
   // Only this detached coordinator and its children inherit the override.
   const scratch = diskTemp(homedir(), tmpdir())
   if (scratch) process.env.TMPDIR = scratch
   const path = searchPath()
-  const stamp = () => new Date().toISOString().slice(11, 19)
   // The detached run script ends a run nobody attached to for 30 minutes unless its `alive` file is touched: a second
   // guard beside Mango's own attach (`MANGO_RUN` is the run's id there).
   const tag = process.env.MANGO_RUN
@@ -164,29 +304,45 @@ async function main() {
   const touchRun = () => { if (runAlive) { try { const t = new Date(); utimesSync(runAlive, t, t) } catch { try { writeFileSync(runAlive, '') } catch { /* not under the run script */ } } } }
   touchRun()
   setInterval(touchRun, 60_000).unref()
-  const handle = startCoordinator({
+  const shared = {
     runId: a.run,
     dir: a.dir,
     host: a.host,
-    store: diskStore(homedir(), a.run),
     handoff,
     adapters: { claude: claudeAdapter, codex: codexAdapter, opencode: opencodeAdapter },
-    spawnFor: spawnFor(a.dir, path),
     hasScreen: () => existsSync(SCREEN_LAUNCHER),
+    log,
+  }
+  // A save that waits for a lock holds up everything else, and this one is tried again anyway.
+  const store = diskStore(homedir(), a.run, 200)
+  if (isSliceRun(store, a.run)) {
+    // For Git and the commands of the run, which get this process's environment.
+    process.env.PATH = path
+    const start = spawnFor(a.dir, path, a.run)
+    handle = startSliceCoordinator({
+      ...shared,
+      store,
+      spawnFor: (cli, provider, folder) => start(cli, provider, folder),
+      disk: (request, signal) => sliceOperation(a.dir, request, signal),
+      endLeftBehind: () => endLeftBehind(a.run),
+    })
+  } else handle = startCoordinator({
+    ...shared,
+    store: diskStore(homedir(), a.run),
+    spawnFor: spawnFor(a.dir, path),
     // Git work in a worker thread: Pause, Stop, the inbox and the heartbeat are read while it runs.
     workspace: workspaceRunner(a.dir, data => new Worker(new URL(import.meta.url), { workerData: data })),
     gh: commandExec('gh', path),
     workflow: environmentWorkflow(commandExec('git', path, a.dir), commandExec('gh', path)),
     connect: () => originRepo(commandExec('git', path, a.dir)),
     push: (repo, authorize) => pushRun(repo, commandExec('git', path, a.dir), authorize),
-    log: line => console.log(`${stamp()} ${line}`),
   })
-  for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(sig, () => handle.terminate())
+  for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(sig, () => handle?.terminate())
   const end = await handle.done
   // The keys go with the process; drop them from memory now all the same.
   if (handoff) for (const p of Object.values(handoff.providers)) p.key = ''
   handoff = null
-  process.exit(end.code)
+  process.exit(end.code || (failed ? 1 : 0))
 }
 
 void main()

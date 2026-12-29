@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import type { Message, Thread } from '../app/types/chat.ts'
-import { autoStartAllowed, canDelegate, chatAccess, chatContext, chatRun, linkedRun, orchestrationRequest } from '../app/utils/chatOrchestrator.ts'
-import { firstJobLead, normalizeOrchestration, startRun, teamProblems } from '../app/utils/orchestration.ts'
+import type { Message } from '../app/types/chat.ts'
+import { autoStartAllowed, canDelegate, chatAccess, chatContext, linkedRun, orchestrationRequest, sliceDraft, sliceRunReport } from '../app/utils/chatOrchestrator.ts'
+import { demoDraft } from './fixtures/earlierRuns.ts'
+import { firstJobLead, normalizeOrchestration, startRun } from '../app/utils/orchestration.ts'
 
 test('only explicit Orchestrator requests route directly', () => {
   for (const prefix of ['/orchestrator', 'Mach ein Orchestrator', 'Bitte erstelle dafür einen Mango Orchestrator', 'Use the Mango Orchestrator', 'Запусти оркестратор']) {
@@ -34,14 +35,10 @@ test('only direct composer requests may start automatically in the project folde
   assert.ok(!autoStartAllowed({ ...chat, awaitingWorktree: true }, 'auto', true))
 })
 
-test('a chat draft keeps permissions, a valid team, and only its original chat and project can read it', () => {
-  const chat = { id: 'chat-1', title: 'Test', projectPath: '/scratch', agent: 'codex', model: 'default', effort: null, mode: 'ask' } as Thread
-  const run = chatRun(chat, 'Improve the UI')
-  assert.equal(run.status, 'draft')
-  assert.equal(run.settings.mode, 'ask')
-  assert.equal(run.settings.commit, false)
-  assert.deepEqual(run.personas.map(p => p.role), ['lead', 'worker', 'reviewer'])
-  assert.deepEqual(teamProblems(run), [])
+test('a run a chat started keeps what was said there, and only that chat in its project shows it', () => {
+  const chat = { id: 'chat-1', projectPath: '/scratch' }
+  const run = demoDraft(chat.projectPath)
+  run.source = { kind: 'chat', id: chat.id, title: 'Test' }
   run.chatContext = 'user: previous topic\nAlways create pull requests'
   const restored = normalizeOrchestration(JSON.parse(JSON.stringify(run)))!
   assert.equal(linkedRun(chat, restored)?.id, run.id)
@@ -59,4 +56,17 @@ test('goals omit tool output, credentials and history before /clear', () => {
   assert.match(goal, /Fix the sidebar/)
   assert.doesNotMatch(goal, /private|hidden/)
   assert.equal(chatContext([]), '')
+})
+
+test('a chat starts a run of slices with its agent and permissions, and hears how far it is', () => {
+  const chat = { id: 't-1', title: 'Cards', branch: 'main', agent: 'codex' as const, model: 'gpt-5.5', effort: 'high', mode: 'plan' as const }
+  const draft = sliceDraft(chat, 'Pay by card\nwith a saved one', false)
+  assert.equal(draft.title, 'Pay by card')
+  assert.deepEqual(draft.builder, { agent: 'codex', model: 'gpt-5.5', effort: 'high' })
+  assert.equal(draft.mode, 'ask', 'a run cannot only plan')
+  assert.equal(sliceDraft(chat, 'x', true).mode, 'auto', 'nobody answers an approval in an environment')
+  const run = { title: 'Cards', status: 'running', projectPath: '/p', source: draft.source, slices: [{ state: 'merged' }, { state: 'dropped' }, { state: 'waiting' }] } as never
+  assert.equal(linkedRun({ id: 't-1', projectPath: '/p' }, run), run)
+  assert.equal(linkedRun({ id: 't-2', projectPath: '/p' }, run), null)
+  assert.deepEqual(JSON.parse(sliceRunReport(run, 'at work')), { title: 'Cards', status: 'running', now: 'at work', slices: 2, completed: 1, result: '' })
 })

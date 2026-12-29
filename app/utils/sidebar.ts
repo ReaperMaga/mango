@@ -1,4 +1,4 @@
-import type { Orchestration, OrchestrationStatus } from '../types/orchestration.ts'
+import type { OrchestrationStatus } from '../types/orchestration.ts'
 import type { Thread } from '../types/chat.ts'
 import { orchestratorTabId } from './orchestratorTabs.ts'
 
@@ -28,7 +28,7 @@ export function sidebarSubsOf(value: unknown): Record<string, boolean> {
 }
 
 /** Setup follows its project's tab. Once started, the team stays reachable even with the tab closed. */
-export function sidebarRun(run: Orchestration | null, tabs: readonly string[]) {
+export function sidebarRun<T extends { status: string; projectPath: string }>(run: T | null, tabs: readonly string[]): T | null {
   return run?.status === 'draft' && !tabs.includes(orchestratorTabId(run.projectPath)) ? null : run
 }
 

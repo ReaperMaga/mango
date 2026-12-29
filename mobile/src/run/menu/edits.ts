@@ -1,13 +1,19 @@
 import type { Orchestration } from '~/types/orchestration'
 import { teamProblems } from '~/utils/orchestration'
 import type { ChangeAction, TeamRun } from '@/remote/teams'
-import { edited } from '@/runSetup/draft'
 
 /**
  * Changes to a resting run that are not saved yet, in the order they were made: each edits the record it is given by the
  * desktop's rules (`~/utils/runDraft`). They are made again on the copy that is saved, never carried over as a whole record.
  */
 export type Edit = (copy: Orchestration) => unknown
+
+/** A changed copy of a run, or null when `change` could do nothing (it said false or null). */
+function edited(run: Orchestration, change: Edit): Orchestration | null {
+  const copy = JSON.parse(JSON.stringify(run)) as Orchestration
+  const done = change(copy)
+  return done === false || done === null ? null : copy
+}
 
 /** The run as it will be with them. */
 export const withEdits = (run: Orchestration, edits: readonly Edit[]): Orchestration => edits.reduce((now, edit) => edited(now, edit) ?? now, run)

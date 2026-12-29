@@ -1,18 +1,16 @@
 <script setup lang="ts">
-import type { Orchestration, Persona, PersonaRole } from '~/types/orchestration'
+import type { Orchestration, Persona } from '~/types/orchestration'
 import { useOrchestrator, type PersonaPatch } from '~/stores/orchestrator'
 import { STRICTNESS_LEVELS, clampStrictness, strictnessOf } from '~/utils/orchestration'
 import { useOrchestratorWords } from '~/composables/orchestratorWords'
 
-/** One member of the team: name, what it runs on, and for a reviewer how strict it is and what it looks for. The role changes only in a draft of the old format. */
+/** One member of the team: name, what it runs on, and for a reviewer how strict it is and what it looks for. A run of the first format says its role, which is settled. */
 const props = defineProps<{ run: Orchestration; persona: Persona }>()
 const orch = useOrchestrator()
 const { t, personaName, personaFocus, roleText } = useOrchestratorWords()
 const id = useId()
-const draft = computed(() => props.run.status === 'draft')
-const otherLead = computed(() => props.run.personas.some(p => p.role === 'lead' && p.id !== props.persona.id))
 const roles = computed(() => (['lead', 'worker', 'reviewer'] as const).map(r => ({
-  value: r, label: roleText(r), disabled: !draft.value || (r === 'lead' && otherLead.value), title: t(`orchestrator.roleHints.${r}`),
+  value: r, label: roleText(r), disabled: true, title: t(`orchestrator.roleHints.${r}`),
 })))
 const set = (patch: PersonaPatch) => orch.updatePersona(props.run.id, props.persona.id, patch)
 /** Editing a ready-made persona's name or focus keeps the other as it was shown (the translation), not the English. */
@@ -28,8 +26,8 @@ const levels = computed(() => STRICTNESS_LEVELS.map(l => ({ value: l.level as nu
     <UiField :label="t('orchestrator.setup.name')" :for="id + 'n'">
       <UiInput :id="id + 'n'" :model-value="persona.name || persona.template ? personaName(persona) : ''" maxlength="40" spellcheck="false" autocomplete="off" @update:model-value="v => setText({ name: String(v) })" />
     </UiField>
-    <UiField v-if="!run.format" :label="t('orchestrator.setup.role')" :hint="draft ? t(`orchestrator.roleHints.${persona.role}`) : t('orchestrator.setup.roleLocked')">
-      <UiSegmented :model-value="persona.role" :options="roles" :label="t('orchestrator.setup.role')" @update:model-value="(r: PersonaRole) => set({ role: r })" />
+    <UiField v-if="!run.format" :label="t('orchestrator.setup.role')" :hint="t('orchestrator.setup.roleLocked')">
+      <UiSegmented :model-value="persona.role" :options="roles" :label="t('orchestrator.setup.role')" />
     </UiField>
     <OrchestratorRunPicker :project-path="run.projectPath" :agent="persona.agent" :model="persona.model" :effort="persona.effort" @change="v => set(v)" />
     <UiField v-if="persona.role === 'reviewer'" :label="t('orchestrator.strictness.label')" :hint="t(`orchestrator.strictness.levels.${levelId}.what`)">

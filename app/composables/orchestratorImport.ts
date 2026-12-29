@@ -10,10 +10,10 @@ interface Proposal {
   source: RunSource
   goal: string
   files?: Attachment[]
-  replies?: string[]
   excerpts?: string[]
 }
 
+/** What is on its way into a project's draft. `OrchestratorImportDialog.vue` puts it there, and asks only when it cannot know where. */
 export const proposedRun = shallowRef<Proposal | null>(null)
 export const sourceReaders = shallowReactive(new Map<string, (id: string) => boolean | Promise<boolean>>())
 
@@ -37,17 +37,10 @@ export function importChat(chat: Thread, message = lastRequest(chat), event?: Mo
   const text = visibleText(message)
   const rendered = selection?.anchorNode?.parentElement?.closest('[data-message-text]')
   const excerpt = selected && (text.includes(selected) || rendered?.contains(selection?.focusNode ?? null)) ? selected : text
-  const replies: string[] = []
-  const index = chat.messages.findIndex(m => m.id === message.id)
-  for (const m of chat.messages.slice(index + 1, index + 9)) {
-    if (m.role === 'user') break
-    const reply = cleanExcerpt(visibleText(m), 3000)
-    if (reply) replies.push(reply)
-  }
   proposeRun({
     source: { kind: 'chat', id: chat.id, title: chat.title, branch: chat.branch ?? undefined },
     path: chat.projectPath, goal: excerpt,
-    files: message.attachments?.map(a => ({ ...a })), replies,
+    files: message.attachments?.map(a => ({ ...a })),
   })
 }
 

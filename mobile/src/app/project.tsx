@@ -21,7 +21,9 @@ import { useEnvs } from '@/state/envs'
 import { useNetwork } from '@/state/network'
 import { useThreads } from '@/state/threads'
 import { useReleases } from '@/state/releases'
+import { useSliceRuns } from '@/state/sliceRuns'
 import { useTeamRuns } from '@/state/teamRuns'
+import { readRuns } from '@/slices/sync'
 import { isActive, latestRelease, sortReleases, type ReleaseEntry } from '~/utils/releaseRuns'
 import { usePrefs } from '@/state/prefs'
 import { MODES, modeForProject } from '@/state/prefsModel'
@@ -71,7 +73,9 @@ export default function ProjectScreen() {
   const read = useFirstRead(st => (at ? st[`${at.hostId}/${at.instance}`] : undefined)) ?? 'reading'
   const releases = useReleases(st => st.lists[path])
   // The last saved copy first, so the run shows while offline or before the environment answers.
-  const [runs, setRuns] = useState<Orchestration[]>(() => Object.values(useTeamRuns.getState().runs).map(x => x.run))
+  const [teams, setTeams] = useState<Orchestration[]>(() => Object.values(useTeamRuns.getState().runs).map(x => x.run))
+  const slices = useSliceRuns(st => st.runs)
+  const runs = useMemo(() => [...teams, ...Object.values(slices).map(x => x.run)], [teams, slices])
   const run = currentRun(runs, path)
   const here = useMemo(() => Object.values(threads).filter(c => c.projectPath === path || c.worktree === path), [threads, path])
   const kids = useMemo(() => kidsOf(here), [here])
@@ -86,10 +90,9 @@ export default function ProjectScreen() {
     }
   }, [path])
 
-  const readRuns = useCallback(async () => {
-    const list = await backend.teamRuns(path)
-    useTeamRuns.getState().save(list)
-    setRuns(list.map(x => x.run))
+  const loadRuns = useCallback(async () => {
+    const { teams } = await readRuns(path)
+    setTeams(teams.map(x => x.run))
   }, [path])
 
   const load = useCallback(async () => {
@@ -104,10 +107,10 @@ export default function ProjectScreen() {
 
   useFocusEffect(useCallback(() => { void load() }, [load]))
   // How far the run is, while this page is on screen. A failed look keeps the last copy.
-  useFocusEffect(useCallback(() => startPolling(readRuns, LIVE_LIST_MS, {
+  useFocusEffect(useCallback(() => startPolling(loadRuns, LIVE_LIST_MS, {
     immediate: true,
     canRun: () => AppState.currentState === 'active' && useNetwork.getState().online !== false,
-  }), [readRuns]))
+  }), [loadRuns]))
   // Another computer's runs show up on the list's dots without a pull to refresh.
   useLiveChats(path, LIVE_LIST_MS)
   // A finished turn probably changed files: the count follows.
@@ -115,7 +118,7 @@ export default function ProjectScreen() {
 
   const refresh = async () => {
     setRefreshing(true)
-    try { await Promise.all([load(), readRuns().catch(() => {})]) } finally { setRefreshing(false) }
+    try { await Promise.all([load(), loadRuns().catch(() => {})]) } finally { setRefreshing(false) }
   }
   const retry = async () => {
     if (at) await useEnvs.getState().refresh(at.hostId)

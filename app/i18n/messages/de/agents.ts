@@ -91,9 +91,8 @@ export const agents: Messages['agents'] = {
   orch: {
     long: 'Kürze das Ziel auf höchstens 20.000 Zeichen.',
     previous: 'Setze die zuletzt im Chat besprochene Aufgabe um.',
-    context: 'Übernommener Chatverlauf',
     label: 'Mango Orchestrator in Chats',
-    hint: 'Für /orchestrator und direkte Aufträge in allen Projekten. „Nachfragen“ erstellt einen Entwurf. „Automatisch“ startet das Team und verbraucht Kontingent. Vorschläge von Agents brauchen immer deine Freigabe.',
+    hint: 'Für /orchestrator und direkte Aufträge in allen Projekten. „Nachfragen“ erstellt einen Entwurf. „Automatisch“ startet den Lauf und verbraucht Kontingent. Vorschläge von Agents brauchen immer deine Freigabe.',
     off: 'Deaktiviert',
     ask: 'Nachfragen',
     auto: 'Automatisch',

@@ -65,12 +65,12 @@ app/
                      AppToolPanel (the right tool window, its tabs) + AppToolButtons (its buttons while it is closed), AppWorkspace, ChatArea (tabs and panes), AppActivity (what needs you), AppStatusBar, AppFocusRail, CommandPalette
     chat/            ChatPane, ChatMessage, ChatTool, ChatApproval, ChatComposer, ChatWorking, ChatBreak (offers to compact a large chat after a break)
     model/           ModelPicker (the one place an agent, model and effort are chosen: agents left, models right, effort below), ModelField (the field that opens it in settings and the Orchestrator)
-    orchestrator/    the Orchestrator tab: OrchestratorPane (setup or a run), OrchestratorSetup + OrchestratorTeam + OrchestratorPersonaEditor + OrchestratorRunPicker
-                     (goal, the team, a persona's agent and model), OrchestratorGenerateDialog (a team written by an agent); OrchestratorRun (a run in the reading column):
-                     OrchestratorRunGraph + OrchestratorStep (its steps, drawn from utils/runSteps.ts with the lines of composables/runWires.ts), OrchestratorTimeline,
-                     OrchestratorMade (results), OrchestratorDock (state, questions, pause, messages to the team); OrchestratorRunPanel (the Run tool window:
-                     OrchestratorTeamPanel, OrchestratorStepPanel, OrchestratorPhasePanel, OrchestratorPlanPanel), OrchestratorDialogs (every dialog of a run),
-                     OrchestratorHistory (earlier runs), OrchestratorInbox (what needs an answer, all projects), OrchestratorChatChip
+    slices/          a run of slices: SlicesSetup (a new goal), SlicesPage (one page from the plan to the end: SlicesPlan + SlicesEdit, SlicesList, SlicesChecks, SlicesNeeds, SlicesLook, SlicesEvents,
+                     SlicesOffice, SlicesEarlier), SlicesDock + SlicesComposer (the one box), SlicesPanel (the Run tool window: SlicesPanelRun, SlicesPanelSlice, SlicesPanelCheck and their parts)
+    orchestrator/    the Orchestrator tab for both kinds: OrchestratorPane (setup, a run of slices or one with a team), OrchestratorHistory (earlier runs), OrchestratorImportDialog (a goal from an issue, a CI job, a plugin),
+                     OrchestratorOfficeRoom (the 3D room), OrchestratorRunPicker, OrchestratorChatChip. The rest shows runs with a team: OrchestratorRun (in the reading column): OrchestratorRunGraph + OrchestratorStep
+                     (its steps, drawn from utils/runSteps.ts with the lines of composables/runWires.ts), OrchestratorTimeline, OrchestratorMade (results), OrchestratorOffice, OrchestratorDock (state, questions, pause,
+                     messages to the team); OrchestratorRunPanel (the Run tool window: OrchestratorTeamPanel, OrchestratorStepPanel, OrchestratorPhasePanel, OrchestratorPlanPanel), OrchestratorDialogs, OrchestratorInbox
     git/             GitPanel (Changes tool window), GitDiffPane + GitDiff (main-pane diffs), GitBranchPopup, GitLogPanel (the Git log, a bottom panel tab) + GitLogGraph, GitLogRefs, GitLogCommit, GitCommitDiffPane (a commit's file diff in a tab)
     files/           FilesPanel (Files tool window), FilesEditorPane (Monaco editor tab), FilesDecompiledPane (a library's decompiled source, read-only), FilesImageView (pictures, SVG preview)
     browser/         BrowserPane (a browser tab: toolbar over the placeholder its native webview covers)
@@ -88,21 +88,25 @@ app/
   composables/       useBackend.ts (typed IPC + browser mock), useOverlay.ts (HTML layers that hide the browsers' native views), mockGit.ts, mockFiles.ts, mockGithub.ts, mockReleases.ts, mockAssets.ts (the preview's asset collections, their files made in utils/demoAssets.ts), useReleaseWatch.ts (keeps the Releases button's mark current), useActionsWatch.ts (the same for the Actions window), panelTabs.ts (the bottom panel's tabs: built-in and plugins'), useGitLogView.ts (the Git log's loading, search and selection), monaco.ts (lazy Monaco + token theme, text-only markdown), editorDocuments.ts (model URIs, reloads as edits, jumps between files), editorCompletion.ts, editorFeel.ts (caret, suggestions), useToolWindows.ts (which tool windows there are, for the panel and its buttons), envView.ts + envActions.ts (an environment as its page and the tool window show it; installs that go on when the page is left), useFileFind.ts, useAutoSave.ts (when the app asks for saves), useIdleCompaction.ts (compacts large chats by themselves, when chosen), windowClose.ts (saves before a window goes), useShortcuts.ts
   coordinator/       the Orchestrator's coordinator, a plain-Node program that drives a run inside a remote environment: coordinator.ts (the core), main.ts (the
                      program: real adapters as child processes), turn.ts (agent events into a chat's messages), shared.ts (the shared folders on disk),
-                     tracker.ts (GitHub through `gh` there), providers.ts (the handoff), preview.ts (the same core in `pnpm dev`); built into src-tauri/resources/coordinator.mjs
+                     tracker.ts (GitHub through `gh` there), providers.ts (the handoff), preview.ts (the same core in `pnpm dev`);
+                     for runs of slices sliceCoordinator.ts (owns the run there), sliceTurns.ts (its agents), sliceDisk.ts (copies, checks, landing: Git worktrees; the desktop runs it too, `slices.rs`), commands.ts (one command, bounded); built into src-tauri/resources/coordinator.mjs
   chatRunner/        the program that runs one turn of a remote project's chat inside its environment: protocol.ts (the design, what is said both ways), runner.ts (the core), main.ts
                      (the process); built into src-tauri/resources/chat-runner.mjs
   i18n/              interface languages: locales.ts (which one shows), messages/ (en is the source and the type de and ru must fill); plugins/i18n.ts applies the `locale` pref
   lsp/               the language server client: protocol, rpc, uri, sync, watched, convert, semanticTokens, languages, session, pool (plain-Node testable); store, service, providers wire it to Pinia and Monaco; decompiled (library source a server decompiled for go to definition); builtins + tsWorker (Monaco's workers held to one file), modelUris, editGuard
+  slices/            a run of slices, all plain Node: contract.ts (limits, steps, what a driver provides), record.ts (a new and a saved record), next.ts (what can happen now), apply.ts (what a result or the person changes), engine.ts (does the steps),
+                     prompts.ts, replies.ts (untrusted), failures.ts, view.ts + detail.ts + office.ts (what is shown, as codes), words.ts (the codes as sentences), shared.ts (its file in an environment), simulated.ts (agents and a disk for the preview and tests)
   stores/            workspace.ts (projects, layout, prefs), threads.ts (chats, tabs, panes, linked items), git.ts, gitLog.ts (jumps and the actions on a commit), files.ts, links.ts, releases.ts (GitHub releases and their runs, per project), actions.ts (the Actions window's run lists; runs' jobs are read through releases.ts), updater.ts,
                      browser.ts (browser tabs: webviews, bounds sync, agent-opened browsers),
                      projectEnv.ts (Settings > Projects > Environment variables: env files, in-memory drafts; values never persisted)
                      plugins.ts (installed plugins, the catalog, each plugin's settings values), lore.ts (the Lore CLI, saved servers, their last checks)
-                     orchestrator.ts (Orchestrator runs: drafts and teams, saving, and the engine's side: a persona's chat, starting, pausing, stopping),
+                     slices.ts (the Orchestrator's runs of slices: saving, mirroring, driving local ones, handing remote ones to the coordinator),
+                     orchestrator.ts (runs with a team: saving, and the engine's side: a persona's chat, starting, pausing, stopping),
                      agentCalls.ts (which agents a chat can call, and this window's side of the `mango-agents` server)
                      providers.ts (Anthropic-compatible providers: whether a key is saved, never the key; the custom endpoint; DeepSeek's balance)
   plugin-host/       the plugin runtime: types.ts (the public plugin API, the contract), runtime.ts (loading, activating, safe mode), api.ts (the `mango` object),
                      registry.ts (everything plugins registered), fileHooks.ts (what plugins add to project files, as the app reads it), scope.ts, hooks.ts, ids.ts, semver.ts, data.ts (`mango.data`, saved documents), modules.ts (a plugin's ES modules from their text), fileDrop.ts (who takes files dropped from the system), agentTools.ts (`registerTools`: what is allowed, a call that always ends) + agentToolCalls.ts (a run's servers, taking calls) (plain-Node testable), ui/ (icons, toasts and dialogs, tool windows, tabs, status items)
-  types/             ipc.ts (the frontend <-> Rust contract), chat.ts (threads, messages, statuses), modelPicker.ts (what the model picker is given), orchestration.ts (an Orchestrator run: personas, phases, reviews, findings)
+  types/             ipc.ts (the frontend <-> Rust contract), chat.ts (threads, messages, statuses), modelPicker.ts (what the model picker is given), slices.ts (a run of slices, format 3), orchestration.ts (a run with a team: personas, phases, reviews, findings)
   utils/             chatTextRules.ts + timeText.ts + usageWords.ts (words made from any `t`, for the desktop's chatTexts.ts, time.ts and usageSummary.ts and for the phone), mockAgent.ts, demoThreads.ts, diffTabs.ts, commitDiffTabs.ts, gitLog.ts (lane layout, search; plain-Node testable), builtIns.ts (built-in panel tabs, plugins that became part of Mango), fileTabs.ts, decompiledTabs.ts (decompiled source tabs, the server's answer checked; plain-Node testable), browserTabs.ts (tab ids, address normalising), imageFiles.ts, editorModels.ts, autoSave.ts (when open files save themselves; plain-Node testable), reloadEdits.ts, time.ts, paths.ts,
                      shortcuts.ts (keyboard shortcuts as data: defaults, matching, conflicts), notifications.ts (what a notification says),
                      githubLinks.ts (find created PRs/issues), linkState.ts, linkPicker.ts (filtering the open ones to link), safeHtml.ts (sanitise outside HTML),
@@ -111,13 +115,15 @@ app/
                      lorePublish.ts (publishing a Lore server: the address offered first, typed values checked as the backend does),
                      loreMachine.ts (a single machine: the destination as the backend checks it, its environment name, a Lore server's client address; plain-Node testable),
                      machineLore.ts (a machine's Lore server as the form has it, turned into a `LoreSetup`),
-                     orchestration.ts (the Orchestrator's logic: what is next (`nextJob`), applying replies, prompts, parsers, statistics), orchestrationEngine.ts (`drive`: runs the jobs,
+                     projectRun.ts (the run a project is at, of either kind), savedRuns.ts (the table both kinds share, read once), sliceDriver.ts (what the engine needs of a window), sliceEngines.ts (one engine for each run), sliceHeld.ts (runs a coordinator has),
+                     sliceSaves.ts, sliceRules.ts, turnWatch.ts (background work and silence, for both kinds), sliceDemo.ts,
+                     orchestration.ts (the logic of runs with a team: what is next (`nextJob`), applying replies, prompts, parsers, statistics), orchestrationEngine.ts (`drive`: runs the jobs,
                      pause and stop), runUnattended.ts ("Decide for me", shown as "Keep going without me": settling and repairing instead of pausing), mockTeam.ts (the preview's simulated team), orchestratorTabs.ts, orchestratorView.ts (all plain-Node testable),
                      runStageNames.ts (a phase named only after its workflow stage, in the stage's own words; views name phases with `phaseName`; plain-Node testable),
                      orchestrationTracker.ts (planning on GitHub: issue bodies and comments, reading an issue back, whose comments count; plain-Node testable),
                      runSteps.ts (a run as steps, layer by layer: what the graph, the timeline and the Run tool window draw), runFind.ts (finding a step in it),
                      runWords.ts, runDock.ts, runNotes.ts, runStepDetail.ts, runTimeline.ts, runResults.ts, runBriefText.ts (what a run says and shows, words made from any `t`) and runDraft.ts
-                     (every edit of a draft or a resting run): shared by the desktop's components and the phone's `mobile/src/run/`, plain-Node testable,
+                     (every edit of a resting run): shared by the desktop's components and the phone's `mobile/src/run/`, plain-Node testable,
                      voiceModels.ts (which speech model is used while none is picked, what languages each knows; plain-Node testable),
                      treeLines.ts (the lines of a tree of flat rows), fileFind.ts (finding a file by part of its name), forgeState.ts (icon and tone of a workflow run's state),
                      envProgress.ts + envSignIn.ts (how far an install in an environment is, what a CLI signing in there asks for; plain-Node testable),
@@ -140,7 +146,7 @@ src-tauri/src/
   file_ops.rs        the Files view's new folder, rename, duplicate, delete and show in file manager: the entry itself (never a link's target), never replacing
   trash_bin.rs       moving to the system's trash, and never deleting for good instead (Windows: its own shell sink, the trash crate does delete for good there)
   github.rs          `gh_item`: a pull request or issue read through the GitHub CLI (`gh` owns the sign-in); `gh_job`: an Actions job's log;
-                     `gh_issue_*`: the issues an Orchestrator run plans on; `gh_owners`, `gh_repo_create`: a repository for a project that has none
+                     `gh_issue_*`: the issues an Orchestrator run plans on
   releases.rs        `gh_releases`, `gh_tag_run`, `gh_run`, `gh_run_action`: releases and their workflow runs (re-run, cancel), through `gh` too;
                      `gh_runs`: the recent runs (optionally one branch's) for the Actions window
   gitlab.rs          GitLab: which hosts are GitLab servers (gitlab.com, `gitlab.*`, the user's list in gitlab-hosts.json), the project's forge
@@ -153,6 +159,7 @@ src-tauri/src/
   mcp_http.rs        what Mango's own MCP servers share: HTTP and JSON-RPC, the secret token per chat, the `Origin` and `Host` checks
   agents_mcp.rs      the tools that let a chat's agent ask another agent (`mango-agents`: `list_agents`, `ask_agent`, `wait_agent`); the frontend runs the call
   screen.rs          `screen_tool`: whether an environment has the screenshot tool
+  slices.rs          `slice_op`: the disk of a run of slices for this window: starts, times and ends one helper per operation (the coordinator's script with `--slices`)
   coordinator.rs     the Orchestrator's coordinator in an environment (`coordinator_*`): uploads the embedded script when it changed, starts it detached,
                      hands provider keys over on stdin, pause and stop through a control file, whether it is alive
   chat_runs.rs       remote chats' turns that run by themselves (`chat_run_*`): puts the runner there, starts, attaches, lets go, stops; its scripts are in `resources/chat-run/`, shared with the phone
@@ -382,11 +389,32 @@ mobile/              the phone app for iOS and Android (Expo SDK 58, React Nativ
   Their env values and headers are secrets: never log them or put them on the command line; they go into the CLI's
   environment and the config names the variable (Claude Code `${VAR}`, Codex `env_vars` / `env_http_headers`). Test with
   `pnpm test` (plain Node, `tests/`).
-- The Orchestrator (`utils/orchestration.ts`, `utils/orchestrationEngine.ts`, `stores/orchestrator.ts`) has one lead, 0–8 general worker
-  slots derived from groups, and up to 11 reviewers. New records use format 2. Keep legacy runs and saved assignments readable.
+- The Orchestrator's runs of slices (`slices/`, `stores/slices.ts`, `coordinator/slice*.ts`, `slices.rs`): every new run is one (`format: 3`).
+  - What happens next comes from the record alone (`next.ts`), so a crash or another computer goes on by asking again. Only `apply.ts` and `record.ts` change a record; `view.ts` gives
+    codes and `words.ts` the sentences, for the desktop and the phone. The limits are one set of numbers (`LIMITS` in `contract.ts`), which the prompts print and the readers keep.
+  - Mango runs the checks. Its exit code and nothing else makes one true, on exactly the content that lands. A review counts only for the same content on the same commit of the
+    branch (`reviewed` in `apply.ts`, `Change.onto`): the same content on a later commit would take away what landed between.
+  - Every step can be done again except landing, so the record is saved before it, and `land` first finds out whether its commit is there. Any other save that fails is tried again and fails nothing.
+  - Copies are named by place (`PLAN`, `LAST`, a slice's id), and no agent works in the project folder. The person's uncommitted changes are never overwritten.
+  - A remote project's run is always the coordinator's, in Full auto. The desktop and the phone only send it what the person does.
+    Copies are told apart by their tip (`sliceTip`: a copy that lacks what another has never takes its place), and the environment refuses to
+    delete a run that is at work (`runs_remote_remove` answers with the ids that stay).
+  - Pause and Stop outlive Mango (`SliceRun.resting`): only a run that Mango itself closed on goes on by itself. A window that closes or hides ends its
+    runs' agents and says so in the record first (`useSlices().close()`); what a window that went away left is ended in Rust (`window_gone`).
+  - What reviewers still see in what has landed (`findingsLeft`) goes only by a slice that puts it right (`Slice.mends`, the action `mend`), and is back when that one is left out.
+  - What the last change brought to a plan is marked (`Plan.changed`), and answers that were taken in are kept (`Plan.settled`). An agent's reply is a
+    block for Mango: whatever shows a run's chat to the person goes through `readable` (`replies.ts`).
+  - Both kinds share the table and the shared folder, told apart by `format` and the envelope. `chats.rs` writes rows of format 3 and never overwrites or deletes a higher one.
+  - Prompts: the person's words go before every rule. A reviewer finds out by breaking the code, not by reading it. Text of others is quoted (`quote`). Commands run in `/bin/sh` (`cmd` on Windows).
+  - Every local agent is noted in `<app data>/agents/<pid>` (`left` in `agent_proc.rs`), and what a crash left is ended at the next start: whatever starts agents goes through it.
+  - Prove a change with `node --test tests/slices*.test.ts` (`slicesStoreWindows` has the real store in windows that open and close); the core also with long random runs
+    (`SEEDS=2000`, `slicesWalk` and `slicesEngine`; `slicesCoordinator` for crashes there), `sliceDisk.ts`
+    with `MANGO_SLICES_EVERY_CUT=1`, and anything the coordinator bundles with `tests/slicesCoordinatorBuilt.test.ts` after `pnpm coordinator:build`.
+- Runs with a team are the Orchestrator's earlier kind; nobody can start one, but those that exist go on, so this and the next paragraphs hold for them
+  (`utils/orchestration.ts`, `utils/orchestrationEngine.ts`, `stores/orchestrator.ts`): one lead, 0–8 general worker slots derived from groups, and up to 11 reviewers, in format 2 or older. Keep them all readable.
   `runWorkflow.ts` validates stages and worker groups, `runTasks.ts` schedules dependencies and file reservations, `runDecisions.ts`
   gates closure and approval, `runRecord.ts` restores records. `runInbox.ts` validates decisions, reviews, evidence and deliveries.
-  Use `OrchestratorComposer` for draft text, dictation and attachments. The private Ask Mango context (`runContext`: the whole run) stays separate from team messages. A model always answers. Its call
+  The private Ask Mango context (`runContext`: the whole run) stays separate from team messages. A model always answers. Its call
   (`run_question`) has no tools: Claude Code with `--tools ""`, OpenCode with every permission denied in `OPENCODE_CONFIG_CONTENT` (it then
   sends no tool at all; prove with the ignored `coordinator::tests::real_opencode_question`). Codex has no such mode and is not offered.
   The desktop and environment coordinator use `workerWorktrees.ts` and `coordinator/workspace.ts` for isolated Git operations.
@@ -400,7 +428,7 @@ mobile/              the phone app for iOS and Android (Expo SDK 58, React Nativ
   through `ChatMarkdown` or as plain text. A persona's standing instructions (`systemPromptFor`) go on the CLI's command line: they stay short and on one
   line for Claude Code, and a brief or goal too long for them goes with the first job (`firstJobLead`). Only the window that holds a run's project drives
   and saves it. Prove engine changes with `tests/orchestrationEngine.test.ts` and a simulated run in `pnpm dev` (`utils/mockTeam.ts`).
-- "Decide for me" (shown as "Keep going without me"; `settings.unattended`, `utils/runUnattended.ts`; on in new runs): where `drive` would pause by itself, `unblock` settles the decision or repairs
+- "Decide for me" (shown as "Keep going without me"; `settings.unattended`, `utils/runUnattended.ts`): where `drive` would pause by itself, `unblock` settles the decision or repairs
   the job and the run resumes in the same step, so no window ever shows it paused or needing the person. Such a run never pauses by itself: a new
   place that holds a run needs its way on in `goOn`, because waiting alone does not solve it. What only time or the person can change (a sign-in,
   a limit, the network) is tried again without end, at most an hour apart (`waitLonger`, `unattended.waiting` says why). Every try is counted in the
@@ -413,18 +441,16 @@ mobile/              the phone app for iOS and Android (Expo SDK 58, React Nativ
   Only a goal that asks Mango to deliver (issues, branches, PRs, a push, required checks) makes a run `managed`; "do not push" or "do not commit" does not.
   Asked for on the way, it marks what was already worked on `Phase.undelivered`: that joins the branch made at the next review (`adopt`).
   Prove changes with `tests/runUnattended.test.ts` and `tests/runNeverPauses.test.ts` (`SEEDS=4000` for a long random run).
-- A reviewer's strictness (`Persona.strictness`, `STRICTNESS_LEVELS`) changes behaviour, not only wording: which of its findings force a fix round
+- In a run with a team, a reviewer's strictness (`Persona.strictness`, `STRICTNESS_LEVELS`) changes behaviour, not only wording: which of its findings force a fix round
   (`blocksAt`). Review rounds still cap it. With `settings.freshPhases` a persona starts a new conversation with its first job of each phase
   (`o.talks`, `startsFresh`), so a long run neither fills a context window nor re-reads the whole run each turn: every job's prompt must give a
   persona that remembers nothing what it needs (the plan, what finished phases built, deferred findings), and stay short.
-- Planning on GitHub (`Orchestration.tracker`, `utils/orchestrationTracker.ts`, `gh_issue_*`): chosen in the draft, never turned on later. Mango
+- Planning on GitHub (`Orchestration.tracker`, `utils/orchestrationTracker.ts`, `gh_issue_*`), for runs with a team set up that way. Mango
   writes the plan as issues (one per phase, one for the run) and keeps them current; the agents never do. The record stays the source of what
   happens next, and every write is idempotent from it (`phase.issue`, `tracker.issue`). A phase's issue is read back before the phase starts:
   that is text from GitHub entering an agent that may run in Full auto, so only comments by people with write access (`OWNER`, `MEMBER`,
   `COLLABORATOR`) without Mango's marker are taken, capped, and given to the lead as people's notes, never as Mango's instructions. Failing to
-  write the plan pauses the run (an unattended one tries again); a failed comment or close is kept in `tracker.problem` and tried again. Text reaches `gh` on stdin. A
-  repository is created only by the person's click (`gh_repo_create`: owner and name checked in the backend, private unless asked, an existing
-  `origin` refused before anything is made); never by Start or Resume, and never in a test.
+  write the plan pauses the run (an unattended one tries again); a failed comment or close is kept in `tracker.problem` and tried again. Text reaches `gh` on stdin.
 - The person's messages to a run's team (`Orchestration.messages`, `addMessage`, `stores/orchestrator.ts` `sendMessage`): kept in the record,
   so a waiting one is a job like any other (`nextJob` gives `steer` before anything new starts, after the turns in flight) and the lead
   may revise only what is not done (`applySteer`: the phase under way stays first; on GitHub a changed issue is rewritten before it is
@@ -432,11 +458,11 @@ mobile/              the phone app for iOS and Android (Expo SDK 58, React Nativ
   lead's turn under way (`threads.steerTurn`, never the chat's queue, which would run a turn outside the engine). Later prompts carry
   the latest messages (`messageLines`), capped. A run its environment's coordinator drives gets them through `<runId>.inbox/`
   (`coordinator_message`, the text on stdin), which the coordinator reads with its control file.
-- A remote project's runs are mirrored into its environment like its chats (`runs/` beside `chats/`, `utils/sharedRuns.ts`): the envelope names the
+- A remote project's runs of both kinds are mirrored into its environment like its chats (`runs/` beside `chats/`, `utils/sharedRuns.ts`): the envelope names the
   computer driving a run, a run driven elsewhere is shown and never driven, edited or saved here, and one whose driver has been silent for ten
-  minutes loads paused so Resume takes it over. Everything on a run goes through `normalizeOrchestration`, which the mirror reads through.
-- The coordinator (`app/coordinator/`, `coordinator.rs`, `settings.where: 'environment'`): a remote project's run can be driven inside its
-  environment, so the team keeps working with Mango closed. It is one more computer in the sync above, not a second design: the same `drive`,
+  minutes loads paused so Resume takes it over. Every record is read through `normalizeOrchestration` (a team) or `slices/record.ts`.
+- The coordinator (`app/coordinator/`, `coordinator.rs`; for a run with a team `settings.where: 'environment'`): a remote project's run is driven inside its
+  environment, so it goes on with Mango closed. It is one more computer in the sync above, not a second design: the same `drive`,
   prompts and adapters, built into one Node script with no dependencies, writing the run and its team's chats straight into the shared folders
   in the formats and with the revision rules of `chats_remote.rs` (keep `coordinator/shared.ts` in step with those scripts, and
   `coordinator/turn.ts` in step with `runAgentTurn`'s `emit` and the phone's `createTurn`: each names the other two). Its driver in the envelope

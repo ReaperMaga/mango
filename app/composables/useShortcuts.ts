@@ -109,7 +109,7 @@ export function useShortcuts() {
     env: () => { if (ws.hasProject) ws.toggleEnv() },
     // Leaving it is this key again, or showing any part it put away (never Escape, which belongs to everything else).
     'focus-mode': () => { if (ws.hasProject) ws.toggleFocusMode() },
-    // The project's Orchestrator tab (it offers to set up a team when there is none).
+    // The project's Orchestrator tab (it opens a draft when there is no run).
     orchestrator: () => { if (ws.hasProject && !inChatWindow()) openOrchestrator() },
     // Never the browser's "save page"; only a file tab has something to save.
     'save-file': () => {

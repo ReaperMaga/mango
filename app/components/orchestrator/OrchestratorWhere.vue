@@ -10,7 +10,7 @@ import { useEnvironments } from '~/stores/environments'
  * Where a remote project's run runs: from this computer (the team works while Mango is open here) or in the
  * environment (a coordinator there keeps it going with Mango closed; Full auto, no browser tools or agent calls).
  * In the environment, what it needs there is listed under the choice, each line fine or saying what to do; the same
- * things stop a start. Chosen in the draft, changeable while paused.
+ * things stop it from going on. Changeable while the run rests.
  */
 const props = defineProps<{ run: Orchestration }>()
 const emit = defineEmits<{ auto: [] }>()
@@ -21,7 +21,7 @@ const { t } = useI18n()
 const where = computed(() => (props.run.settings.where === 'environment' ? 'environment' as const : 'here' as const))
 const loc = computed(() => parseEnvPath(props.run.projectPath))
 const inEnv = computed(() => where.value === 'environment')
-const editable = computed(() => ['draft', 'paused', 'failed'].includes(props.run.status))
+const editable = computed(() => props.run.status === 'paused' || props.run.status === 'failed')
 const options = computed(() => (['here', 'environment'] as const).map(value => ({ value, label: t(`orchestrator.where.${value}`), hint: t(`orchestrator.where.${value}Hint`) })))
 
 /** What the environment has, as last checked (null while it is being looked at). */

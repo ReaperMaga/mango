@@ -8,15 +8,11 @@
  * offers that field, so the preview and the tests exercise the turns both save.
  */
 
-import { MAX_GENERATED } from './orchestration.ts'
-
 /** The kind of job a prompt is, read from its wording. */
-export type MockJob = 'plan' | 'assign' | 'work' | 'build' | 'review' | 'fix' | 'check' | 'wrap' | 'steer' | 'team' | 'repair' | 'earlyReview' | null
+export type MockJob = 'plan' | 'assign' | 'work' | 'build' | 'review' | 'fix' | 'check' | 'wrap' | 'steer' | 'repair' | 'earlyReview' | null
 
 export function mockJobOf(prompt: string): MockJob {
   if (/^Your last reply had no `mango-[\w-]+` block/m.test(prompt)) return 'repair'
-  if (/^Design specialist reviewers/m.test(prompt)) return 'team'
-  if (/^Design a team of AI agents/m.test(prompt)) return 'team'
   if (/^Plan the work for the team's goal/m.test(prompt)) return 'plan'
   if (/^Split this phase into tasks for the workers/m.test(prompt)) return 'assign'
   if (/^Your task: /m.test(prompt)) return 'work'
@@ -50,12 +46,6 @@ function blockFor(tag: string, prompt: string): string {
     case 'mango-review': return fence(tag, { verdict: 'approve', summary: 'Looks right now.', findings: [], fixed: [] })
     case 'mango-check': return fence(tag, checkFor(prompt))
     case 'mango-steer': return fence(tag, steerFor(prompt))
-    case 'mango-team': if (prompt.includes('Design specialist reviewers')) {
-      const n = Math.min(11, Number(/Make (\d+) reviewers/.exec(prompt)?.[1] ?? 2))
-      const names = ['Accessibility', 'Quality', 'Reliability', 'Performance', 'Security', 'Localization', 'Architecture', 'Usability', 'Data', 'Compatibility', 'Documentation']
-      return fence(tag, { personas: names.slice(0, n).map(name => ({ role: 'reviewer', name, focus: name, brief: 'Check the proposed work for ' + name.toLowerCase() + ' risks.' })) })
-    }
-    return fence(tag, { personas: teamFor(prompt) })
     default: return ''
   }
 }
@@ -104,23 +94,6 @@ function tasksFor(prompt: string): Array<{ persona: string; title: string; brief
   }))
 }
 
-/** A team that fits the description loosely: a lead, a builder or two, and reviewers for what it mentions. */
-function teamFor(prompt: string): Array<{ name: string; role: string; focus: string; brief: string }> {
-  const desc = (prompt.split(/^What to build:\n/m)[1] ?? '').split(/\n\nMake \d+/)[0]!.toLowerCase()
-  const n = Math.max(1, Math.min(MAX_GENERATED, Number(/^Make (\d+) persona/m.exec(prompt)?.[1] ?? 4)))
-  const team = [
-    { name: 'Lead', role: 'lead', focus: 'Plans the phases, integrates the work and owns the result', brief: 'You plan the work in phases and integrate what the builders deliver. You run the build and the tests before you call a phase done. You fix what reviewers find.' },
-    { name: 'Builder', role: 'worker', focus: 'Implements the tasks it is given', brief: 'You implement the task you are given completely. You follow the conventions in the code. You run the checks before you report.' },
-  ]
-  const add = (name: string, focus: string, brief: string) => team.push({ name, role: 'reviewer', focus, brief })
-  if (/web|ui|app|screen|page|dashboard|interface/.test(desc)) add('Interface reviewer', 'Whether the screens are clear and consistent', 'You review the interface as a user would. You check flows, empty and error states, and wording. Only something a user cannot get past is a blocker.')
-  if (/pay|invoice|account|bank|money|tax|vat|price/.test(desc)) add('Finance expert', 'Whether the numbers and rules are right', 'You review the calculations and rules of the field. Wrong amounts are blockers. Missing common workflows are major.')
-  if (/login|auth|user|password|secure|privacy|api/.test(desc)) add('Security reviewer', 'Authentication, input handling and secrets', 'You look for missing checks, unsafe input handling and secrets in the code. Anything exploitable is a blocker.')
-  add('QA', 'Whether it works and is tested', 'You run the tests and the app and try the main paths and the edge cases. A feature that does not work is a blocker.')
-  if (n > team.length) team.splice(2, 0, { name: 'Second builder', role: 'worker', focus: 'Implements the tasks it is given', brief: 'You implement the task you are given completely, in your own files. You run the checks before you report.' })
-  return team.slice(0, n)
-}
-
 /** The reply to a team job; null when the prompt is none (the plain simulated reply then). */
 export function mockTeamReply(prompt: string): string | null {
   const job = mockJobOf(prompt)
@@ -130,8 +103,6 @@ export function mockTeamReply(prompt: string): string | null {
       const tag = /`(mango-[\w-]+)`/.exec(prompt)?.[1] ?? ''
       return blockFor(tag, prompt)
     }
-    case 'team':
-      return `A team for that, with a reviewer for each risk the description raises.\n\n${blockFor('mango-team', prompt)}`
     case 'earlyReview': return 'Check the reported data contract during integration. Prepare separate UI and storage checks for the next phase.'
     case 'plan':
       return `I looked at the project: a fresh folder with the usual tooling. Four phases, each leaving it working.\n\n${mock}\n\n${blockFor('mango-plan', prompt)}`

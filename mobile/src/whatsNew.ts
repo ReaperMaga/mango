@@ -220,7 +220,23 @@ export const RELEASES: readonly PhoneRelease[] = [
  * Written ahead of the next release: when `expo.version` goes up, move these into `RELEASES` under
  * the new version (and empty this). Never shown to anyone from here.
  */
-export const UNRELEASED: readonly WhatsNewItem[] = []
+export const UNRELEASED: readonly WhatsNewItem[] = [
+  { kind: 'new', text: [
+    'Give the Orchestrator a goal: it plans small slices, builds and tests them side by side, and a second model reviews each one.',
+    'Gib dem Orchestrator ein Ziel: Er plant kleine Teile, baut und prüft sie nebeneinander, und ein zweites Modell liest jeden gegen.',
+    'Дайте Оркестратору цель: он разобьёт её на небольшие части, соберёт и проверит их параллельно, а вторая модель просмотрит каждую.',
+  ] },
+  { kind: 'new', text: [
+    'See what must be true at the end, how each point is proven, and what a run needs from you.',
+    'Sieh, was am Ende stimmen muss, womit jeder Punkt bewiesen ist und was ein Lauf von dir braucht.',
+    'Смотрите, что должно выполняться в конце, чем доказан каждый пункт и что запуску нужно от вас.',
+  ] },
+  { kind: 'new', text: [
+    'Write to a whole run or to one slice, and the planner or its builder takes it in.',
+    'Schreib dem ganzen Lauf oder einem einzelnen Teil: Der Planer oder wer daran baut richtet sich danach.',
+    'Пишите всему запуску или одной части: планировщик или её исполнитель учтёт ваши слова.',
+  ] },
+]
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/
 

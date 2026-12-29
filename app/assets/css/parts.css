@@ -174,7 +174,8 @@ button.m-head:hover { background: var(--bg-hover); }
    it wraps to a second line nobody sees, and the icon is left. */
 .m-tab:not(.is-short) { flex-wrap: wrap; align-content: flex-start; }
 .m-tab:not(.is-short)::before { content: ''; width: 0; height: var(--h-row); margin-right: -8px; }
-.m-tab:not(.is-short) > .m-cut { flex: 1 1 28px; }
+/* Its least width counts for the tab's own too, or a name shorter than that ("Plan") would never fit its tab. */
+.m-tab:not(.is-short) > .m-cut { flex: 1 1 28px; min-width: 28px; }
 .m-tab > svg { width: 16px; height: 16px; stroke-width: 1.75; }
 .m-tab:hover { background: var(--bg-hover); color: var(--fg); }
 .m-tab:is(.is-on, [aria-selected='true']) { background: var(--bg-active); color: var(--fg); flex-shrink: 1; }

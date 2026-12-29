@@ -7,6 +7,7 @@ import { ArrowDown, ArrowLeft, Camera, ChevronLeft, Ellipsis, FolderOpen, GitCom
 import { AGENTS, awaitsUser, type BackgroundTask, type LinkedItem, type Message, type Thread } from '~/types/chat'
 import { parseEnvPath } from '~/utils/envPath'
 import { isHandoff } from '~/utils/handoff'
+import { chatClosed, chatSeat } from '~/utils/projectRun'
 import { useT } from '@/i18n'
 import { sayText } from '@/i18n/ofText'
 import { makeStyles, space, useTheme } from '@/theme'
@@ -30,7 +31,8 @@ import { LIVE_CHAT_MS } from '@/screens/livePoll'
 import { useLiveChats } from '@/screens/useLiveChats'
 import { useEnvs } from '@/state/envs'
 import { useNetwork } from '@/state/network'
-import { readOnlyChat } from '@/state/threadModel'
+import { useSliceRuns } from '@/state/sliceRuns'
+import { readOnlyChat, shownElsewhere } from '@/state/threadModel'
 import { isBusy, useThreads, type QueuedMessage } from '@/state/threads'
 import { usePrefs } from '@/state/prefs'
 import { missionControlReturn } from '@/plugins/mission-control/navigation'
@@ -111,9 +113,12 @@ export default function ChatScreen() {
   const scrolled = useRef(0)
   /** The content's measured height. The list's own `scrollToEnd` guesses it from older rows and may fall short. */
   const contentHeight = useRef(0)
-  const messages = thread?.messages
+  // While another computer works in it, its last step is under way: the copy here had to end it.
+  const shown = useMemo(() => (thread ? shownElsewhere(thread, elsewhere) : null), [thread, elsewhere])
+  const messages = shown?.messages
   // The chat it was sent from: a sub-agent's note names it.
   const parent = useThreads(st => (thread?.parentId ? st.threads[thread.parentId] ?? null : null))
+  const slices = useSliceRuns(st => (thread?.team ? st.runs[thread.team.run]?.run : undefined))
   const question = useMemo(() => openYesNo(thread, { replying: !!replyId, elsewhere: !!elsewhere }), [thread, replyId, elsewhere])
   // The messages with a mark before the first of each day.
   const rows = useMemo<Row[]>(() => {
@@ -246,10 +251,19 @@ export default function ChatScreen() {
   }
 
   const gray = { size: icon.size, strokeWidth: icon.stroke, color: t.colors.fgSubtle }
+  /** Back to the run it is of: to its slice, when it has one. */
+  const toRun = () => {
+    const { run, persona } = thread.team!
+    const seat = slices && chatSeat(slices, persona)
+    const slice = seat && 'slice' in seat ? seat.slice?.id : undefined
+    router.push(slice
+      ? { pathname: '/team-step', params: { path: thread.projectPath, id: run, step: slice } }
+      : { pathname: '/team', params: { path: thread.projectPath, id: run } })
+  }
   const working = busy || elsewhere
     ? (
         <ChatWorking
-          thread={thread}
+          thread={shown ?? thread}
           elsewhere={busy ? null : elsewhere}
           waitingOnTasks={tasksLeft}
           reconnectingTo={live?.reconnecting ? env?.name ?? place : null}
@@ -307,7 +321,7 @@ export default function ChatScreen() {
                 <Item
                   message={item.message}
                   source={item.message.replyTo ? thread.messages.find(m => m.id === item.message.replyTo) : undefined}
-                  thread={thread}
+                  thread={shown ?? thread}
                   last={item.last}
                   toolCalls={toolCalls}
                   onOpenChild={childId => router.push({ pathname: '/chat/[id]', params: { id: childId } })}
@@ -379,8 +393,8 @@ export default function ChatScreen() {
                     )
                   : thread.team
                     ? (
-                        <ComposerRow last end={<Button label={tr('m.run.progress')} size="sm" onPress={() => router.push({ pathname: '/team', params: { path: thread.projectPath, id: thread.team!.run } })} />}>
-                          <Text variant="caption" tone="muted" style={s.note}>{tr('m.chat.teamReadOnly')}</Text>
+                        <ComposerRow last end={<Button label={tr(slices ? 'm.slices.toRun' : 'm.run.progress')} size="sm" onPress={toRun} />}>
+                          <Text variant="caption" tone="muted" style={s.note}>{tr(slices ? `slices.shell.${chatClosed(slices, thread.team.persona, true)!}` : 'm.chat.teamReadOnly')}</Text>
                         </ComposerRow>
                       )
                     : <ComposerRow last><Text variant="caption" tone="muted" style={s.note}>{tr('m.chat.providerElsewhere')}</Text></ComposerRow>}

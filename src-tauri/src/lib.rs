@@ -45,6 +45,7 @@ mod run;
 mod pty;
 mod setup;
 mod shells;
+mod slices;
 mod trash_bin;
 mod updater;
 mod vcs;
@@ -88,6 +89,7 @@ pub fn run() {
         .manage(plugin_tools::PluginToolsState::default())
         .manage(chats::ChatsState::default())
         .manage(lsp::LspState::default())
+        .manage(slices::SlicesState::default())
         .manage(windows::CloseState::default())
         .manage(mcp::McpState::default())
         .manage(providers::ProvidersState::default())
@@ -98,6 +100,10 @@ pub fn run() {
         .manage(browser_remote::RemoteBrowserState::default())
         .setup(|app| {
             app.manage(envs::context(app.handle()));
+            // Before a window can start any: agents a killed Mango left at work.
+            if let Some(dir) = agent_proc::left::folder(app.handle()) {
+                agent_proc::left::end(&dir);
+            }
             envs::join::setup_deep_link(app.handle());
             // Before the page asks for either list: Lore servers older builds set up on a machine move to Environments.
             lore_servers::migrate_machines(app.handle());
@@ -108,6 +114,8 @@ pub fn run() {
         .on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 coordinator::cancel_questions(window.label());
+                window.state::<slices::SlicesState>().window_gone(window.label());
+                window.state::<agent_proc::AgentProcState>().window_gone(window.label());
                 desktop_audio::close(window.label());
             }
             lsp::on_window_event(window, event);
@@ -116,6 +124,8 @@ pub fn run() {
         .on_page_load(|webview, payload| {
             if payload.event() == PageLoadEvent::Started {
                 coordinator::cancel_questions(webview.label());
+                webview.state::<slices::SlicesState>().window_gone(webview.label());
+                webview.state::<agent_proc::AgentProcState>().window_gone(webview.label());
                 desktop_audio::close(webview.label());
                 lsp::on_page_started(webview);
                 windows::on_page_started(webview);
@@ -212,6 +222,8 @@ pub fn run() {
             chats_remote::runs_remote_remove,
             coordinator::coordinator_check,
             coordinator::run_workspace,
+            slices::slice_op,
+            slices::slice_op_cancel,
             coordinator::run_question,
             coordinator::plugin_question,
             coordinator::plugin_question_cancel,
@@ -290,8 +302,6 @@ pub fn run() {
             github::gh_issue_edit,
             github::gh_issue_read,
             github::gh_issue_find,
-            github::gh_owners,
-            github::gh_repo_create,
             github::gh_run_workflow,
             github::gh_repo_push,
             github::gh_job,
@@ -432,6 +442,7 @@ pub fn run() {
                 app.state::<envs::Ctx>().shutdown();
                 app.state::<agent_proc::AgentProcState>().kill_all();
                 app.state::<lsp::LspState>().kill_all();
+                app.state::<slices::SlicesState>().kill_all();
                 app.state::<browser_remote::RemoteBrowserState>().kill_all();
             }
         });
