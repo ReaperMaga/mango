@@ -78,7 +78,10 @@ fn collections_are_folders_on_a_list() {
     let (data, kit, list) = (t.0.join("data"), t.kit(), Folders::default());
     let one = list.add(&data, " Kit ", Some(s(&kit))).unwrap();
     assert_eq!((one.name.as_str(), one.managed), ("Kit", false));
-    assert_eq!(list.add(&data, "Again", Some(&format!("{}/", s(&kit)))).unwrap(), one, "the same folder is the same collection");
+    // Windows verbatim paths from canonicalize() only accept backslashes.
+    let sep = std::path::MAIN_SEPARATOR;
+    let again = format!("{}{sep}", s(&kit));
+    assert_eq!(list.add(&data, "Again", Some(&again)).unwrap(), one, "the same folder is the same collection");
     let made = list.add(&data, "a/b: c?", None).unwrap();
     let twin = list.add(&data, "a/b: c?", None).unwrap();
     assert!(made.managed && Path::new(&made.dir).is_dir() && Path::new(&made.dir).starts_with(data.join("assets")));
@@ -87,7 +90,7 @@ fn collections_are_folders_on_a_list() {
     assert!(list.add(&data, "..", None).unwrap().dir.ends_with("Collection"));
     assert_eq!(list.rename(&data, &one.id, "Kitbash").unwrap().name, "Kitbash");
 
-    for bad in ["env://h/i/home/agent/x", "relative/x", "", s(&kit.join("top.png")), s(&t.0.join("not there")), &format!("{}/../kit", s(&kit))] {
+    for bad in ["env://h/i/home/agent/x", "relative/x", "", s(&kit.join("top.png")), s(&t.0.join("not there")), &format!("{}{sep}..{sep}kit", s(&kit))] {
         assert!(list.add(&data, "x", Some(bad)).is_err(), "{bad:?}");
     }
     #[cfg(unix)]
