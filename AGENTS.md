@@ -30,6 +30,7 @@ pnpm test                                                               # plain 
 pnpm plugins:check && pnpm plugins:build                                # plugins built from src/ (planner, asset-browser): typecheck, then main.js, styles.css and the files beside them
 pnpm coordinator:check && pnpm coordinator:build                        # the Orchestrator's coordinator for environments: typecheck, then src-tauri/resources/coordinator.mjs
 pnpm runner:check && pnpm runner:build                                  # the program that runs remote projects' chats: typecheck, then src-tauri/resources/chat-runner.mjs
+pnpm --dir server/dashboard typecheck && pnpm --dir server/dashboard build   # Mango Cloud's dashboard, made of app/'s own components: a desktop store that one of them newly imports needs a stand-in in its shims/
 cd src-tauri && cargo test && cargo build                               # backend tests, no new warnings
 cd src-tauri && cargo check --target x86_64-pc-windows-msvc             # Windows must keep compiling
 # macOS: CI runs `cargo check` on a Mac runner. From Linux, stub the C compiler (no Apple SDK here):
