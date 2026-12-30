@@ -2506,7 +2506,7 @@ export interface Commands {
   slice_op_cancel: [{ id: string }, void]
   plugin_question: [{ id: string; agent: string; model: string; prompt: string }, string]
   plugin_question_cancel: [{ id: string }, void]
-  run_question: [{ agent: 'claude' | 'opencode'; model: string; prompt: string; pictures: { mime: string; data: string }[] }, { text: string; usage: number }]
+  run_question: [{ agent: import('../utils/runWorkspace.ts').AskAgent; model: string; prompt: string; pictures: { mime: string; data: string }[] }, { text: string; usage: number }]
   /** The custom provider's endpoint and models, checked (https, or http on this computer only). Returns it as saved. */
   provider_custom_save: [{ custom: CustomProvider }, CustomProvider]
   /**

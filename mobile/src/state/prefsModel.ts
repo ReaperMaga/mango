@@ -3,7 +3,7 @@ import { enabledPlugins, type PluginId } from '@/plugins/catalog'
 import type { PermissionMode } from '~/agents/types'
 import { AGENTS, isProvider, type AgentId, type AgentModel } from '~/types/chat'
 import { resolveChatDefaults, type AgentDefaults, type ChatDefaults, type ChatDefaultsModel } from '~/utils/chatDefaults'
-import { withKnownModels } from '~/utils/modelLists'
+import { mergeModels, withKnownModels } from '~/utils/modelLists'
 import { notifyPrefsOf, type NotifyPrefs } from '~/utils/notifications'
 import { sidebarFoldsOf, type SidebarFolds } from '~/utils/sidebar'
 
@@ -144,11 +144,9 @@ export function missingModel(prefs: Pick<AppPrefs, 'chatDefaults'>, agent: Agent
   return own && !models.some(m => m.id === own) ? own : null
 }
 
-/** The models to choose a default from: what each environment's CLI listed, then the ones Mango knows. */
+/** The models to choose a default from: what each environment's CLI listed, with the ones Mango knows, the newest first. */
 export function modelsAcross(lists: ReadonlyArray<readonly AgentModel[]>, known: AgentModel[]): AgentModel[] {
-  const byId = new Map<string, AgentModel>()
-  for (const m of lists.flat()) if (!byId.has(m.id)) byId.set(m.id, m)
-  return withKnownModels([...byId.values()], known)
+  return withKnownModels(mergeModels(lists), known)
 }
 
 /** Preferences from whatever was saved, tolerating missing, old or hand-edited data. */

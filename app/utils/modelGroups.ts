@@ -2,9 +2,10 @@ import type { AgentId, AgentModel } from '~/types/chat'
 import { readableModel } from './modelNames.ts'
 
 /**
- * A model list as the model picker shows it (components/model/ModelPicker.vue): in groups, with names to read, and
- * searched over every agent. OpenCode names each model `provider/model`, so its models stand under their provider's
- * name, OpenCode Go first (the plan people have it for). Claude Code's pinned versions stand apart from its aliases.
+ * A model list as the model menu shows it (components/model/ModelPicker.vue): in groups, with names to read. OpenCode
+ * names each model `provider/model`, so its models stand under their provider's name, OpenCode Go first (the plan
+ * people have it for). Claude Code's pinned versions stand apart from its aliases, as older ones. The order inside a
+ * group is the list's own, newest first.
  *
  * Plain TypeScript (tests run in Node).
  */
@@ -19,8 +20,10 @@ export interface ListedModel {
   free?: boolean
 }
 export interface ModelGroup {
-  /** The heading over the group; none: only a line sets it apart. */
+  /** The heading over the group. */
   head?: string
+  /** Earlier versions of the models before them: the heading says so, and a row needs no second line. */
+  older?: true
   models: ListedModel[]
 }
 
@@ -31,17 +34,25 @@ export const manyModels = (n: number) => n > MANY
 /** OpenCode's own providers by the names it sells them under; any other goes by its id. */
 const PROVIDERS: Record<string, string> = { 'opencode-go': 'OpenCode Go', 'opencode': 'OpenCode Zen' }
 
+/** The provider in a `provider/model` id of OpenCode's, by its name. */
+export function providerOf(id: string): string {
+  const provider = id.slice(0, id.indexOf('/'))
+  return PROVIDERS[provider] ?? provider
+}
+
 function fromOpenCode(model: AgentModel, cut: number): ListedModel {
-  const id = model.id.slice(0, cut)
   const rest = model.id.slice(cut + 1)
   const slash = rest.lastIndexOf('/')
   const free = /[-:]free$/i.test(rest)
-  // A name of its own (not the id) is shown as it is.
-  const name = model.label === model.id ? readableModel(free ? rest.slice(0, -5) : rest) : model.label
-  return { model, name, provider: PROVIDERS[id] ?? id, ...(slash > 0 ? { vendor: rest.slice(0, slash) } : {}), ...(free ? { free } : {}) }
+  // The row says "Free" at its end: said in the name too, as OpenCode has it, it would be there twice. A button has only
+  // the name, so there it stays: the same model may be sold as well.
+  const label = model.label === model.id ? readableModel(rest) : model.label
+  const name = free ? label.replace(/[\s:-]*\(?\bfree\)?$/i, '') || label : label
+  return { model, name, provider: providerOf(model.id), ...(slash > 0 ? { vendor: rest.slice(0, slash) } : {}), ...(free ? { free } : {}) }
 }
 
-export function modelGroups(agent: AgentId, models: AgentModel[]): ModelGroup[] {
+/** `first`: the model that stands before every provider's (the one the agent runs by itself). */
+export function modelGroups(agent: AgentId, models: AgentModel[], first?: string): ModelGroup[] {
   const plain: ListedModel[] = []
   const apart: ListedModel[] = []
   const groups = new Map<string, ListedModel[]>()
@@ -52,6 +63,7 @@ export function modelGroups(agent: AgentId, models: AgentModel[]): ModelGroup[] 
       continue
     }
     const listed = fromOpenCode(model, cut)
+    if (model.id === first) { plain.unshift(listed); continue }
     const id = model.id.slice(0, cut)
     const group = groups.get(id)
     if (group) group.push(listed)
@@ -59,27 +71,13 @@ export function modelGroups(agent: AgentId, models: AgentModel[]): ModelGroup[] 
   }
   const named = [...groups].sort(([a], [b]) => Number(b === 'opencode-go') - Number(a === 'opencode-go'))
     .map(([, list]) => ({ head: list[0]!.provider, models: list }))
-  return [{ models: plain }, { models: apart }, ...named].filter(g => g.models.length)
+  return [{ models: plain }, { older: true as const, models: apart }, ...named].filter(g => g.models.length)
 }
 
 const words = (query: string) => query.trim().toLowerCase().split(/\s+/).filter(Boolean)
 
-/** The models that hold every word of `query` in their name, id, hint, provider or agent; those named so come first. */
-export function findModels(agentName: string, groups: ModelGroup[], query: string): ListedModel[] {
-  const w = words(query)
-  if (!w.length) return []
-  const holds = (...text: Array<string | undefined>) => {
-    const hay = text.filter(Boolean).join(' ').toLowerCase()
-    return w.every(x => hay.includes(x))
-  }
-  const hits = groups.flatMap(g => g.models).filter(m => holds(m.name, m.model.id, m.model.hint, m.provider, agentName))
-  const byName = (m: ListedModel) => Number(!holds(m.name, m.model.id))
-  return hits.sort((a, b) => byName(a) - byName(b))
-}
-
-/** `text` in pieces, the parts that match a word of `query` marked. */
-export function markWords(text: string, query: string): Array<{ s: string; hit: boolean }> {
-  const w = words(query).sort((a, b) => b.length - a.length).map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-  if (!w.length) return [{ s: text, hit: false }]
-  return text.split(new RegExp(`(${w.join('|')})`, 'gi')).map((s, i) => ({ s, hit: i % 2 === 1 })).filter(p => p.s)
+/** Whether every word of `query` is in the model's name, id, provider or maker. Nothing typed: every model. */
+export function modelMatches({ name, model, provider, vendor }: ListedModel, query: string): boolean {
+  const hay = [name, model.id, provider, vendor].filter(Boolean).join(' ').toLowerCase()
+  return words(query).every(w => hay.includes(w))
 }

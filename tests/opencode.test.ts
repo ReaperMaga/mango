@@ -271,71 +271,99 @@ test('effortLevels reads the thought_level option and drops "default"', () => {
   assert.deepEqual(effortLevels(undefined), [])
 })
 
-test('listModels adds each model\'s effort levels from one session, and stands without them when it cannot ask', async () => {
-  const script = (efforts: Record<string, string[]>) => {
-    const calls: { args: string[]; sent: Msg[] }[] = []
-    const spawn: SpawnFn = async (args, handlers) => {
-      const call: { args: string[]; sent: Msg[] } = { args, sent: [] }
-      calls.push(call)
-      const later = (fn: () => void) => setTimeout(fn, 0)
-      if (args[0] === 'models') {
-        later(() => { for (const id of ['opencode/a', 'opencode/b', 'opencode/c']) handlers.onLine(id); handlers.onExit?.(0) })
-        return { async write() {}, async closeStdin() {}, async kill() {} }
-      }
-      const send = (obj: object) => later(() => handlers.onLine(JSON.stringify(obj)))
-      return {
-        async write(line: string) {
-          const m: Msg = JSON.parse(line)
-          call.sent.push(m)
-          if (m.method === 'initialize') send(result(m.id!, { protocolVersion: 1, agentCapabilities: {} }))
-          else if (m.method === 'session/new') send(result(m.id!, { sessionId: SID, configOptions: [{ id: 'model', currentValue: 'opencode/a' }] }))
-          else if (m.method === 'session/set_config_option') {
-            const levels = efforts[m.params.value] ?? []
-            send(result(m.id!, { configOptions: [
-              { id: 'model', currentValue: m.params.value },
-              ...(levels.length ? [{ id: 'effort', category: 'thought_level', currentValue: 'default', options: [...levels, 'default'].map(v => ({ value: v })) }] : []),
-            ] }))
-          }
-          else if (m.method === 'session/close') send(result(m.id!, {}))
-        },
-        async closeStdin() {},
-        async kill() {},
-      }
-    }
-    return { spawn, calls }
-  }
-
-  const ok = script({ 'opencode/a': ['low', 'max'], 'opencode/b': ['none', 'high'] })
-  const models = await opencodeAdapter.listModels!(ok.spawn, '/p')
-  assert.deepEqual(models.map(m => [m.id, m.efforts]), [
-    ['default', undefined],
-    ['opencode/a', ['low', 'max']],
-    ['opencode/b', ['none', 'high']],
-    ['opencode/c', undefined],
-  ])
-  const acp = ok.calls.find(c => c.args[0] === 'acp')!
-  assert.deepEqual(acp.sent.find(m => m.method === 'session/new')!.params, { cwd: '/p', mcpServers: [] })
-  assert.ok(acp.sent.some(m => m.method === 'session/close'), 'the lookup session is closed')
-
-  // A session that cannot answer leaves the ids as the CLI listed them.
-  const broken: SpawnFn = async (args, handlers) => {
+/**
+ * A CLI that lists `ids`. `api`: what each `api model.list` in turn answers (none: there is no such command, as in 1.x),
+ * `levels`: each model's effort levels as a session tells them (none: it opens no session), `runs`: what a session starts with.
+ */
+function lists(ids: string[], { api = [] as object[][], levels, runs = ids[0] }: { api?: object[][]; levels?: Record<string, string[]>; runs?: string } = {}) {
+  const calls: { args: string[]; sent: Msg[] }[] = []
+  const answers = [...api]
+  const later = (fn: () => void) => setTimeout(fn, 0)
+  const spawn: SpawnFn = async (args, handlers) => {
+    const call: { args: string[]; sent: Msg[] } = { args, sent: [] }
+    calls.push(call)
+    const quiet = { async write() {}, async closeStdin() {}, async kill() {} }
     if (args[0] === 'models') {
-      setTimeout(() => { handlers.onLine('opencode/a'); handlers.onExit?.(0) }, 0)
-      return { async write() {}, async closeStdin() {}, async kill() {} }
+      later(() => { for (const id of ids) handlers.onLine(id); handlers.onExit?.(0) })
+      return quiet
     }
+    if (args[0] === 'api') {
+      const data = answers.shift()
+      later(() => { if (data) handlers.onLine(JSON.stringify({ location: {}, data })); handlers.onExit?.(data ? 0 : 1) })
+      return quiet
+    }
+    const send = (obj: object) => later(() => handlers.onLine(JSON.stringify(obj)))
     return {
+      ...quiet,
       async write(line: string) {
         const m: Msg = JSON.parse(line)
-        if (m.method === 'initialize') setTimeout(() => handlers.onLine(JSON.stringify(result(m.id!, { protocolVersion: 1, agentCapabilities: {} }))), 0)
-        if (m.method === 'session/new') setTimeout(() => handlers.onLine(JSON.stringify(error(m.id!, -32000, 'nope'))), 0)
+        call.sent.push(m)
+        if (m.method === 'initialize') send(result(m.id!, { protocolVersion: 1, agentCapabilities: {} }))
+        else if (m.method === 'session/new') send(levels ? result(m.id!, { sessionId: SID, configOptions: [{ id: 'model', currentValue: runs }] }) : error(m.id!, -32000, 'nope'))
+        else if (m.method === 'session/set_config_option') {
+          const own = levels![m.params.value] ?? []
+          send(result(m.id!, { configOptions: [
+            { id: 'model', currentValue: m.params.value },
+            ...(own.length ? [{ id: 'effort', category: 'thought_level', currentValue: 'default', options: [...own, 'default'].map(v => ({ value: v })) }] : []),
+          ] }))
+        }
+        else if (m.method === 'session/close') send(result(m.id!, {}))
       },
-      async closeStdin() {},
-      async kill() {},
     }
   }
-  const plain = await opencodeAdapter.listModels!(broken, '/p')
-  assert.deepEqual(plain.map(m => m.id), ['default', 'opencode/a'])
-  assert.equal(plain[1]!.efforts, undefined)
+  const sent = () => calls.find(c => c.args[0] === 'acp')?.sent ?? []
+  return { spawn, sent, calls, switched: () => sent().filter(m => m.method === 'session/set_config_option').map(m => m.params.value) }
+}
+/** One model as `api model.list` has it. */
+const info = (id: string, name: string, released: string | null, efforts: string[] = []) =>
+  ({ id: id.slice(id.indexOf('/') + 1), providerID: id.slice(0, id.indexOf('/')), name, settings: { apiKey: 'secret' }, variants: efforts.map(e => ({ id: e })), time: { released: released ? Date.parse(released) : 0 } })
+
+test('listModels without the api command: levels from one session, families together, the newest version first', async () => {
+  const c = lists(['opencode/glm-5.3', 'opencode/big-pickle', 'opencode/glm-5.4-free'], { levels: { 'opencode/glm-5.3': ['low', 'max'], 'opencode/glm-5.4-free': ['none', 'high'] }, runs: 'opencode/glm-5.3' })
+  const models = await opencodeAdapter.listModels!(c.spawn, '/p')
+  assert.deepEqual(models.map(m => [m.id, m.label, m.efforts]), [
+    ['default', 'Default', ['low', 'max']],
+    ['opencode/big-pickle', 'Big Pickle', undefined],
+    ['opencode/glm-5.4-free', 'GLM 5.4 Free', ['none', 'high']],
+    ['opencode/glm-5.3', 'GLM 5.3', ['low', 'max']],
+  ])
+  assert.deepEqual([models[0]!.runs, models[0]!.hint], ['opencode/glm-5.3', 'OpenCode\'s choice: GLM 5.3'])
+  assert.deepEqual(c.sent().find(m => m.method === 'session/new')!.params, { cwd: '/p', mcpServers: [] })
+  assert.ok(c.sent().some(m => m.method === 'session/close'), 'the lookup session is closed')
+})
+
+test('listModels with it: names, levels and dates in one answer, the latest first inside each provider', async () => {
+  const c = lists(['go/a-1', 'zen/x', 'go/a-2', 'go/b-3', 'go/old'], {
+    api: [[info('go/a-1', 'A 1', '2026-12-22', ['low', 'high']), info('go/a-2', 'A 2', '2026-12-22'), info('go/b-3', 'B 3', '2026-12-24'), info('go/old', 'Old', null), info('zen/x', 'X', '2026-12-30'), info('zen/unlisted', 'Y', '2026-12-30')]],
+    levels: {}, runs: 'go/a-1',
+  })
+  const models = await opencodeAdapter.listModels!(c.spawn, '/p')
+  assert.deepEqual(models.map(m => m.id), ['default', 'go/b-3', 'go/a-2', 'go/a-1', 'go/old', 'zen/x'])
+  assert.deepEqual(models.find(m => m.id === 'go/a-1'), { id: 'go/a-1', label: 'A 1', efforts: ['low', 'high'] })
+  assert.deepEqual([models[0]!.runs, models[0]!.efforts], ['go/a-1', ['low', 'high']])
+  assert.deepEqual(c.calls.map(x => x.args), [['models'], ['api', 'model.list', '--param', 'location[directory]=/p'], ['acp']])
+  assert.deepEqual(c.switched(), [], 'no model is asked about by itself')
+  assert.ok(!JSON.stringify(models).includes('secret'))
+})
+
+test('listModels: what the api leaves out at first is asked for again, and then of the session', async () => {
+  const c = lists(['go/a', 'go/b', 'go/c'], { api: [[info('go/a', 'A', '2026-01-01')], [info('go/a', 'A', '2026-01-01'), info('go/b', 'B', '2026-02-01', ['low'])]], levels: { 'go/c': ['max'] } })
+  const models = await opencodeAdapter.listModels!(c.spawn, '/p')
+  assert.deepEqual(models.slice(1).map(m => [m.label, m.efforts]), [['B', ['low']], ['A', undefined], ['C', ['max']]])
+  assert.deepEqual(c.switched(), ['go/c'])
+})
+
+test('listModels stands without a session, and without a folder asks for none', async () => {
+  const api = [[info('go/a', 'A', '2026-01-01', ['low'])]]
+  const broken = await opencodeAdapter.listModels!(lists(['go/a'], { api }).spawn, '/p')
+  assert.deepEqual(broken.map(m => [m.id, m.efforts, m.runs]), [['default', undefined, undefined], ['go/a', ['low'], undefined]])
+  const home = lists(['go/a'], { api, levels: {} })
+  assert.deepEqual((await opencodeAdapter.listModels!(home.spawn, ''))[1]!.efforts, ['low'])
+  assert.deepEqual(home.calls.map(x => x.args), [['models'], ['api', 'model.list']])
+  // Neither of them: the ids, by their names.
+  assert.deepEqual((await opencodeAdapter.listModels!(lists(['go/a-1']).spawn, '/p')).map(m => m.label), ['Default', 'A 1'])
+  // A session that starts with a model nobody lists says nothing.
+  assert.equal('runs' in (await opencodeAdapter.listModels!(lists(['go/a'], { api, levels: {}, runs: 'go/gone' }).spawn, '/p'))[0]!, false)
 })
 
 test('usageFromLimits: OpenCode Go meters and Console budgets as windows', () => {

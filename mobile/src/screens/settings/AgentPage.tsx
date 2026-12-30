@@ -3,7 +3,7 @@ import { View } from 'react-native'
 import { Stack, useRouter } from 'expo-router'
 import { AGENTS, type AgentId, type CliAgentId } from '~/types/chat'
 import { envPath } from '~/utils/envPath'
-import { refreshAgentModels } from '@/agents/models'
+import { forgetProjectAnswers, refreshAgentModels } from '@/agents/models'
 import { hasUsage } from '@/agents/usage'
 import { useNow } from '@/chat/time'
 import { useT, type Translate } from '@/i18n'
@@ -307,6 +307,7 @@ function SetupSheet({ setup, place, onClose }: { setup: AgentSetup; place: Place
                 onEnd={() => {
                   setEnded(true)
                   void checkAgents(place, true)
+                  forgetProjectAnswers(agent, path)
                   void refreshAgentModels(agent, path, true)
                 }}
               />

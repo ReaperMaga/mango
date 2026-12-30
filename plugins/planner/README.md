@@ -169,7 +169,8 @@ row titles and values. Select the rows you want first, up to 200 per request.
 - **Project file** adds a text file from the project. **Chat or saved transcript** adds the text of a project's
   chat messages or a transcript saved on a page. Expand a source to review or edit the copy for this request.
   Removing a source leaves the original alone.
-- Pick a model and choose **Preview**. Mango asks before sending the request and included text to the model.
+- Pick a model of Claude Code, Codex (0.158 or newer), OpenCode or a provider and choose **Preview**. Mango asks
+  before sending the request and included text to the model.
   **Regenerate** also makes a new request. Both can use agent quota or incur provider charges.
 - The preview is the page as it will be: headings, lists, to-dos, tables, callouts, toggles, quotes, code and new
   databases where they belong in the text. Write in it as on any page. `/` adds a block, and the grip beside a block

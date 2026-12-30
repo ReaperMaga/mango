@@ -59,6 +59,10 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
   { id: 'orchestrator', get label() { return t('shell.shortcuts.labels.orchestrator') }, group: 'Layout', scope: 'workspace', key: 'Mod+Alt+O' },
 
   { id: 'find-chat', get label() { return t('shell.shortcuts.labels.find-chat') }, group: 'Tabs', scope: 'workspace', key: 'Mod+F' },
+  // Claimed only in front of a chat's message box: an editor keeps its own Mod+Shift+K. Mod+Shift+L is the Asset Browser's.
+  { id: 'choose-model', get label() { return t('shell.shortcuts.labels.choose-model') }, group: 'Tabs', scope: 'workspace', key: 'Mod+Shift+M' },
+  { id: 'choose-effort', get label() { return t('shell.shortcuts.labels.choose-effort') }, group: 'Tabs', scope: 'workspace', key: 'Mod+Shift+J' },
+  { id: 'choose-permissions', get label() { return t('shell.shortcuts.labels.choose-permissions') }, group: 'Tabs', scope: 'workspace', key: 'Mod+Shift+K' },
   { id: 'close-tab', get label() { return t('shell.shortcuts.labels.close-tab') }, group: 'Tabs', scope: 'workspace', key: 'Mod+W' },
   { id: 'new-terminal', get label() { return t('shell.shortcuts.labels.new-terminal') }, group: 'Tabs', scope: 'workspace', key: 'Mod+Shift+T' },
   { id: 'new-browser', get label() { return t('shell.shortcuts.labels.new-browser') }, group: 'Tabs', scope: 'workspace', key: 'Mod+Shift+B' },

@@ -142,6 +142,8 @@ export function readTaskOutput(threadId: string, id: string): Promise<string | n
 const handlers = new Map<string, SpawnHandlers>()
 /** Output that arrived before `agent_spawn` returned the id to register under. */
 const backlog = new Map<string, Array<(h: SpawnHandlers) => void>>()
+/** How long an ended process waits to be registered. Every window hears of every process: one of another window never is, and what it printed may hold a secret. */
+const UNCLAIMED_MS = 60_000
 let listening: Promise<void> | null = null
 
 function dispatch(id: string, deliver: (h: SpawnHandlers) => void) {
@@ -157,7 +159,10 @@ export function ensureListening() {
   listening ??= Promise.all([
     on('agent://stdout', e => dispatch(e.id, h => h.onLine(e.line))),
     on('agent://stderr', e => dispatch(e.id, h => h.onStderr?.(e.line))),
-    on('agent://exit', e => dispatch(e.id, (h) => { h.onExit?.(e.code); handlers.delete(e.id) })),
+    on('agent://exit', (e) => {
+      dispatch(e.id, (h) => { h.onExit?.(e.code); handlers.delete(e.id) })
+      if (backlog.has(e.id)) setTimeout(() => backlog.delete(e.id), UNCLAIMED_MS)
+    }),
     on('agent://connection', e => dispatch(e.id, h => h.onConnection?.(e.state))),
   ]).then(() => {})
   return listening

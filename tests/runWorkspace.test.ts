@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Attachment, Part, Thread } from '../app/types/chat.ts'
 import type { Orchestration, Phase, PhaseTask } from '../app/types/orchestration.ts'
-import { captureGroups, capturesOf, graphError, liveTool, matchCaptures, questionScope, reportTasks, splitPatch, taskColumns } from '../app/utils/runWorkspace.ts'
+import { askChoice, askFirst, askTarget, captureGroups, capturesOf, graphError, liveTool, matchCaptures, questionScope, reportTasks, splitPatch, taskColumns } from '../app/utils/runWorkspace.ts'
 import { taskComplete, taskState } from '../app/utils/runTasks.ts'
 import { demoOrchestration, statsOf } from '../app/utils/orchestration.ts'
 
@@ -24,6 +24,24 @@ test('phase progress, usage and task rows all wait for isolated work to integrat
     assert.equal(taskState(run, phase, row).status === 'done', done)
     assert.equal(statsOf(run, []).tasks.done, original - Number(!done))
   }
+})
+
+test('a model to ask is kept with its agent, a Claude model by its id alone', () => {
+  for (const [choice, agent, model] of [['sonnet', 'claude', 'sonnet'], ['codex:gpt-6.3-astra', 'codex', 'gpt-6.3-astra'],
+    ['codex:default', 'codex', 'default'], ['opencode:org/llama-5:free', 'opencode', 'org/llama-5:free']] as const) {
+    assert.deepEqual(askTarget(choice), { agent, model })
+    assert.equal(askChoice(agent, model), choice)
+  }
+})
+
+test('until a model is chosen the first agent on this computer is asked', () => {
+  const here = (...ids: string[]) => ['claude', 'codex', 'opencode'].map(id => ({ id, installed: ids.includes(id) }))
+  assert.equal(askFirst(here('claude', 'codex')), 'claude')
+  assert.equal(askFirst(here('codex', 'opencode')), 'codex')
+  assert.equal(askFirst(here('opencode')), 'opencode')
+  // Nothing is here, or Mango has not looked yet.
+  assert.equal(askFirst(here()), 'claude')
+  assert.equal(askFirst([]), 'claude')
 })
 
 test('the gallery counts a task report already in evidence once', () => {

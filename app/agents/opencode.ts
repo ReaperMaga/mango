@@ -1,6 +1,8 @@
 import type { AgentAdapter, AgentEvent, AgentMcpServer, ApprovalAsk, AgentRun, AgentRunOptions, AgentTransport, AgentUsage, PermissionMode, SpawnFn, ToolImage, UsageWindow } from '~/agents/types'
 import type { AgentCommand, AgentModel, DiffLine, ToolKind } from '~/types/chat'
 import { opencodeMcp } from './mcp.ts'
+import { readableModel } from '../utils/modelNames.ts'
+import { byRelease } from '../utils/modelOrder.ts'
 
 /**
  * OpenCode adapter: drives `opencode acp`, the Agent Client Protocol (JSON-RPC 2.0 over stdio, one
@@ -41,7 +43,7 @@ import { opencodeMcp } from './mcp.ts'
  * it, OpenCode Go's `opencode-go/<model>` included); both versions answer an unknown one with an error.
  * OpenCode has no per-run system prompt, so `appendSystemPrompt` is sent as a first block of the prompt.
  * Reasoning effort is a config option too (`effort`, ACP's `thought_level`), and the levels are per
- * model, absent on models that take none: `listModels` asks a session about each, and a run sets the
+ * model, absent on models that take none: `listModels` reads them with the models, and a run sets the
  * chat's level, or `default` when none is chosen (v2 keeps the last level on a session; v1 starts
  * every resume at the model's own).
  * Mango offers no fs or terminal methods to it. Cost is not reported: `usage_update` carries the
@@ -1215,67 +1217,137 @@ export function parseModels(lines: string[]): AgentModel[] {
   return models
 }
 
+/** What `opencode api model.list` says about a model, by its `provider/model` id. */
+type ModelFacts = Map<string, { name: string; efforts: string[]; released?: number }>
+
+/** The answer of `model.list`. A provider's settings are in it too, its key included: nothing else of it is kept or shown. */
+function modelFacts(answer: Json): ModelFacts {
+  const facts: ModelFacts = new Map()
+  for (const m of Array.isArray(answer?.data) ? answer.data : []) {
+    if (!str(m?.id) || !str(m?.providerID)) continue
+    const released = Number(m.time?.released)
+    facts.set(`${m.providerID}/${m.id}`, {
+      name: str(m.name),
+      efforts: (Array.isArray(m.variants) ? m.variants : []).map((v: Json) => str(v?.id)).filter((v: string) => v && v !== 'default'),
+      ...(released > 0 ? { released } : {}),
+    })
+  }
+  return facts
+}
+
 /**
- * The models of the providers OpenCode is connected to (`opencode models`), each with the effort
- * levels it accepts. No turn runs, so no quota is spent. The list stands without efforts when the
- * session cannot answer: the composer then offers none for these models.
+ * The models of the providers OpenCode is connected to (`opencode models`), each with its name and the effort levels it
+ * accepts, the newest first inside each provider, and the one a new session in `cwd` runs. No turn runs, so no quota is
+ * spent.
+ *
+ * Names, levels and release dates come from `model.list`, all in one answer. OpenCode 1.x has no `api` command, and its
+ * service leaves models out while it is still loading a folder: a session is asked for the levels that are missing. That
+ * session also says what runs by default: the API's `model.default` names another model until the folder is loaded, and
+ * nothing in its answer tells.
  */
-function listModels(spawn: SpawnFn, cwd: string): Promise<AgentModel[]> {
-  return modelsFromCli(spawn).then(async (models) => {
-    if (!cwd) return models
-    try { return await withEfforts(spawn, cwd, models) } catch { return models }
+async function listModels(spawn: SpawnFn, cwd: string): Promise<AgentModel[]> {
+  // By itself: a command that finds no service running starts one, and several at once would all try.
+  const models = await modelsFromCli(spawn)
+  const missing = (facts: ModelFacts) => models.map(m => m.id).filter(id => id !== 'default' && !facts.has(id))
+  const first = factsFromApi(spawn, cwd)
+  let all: Promise<ModelFacts> | undefined
+  /** Asked again when some are missing: once a session was opened in the folder, the service has had its time. */
+  const facts = () => (all ??= first.then(async known => (known.size && missing(known).length ? new Map([...known, ...await factsFromApi(spawn, cwd)]) : known)))
+  const nothing: Session = { runs: '', efforts: new Map() }
+  const session = cwd ? await askSession(spawn, cwd, async () => missing(await facts())).catch(() => nothing) : nothing
+  return orderModels(models, await facts(), session)
+}
+
+/** What a session adds to the list: the model it runs by itself, and the effort levels of those it was asked about. */
+interface Session { runs: string; efforts: Map<string, string[]> }
+
+function orderModels([own, ...models]: AgentModel[], facts: ModelFacts, session: Session): AgentModel[] {
+  const providers = new Map<string, Array<{ model: AgentModel; label: string; released?: number }>>()
+  for (const { id } of models) {
+    const fact = facts.get(id)
+    const label = fact?.name || readableModel(id)
+    const efforts = fact?.efforts ?? session.efforts.get(id) ?? []
+    const provider = id.slice(0, id.indexOf('/'))
+    const group = providers.get(provider) ?? []
+    providers.set(provider, group)
+    group.push({ model: { id, label, ...(efforts.length ? { efforts } : {}) }, label, released: fact?.released })
+  }
+  const list = [...providers.values()].flatMap(group => group.sort(byRelease).map(x => x.model))
+  const running = list.find(m => m.id === session.runs)
+  return [
+    { ...own!, ...(running ? { hint: `OpenCode's choice: ${running.label}`, ...(running.efforts ? { efforts: running.efforts } : {}), runs: running.id } : {}) },
+    ...list,
+  ]
+}
+
+/** What a command printed until it ended, or by `limitMs`. */
+interface Printed { lines: string[]; code: number | null; err: string; slow: boolean }
+
+/** Runs a command that prints an answer and ends. Rejects only when it cannot be started. */
+function printed(spawn: SpawnFn, args: string[], limitMs: number): Promise<Printed> {
+  return new Promise<Printed>((resolve, reject) => {
+    const lines: string[] = []
+    let err = ''
+    let done = false
+    let transport: AgentTransport | null = null
+    const finish = (code: number | null, slow = false) => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      resolve({ lines, code, err, slow })
+    }
+    const timer = setTimeout(() => { finish(null, true); transport?.kill().catch(() => {}) }, limitMs)
+    spawn(args, {
+      onLine: l => lines.push(l),
+      onStderr: (l) => { const c = cleanStderr(l); if (c) err = c },
+      onExit: code => finish(code),
+    }).then((t) => { transport = t; if (done) t.kill().catch(() => {}); else t.closeStdin().catch(() => {}) })
+      .catch((e) => { clearTimeout(timer); reject(e instanceof Error ? e : new Error(String(e))) })
   })
 }
 
 /** The ids `opencode models` lists, default first. */
-function modelsFromCli(spawn: SpawnFn): Promise<AgentModel[]> {
-  return new Promise<AgentModel[]>((resolve, reject) => {
-    const lines: string[] = []
-    let err = ''
-    let done = false
-    const finish = (error?: string) => {
-      if (done) return
-      done = true
-      clearTimeout(timer)
-      const models = parseModels(lines)
-      if (models.length > 1) resolve(models)
-      else reject(new Error(error ?? 'OpenCode listed no models. Connect a provider with `opencode auth login`.'))
-    }
-    const timer = setTimeout(() => { finish('OpenCode took too long to list its models.'); transport?.kill().catch(() => {}) }, 30_000)
-    let transport: AgentTransport | null = null
-    spawn(['models'], {
-      onLine: l => lines.push(l),
-      onStderr: (l) => { const c = cleanStderr(l); if (c) err = c },
-      onExit: code => finish(code ? `OpenCode could not list its models${err ? `: ${err}` : '.'}` : undefined),
-    }).then((t) => { transport = t; if (done) t.kill().catch(() => {}); else t.closeStdin().catch(() => {}) })
-      .catch((e) => { finish(e instanceof Error ? e.message : String(e)) })
-  })
+async function modelsFromCli(spawn: SpawnFn): Promise<AgentModel[]> {
+  const { lines, code, err, slow } = await printed(spawn, ['models'], 30_000)
+  const models = parseModels(lines)
+  if (models.length > 1) return models
+  if (slow) throw new Error('OpenCode took too long to list its models.')
+  if (code) throw new Error(`OpenCode could not list its models${err ? `: ${err}` : '.'}`)
+  throw new Error('OpenCode listed no models. Connect a provider with `opencode auth login`.')
+}
+
+/** The models as OpenCode's service knows them in `cwd` (without one: in the user's home). Empty when it does not say. */
+async function factsFromApi(spawn: SpawnFn, cwd: string): Promise<ModelFacts> {
+  try {
+    const { lines } = await printed(spawn, ['api', 'model.list', ...(cwd ? ['--param', `location[directory]=${cwd}`] : [])], 10_000)
+    return modelFacts(JSON.parse(lines.join('\n')))
+  } catch {
+    return new Map()
+  }
 }
 
 /**
- * Fills each model's effort levels by asking one session to switch to it: they are the model's, not
- * the provider's (and absent on models that take none). The session is closed afterwards, so it is
+ * One session in `cwd`: the model it starts with, and the effort levels of each of `ids` by switching to it. They are
+ * the model's, not the provider's (and absent on models that take none). The session is closed afterwards, so it is
  * not left in the user's session list.
  */
-function withEfforts(spawn: SpawnFn, cwd: string, models: AgentModel[]): Promise<AgentModel[]> {
+function askSession(spawn: SpawnFn, cwd: string, ids: () => Promise<string[]>): Promise<Session> {
   return askAcp(spawn, 'read its effort levels', async (request) => {
     const res = await request('session/new', { cwd, mcpServers: [] })
     const sessionId = str(res?.sessionId)
     if (!sessionId) throw new Error('OpenCode did not start a session.')
-    const found = new Map<string, string[]>()
+    const efforts = new Map<string, string[]>()
     try {
-      for (const m of models) {
-        if (m.id === 'default') continue
+      for (const id of await ids()) {
         try {
-          const answer = await request('session/set_config_option', { sessionId, configId: 'model', value: m.id })
-          const levels = effortLevels(answer?.configOptions)
-          if (levels.length) found.set(m.id, levels)
+          const answer = await request('session/set_config_option', { sessionId, configId: 'model', value: id })
+          efforts.set(id, effortLevels(answer?.configOptions))
         } catch { /* a model that does not take its own id has nothing to say */ }
       }
     } finally {
       await request('session/close', { sessionId }).catch(() => {})
     }
-    return models.map(m => (found.has(m.id) ? { ...m, efforts: found.get(m.id)! } : m))
+    return { runs: str((res.configOptions ?? []).find((o: Json) => o?.id === 'model')?.currentValue), efforts }
   })
 }
 
@@ -1298,30 +1370,14 @@ function consoleUrl(data: Json): string {
  * monthly) and the Console workspace's budgets. Read through a private server (`--standalone`), so nothing
  * is left running and no project is touched.
  */
-function readUsage(spawn: SpawnFn): Promise<AgentUsage> {
-  return new Promise<AgentUsage>((resolve, reject) => {
-    const lines: string[] = []
-    let err = ''
-    let done = false
-    const finish = (error?: string) => {
-      if (done) return
-      done = true
-      clearTimeout(timer)
-      if (error) return reject(new Error(error))
-      let answer: Json
-      try { answer = JSON.parse(lines.join('\n')) } catch { return reject(new Error('OpenCode did not answer with its usage limits.')) }
-      // null: no OpenCode account is connected, so there is no workspace to read Go's allowance for.
-      resolve(answer?.data ? usageFromLimits(answer.data) : { plan: null, windows: [], note: USAGE_SIGN_IN, connect: true, url: CONSOLE_URL })
-    }
-    const timer = setTimeout(() => { finish('OpenCode took too long to read its usage limits.'); transport?.kill().catch(() => {}) }, 20_000)
-    let transport: AgentTransport | null = null
-    spawn(['api', 'experimental.usage.limits', '--standalone'], {
-      onLine: l => lines.push(l),
-      onStderr: (l) => { const c = cleanStderr(l); if (c) err = c },
-      onExit: code => finish(code ? `OpenCode could not read its usage limits${err ? `: ${err}` : '.'}` : undefined),
-    }).then((t) => { transport = t; if (done) t.kill().catch(() => {}); else t.closeStdin().catch(() => {}) })
-      .catch((e) => { finish(e instanceof Error ? e.message : String(e)) })
-  })
+async function readUsage(spawn: SpawnFn): Promise<AgentUsage> {
+  const { lines, code, err, slow } = await printed(spawn, ['api', 'experimental.usage.limits', '--standalone'], 20_000)
+  if (slow) throw new Error('OpenCode took too long to read its usage limits.')
+  if (code) throw new Error(`OpenCode could not read its usage limits${err ? `: ${err}` : '.'}`)
+  let answer: Json
+  try { answer = JSON.parse(lines.join('\n')) } catch { throw new Error('OpenCode did not answer with its usage limits.') }
+  // null: no OpenCode account is connected, so there is no workspace to read Go's allowance for.
+  return answer?.data ? usageFromLimits(answer.data) : { plan: null, windows: [], note: USAGE_SIGN_IN, connect: true, url: CONSOLE_URL }
 }
 
 /**

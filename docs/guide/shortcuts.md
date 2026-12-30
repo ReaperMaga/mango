@@ -17,6 +17,9 @@ Mango is built to be driven from the keyboard. On macOS, <kbd>⌘</kbd> replaces
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>T</kbd> | New terminal |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>B</kbd> | New browser tab |
 | <kbd>Ctrl</kbd> <kbd>F</kbd> | Find in the chat |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd> | Choose the chat's agent and model |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>J</kbd> | Choose its [effort](./chats#effort) |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>K</kbd> | Choose its [permission mode](./chats#permission-modes) |
 | <kbd>Ctrl</kbd> <kbd>S</kbd> | Save the file in the active tab |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>V</kbd> | Show or hide the Markdown preview beside the editor (in a Markdown file; elsewhere it pastes as usual) |
 | <kbd>Ctrl</kbd> <kbd>B</kbd> | Show or hide the sidebar |
@@ -37,6 +40,8 @@ Mango is built to be driven from the keyboard. On macOS, <kbd>⌘</kbd> replaces
 | <kbd>Ctrl</kbd> <kbd>W</kbd> | Close the current tab |
 | <kbd>Ctrl</kbd> <kbd>1</kbd> … <kbd>9</kbd> | Switch to tab 1 to 9 |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> | Dictate in the message box (again to transcribe, <kbd>Esc</kbd> to discard) |
+
+The keys for the model, the effort and the permission mode act while a chat is in front. In front of a file the editor keeps them.
 
 While the terminal has focus, only <kbd>Ctrl</kbd> <kbd>K</kbd> and the terminal toggle reach Mango; every other key goes to the shell. While Settings is open, only <kbd>Ctrl</kbd> <kbd>K</kbd>, <kbd>Ctrl</kbd> <kbd>,</kbd> and <kbd>Esc</kbd> act.
 
@@ -60,15 +65,15 @@ The palette (<kbd>Ctrl</kbd> <kbd>K</kbd>, or **Search** in the sidebar) searche
 | <kbd>Esc</kbd> | Cancel a reply and keep the draft. Otherwise, stop the running turn. |
 | Middle click on a tab | Close the tab |
 
-In the model picker (the first button under the message box, and wherever a model is chosen):
+In the menu of agents and models (the first button under the message box, and wherever a model is chosen):
 
 | Keys | Action |
 | --- | --- |
 | <kbd>↑</kbd> <kbd>↓</kbd> | Move |
-| <kbd>←</kbd> / <kbd>→</kbd> | To the agents / to the models |
-| <kbd>Enter</kbd> | Pick the model; on the chosen one, close |
-| <kbd>Tab</kbd> | On to the effort, where <kbd>←</kbd> <kbd>→</kbd> change it |
-| Typing | Search every agent's models |
+| <kbd>Page Up</kbd> <kbd>Page Down</kbd>, <kbd>Home</kbd> <kbd>End</kbd> | Move by a page, or to the first or last |
+| <kbd>→</kbd> / <kbd>←</kbd> | To the agent's models / back to the agents |
+| <kbd>Enter</kbd> | Pick the model |
+| Typing | Search a long list, or jump to a name in a short one |
 | <kbd>Esc</kbd> | Clear the search, then close |
 
 ## Orchestrator

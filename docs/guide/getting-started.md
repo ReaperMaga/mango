@@ -64,10 +64,11 @@ You can have several projects open; the sidebar lists them all, and the project 
 
 An empty chat pane asks "What should we work on in *project*?" with a large message box. Below the box, three suggestions fill it in for you: explain the project's structure, run the tests and fix what fails, or review uncommitted changes.
 
-Before you send, check the two buttons under the message box:
+Before you send, check the three buttons under the message box:
 
-1. **Agent and model**: one picker for the agent (Claude Code, Codex or OpenCode), its model and the effort. An agent that is not installed is marked so. **Default** lets the CLI use whatever it is configured with; the others pick a specific model.
-2. **Permissions**: how much the agent may do without asking. New chats start with the default from **Settings > Chats**. See [permission modes](./chats#permission-modes).
+1. **Agent and model**: Claude Code, Codex or OpenCode, and which of its models, newest first. The one marked **Default** is what the CLI uses by itself. An agent that is not installed is marked so.
+2. **Effort**: how much the model thinks before it answers. Higher levels take longer and suit harder work. See [effort](./chats#effort).
+3. **Permissions**: how much the agent may do without asking. New chats start with the default from **Settings > Chats**. See [permission modes](./chats#permission-modes).
 
 Type your request and press <kbd>Enter</kbd> to send (<kbd>Shift</kbd> <kbd>Enter</kbd> adds a line). The chat gets its title from your first message, and the agent's reply streams in: text, thinking, the files it reads and edits (with diffs), and the commands it runs (with their output).
 

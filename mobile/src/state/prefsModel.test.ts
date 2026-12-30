@@ -99,6 +99,12 @@ describe('modelsAcross', () => {
     expect(list.map(m => m.id)).toEqual(expect.arrayContaining(['x', 'gpt-6.3-astra']))
     expect(list[0]!.id).toBe('default')
   })
+
+  it('keeps the newest first over several environments', () => {
+    const ids = (...all: string[]) => all.map(id => ({ id, label: id }))
+    expect(modelsAcross([ids('default', 'gpt-6.3', 'gpt-6'), ids('default', 'gpt-6.4', 'gpt-6.3', 'gpt-6.1')], ids('default', 'gpt-5.5')).map(m => m.id))
+      .toEqual(['default', 'gpt-6.4', 'gpt-6.3', 'gpt-6.1', 'gpt-6', 'gpt-5.5'])
+  })
 })
 
 describe('foldedSections', () => {

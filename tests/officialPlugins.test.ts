@@ -11,6 +11,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import * as Vue from 'vue'
+import { SHORTCUTS } from '../app/utils/shortcuts.ts'
 
 const ROOT = fileURLToPath(new URL('../plugins/', import.meta.url))
 const REPO = 'https://github.com/ReaperMaga/mango'
@@ -231,6 +232,16 @@ test('every entry module exports activate, which registers what the plugin is fo
     const { api, registered, dispose } = fakeApi(id)
     await activate(api)
     for (const kind of expected[id] ?? []) assert.ok(registered[kind]?.length, `${id}: registered no ${kind}`)
+    dispose()
+  }
+})
+
+test('no default key of a plugin is one of Mango\'s own, which would leave the plugin without', async () => {
+  for (const id of folders) {
+    const mod = await load(id)
+    const { api, registered, dispose } = fakeApi(id)
+    await (mod.activate ?? mod.default.activate)(api)
+    for (const { key } of (registered.shortcuts ?? []) as Array<{ key?: string }>) assert.equal(SHORTCUTS.find(s => s.key === key)?.id, undefined, `${id}: ${key}`)
     dispose()
   }
 })

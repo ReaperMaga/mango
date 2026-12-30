@@ -111,7 +111,7 @@ const words = {
   modelOption: ['Uses quota', 'Nutzt Kontingent', 'Расходует квоту'],
   opencodeOption: ['Uses its provider', 'Nutzt den eigenen Anbieter', 'Через его провайдера'],
   privateFiles: ['Only the selected model receives these files when you ask.', 'Beim Fragen erhält nur das ausgewählte Modell diese Dateien.', 'При отправке вопроса файлы получит только выбранная модель.'],
-  quota: ['Each question uses Claude Code quota.', 'Jede Frage nutzt Claude Code-Kontingent.', 'Каждый вопрос расходует квоту Claude Code.'],
+  quota: ['Each question uses {agent} quota.', 'Jede Frage nutzt {agent}-Kontingent.', 'Каждый вопрос расходует квоту {agent}.'],
   quotaOpenCode: ['Each question uses your OpenCode provider’s quota.', 'Jede Frage nutzt das Kontingent deines OpenCode-Anbieters.', 'Каждый вопрос расходует квоту провайдера OpenCode.'],
   requestText: ['Please capture a screenshot for {name}.', 'Bitte einen Screenshot für {name} erstellen.', 'Сделайте снимок экрана для {name}.'],
   line: ['Comment on line {n}', 'Zeile {n} kommentieren', 'Прокомментировать строку {n}'],

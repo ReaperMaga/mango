@@ -1,4 +1,5 @@
 import type { EnvComponentId, EnvCreateInput, EnvLoginTool, EnvUnityEditor, EnvVersions, LoreMachineAction, LoreSignIn, LoreSignInAction } from '~/types/ipc'
+import type { AgentId } from '~/types/chat'
 import { t } from '~/i18n'
 import { call } from '~/composables/useBackend'
 import { envLabels, envState } from '~/composables/envProjects'
@@ -6,6 +7,7 @@ import { effectiveComponents, envComponentName, instanceKey, machineProblem, use
 import { useEnvJobs } from '~/stores/envJobs'
 import { useMangoCloud } from '~/stores/mangoCloud'
 import { useLore } from '~/stores/lore'
+import { useModels } from '~/stores/models'
 import { useWorkspace } from '~/stores/workspace'
 import { typedSignIn } from '~/utils/agentCli'
 import { componentOfSection, SERVER_STEPS, serverStepOfSection } from '~/utils/envProgress'
@@ -178,7 +180,10 @@ export async function signIn(at: EnvAt, tool: EnvLoginTool, server?: string | nu
     after: async (code) => {
       // Whatever the exit code: a sign-in can finish and still be closed with Cancel.
       if (tool === 'gh' || tool === 'glab' || tool === 'lore' || tool === 'tailscale') await envs.refreshComponents(at.hostId, at.instance)
-      else await envs.refreshAgentAuth(at.hostId, at.instance)
+      else {
+        await envs.refreshAgentAuth(at.hostId, at.instance)
+        if (code === 0) useModels().forget(toolOfLogin(tool) as AgentId)
+      }
       if (code === 0 && tool === 'tailscale') await envs.refreshInstances(at.hostId)
       if (code === 0 && own) void envs.loadGitlabHosts()
       if (code !== 0) return

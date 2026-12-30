@@ -7,14 +7,17 @@ import { useModels } from '~/stores/models'
 import { useCommands } from '~/stores/commands'
 import { useAgentCalls } from '~/stores/agentCalls'
 import { useProviders } from '~/stores/providers'
-import { askFor } from '~/utils/callAgent'
 import { useDictation } from '~/composables/useDictation'
 import { isMod, modLabel } from '~/composables/useShortcuts'
-import { AGENTS, EFFORT_LABELS, type AgentId, type Attachment, type ContextUsage, type Thread } from '~/types/chat'
+import type { ComposerMenu } from '~/composables/composerMenus'
+import { AGENTS, type AgentId, type Attachment, type ContextUsage, type Thread } from '~/types/chat'
+import type { MenuItem } from '~/types/ui'
 import { steerReply } from '~/utils/replies'
 import ChatCommandMenu, { type CommandMatch } from '~/components/chat/ChatCommandMenu.vue'
+import ChatContextMenu from '~/components/chat/ChatContextMenu.vue'
+import EffortButton from '~/components/model/EffortButton.vue'
 import ModelPicker from '~/components/model/ModelPicker.vue'
-import ChatRunMenu, { type RunMenuFrom } from '~/components/chat/ChatRunMenu.vue'
+import type UiMenu from '~/components/ui/UiMenu.vue'
 import { contextLevel, contextPercent, formatTokens } from '~/agents/context'
 
 /**
@@ -22,6 +25,10 @@ import { contextLevel, contextPercent, formatTokens } from '~/agents/context'
  * (empty pane) it emits `start` so the parent can create the thread first.
  */
 const props = withDefaults(defineProps<{
+  /** The folder the agent runs in: its CLI there, with the settings there, says which models there are and which one is "Default". */
+  where: string | null
+  /** The project, when that folder is a worktree of it. */
+  project?: string | null
   agent: AgentId
   model: string
   mode: Thread['mode']
@@ -198,17 +205,6 @@ function pickCommand(i: number, send: boolean) {
   })
 }
 
-/** "Ask another agent" (the run menu): `/ask <agent> ` goes in front of what is written, ready for the question. */
-function askAgent(agent: AgentId) {
-  const rest = text.value.replace(/^\/ask\s+\S*\s*/i, '')
-  text.value = askFor(agent) + rest
-  nextTick(() => {
-    const el = ta.value
-    el?.focus()
-    el?.setSelectionRange(text.value.length, text.value.length)
-  })
-}
-
 /** Keys while the list is open. True when the key was the list's. */
 function onMenuKey(e: KeyboardEvent): boolean {
   const n = matches.value.length
@@ -319,20 +315,21 @@ onMounted(() => {
   autosize()
   if (props.autofocus) ta.value?.focus()
 })
-defineExpose({ focus: () => ta.value?.focus() })
+defineExpose({ focus: () => ta.value?.focus(), openMenu })
 
-/* ---------- model and effort: the lists come from the CLI itself (stores/models.ts) ---------- */
+/* ---------- the model: the lists come from the CLI itself (stores/models.ts) ---------- */
 
 const models = useModels()
-/** Where the chat's agent runs decides its models: a remote project's CLI may offer others than this computer's. */
-const where = computed(() => ws.activeProjectPath)
-watch(() => [props.agent, where.value] as const, ([agent, cwd]) => void models.refresh(agent, cwd), { immediate: true })
+watch(() => [props.agent, props.where, models.changes] as const, ([agent, where]) => {
+  if (where && props.project) models.inherit(where, props.project)
+  void models.refresh(agent, where)
+}, { immediate: true })
 watch(() => [props.agent, ws.activeProjectPath] as const, ([agent, cwd]) => void commands.refresh(agent, cwd), { immediate: true })
 
 /** The CLIs, and the providers that are set up (where they may run); the chat's own stays listed. */
 const providers = useProviders()
 onMounted(() => void providers.load())
-const agents = computed(() => providers.offered(where.value, props.agent))
+const agents = computed(() => providers.offered(props.where, props.agent))
 
 /** A model picked: the chat's own agent keeps its effort if the new model takes it. */
 function pickModel(agent: AgentId, id: string) {
@@ -341,53 +338,61 @@ function pickModel(agent: AgentId, id: string) {
     return
   }
   emit('update:model', id)
-  if (props.effort && !models.efforts(agent, id, where.value).includes(props.effort)) emit('update:effort', null)
+  if (props.effort && !models.efforts(agent, id, props.where).includes(props.effort)) emit('update:effort', null)
 }
 
-const efforts = computed(() => models.efforts(props.agent, props.model, where.value))
-/** The level the CLI picks when none is chosen, when it says (both report it with their model lists). */
-const fallbackEffort = computed(() => models.find(props.agent, props.model, where.value)?.defaultEffort)
-/** The level the chat runs at: the chosen one, else the CLI's default; empty until the CLI has answered (or when it gives none). */
-const effortText = computed(() => {
-  const level = efforts.value.length ? props.effort ?? fallbackEffort.value : null
-  return !level ? '' : EFFORT_LABELS[level] ? t(`chat.effort.levels.${level}`) : level
-})
-const modelTitle = computed(() => {
-  const agent = AGENTS[props.agent].name
-  const effort = !efforts.value.length ? '' : props.effort ? t('chat.effort.is', { level: effortText.value })
-    : fallbackEffort.value ? t('chat.effort.isDefaultLevel', { level: effortText.value, agent }) : t('chat.effort.isDefault', { agent })
-  return [`${agent}: ${models.label(props.agent, props.model, where.value)}`, effort].filter(Boolean).join('\n')
-})
 /** What picking another agent means for this chat. */
 function blocked(id: AgentId) {
   return props.busy && id !== props.agent ? t('chat.run.stopToSwitch', { agent: AGENTS[props.agent].name, other: AGENTS[id].name }) : undefined
 }
+/** What an agent reads when a run starts (agents/index.ts) holds for the turn under way. */
+const later = computed(() => (props.busy ? t('chat.run.nextMessage') : undefined))
 function pickNote(id: AgentId) {
-  if (id !== props.agent) return props.started ? t('chat.run.newConversation') : undefined
-  return props.busy ? t('chat.run.nextMessage') : props.started ? t('chat.picker.current') : undefined
+  return id === props.agent ? later.value : props.started ? t('chat.run.newConversation') : undefined
 }
-const modeText = computed(() => t(`general.modes.${props.mode}.label`))
+const modelLabel = computed(() => t('chat.picker.model', { model: models.name(props.agent, props.model, props.where) }))
 
-/* ---------- the menus of the buttons: the model's picker, and ChatRunMenu for the others ---------- */
+/* ---------- permissions, least to most independent ---------- */
+
+const modeRows = computed<MenuItem[]>(() => (['plan', 'ask', 'edits', 'auto'] as const).map(mode => ({
+  label: t(`general.modes.${mode}.label`),
+  hint: t(`chat.run.modes.${mode}`),
+  check: 'radio',
+  checked: mode === props.mode,
+  onSelect: () => { if (mode !== props.mode) emit('update:mode', mode) },
+})))
+const modeText = computed(() => t(`general.modes.${props.mode}.label`))
+const modeLabel = computed(() => t('chat.composer.permissions', { mode: modeText.value }))
+
+/* ---------- the buttons under the message, and their menus ---------- */
 
 const picker = ref<InstanceType<typeof ModelPicker> | null>(null)
 const picking = ref(false)
 const modelButton = ref<{ $el: HTMLElement } | null>(null)
-const runMenu = ref<InstanceType<typeof ChatRunMenu> | null>(null)
-/** Which button the menu is open over, for their pressed look and `aria-expanded`. */
-const menuFrom = ref<RunMenuFrom | null>(null)
-/** A narrow pane has no room for the context reading (the container query below): the model picker leads to it then. */
-const narrow = ref(false)
-function openPicker(e: MouseEvent) {
-  narrow.value = (formEl.value?.clientWidth ?? 999) <= 480
-  picker.value?.toggle(e.currentTarget as HTMLElement)
+const effortMenu = ref<InstanceType<typeof EffortButton> | null>(null)
+const modeMenu = ref<InstanceType<typeof UiMenu> | null>(null)
+const contextMenu = ref<InstanceType<typeof ChatContextMenu> | null>(null)
+const reading = ref(false)
+
+/** By a shortcut or the arrows: opens a menu, or closes it when it is the open one. There is never more than one. */
+function openMenu(menu: ComposerMenu) {
+  const again = { model: picking.value, effort: effortMenu.value?.isOpen, mode: modeMenu.value?.isOpen }[menu]
+  const button = modelButton.value!.$el
+  // The open one gives the focus back first, so that the next one gives it back to the same place.
+  if (picking.value) picker.value?.toggle(button)
+  effortMenu.value?.close(true)
+  modeMenu.value?.close(true)
+  contextMenu.value?.close(true)
+  if (again) return
+  if (menu === 'model') picker.value?.toggle(button)
+  else (menu === 'effort' ? effortMenu : modeMenu).value?.show()
 }
-function openMenu(from: RunMenuFrom, e: MouseEvent) {
-  runMenu.value?.toggle(from, e.currentTarget as HTMLElement)
+/** Chosen with the pointer, the next thing is to write. */
+function onChosen(keys: boolean) {
+  if (!keys) ta.value?.focus()
 }
-function openContext() {
-  if (modelButton.value) runMenu.value?.toggle('context', modelButton.value.$el)
-}
+
+/* ---------- the context reading ---------- */
 
 const contextPct = computed(() => contextPercent(props.context))
 const contextTone = computed(() => (props.context ? { ok: '', high: 'is-run', full: 'is-fail' }[contextLevel(props.context)] : ''))
@@ -397,6 +402,8 @@ const contextText = computed(() => {
   if (!c) return ''
   return contextPct.value !== null ? t('chat.context.share', { pct: contextPct.value }) : t('chat.context.tokens', { used: formatTokens(c.used) })
 })
+/** The figure alone, for a narrow pane. */
+const contextShort = computed(() => (contextPct.value !== null ? t('chat.context.percent', { pct: contextPct.value }) : formatTokens(props.context?.used ?? 0)))
 const contextLabel = computed(() => {
   const name = AGENTS[props.agent].name
   const c = props.context
@@ -460,64 +467,69 @@ const sendTitle = computed(() => (props.busy
       @pick="i => pickCommand(i, true)"
     />
     <div class="m-comp__c">
-      <UiButton
-        ref="modelButton"
-        variant="ghost"
-        size="sm"
-        class="cp__model"
-        :title="modelTitle"
-        aria-haspopup="dialog"
-        :aria-expanded="picking"
-        @click="openPicker"
-      >
-        <UiAgentIcon :agent="agent" /><span class="m-cut">{{ models.label(agent, model, where) }}</span><span v-if="effortText" class="cp__effort">· {{ effortText }}</span><ChevronDown class="btn__chev" aria-hidden="true" />
-      </UiButton>
-      <ModelPicker
-        ref="picker"
-        :where="where"
-        :agents="agents"
-        :agent="agent"
-        :model="model"
-        :effort="effort"
-        :note="pickNote"
-        :blocked="blocked"
-        :context="narrow && contextText ? contextText : null"
-        asks
-        @pick="pickModel"
-        @effort="e => emit('update:effort', e)"
-        @ask="askAgent"
-        @context="openContext"
-        @open="o => (picking = o)"
-      />
-      <UiButton
-        variant="ghost"
-        size="sm"
-        :title="t('chat.composer.permissions', { mode: modeText })"
-        aria-haspopup="menu"
-        :aria-expanded="menuFrom === 'mode'"
-        @click="openMenu('mode', $event)"
-      >
-        {{ modeText }}<ChevronDown class="btn__chev" aria-hidden="true" />
-      </UiButton>
-      <ChatRunMenu
-        ref="runMenu"
-        :agent="agent"
-        :mode="mode"
-        :busy="busy"
-        :context="context"
-        :context-pending="contextPending"
-        @update:mode="m => emit('update:mode', m)"
-        @compact="emit('compact')"
-        @open="f => (menuFrom = f)"
-      />
-
-      <div class="cp__voice m-small m-quiet" role="status" aria-live="polite">
+      <div class="cp__run">
+        <UiButton
+          ref="modelButton"
+          variant="ghost"
+          size="sm"
+          class="cp__model"
+          :title="picking ? undefined : ws.withKey(modelLabel, 'choose-model')"
+          :aria-label="modelLabel"
+          aria-haspopup="menu"
+          :aria-expanded="picking"
+          @click="picker?.toggle($event.currentTarget as HTMLElement)"
+          @keydown.down.up.prevent="openMenu('model')"
+        >
+          <UiAgentIcon :agent="agent" /><span class="m-cut">{{ models.name(agent, model, where) }}</span><ChevronDown class="btn__chev" aria-hidden="true" />
+        </UiButton>
+        <ModelPicker
+          ref="picker"
+          :where="where"
+          :agents="agents"
+          :agent="agent"
+          :model="model"
+          :note="pickNote"
+          :blocked="blocked"
+          @pick="pickModel"
+          @open="o => (picking = o)"
+          @chosen="onChosen"
+        />
+        <EffortButton
+          ref="effortMenu"
+          class="cp__effort"
+          :where="where"
+          :agent="agent"
+          :model="model"
+          :effort="effort"
+          :note="later"
+          shortcut="choose-effort"
+          @pick="e => emit('update:effort', e)"
+          @chosen="onChosen"
+        />
+        <UiMenu ref="modeMenu" class="cp__mode" :items="modeRows" :width="304" :label="t('chat.run.permissions')" :note="later" @chosen="onChosen">
+          <template #default="{ toggle, open }">
+            <UiButton
+              variant="ghost"
+              size="sm"
+              :title="open ? undefined : ws.withKey(modeLabel, 'choose-permissions')"
+              :aria-label="modeLabel"
+              aria-haspopup="menu"
+              :aria-expanded="open"
+              @click="toggle"
+              @keydown.down.up.prevent="openMenu('mode')"
+            >
+              {{ modeText }}<ChevronDown class="btn__chev" aria-hidden="true" />
+            </UiButton>
+          </template>
+        </UiMenu>
+      </div>
+      <div class="cp__voice m-small m-quiet" :class="{ 'is-on': listening }" role="status" aria-live="polite">
         <template v-if="listening">
           <span class="cp__rec" aria-hidden="true" />
           <span class="tabular" :aria-label="t('chat.composer.recording')">{{ elapsed }}</span>
           <span class="cp__meter" aria-hidden="true"><i v-for="(on, i) in bars" :key="i" :class="{ 'is-on': on }" /></span>
         </template>
-        <template v-else-if="dictationPhase === 'transcribing'">{{ t('chat.composer.transcribing') }}</template>
+        <span v-else-if="dictationPhase === 'transcribing'" class="m-cut">{{ t('chat.composer.transcribing') }}</span>
         <span v-else-if="attachError" class="m-cut is-fail" :title="attachError">{{ attachError }}</span>
       </div>
       <UiButton
@@ -529,11 +541,12 @@ const sendTitle = computed(() => (props.busy
         :title="contextLabel"
         :aria-label="contextLabel"
         aria-haspopup="dialog"
-        :aria-expanded="menuFrom === 'context'"
-        @click="openMenu('context', $event)"
+        :aria-expanded="reading"
+        @click="contextMenu?.toggle($event.currentTarget as HTMLElement)"
       >
-        {{ contextText }}
+        <span class="cp__long">{{ contextText }}</span><span class="cp__brief">{{ contextShort }}</span>
       </UiButton>
+      <ChatContextMenu ref="contextMenu" :agent="agent" :busy="busy" :context="context" :context-pending="contextPending" @compact="emit('compact')" @open="o => (reading = o)" />
       <UiIconButton v-if="dictationPhase !== 'idle'" :label="t('chat.composer.discard')" shortcut="Esc" @click="dictation.cancel()"><X /></UiIconButton>
       <UiIconButton v-else :label="t('chat.composer.attach')" @click="pick"><Paperclip /></UiIconButton>
       <UiIconButton
@@ -564,8 +577,11 @@ const sendTitle = computed(() => (props.busy
 .cp__files { padding: 12px 23px 0; }
 .cp.is-dropping { border-color: var(--focus-ring); }
 .cp__drop { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; margin: 0; border-radius: inherit; background: var(--bg-inset); pointer-events: none; }
-.cp__model { flex: 0 1 auto; min-width: 0; }
-.cp__effort { flex: none; margin-left: -4px; }
+.cp__run { display: flex; align-items: center; gap: 2px; flex: 0 1000 auto; min-width: 0; }
+/* What there is too little room for goes from the model's name first; its mark stays. */
+.cp__model { flex: 0 1000 auto; min-width: 30px; }
+.cp__model .m-cut { color: var(--fg); }
+.cp__effort, .cp__mode, .m-comp__c .cp__cx { flex: none; }
 .m-comp__c .cp__cx { padding: 0 4px; font-size: var(--text-xs); color: var(--fg-subtle); }
 .m-comp__c .cp__cx.is-run { color: var(--ripe-running-fg); }
 .m-comp__c .cp__cx.is-fail { color: var(--ripe-error-fg); }
@@ -575,7 +591,9 @@ const sendTitle = computed(() => (props.busy
 
 /* Dictation: show the latest lines without changing the editable text. */
 .cp__preview { margin: 0 23px 4px; max-height: 3lh; overflow: auto; overflow-wrap: anywhere; }
-.cp__voice { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 0 4px; }
+.cp__voice { flex: 1 1000 auto; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 0 4px; }
+.cp__voice.is-on { flex-shrink: 0; }
+.cp__voice:empty { padding: 0; }
 .cp__rec { width: 8px; height: 8px; border-radius: 50%; background: var(--ripe-error); animation: cp-rec 1.4s var(--ease-in-out) infinite; }
 @keyframes cp-rec { 50% { opacity: 0.35; } }
 .cp__meter { display: flex; align-items: center; gap: 2px; height: 12px; }
@@ -587,7 +605,33 @@ const sendTitle = computed(() => (props.busy
 .cp__meter i.is-on { background: var(--fg-muted); }
 @media (prefers-reduced-motion: reduce) { .cp__rec { animation: none; } }
 
-/* Narrow panes (split view in a small window): the reading goes first, then the effort; the model picker leads to both. */
-@container (max-width: 480px) { .cp__cx { display: none; } }
-@container (max-width: 400px) { .cp__effort { display: none; } }
+/*
+ * With less room first the word "effort" goes, then the context reading is its figure alone, last the choices stand over
+ * the rest, on as many lines as they need. The widths are what the longest words need: for the first two beside a name
+ * like "Codex Auto Review", for the last beside one like "Fable 5.2". German and Russian need more than English.
+ */
+.cp__long { display: var(--cp-long, block); }
+.cp__brief { display: var(--cp-brief, none); }
+@container (max-width: 620px) {
+  .cp__effort { --effort-text: none; --effort-word: block; }
+}
+@container (max-width: 745px) {
+  .cp__effort:is(:lang(de), :lang(ru)) { --effort-text: none; --effort-word: block; }
+}
+@container (max-width: 585px) {
+  .cp__cx { --cp-long: none; --cp-brief: block; }
+}
+@container (max-width: 695px) {
+  .cp__cx:is(:lang(de), :lang(ru)) { --cp-long: none; --cp-brief: block; }
+}
+@container (max-width: 480px) {
+  .m-comp__c { flex-wrap: wrap; height: auto; padding-bottom: 7px; }
+  .cp__run { flex: 0 0 100%; flex-wrap: wrap; }
+  .cp__cx { --cp-long: initial; --cp-brief: initial; }
+}
+@container (max-width: 575px) {
+  .m-comp__c:is(:lang(de), :lang(ru)) { flex-wrap: wrap; height: auto; padding-bottom: 7px; }
+  .cp__run:is(:lang(de), :lang(ru)) { flex: 0 0 100%; flex-wrap: wrap; }
+  .cp__cx:is(:lang(de), :lang(ru)) { --cp-long: initial; --cp-brief: initial; }
+}
 </style>

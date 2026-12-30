@@ -46,9 +46,11 @@ function pick(agent: AgentId, id: string) {
 }
 const setEffort = (effort: string | null) => ws.setChatDefaults(threads.defaultAgent, own.value.model ?? '', effort ?? '')
 
-function refreshModels(agent: AgentId = threads.defaultAgent) {
+/** The list as a project's CLI has it, and what "Default" runs where no project says otherwise. */
+async function refreshModels(agent: AgentId = threads.defaultAgent, opened = false) {
   const at = ws.activeProjectPath
-  return at && !isEnvPath(at) ? models.refresh(agent, at) : models.refreshHere(agent)
+  if (at && !isEnvPath(at)) await models.refresh(agent, at, opened)
+  await models.refreshHere(agent, opened)
 }
 
 /** The default agent's sign-in, to say so when it can't answer yet. Asked again when the default changes. */
@@ -144,7 +146,7 @@ function persist<K extends 'sendKey' | 'toolCalls' | 'idleCompaction' | 'idleTok
             :model="model"
             :effort="own.effort"
             :kept="id => ws.chatDefaults[id]?.model"
-            :refresh="refreshModels"
+            :refresh="id => refreshModels(id, true)"
             :labelledby="labelId"
             @pick="pick"
             @effort="setEffort"

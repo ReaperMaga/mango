@@ -9,7 +9,7 @@ import { MAX_CONTROL_TEXT } from '@/ui/metrics'
 import { contextPart } from './texts'
 
 /**
- * How full a chat's context window is (the Context menu of the desktop's `ChatRunMenu.vue`): in the model's sheet, in the
+ * How full a chat's context window is (the desktop's `ChatContextMenu.vue`): in the model's sheet, in the
  * composer too once it runs short, and a sheet with what takes the room (when the CLI says) and a way to compact the conversation.
  */
 

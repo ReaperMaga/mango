@@ -156,6 +156,7 @@ function key(e: KeyboardEvent) {
 .sc .sc__box { display: block; padding: 0; border: 0; border-radius: 0; background: none; }
 .sc__box :deep(textarea) { field-sizing: content; min-height: 38px; max-height: 240px; }
 .is-tall .sc__box :deep(textarea) { min-height: 104px; max-height: 44vh; }
+@container box (max-width: 400px) { .is-tall .m-comp__c { flex-wrap: wrap; justify-content: flex-end; height: auto; padding-bottom: 7px; } }
 .sc__files { padding: 12px 23px 0; }
 .sc__line { display: flex; align-items: center; gap: 8px; margin: 0; padding: 4px 11px 4px 23px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .sc.is-dropping { border-color: var(--focus-ring); }

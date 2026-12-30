@@ -333,6 +333,7 @@ button.m-crumb:hover { color: var(--fg); }
 .pop-foot { display: flex; flex-direction: column; flex: none; margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--line); }
 .pop-detail { flex: none; margin-top: 7px; padding: 11px 8px 4px; border-top: 1px solid var(--line); font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--fg-muted); white-space: normal; }
 .pop-detail b { color: var(--fg); font-weight: var(--strong); }
+.pop-note { flex: none; margin: 8px -8px -8px; padding: 9px 16px 10px; border-top: 1px solid var(--line); font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--fg-muted); white-space: normal; text-wrap: pretty; }
 .kbd-chip { font: 400 var(--text-xs)/var(--lh-xs) var(--font-ui); color: var(--fg-subtle); }
 
 /* The control that opened a menu stays marked while it is open (menus set aria-expanded on it). */

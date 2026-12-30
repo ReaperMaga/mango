@@ -28,32 +28,34 @@ Because the CLI keeps its own session, a conversation picks up where it left off
 
 ### Changing agent or model
 
-The first button under the message box shows the agent's mark, the model and the effort, such as "Opus · High". It opens the model picker: the agents on the left, the models of the one you look at on the right with what each is for, and the **effort** of the chosen model below. Resting the pointer on an agent only shows its models; nothing changes until you pick one. The picker stays open after a pick so you can set the effort; pick the same model again, press <kbd>Esc</kbd> or click elsewhere to close it.
+Three buttons under the message box say how the chat runs: the model, such as "Opus 5.6", its [effort](#effort) and the [permission mode](#permission-modes). Each opens a menu of its own.
 
-You can change the model at any time; it applies from the next message. Picking another agent's model moves the chat to that agent, which starts a fresh conversation (each CLI only knows its own history), and has to wait until the running turn is done. An agent that is not installed, or a provider without a key, says so and offers to set it up.
+![A chat with sample data and its model menu open: the agents, and beside them Claude Code's models, the newest first, with a search field. Below are the buttons for the model, the effort and the permission mode](/model-menu-dark.png){.dark-only}
+![A chat with sample data and its model menu open: the agents, and beside them Claude Code's models, the newest first, with a search field. Below are the buttons for the model, the effort and the permission mode](/model-menu-light.png){.light-only}
 
-The button beside it sets the [permission mode](#permission-modes).
+The first menu (<kbd>Ctrl/⌘</kbd> <kbd>Shift</kbd> <kbd>M</kbd>) lists your agents, and each opens its models beside it. Looking at another agent's models changes nothing until you pick one. An agent that is not installed, or a provider without a key, says so and leads to where you set it up.
 
-| Agent | Models |
-| --- | --- |
-| Claude Code | Default, Opus, Sonnet, Haiku |
-| Codex | Default, GPT-6-Luna, GPT-5.6-Terra, GPT-5.6-Luna |
+Models are listed newest first, as the CLI offers them to your account. OpenCode's are grouped by provider, and Claude Code's earlier versions stand under **Older versions**. A long list has a search field: type part of a model's or a provider's name.
 
-**Default** means whatever the CLI itself is configured to use.
+The model marked **Default** is the one the CLI runs by itself in this folder. A chat follows the CLI's own settings, so a newer default there also reaches it, until you pick a model: then it keeps that one. In settings, **Default** is a row of its own for the model and for the effort, and says what it comes to now.
 
-OpenCode's models are grouped by provider. Type to search the models of all agents by model or provider name.
+You can change the model at any time; it applies from the next message. Picking another agent's model moves the chat to that agent, which starts a fresh conversation (each CLI only knows its own history), and has to wait until the running turn is done.
 
-The same picker sets what new chats start with (Settings > Chats, a project's page, an environment's page) and the models that build and review for the [Orchestrator](./orchestrator).
+The same menu sets what new chats start with (Settings > Chats, a project's page, an environment's page) and the models that build and review for the [Orchestrator](./orchestrator).
+
+### Effort
+
+The second button (<kbd>Ctrl/⌘</kbd> <kbd>Shift</kbd> <kbd>J</kbd>) sets how much the model thinks before it answers. Low is quickest; higher levels take longer, use more of your plan and suit harder work. The levels depend on the model, and a model that has none has no such button. The level marked **Default** is the one the CLI uses by itself, and the chat's until you choose another. A change applies from the next message.
 
 ### Asking another agent
 
 `/orchestrator <goal>` hands a goal to the [Mango Orchestrator](./orchestrator#from-somewhere-else) in this project. Turn it on in **Settings > Agents**. Choose **Ask** to look at the draft first or **Automatic** to start planning on direct requests. For example, type `/orchestrator Add pagination and test the last page`. You can keep chatting while the run works.
 
-`/ask <agent> <question>` (or **Ask another agent** in the same menu) asks another agent or provider, with any of its models (`/ask codex:gpt-5.5 …`), with this chat's conversation as context. It answers in a chat of its own, listed under this one in the sidebar, and its answer comes back here; this chat's own agent sees the exchange with your next message. With **Settings > Agents > Let agents ask other agents** switched on, the chat's agent can call other agents itself through Mango's `mango-agents` tools (off by default, since each call uses the other agent's account). See the [feature reference](features.md#asking-another-agent).
+`/ask <agent> <question>` asks another agent or provider, with any of its models (`/ask codex:gpt-5.5 …`), with this chat's conversation as context. It answers in a chat of its own, listed under this one in the sidebar, and its answer comes back here; this chat's own agent sees the exchange with your next message. With **Settings > Agents > Let agents ask other agents** switched on, the chat's agent can call other agents itself through Mango's `mango-agents` tools (off by default, since each call uses the other agent's account). See the [feature reference](features.md#asking-another-agent).
 
 ## Permission modes
 
-**Permissions** in that menu sets how much the agent may do before it checks with you. It applies from the next turn, so you can tighten or loosen it in the middle of a chat. The default for new chats is in **Settings > Chats**.
+The third button under the message box (<kbd>Ctrl/⌘</kbd> <kbd>Shift</kbd> <kbd>K</kbd>) sets how much the agent may do before it checks with you. It applies from the next turn, so you can tighten or loosen it in the middle of a chat. The default for new chats is in **Settings > Chats**.
 
 | Mode | What it means |
 | --- | --- |

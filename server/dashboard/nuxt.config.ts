@@ -22,6 +22,7 @@ const REPLACED = [
   'stores/files.ts',
   'stores/browser.ts',
   'stores/git.ts',
+  'stores/models.ts',
   'utils/surface.ts',
   'components/envs/EnvChatDefaults.vue',
   'components/envs/EnvDesktop.vue',

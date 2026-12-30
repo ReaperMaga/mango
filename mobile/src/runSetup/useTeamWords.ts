@@ -3,7 +3,7 @@ import { AGENTS, EFFORT_LABELS, type AgentId } from '~/types/chat'
 import type { Persona } from '~/types/orchestration'
 import { STRICTNESS_LEVELS, strictnessOf } from '~/utils/orchestration'
 import { runWords, type RunLookup } from '~/utils/runWords'
-import { modelLabel, refreshAgentModels, useModelsAcross } from '@/agents/models'
+import { modelLabel, readModelList, useModelsAcross } from '@/agents/models'
 import { useT, type Key } from '@/i18n'
 import { workerName } from '@/run/memberName'
 
@@ -33,6 +33,6 @@ export function useTeamWords(path: string) {
 export function useModelNames(team: readonly Pick<Persona, 'agent'>[], path: string) {
   const agents = [...new Set(team.map(p => p.agent))].join(' ')
   useEffect(() => {
-    for (const agent of agents.split(' ')) if (agent) void refreshAgentModels(agent as AgentId, path)
+    for (const agent of agents.split(' ')) if (agent) void readModelList(agent as AgentId, path)
   }, [agents, path])
 }

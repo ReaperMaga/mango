@@ -45,3 +45,25 @@ test('codex models: no models at all still gives a default', () => {
   assert.equal(models[0]!.hint, 'Whatever Codex is configured to use')
   assert.deepEqual(models[0]!.efforts, [])
 })
+
+test('codex models: "Default" is the configured model, else the one Codex picks', () => {
+  const all = [entry('gpt-6.3-astra', { isDefault: true }), entry('gpt-6.1-sol', { defaultReasoningEffort: 'high' })]
+  assert.equal(codexModels(all, {})[0]!.runs, 'gpt-6.3-astra')
+  const [own] = codexModels(all, { model: 'gpt-6.1-sol' })
+  assert.deepEqual([own!.runs, own!.hint, own!.defaultEffort], ['gpt-6.1-sol', "Codex's choice: GPT-6.1-SOL", 'high'])
+})
+
+test('codex models: what runs is not guessed', () => {
+  const all = [entry('gpt-6.3-astra', { isDefault: true })]
+  assert.equal('runs' in codexModels(all)[0]!, false, 'the config did not answer')
+  const [own] = codexModels(all, { model: 'my-own' })
+  assert.equal('runs' in own!, false)
+  // Levels to choose from it is offered all the same: the ones of Codex's usual model. Where it starts nobody says.
+  assert.deepEqual([own!.hint, own!.efforts, own!.defaultEffort], ["Codex's choice: my-own", codexModels(all)[1]!.efforts, undefined])
+  assert.ok(own!.efforts!.length)
+})
+
+test('codex models: the effort in the config is every model\'s default, where the model has it', () => {
+  const all = [entry('a', { isDefault: true }), entry('b', { supportedReasoningEfforts: ['low'] })]
+  assert.deepEqual(codexModels(all, { model_reasoning_effort: 'high' }).map(m => m.defaultEffort), ['high', 'high', undefined])
+})
