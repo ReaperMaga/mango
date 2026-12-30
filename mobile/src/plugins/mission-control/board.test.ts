@@ -6,8 +6,8 @@ import type { SharedOutcome } from '~/utils/sharedRuns'
 import type { Key, Params } from '@/i18n'
 import { translate } from '@/i18n/translate'
 import {
-  addCounts, countsText, groupChats, outcomeKeys, outcomeNoteKeys, projectLabels, runCounts,
-  sectionKeys, sections, teamChats, teamSection, usageText,
+  addCounts, countsText, groupChats, outcomeKeys, outcomeNoteKeys, projectLabels, projectSections, runCounts,
+  sectionKeys, sections, teamChats, teamSection, usageText, waitingFirst,
 } from './board'
 import { usageReport } from './organizer'
 
@@ -19,6 +19,38 @@ const chat = (id: string, over: Partial<Thread> = {}): Thread => ({
 })
 
 describe('Mission Control', () => {
+  it('puts decisions and waiting members before other teams without reshuffling ties', () => {
+    const counts = { waiting: 0, finished: 0, running: 3, error: 0 }
+    const active = { section: 'running', counts } as const
+    const paused = { section: 'idle', counts } as const
+    const decision = { section: 'waiting', counts } as const
+    const member = { ...active, counts: { ...counts, waiting: 1 } }
+    expect([active, member, paused, decision].sort(waitingFirst)).toEqual([member, decision, active, paused])
+  })
+
+  it('keeps teams and chats under the same project, with pending work first and names scoped to their host', () => {
+    const run = newOrchestration('env://h/dev/app', { agent: 'codex', model: 'default' })
+    const team = { run, section: 'running', counts: { waiting: 1, finished: 0, running: 2, error: 0 } } as const
+    const result = { chat: chat('result'), section: 'finished' } as const
+    const error = { chat: chat('error', { projectPath: 'env://other/dev/app' }), section: 'error' } as const
+    const older = { chat: chat('older'), section: 'idle' } as const
+    const groups = projectSections([team], [error, result, older], () => false)
+    expect(groups).toEqual([
+      { path: run.projectPath, rows: [team, result], older: [older] },
+      { path: error.chat.projectPath, rows: [error], older: [] },
+    ])
+  })
+
+  it('keeps pinned chats and due reminders visible and reveals every search match', () => {
+    const items = ['idle', 'pinned', 'due'].map(id => ({ chat: chat(id), section: 'recent' as const }))
+    const [normal] = projectSections([], items, c => c.id !== 'idle')
+    expect(normal?.rows).toEqual(items.slice(1))
+    expect(normal?.older).toEqual(items.slice(0, 1))
+    const [filtered] = projectSections([], items, () => true)
+    expect(filtered?.rows).toEqual(items)
+    expect(filtered?.older).toEqual([])
+  })
+
   it('distinguishes the same project name within an environment', () => {
     const projects = ['env://a/dev/work/app', 'env://a/dev/demo/app', 'env://b/dev/work/app'].map(path => ({ name: 'app', path }))
     const labels = projectLabels(projects, path => path.startsWith('env://a/') ? 'A' : 'B')
@@ -120,10 +152,11 @@ describe('the words on the board', () => {
 
   it('counts with plurals and leaves out what is not there', () => {
     const counts = { waiting: 1, error: 2, finished: 5, running: 3 }
-    expect(countsText(counts, tr('en'))).toBe('1 waiting · 2 errors · 5 finished')
-    expect(countsText(counts, tr('de'))).toBe('1 wartet · 2 Fehler · 5 fertig')
-    expect(countsText(counts, tr('ru'))).toBe('1 ожидает · 2 ошибки · 5 готовы')
-    expect(countsText({ waiting: 0, error: 0, finished: 0, running: 1 }, tr('en'))).toBe('')
+    expect(countsText(counts, tr('en'))).toBe('1 waiting · 2 errors · 5 finished · 3 active chats')
+    expect(countsText(counts, tr('de'))).toBe('1 wartet · 2 Fehler · 5 fertig · 3 aktive Chats')
+    expect(countsText(counts, tr('ru'))).toBe('1 ожидает · 2 ошибки · 5 готовы · 3 активных чата')
+    expect(countsText({ waiting: 0, error: 0, finished: 0, running: 1 }, tr('en'))).toBe('1 active chat')
+    expect(countsText({ waiting: 0, error: 0, finished: 0, running: 0 }, tr('de'))).toBe('')
   })
 
   it('says the usage in the language shown, per group too', () => {

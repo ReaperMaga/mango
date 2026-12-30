@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { View } from 'react-native'
-import { Clock, FileText, GitPullRequest, MessageSquare, Network, RotateCcw, Square, SquareCheck, X } from 'lucide-react-native'
+import { Clock, FileText, GitPullRequest, MailOpen, MessageSquare, Network, RotateCcw, Square, SquareCheck, X } from 'lucide-react-native'
 import { AGENTS, type Thread } from '~/types/chat'
 import { workdirOf } from '~/utils/worktrees'
 import { useAgentModels } from '@/agents/models'
@@ -15,6 +15,7 @@ import { makeStyles, space, useTheme } from '@/theme'
 import { Button, Field, IconButton, ListRow, ListSection, Segmented, Sheet, Text, TextField, ToggleRow, haptic, icon } from '@/ui'
 import { usageText } from './board'
 import { keptTags, shownTags, tagKey, tagText, topics, usageReport, type Group, type Mark } from './organizer'
+import { finishReview } from './review'
 import { useBoard, type BoardView } from './settings'
 
 const GROUPS: Record<Group, Key> = {
@@ -197,6 +198,11 @@ export function ChatTools({ chat, remote, where, pull, onPull, onTeam, onReview,
         <ListRow title={tr('runUI.chat')} leading={<MessageSquare {...gray} />} onPress={onOpen} />
         {onReview ? <ListRow title={tr('m.mission.review')} leading={<SquareCheck {...gray} />} onPress={onReview} /> : null}
         {onTeam ? <ListRow title={tr('m.run.progress')} leading={<Network {...gray} />} onPress={onTeam} /> : null}
+        {onReview && writable ? (
+          <ListRow title={tr('m.mission.markRead')} leading={<MailOpen {...gray} />} accessory="none" onPress={() => {
+            if (finishReview(store, chat, 'read')) onClose()
+          }} />
+        ) : null}
         {pull ? <ListRow title={pull.title} subtitle={pull.checks ?? tr('m.mission.openChecks')} leading={<GitPullRequest {...gray} />} onPress={onPull} /> : null}
         {writable && isBusy(chat) ? <ListRow title={tr('chat.stop')} destructive leading={<Square {...gray} />} accessory="none" onPress={() => ask('stop')} /> : null}
         {idle && chat.status === 'error' && text ? <ListRow title={tr('m.mission.retry')} leading={<RotateCcw {...gray} />} accessory="none" onPress={() => ask('retry')} /> : null}

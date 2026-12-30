@@ -137,7 +137,7 @@ export function teamChats(runs: readonly AnyRun[], threads: Record<string, Threa
 
 export type RunCounts = Record<typeof primary[number], number>
 
-/** What an orchestrator holds: pending decisions and requests, unread results, working and failed chats. The label leaves out working ones. */
+/** What an orchestrator holds: pending decisions and requests, unread results, working and failed chats. */
 export function runCounts(run: AnyRun, threads: Record<string, Thread>, elsewhere: Record<string, ElsewhereRun>): RunCounts {
   // Its chats are its own business: what they need from the person stands in the run.
   if (isSlices(run)) return { waiting: needsIn(run), finished: 0, running: 0, error: 0 }
@@ -152,6 +152,46 @@ export function runCounts(run: AnyRun, threads: Record<string, Thread>, elsewher
   return counts
 }
 
+type BoardRun = { section: Section; counts: RunCounts }
+
+/** A request may be for the run itself or for a member. Preserve the order of equally urgent runs. */
+export function waitingFirst(a: BoardRun, b: BoardRun) {
+  const asks = (team: BoardRun) => team.section === 'waiting' || team.counts.waiting > 0
+  return Number(asks(b)) - Number(asks(a))
+}
+
+type ChatItem = { chat: Thread; section: Section }
+type TeamItem = BoardRun & { run: AnyRun }
+type ProjectItem = ChatItem | TeamItem
+
+/** Combine runs and standalone chats before grouping. A project's most urgent row sets its position. */
+export function projectSections(
+  teams: readonly TeamItem[],
+  chats: readonly ChatItem[],
+  keepVisible: (chat: Thread) => boolean,
+) {
+  const projects = new Map<string, { path: string; rows: ProjectItem[]; older: ChatItem[] }>()
+  const priority: (keyof RunCounts)[] = ['waiting', 'error', 'running', 'finished']
+  const rank = (item: ProjectItem) => {
+    const index = priority.findIndex(key => item.section === key || ('counts' in item && item.counts[key] > 0))
+    return index < 0 ? priority.length : index
+  }
+  const items: ProjectItem[] = [...teams, ...chats]
+  items.sort((a, b) => rank(a) - rank(b))
+  for (const item of items) {
+    const path = 'chat' in item ? item.chat.projectPath : item.run.projectPath
+    let block = projects.get(path)
+    if (!block) {
+      block = { path, rows: [], older: [] }
+      projects.set(path, block)
+    }
+    if ('chat' in item && !primary.some(k => k === item.section) && !keepVisible(item.chat)) {
+      block.older.push(item)
+    } else block.rows.push(item)
+  }
+  return [...projects.values()]
+}
+
 export function addCounts(list: readonly RunCounts[]): RunCounts {
   const sum: RunCounts = { waiting: 0, finished: 0, running: 0, error: 0 }
   for (const counts of list) for (const key of primary) sum[key] += counts[key]
@@ -164,5 +204,6 @@ export function countsText(counts: RunCounts, tr: Translate) {
     counts.waiting && tr('m.mission.waiting', {}, counts.waiting),
     counts.error && tr('m.mission.failed', {}, counts.error),
     counts.finished && tr('m.mission.finished', {}, counts.finished),
+    counts.running && tr('m.mission.activeChats', {}, counts.running),
   ].filter(Boolean).join(' · ')
 }

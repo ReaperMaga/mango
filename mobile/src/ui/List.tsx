@@ -33,11 +33,13 @@ export interface ListSectionProps {
   lead?: ReactNode
   /** The one group that asks something of the person: its heading is in the waiting ink. */
   tint?: boolean
+  /** Give a busy list a full-width header that separates its sections. */
+  prominent?: boolean
   /** The hairline over the group. By default every group but the first of its screen or sheet has one. */
   line?: boolean
 }
 
-export function ListSection({ title, footer, aside, children, style, folded = false, onToggleFold, lead, tint = false, line: ruled }: ListSectionProps) {
+export function ListSection({ title, footer, aside, children, style, folded = false, onToggleFold, lead, tint = false, prominent = false, line: ruled }: ListSectionProps) {
   const t = useTheme()
   const tr = useT()
   const s = useStyles()
@@ -45,11 +47,12 @@ export function ListSection({ title, footer, aside, children, style, folded = fa
   const [top, setTop] = useState(0)
   const rule = ruled ?? top > gutter.top + 1
   const foldable = !!(title && onToggleFold)
+  const header = [s.head, prominent && s.prominent]
   const head = (
     <>
       {lead ? <View style={s.leading}>{lead}</View> : null}
       <View style={s.headTitle}>
-        {title ? <Text variant="captionStrong" tone={tint ? 'waiting' : 'muted'} style={s.headText} accessibilityRole={foldable ? undefined : 'header'}>{title}</Text> : null}
+        {title ? <Text variant={prominent ? 'label' : 'captionStrong'} tone={tint ? 'waiting' : prominent ? 'fg' : 'muted'} style={s.headText} accessibilityRole={foldable ? undefined : 'header'}>{title}</Text> : null}
         {foldable
           ? folded
             ? <ChevronRight size={icon.small} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />
@@ -62,7 +65,7 @@ export function ListSection({ title, footer, aside, children, style, folded = fa
   return (
     <View
       onLayout={e => setTop(e.nativeEvent.layout.y)}
-      style={[{ marginHorizontal: -gutter.side }, rule && s.rule, style]}
+      style={[{ marginHorizontal: -gutter.side }, rule && !prominent && s.rule, style]}
     >
       {title || aside
         ? foldable
@@ -73,13 +76,13 @@ export function ListSection({ title, footer, aside, children, style, folded = fa
                 accessibilityLabel={title}
                 accessibilityHint={tr(folded ? 'm.kit.showsRows' : 'm.kit.hidesRows')}
                 accessibilityState={{ expanded: !folded }}
-                hitSlop={{ top: (height.row - height.head) / 2, bottom: (height.row - height.head) / 2 }}
-                style={s.head}
+                hitSlop={prominent ? undefined : { top: (height.row - height.head) / 2, bottom: (height.row - height.head) / 2 }}
+                style={header}
               >
                 {({ pressed }) => <>{pressed ? <View style={[s.fill, s.pressed]} /> : null}{head}</>}
               </Pressable>
             )
-          : <View style={s.head}>{head}</View>
+          : <View style={header}>{head}</View>
         : null}
       {folded ? null : <InList.Provider value>{children}</InList.Provider>}
       {footer && !folded ? <Text variant="caption" tone="subtle" style={s.footer}>{footer}</Text> : null}
@@ -99,6 +102,8 @@ export interface ListRowProps {
   titleMark?: string
   /** Beside the title, quieter, at most 45% of the line: where a project runs, which project a chat is in. */
   titleEnd?: string
+  /** A separate line for the project or other context that must stay visible above the activity. */
+  contextLine?: string
   /** A second line, only for what matters now: what is running, missing or waited for. */
   subtitle?: string
   subtitleTone?: 'subtle' | 'faint' | 'waiting' | 'error' | 'running' | 'queued' | 'done'
@@ -142,7 +147,7 @@ export interface ListRowProps {
 }
 
 export function ListRow({
-  title, titleTone = 'fg', strong, titleLines = 1, titleMark, titleEnd, subtitle, subtitleTone = 'subtle', subtitleMono, subtitleLines = 1, mono,
+  title, titleTone = 'fg', strong, titleLines = 1, titleMark, titleEnd, contextLine, subtitle, subtitleTone = 'subtle', subtitleMono, subtitleLines = 1, mono,
   leading, detail, detailTone = 'subtle', trailing, accessory, selected, level = 0, lines, destructive, disabled,
   onPress, onLongPress, role = 'button', checked, expanded, opens = expanded, accessibilityHint,
   accessibilityLabel, a11yActions, onA11yAction,
@@ -153,7 +158,7 @@ export function ListRow({
   const acc = accessory ?? (onPress ? 'chevron' : 'none')
   // The first line of text decides where the icon, the end of the row and a tree's branch stand, at every text size.
   const lh = t.type.bodySm.lineHeight
-  const pad = Math.max(6, subtitle ? (height.row2 - lh - t.type.caption.lineHeight) / 2 : (height.row - lh) / 2)
+  const pad = Math.max(6, subtitle || contextLine ? (height.row2 - lh - t.type.caption.lineHeight) / 2 : (height.row - lh) / 2)
   const first = lh * grow
   const middle = pad + first / 2
   const tree = (
@@ -188,6 +193,7 @@ export function ListRow({
               </View>
             )
           : name}
+        {contextLine ? <Text variant="caption" tone="muted">{contextLine}</Text> : null}
         {subtitle ? <Text variant={subtitleMono ? 'mono' : 'caption'} tone={(selected || disabled) && subtitleTone === 'subtle' ? 'muted' : subtitleTone} numberOfLines={subtitleLines}>{subtitle}</Text> : null}
       </View>
     </>
@@ -205,11 +211,11 @@ export function ListRow({
         </View>
       )
     : null
-  const box = [s.row, { minHeight: subtitle ? height.row2 : height.row, paddingVertical: pad, paddingLeft: edge.start + level * edge.level }]
+  const box = [s.row, { minHeight: subtitle || contextLine ? height.row2 : height.row, paddingVertical: pad, paddingLeft: edge.start + level * edge.level }]
   if (!onPress && !onLongPress) {
     return <View style={box}>{selected ? <View style={[s.fill, s.selected]} /> : null}{tree}{content}{extra}{end}</View>
   }
-  const said = accessibilityLabel ?? [title, titleMark, titleEnd, subtitle, detail].filter(Boolean).join(', ')
+  const said = accessibilityLabel ?? [title, titleMark, titleEnd, contextLine, subtitle, detail].filter(Boolean).join(', ')
   const press = {
     onPress,
     onLongPress,
@@ -243,6 +249,7 @@ export function ListRow({
 
 const useStyles = makeStyles(t => ({
   rule: { borderTopWidth: line.hair, borderTopColor: t.colors.line, paddingTop: space[2] },
+  prominent: { minHeight: height.row, backgroundColor: t.colors.bgInset, borderColor: t.colors.lineSoft, borderTopWidth: line.hair, borderBottomWidth: line.hair },
   head: { flexDirection: 'row', alignItems: 'center', gap: edge.text - edge.start - icon.size, minHeight: height.head, paddingHorizontal: edge.start },
   headTitle: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: space[1] },
   headText: { flexShrink: 1 },

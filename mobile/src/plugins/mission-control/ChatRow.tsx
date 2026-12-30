@@ -22,12 +22,11 @@ import { useLinks } from '@/state/links'
 import { useTeamRuns } from '@/state/teamRuns'
 import { useThreads } from '@/state/threads'
 import { makeStyles, space } from '@/theme'
-import { Button, ButtonRow, IconButton, ListRow, RipenessDot, Text, dotStatus, edge, haptic, type ListRowProps } from '@/ui'
+import { Button, IconButton, ListRow, RipenessDot, Text, dotStatus, edge, haptic, type ListRowProps } from '@/ui'
 import { InList } from '@/ui/metrics'
-import { startedAt, type Section } from './board'
+import { sectionKeys, startedAt, type Section } from './board'
 import { missionControlChat } from './navigation'
 import { shownTags } from './organizer'
-import { finishReview } from './review'
 import { useBoard } from './settings'
 import { ChatTools } from './Tools'
 
@@ -66,13 +65,14 @@ const said = (chat: Thread, tr: Translate) => threadPreview(chat).replace(/^You:
  * A chat on the board, as Home has it: its dot, title and age, and under them what goes on and where. What it asks is
  * answered under the row; everything else there is to do with it is in its sheet (the button at the end, or a long press).
  */
-export const ChatRow = memo(function ChatRow({ chat, section, project, place, now, shared, onReview }: {
+export const ChatRow = memo(function ChatRow({ chat, section, project, place, byProject, showAgent, now, shared, onReview }: {
   chat: Thread
   section: Section
-  /** Left out where the list is already one project's. */
   project: string
   /** Where it runs, when the board has more than one place. */
   place: string
+  byProject: boolean
+  showAgent: boolean
   now: number
   /** Files another run is editing too. */
   shared?: string[]
@@ -118,7 +118,8 @@ export const ChatRow = memo(function ChatRow({ chat, section, project, place, no
   // Only once the conversation runs short: until then the sheet says it.
   const full = section !== 'settled' && chat.context && contextLevel(chat.context) !== 'ok' ? contextPercent(chat.context) : null
   const context = full === null ? '' : tr('chat.context.share', { pct: full })
-  const line = [doing?.text, running && remote ? elsewhereCaption(remote, now) : '', ...marks, project, place, context, quiet].filter(Boolean).join(' · ')
+  const line = [doing?.text, running && remote ? elsewhereCaption(remote, now) : '', ...marks, context, quiet].filter(Boolean).join(' · ')
+  const location = [project, place].filter(Boolean).join(' · ')
   const title = chatTitle(chat.title)
   const status = remote?.status ?? dotStatus(chat)
   const age = shortAgo(chat.updatedAt, now)
@@ -131,56 +132,53 @@ export const ChatRow = memo(function ChatRow({ chat, section, project, place, no
         ? router.push({ pathname: '/check', params: { chat: chat.id, key: link.key, url: failed.url, name: failed.name, workflow: failed.workflow ?? '' } })
         : router.push({ pathname: '/pull', params: { chat: chat.id, key: link.key } }))
     : undefined
-  const read = () => { finishReview(useThreads.getState(), chat, 'read') }
+  const review = onReview ? () => onReview(chat) : undefined
+  const trouble = link && checks && checks.tone !== 'success' ? `${itemNumber(link)} · ${checks.text}` : ''
+  const summary = [
+    doing?.text || tr(sectionKeys[section]), trouble && link && itemNumber(link), ...marks, context, AGENTS[chat.agent].name,
+    running && remote ? elsewhereCaption(remote, now) : '', !running && !waiting && age,
+  ].filter(Boolean).join(' · ')
   // Closing the sheet comes first: a screen cannot be pushed under a native one.
   const leave = (then: () => void) => () => { setTools(false); setTimeout(then, 350) }
-  /** Checks that passed need nobody: they are in the sheet. */
-  const trouble = link && checks && checks.tone !== 'success' ? `${itemNumber(link)} · ${checks.text}` : ''
-
   return (
     <View>
       <ListRow
         title={title}
-        titleTone={strong ? 'fg' : section === 'settled' ? 'subtle' : 'muted'}
+        titleLines={2}
+        contextLine={byProject ? undefined : [location, showAgent && AGENTS[chat.agent].name].filter(Boolean).join(' · ')}
+        titleTone={section === 'settled' ? 'subtle' : 'fg'}
         strong={strong}
-        subtitle={line || undefined}
+        subtitle={byProject ? summary : line || undefined}
         subtitleTone={doing?.tone}
-        subtitleLines={doing || marks.length || section === 'finished' ? 2 : 1}
+        subtitleLines={byProject || doing || marks.length || section === 'finished' ? 2 : 1}
         leading={<RipenessDot status={status} />}
         accessory="none"
         trailing={(
-          <>
-            {running || waiting ? <RunClock start={startedAt(chat)} /> : <Text variant="caption" tone="subtle" tabular>{age}</Text>}
+          <View style={s.actions}>
+            {running || waiting ? <RunClock start={startedAt(chat)} /> : byProject ? null : <Text variant="caption" tone="subtle" tabular>{age}</Text>}
             <IconButton icon={Ellipsis} label={tr('m.mission.moreFor', { name: title })} edge="end" onPress={openTools} />
-          </>
+          </View>
         )}
-        accessibilityLabel={[title, doing ? '' : tr(`shell.status.${status}`), line, age].filter(Boolean).join(', ')}
+        accessibilityLabel={[title, location, AGENTS[chat.agent].name, doing ? '' : tr(`shell.status.${status}`), line, age].filter(Boolean).join(', ')}
         a11yActions={[{ id: 'tools', label: tr('m.mission.chatTools') }]}
         onA11yAction={openTools}
-        onPress={open}
+        accessibilityHint={review ? tr('m.mission.reviewHint') : undefined}
+        onPress={review ?? open}
         onLongPress={openTools}
       />
       {shared?.length ? <Text variant="caption" tone="waiting" style={s.note}>{tr('m.mission.editedElsewhere')} · {shared.join(', ')}</Text> : null}
-      {onReview
-        ? (
-            <ButtonRow style={s.acts}>
-              <Button size="sm" variant="ghost" edge="start" label={tr('m.mission.review')} onPress={() => onReview(chat)} />
-              <Button size="sm" variant="ghost" label={tr('m.mission.markRead')} haptic="select" onPress={read} />
-            </ButtonRow>
-          )
-        : null}
-      {trouble ? <View style={s.acts}><Button size="sm" variant="ghost" edge="start" label={trouble} onPress={openPull} /></View> : null}
+      {!byProject && trouble ? <View style={s.acts}><Button size="sm" variant="ghost" edge="start" label={trouble} onPress={openPull} /></View> : null}
       {waiting && !remote && !chat.team ? <InList.Provider value={false}><View style={s.requests}><Requests chat={chat} /></View></InList.Provider> : null}
       {tools
         ? (
             <ChatTools
               chat={chat}
               remote={!!remote}
-              where={[project, place].filter(Boolean).join(' · ')}
+              where={location}
               pull={link ? { title: [itemNumber(link), link.title].filter(Boolean).join(' '), checks: checks?.text } : undefined}
               onPull={openPull && leave(openPull)}
               onTeam={chat.team ? leave(() => router.push({ pathname: '/team', params: { path: chat.projectPath, id: chat.team!.run } })) : undefined}
-              onReview={onReview && (() => { setTools(false); setTimeout(() => onReview(chat), 350) })}
+              onReview={review && leave(review)}
               onOpen={leave(open)}
               onClose={() => setTools(false)}
             />
@@ -191,9 +189,10 @@ export const ChatRow = memo(function ChatRow({ chat, section, project, place, no
 })
 
 const useStyles = makeStyles(() => ({
+  actions: { alignItems: 'flex-end' },
   // Under the row's own words.
   note: { paddingLeft: edge.text, paddingRight: edge.start, paddingBottom: space[2] },
-  acts: { paddingLeft: edge.text, paddingRight: edge.start, paddingBottom: space[1] },
+  acts: { paddingLeft: edge.text, paddingRight: edge.start, paddingBottom: space[2] },
   // The cards reach 8 out of it, as they do in a chat.
   requests: { paddingHorizontal: edge.start, paddingBottom: space[2] },
 }))
