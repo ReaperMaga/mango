@@ -326,8 +326,8 @@ function endResize() {
 </template>
 
 <style scoped>
-/* On the window's ground beside the sheet; it paints nothing of its own. */
-.sb { --rail-w: var(--side); position: relative; flex: none; display: flex; flex-direction: column; width: var(--side); min-height: 0; padding: 0 8px 8px; }
+/* On the window's ground beside the sheet; it paints nothing of its own. Its last row ends where the sheet ends. */
+.sb { --rail-w: var(--side); position: relative; flex: none; display: flex; flex-direction: column; width: var(--side); min-height: 0; padding: 0 8px; }
 .sb > .m-row { flex: none; }
 /* The list's bar stands in the panel's own padding, not over the rows. */
 .sb__list { flex: 1; margin: 0 -8px; padding-left: 8px; }
