@@ -384,7 +384,7 @@ function newItem() {
 }
 
 function toggleGroup(g: Group) {
-  if (props.readonly) return
+  if (!store.canArrange(props.collection.id)) return
   const list = props.view.collapsedGroups
   store.updateView(props.collection.id, props.view.id, {
     collapsedGroups: g.collapsed ? list.filter(k => k !== g.key) : [...list, g.key],
@@ -411,7 +411,7 @@ function filterOn(id: string, field: Field) {
 }
 function setWidth(id: string, width: number | null) {
   const { [id]: _, ...rest } = props.view.widths
-  updateView({ widths: width === null ? rest : { ...rest, [id]: Math.round(Math.min(1200, Math.max(60, width))) } })
+  if (store.canArrange(props.collection.id)) store.updateView(props.collection.id, props.view.id, { widths: width === null ? rest : { ...rest, [id]: Math.round(Math.min(1200, Math.max(60, width))) } })
 }
 /** Before the column of another property, or last (null). */
 function moveColumn(id: string, before: string | null) {
@@ -455,7 +455,7 @@ async function headerMenu(col: Col, at: HTMLElement | { x: number; y: number }) 
 /* resizing */
 
 function resize(e: PointerEvent, col: Col) {
-  if (e.button !== 0 || props.readonly) return
+  if (e.button !== 0 || !store.canArrange(props.collection.id)) return
   const from = col.width
   stopDrag = startDrag(e, {
     threshold: 2,

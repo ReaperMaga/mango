@@ -45,7 +45,7 @@
       "name": "Planner",
       "description": "Organize pages and databases together. Link tasks to chats, draft with AI or transcribe audio.",
       "author": "Mango",
-      "version": "1.4.0",
+      "version": "1.5.0",
       "tags": ["productivity", "tools"],
       "official": true,
       "icon": "square-kanban",

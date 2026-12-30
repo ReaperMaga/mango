@@ -21,16 +21,13 @@ const parent = computed(() => store.workspace.value.find(c => c.id === props.par
 const name = ref('')
 const template = ref<TemplateId>('tasks')
 const where = ref<'project' | 'everywhere'>(store.projectPath.value ? 'project' : 'everywhere')
-const PLACE_KEY = 'newCollectionPlace'
-const remembered = mango.storage.get<string>(PLACE_KEY)
-const place = ref(store.places.value.some(p => p.id === remembered) ? remembered! : 'local')
+const place = ref(store.newPlace.value)
 const chosen = computed(() => TEMPLATES.find(t => t.id === template.value)!)
 const group = ref<HTMLElement | null>(null)
 const field = ref<{ focus(o?: FocusOptions): void } | null>(null)
 onMounted(() => field.value?.focus({ preventScroll: true }))
 
 function create() {
-  if (!parent.value) mango.storage.set(PLACE_KEY, place.value)
   const made = store.createCollection({ workspace: { kind: 'database', parentId: props.parentId }, name: name.value, template: template.value, scope: scopeOf(planner, where.value), place: place.value })
   if (made) emit('made', made)
 }

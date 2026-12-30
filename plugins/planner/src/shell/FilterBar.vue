@@ -10,8 +10,11 @@ import { conditionText, operatorText, propertyName, setFilter, setSorts } from '
 import SortPanel from './SortPanel.vue'
 import { shell } from './strings.ts'
 
-/** What the view is searched, filtered and sorted by, editable in place. Shown only while there is something to show. */
-const props = defineProps<{ collection: Collection; view: View; readonly: boolean; searching: boolean }>()
+/**
+ * What the view is searched, filtered and sorted by, editable in place. Shown only while there is something to show.
+ * `readonly`: the filters are not this person's to change. `canShare`: the view may be written, for everyone.
+ */
+const props = defineProps<{ collection: Collection; view: View; readonly: boolean; canShare: boolean; searching: boolean }>()
 const emit = defineEmits<{
   add: [anchor: HTMLElement]
   /** Escape in an empty field, or one left empty. */
@@ -136,6 +139,10 @@ defineExpose({ edit, focusSearch })
       <component :is="Button" v-if="conditions.length" variant="ghost" size="sm" :title="shell.addFilter" @click="emit('add', $event.currentTarget as HTMLElement)">{{ shell.addFilter }}</component>
       <component :is="Button" variant="ghost" size="sm" class="pl-bar__clear" @click="clearAll">{{ shell.clear }}</component>
     </template>
+    <span v-if="view.mine" class="pl-bar__mine">
+      <component :is="Button" variant="ghost" size="sm" :title="shell.resetViewHint" @click="store.resetView(collection.id, view.id)">{{ shell.resetView }}</component>
+      <component :is="Button" v-if="canShare" size="sm" :title="shell.forEveryoneHint" @click="store.saveViewForEveryone(collection.id, view.id)">{{ shell.forEveryone }}</component>
+    </span>
 
     <Popover v-if="editing && edited" :key="editing.id" :anchor="editing.anchor" :width="280" :label="shell.editFilter" @close="editing = null">
       <ConditionEditor
@@ -154,6 +161,7 @@ defineExpose({ edit, focusSearch })
 
 <style scoped>
 .pl-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: var(--h-bar); padding: 5px 8px; border-bottom: 1px solid var(--line-soft); }
+.pl-bar__mine { display: flex; gap: 4px; margin-left: auto; }
 .pl-bar__search { flex: 0 1 280px; min-width: 140px; }
 /* A filter is a field: what it compares, and with what. */
 .pl-chip { display: inline-flex; align-items: center; max-width: 100%; min-width: 0; height: var(--h-row); background: var(--bg-inset); border: 1px solid var(--line); border-radius: var(--radius-sm); font-size: var(--text-sm); color: var(--fg-muted); transition: border-color var(--dur-fast) var(--ease-out); }

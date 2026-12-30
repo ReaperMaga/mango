@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { usePlanner, VIEW_ID } from '../context.ts'
 import type { PluginMenuRow } from '../host.ts'
 import { itemWord, type Collection } from '../model.ts'
+import AlsoHere from '../shell/AlsoHere.vue'
 import Icon from '../ui/Icon.vue'
 import { anyLayerOpen } from '../ui/layers.ts'
 import { startChat } from './chats.ts'
@@ -129,6 +130,7 @@ const collectionName = computed(() => props.collection.name || strings.untitled)
         <span class="pl-page__chat">{{ chats.some(c => c.title !== null) ? strings.chats : strings.startChat }}</span>
       </component>
       <span class="pl-page__gap" />
+      <AlsoHere class="pl-page__here" :collection-id="collection.id" :item-id="itemId" />
       <component :is="IconButton" :label="mode === 'full' ? strings.dock : strings.expand" @click="emit('toggle-mode')"><Icon :name="mode === 'full' ? 'panel-right' : 'maximize-2'" /></component>
       <component :is="IconButton" v-if="item" :label="strings.more" aria-haspopup="menu" @click="menu"><Icon name="ellipsis" /></component>
       <component :is="IconButton" v-if="mode !== 'full'" :label="strings.close" shortcut="Esc" @click="emit('close')"><Icon name="x" /></component>

@@ -61,8 +61,10 @@ export class LocalSource implements PlannerSource {
   constructor(data: PluginDataApi) {
     this.data = data
     this.listening = data.onChange((change) => {
-      change.docs.forEach(d => this.see(d))
-      const docs = change.docs.map(toSourceDoc).filter(isDoc)
+      // Others are not the planner's documents: what waits for a server is kept beside them (outbox.ts).
+      const mine = change.docs.filter(d => toSourceDoc(d))
+      mine.forEach(d => this.see(d))
+      const docs = mine.map(toSourceDoc).filter(isDoc)
       if (docs.length) for (const h of [...this.handlers]) h(docs)
     })
   }

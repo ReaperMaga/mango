@@ -137,7 +137,7 @@ async function open(input: AskTarget) {
   attachments.value = []
   desktop.value = false
   microphone.value = true
-  place.value = 'local'
+  place.value = store.newPlace.value
   folder.value = input.folderId ?? (input.kind === 'folder' ? input.collectionId : store.collection(input.collectionId)?.workspace?.parentId) ?? ''
   try {
     const snapshot = await contextFor(store,input)

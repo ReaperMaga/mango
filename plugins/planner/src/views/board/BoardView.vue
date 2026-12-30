@@ -67,7 +67,7 @@ const whatOf = (ids: readonly string[]) => (ids.length === 1 ? titleOf(ids[0]!) 
 
 const without = (list: readonly string[], key: string) => list.filter(k => k !== key)
 function setCollapsed(key: string, on: boolean) {
-  if (props.readonly) return
+  if (!store.canArrange(props.collection.id)) return
   const rest = without(props.view.collapsedGroups, key)
   store.updateView(props.collection.id, props.view.id, { collapsedGroups: on ? [...rest, key] : rest })
 }
@@ -134,9 +134,9 @@ function columnMenu(g: Group, anchor: HTMLElement) {
       { label: strings.moveRight, icon: 'arrow-right', disabled: at < 0 || at === sortable.value.length - 1, onSelect: () => moveColumn(g.key, at + 1) },
     )
   }
-  // How a view looks is kept like the rest of it, so it needs writing too.
+  // What a view hides is kept with it for everyone, so it needs writing.
   rows.push(
-    { label: strings.collapse, icon: 'chevrons-right-left', divider: rows.length > 0, disabled: props.readonly, onSelect: () => collapse(g.key) },
+    { label: strings.collapse, icon: 'chevrons-right-left', divider: rows.length > 0, disabled: !store.canArrange(props.collection.id), onSelect: () => collapse(g.key) },
     { label: strings.hide, icon: 'eye-off', disabled: props.readonly, onSelect: () => hide(g.key) },
   )
   if (!props.readonly && hasOptions(p)) {

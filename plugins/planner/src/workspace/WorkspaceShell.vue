@@ -10,12 +10,14 @@ import Popover from '../ui/Popover.vue'
 import IconPicker from '../shell/IconPicker.vue'
 import PlannerSkeleton from '../shell/PlannerSkeleton.vue'
 import CollectionIcon from '../shell/CollectionIcon.vue'
+import AlsoHere from '../shell/AlsoHere.vue'
+import ConnectionNote from '../shell/ConnectionNote.vue'
 import StartScreen from '../shell/StartScreen.vue'
 import DocumentPage from './DocumentPage.vue'
 import WorkspaceTree from './WorkspaceTree.vue'
 import { useWorkspaceActions } from './actions.ts'
 
-const props = defineProps<{ node: Collection | null; recording: boolean; selected: () => readonly string[] }>()
+const props = defineProps<{ node: Collection | null; recording: boolean; saving: boolean; selected: () => readonly string[] }>()
 const emit = defineEmits<{ toggleAi: [] }>()
 const planner = usePlanner()
 const { mango, store } = planner
@@ -97,7 +99,7 @@ watch(() => props.node?.id, () => { overlay.value = false })
 <template>
   <div ref="host" class="ws-shell" :class="{ 'is-overlay': small }">
     <button v-if="overlay && small" class="ws-backdrop" aria-label="Close navigation" @click="changeTree(false)" />
-    <WorkspaceTree v-if="showTree" ref="treeView" :actions="actions" :active="node?.id ?? null" :recording="recording"
+    <WorkspaceTree v-if="showTree" ref="treeView" :actions="actions" :active="node?.id ?? null" :recording="recording" :saving="saving"
       @home="home" @hide="changeTree(false)" @settings="settings = true" />
     <div class="ws-content">
       <header class="m-bar ws-path">
@@ -110,6 +112,7 @@ watch(() => props.node?.id, () => { overlay.value = false })
         </template>
         <span v-else>Home</span>
         <div class="m-bar__e">
+          <AlsoHere v-if="node" class="ws-here" :collection-id="node.id" />
           <component :is="Button" v-if="planner.aiEnabled?.value" :variant="node ? 'secondary' : 'ghost'" size="sm" class="ws-ask" @click="ask">
             <Icon :name="recording ? 'audio-lines' : 'sparkles'" />{{ recording ? 'View recording' : 'Ask AI' }}
           </component>
@@ -118,10 +121,10 @@ watch(() => props.node?.id, () => { overlay.value = false })
           <component :is="IconButton" v-if="node" label="Workspace options" aria-haspopup="menu" @click="pageMenu"><Icon name="ellipsis" /></component>
         </div>
       </header>
+      <ConnectionNote :key="node?.id ?? ''" :collection-id="node?.id" />
       <StartScreen v-if="!node" :actions="actions" @open="open" />
       <slot v-else-if="kind === 'database'" />
       <template v-else>
-        <div v-if="status && (status.readonly || !status.online)" class="ws-status" role="status">{{ status.message || (status.readonly ? 'Read only' : 'Offline') }}</div>
         <div v-if="kind === 'folder'" class="ws-folder">
           <div class="m-col m-page">
             <header class="m-page__h"><h2 class="m-h1">{{ nodeName(node) }}</h2>
@@ -183,6 +186,7 @@ watch(() => props.node?.id, () => { overlay.value = false })
 .ws-content { display: flex; flex-direction: column; min-width: 0; min-height: 0; flex: 1; container: content / inline-size; }
 .ws-path { gap: 8px; padding-left: 16px; }
 .ws-path > .m-cut { flex: 0 1 auto; }
+.ws-here { margin-right: 8px; }
 .ws-ask { margin-right: 4px; }
 .ws-ask :deep(svg), .is-starred :deep(svg) { color: var(--accent-ink); }
 .is-starred :deep(svg) { fill: currentColor; }

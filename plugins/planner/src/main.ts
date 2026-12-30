@@ -1,10 +1,10 @@
-import { computed, watch, type Component } from 'vue'
+import { computed, type Component } from 'vue'
 import App from './App.vue'
 import { dueCount } from './due.ts'
 import { readRoute, TAB_KEY, VIEW_ID, type Planner, type Route } from './context.ts'
 import { createConnection } from './data/connection.ts'
 import { LocalSource } from './data/local.ts'
-import { RoutedSource, SERVER } from './data/routed.ts'
+import { RoutedSource } from './data/routed.ts'
 import type { MangoPluginApi } from './host.ts'
 import { askCollection, askNewCollection, askNewItem } from './shell/dialogs.ts'
 import ServerSettings from './shell/ServerSettings.vue'
@@ -22,18 +22,18 @@ let current: PlannerStore | null = null
 export function activate(mango: MangoPluginApi) {
   // This computer's collections, and a planner server's once one is connected.
   const source = new RoutedSource(new LocalSource(mango.data))
-  const store = createStore(mango, { source })
+  const isOpen = () => mango.ui.tabs.active()?.viewId === VIEW_ID
+  const store = createStore(mango, { source, inView: isOpen })
   const server = createConnection(mango, source)
   current = store
   const stopIdentifying = identifyProjects(mango, store)
   mango.onBeforeClose(() => store.flushAll())
   mango.onDispose(() => {
     stopIdentifying()
+    server.dispose()
     store.dispose()
     if (current === store) current = null
   })
-
-  const isOpen = () => mango.ui.tabs.active()?.viewId === VIEW_ID
 
   /** Shows the planner's tab, where it was or at `route`. */
   function open(route?: Route) {
@@ -50,6 +50,7 @@ export function activate(mango: MangoPluginApi) {
   const planner: Planner = {
     mango,
     store,
+    server,
     route: computed(() => readRoute(mango.ui.tabs.active()?.state) ?? { collectionId: store.lastCollection() }),
     go: route => open({ collectionId: route.collectionId ?? store.lastCollection(), ...route }),
   }
@@ -85,7 +86,7 @@ export function activate(mango: MangoPluginApi) {
     icon: ICON,
     header: 'none',
     restore: true,
-    view: { component: App as Component, props: { mango, store } },
+    view: { component: App as Component, props: { mango, store, server } },
   })
   mango.ui.settingsPages.register({
     id: 'server',
@@ -93,24 +94,32 @@ export function activate(mango: MangoPluginApi) {
     icon: 'cloud',
     view: { component: ServerSettings as Component, props: { planner, server } },
   })
+  /** Connected through the Mango Cloud this computer is signed in to now, not one it was signed in to before. */
+  const usesCloud = () => {
+    const [cloud, url] = [mango.server?.current()?.url, server.url.value]
+    return server.viaMango.value && !!url && (!cloud || new URL(url).origin === new URL(cloud).origin)
+  }
   /** The Mango Cloud this computer is signed in to has a space for the planner: connecting takes a click, no token. */
   mango.server?.registerService({
     id: 'boards',
     title: strings.planner,
-    description: () => (server.url.value && !server.viaMango.value ? strings.server.elsewhere(server.url.value) : strings.server.boards),
-    connected: () => server.viaMango.value,
+    description: () => (server.url.value && !usesCloud() ? strings.server.elsewhere(server.url.value) : strings.server.boards),
+    connected: usesCloud,
+    status: () => {
+      switch (server.state.value) {
+        case 'offline': return { tone: 'warn', text: strings.server.away }
+        case 'signedOut': return { tone: 'bad', text: strings.server.refused }
+        case 'outdated': return { tone: 'bad', text: strings.server.update }
+        case 'connecting': return { tone: 'busy', text: strings.server.connecting }
+        default: return undefined
+      }
+    },
     async connect() {
       const now = server.url.value
-      if (now && !await mango.ui.confirm({ title: strings.server.switchTitle, body: strings.server.switchBody(now), confirmLabel: strings.server.connect })) return null
+      if (now && !usesCloud() && !await mango.ui.confirm({ title: strings.server.switchTitle, body: strings.server.switchBody(now), confirmLabel: strings.server.connect })) return null
       return server.connectMango()
     },
   })
-  // Signing the computer in anew ended the token the planner had: it gets the new one, once.
-  const refused = computed(() => {
-    const s = server.viaMango.value && mango.server?.current() ? store.places.value.find(p => p.id === SERVER)?.status : null
-    return !!s && !s.online && s.readonly
-  })
-  mango.onDispose(watch(refused, (is) => { if (is) void server.connectMango() }))
   mango.ui.navItems.register({ id: 'planner', title: strings.planner, icon: ICON, shortcut: 'planner', info: () => due.value, active: isOpen, run: () => open() })
   mango.shortcuts.register({ id: 'planner', label: strings.commands.open, key: 'Mod+Shift+D', run: toggle })
 

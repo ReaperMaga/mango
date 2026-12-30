@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { PLANNER, readRoute, VIEW_ID, type Planner, type Route } from './context.ts'
+import type { ServerConnection } from './data/connection.ts'
 import type { MangoPluginApi, TabContext } from './host.ts'
 import ItemPage from './item/ItemPage.vue'
 import { itemWord, viewOf, type Collection } from './model.ts'
@@ -18,13 +19,12 @@ import { kindOfNode } from './workspace.ts'
 import { shell } from './shell/strings.ts'
 import type { PlannerStore } from './store.ts'
 import { strings } from './strings.ts'
-import Icon from './ui/Icon.vue'
 import { anyLayerOpen } from './ui/layers.ts'
 import BoardView from './views/board/BoardView.vue'
 import TableView from './views/table/TableView.vue'
 
 /** The planner's tab: a header, the filters in use, the view, and the item that is open. */
-const props = defineProps<{ mango: MangoPluginApi; store: PlannerStore; ctx: TabContext }>()
+const props = defineProps<{ mango: MangoPluginApi; store: PlannerStore; server?: ServerConnection; ctx: TabContext }>()
 const { status, error, workspace, sourceStatus, saving } = props.store
 const { Button } = props.mango.ui.components
 
@@ -50,7 +50,7 @@ function toggleAI() {
   props.mango.storage.set('plannerAI', aiPref.value)
 }
 const planner: Planner = {
-  mango: props.mango, store: props.store, route, go, aiEnabled,
+  mango: props.mango, store: props.store, server: props.server, route, go, aiEnabled,
   ask: input => { if (aiEnabled.value) void assistant.value?.open(input) },
 }
 provide(PLANNER, planner)
@@ -112,7 +112,7 @@ const result = computed(() => {
   return runQuery(c, list.value.items, v, { search: applied.value, now, people: props.store.people(c.id) })
 })
 const filtering = computed(() => !!view.value?.filter.conditions.some(isActive))
-const hasBar = computed(() => !!view.value && (searching.value || search.value !== '' || view.value.filter.conditions.length + view.value.sorts.length > 0))
+const hasBar = computed(() => !!view.value && (searching.value || search.value !== '' || !!view.value.mine || view.value.filter.conditions.length + view.value.sorts.length > 0))
 const noMatches = computed(() => !!result.value && result.value.total > 0 && !result.value.items.length && (filtering.value || applied.value.trim() !== ''))
 function clearAll() {
   search.value = ''
@@ -143,6 +143,15 @@ function closeItem() {
   go({ itemId: undefined })
   void nextTick(focusView)
 }
+
+// For the others in the space: only what is theirs too is said, and nothing once the tab is closed or put behind another.
+watch(() => {
+  const c = active.value
+  return c && props.store.placeOf(c.id) !== 'local' ? { collectionId: c.id, itemId: item.value ?? undefined } : null
+}, (at, old) => {
+  if (at?.collectionId !== old?.collectionId || at?.itemId !== old?.itemId) props.server?.here(at)
+}, { immediate: true })
+onBeforeUnmount(() => props.server?.here(null))
 
 /* ---------- parts */
 
@@ -191,13 +200,6 @@ watch(saving, (on) => {
   clearTimeout(slowTimer)
   if (on) slowTimer = setTimeout(() => { slow.value = true }, 900)
   else slow.value = false
-})
-
-const banner = computed(() => {
-  const s = here.value
-  if (!s.online) return { icon: 'cloud-off', title: shell.offline, body: s.message || shell.offlineBody }
-  if (s.readonly) return { icon: 'lock', title: shell.readonly, body: s.message || shell.readonlyBody }
-  return null
 })
 
 /* ---------- keys */
@@ -249,7 +251,7 @@ onBeforeUnmount(() => {
       <component :is="Button" @click="store.load()">{{ strings.retry }}</component>
     </div>
     <PlannerSkeleton v-else-if="status !== 'ready' && !active" head />
-    <WorkspaceShell v-else :node="active" :recording="recording" :selected="selected" @toggle-ai="toggleAI">
+    <WorkspaceShell v-else :node="active" :recording="recording" :saving="slow" :selected="selected" @toggle-ai="toggleAI">
       <div v-if="collection && view" ref="pane" class="pl-database">
         <PlannerHeader
           ref="head"
@@ -268,9 +270,6 @@ onBeforeUnmount(() => {
           @filtered="editFilter"
           @search="searching || search ? closeSearch(true) : openSearch()"
         />
-        <div v-if="banner" class="pl-note" role="status">
-          <Icon :name="banner.icon" /><span><b>{{ banner.title }}</b> {{ banner.body }}</span>
-        </div>
         <FilterBar
           v-if="hasBar && !covered"
           ref="bar"
@@ -278,7 +277,8 @@ onBeforeUnmount(() => {
           :searching="searching || search !== ''"
           :collection="collection"
           :view="view"
-          :readonly="readonly"
+          :readonly="!store.canArrange(collection.id)"
+          :can-share="!readonly"
           @add="el => head?.openFilter(el)"
           @close-search="closeSearch"
           @to-view="focusView"
@@ -345,12 +345,6 @@ onBeforeUnmount(() => {
 @media (prefers-reduced-motion: reduce) {
   .pl-body > .pl-drawer-enter-active, .pl-body > .pl-drawer-leave-active, .pl-body > .pl-page-enter-active, .pl-body > .pl-page-leave-active { transition-duration: 1ms; }
 }
-/* One line over the view: what holds for all of it. */
-.pl-note { flex: none; display: flex; align-items: center; gap: 8px; min-height: var(--h-bar); padding: 5px 8px 5px 16px; border-bottom: 1px solid var(--line-soft); font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--fg-muted); }
-.pl-note > svg { flex: none; width: 16px; height: 16px; stroke-width: 1.75; color: var(--fg-subtle); }
-.pl-note b { font-weight: var(--strong); color: var(--fg); }
-.pl-note > span { min-width: 0; overflow-wrap: anywhere; }
-.pl-note__act { margin-left: auto; }
 .pl-fail { display: grid; justify-items: start; gap: 8px; padding: 16px; font-size: var(--text-sm); line-height: var(--lh-sm); }
 .pl-fail__title { margin: 0; color: var(--ripe-error-fg); }
 .pl-fail__body { margin: 0 0 8px; max-width: 70ch; color: var(--fg-muted); overflow-wrap: anywhere; }
