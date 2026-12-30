@@ -12,6 +12,7 @@ import { recording } from '../../ai/recording.ts'
 import type { Collection, Item } from '../../model.ts'
 import EmbeddedDatabase from '../../workspace/EmbeddedDatabase.vue'
 import { usePlanner } from '../../context.ts'
+import { currentLanguage } from '../../i18n/language.ts'
 import Icon from '../../ui/Icon.vue'
 import { strings } from '../strings.ts'
 import { findBlocks, setBlock, type BlockKind } from './blocks.ts'
@@ -103,21 +104,21 @@ onMounted(() => {
   const { parsed, json } = docOf(props.body)
   const e = new Editor({
     element: host.value,
-    extensions: [database, ...notesExtensions({ placeholder: strings.bodyPlaceholder, toDo: strings.blocks.todos, slashKey, editLink, leave: () => emit('leave') })],
+    extensions: [database, ...notesExtensions({ slashKey, editLink, leave: () => emit('leave') })],
     content: json,
     editable: !props.readonly,
     injectCSS: false,
     enablePasteRules: false,
     coreExtensionOptions: { clipboardTextSerializer: { blockSeparator: '\n' } },
     editorProps: {
-      attributes: {
+      attributes: () => ({
         'class': 'pl-notes__text',
         'role': 'textbox',
         'aria-multiline': 'true',
         'aria-label': strings.body,
         // Mango's keys for these wait while the text has the focus.
         'data-own-keys': 'Mod+B Mod+I Mod+E Mod+K',
-      },
+      }),
       clipboardTextSerializer: copiedText,
       handlePaste: (view, event) => pasteText(view, event, shift),
       handleDOMEvents: {
@@ -149,6 +150,11 @@ function onTransaction(tr: Transaction) {
   refresh()
 }
 watch(() => props.body, take)
+// The placeholder is drawn again only with the selection.
+watch(currentLanguage, () => {
+  const e = editor.value
+  if (e) e.view.dispatch(e.state.tr.setSelection(e.state.selection))
+})
 watch(() => props.readonly, v => editor.value?.setEditable(!v, false))
 onBeforeUnmount(() => {
   // The field's blur may come with it.
@@ -384,7 +390,7 @@ function ask() {
   save()
   const selection = sourceSelection(e.state, text, known)
   if (!selection && !e.state.selection.empty) {
-    mango.ui.toast({ title: 'Select text inside a single block to use Ask AI.' })
+    mango.ui.toast({ title: strings.askOneBlock })
     return
   }
   planner.ask?.({ kind: 'page', collectionId: collection.id, itemId: collection.workspace?.kind === 'page' ? undefined : item.id, selection })
@@ -399,7 +405,7 @@ const voice = recording(mango.voice, value => {
     const space = e.state.selection.$from.nodeBefore?.text?.match(/\S$/) ? ' ' : ''
     e.chain().focus().insertContent({ type: 'text', text: space + value }).run()
   }
-}, error => mango.ui.toast({ title: 'Dictation stopped', body: String(error), kind: 'error' }))
+}, error => mango.ui.toast({ title: strings.dictationStopped, body: String(error), kind: 'error' }))
 onBeforeUnmount(() => voice.dispose())
 
 function pick(block: BlockKind) {
@@ -464,11 +470,11 @@ defineExpose({
 <template>
   <div class="pl-notes" :class="{ 'is-page': isPage }" @keydown.capture="onKeyState">
     <div v-if="voice.active.value || voice.pending.value" class="pl-dictate" contenteditable="false">
-      <Icon name="mic" />Dictating · {{ voice.elapsed.value }}
-      <component :is="IconButton" label="Stop dictation" :disabled="voice.pending.value" @click="voice.control(true)"><Icon name="square" /></component>
+      <Icon name="mic" />{{ strings.dictating(voice.elapsed.value) }}
+      <component :is="IconButton" :label="strings.stopDictation" :disabled="voice.pending.value" @click="voice.control(true)"><Icon name="square" /></component>
     </div>
     <div ref="host" class="pl-notes__host" @mousedown="onDown" @pointermove="locate($event.target)" />
-    <component :is="IconButton" v-if="handle && !readonly" label="Block options" title="Drag to move or click for block options" class="pl-grip" size="sm"
+    <component :is="IconButton" v-if="handle && !readonly" :label="strings.block.options" :title="strings.block.grip" class="pl-grip" size="sm"
       :style="{ top: handle.top + 'px' }" @pointerdown="(event: PointerEvent) => start(event)" @mousedown.prevent
       @click="(e: MouseEvent) => menu(e.currentTarget as HTMLElement)"><Icon name="grip-vertical" /></component>
     <div v-if="line != null" class="pl-guide" :style="{ top: line + 'px' }" />
@@ -491,8 +497,8 @@ defineExpose({
         @mousedown.prevent
       >
         <template v-if="float.kind === 'format'">
-          <component :is="IconButton" v-if="item && planner.aiEnabled?.value" label="Ask AI about selection" tabindex="-1" @click="ask"><Icon name="sparkles" /></component>
-          <component :is="IconButton" v-if="item" label="Create linked task" tabindex="-1" @click="addTask"><Icon name="list-plus" /></component>
+          <component :is="IconButton" v-if="item && planner.aiEnabled?.value" :label="strings.askSelection" tabindex="-1" @click="ask"><Icon name="sparkles" /></component>
+          <component :is="IconButton" v-if="item" :label="strings.createTask" tabindex="-1" @click="addTask"><Icon name="list-plus" /></component>
           <component
             :is="IconButton"
             v-for="f in FORMATS"
@@ -508,7 +514,7 @@ defineExpose({
           <button v-if="openable(float.href)" type="button" class="pl-float__open" tabindex="-1" :title="strings.openLink" @click="open(float.href)">
             <span>{{ float.href }}</span><Icon name="external-link" />
           </button>
-          <span v-else class="pl-float__open is-text"><span>{{ float.href.startsWith('attachment:') ? 'Attached file' : float.href }}</span></span>
+          <span v-else class="pl-float__open is-text"><span>{{ float.href.startsWith('attachment:') ? strings.attached : float.href }}</span></span>
           <component :is="IconButton" :label="strings.editLink" :shortcut="keyOf('K')" tabindex="-1" @click="editLink"><Icon name="pencil" /></component>
           <component :is="IconButton" :label="strings.removeLink" tabindex="-1" @click="removeLink"><Icon name="unlink" /></component>
         </template>

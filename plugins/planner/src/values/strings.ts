@@ -1,6 +1,9 @@
+import { values as de } from '../i18n/de/values.ts'
+import { spoken } from '../i18n/language.ts'
+import { values as ru } from '../i18n/ru/values.ts'
 import type { PropertyType } from '../model.ts'
 
-export const strings = {
+export const en = {
   edit: (name: string) => `Edit ${name || 'property'}`,
   target: 'Database',
   choose: 'Choose a property',
@@ -121,3 +124,6 @@ export const strings = {
     unsupported: '',
   } satisfies Record<PropertyType, string>,
 }
+
+export type Strings = typeof en
+export const strings = spoken<Strings>({ en, de, ru })

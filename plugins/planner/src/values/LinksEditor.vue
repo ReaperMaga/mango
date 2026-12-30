@@ -16,7 +16,7 @@ const props = defineProps<{
 const { mango, store } = usePlanner()
 const { Button, Input, Search } = mango.ui.components
 const query = ref('')
-const error = ref('')
+const error = ref<'' | 'tooLarge' | 'badLink' | 'readFailed'>('')
 const urls = (i: Item) => (valueOf(i, props.property) ?? []) as readonly string[]
 const picked = computed(() => new Set(props.items.flatMap(urls)))
 const loading = computed(() => {
@@ -43,7 +43,7 @@ function add(ids: string[]) {
   // Both storage backends allow 1 MiB per document. Leave room for notes and other fields.
   const next = (item: Item) => [...new Set([...urls(item), ...ids])]
   if (props.items.some(i => new Blob([JSON.stringify({ ...i, values: { ...i.values, [props.property.id]: next(i) } })]).size > 960 * 1024)) {
-    error.value = strings.tooLarge
+    error.value = 'tooLarge'
     return
   }
   props.set(next)
@@ -53,7 +53,7 @@ function add(ids: string[]) {
 function link() {
   const url = safeUrl(query.value)
   if (url) add([url])
-  else error.value = strings.badLink
+  else error.value = 'badLink'
 }
 function upload() {
   const input = document.createElement('input')
@@ -62,13 +62,13 @@ function upload() {
   input.onchange = async () => {
     const files = Array.from(input.files ?? [])
     if (files.reduce((size, f) => size + f.size, 0) > 700 * 1024) {
-      error.value = strings.tooLarge
+      error.value = 'tooLarge'
       return
     }
     try {
       const ids = await Promise.all(files.map(async file => attachment(file.name, new Uint8Array(await file.arrayBuffer()))))
       add(ids)
-    } catch { error.value = strings.readFailed }
+    } catch { error.value = 'readFailed' }
   }
   input.click()
 }
@@ -89,7 +89,7 @@ function upload() {
       <component :is="Button" type="submit" :disabled="!query.trim()">{{ strings.attach }}</component>
     </form>
     <button class="pl-panel__row" type="button" @click="upload"><Icon name="upload" />{{ strings.upload }}</button>
-    <p v-if="error" class="pl-panel__note" role="alert">{{ error }}</p>
+    <p v-if="error" class="pl-panel__note" role="alert">{{ strings[error] }}</p>
     <button v-for="(id, i) in [...picked]" :key="i" type="button" class="pl-panel__row" :title="strings.removeFile" @click="set(item => urls(item).filter(k => k !== id))">
       <Icon name="paperclip" /><span class="pl-panel__label">{{ fileInfo(id)?.name ?? id }}</span><Icon name="x" />
     </button>

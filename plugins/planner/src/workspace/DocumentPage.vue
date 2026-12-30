@@ -2,14 +2,18 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { usePlanner } from '../context.ts'
 import type { PluginMenuRow } from '../host.ts'
+import { formatTag } from '../i18n/language.ts'
 import type { Collection, Item } from '../model.ts'
 import { startChat } from '../item/chats.ts'
 import ItemBody from '../item/ItemBody.vue'
+import { shell } from '../shell/strings.ts'
+import { strings as main } from '../strings.ts'
 import Icon from '../ui/Icon.vue'
 import { isImage, nodeName } from '../workspace.ts'
 import type { WorkspaceActions } from './actions.ts'
 import { paintCover } from './landscape.ts'
 import PageTitle from './PageTitle.vue'
+import { strings } from './strings.ts'
 
 const props = defineProps<{ node: Collection; item: Item; actions: WorkspaceActions }>()
 const planner = usePlanner()
@@ -25,8 +29,8 @@ watch([art, cover], () => {
 }, { flush: 'post' })
 onMounted(() => { if (!props.node.name && !readOnly.value) void nextTick(() => title.value?.focus()) })
 onBeforeUnmount(() => void store.flush())
-const linked = computed(() => props.item.chats.map(id => ({ id, title: mango.chat.get(id)?.title ?? 'Missing chat' })))
-const edited = computed(() => new Date(Math.max(props.node.updatedAt, props.item.updatedAt)).toLocaleString(undefined, {
+const linked = computed(() => props.item.chats.map(id => ({ id, title: mango.chat.get(id)?.title ?? strings.missingChat })))
+const edited = computed(() => new Date(Math.max(props.node.updatedAt, props.item.updatedAt)).toLocaleString(formatTag(), {
   day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit',
 }))
 function setTitle(value: string) {
@@ -35,16 +39,16 @@ function setTitle(value: string) {
 function moreRows(): PluginMenuRow[] {
   const { node, item } = props
   return [
-    { label: 'Start a chat', icon: 'message-square-plus', onSelect: () => { startChat(planner, node, item) } },
+    { label: strings.startChat, icon: 'message-square-plus', onSelect: () => { startChat(planner, node, item) } },
     ...(mango.orchestrator ? [{
       label: mango.orchestrator.label, icon: 'network', onSelect: () => mango.orchestrator.openDraft({
         id: node.id + ':' + item.id, title: node.name, goal: [node.name, item.body].filter(Boolean).join('\n\n'),
         projectPath: node.scope.kind === 'project' ? node.scope.path : undefined,
       }),
     }] : []),
-    { label: body.value?.asMarkdown ? 'Edit as rich text' : 'Edit as Markdown', icon: 'code', onSelect: () => body.value?.toggle() },
-    { label: 'Copy as Markdown', icon: 'copy', onSelect: () => {
-      void navigator.clipboard.writeText('# ' + nodeName(node) + '\n\n' + item.body).then(() => mango.ui.toast({ title: 'Copied as Markdown' }), () => mango.ui.toast({ title: 'Could not copy this page', kind: 'error' }))
+    { label: body.value?.asMarkdown ? strings.editRich : strings.editMarkdown, icon: 'code', onSelect: () => body.value?.toggle() },
+    { label: shell.copyMarkdown, icon: 'copy', onSelect: () => {
+      void navigator.clipboard.writeText('# ' + nodeName(node) + '\n\n' + item.body).then(() => mango.ui.toast({ title: strings.copiedMarkdown }), () => mango.ui.toast({ title: strings.copyFailed, kind: 'error' }))
     } },
   ]
 }
@@ -53,7 +57,7 @@ function chats(at: HTMLElement) {
   const rows: PluginMenuRow[] = [moreRows()[0]!]
   if (!readOnly.value) {
     for (const chat of mango.chat.list(store.projectPath.value ?? undefined).filter(t => !item.chats.includes(t.id))) {
-      rows.push({ label: chat.title || 'Untitled', icon: 'link', group: rows.length === 1 ? 'Link a chat' : undefined, onSelect: () => store.linkChat(node.id, item.id, chat.id) })
+      rows.push({ label: chat.title || main.untitled, icon: 'link', group: rows.length === 1 ? strings.linkChat : undefined, onSelect: () => store.linkChat(node.id, item.id, chat.id) })
     }
   }
   void mango.ui.contextMenu(at, rows)
@@ -66,24 +70,24 @@ defineExpose({ moreRows })
     <div class="ws-paper">
       <div v-if="cover" class="ws-cover">
         <img v-if="isImage(cover)" :src="cover" alt="">
-        <canvas v-else ref="art" role="img" aria-label="Mountain landscape" />
-        <component :is="Button" v-if="!readOnly" size="sm" @click="(e: MouseEvent) => actions.chooseCover(node, e.currentTarget as HTMLElement)">Change cover</component>
+        <canvas v-else ref="art" role="img" :aria-label="strings.landscape" />
+        <component :is="Button" v-if="!readOnly" size="sm" @click="(e: MouseEvent) => actions.chooseCover(node, e.currentTarget as HTMLElement)">{{ strings.changeCover }}</component>
       </div>
       <div v-else-if="!readOnly" class="ws-customize" :class="{ 'is-hidden': node.name }">
-        <component :is="Button" variant="ghost" size="sm" @click="(e: MouseEvent) => actions.chooseCover(node, e.currentTarget as HTMLElement)"><Icon name="image-plus" />Add cover</component>
-        <component :is="Button" variant="ghost" size="sm" @click="(e: MouseEvent) => actions.chooseIcon(node.id, e.currentTarget as HTMLElement)"><Icon name="shapes" />Change icon</component>
+        <component :is="Button" variant="ghost" size="sm" @click="(e: MouseEvent) => actions.chooseCover(node, e.currentTarget as HTMLElement)"><Icon name="image-plus" />{{ strings.addCover }}</component>
+        <component :is="Button" variant="ghost" size="sm" @click="(e: MouseEvent) => actions.chooseIcon(node.id, e.currentTarget as HTMLElement)"><Icon name="shapes" />{{ strings.changeIcon }}</component>
       </div>
       <PageTitle ref="title" class="ws-title" :model-value="node.name" :readonly="readOnly" @update:model-value="setTitle" @enter="body?.edit()" @blur="store.flush()" />
       <div class="ws-meta">
-        <span>{{ readOnly ? 'Read only' : 'Edited ' + edited }}</span>
-        <component :is="Button" variant="ghost" size="sm" @click="(e: MouseEvent) => chats(e.currentTarget as HTMLElement)"><Icon name="message-square" />Chat</component>
-        <component :is="Button" v-if="mango.orchestrator" variant="ghost" size="sm" @click="moreRows()[1]?.onSelect?.()"><Icon name="network" />Orchestrator</component>
+        <span>{{ readOnly ? shell.readonly : strings.edited(edited) }}</span>
+        <component :is="Button" variant="ghost" size="sm" @click="(e: MouseEvent) => chats(e.currentTarget as HTMLElement)"><Icon name="message-square" />{{ strings.chat }}</component>
+        <component :is="Button" v-if="mango.orchestrator" variant="ghost" size="sm" @click="moreRows()[1]?.onSelect?.()"><Icon name="network" />{{ strings.orchestrator }}</component>
       </div>
       <div v-for="chat in linked" :key="chat.id" class="ws-linked">
         <button class="m-row" @click="mango.chat.get(chat.id) && mango.chat.show(chat.id)">
           <component :is="ThreadDot" :thread-id="chat.id" /><span class="m-cut">{{ chat.title }}</span>
         </button>
-        <component :is="IconButton" v-if="!readOnly" label="Unlink chat" @click="store.unlinkChat(node.id, item.id, chat.id)"><Icon name="unlink" /></component>
+        <component :is="IconButton" v-if="!readOnly" :label="strings.unlinkChat" @click="store.unlinkChat(node.id, item.id, chat.id)"><Icon name="unlink" /></component>
       </div>
       <ItemBody ref="body" :collection="node" :item="item" :readonly="readOnly" @leave="title?.focus()" />
     </div>

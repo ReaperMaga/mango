@@ -6,6 +6,7 @@ import {
   type People, type PropertyType, type Value,
 } from './model.ts'
 import { between, spread } from './order.ts'
+import { strings } from './strings.ts'
 
 /* ---------------------------------------------------------------- CSV text */
 
@@ -77,7 +78,7 @@ export interface ExportOptions {
 /** Title, properties and body, one row per item; a UTF-8 mark in front so spreadsheets read it right. */
 export function toCsv(collection: Collection, items: readonly Item[], options: ExportOptions = {}): string {
   const properties = options.properties ?? collection.properties
-  const head = [options.titleLabel ?? 'Title', ...properties.map(p => p.name), options.bodyLabel ?? 'Body'].map(c => csvCell(c))
+  const head = [options.titleLabel ?? strings.title, ...properties.map(p => p.name), options.bodyLabel ?? strings.body].map(c => csvCell(c))
   const rows = items.map(item => [
     csvCell(item.title),
     ...properties.map(p => csvCell(valueText(valueOf(item, p), p), isNumeric(p.type))),
@@ -92,7 +93,7 @@ const escapeInline = (s: string) => oneLine(s).replace(/([\\`*_[\]<>#|])/g, '\\$
 
 /** One item as Markdown: a heading, its properties, its body. */
 export function itemToMarkdown(collection: Collection, item: Item, level = 1): string {
-  const lines = [`${'#'.repeat(level)} ${escapeInline(item.title) || 'Untitled'}`, '']
+  const lines = [`${'#'.repeat(level)} ${escapeInline(item.title) || strings.untitled}`, '']
   const props = collection.properties
     .map((p) => {
       const v = valueText(valueOf(item, p), p)
@@ -106,7 +107,7 @@ export function itemToMarkdown(collection: Collection, item: Item, level = 1): s
 }
 
 export function toMarkdown(collection: Collection, items: readonly Item[]): string {
-  return [`# ${escapeInline(collection.name) || 'Untitled'}\n`, ...items.map(i => itemToMarkdown(collection, i, 2))].join('\n')
+  return [`# ${escapeInline(collection.name) || strings.untitled}\n`, ...items.map(i => itemToMarkdown(collection, i, 2))].join('\n')
 }
 
 /* ---------------------------------------------------------------- import */
@@ -119,14 +120,24 @@ export interface ImportPlan {
   items: ImportedItem[]
 }
 
-const TITLE_NAMES = new Set(['title', 'name', 'task', 'summary', 'item'])
-const BODY_NAMES = new Set(['body', 'notes', 'description', 'content'])
+/** In every language, whatever shows: a file may come from anywhere. */
+const TITLE_NAMES = new Set([
+  'title', 'name', 'task', 'summary', 'item',
+  'titel', 'aufgabe', 'zusammenfassung', 'eintrag',
+  'название', 'заголовок', 'имя', 'задача', 'запись',
+])
+const BODY_NAMES = new Set([
+  'body', 'notes', 'description', 'content',
+  'notizen', 'beschreibung', 'inhalt',
+  'заметки', 'описание', 'содержание',
+])
+const CHECKS = /^(yes|no|true|false|x|ja|nein|wahr|falsch|да|нет|истина|ложь)$/i
 
 /** The type a column's texts look like; text when they disagree. */
 export function inferType(texts: readonly string[]): PropertyType {
   const filled = texts.map(t => t.trim()).filter(Boolean)
   if (!filled.length) return 'text'
-  if (filled.every(t => /^(yes|no|true|false|x)$/i.test(t))) return 'checkbox'
+  if (filled.every(t => CHECKS.test(t))) return 'checkbox'
   if (filled.every(t => parseNumber(t) !== null)) return 'number'
   if (filled.every(t => parseDate(t) !== null)) return 'date'
   if (filled.every(t => /^https?:\/\/\S+$/i.test(t))) return 'url'
@@ -159,7 +170,7 @@ export function planImport(rows: readonly (readonly string[])[], existing: reado
     let property = existing.find(p => !used.has(p.id) && p.name.trim().toLowerCase() === lower[at])
     if (!property) {
       lastOrder = between(lastOrder, null) ?? fresh[at]!
-      property = { id: newId(), name: name || `Column ${at + 1}`, type: inferType(texts), order: lastOrder, options: [], people: {} }
+      property = { id: newId(), name: name || strings.column(at + 1), type: inferType(texts), order: lastOrder, options: [], people: {} }
       changed.set(property.id, property)
     }
     used.add(property.id)

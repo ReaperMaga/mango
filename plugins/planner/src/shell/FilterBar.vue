@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { usePlanner } from '../context.ts'
-import { itemWord, type Collection, type Condition, type View } from '../model.ts'
+import { itemWord, propertyOf, TITLE, type Collection, type Condition, type View } from '../model.ts'
 import { isActive } from '../query.ts'
 import Icon from '../ui/Icon.vue'
 import Popover from '../ui/Popover.vue'
@@ -106,12 +106,12 @@ defineExpose({ edit, focusSearch })
         :disabled="readonly"
         aria-haspopup="dialog"
         :aria-expanded="editing?.id === c.id"
-        :title="`${shell.editFilter}: ${propertyName(collection, c.propertyId)} ${operatorText(c.operator)} ${conditionText(collection, c, store.people(collection.id))}`"
+        :title="`${shell.editFilter}: ${shell.conditionName(propertyName(collection, c.propertyId))} ${operatorText(c.operator, propertyOf(collection, c.propertyId)?.type ?? TITLE, c.value)} ${conditionText(collection, c, store.people(collection.id))}`"
         @click="edit(c.id)"
         @keydown="onDelete($event, () => !readonly && remove(c.id))"
       >
-        <span class="pl-chip__name">{{ propertyName(collection, c.propertyId) }}</span>
-        <span class="pl-chip__op">{{ operatorText(c.operator) }}</span>
+        <span class="pl-chip__name">{{ shell.conditionName(propertyName(collection, c.propertyId)) }}</span>
+        <span class="pl-chip__op">{{ operatorText(c.operator, propertyOf(collection, c.propertyId)?.type ?? TITLE, c.value) }}</span>
         <span v-if="conditionText(collection, c, store.people(collection.id))" class="pl-chip__value">{{ conditionText(collection, c, store.people(collection.id)) }}</span>
         <span v-else-if="!isActive(c)" class="pl-chip__op">…</span>
       </button>

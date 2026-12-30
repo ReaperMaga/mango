@@ -323,7 +323,8 @@ interface Entry {
   pending: Mutation[]
 }
 
-interface MutableItems { status: LoadStatus; error: string | null; items: readonly Item[] }
+/** `failure`: why the items could not be read. `error` says it, in the language that shows. */
+interface MutableItems { status: LoadStatus; failure: unknown; readonly error: string | null; items: readonly Item[] }
 interface Recent { id: string; openedAt: number }
 interface UiState { collection?: string; views?: Record<string, string>; recent?: Recent[] }
 
@@ -436,9 +437,11 @@ export function createStore(mango: StoreHost, options: StoreOptions = {}): Plann
   const personal = new PersonalViews(mango.storage)
 
   const status = ref<LoadStatus>('idle')
-  const error = ref<string | null>(null)
+  /** Why the collections could not be read. */
+  const failure = shallowRef<unknown>(null)
+  const error = computed(() => (failure.value === null ? null : messageOf(failure.value)))
   const sourceStatus = shallowRef<SourceStatus>(source.status())
-  const onePlace = (status: SourceStatus): SourcePlace[] => [{ id: 'local', label: source.label, status }]
+  const onePlace = (status: SourceStatus): SourcePlace[] => [{ id: 'local', get label() { return source.label }, status }]
   const places = shallowRef<readonly SourcePlace[]>(source.places?.() ?? onePlace(sourceStatus.value))
   const chosenPlace = ref(mango.storage.get<unknown>(NEW_PLACE_KEY))
   const newPlace = computed(() => {
@@ -612,7 +615,7 @@ export function createStore(mango: StoreHost, options: StoreOptions = {}): Plann
   async function load() {
     if (status.value === 'loading') return
     status.value = 'loading'
-    error.value = null
+    failure.value = null
     resyncWaiting = false
     try {
       publish(take(await source.loadCollections()))
@@ -623,7 +626,7 @@ export function createStore(mango: StoreHost, options: StoreOptions = {}): Plann
       }
     } catch (e) {
       status.value = 'error'
-      error.value = messageOf(e)
+      failure.value = e ?? String(e)
       mango.log.error('Loading collections:', e)
     }
   }
@@ -659,7 +662,15 @@ export function createStore(mango: StoreHost, options: StoreOptions = {}): Plann
 
   function stateOf(collectionId: string): MutableItems {
     let s = itemStates.get(collectionId)
-    if (!s) itemStates.set(collectionId, (s = shallowReactive<MutableItems>({ status: 'idle', error: null, items: [] })))
+    if (!s) itemStates.set(collectionId, (s = shallowReactive<MutableItems>({
+      status: 'idle',
+      failure: null,
+      get error() {
+        const e = this.failure
+        return e === null ? null : e instanceof SourceError && e.kind === 'offline' ? strings.notKept : messageOf(e)
+      },
+      items: [],
+    })))
     return s
   }
 
@@ -672,7 +683,7 @@ export function createStore(mango: StoreHost, options: StoreOptions = {}): Plann
         // Not while a computed that asked for them is still running.
         await Promise.resolve()
         s.status = 'loading'
-        s.error = null
+        s.failure = null
         try {
           publish(take(await source.loadItems(collectionId)))
           // Those that only wait to be sent are not among what was read.
@@ -681,7 +692,7 @@ export function createStore(mango: StoreHost, options: StoreOptions = {}): Plann
           return true
         } catch (e) {
           s.status = 'error'
-          s.error = e instanceof SourceError && e.kind === 'offline' ? strings.notKept : messageOf(e)
+          s.failure = e ?? String(e)
           mango.log.error('Loading items:', e)
           return false
         } finally {
@@ -1512,7 +1523,7 @@ export function createStore(mango: StoreHost, options: StoreOptions = {}): Plann
       } })
     }
     startEmpty(id)
-    return mutate(ops, kind === 'database' ? strings.did.createCollection : 'create ' + kind) ? collection(id) : null
+    return mutate(ops, kind === 'database' ? strings.did.createCollection : kind === 'page' ? strings.did.createPage : strings.did.createFolder) ? collection(id) : null
   }
 
   /** A reviewed draft is a single write and a single undo entry. Never mix storage locations. */
@@ -1543,7 +1554,7 @@ export function createStore(mango: StoreHost, options: StoreOptions = {}): Plann
     }
     const patch: PatchOp[] = [{ path: ['workspace', 'parentId'], value: parentId }]
     if (!node.workspace) patch.unshift({ path: ['workspace', 'kind'], value: 'database' })
-    return mutate([{ ...collectionTarget(id), op: 'patch', patch }, ...reorderOps(placeAt(allCollections.value, [id], position))], 'move in workspace')
+    return mutate([{ ...collectionTarget(id), op: 'patch', patch }, ...reorderOps(placeAt(allCollections.value, [id], position))], strings.did.moveInWorkspace)
   }
 
   function trashNode(id: string, trashed: boolean) {
@@ -1552,8 +1563,8 @@ export function createStore(mango: StoreHost, options: StoreOptions = {}): Plann
     const patch: PatchOp[] = [{ path: ['workspace', 'trashed'], value: trashed || undefined }]
     if (!node.workspace) patch.unshift({ path: ['workspace', 'kind'], value: 'database' })
     if (!trashed && node.workspace?.parentId && tree.value.hidden.has(node.workspace.parentId)) patch.push({ path: ['workspace', 'parentId'] })
-    const ok = patchCollection(id, patch, trashed ? 'move to trash' : 'restore')
-    if (ok && trashed) undoToast('Moved to trash')
+    const ok = patchCollection(id, patch, trashed ? strings.did.trash : strings.did.restore)
+    if (ok && trashed) undoToast(strings.movedToTrash)
     return ok
   }
 
@@ -1646,7 +1657,7 @@ export function createStore(mango: StoreHost, options: StoreOptions = {}): Plann
     const host = placeOf(id)
     for (const c of branch) if (placeOf(c.id) !== host || !await withItems(c.id)) return null
     if (branch.some(c => !workspace.value.includes(c))) {
-      toast('This folder changed. Try duplicating it again.')
+      toast(strings.folderChanged)
       return null
     }
     const now = Date.now()
@@ -1654,7 +1665,7 @@ export function createStore(mango: StoreHost, options: StoreOptions = {}): Plann
     const positions = placeAt(allCollections.value, [...copies.values()], { after: id })
     for (const op of ops) if (op.op === 'create' && op.kind === 'collection') op.data.order = positions.get(op.id)!
     if (ops.length > 20_000) {
-      toast('Duplicate fewer than 20,000 pages and records at once.')
+      toast(strings.duplicateTooMany)
       return null
     }
     for (const copy of copies.values()) { source.place?.(copy, host); startEmpty(copy) }
@@ -1713,7 +1724,7 @@ export function createStore(mango: StoreHost, options: StoreOptions = {}): Plann
     const found = now()
     // Connected anew, what waits for the server may not show again yet.
     if (departures !== before || !found.length || found.length !== ids.length || found.some(c => !ids.includes(c.id))) {
-      toast('This changed while it was read. Try moving it again.')
+      toast(strings.moveChanged)
       return null
     }
     // Off the server, the names written down are all there is: as they are now.
@@ -1725,7 +1736,7 @@ export function createStore(mango: StoreHost, options: StoreOptions = {}): Plann
     const branch = now()
     const { copies, ops } = copyBranch(branch, (c, data) => (c.id === id && c.workspace?.parentId ? applyPatch(data, [{ path: ['workspace', 'parentId'] }]) : data))
     if (ops.length > 20_000) {
-      toast('Move fewer than 20,000 pages and records at once.')
+      toast(strings.moveTooMany)
       return null
     }
     for (const copy of copies.values()) { source.place?.(copy, to); startEmpty(copy) }
@@ -2456,7 +2467,7 @@ export function createStore(mango: StoreHost, options: StoreOptions = {}): Plann
     people, refreshPeople: id => source.refreshPeople?.(id), allCollections, collections, workspace, trash, now, saving, unsent,
     sendWaiting: () => sendWaiting(true),
     moveNode, trashNode, applyPlan,
-    setCover: (id, cover) => { patchCollection(id, [{ path: ['workspace', 'cover'], value: cover }], 'change cover') },
+    setCover: (id, cover) => { patchCollection(id, [{ path: ['workspace', 'cover'], value: cover }], strings.did.changeCover) },
     collection, items, item, load, loadItems,
     itemsForChat: threadId => [...itemStates.values()].flatMap(s => s.items.filter(i => i.chats.includes(threadId))),
 

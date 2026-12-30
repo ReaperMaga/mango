@@ -1,6 +1,10 @@
 /** The board's words. */
 
-export const strings = {
+import { board as de } from '../../i18n/de/board.ts'
+import { spoken } from '../../i18n/language.ts'
+import { board as ru } from '../../i18n/ru/board.ts'
+
+export const en = {
   board: (collection: string) => `${collection} board`,
   column: (group: string, n: number, word: string) => `${group}, ${n} ${word}`,
   newItem: (word: string) => `New ${word}`,
@@ -31,6 +35,8 @@ export const strings = {
   showGroup: (group: string) => `Show ${group}`,
   linkedChats: (n: number) => (n === 1 ? 'A chat is linked' : `${n} chats are linked`),
   selected: (n: number, word: string) => `${n} ${word} selected`,
+  /** What is moved, when it is not one with a title. */
+  several: (n: number, word: string) => `${n} ${word}`,
   moved: (what: string, group: string) => `${what} moved to ${group}`,
   movedTo: (what: string, group: string, at: number, of: number) => `${what} moved to ${group}, ${at} of ${of}`,
   added: (title: string, group: string) => `${title} added to ${group}`,
@@ -42,3 +48,6 @@ export const strings = {
   groupBody: 'A board has a column for each value of a property.',
   createStatus: 'Create a Status property',
 }
+
+export type Strings = typeof en
+export const strings = spoken<Strings>({ en, de, ru })

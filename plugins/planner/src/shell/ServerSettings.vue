@@ -168,7 +168,7 @@ async function disconnect() {
       <p class="pl-server__or">{{ s.orToken }}</p>
     </template>
 
-    <form v-if="!url" class="pl-server__form" @submit.prevent="connect">
+    <form v-if="!url" class="pl-server__form" novalidate @submit.prevent="connect">
       <component :is="Field" :label="s.address" for="pl-server-address">
         <component :is="Input" id="pl-server-address" v-model="address" type="url" inputmode="url" mono placeholder="https://planner.example.com" />
       </component>

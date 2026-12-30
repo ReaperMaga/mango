@@ -12,6 +12,7 @@ import { isObject } from '../patch.ts'
 import { browserCache, type DocCache } from './cache.ts'
 import { hello, personOf, RemoteSource, serverUrl, spaceKey, spaceLabel, type RemoteConfig, type RemoteHello, type RemoteOptions } from './remote.ts'
 import { SourceError, type PresenceAt, type Present, type SourceStatus } from './source.ts'
+import { strings } from './strings.ts'
 import { oneAtATime } from './windows.ts'
 import type { People, Person } from '../model.ts'
 import type { RoutedSource } from './routed.ts'
@@ -210,14 +211,14 @@ export function createConnection(host: Host, routed: RoutedSource, options: Conn
 
   async function connect(address: string, secret: string, via?: 'mango-cloud') {
     const where = serverUrl(address)
-    if (!where) return 'That is not a web address. It looks like https://planner.example.com.'
+    if (!where) return strings.badAddress
     const key = secret.trim()
-    if (!key) return 'Paste the access token the server gave you.'
+    if (!key) return strings.noToken
     let said: RemoteHello
     try {
       said = await hello({ url: where, token: key })
     } catch (e) {
-      if (e instanceof SourceError && (e.kind === 'signedOut' || e.kind === 'refused')) return 'The server did not accept that access token.'
+      if (e instanceof SourceError && (e.kind === 'signedOut' || e.kind === 'refused')) return strings.tokenRefused
       return e instanceof Error ? e.message : String(e)
     }
     host.storage.set(KEY, { url: where, token: key, hello: said, ...(via ? { via } : {}) })
@@ -234,11 +235,11 @@ export function createConnection(host: Host, routed: RoutedSource, options: Conn
         follow()
         return null
       }
-      if (!host.server?.current()) return 'Connect this computer in Settings > Mango Cloud first.'
+      if (!host.server?.current()) return strings.cloudFirst
       try {
         const access = await host.server.plannerAccess()
         // Signed in to another Mango Cloud since: moving the planner there is for the person to say.
-        if (refused !== undefined && serverUrl(access.url) !== url.value) return `This computer is signed in to another Mango Cloud now. Connect the Planner to it in Settings > Mango Cloud.`
+        if (refused !== undefined && serverUrl(access.url) !== url.value) return strings.otherCloud
         return await connect(access.url, access.token, 'mango-cloud')
       } catch (e) {
         return e instanceof Error ? e.message : String(e)
@@ -298,16 +299,16 @@ export function createConnection(host: Host, routed: RoutedSource, options: Conn
         remote?.retry()
         return null
       }
-      if (!viaMango.value) return 'Paste a new access token in Settings > Planner server.'
+      if (!viaMango.value) return strings.newToken
       renewals = 0
-      return cloud() ? renew() : 'Connect this computer in Settings > Mango Cloud first.'
+      return cloud() ? renew() : strings.cloudFirst
     },
     async rename(name) {
       const r = remote
-      if (!r) return 'Connect to a planner server first.'
+      if (!r) return strings.serverFirst
       const trimmed = name.trim()
-      if (!trimmed) return 'Type the name everyone in the space should see.'
-      if (trimmed.startsWith('@')) return 'A name does not start with @.'
+      if (!trimmed) return strings.noName
+      if (trimmed.startsWith('@')) return strings.nameWithAt
       try {
         await r.rename(trimmed)
       } catch (e) {

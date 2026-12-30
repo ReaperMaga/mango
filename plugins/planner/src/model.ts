@@ -10,7 +10,7 @@
 import { fileInfo } from './attachments.ts'
 import { calculate } from './formula.ts'
 import { compareOrder, isKey, spread, type Ordered } from './order.ts'
-import { strings as words } from './strings.ts'
+import { itemNameNow, strings as words } from './strings.ts'
 import { entriesById, isObject, isSafeKey, type Json, type JsonObject } from './patch.ts'
 import { workspaceInfo } from './workspace.ts'
 
@@ -474,7 +474,7 @@ function normalizeItemName(raw: unknown): ItemName | null {
 
 /** What this many of a collection's items are called: `note`, `notes`. */
 export function itemWord(c: Pick<Collection, 'itemName'> | null | undefined, n: number): string {
-  const name = c?.itemName
+  const name = c?.itemName && itemNameNow(c.itemName)
   return n === 1 ? name?.one ?? words.item : name?.many ?? words.items
 }
 
@@ -485,7 +485,7 @@ export function normalizeCollection(raw: unknown, meta: DocMeta): Collection {
   const r = isObject(raw) ? raw : {}
   const properties = ordered(entriesById(r.properties).filter(([id]) => id !== TITLE).map(([id, v]) => normalizeProperty(id, v)))
   let views = ordered(entriesById(r.views).map(([id, v]) => normalizeView(id, v, properties)))
-  if (!views.length) views = [normalizeView(FALLBACK_VIEW, { name: 'Table', type: 'table', order: 'V' }, properties)]
+  if (!views.length) views = [normalizeView(FALLBACK_VIEW, { name: words.template.table, type: 'table', order: 'V' }, properties)]
   const workspace = workspaceInfo(r.workspace)
   const collection: Collection = {
     ...(workspace ? { workspace } : {}),
@@ -582,12 +582,12 @@ export function storedValue(value: Value | null, property: Property): Json | und
 }
 
 /** A person nobody here knows the name of. */
-export const UNKNOWN_PERSON = 'Unknown person'
+export const unknownPerson = () => words.unknownPerson
 
-/** A value as plain text: option names, people's names, dates, `Yes` / `No`. `people`: the server's, for names as they are now. */
+/** A value as plain text: option names, people's names, dates, `Yes` / `No` in the language that shows. `people`: the server's, for names as they are now. */
 export function valueText(value: Value | null, property: Property, people: People | null = null): string {
   if (value === null) return ''
-  if (typeof value === 'boolean') return value ? 'Yes' : 'No'
+  if (typeof value === 'boolean') return value ? words.yes : words.no
   if (typeof value === 'number') return String(value)
   const name = (id: string) => property.options.find(o => o.id === id)?.name ?? ''
   if (typeof value === 'string') return isChoice(property.type) ? name(value) : value
@@ -598,7 +598,7 @@ export function valueText(value: Value | null, property: Property, people: Peopl
       const db = relatedDatabase(property)
       return ids.map(id => db?.items.get(id)?.title || (db?.items.has(id) ? words.untitled : id)).join(', ')
     }
-    return (property.type === 'person' ? ids.map(id => personName(id, property, people) ?? UNKNOWN_PERSON) : ids.map(name)).join(', ')
+    return (property.type === 'person' ? ids.map(id => personName(id, property, people) ?? unknownPerson()) : ids.map(name)).join(', ')
   }
   return formatDate(value as DateValue)
 }

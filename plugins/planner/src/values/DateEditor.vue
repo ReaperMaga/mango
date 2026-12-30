@@ -94,11 +94,11 @@ function onInputKey(e: KeyboardEvent, which: 'start' | 'end') {
 const cursor = ref(day(start.value) ?? today.value)
 const month = ref(cursor.value.slice(0, 7))
 const grid = ref<HTMLElement | null>(null)
-const first = firstWeekday()
-const names = weekdayNames(first)
+const first = computed(firstWeekday)
+const names = computed(() => weekdayNames(first.value))
 const weeks = computed(() => {
   const one = `${month.value}-01`
-  const lead = (new Date(`${one}T12:00:00Z`).getUTCDay() - first + 7) % 7
+  const lead = (new Date(`${one}T12:00:00Z`).getUTCDay() - first.value + 7) % 7
   const from = addDays(one, -lead)
   const count = Math.ceil((lead + Number(addDays(`${addMonths(month.value, 1)}-01`, -1).slice(8))) / 7)
   return Array.from({ length: count }, (_, w) => Array.from({ length: 7 }, (_, d) => addDays(from, w * 7 + d)))
@@ -126,7 +126,7 @@ function pick(d: string) {
 function onGridKey(e: KeyboardEvent) {
   const d = (e.target as HTMLElement).dataset.day
   if (!d) return
-  const weekday = (new Date(`${d}T12:00:00Z`).getUTCDay() - first + 7) % 7
+  const weekday = (new Date(`${d}T12:00:00Z`).getUTCDay() - first.value + 7) % 7
   const steps: Record<string, () => string> = {
     ArrowLeft: () => addDays(d, -1),
     ArrowRight: () => addDays(d, 1),

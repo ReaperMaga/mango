@@ -17,7 +17,8 @@ import type { PluginStorageApi } from '../host.ts'
 import { isPersonId, isPersonName, newId, type People, type Person } from '../model.ts'
 import { applyPatch, isObject, isSafeKey, type JsonObject, type PatchOp } from '../patch.ts'
 import type { DocCache } from './cache.ts'
-import { SourceError, type PlannerSource, type PresenceAt, type Present, type SourceDoc, type SourceErrorKind, type SourceOp, type SourceStatus } from './source.ts'
+import { SourceError, withMessage, type PlannerSource, type PresenceAt, type Present, type SourceDoc, type SourceErrorKind, type SourceOp, type SourceStatus } from './source.ts'
+import { strings } from './strings.ts'
 
 export const PROTOCOL = 1
 
@@ -82,7 +83,7 @@ export function serverUrl(input: string): string | null {
 }
 
 const SECOND = 1000
-const STATUS_CONNECTING: SourceStatus = { online: false, readonly: false, message: 'Connecting to the planner server…', state: 'connecting' }
+const STATUS_CONNECTING = withMessage({ online: false, readonly: false, state: 'connecting' }, () => strings.connecting)
 /** Bytes a second at the least: a large change over a slow line may take longer than a small one. */
 const SLOWEST = 50_000
 
@@ -98,9 +99,9 @@ function errorOf(status: number, answer: unknown): SourceError {
   const code = typeof error.code === 'string' && /^[a-z_]+$/.test(error.code) ? error.code : ''
   const said = typeof error.message === 'string' && error.message ? error.message : ''
   // Whoever it was: as large as this it never gets through.
-  if (status === 413) return new SourceError('invalid', said || 'That is more than the planner server takes at once.')
-  if (!code) return new SourceError('offline', `The planner server cannot be reached: something else answered (${status}).`)
-  return new SourceError(kindOfError(status, code), said || `The planner server answered ${status}.`)
+  if (status === 413) return new SourceError('invalid', said || (() => strings.tooLarge))
+  if (!code) return new SourceError('offline', () => strings.otherAnswered(status))
+  return new SourceError(kindOfError(status, code), said || (() => strings.answered(status)))
 }
 function kindOfError(status: number, code: string): SourceErrorKind {
   if (status === 401 || code === 'unauthorized') return 'signedOut'
@@ -118,7 +119,7 @@ function isDocShape(v: unknown): v is SourceDoc {
 
 function docsOf(answer: unknown): SourceDoc[] {
   const list = isObject(answer) && Array.isArray(answer.docs) ? answer.docs : null
-  if (!list) throw new SourceError('offline', 'The planner server answered something this version of the planner does not read.')
+  if (!list) throw new SourceError('offline', () => strings.unreadable)
   return (list as unknown[]).filter(isDocShape).map(d => ({
     kind: d.kind,
     id: d.id,
@@ -204,13 +205,14 @@ function checkHello(answer: unknown): RemoteHello {
   const a = isObject(answer) ? answer : {}
   const space = isObject(a.space) ? a.space : {}
   if (typeof a.protocol !== 'number' || typeof space.id !== 'string') {
-    throw new SourceError('invalid', 'That address does not answer like a planner server.')
+    throw new SourceError('invalid', () => strings.notAServer)
   }
-  if (a.protocol !== PROTOCOL) {
-    throw new SourceError('invalid', `The planner server speaks version ${a.protocol} of the protocol, this planner ${PROTOCOL}. Update the older one.`)
+  const { protocol } = a
+  if (protocol !== PROTOCOL) {
+    throw new SourceError('invalid', () => strings.otherVersion(protocol, PROTOCOL))
   }
   return {
-    protocol: a.protocol,
+    protocol,
     server: typeof a.server === 'string' ? a.server : '',
     space: { id: space.id, name: typeof space.name === 'string' && space.name ? space.name : space.id },
     role: a.role === 'write' ? 'write' : 'read',
@@ -281,9 +283,8 @@ async function request(config: RemoteConfig, fetcher: typeof fetch, timeoutMs: n
     // An answer cut off is no answer: a write it was for may have been made, and is tried again under the same id.
     text = await textOf(response, heard)
   } catch {
-    throw new SourceError('offline', abort.signal.aborted
-      ? 'The planner server did not answer in time.'
-      : 'The planner server cannot be reached.')
+    const late = abort.signal.aborted
+    throw new SourceError('offline', () => (late ? strings.noAnswer : strings.unreachable))
   } finally {
     clearTimeout(timer)
   }
@@ -291,7 +292,7 @@ async function request(config: RemoteConfig, fetcher: typeof fetch, timeoutMs: n
   try {
     answer = JSON.parse(text)
   } catch {
-    if (response.ok) throw new SourceError('offline', 'The planner server cannot be reached: a web page answered instead.')
+    if (response.ok) throw new SourceError('offline', () => strings.webPage)
   }
   if (response.ok) return answer
   throw errorOf(response.status, answer)
@@ -439,10 +440,11 @@ export class RemoteSource implements PlannerSource {
   /* ---- writing */
 
   async write(ops: readonly SourceOp[], mutationId: string): Promise<SourceDoc[]> {
-    if (this.current.state === 'signedOut') throw new SourceError('signedOut', this.current.message ?? 'The planner server does not accept the access token any more.')
-    if (this.current.readonly) {
+    const now = this.current
+    if (now.state === 'signedOut') throw new SourceError('signedOut', () => now.message ?? strings.tokenEnded)
+    if (now.readonly) {
       // Only what the server says of the token is about the change. Speaking another version, it may take it once one of them is updated.
-      throw new SourceError(this.current.online || this.readOnly ? 'refused' : 'offline', this.current.message ?? 'The planner server only lets this token read.')
+      throw new SourceError(now.online || this.readOnly ? 'refused' : 'offline', () => now.message ?? strings.tokenReads)
     }
     const sent = ops.map((op): SourceOp => {
       if (op.kind !== 'item') return op
@@ -635,20 +637,20 @@ export class RemoteSource implements PlannerSource {
     } catch (e) {
       if (e instanceof SourceError && !this.disposed) {
         // Not when it was renewed while this was under way.
-        if (e.kind === 'signedOut' && token === this.config.token) this.signedOut(e.message)
+        if (e.kind === 'signedOut' && token === this.config.token) this.signedOut(e)
         else if (e.kind === 'offline' && this.current.online) void this.probe()
       }
       throw e
     }
   }
 
-  private signedOut(message: string) {
+  private signedOut(error: SourceError) {
     const old = this.stream
     this.stream = null
     old?.abort()
     clearTimeout(this.retryTimer)
     clearTimeout(this.silence)
-    this.setStatus({ online: false, readonly: true, message, state: 'signedOut' })
+    this.setStatus(withMessage({ online: false, readonly: true, state: 'signedOut' }, () => error.message))
   }
 
   private setStatus(status: SourceStatus) {
@@ -771,11 +773,12 @@ export class RemoteSource implements PlannerSource {
       })
       if (over()) return
       if (!response.ok || !response.body) {
-        const { kind, message } = errorOf(response.status, await response.json().catch(() => null))
+        const error = errorOf(response.status, await response.json().catch(() => null))
+        const { kind } = error
         if (over()) return
         refused = kind === 'signedOut' || kind === 'refused'
-        if (kind === 'signedOut') this.signedOut(message)
-        else this.setStatus({ online: false, readonly: refused || this.readOnly, message })
+        if (kind === 'signedOut') this.signedOut(error)
+        else this.setStatus(withMessage({ online: false, readonly: refused || this.readOnly }, () => error.message))
         return
       }
       const reader = new EventReader((event, data) => {
@@ -813,12 +816,15 @@ export class RemoteSource implements PlannerSource {
         if (over()) break
         this.keepAlive(helloSeen ? this.silenceMs : this.connectMs)
       }
-      if (!over()) this.setStatus({ online: false, readonly: this.readOnly, message: 'The connection to the planner server was lost.' })
+      if (!over()) this.setStatus(withMessage({ online: false, readonly: this.readOnly }, () => strings.lost))
     } catch (e) {
       if (!over()) {
         const outdated = e instanceof SourceError && e.kind === 'invalid'
         refused = outdated
-        this.setStatus({ online: false, readonly: outdated || this.readOnly, message: e instanceof SourceError ? e.message : 'The planner server cannot be reached.', ...(outdated ? { state: 'outdated' } : {}) })
+        this.setStatus(withMessage(
+          { online: false, readonly: outdated || this.readOnly, ...(outdated ? { state: 'outdated' as const } : {}) },
+          () => (e instanceof SourceError ? e.message : strings.unreachable),
+        ))
       }
     } finally {
       const mine = !over()
@@ -857,7 +863,7 @@ export class RemoteSource implements PlannerSource {
       })
       this.refreshPeople()
     }
-    this.setStatus({ online: true, readonly: h.role !== 'write', ...(h.role !== 'write' ? { message: `Your access to ${h.space.name} is read only.` } : {}) })
+    this.setStatus(h.role === 'write' ? { online: true, readonly: false } : withMessage({ online: true, readonly: true }, () => strings.readOnlyIn(h.space.name)))
     if (this.presence) this.sayHere()
     // The server was reset, or lost what it had: everything again. So is what was only kept from before.
     if (behind) {

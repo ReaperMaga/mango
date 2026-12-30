@@ -4,10 +4,12 @@ import { usePlanner } from '../context.ts'
 import { valueOf, valueText, type Property } from '../model.ts'
 import type { Context } from './target.ts'
 import type { Table } from './draft.ts'
+import { strings } from './strings.ts'
 
 /** `placed`: it stands in a page's text, whose editor must not take its keys. */
 const props = defineProps<{ table: Table; current?: Context; placed?: boolean }>()
 const emit = defineEmits<{ leave: [] }>()
+const words = strings.table
 function onKey(e: KeyboardEvent) {
   if (!props.placed) return
   e.stopPropagation()
@@ -28,9 +30,8 @@ const groups = computed(() => [
   ...props.table.columns,
 ].filter(p => p.include && ['select','multiSelect','checkbox','status'].includes(p.type)).map(p => ({value:p.key,label:p.name})))
 const size = computed(() => {
-  const count = (n: number, word: string) => n + ' ' + word + (n === 1 ? '' : 's')
   const { rows, columns, views } = props.table
-  return [count(rows.length, 'row'), count(columns.length, 'new column'), ...(views.length ? [count(views.length, 'view')] : [])].join(' · ')
+  return words.size(rows.length, columns.length, views.length)
 })
 function previous(index: number, prop?: Property) {
   const row = props.current!.rows[index - 1]!
@@ -42,43 +43,43 @@ function previous(index: number, prop?: Property) {
   <div class="table-preview" :class="{ placed }" @keydown="onKey" @copy="placed && $event.stopPropagation()" @cut="placed && $event.stopPropagation()" @paste="placed && $event.stopPropagation()">
     <strong v-if="current">{{ table.name }}</strong>
     <div v-else class="field">
-      <Checkbox v-model="table.include" :aria-label="'Create ' + table.name" />
-      <Input v-model="table.name" :disabled="!table.include" aria-label="Database name" class="name" />
+      <Checkbox v-model="table.include" :aria-label="words.create(table.name)" />
+      <Input v-model="table.name" :disabled="!table.include" :aria-label="words.name" class="name" />
     </div>
     <template v-if="table.include">
       <component :is="placed ? 'details' : 'div'" class="parts">
       <component :is="placed ? 'summary' : 'span'" class="hint">{{ size }}</component>
       <div v-for="column in table.columns" :key="column.key" class="field">
-        <Checkbox v-model="column.include" :aria-label="'Add ' + column.name" />
-        <Input v-model="column.name" row :disabled="!column.include" aria-label="Column name" />
-        <span class="hint">{{ column.type }}{{ column.options.length ? ' · ' + column.options.join(' · ') : '' }}</span>
+        <Checkbox v-model="column.include" :aria-label="words.addColumn(column.name)" />
+        <Input v-model="column.name" row :disabled="!column.include" :aria-label="words.columnName" />
+        <span class="hint">{{ strings.types[column.type] }}{{ column.options.length ? ' · ' + column.options.join(' · ') : '' }}</span>
       </div>
       <div v-for="(view,i) in table.views" :key="i" class="field">
-        <Checkbox v-model="view.include" :aria-label="'Create view ' + view.name" />
-        <span class="view-type">{{ view.type }}</span>
-        <Input v-model="view.name" row :disabled="!view.include" aria-label="View name" />
+        <Checkbox v-model="view.include" :aria-label="words.createView(view.name)" />
+        <span class="view-type">{{ strings.views[view.type] }}</span>
+        <Input v-model="view.name" row :disabled="!view.include" :aria-label="words.viewName" />
         <template v-if="view.type === 'board'">
-          <span class="hint group">Group by</span>
-          <Select v-model="view.groupBy" row :options="groups" :disabled="!view.include" label="Group by" />
+          <span class="hint group">{{ words.groupBy }}</span>
+          <Select v-model="view.groupBy" row :options="groups" :disabled="!view.include" :label="words.groupBy" />
         </template>
       </div>
       </component>
-      <span v-if="table.rows.some(r => r.index)" class="hint">Select the updates you want. Previous values appear above each change.</span>
+      <span v-if="table.rows.some(r => r.index)" class="hint">{{ words.updates }}</span>
       <div v-if="table.rows.length" class="scroll">
         <table>
-          <thead><tr><th /><th>Title</th><th v-for="f in fields" :key="f.key">{{ f.name }}</th></tr></thead>
+          <thead><tr><th /><th>{{ words.title }}</th><th v-for="f in fields" :key="f.key">{{ f.name }}</th></tr></thead>
           <tbody>
             <tr v-for="(row,i) in table.rows" :key="i">
-              <td><Checkbox v-model="row.include" :aria-label="'Include row ' + (i+1)" /></td>
+              <td><Checkbox v-model="row.include" :aria-label="words.includeRow(i+1)" /></td>
               <td>
                 <span v-if="row.index" class="hint">{{ previous(row.index) }}</span>
-                <Input v-if="!row.index || row.title" v-model="row.title" row aria-label="Row title" />
+                <Input v-if="!row.index || row.title" v-model="row.title" row :aria-label="words.rowTitle" />
               </td>
               <td v-for="f in fields" :key="f.key">
                 <template v-if="Object.hasOwn(row.values,f.key)">
-                  <span v-if="row.index && f.original" class="hint">{{ previous(row.index, f.original) || 'Empty' }}</span>
+                  <span v-if="row.index && f.original" class="hint">{{ previous(row.index, f.original) || words.empty }}</span>
                   <Select v-if="f.type === 'person' || f.type === 'select' || f.type === 'status' || f.type === 'checkbox'" v-model="row.values[f.key]" row
-                    :label="f.name" :disabled="!f.include" :options="(f.type === 'checkbox' ? ['true','false'] : f.options).map(value => ({ value, label:f.type === 'checkbox' ? (value === 'true' ? 'Yes' : 'No') : value }))" />
+                    :label="f.name" :disabled="!f.include" :options="(f.type === 'checkbox' ? ['true','false'] : f.options).map(value => ({ value, label:f.type === 'checkbox' ? (value === 'true' ? words.yes : words.no) : value }))" />
                   <Textarea v-else-if="f.type === 'multiSelect' || row.values[f.key]?.includes('\n')" v-model="row.values[f.key]"
                     :aria-label="f.name" :disabled="!f.include" :rows="2" :grow="6" />
                   <Input v-else v-model="row.values[f.key]" row :aria-label="f.name" :disabled="!f.include" />

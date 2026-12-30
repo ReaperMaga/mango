@@ -13,9 +13,12 @@ import CollectionIcon from '../shell/CollectionIcon.vue'
 import AlsoHere from '../shell/AlsoHere.vue'
 import ConnectionNote from '../shell/ConnectionNote.vue'
 import StartScreen from '../shell/StartScreen.vue'
+import { shell } from '../shell/strings.ts'
+import { strings as main } from '../strings.ts'
 import DocumentPage from './DocumentPage.vue'
 import WorkspaceTree from './WorkspaceTree.vue'
 import { useWorkspaceActions } from './actions.ts'
+import { strings } from './strings.ts'
 
 const props = defineProps<{ node: Collection | null; recording: boolean; saving: boolean; selected: () => readonly string[] }>()
 const emit = defineEmits<{ toggleAi: [] }>()
@@ -98,27 +101,27 @@ watch(() => props.node?.id, () => { overlay.value = false })
 
 <template>
   <div ref="host" class="ws-shell" :class="{ 'is-overlay': small }">
-    <button v-if="overlay && small" class="ws-backdrop" aria-label="Close navigation" @click="changeTree(false)" />
+    <button v-if="overlay && small" class="ws-backdrop" :aria-label="strings.closeNavigation" @click="changeTree(false)" />
     <WorkspaceTree v-if="showTree" ref="treeView" :actions="actions" :active="node?.id ?? null" :recording="recording" :saving="saving"
       @home="home" @hide="changeTree(false)" @settings="settings = true" />
     <div class="ws-content">
       <header class="m-bar ws-path">
-        <component :is="IconButton" v-if="!showTree" label="Show workspace" @click="changeTree(true)"><Icon name="panel-left-open" /></component>
+        <component :is="IconButton" v-if="!showTree" :label="strings.showTree" @click="changeTree(true)"><Icon name="panel-left-open" /></component>
         <template v-if="node">
           <button v-if="parents.length" class="ws-parent" :title="parents.map(nodeName).join(' / ')" @click="open(parents.at(-1)!)">
-            <span class="m-cut">{{ parents.at(-1)!.name || 'Untitled' }}</span><Icon name="chevron-right" />
+            <span class="m-cut">{{ parents.at(-1)!.name || main.untitled }}</span><Icon name="chevron-right" />
           </button>
           <CollectionIcon :collection="node" /><span class="m-cut">{{ nodeName(node) }}</span>
         </template>
-        <span v-else>Home</span>
+        <span v-else>{{ strings.home }}</span>
         <div class="m-bar__e">
           <AlsoHere v-if="node" class="ws-here" :collection-id="node.id" />
           <component :is="Button" v-if="planner.aiEnabled?.value" :variant="node ? 'secondary' : 'ghost'" size="sm" class="ws-ask" @click="ask">
-            <Icon :name="recording ? 'audio-lines' : 'sparkles'" />{{ recording ? 'View recording' : 'Ask AI' }}
+            <Icon :name="recording ? 'audio-lines' : 'sparkles'" />{{ recording ? strings.viewRecording : strings.askAi }}
           </component>
           <component :is="IconButton" v-if="node" :class="{ 'is-starred': favorite.has(node.id) }"
-            :label="favorite.has(node.id) ? 'Remove from favorites' : 'Add to favorites'" @click="star(node.id)"><Icon name="star" /></component>
-          <component :is="IconButton" v-if="node" label="Workspace options" aria-haspopup="menu" @click="pageMenu"><Icon name="ellipsis" /></component>
+            :label="favorite.has(node.id) ? strings.unstar : strings.star" @click="star(node.id)"><Icon name="star" /></component>
+          <component :is="IconButton" v-if="node" :label="strings.options" aria-haspopup="menu" @click="pageMenu"><Icon name="ellipsis" /></component>
         </div>
       </header>
       <ConnectionNote :key="node?.id ?? ''" :collection-id="node?.id" />
@@ -129,53 +132,53 @@ watch(() => props.node?.id, () => { overlay.value = false })
           <div class="m-col m-page">
             <header class="m-page__h"><h2 class="m-h1">{{ nodeName(node) }}</h2>
               <component :is="Button" v-if="!status?.readonly" variant="primary" size="sm" @click="(e: MouseEvent) => mango.ui.contextMenu(e.currentTarget as HTMLElement, actions.newRows(node!.id))">
-                <Icon name="plus" />New<Icon name="chevron-down" />
+                <Icon name="plus" />{{ strings.new }}<Icon name="chevron-down" />
               </component>
             </header>
-            <p v-if="!children.length" class="m-second">This folder is empty.</p>
+            <p v-if="!children.length" class="m-second">{{ strings.emptyFolder }}</p>
             <button v-for="child in children" :key="child.id" class="m-row" @click="open(child)" @contextmenu.prevent="options(child, { x: $event.clientX, y: $event.clientY })">
-              <CollectionIcon :collection="child" /><span class="m-cut">{{ nodeName(child) }}</span><span class="m-row__e">{{ kindOfNode(child) }}</span>
+              <CollectionIcon :collection="child" /><span class="m-cut">{{ nodeName(child) }}</span><span class="m-row__e">{{ strings.kinds[kindOfNode(child)] }}</span>
             </button>
           </div>
         </div>
         <DocumentPage v-else-if="page?.items[0]" :key="node.id" ref="doc" :node="node" :item="page.items[0]" :actions="actions" />
         <div v-else-if="page?.status === 'error' || page?.status === 'ready'" class="ws-status">
-          {{ page.error || 'This page has no body.' }}
-          <component :is="Button" v-if="page.error" @click="store.loadItems(node.id)">Try again</component>
-          <component :is="Button" v-else-if="!status?.readonly" @click="store.createItem(node.id)">Add body</component>
+          {{ page.error || strings.noBody }}
+          <component :is="Button" v-if="page.error" @click="store.loadItems(node.id)">{{ main.retry }}</component>
+          <component :is="Button" v-else-if="!status?.readonly" @click="store.createItem(node.id)">{{ strings.addBody }}</component>
         </div>
         <PlannerSkeleton v-else />
       </template>
     </div>
 
-    <Popover v-if="icon" :anchor="icon.at" :width="274" label="Change icon" @close="icon = undefined">
+    <Popover v-if="icon" :anchor="icon.at" :width="274" :label="strings.changeIcon" @close="icon = undefined">
       <IconPicker :icon="store.collection(icon.id)?.icon || 'file-text'" @icon="changeIcon" />
     </Popover>
-    <component :is="Dialog" :open="!!moving" title="Move to" @close="moving = undefined">
-      <button class="m-row" @click="move()"><Icon name="home" />Workspace</button>
+    <component :is="Dialog" :open="!!moving" :title="strings.moveTitle" @close="moving = undefined">
+      <button class="m-row" @click="move()"><Icon name="home" />{{ strings.workspace }}</button>
       <button v-for="dest in moveOptions" :key="dest.id" class="m-row" @click="move(dest.id)">
         <CollectionIcon :collection="dest" /><span class="m-cut">{{ tree.path(dest.id).map(nodeName).join(' / ') }}</span>
         <Icon v-if="moving && tree.parent.get(moving) === dest.id" name="check" />
       </button>
     </component>
-    <component :is="Dialog" :open="trash" title="Trash" @close="trash = false">
-      <p v-if="!store.trash.value.length" class="m-second">Deleted pages, folders and databases appear here.</p>
+    <component :is="Dialog" :open="trash" :title="strings.trash" @close="trash = false">
+      <p v-if="!store.trash.value.length" class="m-second">{{ strings.trashEmpty }}</p>
       <div v-for="entry in store.trash.value" :key="entry.id" class="m-row">
         <CollectionIcon :collection="entry" /><span class="m-cut">{{ nodeName(entry) }}</span>
         <span v-if="!store.statusOf(entry.id).readonly" class="m-row__e">
-          <component :is="Button" size="sm" variant="ghost" @click="store.trashNode(entry.id, false); trash = false; open(entry)">Restore</component>
-          <component :is="IconButton" label="Delete permanently" @click="trash = false; actions.remove(entry)"><Icon name="trash-2" /></component>
+          <component :is="Button" size="sm" variant="ghost" @click="store.trashNode(entry.id, false); trash = false; open(entry)">{{ strings.restore }}</component>
+          <component :is="IconButton" :label="strings.deleteForever" @click="trash = false; actions.remove(entry)"><Icon name="trash-2" /></component>
         </span>
       </div>
     </component>
-    <component :is="Dialog" :open="settings" title="Planner settings" @close="settings = false">
+    <component :is="Dialog" :open="settings" :title="strings.settings" @close="settings = false">
       <div class="ws-setting">
-        <div class="m-grow">Planner AI<p class="m-small m-second">{{ recording ? 'Stop recording before turning this off.' : 'Show writing, database and voice tools. Each request starts only when you ask.' }}</p></div>
-        <component :is="Switch" label="Planner AI" :disabled="recording || !mango.ai" :model-value="planner.aiEnabled?.value" @update:model-value="emit('toggleAi')" />
+        <div class="m-grow">{{ strings.ai }}<p class="m-small m-second">{{ recording ? strings.aiRecording : strings.aiHint }}</p></div>
+        <component :is="Switch" :label="strings.ai" :disabled="recording || !mango.ai" :model-value="planner.aiEnabled?.value" @update:model-value="emit('toggleAi')" />
       </div>
       <div class="ws-setting">
-        <span class="m-grow">Planner server</span>
-        <component :is="Button" @click="settings = false; mango.ui.openSettings('server')">Manage connection</component>
+        <span class="m-grow">{{ shell.connection.title }}</span>
+        <component :is="Button" @click="settings = false; mango.ui.openSettings('server')">{{ strings.manageConnection }}</component>
       </div>
     </component>
   </div>

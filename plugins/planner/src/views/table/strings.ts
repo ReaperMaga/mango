@@ -1,6 +1,10 @@
 /** The table view's words. */
 
-export const strings = {
+import { table as de } from '../../i18n/de/table.ts'
+import { spoken } from '../../i18n/language.ts'
+import { table as ru } from '../../i18n/ru/table.ts'
+
+export const en = {
   grid: (name: string) => `${name || 'Untitled'} table`,
   title: 'Title',
   untitled: 'Untitled',
@@ -38,3 +42,6 @@ export const strings = {
   empty: (many: string) => `No ${many} yet`,
   notPasted: (n: number) => (n === 1 ? '1 value did not fit its column' : `${n} values did not fit their columns`),
 }
+
+export type Strings = typeof en
+export const strings = spoken<Strings>({ en, de, ru })

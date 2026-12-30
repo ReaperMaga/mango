@@ -21,7 +21,7 @@ const { Button, IconButton, Input } = mango.ui.components
 
 const property = computed(() => propertyOf(props.collection, props.condition.propertyId))
 const type = computed(() => property.value?.type ?? TITLE)
-const operators = computed<PickRow[]>(() => operatorsFor(type.value).map(o => ({ id: o, label: operatorText(o), checked: o === props.condition.operator })))
+const operators = computed<PickRow[]>(() => operatorsFor(type.value).map(o => ({ id: o, label: operatorText(o, type.value), checked: o === props.condition.operator })))
 const kind = computed(() => conditionValueKind(type.value, props.condition.operator))
 const choosing = ref(false)
 const field = ref<{ focus(): void; select(): void } | null>(null)
@@ -82,12 +82,12 @@ onMounted(() => void nextTick(() => field.value?.select()))
       <button
         type="button"
         class="btn btn--ghost btn--sm pl-cond__op"
-        :aria-label="`${shell.condition}: ${operatorText(condition.operator)}`"
+        :aria-label="`${shell.condition}: ${operatorText(condition.operator, type)}`"
         :aria-expanded="choosing"
         :data-autofocus="kind === 'none' ? '' : undefined"
         @click="choosing = !choosing"
       >
-        <span>{{ operatorText(condition.operator) }}</span><Icon name="chevron-down" class="btn__chev" />
+        <span>{{ operatorText(condition.operator, type) }}</span><Icon name="chevron-down" class="btn__chev" />
       </button>
       <component :is="IconButton" class="pl-cond__remove" :label="shell.removeFilter" @click="emit('remove')"><Icon name="trash-2" /></component>
     </div>

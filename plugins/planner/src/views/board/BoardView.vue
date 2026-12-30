@@ -63,7 +63,7 @@ const groupName = (key: string) => {
 }
 const titleOf = (id: string) => store.item(props.collection.id, id)?.title || shared.untitled
 const wordOf = (n: number) => itemWord(props.collection, n)
-const whatOf = (ids: readonly string[]) => (ids.length === 1 ? titleOf(ids[0]!) : `${ids.length} ${wordOf(ids.length)}`)
+const whatOf = (ids: readonly string[]) => (ids.length === 1 ? titleOf(ids[0]!) : strings.several(ids.length, wordOf(ids.length)))
 
 const without = (list: readonly string[], key: string) => list.filter(k => k !== key)
 function setCollapsed(key: string, on: boolean) {

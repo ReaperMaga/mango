@@ -64,5 +64,9 @@ function setProperty(e: MouseEvent) {
 @container pl-table (max-width: 480px) {
   .btn span { display: none; }
 }
+/* Longer words. */
+@container pl-table (max-width: 600px) {
+  .pl-bulk:not(:lang(en)) .btn span { display: none; }
+}
 @media (prefers-reduced-motion: reduce) { .pl-bulk { animation: none; } }
 </style>

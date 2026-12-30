@@ -8,8 +8,11 @@ import assert from 'node:assert/strict'
 import {
   applyEdit, link, onEnter, onTab, taskMarks, toggleList, toggleTask, wrap, type Edit,
 } from '../plugins/planner/src/item/markdownEdit.ts'
-import { addMonths, dateText, moment, nearDateText, readDate, sameDayIn, weekdayNames } from '../plugins/planner/src/values/dates.ts'
+import { setLanguage } from '../plugins/planner/src/i18n/language.ts'
+import { addMonths, dateText, moment, monthText, nearDateText, readDate, sameDayIn, weekdayNames } from '../plugins/planner/src/values/dates.ts'
 import { optionWords } from '../plugins/planner/src/values/optionWords.ts'
+import { normalizeCollection, normalizeItem } from '../plugins/planner/src/model.ts'
+import { parseTsv, planPaste, toTsv } from '../plugins/planner/src/views/table/clipboard.ts'
 
 /** A text with its selection written as `|` (twice for a range). */
 function at(marked: string): [text: string, start: number, end: number] {
@@ -83,8 +86,11 @@ test('task boxes are counted as they are drawn: not in code', () => {
   assert.equal(toggleTask('- [ ] a', 5), '- [ ] a')
 })
 
+/** The language's own formats, whatever this computer's region is. */
+const plainLocale = () => Object.defineProperty(globalThis, 'navigator', { value: { languages: [] }, configurable: true })
+
 test('dates as people type them', () => {
-  ;(globalThis as { document?: unknown }).document = { documentElement: { lang: 'en' } }
+  plainLocale()
   const now = moment('2026-11-25T10:00').getTime()
   const read = (t: string) => readDate(t, now)
   assert.deepEqual(read('today'), { start: '2026-11-25' })
@@ -107,6 +113,38 @@ test('dates as people type them', () => {
   assert.equal(weekdayNames(1)[0], 'Mon')
 })
 
+test('dates as people type them in German and Russian, whichever language shows', () => {
+  plainLocale()
+  const now = moment('2026-11-25T10:00').getTime()
+  const read = (t: string) => readDate(t, now)
+  try {
+    for (const language of ['en', 'de', 'ru'] as const) {
+      setLanguage(language)
+      for (const t of ['today', 'heute', 'Сегодня']) assert.deepEqual(read(t), { start: '2026-11-25' }, t)
+      for (const t of ['tomorrow', 'Morgen', 'завтра', '+1', '+1 Tag', '+1 день', '+1 д', '26.11.2026', '26.11.', '26.11', '26.11.26']) assert.deepEqual(read(t), { start: '2026-11-26' }, t)
+      for (const t of ['yesterday', 'gestern', 'вчера']) assert.deepEqual(read(t), { start: '2026-11-24' }, t)
+      for (const t of ['now', 'jetzt', 'сейчас']) assert.deepEqual(read(t), { start: '2026-11-25T10:00' }, t)
+      for (const t of ['+2w', '+2 weeks', '+2 Wochen', '+2 нед', '+2 нед.', '+2 недели', '+14 Tage', '+14 дней']) assert.deepEqual(read(t), { start: '2026-12-09' }, t)
+      assert.deepEqual(read('+3 дня'), { start: '2026-11-28' })
+      assert.deepEqual(read('1.3.2027 9:30'), { start: '2027-03-01T09:30' })
+      for (const t of ['24.12. bis 26.12.', '24.12.2026 по 26.12.2026', '2026-12-24 to 2026-12-26']) assert.deepEqual(read(t), { start: '2026-12-24', end: '2026-12-26' }, t)
+      for (const bad of ['12.24.2026', '30.02.2026', '1.2.3.4', '24.12.202', '2026-03-01 09.12', '+3 foo', 'constructor']) assert.equal(read(bad), null, bad)
+    }
+    const at = Date.parse('2026-03-01T12:00')
+    setLanguage('de')
+    assert.equal(nearDateText({ start: '2026-03-02T09:30' }, at), 'Morgen, 09:30')
+    assert.equal(monthText('2026-03'), 'März 2026')
+    assert.equal(weekdayNames(1)[0], 'Mo')
+    setLanguage('ru')
+    assert.equal(nearDateText({ start: '2026-03-02' }, at), 'Завтра')
+    assert.match(monthText('2026-03'), /^Март 2026/)
+    assert.equal(weekdayNames(1)[0], 'пн')
+    assert.deepEqual(optionWords({ name: 'Status' }), { one: 'вариант', many: 'варианты' })
+  } finally {
+    setLanguage('en')
+  }
+})
+
 test('the words for a property’s options', () => {
   const words = (name: string) => Object.values(optionWords({ name })).join(' ')
   assert.equal(words('Status'), 'status statuses')
@@ -117,4 +155,22 @@ test('the words for a property’s options', () => {
   assert.equal(words('Stage'), 'stage stages')
   assert.equal(words('Größe'), 'option options')
   assert.equal(words(''), 'option options')
+})
+
+test('a table’s checkboxes and dates survive a copy and paste in each language', () => {
+  const properties = { on: { name: 'On', type: 'checkbox', order: 'a' }, day: { name: 'Day', type: 'date', order: 'b' } }
+  const c = normalizeCollection({ name: 'C', properties }, { id: 'c', rev: 1, seq: 1, updatedAt: 0, updatedBy: null } as never)
+  const item = (id: string, values: Record<string, unknown>) => normalizeItem({ title: id, order: id, values }, { id, rev: 1, seq: 1, updatedAt: 0, updatedBy: null } as never, 'c')
+  const values = [{ on: true, day: { start: '2026-12-24T09:30' } }, { on: false, day: { start: '2026-12-24', end: '2026-12-26' } }]
+  const from = values.map((v, i) => item(`f${i}`, v)), into = values.map((_, i) => item(`t${i}`, {}))
+  try {
+    for (const language of ['en', 'de', 'ru'] as const) {
+      setLanguage(language)
+      const { changes, skipped } = planPaste(parseTsv(toTsv(from, c.properties)), into, c.properties)
+      assert.equal(skipped, 0)
+      assert.deepEqual([...changes.values()].map(v => v.values), values, language)
+    }
+  } finally {
+    setLanguage('en')
+  }
 })

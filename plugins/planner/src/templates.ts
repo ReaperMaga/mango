@@ -31,7 +31,8 @@ export interface Template { readonly id: TemplateId; readonly name: string; read
 
 const t = strings.template
 
-const SPECS: Record<TemplateId, Spec> = {
+/** In the language that shows: what is made from it keeps those words. */
+const specs = (): Record<TemplateId, Spec> => ({
   tasks: {
     icon: 'square-kanban',
     color: 'blue',
@@ -79,10 +80,17 @@ const SPECS: Record<TemplateId, Spec> = {
     properties: [],
     views: [{ name: t.table, type: 'table', show: [] }],
   },
-}
+})
 
-export const TEMPLATES: readonly Template[] = (Object.keys(SPECS) as TemplateId[])
-  .map(id => ({ id, ...strings.templates[id], icon: SPECS[id].icon }))
+export const TEMPLATES: readonly Template[] = Object.entries(specs()).map(([key, { icon }]) => {
+  const id = key as TemplateId
+  return {
+    id,
+    icon,
+    get name() { return strings.templates[id].name },
+    get description() { return strings.templates[id].description },
+  }
+})
 
 export interface NewProperty extends Pick<Property, 'name' | 'type' | 'defaultOption' | 'formula' | 'relation' | 'target' | 'field' | 'aggregate'> {
   options?: ReadonlyArray<{ id?: string; name: string; color?: Color }>
@@ -138,7 +146,7 @@ export function viewData(v: NewView, order: string): JsonObject {
 
 /** The stored properties and views of a new collection, with ids of its own. `people`: it has people to assign. */
 export function templateData(id: TemplateId, options: { people?: boolean } = {}): { icon: string; color: Color; itemName: JsonObject; properties: JsonObject; views: JsonObject } {
-  const all = SPECS[id]
+  const all = specs()[id]
   const kept = all.properties.filter(p => options.people || !p.withPeople)
   const keys = new Set(kept.map(p => p.key))
   const spec: Spec = { ...all, properties: kept, views: all.views.map(v => ({ ...v, show: v.show.filter(k => k === TITLE || keys.has(k)) })) }

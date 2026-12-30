@@ -3,6 +3,9 @@
 Keep documents, databases and transcripts together in the project workspace. Open **Planner** under **Plugins**
 with <kbd>Ctrl/⌘</kbd> <kbd>Shift</kbd> <kbd>D</kbd> or from the command palette.
 
+Planner speaks English, German and Russian and follows **Settings > General > Language**. Names a template puts into a
+new database keep the language they were made in.
+
 ## Home
 
 Choose **Home** in the sidebar to start a blank page, use the Tasks, Bug tracker or Notes template, create an

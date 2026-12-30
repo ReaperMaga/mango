@@ -371,6 +371,9 @@ mobile/              the phone app for iOS and Android (Expo SDK 58, React Nativ
   `planner` and `asset-browser` are built from their `src/`: edit there, never the built files (`main.js`, `styles.css`, and the latter's
   `viewer.js` and `model.worker.js`), then run `pnpm plugins:check` and `pnpm plugins:build` and commit them too
   (`tests/plannerBuild.test.ts` compares them). The planner's interface changes data only through `src/store.ts`.
+  Its words are in English, German and Russian: the English in each folder's `strings.ts`, the others in `src/i18n/`, read when they are shown so they follow a
+  change of language. `tests/plannerWords.test.ts` finds text written anywhere else (`node tests/plannerWords.test.ts <folder>` lists it). What a collection
+  calls its items goes through `itemWord`, and in Russian through `i18n/ru/nouns.ts`.
 - The Planner with a server (`plugins/planner/src/data/`): nothing typed may be lost. A change that cannot be sent goes to the outbox
   (`mango.data`, by `SourcePlace.key`: address, space and person) before anything else can go wrong, and only that person's connection to that
   space sends it. Only the server's own word (an answer with the protocol's `code`) takes a change back: whatever a proxy answers for a server

@@ -4,6 +4,7 @@
  */
 import { openable } from '../item/notes/links.ts'
 import { fitsRichText, parse, writeBlocks, type NodeJson } from '../item/notes/markdown.ts'
+import { strings } from './strings.ts'
 
 /** A database of the draft has no id yet: where it goes, the page names its place in the list. */
 export const draftId = (index: number) => 'draft-' + index
@@ -11,7 +12,11 @@ export const draftIndex = (id: string) => Number(/^draft-(\d+)$/.exec(id)?.[1] ?
 const indexOf = (n: NodeJson) => n.type === 'plannerDatabase' ? draftIndex(String(n.attrs?.id)) : -1
 const databaseNode = (id: string, label: string): NodeJson => ({ type: 'plannerDatabase', attrs: { id, viewId: null, label } })
 
-const refused = 'Use plain Markdown without HTML, images or Planner links.'
+/** A callout's title where the model gave none. */
+const calloutTitle = (kind: string) => {
+  const key = kind.toLowerCase()
+  return Object.hasOwn(strings.callouts, key) ? strings.callouts[key as keyof typeof strings.callouts] : kind[0]!.toUpperCase() + key.slice(1)
+}
 const isList = (n?: NodeJson) => n?.type === 'bulletList' || n?.type === 'orderedList'
 const isTask = (n?: NodeJson) => typeof n?.attrs?.checked === 'boolean'
 const textOf = (n: NodeJson): string => n.text ?? (n.content ?? []).map(textOf).join('')
@@ -30,13 +35,13 @@ function fenced(kind: string, title: string, text: string): NodeJson {
 }
 
 function inline(n: NodeJson, heading: boolean): NodeJson {
-  if (n.type === 'image') throw Error(refused)
+  if (n.type === 'image') throw Error(strings.errors.markdown)
   if (n.type !== 'text') return n
   const marks = (n.marks ?? []).filter((m) => {
     if (heading && m.type === 'bold') return false
     if (m.type !== 'link') return true
     const href = String(m.attrs?.href)
-    if (/^\s*planner:/i.test(href)) throw Error(refused)
+    if (/^\s*planner:/i.test(href)) throw Error(strings.errors.markdown)
     return openable(href) !== null
   })
   const text = marks.some(m => m.type === 'code') ? n.text!
@@ -51,7 +56,7 @@ function block(n: NodeJson, source = ''): NodeJson {
     case 'heading': {
       const own = { ...n, content: content.map(c => inline(c, n.type === 'heading')).filter(c => c.type !== 'text' || c.text) }
       // An element of its own. Within a sentence a tag is only text.
-      if (content[0]?.type === 'text' && !content[0].marks?.length && /^\s*<[a-z!/]/i.test(textOf(own))) throw Error(refused)
+      if (content[0]?.type === 'text' && !content[0].marks?.length && /^\s*<[a-z!/]/i.test(textOf(own))) throw Error(strings.errors.markdown)
       return own
     }
     case 'codeBlock': {
@@ -64,7 +69,7 @@ function block(n: NodeJson, source = ''): NodeJson {
       // GitHub's way to write a callout.
       const [first = '', ...rest] = source.split('\n').map(l => l.replace(/^ {0,3}> ?/, ''))
       const [, kind, title] = /^\[!(\w+)\][ \t]*(.*)$/.exec(first) ?? []
-      if (kind) return fenced('callout', title || kind[0]!.toUpperCase() + kind.slice(1).toLowerCase(), rest.join('\n'))
+      if (kind) return fenced('callout', title || calloutTitle(kind), rest.join('\n'))
       return { ...n, content: content.map(c => block(c)) }
     }
     case 'bulletList':
@@ -72,7 +77,7 @@ function block(n: NodeJson, source = ''): NodeJson {
       const items = content.map(item => ({ ...item, content: (item.content ?? []).map(c => block(c)) }))
       return { ...n, attrs: { ...n.attrs, loose: false }, content: items }
     }
-    case 'plannerDatabase': throw Error(refused)
+    case 'plannerDatabase': throw Error(strings.errors.markdown)
     default: return n.content ? { ...n, content: content.map(c => block(c)) } : n
   }
 }
@@ -113,7 +118,7 @@ export function documentOf(blocks: readonly (string | { database: string })[], d
   while (out[0]?.type === 'horizontalRule') out.shift()
   while (out.at(-1)?.type === 'horizontalRule') out.pop()
   const body = writeBlocks(out)
-  if (!body || !fitsRichText(body)) throw Error('The reply could not be read as a page. Edit the request or generate again.')
+  if (!body || !fitsRichText(body)) throw Error(strings.errors.notAPage)
   return body
 }
 

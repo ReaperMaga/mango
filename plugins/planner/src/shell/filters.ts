@@ -1,8 +1,8 @@
 /** Filters and sorts in words, and changing them. */
 
 import {
-  conditionValueKind, ME, newId, operatorsFor, personName, propertyOf, TITLE, UNKNOWN_PERSON, type Collection, type People, type Condition, type Filter,
-  type Operator, type Sort, type View,
+  conditionValueKind, ME, newId, operatorsFor, personName, propertyOf, TITLE, unknownPerson, type Collection, type People, type Condition, type Filter,
+  type Operator, type PropertyType, type Sort, type View,
 } from '../model.ts'
 import type { PlannerStore } from '../store.ts'
 import { strings } from '../strings.ts'
@@ -13,8 +13,12 @@ import { shell } from './strings.ts'
 export const propertyName = (c: Collection, id: string): string =>
   (id === TITLE ? shell.title : propertyOf(c, id)?.name || shell.unnamed)
 
-export const operatorText = (o: Operator): string =>
-  (o === 'nextDays' || o === 'pastDays' ? shell.daysAre[o] : strings.operators[o])
+/** `type`: of what is compared. `value`: the condition's, where the words before a number of days depend on it. */
+export function operatorText(o: Operator, type: PropertyType | typeof TITLE, value?: unknown): string {
+  if (o === 'nextDays' || o === 'pastDays') return shell.daysAre[o](typeof value === 'number' ? value : undefined)
+  const text = type === TITLE || type === 'text' || type === 'url'
+  return text && (o === 'is' || o === 'isNot') ? strings.textOperators[o] : strings.operators[o]
+}
 
 /** A condition's value in words; '' while it has none. `people`: the collection's, for names as they are now. */
 export function conditionText(c: Collection, condition: Condition, people: People | null = null): string {
@@ -26,8 +30,8 @@ export function conditionText(c: Collection, condition: Condition, people: Peopl
       return (Array.isArray(value) ? (value as readonly string[]) : []).map(id => property?.options.find(o => o.id === id)?.name ?? '').filter(Boolean).join(', ')
     case 'people':
       return (Array.isArray(value) ? (value as readonly string[]) : [])
-        .map(id => (id === ME ? shell.me : (property && personName(id, property, people)) ?? UNKNOWN_PERSON)).join(', ')
-    case 'checkbox': return value === null ? '' : value ? strings.checked.toLowerCase() : strings.unchecked.toLowerCase()
+        .map(id => (id === ME ? shell.me : (property && personName(id, property, people)) ?? unknownPerson())).join(', ')
+    case 'checkbox': return value === null ? '' : value ? shell.isChecked : shell.isUnchecked
     case 'date': return typeof value === 'string' ? dateText({ start: value.slice(0, 10) }, Date.now()) : ''
     case 'number':
       if (typeof value !== 'number') return ''

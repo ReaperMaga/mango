@@ -4,6 +4,7 @@ import type { Collection, Item } from '../../model.ts'
 import { attachment, downloadFile, fileInfo } from '../../attachments.ts'
 import { canContain, hrefFor, nodeName, pageLink, reference } from '../../workspace.ts'
 import { askCollection } from '../../shell/dialogs.ts'
+import { strings } from '../strings.ts'
 import { openable } from './links.ts'
 import type { BlockKind } from './blocks.ts'
 
@@ -13,7 +14,7 @@ export function mentions(planner: Planner, collection: Collection | undefined, q
   const matches = (s: string) => s.toLowerCase().includes(q)
   const options: BlockKind[] = []
   function add(label: string, icon: string, href?: string, hint = '') {
-    if (matches(label) && options.length < 60) options.push({ id: 'reference', label, icon, href, hint, words: label })
+    if (matches(label) && options.length < 60) options.push({ id: 'reference', label, icon, href, hint })
   }
   for (const n of store.workspace.value) add(nodeName(n), n.icon, hrefFor(n))
   const people = new Map((collection ? store.people(collection.id)?.all ?? [] : []).map(p => [p.id, p.name]))
@@ -24,7 +25,7 @@ export function mentions(planner: Planner, collection: Collection | undefined, q
       }
     }
   }
-  for (const [id, name] of people) add('@' + name, 'user-round', 'planner:person/' + id, 'Person')
+  for (const [id, name] of people) add('@' + name, 'user-round', 'planner:person/' + id, strings.person)
   for (const n of store.collections.value) {
     if (options.length >= 60) break
     for (const r of store.items(n.id).items) if (r.title) add(r.title, 'file-text', hrefFor(n, false, r.id), nodeName(n))
@@ -42,7 +43,7 @@ export function openReference(planner: Planner, href: string) {
   const ref = reference(href)
   if (ref) {
     const node = store.workspace.value.find(c => c.id === ref.id)
-    if (!node) return mango.ui.toast({ title: 'This page is unavailable in this project.' })
+    if (!node) return mango.ui.toast({ title: strings.pageUnavailable })
     planner.go({ collectionId: node.id, itemId: ref.kind === 'page' ? ref.detail : undefined, viewId: ref.kind === 'database' ? ref.detail : undefined })
     return
   }
@@ -54,7 +55,7 @@ export function openReference(planner: Planner, href: string) {
       const root = store.projectPath.value
       if (!root || /[\\:\x00-\x1f]/.test(path) || path.split(/[\\/]/).some(s => !s || s === '..' || s === '.')) throw Error()
       mango.workspace.openFile(root.replace(/[\\/]+$/, '') + '/' + path)
-    } catch { mango.ui.toast({ title: 'This file is unavailable in this project.' }) }
+    } catch { mango.ui.toast({ title: strings.fileUnavailable }) }
     return
   }
   if (href.startsWith('planner:person/')) {
@@ -62,7 +63,7 @@ export function openReference(planner: Planner, href: string) {
     const rows = store.collections.value.filter(c => c.properties.some(p => p.type === 'person' &&
       Object.hasOwn(p.people, id))).map(c => ({ label: nodeName(c), icon: c.icon, onSelect: () => planner.go({ collectionId: c.id }) }))
     const name = store.workspace.value.map(c => store.people(c.id)?.all.find(p => p.id === id)?.name).find(Boolean)
-    if (!rows.length) mango.ui.toast({ title: name || 'This person has no linked databases.' })
+    if (!rows.length) mango.ui.toast({ title: name || strings.personUnlinked })
     else void mango.ui.contextMenu({ x: window.innerWidth / 2, y: window.innerHeight / 2 }, rows)
     return
   }
@@ -74,16 +75,16 @@ export function openReference(planner: Planner, href: string) {
 export async function projectLink(planner: Planner, editor: Editor) {
   const { mango, store } = planner
   const root = store.projectPath.value
-  if (!root) return mango.ui.toast({ title: 'Open a project to link a file.' })
+  if (!root) return mango.ui.toast({ title: strings.projectFirst })
   try {
-    const [file] = await mango.files.pick({ from: root, title: 'Link to a project file' })
+    const [file] = await mango.files.pick({ from: root, title: strings.projectFile })
     if (!file || editor.isDestroyed || !editor.isEditable) return
     const prefix = root.replace(/\\/g, '/').replace(/\/?$/, '/')
     const path = file.replace(/\\/g, '/')
-    if (!path.startsWith(prefix) || root !== store.projectPath.value) return mango.ui.toast({ title: 'Choose a file inside this project.' })
+    if (!path.startsWith(prefix) || root !== store.projectPath.value) return mango.ui.toast({ title: strings.projectOutside })
     const relative = path.slice(prefix.length)
     linkText(editor, relative, 'planner:file/' + encodeURIComponent(relative))
-  } catch (e) { mango.ui.toast({ title: 'Could not link the project file.', body: String(e), kind: 'error' }) }
+  } catch (e) { mango.ui.toast({ title: strings.projectFailed, body: String(e), kind: 'error' }) }
 }
 
 /** The document limit applies to the whole item, including all its other properties. */
@@ -93,7 +94,7 @@ export function addFile(planner: Planner, editor: Editor, item: Item) {
   picker.onchange = async () => {
     const file = picker.files?.[0]
     if (!file) return
-    const warn = () => planner.mango.ui.toast({ title: 'Use a smaller file. A Planner item can hold up to 1 MB.', kind: 'error' })
+    const warn = () => planner.mango.ui.toast({ title: strings.attachTooBig, kind: 'error' })
     if (file.size > 700_000) return warn()
     try {
       const encoded = attachment(file.name, new Uint8Array(await file.arrayBuffer()))
@@ -102,7 +103,7 @@ export function addFile(planner: Planner, editor: Editor, item: Item) {
       if (editor.isDestroyed || !editor.isEditable) return
       if (info.preview) editor.chain().focus().insertContent({ type: 'image', attrs: { src: info.preview, alt: info.name } }).run()
       else linkText(editor, info.name, encoded)
-    } catch { planner.mango.ui.toast({ title: 'Could not attach the file.', kind: 'error' }) }
+    } catch { planner.mango.ui.toast({ title: strings.attachFailed, kind: 'error' }) }
   }
   picker.click()
 }
@@ -121,13 +122,13 @@ export async function makeTask(planner: Planner, node: Collection, item: Item, t
   const target = await askCollection(planner)
   if (!target) return
   const same = store.placeOf(node.id) === store.placeOf(target.id)
-  if (!same && !await mango.ui.confirm({ title: 'Copy text to another location?', body: 'The selected text and page name will go to ' + nodeName(target) + '.', confirmLabel: 'Create task' })) return
+  if (!same && !await mango.ui.confirm({ title: strings.copyOut, body: strings.copyOutBody(nodeName(target)), confirmLabel: strings.copyOutConfirm })) return
   const row = await store.createItem(target.id, {
     title: title.trim().replace(/\s+/g, ' '),
-    body: 'From ' + pageLink(node, canContain(node) ? undefined : item.id),
+    body: strings.taskFrom(pageLink(node, canContain(node) ? undefined : item.id)),
   })
   if (!row) return
-  mango.ui.toast({ title: 'Added to ' + nodeName(target), action: {
-    label: 'Open', run: () => planner.go({ collectionId: target.id, itemId: row.id }),
+  mango.ui.toast({ title: strings.addedTo(nodeName(target)), action: {
+    label: strings.open, run: () => planner.go({ collectionId: target.id, itemId: row.id }),
   } })
 }

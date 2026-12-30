@@ -17,6 +17,9 @@ import { defaultValues, groupsOf, matchesFilter, NO_GROUP, runQuery, sortItems, 
 import { convertProperty, parseNumber } from '../plugins/planner/src/convert.ts'
 import { csvCell, inferType, itemToMarkdown, parseCsv, planImport, toCsv } from '../plugins/planner/src/csv.ts'
 import { templateData, TEMPLATES } from '../plugins/planner/src/templates.ts'
+import { setLanguage } from '../plugins/planner/src/i18n/language.ts'
+import { SourceError, withMessage } from '../plugins/planner/src/data/source.ts'
+import { strings } from '../plugins/planner/src/strings.ts'
 
 const meta = (id: string) => ({ id, createdAt: 1, updatedAt: 2 })
 
@@ -316,6 +319,57 @@ test('csv: quotes, formulas and reading back', () => {
   const plan = planImport(rows, c.properties)
   assert.deepEqual(plan.properties, [])
   assert.deepEqual(plan.items, [{ title: 'one', body: 'line\n"two"', values: { status: 'todo', tags: ['x', 'y'], points: -2, ok: true } }])
+})
+
+test('csv: a file written in one language is read back in any other', () => {
+  const c = tasks()
+  const items = [item('one', { ok: true, points: 3 }, { body: 'text' }), item('two', { ok: false })]
+  try {
+    const files = (['en', 'de', 'ru'] as const).map((language) => {
+      setLanguage(language)
+      return toCsv(c, items)
+    })
+    assert.equal(new Set(files).size, 3)
+    assert.match(files[1]!, /Titel,.*,Notizen\r\n.*,Ja,/)
+    assert.match(files[2]!, /Название,.*,Заметки\r\n.*,Да,/)
+    for (const file of files) for (const language of ['en', 'de', 'ru'] as const) {
+      setLanguage(language)
+      // Into the same collection, and into a new one.
+      for (const existing of [c.properties, []]) {
+        const plan = planImport(parseCsv(file), existing)
+        const all = existing.length ? existing : plan.properties
+        const ok = all.find(p => p.name === 'OK')!
+        assert.equal(ok.type, 'checkbox')
+        assert.ok(!plan.properties.some(p => [strings.title, strings.body, 'Title', 'Body'].includes(p.name)))
+        assert.deepEqual(plan.items.map(i => [i.title, i.body, i.values[ok.id]]), [['one', 'text', true], ['two', '', undefined]])
+      }
+      assert.equal(inferType(parseCsv(file).slice(1).map(r => r[5]!)), 'checkbox')
+    }
+  } finally {
+    setLanguage('en')
+  }
+})
+
+test('language: errors and statuses that are kept follow it, what the server said does not change', () => {
+  const own = new SourceError('offline', () => strings.offline)
+  const said = new SourceError('invalid', 'Said by the server')
+  const status = withMessage({ online: false, readonly: false }, () => own.message)
+  assert.deepEqual(status, { online: false, readonly: false, message: strings.offline })
+  const english = status.message
+  try {
+    setLanguage('de')
+    assert.notEqual(status.message, english)
+    assert.equal(status.message, strings.offline)
+    assert.equal(said.message, 'Said by the server')
+    assert.equal(strings.did.deleteItems(5, 'Aufgaben'), '5 Aufgaben löschen')
+    setLanguage('ru')
+    assert.equal(strings.deletedItems(5, 'задачи'), 'Удалено: 5 задач')
+    assert.equal(strings.deletedItems(1, 'баг'), 'Удалено: баг')
+    assert.deepEqual([1, 2, 5, 21].map(n => strings.did.deleteItems(n, n === 1 ? 'задача' : 'задачи')),
+      ['удаление задачи', 'удаление 2 задач', 'удаление 5 задач', 'удаление 21 задачи'])
+  } finally {
+    setLanguage('en')
+  }
 })
 
 test('csv: new columns get the type they look like, new names an option', () => {

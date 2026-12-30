@@ -1,10 +1,13 @@
 /** Every word the planner shows, in one place. Sentence case, plain words. */
 
+import { main as de } from './i18n/de/main.ts'
+import { spoken } from './i18n/language.ts'
+import { main as ru } from './i18n/ru/main.ts'
 import type { Operator, PropertyType } from './model.ts'
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-export const strings = {
+export const en = {
   planner: 'Planner',
   noProject: 'Open a project first',
   untitled: 'Untitled',
@@ -16,9 +19,13 @@ export const strings = {
     open: 'Open planner',
     newItem: 'New item…',
     newCollection: 'New collection…',
+    newPage: 'New Planner page',
     addThread: 'Add to planner',
     server: 'Connect to a planner server…',
   },
+  savePage: 'Save as Planner page',
+  /** The name offered for a page made from a chat without a title. */
+  savedPage: 'Notes',
 
   server: {
     title: 'Planner server',
@@ -71,6 +78,16 @@ export const strings = {
   noGroup: (property: string) => `No ${property.toLowerCase()}`,
   checked: 'Checked',
   unchecked: 'Not checked',
+  /** A checkbox as text, also in an exported file: `convert.ts` reads every language's back. */
+  yes: 'Yes',
+  no: 'No',
+  /** Heads of the first and the last column of an exported file: `csv.ts` knows every language's. */
+  title: 'Title',
+  body: 'Body',
+  /** A column of an imported file that has no name. */
+  column: (n: number) => `Column ${n}`,
+  /** A person nobody here knows the name of. */
+  unknownPerson: 'Unknown person',
 
   loading: 'Loading…',
   loadFailed: 'The planner could not be read',
@@ -92,6 +109,11 @@ export const strings = {
   undoKeptBody: 'Those newer changes were kept.',
   valuesLost: (n: number) => `${n === 1 ? '1 value' : `${n} values`} could not be carried over`,
   importEmpty: 'There is nothing to import in that file.',
+  movedToTrash: 'Moved to trash',
+  folderChanged: 'This folder changed. Try duplicating it again.',
+  duplicateTooMany: 'Duplicate fewer than 20,000 pages and records at once.',
+  moveChanged: 'This changed while it was read. Try moving it again.',
+  moveTooMany: 'Move fewer than 20,000 pages and records at once.',
 
   /** What an undo entry is called ("Undo delete item"). */
   did: {
@@ -101,6 +123,12 @@ export const strings = {
     deleteItems: (n: number, word: string) => (n === 1 ? `delete ${word}` : `delete ${n} ${word}`),
     duplicate: 'duplicate',
     createCollection: 'new collection',
+    createPage: 'create page',
+    createFolder: 'create folder',
+    moveInWorkspace: 'move in workspace',
+    trash: 'move to trash',
+    restore: 'restore',
+    changeCover: 'change cover',
     editCollection: 'edit collection',
     deleteCollection: 'delete collection',
     moveCollection: 'move collection',
@@ -159,6 +187,8 @@ export const strings = {
     isEmpty: 'is empty',
     isNotEmpty: 'is not empty',
   } satisfies Record<Operator, string>,
+  /** Of a text, where a language says it another way than of an option, a date or a check mark. */
+  textOperators: { is: 'is', isNot: 'is not' },
 
   itemNames: {
     tasks: { one: 'task', many: 'tasks' },
@@ -180,4 +210,17 @@ export const strings = {
     high: 'High', medium: 'Medium', low: 'Low', critical: 'Critical', major: 'Major', minor: 'Minor',
     new: 'New', confirmed: 'Confirmed', fixing: 'Fixing', fixed: 'Fixed', edited: 'Edited',
   },
+}
+
+export type Strings = typeof en
+export const strings = spoken<Strings>({ en, de, ru })
+
+/** What Mango itself called items, in any language: a collection keeps the words it was made with. */
+const GIVEN = new Map([en, de, ru].flatMap(said => (Object.keys(en.itemNames) as (keyof Strings['itemNames'])[])
+  .map(id => [`${said.itemNames[id].one}\n${said.itemNames[id].many}`, id] as const)))
+
+/** Mango's own words for items in the language that shows; words somebody typed stay as they are. */
+export function itemNameNow(name: { one: string; many: string }): { one: string; many: string } {
+  const id = GIVEN.get(`${name.one}\n${name.many}`)
+  return id ? strings.itemNames[id] : name
 }

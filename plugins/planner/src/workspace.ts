@@ -1,5 +1,6 @@
 import type { Collection } from './model.ts'
 import { isObject, isSafeKey } from './patch.ts'
+import { strings } from './strings.ts'
 
 /** Added to existing collections so local and server stores can both open older data unchanged.
  * A page owns one ordinary item for its Markdown and chat links. Folders don't load items. */
@@ -25,7 +26,7 @@ export function workspaceInfo(value: unknown): WorkspaceInfo | undefined {
 export const isImage = (src: string) => src.length <= 800_000 && /^data:image\/(?:png|jpeg|webp|gif);base64,[a-z0-9+/]+=*$/i.test(src)
 export const kindOfNode = (node: Collection) => node.workspace?.kind ?? 'database'
 export const canContain = (node: Collection) => kindOfNode(node) !== 'database'
-export const nodeName = (node: Collection) => node.name.trim() || 'Untitled'
+export const nodeName = (node: Collection) => node.name.trim() || strings.untitled
 
 /** Keep unreachable parents (another scope, corrupt snapshots, concurrent moves) from hiding work. */
 export function treeOf(nodes: readonly Collection[]) {

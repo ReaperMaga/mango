@@ -1,5 +1,6 @@
 import { computed, ref } from 'vue'
 import type { MangoPluginApi } from '../host.ts'
+import { strings } from './strings.ts'
 
 /** One capture at a time. Stop drains outstanding text, including the final partial segment. */
 export function recording(voice: MangoPluginApi['voice'], receive: (s: string, dictating: boolean) => void, fail: (e: unknown) => void) {
@@ -34,7 +35,7 @@ export function recording(voice: MangoPluginApi['voice'], receive: (s: string, d
         desktop: !short && desktop.value,
         onText(text,source) {
           if (id !== generation || !text.trim()) return
-          const label = source === 'mic' ? 'Microphone' : 'Desktop'
+          const label = source === 'mic' ? strings.audio.from.mic : strings.audio.from.desktop
           receive(short ? text : '[' + elapsed.value + ' · ' + label + '] ' + text, short)
         },
         onError(message) {

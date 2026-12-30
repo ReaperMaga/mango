@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowR
 import { usePlanner } from '../../context.ts'
 import { parseNumber } from '../../convert.ts'
 import type { PluginMenuRow } from '../../host.ts'
+import { formatTag } from '../../i18n/language.ts'
 import { itemMenu } from '../../item/itemMenu.ts'
 import {
   isNumeric, isReadonly, itemWord, newId, operatorsFor, propertyOf, TITLE, valueOf, valueText,
@@ -776,14 +777,14 @@ function onKey(e: KeyboardEvent) {
 
 /* ---------------------------------------------------------------- the footer */
 
-const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 })
+const number = computed(() => new Intl.NumberFormat(formatTag(), { maximumFractionDigits: 6 }))
 const footer = computed(() => new Map(cols.value.map((c): [string, string] => {
   const { items, total } = props.result
   if (!c.field) return [c.id, items.length === total ? strings.count(total, wordOf(total)) : strings.countOf(items.length, total, wordOf(total))]
   const p = c.field
   if (isNumeric(p.type)) {
     const values = items.map(i => valueOf(i, p)).filter(v => typeof v === 'number')
-    return [c.id, values.length ? strings.sum(number.format(values.reduce((a, b) => a + b, 0))) : '']
+    return [c.id, values.length ? strings.sum(number.value.format(values.reduce((a, b) => a + b, 0))) : '']
   }
   if (p.type === 'checkbox' && items.length) return [c.id, strings.checkedOf(items.filter(i => valueOf(i, p) === true).length, items.length)]
   return [c.id, '']

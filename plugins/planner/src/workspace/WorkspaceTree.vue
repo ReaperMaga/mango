@@ -7,9 +7,11 @@ import { canContain, kindOfNode, nodeName } from '../workspace.ts'
 import CollectionIcon from '../shell/CollectionIcon.vue'
 import { keyLabel } from '../shell/keys.ts'
 import { shell } from '../shell/strings.ts'
+import { strings as main } from '../strings.ts'
 import Icon from '../ui/Icon.vue'
 import type { WorkspaceActions } from './actions.ts'
 import ConnectionRow from './ConnectionRow.vue'
+import { strings } from './strings.ts'
 
 const props = defineProps<{ actions: WorkspaceActions; active: string | null; recording: boolean; saving: boolean }>()
 const emit = defineEmits<{ hide: []; home: []; settings: [at: HTMLElement] }>()
@@ -57,10 +59,10 @@ const results = computed(() => {
     const page = node.workspace?.kind === 'page'
     const items = node.workspace?.kind === 'folder' ? [] : store.items(node.id).items
     if (title.toLowerCase().includes(q) || (page && items[0]?.body.toLowerCase().includes(q))) {
-      hits.push({ node, title, detail: tree.value.path(node.id).slice(0, -1).map(nodeName).join(' / ') || kindOfNode(node) })
+      hits.push({ node, title, detail: tree.value.path(node.id).slice(0, -1).map(nodeName).join(' / ') || strings.kinds[kindOfNode(node)] })
     }
     if (!page) for (const item of items) {
-      if (item.title.toLowerCase().includes(q) || item.body.toLowerCase().includes(q)) hits.push({ node, title: item.title || 'Untitled', itemId: item.id, detail: title })
+      if (item.title.toLowerCase().includes(q) || item.body.toLowerCase().includes(q)) hits.push({ node, title: item.title || main.untitled, itemId: item.id, detail: title })
       if (hits.length >= 100) break
     }
     if (hits.length >= 100) break
@@ -119,7 +121,7 @@ function drag(e: PointerEvent, node: Collection) {
       if (hit) {
         const parent = hit.edge === 'inside' ? hit.id || undefined : tree.value.parent.get(hit.id)
         const position: Position = hit.edge === 'inside' ? 'end' : hit.edge === 'before' ? { before: hit.id } : { after: hit.id }
-        if (!store.moveNode(node.id, parent, position)) mango.ui.toast({ title: 'Choose a destination in the same project and storage location.' })
+        if (!store.moveNode(node.id, parent, position)) mango.ui.toast({ title: strings.badDestination })
         else if (parent) collapsed.value.delete(parent)
       }
     }
@@ -150,48 +152,48 @@ function context(node: Collection, e: MouseEvent) {
 </script>
 
 <template>
-  <nav class="ws-nav" aria-label="Planner navigation">
+  <nav class="ws-nav" :aria-label="strings.navigation">
     <div class="m-bar ws-nav__head">
-      <Icon name="square-kanban" /><b class="m-grow">Planner</b>
-      <component :is="IconButton" label="Hide workspace" @click="emit('hide')"><Icon name="panel-left-close" /></component>
+      <Icon name="square-kanban" /><b class="m-grow">{{ main.planner }}</b>
+      <component :is="IconButton" :label="strings.hideTree" @click="emit('hide')"><Icon name="panel-left-close" /></component>
     </div>
     <div class="ws-new">
-      <component :is="Button" :variant="active === null ? 'primary' : 'secondary'" :title="newTitle" @click="create('page', inside)"><Icon name="plus" />New page</component>
-      <component :is="Button" :variant="active === null ? 'primary' : 'secondary'" aria-label="More creation options" title="More creation options" aria-haspopup="menu" @click="(e: MouseEvent) => mango.ui.contextMenu(e.currentTarget as HTMLElement, newRows(inside))"><Icon name="chevron-down" /></component>
+      <component :is="Button" :variant="active === null ? 'primary' : 'secondary'" :title="newTitle" @click="create('page', inside)"><Icon name="plus" />{{ strings.newPage }}</component>
+      <component :is="Button" :variant="active === null ? 'primary' : 'secondary'" :aria-label="strings.moreNew" :title="strings.moreNew" aria-haspopup="menu" @click="(e: MouseEvent) => mango.ui.contextMenu(e.currentTarget as HTMLElement, newRows(inside))"><Icon name="chevron-down" /></component>
     </div>
     <div class="ws-actions">
-      <button class="m-row" :aria-current="active === null ? 'page' : undefined" @click="clear(); emit('home')"><Icon name="house" /><span>Home</span></button>
-      <button ref="searchButton" class="m-row" aria-label="Search Planner" :aria-expanded="searching" @click="searching ? clear() : search()">
-        <Icon name="search" /><span>Search</span><span class="m-row__e">{{ searchKey }}</span>
+      <button class="m-row" :aria-current="active === null ? 'page' : undefined" @click="clear(); emit('home')"><Icon name="house" /><span class="m-cut">{{ strings.home }}</span></button>
+      <button ref="searchButton" class="m-row" :aria-label="strings.searchPlanner" :aria-expanded="searching" @click="searching ? clear() : search()">
+        <Icon name="search" /><span class="m-cut">{{ strings.search }}</span><span class="m-row__e">{{ searchKey }}</span>
       </button>
     </div>
     <div v-if="planner.aiEnabled?.value" class="ws-actions">
-      <button class="m-row" @click="planner.ask?.({ kind: 'new', folderId: inside })"><Icon name="sparkles" /><span>Create with AI</span></button>
-      <button class="m-row" @click="planner.ask?.({ kind: 'capture', folderId: inside })"><Icon name="audio-lines" /><span>{{ recording ? 'View recording' : 'Transcribe audio' }}</span></button>
+      <button class="m-row" @click="planner.ask?.({ kind: 'new', folderId: inside })"><Icon name="sparkles" /><span class="m-cut">{{ strings.createWithAi }}</span></button>
+      <button class="m-row" @click="planner.ask?.({ kind: 'capture', folderId: inside })"><Icon name="audio-lines" /><span class="m-cut">{{ recording ? strings.viewRecording : strings.transcribe }}</span></button>
     </div>
     <div v-if="searching" class="ws-search">
-      <component :is="Search" ref="input" v-model="query" label="Search pages and rows" @keydown.esc.stop="if (!query) { clear(); searchButton?.focus() }" @keydown.enter="results[0] && open(results[0].node, results[0].itemId)" />
+      <component :is="Search" ref="input" v-model="query" :label="strings.searchHint" @keydown.esc.stop="if (!query) { clear(); searchButton?.focus() }" @keydown.enter="results[0] && open(results[0].node, results[0].itemId)" />
     </div>
     <div ref="root" class="ws-scroll">
       <template v-if="query.trim()">
         <button v-for="r in results" :key="r.itemId ?? r.node.id" class="m-row is-two" @click="open(r.node, r.itemId)">
           <Icon :name="r.itemId ? 'file-text' : r.node.icon" /><span class="m-row__m"><span class="m-row__t"><span class="m-cut">{{ r.title }}</span></span><span class="m-row__s">{{ r.detail }}</span></span>
         </button>
-        <p v-if="!results.length" class="m-head">No matches</p>
-        <p v-if="results.length >= 100" class="m-head">First 100 matches</p>
+        <p v-if="!results.length" class="m-head">{{ strings.noMatches }}</p>
+        <p v-if="results.length >= 100" class="m-head">{{ strings.firstMatches(100) }}</p>
       </template>
       <template v-else>
         <template v-if="favorites.length">
-          <div class="m-head"><b>Favorites</b></div>
+          <div class="m-head"><b>{{ strings.favorites }}</b></div>
           <button v-for="node in favorites" :key="node.id" class="m-row" :title="nodeName(node)" @click="open(node)" @contextmenu.prevent="context(node, $event)">
             <CollectionIcon :collection="node" /><span class="m-cut">{{ nodeName(node) }}</span>
           </button>
         </template>
         <div class="m-head" data-node="" :class="{ 'is-inside': drop?.id === '' }">
-          <b class="m-grow">Workspace</b>
-          <component :is="IconButton" label="New folder" @click="create('folder')"><Icon name="folder-plus" /></component>
+          <b class="m-grow m-cut">{{ strings.workspace }}</b>
+          <component :is="IconButton" :label="strings.newFolder" @click="create('folder')"><Icon name="folder-plus" /></component>
         </div>
-        <p v-if="!rows.length" class="m-head">New pages will appear here.</p>
+        <p v-if="!rows.length" class="m-head">{{ strings.emptyTree }}</p>
         <div class="ws-tree">
           <div
             v-for="{ node, depth, branches, last } in rows" :key="node.id" class="ws-line"
@@ -209,8 +211,8 @@ function context(node: Collection, e: MouseEvent) {
               <span class="m-cut" :class="{ 'm-name': node.workspace?.kind === 'folder' }">{{ nodeName(node) }}</span>
               <span class="m-row__e"><Icon v-if="store.placeOf(node.id) !== 'local'" name="cloud" /></span>
             </button>
-            <component :is="IconButton" class="ws-more" :label="'Options for ' + nodeName(node)" aria-haspopup="menu" @click="(e: MouseEvent) => context(node,e)"><Icon name="ellipsis" /></component>
-            <component :is="IconButton" v-if="tree.children.has(node.id)" class="ws-toggle" :label="(collapsed.has(node.id) ? 'Expand ' : 'Collapse ') + nodeName(node)" :aria-expanded="!collapsed.has(node.id)" @click="toggle(node.id)">
+            <component :is="IconButton" class="ws-more" :label="strings.optionsFor(nodeName(node))" aria-haspopup="menu" @click="(e: MouseEvent) => context(node,e)"><Icon name="ellipsis" /></component>
+            <component :is="IconButton" v-if="tree.children.has(node.id)" class="ws-toggle" :label="collapsed.has(node.id) ? strings.expand(nodeName(node)) : strings.collapse(nodeName(node))" :aria-expanded="!collapsed.has(node.id)" @click="toggle(node.id)">
               <Icon :name="collapsed.has(node.id) ? 'chevron-right' : 'chevron-down'" />
             </component>
           </div>
@@ -219,8 +221,8 @@ function context(node: Collection, e: MouseEvent) {
     </div>
     <div class="ws-foot">
       <ConnectionRow :saving="saving" />
-      <button class="m-row" aria-label="Trash" @click="trash = true"><Icon name="trash-2" /><span>Trash</span><span v-if="store.trash.value.length" class="m-row__e">{{ store.trash.value.length }}</span></button>
-      <button class="m-row" @click="emit('settings', $event.currentTarget as HTMLElement)"><Icon name="settings-2" /><span>Planner settings</span></button>
+      <button class="m-row" :aria-label="strings.trash" @click="trash = true"><Icon name="trash-2" /><span class="m-cut">{{ strings.trash }}</span><span v-if="store.trash.value.length" class="m-row__e">{{ store.trash.value.length }}</span></button>
+      <button class="m-row" @click="emit('settings', $event.currentTarget as HTMLElement)"><Icon name="settings-2" /><span class="m-cut">{{ strings.settings }}</span></button>
     </div>
   </nav>
 </template>
@@ -255,7 +257,12 @@ function context(node: Collection, e: MouseEvent) {
 .is-inside { background: var(--accent-soft); border-radius: var(--radius-sm); }
 .ws-line:is(.is-before, .is-after)::after { content: ''; position: absolute; left: 8px; right: 8px; top: 0; height: 2px; background: var(--accent); pointer-events: none; }
 .ws-line.is-after::after { top: auto; bottom: 0; }
-@container planner (max-width: 930px) { .ws-nav { width: 192px; } }
+@container planner (max-width: 930px) {
+  .ws-nav { width: 192px; }
+  /* Longer words. */
+  .ws-nav:not(:lang(en)) { width: 208px; }
+  .ws-new:not(:lang(en)) :deep(.btn:first-child) { min-width: 0; padding-inline: 8px; }
+}
 @media (max-height: 700px) {
   .ws-new { padding-block: 4px 8px; }
   .ws-nav .m-row:not(.is-two) { min-height: var(--h-row); }

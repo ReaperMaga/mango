@@ -357,6 +357,8 @@ you rename or delete there, gives Unity's files their icons and highlighting, an
 project's details, a `.meta` check and a reference search.
 
 The [Planner plugin](https://github.com/ReaperMaga/mango/tree/main/plugins/planner/) opens beside your chats with **Ctrl/⌘ Shift D**.
+It speaks the language you chose for Mango: English, German or Russian. What a template puts into a new database keeps the
+language it was made in.
 Choose **Home** in Planner to start a blank page, use a template, create an empty table or import a CSV file.
 Choose **This project** or **Everywhere** to set where the new page appears. **Recently opened** lists the pages and
 databases you visited in this project. Filter by type or favorites, or use the star to pin a page in the sidebar.

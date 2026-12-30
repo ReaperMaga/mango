@@ -8,7 +8,8 @@
  */
 
 import type { People } from '../model.ts'
-import { SourceError, type PlannerSource, type SourceDoc, type SourceOp, type SourcePlace, type SourceStatus } from './source.ts'
+import { SourceError, withMessage, type PlannerSource, type SourceDoc, type SourceOp, type SourcePlace, type SourceStatus } from './source.ts'
+import { strings } from './strings.ts'
 
 export const HERE = 'local'
 export const SERVER = 'server'
@@ -51,7 +52,8 @@ export class RoutedSource implements PlannerSource {
   /* ---- places */
 
   places(): Place[] {
-    const out: Place[] = [{ id: HERE, label: this.local.label, status: this.local.status() }]
+    const { local } = this
+    const out: Place[] = [{ id: HERE, get label() { return local.label }, status: local.status() }]
     if (this.server) out.push({ id: SERVER, label: this.server.label, status: this.server.status(), key: this.server.key ?? this.server.label })
     return out
   }
@@ -67,7 +69,7 @@ export class RoutedSource implements PlannerSource {
   }
 
   statusOf(collectionId: string): SourceStatus {
-    return this.sourceOf(this.placeOfCollection(collectionId))?.status() ?? { online: false, readonly: true, message: 'Its planner server is not connected.' }
+    return this.sourceOf(this.placeOfCollection(collectionId))?.status() ?? withMessage({ online: false, readonly: true }, () => strings.notConnected)
   }
 
   /* ---- people: only the server's collections have any */
@@ -199,7 +201,8 @@ export class RoutedSource implements PlannerSource {
     const off = all.find(s => !s.online)
     const writable = all.some(s => !s.readonly)
     if (!off && writable) return ONLINE
-    return { online: !off, readonly: !writable, ...(off?.message ? { message: off.message } : {}), ...(off?.state ? { state: off.state } : {}) }
+    const status = { online: !off, readonly: !writable, ...(off?.state ? { state: off.state } : {}) }
+    return off?.message ? withMessage(status, () => off.message!) : status
   }
 
   onStatus(handler: (status: SourceStatus) => void): () => void {
@@ -226,7 +229,7 @@ export class RoutedSource implements PlannerSource {
 
   private need(place: PlaceId): PlannerSource {
     const source = this.sourceOf(place)
-    if (!source) throw new SourceError('offline', 'Its planner server is not connected.')
+    if (!source) throw new SourceError('offline', () => strings.notConnected)
     return source
   }
 
