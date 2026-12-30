@@ -67,6 +67,46 @@ const changes070: readonly WhatsNewItem[] = [
 /** Newest first. Add the entry when `expo.version` goes up: a test fails until the current version has one. */
 export const RELEASES: readonly PhoneRelease[] = [
   {
+    version: '0.11.0',
+    items: [
+      { kind: 'new', text: [
+        'Give the Orchestrator a goal: it plans small slices, builds and tests them side by side, and a second model reviews each one.',
+        'Gib dem Orchestrator ein Ziel: Er plant kleine Teile, baut und prüft sie nebeneinander, und ein zweites Modell liest jeden gegen.',
+        'Дайте Оркестратору цель: он разобьёт её на небольшие части, соберёт и проверит их параллельно, а вторая модель просмотрит каждую.',
+      ] },
+      { kind: 'new', text: [
+        'See what must be true at the end, how each point is proven, and what a run needs from you.',
+        'Sieh, was am Ende stimmen muss, womit jeder Punkt bewiesen ist und was ein Lauf von dir braucht.',
+        'Смотрите, что должно выполняться в конце, чем доказан каждый пункт и что запуску нужно от вас.',
+      ] },
+      { kind: 'new', text: [
+        'Write to a whole run or to one slice, and the planner or its builder takes it in.',
+        'Schreib dem ganzen Lauf oder einem einzelnen Teil: Der Planer oder wer daran baut richtet sich danach.',
+        'Пишите всему запуску или одной части: планировщик или её исполнитель учтёт ваши слова.',
+      ] },
+      { kind: 'new', text: [
+        'Chats keep running when you lock the phone or close Mango, and catch up when you come back.',
+        'Chats laufen weiter, wenn du das Telefon sperrst oder Mango schließt, und sind auf dem neuesten Stand, wenn du zurückkommst.',
+        'Чаты продолжают работать, когда вы блокируете телефон или закрываете Mango, и догоняют всё, когда вы возвращаетесь.',
+      ] },
+      { kind: 'new', text: [
+        'Tap the checkmark beside a finished Orchestrator run on Home to put it away.',
+        'Tippe auf der Startseite auf das Häkchen neben einem fertigen Orchestrator-Lauf, um ihn wegzuräumen.',
+        'Нажмите галочку рядом с завершённым запуском Оркестратора на главном экране, чтобы убрать его.',
+      ] },
+      { kind: 'fix', text: [
+        'Signing in to Claude Code or Codex goes on when you come back from the browser.',
+        'Die Anmeldung bei Claude Code oder Codex geht weiter, wenn du aus dem Browser zurückkommst.',
+        'Вход в Claude Code или Codex продолжается, когда вы возвращаетесь из браузера.',
+      ] },
+      { kind: 'fix', text: [
+        'Each project shows its own default model and effort, and the newest models come first.',
+        'Jedes Projekt zeigt sein eigenes Standardmodell und seinen eigenen Aufwand, und die neuesten Modelle stehen oben.',
+        'Каждый проект показывает свои модель и усилие по умолчанию, а новейшие модели стоят первыми.',
+      ] },
+    ],
+  },
+  {
     version: '0.10.0',
     items: [
       { kind: 'new', text: [
@@ -220,23 +260,7 @@ export const RELEASES: readonly PhoneRelease[] = [
  * Written ahead of the next release: when `expo.version` goes up, move these into `RELEASES` under
  * the new version (and empty this). Never shown to anyone from here.
  */
-export const UNRELEASED: readonly WhatsNewItem[] = [
-  { kind: 'new', text: [
-    'Give the Orchestrator a goal: it plans small slices, builds and tests them side by side, and a second model reviews each one.',
-    'Gib dem Orchestrator ein Ziel: Er plant kleine Teile, baut und prüft sie nebeneinander, und ein zweites Modell liest jeden gegen.',
-    'Дайте Оркестратору цель: он разобьёт её на небольшие части, соберёт и проверит их параллельно, а вторая модель просмотрит каждую.',
-  ] },
-  { kind: 'new', text: [
-    'See what must be true at the end, how each point is proven, and what a run needs from you.',
-    'Sieh, was am Ende stimmen muss, womit jeder Punkt bewiesen ist und was ein Lauf von dir braucht.',
-    'Смотрите, что должно выполняться в конце, чем доказан каждый пункт и что запуску нужно от вас.',
-  ] },
-  { kind: 'new', text: [
-    'Write to a whole run or to one slice, and the planner or its builder takes it in.',
-    'Schreib dem ganzen Lauf oder einem einzelnen Teil: Der Planer oder wer daran baut richtet sich danach.',
-    'Пишите всему запуску или одной части: планировщик или её исполнитель учтёт ваши слова.',
-  ] },
-]
+export const UNRELEASED: readonly WhatsNewItem[] = []
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/
 
