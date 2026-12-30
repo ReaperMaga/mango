@@ -15,7 +15,7 @@ Beside **Plan** is the model that builds. The row under the box has the rest:
 - **Into …**: the branch the slices land on. The current one, or **A new branch …** that leaves yours as it is.
 - **3 at once**: how many slices are in work side by side, from one to four.
 - **Full auto**, **Accept edits** or **Ask first**: what agents may do without asking you. With **Ask first**, several builders ask for permission in their chats, so expect to be needed often.
-- **…**: another model for the plan (**Planned by**), and in Full auto **Show me the plan first**. Turn that off and building starts without you.
+- **…**: which model plans (**Planned by**; **As the builder** until you choose another), and in Full auto **Show me the plan first**. Turn that off and building starts without you.
 
 Press **Plan**. If something is in the way, the page says what, with a button for it:
 

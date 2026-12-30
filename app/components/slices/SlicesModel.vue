@@ -1,14 +1,28 @@
 <script setup lang="ts">
 import { ChevronDown } from 'lucide-vue-next'
+import EffortButton from '~/components/model/EffortButton.vue'
 import ModelPicker from '~/components/model/ModelPicker.vue'
 import type { AgentId } from '~/types/chat'
+import type { ModelPickerProps } from '~/types/modelPicker'
 import type { Choice } from '~/types/slices'
 import { useModels } from '~/stores/models'
 import { useProviders } from '~/stores/providers'
 
-/** An agent with its model and effort as quiet text that opens the model picker. The slot says it. */
-const props = defineProps<{ projectPath: string; choice: Choice; label: string }>()
-const emit = defineEmits<{ change: [choice: Choice] }>()
+/**
+ * An agent with its model as quiet text that opens the model menu, and its effort beside it. The slot says the model;
+ * without one there is no button, and `toggle` opens the menu at another.
+ */
+const props = defineProps<{
+  projectPath: string
+  choice: Choice
+  label: string
+  /** The effort is its level alone: "High". */
+  short?: boolean
+  /** The effort is chosen elsewhere, or comes with another choice. */
+  noEffort?: boolean
+  follow?: ModelPickerProps['follow']
+}>()
+const emit = defineEmits<{ change: [choice: Choice]; follow: [] }>()
 const models = useModels()
 const providers = useProviders()
 const picker = ref<InstanceType<typeof ModelPicker> | null>(null)
@@ -24,10 +38,13 @@ defineExpose({ toggle: (at: HTMLElement) => picker.value?.toggle(at) })
 </script>
 
 <template>
-  <UiButton v-if="$slots.default" variant="ghost" size="sm" class="sm" :title="label" aria-haspopup="dialog" :aria-expanded="open" @click="picker?.toggle($event.currentTarget as HTMLElement)">
-    <slot /><ChevronDown class="btn__chev" aria-hidden="true" />
-  </UiButton>
-  <ModelPicker ref="picker" :where="projectPath" :agents="agents" :agent="choice.agent" :model="choice.model" :effort="choice.effort" @pick="pick" @effort="effort => emit('change', { ...choice, effort })" @open="o => (open = o)" />
+  <template v-if="$slots.default">
+    <UiButton variant="ghost" size="sm" class="sm" :title="open ? undefined : label" aria-haspopup="menu" :aria-expanded="open" @click="picker?.toggle($event.currentTarget as HTMLElement)">
+      <slot /><ChevronDown class="btn__chev" aria-hidden="true" />
+    </UiButton>
+    <EffortButton v-if="!noEffort" :where="projectPath" :agent="choice.agent" :model="choice.model" :effort="choice.effort" :short="short" @pick="effort => emit('change', { ...choice, effort })" />
+  </template>
+  <ModelPicker ref="picker" :where="projectPath" :agents="agents" :agent="choice.agent" :model="choice.model" :follow="follow" @pick="pick" @follow="emit('follow')" @open="o => (open = o)" />
 </template>
 
 <style scoped>

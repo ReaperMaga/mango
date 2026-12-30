@@ -6,6 +6,7 @@ import type { SliceRun, SliceSettings } from '~/types/slices'
 import { LIMITS } from '~/slices/contract'
 import { branchFrom, setupProblem, validBranch } from '~/slices/view'
 import { call } from '~/composables/useBackend'
+import { useEffortLevels } from '~/composables/effortLevels'
 import { useSlices } from '~/stores/slices'
 import { useOrchestrator } from '~/stores/orchestrator'
 import { useWorkspace } from '~/stores/workspace'
@@ -17,7 +18,7 @@ const emit = defineEmits<{ history: [] }>()
 const slices = useSlices()
 const ws = useWorkspace()
 const orch = useOrchestrator()
-const { t, full, model } = useSliceWords(() => props.run.projectPath)
+const { t, real, chosen, full, model } = useSliceWords(() => props.run.projectPath)
 const uid = useId()
 const page = slicePage(props.run.id)
 const path = computed(() => props.run.projectPath)
@@ -87,6 +88,21 @@ const atOnce = computed<MenuItem[]>(() => Array.from({ length: LIMITS.atOnce }, 
 })))
 const planner = ref<{ toggle(at: HTMLElement): void }>()
 const more = ref<{ $el: HTMLElement } | null>(null)
+const plannerChoice = computed(() => settings.value.planner ?? settings.value.builder)
+const asBuilder = computed(() => ({ name: t('slices.setup.plannerSame'), now: full(settings.value.builder), on: !settings.value.planner }))
+const plannerEffort = useEffortLevels(() => ({ where: path.value, ...plannerChoice.value }), effort => set({ planner: { ...plannerChoice.value, effort } }))
+const plannerLevels = ref<{ showAt(x: number, y: number): void } | null>(null)
+/** Who plans, and how hard it thinks, are rows of the menu behind this button. Each opens a menu where that one was, which gives the button the focus back. */
+function fromMore(show: (button: HTMLElement) => void) {
+  const button = more.value?.$el.querySelector('button')
+  button?.focus({ preventScroll: true })
+  if (button) show(button)
+}
+const choosePlanner = () => fromMore(button => planner.value?.toggle(button))
+const choosePlannerEffort = () => fromMore((button) => {
+  const at = button.getBoundingClientRect()
+  plannerLevels.value?.showAt(at.right - 304, at.bottom + 4)
+})
 /** What its agents may do without asking. Nobody answers an approval in an environment, so there is nothing to choose there. */
 const MODES = ['auto', 'edits', 'ask'] as const satisfies readonly PermissionMode[]
 const modes = computed<MenuItem[]>(() => MODES.map((mode): MenuItem => ({
@@ -97,8 +113,8 @@ const earlier = computed(() => orch.archivedFor(path.value).length + slices.earl
 const menu = computed<MenuItem[]>(() => [
   // Without full rights the plan always waits: then there is nothing to choose.
   ...(settings.value.mode === 'auto' ? [{ label: t('slices.setup.askFirst'), hint: t('slices.setup.askFirstHint'), check: 'checkbox' as const, checked: settings.value.askFirst, onSelect: () => set({ askFirst: !settings.value.askFirst }) }] : []),
-  { label: t('slices.setup.planner'), aside: settings.value.planner ? full(settings.value.planner) : t('slices.setup.plannerSame'), onSelect: () => { if (more.value) planner.value?.toggle(more.value.$el) } },
-  ...(settings.value.planner ? [{ label: t('slices.setup.plannerSame'), onSelect: () => set({ planner: null }) }] : []),
+  { label: t('slices.setup.planner'), aside: settings.value.planner ? chosen(settings.value.planner) : t('slices.setup.plannerSame'), onSelect: choosePlanner },
+  ...(settings.value.planner && plannerEffort.rows.value.length ? [{ label: t('chat.effort.title'), aside: plannerEffort.word.value, onSelect: choosePlannerEffort }] : []),
 ])
 </script>
 
@@ -109,9 +125,11 @@ const menu = computed<MenuItem[]>(() => [
       <SlicesComposer ref="box" v-model="goal" v-model:attachments="files" v-model:busy="busy" tall :project-path="path" :label="t('slices.setup.title')" :placeholder="t('slices.say.goal')" :maxlength="LIMITS.words" :disabled="starting" @submit="start">
         <template v-if="run.source" #status><OrchestratorSource :key="run.source.id" class="su__src" :source="run.source" /></template>
         <template #left>
-          <SlicesModel :project-path="path" :choice="settings.builder" :label="`${t('slices.setup.builder')}: ${full(settings.builder)}`" @change="builder => set({ builder })">
-            <UiAgentIcon :agent="settings.builder.agent" /><span class="m-cut">{{ full(settings.builder) }}</span>
-          </SlicesModel>
+          <div class="su__who">
+            <SlicesModel :project-path="path" :choice="settings.builder" :label="`${t('slices.setup.builder')}: ${full(settings.builder)}`" @change="builder => set({ builder })">
+              <UiAgentIcon :agent="settings.builder.agent" /><span class="m-cut su__model">{{ chosen(settings.builder) }}</span>
+            </SlicesModel>
+          </div>
         </template>
         <template #send><UiButton v-if="!problem" class="su__go" variant="primary" size="sm" :loading="starting" @click="start">{{ t('slices.setup.plan') }}</UiButton></template>
       </SlicesComposer>
@@ -120,7 +138,9 @@ const menu = computed<MenuItem[]>(() => [
         <UiButton variant="primary" size="sm" :loading="solving" @click="solve">{{ t(`slices.solve.${problem}`) }}</UiButton>
       </div>
       <div class="su__o">
-        <SlicesModel :project-path="path" :choice="settings.reviewer" :label="full(settings.reviewer)" @change="reviewer => set({ reviewer })"><span class="m-cut">{{ t('slices.setup.reviewer', { model: model(settings.reviewer) }) }}</span></SlicesModel>
+        <div class="su__who">
+          <SlicesModel :project-path="path" :choice="settings.reviewer" :label="full(settings.reviewer)" @change="reviewer => set({ reviewer })"><span class="m-cut">{{ t('slices.setup.reviewer', { model: model(real(settings.reviewer)) }) }}</span></SlicesModel>
+        </div>
         <UiMenu v-if="into" class="su__into" :items="intoItems" :width="304" :label="t('slices.setup.intoLabel')">
           <template #default="{ toggle, open }"><UiButton variant="ghost" size="sm" :title="into" aria-haspopup="menu" :aria-expanded="open" @click="toggle"><span class="m-cut">{{ t('slices.setup.into', { branch: into }) }}</span><ChevronDown class="btn__chev" aria-hidden="true" /></UiButton></template>
         </UiMenu>
@@ -133,7 +153,8 @@ const menu = computed<MenuItem[]>(() => [
         <UiMenu ref="more" class="su__more" :items="menu" :width="304" placement="bottom-end" :label="t('slices.more')">
           <template #default="{ toggle, open }"><UiIconButton :label="t('slices.more')" aria-haspopup="menu" :aria-expanded="open" @click="toggle"><Ellipsis /></UiIconButton></template>
         </UiMenu>
-        <SlicesModel ref="planner" :project-path="path" :choice="settings.planner ?? settings.builder" :label="t('slices.setup.planner')" @change="p => set({ planner: p })" />
+        <SlicesModel ref="planner" :project-path="path" :choice="plannerChoice" :follow="asBuilder" :label="t('slices.setup.planner')" @change="p => set({ planner: p })" @follow="set({ planner: null })" />
+        <UiMenu ref="plannerLevels" class="su__at" :items="plannerEffort.rows.value" :width="304" :label="t('chat.effort.title')" />
       </div>
       <p class="su__n m-small" :class="trouble ? 'is-fail' : 'm-quiet'" :role="trouble ? 'alert' : undefined">{{ trouble || note }}</p>
       <UiButton v-if="earlier" class="su__e" variant="ghost" size="sm" @click="emit('history')">{{ t('slices.earlier') }} · {{ earlier }}</UiButton>
@@ -170,9 +191,17 @@ const menu = computed<MenuItem[]>(() => [
 /* Its text starts where the text in the box does. */
 .su__o { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; padding: 8px 8px 0 16px; }
 .su__o > * { max-width: 100%; }
+/* A model and its effort belong together. */
+.su__who { display: flex; min-width: 0; }
+/* As in a chat: the model is what is read first. */
+.su__model { color: var(--fg); }
+@container box (max-width: 520px) { .su__who { --effort-text: none; --effort-word: block; } }
+/* In a narrow pane they stand over the box's buttons. */
+@container box (max-width: 400px) { .su__who { flex-basis: 100%; } }
 .su__into { min-width: 0; }
 .su__into > .btn { max-width: 100%; }
 .su__more { margin-left: auto; }
+.su__at { position: absolute; }
 .su__e { margin: 0 0 0 16px; color: var(--fg-muted); }
 .su__n { min-height: 24px; margin: 0; padding: 4px 24px 0; text-wrap: pretty; overflow-wrap: anywhere; }
 </style>

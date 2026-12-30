@@ -245,6 +245,7 @@ async function onLoginExit(code: number | null) {
   const now = await props.refresh()
   if (login.value !== 'verifying') return
   if (code === 0 && now?.loggedIn) {
+    models.forget(props.agent)
     await closeLogin()
     void usage.refresh(props.agent, true, 'local')
     return
@@ -289,6 +290,7 @@ async function signOut() {
   try {
     await releaseAgents(p => p.agent === props.agent)
     await call('agent_logout', { agent: props.agent })
+    models.forget(props.agent)
     confirming.value = false
     await props.refresh()
     void focusState()

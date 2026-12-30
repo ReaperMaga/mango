@@ -1,36 +1,37 @@
 <script setup lang="ts">
-import { Check, CornerUpLeft, Download, Gauge, KeyRound, MessageSquareShare, Search, Settings2 } from 'lucide-vue-next'
+import { CornerUpLeft } from 'lucide-vue-next'
+import ModelMenu from './ModelMenu.vue'
 import { useWorkspace } from '~/stores/workspace'
 import { useModels } from '~/stores/models'
 import { useProviders } from '~/stores/providers'
-import { useAgentCalls } from '~/stores/agentCalls'
 import { useOverlay } from '~/composables/useOverlay'
 import { isEnvPath } from '~/utils/envPath'
-import { findModels, manyModels, markWords, modelGroups, type ListedModel } from '~/utils/modelGroups'
-import { AGENTS, EFFORT_LABELS, cliOf, isProvider, type AgentId, type AgentModel } from '~/types/chat'
+import { atControl, atRow, besideMenu, opensUp, roomAt, type Box, type MenuGroup, type MenuRow } from '~/utils/menuLayout'
+import { pointerPath } from '~/utils/menuPointer'
+import { typeAhead } from '~/utils/menuTyping'
+import { manyModels, modelGroups, modelMatches, type ListedModel } from '~/utils/modelGroups'
+import { effortName } from '~/utils/effort'
+import { AGENTS, cliOf, isProvider, type AgentId, type AgentModel } from '~/types/chat'
 import type { ModelPickerProps } from '~/types/modelPicker'
 
 /**
  * The one place a model is chosen: the composer, the defaults for new chats (Settings, a project, an environment), the
- * Orchestrator's team and Ask Mango all open this. The agents stand on the left, the models of the one in view on the
- * right with what they are for, and under them the effort of the chosen model. Looking at an agent (the pointer rests on
- * it, or the arrows do) picks nothing; a model picked stays open for its effort, and picking it again closes.
+ * Orchestrator and Ask Mango all open this. It is a plain menu of agents, and beside it the menu of one agent's models:
+ * of the agent in use at first, then of whichever is pointed at. Looking at an agent picks nothing.
  *
- * Typing searches every agent's models. Up and Down move, Left and Right change sides, Escape clears the search, then closes.
+ * One of the two menus is in front: it has the marked row and takes the keys. Up and Down move, Right goes into the models
+ * and Left back, Enter chooses, letters go to the search field (or to the row that begins with them), Escape clears the
+ * search, then closes.
  *
- * Teleported to <body> with fixed coordinates over (or under) the control that asked for it. Its size never depends on
- * what it shows, so nothing moves while the agents are compared.
+ * Both are teleported to <body> with fixed coordinates. They grow away from the control and never change sides while open.
  */
-const props = withDefaults(defineProps<ModelPickerProps>(), { effort: null })
+const props = defineProps<ModelPickerProps>()
 const emit = defineEmits<{
   pick: [agent: AgentId, model: string]
-  effort: [effort: string | null]
   /** Leave it all to the defaults (`follow`). */
   follow: []
-  /** "Ask another agent": write `/ask <agent> ` into the message. */
-  ask: [agent: AgentId]
-  /** Show the context reading. */
-  context: []
+  /** A row was chosen, also the one in use already; `keys`: with the keys (as UiMenu's). The focus is back by then. */
+  chosen: [keys: boolean]
   /** Settings were opened from here: what stands over them should go. */
   leave: []
   open: [open: boolean]
@@ -40,30 +41,53 @@ const { t } = useI18n()
 const ws = useWorkspace()
 const models = useModels()
 const providers = useProviders()
-const calls = useAgentCalls()
 
-/** What the right side shows: an agent's models, the way back to the defaults, or whom to ask. */
-type View = AgentId | 'follow' | 'ask'
 const open = ref(false)
-const view = ref<View>('claude')
-const query = ref('')
-/** The search field was asked for; a long list has it from the start. */
-const finding = ref(false)
 useOverlay(() => open.value)
-
-const searching = computed(() => !!query.value.trim())
-const viewed = computed(() => (view.value === 'follow' || view.value === 'ask' ? null : view.value))
 
 /* ---------- the agents ---------- */
 
+const FOLLOW = 'follow'
 /** Why nothing of this agent can run here: its CLI is not on this computer, or no key is saved. */
 function missing(id: AgentId): 'install' | 'key' | null {
   const info = ws.agents.find(a => a.id === cliOf(id))
   if (info && !info.installed && !isEnvPath(props.where)) return 'install'
   return isProvider(id) && providers.loaded && !providers.ready(id) ? 'key' : null
 }
-const missingText = (id: AgentId) => ({ install: t('chat.run.notInstalled'), key: t('chat.picker.noKey') }[missing(id)!])
-const cantPick = (id: AgentId) => !!missing(id) || !!props.blocked?.(id)
+
+function agentRow(id: AgentId): MenuRow {
+  const current = !props.follow?.on && id === props.agent
+  const row = { id, name: AGENTS[id].name, agent: id, current, title: isProvider(id) ? t('chat.run.via', { agent: AGENTS.claude.name }) : undefined }
+  const why = missing(id)
+  if (!why) return { ...row, aside: current ? models.name(id, props.model, props.where) : undefined, opens: true }
+  if (props.noSettings) return { ...row, aside: t(why === 'install' ? 'chat.run.notInstalled' : 'agents.providers.noKey'), disabled: true }
+  return { ...row, aside: t(`chat.picker.${why}`), run: () => openSettings(id, why) }
+}
+const agentRows = computed<MenuRow[]>(() => {
+  if (!open.value) return []
+  const { follow } = props
+  return [
+    ...(follow ? [{
+      id: FOLLOW, icon: CornerUpLeft, name: follow.name ?? t('settings.projects.default'), hint: t('chat.picker.now', { value: follow.now }),
+      checked: follow.on, run: () => { if (!follow.on) emit('follow') },
+    }] : []),
+    ...props.agents.map(agentRow),
+  ]
+})
+const agentGroups = computed<MenuGroup[]>(() => [{ rows: agentRows.value }])
+function openSettings(id: AgentId, why: 'install' | 'key') {
+  ws.openSettings('agents', why === 'install' ? cliOf(id) : id)
+  emit('leave')
+}
+
+/* ---------- the models of one agent ---------- */
+
+/** `byItself`: the model the agent runs when none is chosen, whose row says "Default" where that has no row of its own. */
+interface ModelRow extends MenuRow { listed: ListedModel; byItself: boolean }
+
+/** The agent whose models are open. */
+const shown = ref<AgentId | null>(null)
+const query = ref('')
 
 function listOf(id: AgentId): AgentModel[] {
   const list = props.list?.(id) ?? models.list(id, props.where)
@@ -72,596 +96,434 @@ function listOf(id: AgentId): AgentModel[] {
     ? [...list, { id: props.model, label: models.label(id, props.model, props.where) }]
     : list
 }
-const groupsOf = (id: AgentId) => modelGroups(id, listOf(id))
-const isChosen = (id: AgentId, model: string) => !props.follow?.on && id === props.agent && model === props.model
-const levelName = (level: string) => (EFFORT_LABELS[level] ? t(`chat.effort.levels.${level}`) : level)
+/** What the agent's "Default" is now: as a setting further up decides it, else what the CLI runs by itself, when it said so. */
+function defaultHint(id: AgentId, m: AgentModel): string {
+  const set = props.defaults?.(id)
+  const model = set && set.model !== 'default' ? set.model : m.runs
+  if (!model) return m.hint ?? t('chat.models.configured', { agent: AGENTS[id].name })
+  return t('chat.picker.now', { value: [models.label(id, model, props.where), set?.effort && effortName(set.effort)].filter(Boolean).join(' · ') })
+}
+function modelRows(id: AgentId): Array<{ head?: string; rows: ModelRow[] }> {
+  const list = listOf(id)
+  const own = list.find(m => m.id === 'default')
+  // Known: "Default" is no row of its own, the model it runs says so.
+  const runs = !props.ownDefault && list.some(m => m.id === own?.runs) ? own?.runs : undefined
+  const disabled = !!props.blocked?.(id)
+  const inUse = (model: string) => !props.follow?.on && id === props.agent && props.model === model
+  const row = (listed: ListedModel, older?: boolean): ModelRow => {
+    const { model: m, name, provider, vendor, free } = listed
+    const byItself = m.id === runs
+    const hint = m.id === 'default' ? defaultHint(id, m) : m.hint
+    const chosen = inUse(m.id)
+    const checked = chosen || (byItself && inUse('default'))
+    return {
+      id: m.id, name, listed, byItself, checked, disabled,
+      // Its provider's heading stands over the others only. That row has a second line, so "Free" leaves the first to the name.
+      hint: provider ? (byItself ? [provider, free && t('chat.picker.free')].filter(Boolean).join(' · ') : undefined) : older ? undefined : hint,
+      aside: [vendor, free && !byItself && t('chat.picker.free'), props.kept?.(id) === m.id && !checked && t('chat.picker.kept'), byItself && t('chat.models.default')].filter(Boolean).join(' · '),
+      // Only what the row does not say, and the whole name of a model that has nothing but its id: a long one is cut.
+      title: provider || !hint ? m.id : older ? hint : undefined,
+      // Chosen already: nothing to say, and whoever listens would start the effort over.
+      run: () => { if (!chosen) emit('pick', id, m.id) },
+    }
+  }
+  return modelGroups(id, runs ? list.filter(m => m !== own) : list, runs)
+    .map(g => ({ head: g.older ? t('chat.picker.older') : g.head, rows: g.models.map(m => row(m, g.older)) }))
+}
+const groups = computed(() => (open.value && shown.value ? modelRows(shown.value) : []))
+const found = computed(() => groups.value.map(g => ({ ...g, rows: g.rows.filter(r => modelMatches(r.listed, query.value)) })).filter(g => g.rows.length))
+const modelsFound = computed(() => found.value.flatMap(g => g.rows))
+const count = computed(() => groups.value.reduce((n, g) => n + g.rows.filter(r => r.id !== 'default').length, 0))
+const search = computed(() => (manyModels(count.value) ? t('chat.picker.search', { n: count.value }) : undefined))
 
 /** Agents whose CLI is being asked for its models. */
 const reading = reactive(new Set<AgentId>())
 function refresh(id: AgentId) {
-  if (missing(id)) return
-  const job = props.refresh ? props.refresh(id) : models.refresh(id, props.where)
+  const job = props.refresh ? props.refresh(id) : models.refresh(id, props.where, true)
   if (!job) return
   reading.add(id)
   void job.finally(() => reading.delete(id))
 }
-
-/* ---------- the rows ---------- */
-
-interface Row {
-  key: string
-  name: string
-  hint?: string
-  /** Quiet words at the end. */
-  end?: string
-  title?: string
-  checked: boolean
-  off?: boolean
-  mark?: AgentId
-  run: () => void
-}
-interface Section { key: string; head?: string; mark?: AgentId; end?: string; rows: Row[] }
-
-function modelRow(id: AgentId, { model: m, name, provider, vendor, free }: ListedModel, found = false): Row {
-  const stands = m.id === 'default' ? props.defaults?.(id) : null
-  const hint = stands && stands.model !== 'default'
-    ? t('chat.picker.now', { value: [models.label(id, stands.model, props.where), stands.effort && levelName(stands.effort)].filter(Boolean).join(' · ') })
-    : m.hint ?? (m.id === 'default' ? t('chat.models.configured', { agent: AGENTS[id].name }) : undefined)
-  const checked = isChosen(id, m.id)
-  return {
-    key: `${id} ${m.id}`,
-    name,
-    hint,
-    end: [vendor, found && provider, free && t('chat.picker.free'), !checked && props.kept?.(id) === m.id && t('chat.picker.kept')].filter(Boolean).join(' · '),
-    title: provider ? m.id : hint,
-    checked,
-    off: cantPick(id),
-    run: () => {
-      // Its row (and the search field) goes: what it needs has the focus next.
-      if (missing(id)) { show(id); void nextTick(toList); return }
-      if (checked) close(true)
-      else emit('pick', id, m.id)
-    },
-  }
-}
-
-const sections = computed<Section[]>(() => {
-  if (searching.value) {
-    // The agent in view first: that is where the search began.
-    const order = [...new Set([viewed.value ?? props.agent, ...props.agents])].filter(id => props.agents.includes(id))
-    return order.map(id => ({
-      key: id,
-      head: AGENTS[id].name,
-      mark: id,
-      end: missing(id) ? missingText(id) : props.note?.(id),
-      rows: findModels(AGENTS[id].name, groupsOf(id), query.value).map(m => modelRow(id, m, true)),
-    })).filter(s => s.rows.length)
-  }
-  if (view.value === 'follow') {
-    return [{ key: 'follow', rows: [{
-      key: 'follow', name: t('chat.picker.follow'), hint: props.follow ? t('chat.picker.now', { value: props.follow.now }) : undefined, checked: !!props.follow?.on,
-      run: () => { props.follow?.on ? close(true) : emit('follow') },
-    }] }]
-  }
-  if (view.value === 'ask') {
-    return [{ key: 'ask', rows: calls.callable(props.where).map(a => ({
-      key: `ask ${a.id}`, name: a.name, mark: a.id, checked: false, title: isProvider(a.id) ? t('chat.run.via', { agent: AGENTS.claude.name }) : undefined,
-      run: () => { close(); emit('ask', a.id) },
-    })) }]
-  }
-  const id = view.value
-  return groupsOf(id).map((g, i) => ({ key: g.head ?? String(i), head: g.head, end: g.head && String(g.models.length), rows: g.models.map(m => modelRow(id, m)) }))
+const note = computed(() => {
+  const id = shown.value
+  if (!id) return undefined
+  return props.blocked?.(id) ?? (reading.has(id) && !count.value ? t('chat.picker.reading') : props.note?.(id))
 })
-const rows = computed(() => sections.value.flatMap(s => s.rows))
-/** OpenCode's rows and whom to ask are one line each: there is nothing more to say about them. */
-const twoLines = (row: Row) => !!row.hint && !searchedOpenCode(row)
-const searchedOpenCode = (row: Row) => row.key.startsWith('opencode ')
-/** How many models match, by agent. */
-const counts = computed(() => (searching.value ? Object.fromEntries(sections.value.map(s => [s.key, s.rows.length])) as Partial<Record<AgentId, number>> : null))
 
-const heading = computed(() => (searching.value ? t('chat.picker.all')
-  : view.value === 'follow' ? t('settings.projects.default')
-    : view.value === 'ask' ? t('chat.run.askWhom') : AGENTS[view.value].name))
-const under = computed(() => {
-  if (searching.value) return rows.value.length ? t('chat.picker.matches', { n: rows.value.length }, rows.value.length) : t('chat.picker.noMatch')
-  const id = viewed.value
-  if (!id) return ''
-  return [
-    isProvider(id) && t('chat.run.via', { agent: AGENTS.claude.name }),
-    missing(id) ? missingText(id) : props.blocked?.(id) ?? props.note?.(id),
-  ].filter(Boolean).join(' · ')
-})
-const field = computed(() => searching.value || finding.value || (!!viewed.value && manyModels(listOf(viewed.value).length)))
-const waits = computed(() => !searching.value && !!viewed.value && reading.has(viewed.value) && rows.value.length < 2)
+/* ---------- which menus are open, and which is in front ---------- */
 
-/* ---------- the effort of the chosen model ---------- */
+const AGENTS_WIDTH = 264
+const MODELS_WIDTH = 304
 
-/** What "Default" stands for where a setting further up decides it. */
-const stands = computed(() => (props.model === 'default' ? props.defaults?.(props.agent) ?? null : null))
-const ran = computed(() => stands.value?.model ?? props.model)
-const efforts = computed(() => models.efforts(props.agent, ran.value, props.where))
-/** The level it runs at when none is chosen, when that is known. */
-const preset = computed(() => stands.value?.effort ?? models.find(props.agent, ran.value, props.where)?.defaultEffort ?? null)
-const level = computed(() => props.effort ?? preset.value)
-const levels = computed(() => efforts.value.map(value => ({ value, label: levelName(value) })))
-/** The level under the pointer says what it means before it is chosen. */
-const looked = ref<string | null>(null)
-const effortTitle = computed(() => (props.follow?.on ? t('chat.effort.title') : t('chat.picker.effortFor', {
-  model: props.model === 'default' ? t('chat.picker.defaultOf', { agent: AGENTS[props.agent].name }) : models.label(props.agent, props.model, props.where),
-})))
-const effortHint = computed(() => {
-  if (props.follow?.on) return t('chat.picker.effortFollows')
-  if (!efforts.value.length) return t('chat.picker.noLevels')
-  const l = looked.value ?? level.value
-  if (!l) return t('chat.effort.configured', { agent: AGENTS[props.agent].name })
-  const hint = EFFORT_LABELS[l] ? t(`chat.effort.hints.${l}`) : levelName(l)
-  return l === preset.value ? t('chat.picker.isDefault', { hint }) : hint
-})
-function setEffort(l: string) {
-  const next = l === preset.value ? null : l
-  if (next !== props.effort) emit('effort', next)
-}
-/** The button goes once it is pressed: the levels have the focus then. */
-function useDefault() {
-  emit('effort', null)
-  void nextTick(() => {
-    const inputs = panel.value?.querySelectorAll<HTMLInputElement>('.mp__levels input')
-    ;([...inputs ?? []].find(i => i.checked) ?? inputs?.[0] ?? list.value)?.focus()
-  })
-}
-function lookAt(e: PointerEvent) {
-  looked.value = (e.target as HTMLElement).closest('label')?.querySelector('input')?.value ?? null
-}
-
-/* ---------- where it is ---------- */
-
-const uid = useId()
-const panel = ref<HTMLElement | null>(null)
-const list = ref<HTMLElement | null>(null)
-const search = ref<{ focus: () => void } | null>(null)
-const action = ref<{ $el: HTMLElement } | null>(null)
+const agentMenu = ref<InstanceType<typeof ModelMenu> | null>(null)
+const modelMenu = ref<InstanceType<typeof ModelMenu> | null>(null)
+const front = ref<'agents' | 'models'>('agents')
+const agentMark = ref<string | null>(null)
+const modelMark = ref<string | null>(null)
+/** The models came in with the agents. */
+const isFirst = ref(false)
 let anchor: HTMLElement | null = null
-const GAP = 4
-const MARGIN = 8
-const WIDTH = 568
-const HEIGHT = 508
-const FOOT = 104
-/** Less than this and it would be all edges: then it goes over its control instead of beside it. */
-const LEAST = 380
-const pos = ref<Record<string, string>>({})
-const up = ref(true)
+/** What gets the focus back. */
+let origin: HTMLElement | null = null
 
-/** Over its control where there is room (the composer sits low), else under it; left edges together, or right ones at the window's edge. */
-function place() {
-  const r = anchor?.getBoundingClientRect()
-  if (!r) return
-  const vw = window.innerWidth
-  const vh = window.innerHeight
-  const want = Math.min(HEIGHT - (props.noEffort ? FOOT : 0), vh - MARGIN * 2)
-  const above = r.top - GAP - MARGIN
-  const below = vh - r.bottom - GAP - MARGIN
-  up.value = above >= want || above >= below
-  const height = Math.min(want, Math.max(up.value ? above : below, Math.min(LEAST, want)))
-  const top = up.value ? r.top - GAP - height : r.bottom + GAP
-  const width = Math.min(WIDTH, vw - MARGIN * 2)
-  const left = r.left + width > vw - MARGIN ? r.right - width : r.left
-  pos.value = {
-    width: `${width}px`,
-    height: `${height}px`,
-    left: `${Math.max(MARGIN, Math.min(left, vw - width - MARGIN))}px`,
-    top: `${Math.max(MARGIN, Math.min(top, vh - height - MARGIN))}px`,
-  }
+/** The row that opened the models stays marked, quieter while they are in front. */
+function bringFront(menu: 'agents' | 'models') {
+  front.value = menu
+  if (menu === 'agents') modelMark.value = null
+  else agentMark.value = shown.value
 }
+/** The one in use, or the first. */
+const chosen = (rows: MenuRow[]) => (rows.find(r => r.checked || r.current) ?? rows[0])?.id ?? null
 
-/* ---------- the row the arrows are on ---------- */
-
-const cur = ref<string | null>(null)
-const at = computed(() => rows.value.findIndex(r => r.key === cur.value))
-const rowId = (i: number) => `${uid}-row-${i}`
-const active = computed(() => (at.value >= 0 ? rowId(at.value) : undefined))
-function setCur(i: number, scroll = false) {
-  cur.value = rows.value[i]?.key ?? null
-  if (!scroll) return
-  void nextTick(() => {
-    if (i <= 0) list.value?.scrollTo({ top: 0 })
-    else document.getElementById(rowId(i))?.scrollIntoView({ block: 'nearest' })
-  })
-}
-const home = () => Math.max(0, rows.value.findIndex(r => r.checked))
-
-/* ---------- doing ---------- */
-
-const tabId = (v: View) => `${uid}-tab-${v}`
-const tabs = computed<View[]>(() => [...(props.follow ? ['follow' as const] : []), ...props.agents])
-/** The one the Tab key reaches: the one in view, or the choice in use while whom to ask is shown. */
-const railStop = computed<View>(() => (tabs.value.includes(view.value) ? view.value : props.follow?.on ? 'follow' : props.agent))
-
-/** Puts an agent (or another side) in view; nothing is picked. */
-function show(v: View, focusTab = false) {
-  if (v !== view.value || query.value || finding.value) {
-    view.value = v
-    query.value = ''
-    finding.value = false
-    cur.value = null
-    list.value?.scrollTo({ top: 0 })
-    if (v === 'ask') void calls.refresh() // who can be asked depends on sign-ins, which may have changed
-    else if (v !== 'follow') refresh(v)
-  }
-  if (focusTab) void nextTick(() => document.getElementById(tabId(v))?.focus())
-}
-function toList() {
-  if (viewed.value && missing(viewed.value) && !searching.value) { action.value ? action.value.$el.focus() : toRail(); return }
-  list.value?.focus({ preventScroll: true })
-  if (at.value < 0) setCur(home(), true)
-}
-async function toSearch() {
-  finding.value = true
-  await nextTick()
-  search.value?.focus()
-}
-function activate(i: number) {
-  const row = rows.value[i]
-  if (!row) return
-  cur.value = row.key
-  // An agent that only waits (this chat's own is at work) says so under its name; a missing one shows what it needs.
-  if (!row.off || missing(row.key.split(' ')[0] as AgentId)) row.run()
-}
-/** Every agent is asked for its models at the first search of an opening. */
-let asked = false
-watch(query, () => {
-  if (!open.value) return
-  if (searching.value && !asked) { asked = true; props.agents.forEach(refresh) }
-  setCur(searching.value ? 0 : -1, true)
-})
-
-function close(refocus = false) {
-  if (!open.value) return
-  clearTimeout(dwell)
-  open.value = false
-  emit('open', false)
-  if (refocus) anchor?.focus()
-}
 /** The control that opened it closes it. */
-function toggle(control: HTMLElement) {
-  if (open.value) { close(); return }
+async function toggle(control: HTMLElement) {
+  if (open.value) { leave(document.activeElement === control ? control : origin); return }
   void providers.load()
   anchor = control
-  view.value = props.follow?.on ? 'follow' : props.agent
-  query.value = ''
-  finding.value = asked = false
-  looked.value = cur.value = null
-  place()
+  const here = document.activeElement
+  origin = here instanceof HTMLElement && here !== document.body ? here : control
   open.value = true
   emit('open', true)
-  if (viewed.value) refresh(viewed.value)
-  void nextTick(() => {
-    list.value?.focus({ preventScroll: true })
-    setCur(home(), true)
-  })
+  front.value = 'agents'
+  agentMark.value = chosen(agentRows.value)
+  await nextTick()
+  if (!open.value) return
+  place()
+  agentMenu.value?.focus()
+  // Another model of the same agent is what is wanted most: its models are there from the start.
+  const current = agentRows.value.find(r => r.current)
+  isFirst.value = !!current?.opens && hasRoom()
+  if (isFirst.value) await enterModels(current!.id as AgentId)
 }
-function openSettings(id?: AgentId) {
+function close() {
+  if (!open.value) return
+  rest()
+  open.value = false
+  shown.value = drawn = wanted = null
+  query.value = ''
+  agentsAt.value = modelsAt.value = up.value = null
+  emit('open', false)
+}
+function leave(to = origin) {
   close()
-  ws.openSettings('agents', id && (isProvider(id) && missing(id) === 'install' ? cliOf(id) : id))
-  emit('leave')
+  ;(to?.isConnected ? to : anchor)?.focus({ preventScroll: true })
 }
 defineExpose({ toggle, close })
+onBeforeUnmount(close)
 
-/* ---------- pointer ---------- */
+/** The agent whose models are drawn and in their place. */
+let drawn: AgentId | null = null
+async function showModels(id: AgentId) {
+  if (shown.value === id) return
+  closeModels()
+  shown.value = id
+  refresh(id)
+  await nextTick()
+  if (shown.value !== id) return
+  place()
+  await nextTick()
+  if (shown.value !== id) return
+  modelMenu.value?.show(modelsFound.value.find(r => r.checked)?.id)
+  drawn = id
+}
+function closeModels() {
+  if (!shown.value) return
+  const hadFocus = modelMenu.value?.hasFocus()
+  shown.value = drawn = modelsAt.value = null
+  query.value = ''
+  isFirst.value = false
+  bringFront('agents')
+  if (hadFocus) agentMenu.value?.focus()
+}
+/** Into the models: they take the keys. */
+async function enterModels(id: AgentId) {
+  rest()
+  wanted = id
+  await showModels(id)
+  if (shown.value !== id || wanted !== id) return
+  modelMark.value = chosen(modelsFound.value)
+  bringFront('models')
+  modelMenu.value?.focus()
+}
+/** Back to the agent. Its models stay, unless they lie over the agents. */
+function leaveModels() {
+  if (isOver) closeModels()
+  bringFront('agents')
+  agentMenu.value?.focus()
+}
 
-let dwell: ReturnType<typeof setTimeout> | undefined
-let over: View | null = null
-let last: { x: number; y: number } | null = null
-/** Resting on an agent shows it. On the way to the right side the pointer may cross others: those wait longer. */
-function onRail(e: PointerEvent, v: View) {
-  const dx = last ? e.clientX - last.x : 0
-  const dy = last ? Math.abs(e.clientY - last.y) : 1
-  last = { x: e.clientX, y: e.clientY }
-  if (v === over || e.pointerType === 'touch') return
-  over = v
-  clearTimeout(dwell)
-  if (!searching.value) dwell = setTimeout(() => show(v, !!(document.activeElement as HTMLElement | null)?.closest('[role="tab"]')), dx > dy * 0.6 ? 280 : 60)
-}
-function offRail() {
-  clearTimeout(dwell)
-  over = last = null
-}
-function pressTab(v: View) {
-  clearTimeout(dwell)
-  show(v, true)
-}
+/* ---------- where they stand ---------- */
 
-function onDocDown(e: PointerEvent) {
-  const to = e.target as Node
-  if (!panel.value?.contains(to) && !anchor?.contains(to)) close()
+/** Decided once for each opening. */
+const up = ref<boolean | null>(null)
+const agentsAt = ref<Box | null>(null)
+const modelsAt = ref<Box | null>(null)
+let isOver = false
+/** The control's place when the menus were last put to it. */
+let anchorAt = ''
+const win = () => ({ width: window.innerWidth, height: window.innerHeight })
+const hasRoom = () => !!agentsAt.value && besideMenu(agentsAt.value, MODELS_WIDTH, win()) !== null
+
+function place() {
+  const menu = agentMenu.value
+  if (!anchor || !menu) return
+  const control = anchor.getBoundingClientRect()
+  anchorAt = `${control.left} ${control.top}`
+  up.value ??= opensUp(control, menu.fit(Infinity), win())
+  const size = { width: AGENTS_WIDTH, height: menu.fit(roomAt(control, up.value, win())) }
+  const at = agentsAt.value = atControl(control, size, up.value, win())
+  const row = shown.value && menu.edges(shown.value)
+  if (!row || !modelMenu.value) return
+  const { over, ...box } = atRow(at, { top: at.top + row.top, bottom: at.top + row.bottom }, up.value, MODELS_WIDTH, win(), modelMenu.value.fit)
+  isOver = over
+  modelsAt.value = box
+}
+/** The edge next to the control is the one that is held. The width is there before the place: how high the rows are depends on it. */
+const styleOf = (box: Box | null, width: number) => (box ? {
+  left: `${box.left}px`,
+  width: `${box.right - box.left}px`,
+  ...(up.value ? { bottom: `${window.innerHeight - box.bottom}px` } : { top: `${box.top}px` }),
+} : { width: `min(${width}px, calc(100vw - 16px))` })
+
+/** Where the marked model stands in the window. */
+const markTop = () => {
+  const edges = modelMark.value !== null && modelsAt.value ? modelMenu.value?.edges(modelMark.value) : null
+  return edges ? modelsAt.value!.top + edges.top : null
+}
+/** Models (or agents) arrived while it is open: the marked row stays marked, and where it was as far as the list allows. */
+watch([agentRows, groups], async () => {
+  if (up.value === null) return
+  if (!agentRows.value.some(r => r.id === agentMark.value)) agentMark.value = chosen(agentRows.value)
+  if (shown.value && !agentRows.value.some(r => r.id === shown.value && r.opens)) closeModels()
+  const id = drawn === shown.value ? drawn : null
+  const was = id && markTop()
+  if (id && modelMark.value !== null) {
+    const rows = modelsFound.value
+    // "Default" may have become the row of the model it runs.
+    modelMark.value = (rows.find(r => r.id === modelMark.value) ?? rows.find(r => r.byItself && modelMark.value === 'default'))?.id ?? chosen(rows)
+  }
+  await nextTick()
+  if (!open.value) return
+  place()
+  await nextTick()
+  if (!id || shown.value !== id) return
+  const now = markTop()
+  if (typeof was === 'number' && now !== null) modelMenu.value?.scrollBy(now - was)
+  // The search field may have come, or gone, with them.
+  if (modelMenu.value?.hasFocus() || document.activeElement === document.body) modelMenu.value?.focus()
+})
+
+function onAgentsScroll() {
+  if (shown.value) place()
 }
 /** The chat may scroll under it while its agent writes: it stays by its control, and goes only with it. */
 function onViewport(e: Event) {
-  if (e.type === 'scroll' && panel.value?.contains(e.target as Node)) return
-  // Fields inside lose focus too; only the window's own blur counts.
-  if (e.type === 'blur' && e.target !== window) return
-  if (e.type === 'blur' || !anchor?.isConnected) close()
-  else place()
+  if (e.type === 'blur') {
+    // Fields inside lose focus too; only the window's own blur counts.
+    if (e.target === window) leave()
+    return
+  }
+  const at = anchor?.getBoundingClientRect()
+  if (!anchor?.isConnected || !at || at.bottom < 0 || at.top > window.innerHeight) { close(); return }
+  if (e.type === 'scroll' && anchorAt === `${at.left} ${at.top}`) return
+  place()
+  if (e.type === 'resize' && shown.value && isOver) closeModels()
 }
+const isInside = (to: EventTarget | null) => to instanceof Node && [agentMenu.value?.el, modelMenu.value?.el, anchor].some(x => x?.contains(to))
+const onDocDown = (e: Event) => { if (!isInside(e.target)) close() }
+/** The keys go where the focus is: once that is somewhere else, this is over. */
+const onFocus = (e: FocusEvent) => { if (!isInside(e.target)) close() }
 watch(open, (now) => {
   const set = now ? 'addEventListener' : 'removeEventListener'
-  document[set]('pointerdown', onDocDown as EventListener, true)
+  document[set]('pointerdown', onDocDown, true)
+  document[set]('focusin', onFocus as EventListener, true)
+  document[set]('pointermove', onMove as EventListener, true)
+  window[set]('keydown', onKey as EventListener, true)
   for (const type of ['scroll', 'resize', 'blur']) window[set](type, onViewport, true)
-})
-onBeforeUnmount(() => close())
+  path = pointerPath()
+}, { flush: 'sync' })
+
+/* ---------- pointer ---------- */
+
+/** How long the pointer rests on an agent before its models open. */
+const REST = 100
+/** How long it may stand still on its way to open ones. */
+const PAUSE = 200
+let timer: ReturnType<typeof setTimeout> | undefined
+/** The row whose models show, or will after the rest. */
+let wanted: string | null = null
+let path = pointerPath()
+const rest = () => clearTimeout(timer)
+const onMove = (e: PointerEvent) => path.moved({ x: e.clientX, y: e.clientY, t: e.timeStamp }, !!(e.movementX || e.movementY))
+/** The models of the agent on a row; a row without any has none beside it. */
+const showOf = (row: MenuRow) => { row.opens ? void showModels(row.id as AgentId) : closeModels() }
+
+function point(row: MenuRow) {
+  agentMark.value = row.id
+  bringFront('agents')
+  if (wanted === row.id) return
+  wanted = row.id
+  rest()
+  timer = setTimeout(() => showOf(row), REST)
+}
+function overAgents(row: MenuRow | null, e: PointerEvent) {
+  if (!row || path.still || e.pointerType === 'touch') return
+  const box = modelMenu.value?.el?.getBoundingClientRect()
+  if (!box || row.id === shown.value || !path.leadsTo(box)) { point(row); return }
+  // On the way to the models: the agents that are crossed do nothing, unless the pointer stops on one.
+  rest()
+  wanted = null
+  timer = setTimeout(() => { point(row); rest(); showOf(row) }, PAUSE)
+}
+/** Off the agents on the way to the models: the one crossed last is not what was meant. */
+function offAgents() {
+  if (shown.value && !wanted) rest()
+}
+function overModels(row: MenuRow | null, e: PointerEvent) {
+  if (path.still || e.pointerType === 'touch') return
+  rest()
+  wanted = shown.value
+  if (row) modelMark.value = row.disabled ? null : row.id
+  bringFront('models')
+}
+function press(row: MenuRow, byKeys: boolean) {
+  if (row.disabled) return
+  if (row.opens) {
+    if (byKeys) { void enterModels(row.id as AgentId); return }
+    rest()
+    wanted = agentMark.value = row.id
+    showOf(row)
+    return
+  }
+  // The focus is back first: whoever hears of the choice may move it on.
+  leave()
+  row.run?.()
+  if (row.checked !== undefined) emit('chosen', byKeys)
+}
 
 /* ---------- keyboard ---------- */
 
-/** Focus goes round inside while it is open. */
-function onTab(e: KeyboardEvent) {
-  const all = [...panel.value!.querySelectorAll<HTMLElement>('button, input, [tabindex="0"]')]
-    .filter(x => x.tabIndex >= 0 && x.offsetParent && !(x instanceof HTMLInputElement && x.type === 'radio' && !x.checked && panel.value!.querySelector('input:checked')))
-  const edge = e.shiftKey ? all[0] : all.at(-1)
-  const here = document.activeElement
-  // The levels are one stop, whichever of them has the focus.
-  const isLevel = (x?: Element | null) => x instanceof HTMLInputElement && x.type === 'radio'
-  if (here !== edge && !(isLevel(here) && isLevel(edge))) return
-  e.preventDefault()
-  ;(e.shiftKey ? all.at(-1) : all[0])?.focus()
+const PAGE = 9
+const typed = typeAhead()
+
+/** Marks a row by the keys. An agent's models stand beside it, as when it is pointed at; where they would cover the agents they wait for Enter. */
+function go(row?: MenuRow) {
+  if (!row) return
+  if (front.value === 'models') {
+    modelMark.value = row.id
+    modelMenu.value?.reveal(row.id)
+    modelMenu.value?.focus()
+    return
+  }
+  rest()
+  wanted = agentMark.value = row.id
+  agentMenu.value?.reveal(row.id)
+  hasRoom() ? showOf(row) : closeModels()
+  agentMenu.value?.focus()
+}
+/** The first match is marked; with nothing typed, the chosen row. */
+async function onQuery(text: string) {
+  query.value = text
+  const rows = modelsFound.value
+  modelMark.value = text.trim() ? rows[0]?.id ?? null : chosen(rows)
+  bringFront('models')
+  await nextTick()
+  modelMenu.value?.show(text.trim() ? undefined : modelMark.value ?? undefined)
 }
 
+/** Heard before anyone else: Escape here must not reach the pane, which would stop the agent. */
 function onKey(e: KeyboardEvent) {
-  if (e.isComposing) return
-  const here = document.activeElement as HTMLElement
-  const k = e.key
-  if (k === 'Escape') {
-    // Escape here is the picker's; it must not reach the pane, which would stop the agent.
-    e.stopPropagation()
-    e.preventDefault()
-    if (query.value) { query.value = ''; void nextTick(toList) }
-    else close(true)
-    return
-  }
-  if (k === 'Tab') { onTab(e); return }
-  if (e.ctrlKey || e.metaKey || e.altKey) return
-  const input = here instanceof HTMLInputElement && here.type !== 'radio'
-  if (k.length === 1 && k !== ' ' && !input) {
-    // A letter typed anywhere lands in the search.
-    e.preventDefault()
-    query.value += k
-    void toSearch()
-    return
-  }
-  const step = { ArrowDown: 1, ArrowUp: -1 }[k]
-  const tab = here.closest<HTMLElement>('[role="tab"]')
-  const inList = here === list.value || here === panel.value
-  const n = rows.value.length
-  let done = true
-  if (tab) {
-    const i = tabs.value.indexOf(railStop.value)
-    const to = step ? (i + step + tabs.value.length) % tabs.value.length : k === 'Home' ? 0 : k === 'End' ? tabs.value.length - 1 : -1
-    if (to >= 0) show(tabs.value[to]!, true)
-    else if (k === 'ArrowRight' || k === 'Enter' || k === ' ') toList()
-    else done = false
-  } else if (inList || input) {
-    if (step && inList && step < 0 && at.value <= 0 && field.value) { setCur(-1); search.value?.focus() }
-    else if (step && input && !query.value) toList()
-    else if (step) { if (n) setCur(at.value < 0 ? home() : (at.value + step + n) % n, true) }
-    else if (k === 'Enter' || (k === ' ' && inList)) activate(at.value)
-    else if (k === 'ArrowLeft' && (inList || !query.value)) toRail()
-    else if (inList && (k === 'Home' || k === 'End')) setCur(k === 'Home' ? 0 : n - 1, true)
-    else if (inList && k === 'Backspace' && query.value) void toSearch()
-    else done = false
-  } else if (k === 'ArrowLeft' && here === action.value?.$el) toRail()
-  else done = false
-  if (done) e.preventDefault()
+  if (!useKey(e)) return
+  e.preventDefault()
+  e.stopPropagation()
 }
-function toRail() {
-  document.getElementById(tabId(railStop.value))?.focus()
+/** True when the key was used here; the others go on to the field that has the focus, or to the app. */
+function useKey(e: KeyboardEvent): boolean {
+  if (e.isComposing) return false
+  if (e.key === 'Tab') { leave(); return false }
+  if (e.ctrlKey || e.metaKey || e.altKey) return false
+  const inModels = front.value === 'models'
+  const rows: MenuRow[] = inModels ? modelsFound.value : agentRows.value
+  const at = rows.findIndex(r => r.id === (inModels ? modelMark : agentMark).value)
+  const row = rows[at]
+  const searched = inModels && !!query.value
+  const enter = () => { if (!e.repeat && row) press(row, true) }
+  switch (e.key) {
+    case 'ArrowDown': go(rows[(at + 1) % rows.length]); return true
+    case 'ArrowUp': go(rows.at(at < 0 ? -1 : at - 1)); return true
+    case 'PageDown': go(rows[Math.min(rows.length - 1, at + PAGE)]); return true
+    case 'PageUp': go(rows[Math.max(0, at - PAGE)]); return true
+    case 'Home': case 'End':
+      if (searched) return false
+      go(rows.at(e.key === 'Home' ? 0 : -1))
+      return true
+    case 'ArrowRight':
+      if (!inModels && row?.opens) { void enterModels(row.id as AgentId); return true }
+      return !searched
+    case 'ArrowLeft':
+      if (searched) return false
+      if (inModels) leaveModels()
+      return true
+    case 'Escape':
+      if (searched) void onQuery('')
+      else if (shown.value && isOver) leaveModels()
+      else leave()
+      return true
+    case 'Enter': enter(); return true
+  }
+  if (e.key.length > 1 && e.key !== 'Backspace') return false
+  // Typing goes to the search field that is there.
+  if (search.value) {
+    if (!modelMenu.value?.hasFocus()) modelMenu.value?.focus()
+    return false
+  }
+  if (e.key === ' ' && !typed.typing(e.timeStamp)) enter()
+  else if (e.key.length === 1) go(rows[typed.find(e.key, e.timeStamp, rows.map(r => r.name), at)])
+  return true
 }
 </script>
 
 <template>
   <Teleport to="body">
-    <div
-      v-if="open"
-      ref="panel"
-      class="pop mp"
-      :class="{ 'is-up': up }"
-      role="dialog"
-      :aria-label="t(noEffort ? 'chat.picker.titleModel' : 'chat.picker.title')"
-      tabindex="-1"
-      data-own-escape
-      :style="pos"
-      @keydown="onKey"
-    >
-      <div class="mp__rail">
-        <div class="mp__tabs" role="tablist" aria-orientation="vertical" :aria-label="t('chat.picker.agents')" @pointerleave="offRail">
-          <button
-            v-if="follow"
-            :id="tabId('follow')"
-            type="button"
-            class="m-row"
-            role="tab"
-            :aria-selected="!searching && view === 'follow'"
-            :aria-controls="`${uid}-view`"
-            :tabindex="railStop === 'follow' ? 0 : -1"
-            :class="{ 'is-none': searching }"
-            @pointermove="onRail($event, 'follow')"
-            @click="pressTab('follow')"
-          >
-            <CornerUpLeft aria-hidden="true" /><span class="m-cut">{{ t('settings.projects.default') }}</span>
-            <span class="m-row__e"><span v-if="follow.on && !searching" class="mp__on"><Check aria-hidden="true" /><span class="sr-only">{{ t('chat.picker.inUse') }}</span></span></span>
-          </button>
-          <button
-            v-for="id in agents"
-            :id="tabId(id)"
-            :key="id"
-            type="button"
-            class="m-row"
-            role="tab"
-            :class="{ 'is-two': missing(id), 'is-off': missing(id), 'is-none': counts && !counts[id] }"
-            :aria-selected="!searching && view === id"
-            :aria-controls="`${uid}-view`"
-            :tabindex="railStop === id ? 0 : -1"
-            @pointermove="onRail($event, id)"
-            @click="pressTab(id)"
-          >
-            <UiAgentIcon :agent="id" />
-            <span class="m-row__m"><span class="m-cut mp__name">{{ AGENTS[id].name }}</span><span v-if="missing(id)" class="m-row__s">{{ missingText(id) }}</span></span>
-            <span class="m-row__e tabular">
-              <template v-if="counts">{{ counts[id] }}</template>
-              <span v-else-if="id === agent && !follow?.on" class="mp__on"><Check aria-hidden="true" /><span class="sr-only">{{ t('chat.picker.inUse') }}</span></span>
-            </span>
-          </button>
-        </div>
-        <div v-if="asks || context || !noSettings" class="mp__more">
-          <button v-if="context" type="button" class="m-row" @click="close(); emit('context')"><Gauge aria-hidden="true" /><span class="m-cut">{{ t('chat.context.name') }}</span><span class="m-row__e tabular">{{ context }}</span></button>
-          <button v-if="asks" type="button" class="m-row m-row--end0" :class="{ 'is-on': view === 'ask' && !searching }" :title="t('chat.run.askHint')" @click="show('ask'); toList()"><MessageSquareShare aria-hidden="true" /><span class="m-cut">{{ t('chat.run.ask') }}</span></button>
-          <button v-if="!noSettings" type="button" class="m-row m-row--end0" :title="t('chat.run.settingsHint')" @click="openSettings()"><Settings2 aria-hidden="true" /><span class="m-cut">{{ t('chat.run.settings') }}</span></button>
-        </div>
-      </div>
-
-      <div class="mp__pane">
-        <div :id="`${uid}-view`" class="mp__view" role="tabpanel" :aria-labelledby="`${uid}-name`">
-          <div class="mp__head">
-            <div>
-              <h2 :id="`${uid}-name`">{{ heading }}</h2>
-              <p class="m-small m-cut" aria-live="polite" :title="under || undefined">{{ under }}</p>
-            </div>
-            <UiIconButton v-if="!field" :label="t('chat.picker.searchTip')" @click="toSearch"><Search /></UiIconButton>
-          </div>
-          <UiSearch
-            v-if="field"
-            ref="search"
-            v-model="query"
-            class="mp__find"
-            :label="t('chat.picker.search')"
-            role="combobox"
-            aria-expanded="true"
-            aria-autocomplete="list"
-            :aria-controls="`${uid}-list`"
-            :aria-activedescendant="active"
-          />
-          <div v-if="viewed && !searching && missing(viewed)" class="mp__say">
-            <p>{{ missing(viewed) === 'key' ? t('chat.picker.needsKey') : t('chat.picker.install', { agent: AGENTS[cliOf(viewed)].name }) }}</p>
-            <UiButton v-if="!noSettings" ref="action" size="sm" @click="openSettings(viewed)"><component :is="missing(viewed) === 'key' ? KeyRound : Download" aria-hidden="true" />{{ t(missing(viewed) === 'key' ? 'chat.picker.keyGo' : 'chat.picker.installGo') }}</UiButton>
-          </div>
-          <div
-            :id="`${uid}-list`"
-            ref="list"
-            class="mp__list m-scroll"
-            role="listbox"
-            :aria-labelledby="`${uid}-name`"
-            :aria-activedescendant="active"
-            :tabindex="rows.some(r => !r.off) ? 0 : -1"
-          >
-            <div v-for="s in sections" :key="s.key" :role="s.head ? 'group' : 'presentation'" :aria-label="s.head" class="mp__group">
-              <div v-if="s.head" class="pop-head" aria-hidden="true"><UiAgentIcon v-if="s.mark" :agent="s.mark" /><span>{{ s.head }}</span><span class="pop-count">{{ s.end }}</span></div>
-              <div
-                v-for="row in s.rows"
-                :id="rowId(rows.indexOf(row))"
-                :key="row.key"
-                class="m-row"
-                :class="{ 'm-row--flat': !row.mark, 'is-two': twoLines(row), 'is-off': row.off, 'is-cur': row.key === cur }"
-                role="option"
-                :aria-selected="row.checked"
-                :aria-disabled="row.off || undefined"
-                :title="row.title"
-                @pointermove="cur = row.key"
-                @click="activate(rows.indexOf(row))"
-              >
-                <UiAgentIcon v-if="row.mark" :agent="row.mark" />
-                <span class="m-row__m">
-                  <span class="m-row__t"><span class="m-cut"><template v-for="(p, i) in markWords(row.name, query)" :key="i"><mark v-if="p.hit">{{ p.s }}</mark><template v-else>{{ p.s }}</template></template></span><span v-if="row.hint && !twoLines(row)" class="mp__side m-cut">{{ row.hint }}</span></span>
-                  <span v-if="twoLines(row)" class="m-row__s">{{ row.hint }}</span>
-                </span>
-                <span class="m-row__e">{{ row.end }}<Check v-if="row.checked" class="mp__on" aria-hidden="true" /></span>
-              </div>
-            </div>
-            <p v-if="waits" class="mp__note" role="status">{{ t('chat.picker.reading') }}</p>
-            <p v-if="view === 'ask' && !searching" class="mp__note">{{ t(rows.length ? 'chat.run.askHint' : 'chat.run.askNone') }}</p>
-            <div v-if="searching && !rows.length" class="mp__say">
-              <p>{{ t('chat.picker.nothing', { query: query.trim() }) }}</p>
-              <UiButton size="sm" @click="query = ''; toSearch()">{{ t('chat.picker.clear') }}</UiButton>
-            </div>
-          </div>
-        </div>
-
-        <div v-if="!noEffort" class="mp__foot" @pointerover="lookAt" @pointerleave="looked = null">
-          <div class="mp__what">
-            <span :id="`${uid}-effort`" class="m-cut">{{ effortTitle }}</span>
-            <UiButton v-if="effort && efforts.length && !follow?.on" variant="ghost" size="sm" class="m-small" @click="useDefault">{{ t('chat.effort.useDefault') }}</UiButton>
-          </div>
-          <UiSegmented
-            v-if="efforts.length && !follow?.on"
-            class="mp__levels"
-            :class="{ 'is-many': efforts.length > 5 }"
-            :model-value="level ?? ''"
-            :options="levels"
-            :labelledby="`${uid}-effort`"
-            :describedby="`${uid}-hint`"
-            @update:model-value="setEffort"
-          />
-          <p :id="`${uid}-hint`" class="m-small">{{ effortHint }}</p>
-        </div>
-      </div>
-    </div>
+    <template v-if="open">
+      <ModelMenu
+        ref="agentMenu"
+        :label="t('chat.picker.title')"
+        :groups="agentGroups"
+        :mark="agentMark"
+        :opened="shown"
+        :behind="front === 'models' && modelMark !== null"
+        :up="!!up"
+        :style="styleOf(agentsAt, AGENTS_WIDTH)"
+        @over="overAgents"
+        @pointerleave="offAgents"
+        @press="press"
+        @scroll="onAgentsScroll"
+      />
+      <ModelMenu
+        v-if="shown"
+        ref="modelMenu"
+        :key="shown"
+        :class="{ 'mp-later': !isFirst }"
+        :label="t('chat.picker.models', { agent: AGENTS[shown].name })"
+        :groups="groups"
+        :found="found"
+        :search="search"
+        :query="query"
+        :note="note"
+        :mark="modelMark"
+        :up="!!up"
+        :style="styleOf(modelsAt, MODELS_WIDTH)"
+        @update:query="onQuery"
+        @over="overModels"
+        @press="press"
+        @field="bringFront('models')"
+      />
+    </template>
   </Teleport>
 </template>
 
 <style scoped>
-.mp { position: fixed; z-index: 80; display: grid; grid-template-columns: 200px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); padding: 0; overflow: hidden; cursor: default; }
-
-/* Left: the agents, and apart from them what is no choice of a model. */
-.mp__rail { display: flex; flex-direction: column; min-height: 0; padding: 5px 7px 8px 8px; border-right: 1px solid var(--line-soft); }
-.mp__tabs { display: grid; flex: 0 1 auto; gap: 2px; min-height: 0; overflow-y: auto; }
-.mp__tabs .m-row { min-height: var(--h-ctl); }
-.mp__tabs .m-row.is-two { min-height: var(--h-two); }
-.mp__tabs .m-row > .agent-icon { color: var(--fg); }
-.mp__tabs .m-row[aria-selected='false']:not(.is-none):hover { background: none; }
-.mp__tabs .m-row[aria-selected='true']:hover { background: var(--bg-active); }
-.mp__tabs .m-row:is(.is-off, .is-none), .mp__tabs .m-row:is(.is-off, .is-none) > .agent-icon { color: var(--fg-subtle); }
-.mp__tabs .m-row.is-off[aria-selected='true'] { color: var(--fg-muted); }
-.mp__name { display: block; }
-.mp__on { display: grid; color: var(--accent-ink); }
-.mp__on svg { width: 16px; height: 16px; stroke-width: 1.75; }
-.mp__more { display: grid; flex: none; margin-top: auto; padding-top: 7px; border-top: 1px solid var(--line-soft); }
-
-/* Right: the agent in view, its models, and the effort of the chosen one. */
-.mp__pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.mp__view { display: flex; flex: 1; flex-direction: column; min-height: 0; }
-.mp__head { display: flex; align-items: center; gap: 8px; flex: none; height: 56px; padding: 0 16px; border-bottom: 1px solid var(--line-soft); }
-.mp__head > div { flex: 1; min-width: 0; }
-.mp__head h2 { margin: 0; font-size: var(--text-sm); line-height: var(--lh-sm); font-weight: var(--strong); }
-.mp__head p { margin: 0; color: var(--fg-muted); }
-.mp__head .icon-btn { margin-right: -6px; }
-.mp__find { flex: none; width: auto; margin: 8px 8px 0; }
-.mp__list { flex: 1; padding: 0 0 8px 8px; }
-/* The space over the first row scrolls away, so a heading that stays on top has nothing over it. */
-.mp__list::before { content: ''; display: block; height: 8px; }
-.mp__list:focus-visible { outline: 0; }
-.mp__list .m-row { color: var(--fg); scroll-margin: 28px 0 8px; }
-.mp__list .m-row, .mp__list .m-row[aria-selected='true'] { background: none; }
-.mp__list .m-row.is-two { align-items: center; }
-.mp__list .m-row.is-cur { background: var(--bg-active); }
-.mp__list:focus-visible .is-cur { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.mp__list .m-row.is-cur :is(.m-row__s, .m-row__e, .mp__side) { color: var(--fg-muted); }
-.mp__list .m-row.is-off { color: var(--fg-subtle); }
-.mp__list .m-row.is-off.is-cur { color: var(--fg-muted); }
-.mp__list .m-row .m-row__e > .mp__on { color: var(--accent-ink); }
-.mp__list mark { color: inherit; background: none; font-weight: var(--strong); }
-.mp__side { color: var(--fg-subtle); font-size: var(--text-xs); }
-.mp__list .pop-head { position: sticky; top: 0; z-index: 1; background: var(--bg-raised); }
-.mp__list .pop-head .pop-count { margin-left: auto; }
-.mp__list .pop-head .agent-icon { width: 14px; height: 14px; }
-.mp__group + .mp__group { margin-top: 8px; }
-.mp__group:not([aria-label]) + .mp__group:not([aria-label]) { padding-top: 7px; border-top: 1px solid var(--line-soft); }
-.mp__say { padding: 12px 16px 4px; }
-.mp__list .mp__say { padding: 4px 8px; }
-.mp__say p { margin: 0 0 8px; color: var(--fg-muted); text-wrap: pretty; overflow-wrap: anywhere; }
-.mp__note { margin: 0; padding: 8px; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--fg-subtle); text-wrap: pretty; }
-
-.mp__foot { flex: none; height: 104px; padding: 9px 8px 0; border-top: 1px solid var(--line-soft); }
-.mp__what { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 20px; margin-bottom: 4px; padding: 0 8px; }
-.mp__what .btn { height: 24px; margin-right: -7px; }
-.mp__foot > p { margin: 4px 0 0; padding: 0 8px; color: var(--fg-muted); }
-/* As wide as their words: five levels do not fit in equal parts. */
-.mp__levels :deep(.seg__opt) { flex: 1 1 auto; min-width: 0; }
-.mp__levels :deep(.seg__face) { min-width: 0; padding: 0 5px; }
-.mp__levels.is-many :deep(.seg__face) { padding: 0 2px; font-size: var(--text-xs); }
+/* Models that open later are simply there; the first ones come in together with the agents. */
+.mp-later { animation: none; }
 </style>

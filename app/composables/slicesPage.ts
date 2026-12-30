@@ -1,10 +1,11 @@
 import type { Attachment } from '~/types/chat'
-import { AGENTS, effortLabel, EFFORT_LABELS } from '~/types/chat'
+import { AGENTS } from '~/types/chat'
 import type { Choice, SliceRun } from '~/types/slices'
 import { sliceWords } from '~/slices/words'
 import type { Button, Do, To } from '~/slices/view'
 import { formatLocale } from '~/i18n'
 import { toolLabel } from '~/utils/chatTexts'
+import { effortName } from '~/utils/effort'
 import { call, openExternal } from '~/composables/useBackend'
 import { useFiles } from '~/stores/files'
 import { useGit } from '~/stores/git'
@@ -14,14 +15,20 @@ import { useThreads } from '~/stores/threads'
 import { useWorkspace } from '~/stores/workspace'
 import { orchestratorTabId } from '~/utils/orchestratorTabs'
 
-/** A run's words in the interface language (`slices/words.ts`), with the model's name for a choice ("Opus · High"). */
+/** A run's words in the interface language (`slices/words.ts`), and what a choice is called ("Opus 5.6", with its effort "Opus 5.6 · High"). */
 export function useSliceWords(where: () => string | null) {
   const { t } = useI18n()
   const models = useModels()
   const name = (c: Choice) => models.label(c.agent, c.model, where())
-  /** A CLI's own default has no name that says whose it is. */
-  const full = (c: Choice) => [c.model === 'default' ? AGENTS[c.agent].name : '', name(c), c.effort && (EFFORT_LABELS[c.effort] ? t(`chat.effort.levels.${c.effort}`) : effortLabel(c.effort))].filter(Boolean).join(' · ')
-  return { t, full, ...sliceWords({ t: (key, values = {}, count) => (count === undefined ? t(key, values) : t(key, values, count)), locale: formatLocale, model: name }) }
+  /** With the model "Default" runs, where that is known: for what runs next. */
+  const real = (c: Choice): Choice => ({ ...c, model: models.real(c.agent, c.model, where()) })
+  /** `over`: nothing runs with it any more, and nobody noted what "Default" was then. A CLI's own default that nobody knows has no name that says whose it is. */
+  const chosen = (c: Choice, over = false) => {
+    const runs = over ? c : real(c)
+    return [runs.model === 'default' ? AGENTS[c.agent].name : '', name(runs)].filter(Boolean).join(' · ')
+  }
+  const full = (c: Choice, over = false) => [chosen(c, over), c.effort && effortName(c.effort)].filter(Boolean).join(' · ')
+  return { t, real, chosen, full, ...sliceWords({ t: (key, values = {}, count) => (count === undefined ? t(key, values) : t(key, values, count)), locale: formatLocale, model: name }) }
 }
 
 /**

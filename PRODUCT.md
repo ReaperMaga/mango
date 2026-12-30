@@ -38,7 +38,7 @@ Simpler than a full IDE, more structured than a terminal. Agent chats are the pr
 
 Built so far:
 - Welcome / project hub: open folder, create new project, clone a git repository, recent projects.
-- Workspace: project + thread sidebar, multiple chat tabs and split chat panes, agent / model / permission pickers, composer.
+- Workspace: project + thread sidebar, multiple chat tabs and split chat panes, composer with menus for the agent and model, the effort and the permissions.
 - Real agent runs: Mango drives the installed Claude Code and Codex CLIs (streaming, tool calls, diffs, approvals, resume). Permission modes: Plan, Ask first, Accept edits, Full auto.
 - Changes panel (git): status, diffs, stage, commit, fetch / pull / push, branches, history.
 - Docked terminal panel (real PTY), toggleable and resizable, multiple terminal tabs.

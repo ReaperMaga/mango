@@ -269,7 +269,7 @@ const line = computed(() => error.value || ui.askError || said.value || waiting.
       <UiMenu :items="toItems" :width="304" placement="top-start" :label="t('runUI.recipient')">
         <template #default="{ toggle, open }"><UiButton variant="ghost" size="sm" aria-haspopup="menu" :aria-expanded="open" @click="toggle"><span class="m-cut">{{ toLabel }}</span><ChevronDown class="btn__chev" aria-hidden="true" /></UiButton></template>
       </UiMenu>
-      <UiButton v-if="isPrivate" variant="ghost" size="sm" class="dk__model" :title="`${AGENTS[asking.target.value.agent].name}: ${asking.modelLabel.value}`" aria-haspopup="dialog" :aria-expanded="picking" @click="picker?.toggle($event.currentTarget as HTMLElement)">
+      <UiButton v-if="isPrivate" variant="ghost" size="sm" class="dk__model" :title="picking ? undefined : `${AGENTS[asking.target.value.agent].name}: ${asking.modelLabel.value}`" aria-haspopup="menu" :aria-expanded="picking" @click="picker?.toggle($event.currentTarget as HTMLElement)">
         <UiAgentIcon :agent="asking.target.value.agent" /><span class="m-cut">{{ asking.modelLabel.value }}</span><ChevronDown class="btn__chev" aria-hidden="true" />
       </UiButton>
       <UiMenu v-else-if="canSteer" :items="whenItems" :width="304" placement="top-start" :label="t('teamUI.when.label')">
@@ -285,7 +285,6 @@ const line = computed(() => error.value || ui.askError || said.value || waiting.
         :list="asking.listOf"
         :note="id => t(id === 'opencode' ? 'runUI.opencodeOption' : 'runUI.modelOption')"
         :refresh="() => {}"
-        no-effort
         no-settings
         @pick="asking.pick"
         @open="o => (picking = o)"

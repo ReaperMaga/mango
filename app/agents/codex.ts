@@ -1836,39 +1836,48 @@ function askAppServer<T>(spawn: SpawnFn, what: string, work: (request: Request) 
   })
 }
 
-/** `model/list` entries → the picker's list, 'default' first. */
-export function codexModels(all: Json[]): AgentModel[] {
-  const efforts = (m: Json): string[] => (m?.supportedReasoningEfforts ?? []).map((e: Json) => String(e?.reasoningEffort ?? e)).filter(Boolean)
-  const fallback = all.find(m => m.isDefault)
-  const models: AgentModel[] = [{
-    id: 'default',
-    label: 'Default',
-    hint: fallback ? `Codex's choice: ${fallback.displayName ?? fallback.model}` : 'Whatever Codex is configured to use',
-    efforts: fallback ? efforts(fallback) : [],
-    defaultEffort: fallback?.defaultReasoningEffort ?? undefined,
-  }]
-  for (const m of all) {
+/**
+ * `model/list` entries → the picker's list: 'default' first, then the CLI's own order, which is the newest first.
+ * `config`: what `config/read` says for the folder (null: it did not answer, so what runs by default stays unknown).
+ */
+export function codexModels(all: Json[], config: Json | null = null): AgentModel[] {
+  // The effort set in the config holds for every model.
+  const configured = config?.model_reasoning_effort
+  const listed = (m: Json) => {
+    const efforts: string[] = (m?.supportedReasoningEfforts ?? []).map((e: Json) => String(e?.reasoningEffort ?? e)).filter(Boolean)
+    const own = m?.defaultReasoningEffort ?? undefined
+    return { efforts, defaultEffort: configured ? (efforts.includes(configured) ? configured : undefined) : own }
+  }
+  const models = all.filter(m => typeof m?.model === 'string')
+  const chosen = config?.model
+  const usual = models.find(m => m.isDefault)
+  const running = chosen ? models.find(m => m.model === chosen) : usual
+  const name = running ? running.displayName ?? running.model : chosen
+  // One the list does not have is offered the levels of Codex's usual model. Which it starts at, nobody says.
+  const { efforts, defaultEffort } = listed(running ?? usual)
+  return [
+    {
+      id: 'default',
+      label: 'Default',
+      hint: name ? `Codex's choice: ${name}` : 'Whatever Codex is configured to use',
+      efforts,
+      defaultEffort: running && defaultEffort,
+      ...(config && running ? { runs: running.model } : {}),
+    },
     // Hidden models are the ones Codex keeps out of its own picker (a new frontier model, say), not
     // ones this account cannot use: `includeHidden` asked for them, so offer them.
-    if (typeof m.model !== 'string') continue
-    models.push({
-      id: m.model,
-      label: String(m.displayName ?? m.model),
-      hint: m.description || undefined,
-      efforts: efforts(m),
-      defaultEffort: m.defaultReasoningEffort ?? undefined,
-    })
-  }
-  return models
+    ...models.map(m => ({ id: m.model, label: String(m.displayName ?? m.model), hint: m.description || undefined, ...listed(m) })),
+  ]
 }
 
 /**
  * Codex's own model list (`model/list` on a short-lived app-server): every model the
  * signed-in account can use, including the ones Codex hides from its own picker, and the
- * reasoning efforts each accepts. No turn is started.
+ * reasoning efforts each accepts. The folder's config says which one runs by default. No turn is started.
  */
-function listModels(spawn: SpawnFn): Promise<AgentModel[]> {
+function listModels(spawn: SpawnFn, cwd: string): Promise<AgentModel[]> {
   return askAppServer(spawn, 'list its models', async (request) => {
+    const config = request('config/read', { includeLayers: false, ...(cwd ? { cwd } : {}) }).then(r => r?.config ?? null, () => null)
     const all: Json[] = []
     let cursor: string | null = null
     for (let page = 0; page < 10; page++) {
@@ -1877,7 +1886,7 @@ function listModels(spawn: SpawnFn): Promise<AgentModel[]> {
       cursor = res?.nextCursor ?? null
       if (!cursor) break
     }
-    return codexModels(all)
+    return codexModels(all, await config)
   })
 }
 

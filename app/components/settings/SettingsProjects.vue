@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AGENTS, EFFORT_LABELS, type AgentId, type PermissionMode } from '~/types/chat'
+import { AGENTS, type AgentId, type PermissionMode } from '~/types/chat'
 import type { McpServerConfig, ProjectInfo } from '~/types/ipc'
 import { useWorkspace, type ProjectPrefs } from '~/stores/workspace'
 import { useThreads } from '~/stores/threads'
@@ -8,6 +8,7 @@ import { useMcp } from '~/stores/mcp'
 import { useProviders } from '~/stores/providers'
 import { baseName } from '~/utils/paths'
 import { resolveChatDefaults } from '~/utils/chatDefaults'
+import { effortName } from '~/utils/effort'
 import { isEnvPath, parseEnvPath, placeKey } from '~/utils/envPath'
 import { remotePlace } from '~/composables/envProjects'
 import { THRESHOLDS, thresholdOf } from '~/utils/idleCompaction'
@@ -161,13 +162,12 @@ const belowFor = (own?: AgentId) => resolveChatDefaults({
 const below = computed(() => belowFor(prefs.value.agent))
 /** The project's own model; without one, "Default" where the agent has that row, else the model it comes to. */
 const model = computed(() => prefs.value.model || (models.list(agent.value, path.value).some(m => m.id === 'default') ? 'default' : below.value.model))
-const effortLabel = (level: string) => (EFFORT_LABELS[level] ? t(`chat.effort.levels.${level}`) : level)
 /** Nothing of its own: new chats here follow the defaults. */
 const follow = computed(() => {
   const d = belowFor()
   return {
     on: !prefs.value.agent && !prefs.value.model && !prefs.value.effort,
-    now: [AGENTS[d.agent].name, models.label(d.agent, d.model, path.value), d.effort && effortLabel(d.effort)].filter(Boolean).join(' · '),
+    now: [AGENTS[d.agent].name, models.name(d.agent, d.model, path.value), d.effort && effortName(d.effort)].filter(Boolean).join(' · '),
   }
 })
 function pick(id: AgentId, m: string) {

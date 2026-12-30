@@ -4,6 +4,8 @@ import { elicitationForm, elicitationLink } from './questions.ts'
 import { BROWSER_SERVER, claudeMcp } from './mcp.ts'
 import { addClaudeUsage, claudeCacheTtl, claudeContext, claudeRequestTokens } from './context.ts'
 import { movedFrom, resumedFolder } from './workdir.ts'
+import { modelTitle } from '../utils/modelNames.ts'
+import { byVersion } from '../utils/modelOrder.ts'
 
 /**
  * Claude Code adapter.
@@ -1239,65 +1241,115 @@ function defaultEffortFor(resolved: string | undefined, settings: any, efforts: 
   return typeof level === 'string' && efforts.includes(level) ? level : undefined
 }
 
+/** The id a listed model runs as: an alias (`opus`) says which one it stands for now. */
+const resolvedId = (m: any): string => String(m.resolvedModel ?? m.value)
+
+/** A version Claude Code lists by its full id. The others are aliases, each the latest of its family. */
+const isPinned = (m: any) => m.value.startsWith('claude-')
+
+/**
+ * Claude Code's `initialize` models and `get_settings` answer (null: none) as the picker's list: "Default", the aliases as
+ * the CLI orders them, then the pinned versions, the newest first. `efforts`: the default levels that were asked for, by id.
+ *
+ * The CLI describes "Default" by the account's own model, also where the project's settings name another: `applied.model`
+ * is the one that really runs. When that is unknown or not listed, `runs` stays out.
+ */
+export function claudeModels(list: any[], settings: any, efforts = new Map<string, string>()): AgentModel[] {
+  const all = list.filter(x => typeof x?.value === 'string')
+  const listed = (x: any): AgentModel => {
+    const levels: string[] = x.supportsEffort && Array.isArray(x.supportedEffortLevels) ? x.supportedEffortLevels.map(String) : []
+    const defaultEffort = defaultEffortFor(resolvedId(x), settings, levels) ?? efforts.get(x.value)
+    return { id: x.value, label: String(x.displayName ?? x.value), hint: x.description || undefined, efforts: levels, defaultEffort }
+  }
+  const aliases = all.filter(x => x.value !== 'default' && !isPinned(x))
+  const pinned = all.filter(isPinned)
+  const models = [...aliases.map(listed), ...pinned.map(listed).sort(byVersion)]
+  const own = all.find(x => x.value === 'default')
+  if (!own) return models
+  const applied = settings?.applied?.model
+  const running = applied ? [...aliases, ...pinned].find(x => resolvedId(x) === applied) : undefined
+  const { label, hint, efforts: levels, defaultEffort } = listed(running ?? own)
+  const about = !applied || applied === resolvedId(own) ? own.description
+    : running ? [label, hint].filter(Boolean).join(' · ') : modelTitle(String(applied))
+  return [
+    { id: 'default', label: 'Default', hint: about ? `Claude Code's choice: ${about}` : undefined, efforts: levels, defaultEffort, ...(running ? { runs: running.value } : {}) },
+    ...models,
+  ]
+}
+
+/** How long the CLI may stay silent when asked for a default effort: it answers in milliseconds, or not at all. */
+const EFFORT_WAIT_MS = 1000
+
 /**
  * Claude Code's own model list: the `initialize` control request answers with every
  * model the account can use and the effort levels each accepts, and `get_settings`
- * with the effort each one runs at by default. No prompt is sent.
+ * with the model that runs by default and its effort. No prompt is sent.
+ *
+ * The effort the other aliases run at by default is known once the process is switched to each. Pinned
+ * versions are left out: the CLI checks those with the API first, a second for each.
  */
 function listModels(spawn: SpawnFn): Promise<AgentModel[]> {
   return new Promise((resolve, reject) => {
     let transport: AgentTransport | null = null
     let done = false
     let list: any[] | null = null
-    let settings: any = undefined // undefined: not answered yet; null: no answer to be had
-    const finish = (models: AgentModel[] | null, why?: string) => {
+    let settings: any = null
+    let silence: ReturnType<typeof setTimeout> | undefined
+    const efforts = new Map<string, string>()
+    const waiting = new Map<string, (answer: any) => void>()
+    /** What is known by now is the list: one without defaults beats none (an older CLI may not answer get_settings). */
+    const finish = (why?: string) => {
       if (done) return
       done = true
       clearTimeout(timer)
+      clearTimeout(silence)
       transport?.kill().catch(() => {})
-      if (models) resolve(models)
+      if (list) resolve(claudeModels(list, settings, efforts))
       else reject(new Error(why ?? 'Claude Code did not list its models.'))
     }
-    const tryFinish = () => {
-      if (!list || settings === undefined) return
-      finish(list.filter((x: any) => typeof x?.value === 'string').map((x: any): AgentModel => {
-        const efforts: string[] = x.supportsEffort && Array.isArray(x.supportedEffortLevels) ? x.supportedEffortLevels.map(String) : []
-        const defaultEffort = defaultEffortFor(x.resolvedModel ?? x.value, settings, efforts)
-        return x.value === 'default'
-          ? { id: 'default', label: 'Default', hint: x.description ? `Claude Code's choice: ${x.description}` : undefined, efforts, defaultEffort }
-          : { id: x.value, label: String(x.displayName ?? x.value), hint: x.description || undefined, efforts, defaultEffort }
-      }))
+    const timer = setTimeout(() => finish('Claude Code took too long to list its models.'), 30_000)
+    let written: Promise<unknown> = Promise.resolve()
+    /** The answer to one control request, null when the CLI refuses it. */
+    const ask = (request: Record<string, unknown>) => new Promise<any>((answer) => {
+      const id = `mango-models-${waiting.size}`
+      waiting.set(id, answer)
+      written = written.then(() => transport?.write(JSON.stringify({ type: 'control_request', request_id: id, request }))).catch(() => {})
+    })
+
+    async function askEfforts() {
+      const unknown = list!.filter(x => typeof x?.value === 'string' && x.value !== 'default' && !isPinned(x) && x.supportsEffort
+        && !defaultEffortFor(resolvedId(x), settings, x.supportedEffortLevels ?? []))
+      for (const x of unknown) {
+        clearTimeout(silence)
+        silence = setTimeout(() => finish(), EFFORT_WAIT_MS)
+        // One after the other: settings asked for together with the switch still tell of the model before it.
+        if (!await ask({ subtype: 'set_model', model: x.value })) return
+        const applied = (await ask({ subtype: 'get_settings' }))?.applied
+        if (applied?.model === resolvedId(x) && x.supportedEffortLevels?.includes(applied.effort)) efforts.set(x.value, applied.effort)
+      }
     }
-    const timer = setTimeout(() => {
-      // The model list without defaults beats no list (an older CLI may not answer get_settings).
-      if (list) { settings = null; tryFinish() } else finish(null, 'Claude Code took too long to list its models.')
-    }, 30_000)
+
     spawn(['-p', '--output-format', 'stream-json', '--input-format', 'stream-json', '--verbose'], {
       onLine(line) {
         let m: any
         try { m = JSON.parse(line) } catch { return }
         if (m?.type !== 'control_response') return
-        const id = m.response?.request_id
-        if (id === 'mango-models') {
-          const models = m.response?.response?.models
-          if (!Array.isArray(models)) return finish(null)
-          list = models
-        } else if (id === 'mango-settings') {
-          settings = m.response?.subtype === 'success' ? (m.response.response ?? null) : null
-        } else return
-        tryFinish()
+        waiting.get(m.response?.request_id)?.(m.response.subtype === 'success' ? (m.response.response ?? {}) : null)
       },
-      onExit: () => {
-        if (list) { settings ??= null; tryFinish() }
-        finish(null, 'Claude Code exited before listing its models.')
-      },
-    }).then((t) => {
+      onExit: () => finish('Claude Code exited before listing its models.'),
+    }).then(async (t) => {
       transport = t
       if (done) { t.kill().catch(() => {}); return }
-      t.write(JSON.stringify({ type: 'control_request', request_id: 'mango-models', request: { subtype: 'initialize' } }))
-        .then(() => t.write(JSON.stringify({ type: 'control_request', request_id: 'mango-settings', request: { subtype: 'get_settings' } })))
-        .catch(() => {})
-    }).catch(err => finish(null, err instanceof Error ? err.message : String(err)))
+      const models = ask({ subtype: 'initialize' }).then((r) => {
+        if (Array.isArray(r?.models)) list = r.models
+        else finish()
+      })
+      const current = ask({ subtype: 'get_settings' }).then((r) => { settings = r })
+      await Promise.all([models, current])
+      // A CLI too old to say what it runs is not asked for more.
+      if (!done && settings?.applied?.model) await askEfforts()
+      finish()
+    }).catch(err => finish(err instanceof Error ? err.message : String(err)))
   })
 }
 

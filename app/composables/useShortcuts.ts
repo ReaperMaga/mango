@@ -17,6 +17,7 @@ import { reg as pluginReg, report as reportPlugin } from '~/plugin-host/registry
 import { vcsTerms } from '~/utils/vcs'
 import { toggleWorktreesPopup, worktreesOffered } from '~/composables/useWorktrees'
 import { openOrchestrator } from '~/composables/orchestratorWords'
+import { composers, type ComposerMenu } from '~/composables/composerMenus'
 
 /** True when the platform's primary modifier is held (Cmd on macOS, Ctrl elsewhere). */
 export const isMod = (e: KeyboardEvent | MouseEvent) =>
@@ -61,6 +62,10 @@ export function useShortcuts() {
     const f = isFileTab(id) ? useFiles().file(id) : null
     return f && isMarkdownFile(f.file) && f.disk !== null && !f.binary ? id : null
   }
+
+  const composerMenus: Record<string, ComposerMenu> = { 'choose-model': 'model', 'choose-effort': 'effort', 'choose-permissions': 'mode' }
+  /** The message box in the active pane; a dialog over it keeps the keys. */
+  const composer = () => (document.querySelector('[aria-modal="true"]') ? undefined : composers.get(threads.activePaneId))
 
   /** What each action does; `scope` (in utils/shortcuts) decides where it may run. */
   const actions: Record<string, () => void> = {
@@ -124,6 +129,7 @@ export function useShortcuts() {
       if (id && f) useFiles().setMarkdownView(id, (f.markdown ?? 'code') === 'code' ? 'split' : 'code')
     },
     'find-chat': () => { findRequest.value++ },
+    ...Object.fromEntries(Object.entries(composerMenus).map(([id, menu]) => [id, () => composer()?.openMenu(menu)])),
     'new-terminal': () => ws.newTerminal(),
     'close-tab': () => {
       const id = threads.activePane.threadId
@@ -173,6 +179,8 @@ export function useShortcuts() {
       if (id === 'markdown-preview' && !markdownTab()) return
       // Find only claims the key in front of a chat or a team's run: an editor, or a view with a search of its own, keeps its find.
       if (id === 'find-chat' && (!(threads.byId(threads.activePane.threadId) || parseOrchestratorTab(threads.activePane.threadId)) || (e.target as HTMLElement | null)?.closest?.('[data-own-find]'))) return
+      // The composer's menus only claim their keys where there is a composer.
+      if (id in composerMenus && !composer()) return
       e.preventDefault()
       actions[id]?.()
       return

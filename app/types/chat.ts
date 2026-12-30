@@ -330,6 +330,8 @@ export interface AgentModel {
   efforts?: string[]
   /** The level the CLI uses when none is chosen. */
   defaultEffort?: string
+  /** On "Default": the listed model the CLI runs when none is chosen, when it says. A project's own settings may name another. */
+  runs?: string
 }
 
 /**
@@ -359,8 +361,9 @@ export const EFFORT_LABELS: Record<string, string> = {
   high: 'High',
   xhigh: 'Extra high',
   max: 'Max',
+  ultra: 'Ultra',
+  persistent: 'Persistent',
 }
-export const effortLabel = (level: string) => EFFORT_LABELS[level] ?? level
 
 const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 const CODEX_EFFORTS = ['low', 'medium', 'high', 'xhigh']

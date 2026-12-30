@@ -328,7 +328,7 @@ Icon, text, end. `is-two` adds a second line, `is-on` selects, `is-kid` puts it 
 ### Fields
 **There is one field.** `UiInput`, `UiSearch`, `UiSelect` and `UiTextarea` share one box (`m-box`): Inset, a `line` border, 6px corners, 32px, text 8px in. The border is `line-strong` under the pointer, `focus-ring` with focus and `ripe-error` when wrong; nothing else changes. In a bar it is 28px. `UiField` puts the label above and the help or the error below. Fields in a form are full width or two equal columns, 16px apart.
 
-Choosing: `UiSegmented` for two to four short words (five for the effort levels), `UiSelect` for a list, `UiRadio` when each choice needs a sentence. On and off: `UiSwitch` on a settings row, `UiCheckbox` in a form. A native control is never styled by hand.
+Choosing: `UiSegmented` for two to four short words, `UiSelect` for a list, `UiRadio` when each choice needs a sentence. On and off: `UiSwitch` on a settings row, `UiCheckbox` in a form. A native control is never styled by hand.
 
 ### Buttons (`UiButton`, `UiIconButton`)
 Primary is one per surface. Secondary is Raised with a line; ghost has no fill; danger is red text in a red line, with a quiet red wash under the pointer. 32px in forms, 28px in bars and rows. Icon buttons are 28px, always with a label, which is their tooltip.
@@ -340,16 +340,18 @@ Primary is one per surface. Secondary is Raised with a line; ghost has no fill; 
 Text tabs in the bar (Files, Changes 9, GitHub, Run, a plugin's), then after a separator where the project runs, with its icon and name because it is a place and not a tool; then one row with a search and the tool's icons, then the content, then an optional foot. While it is closed its tools are icons at the end of the last pane's bar.
 
 ### Reading page (`m-col`, `m-page`, `m-set`, `m-it`)
-A title, groups with a heading, settings as a row with the control at the end (200px for fields, 264px for the model field, which names a model and its effort), and known things as rows that open in place. Agent prose has no container; your message is a Quote box across the column.
+A title, groups with a heading, settings as a row with the control at the end (200px for fields, up to 440px for a model and its effort, two fields side by side or, with less room, one over the other), and known things as rows that open in place. Agent prose has no container; your message is a Quote box across the column.
 
 ### Composer (`m-comp`)
-The Inset box at the bottom of a chat: text at 24px, below it the model ("Opus · High") and the permission mode as text, attachments, dictation and send. What a chat waits for sits on top of it as one strip with its buttons (`m-strip`): an approval, a question, a plan, a pause.
+The Inset box at the bottom of a chat: text at 24px, below it the model with its agent's mark ("Fable 5.2"), the effort ("High effort") and the permission mode ("Ask first") as text, each opening its own menu, then attachments, dictation and send. In a narrow pane the effort is its level alone ("High"), then the three stand on a line of their own. What a chat waits for sits on top of it as one strip with its buttons (`m-strip`): an approval, a question, a plan, a pause.
 
 ### Menus and dialogs
-Menus open under their control and do not jump: Raised, 10px corners, rows at 28px, second lines only when they say something. Dialogs are Raised, 24px inside, actions at the right with the primary last. Both register with `useOverlay`, because native browser views would cover them.
+Menus open under their control, or over it where there is too little room, do not jump, and stay while the text behind them scrolls: Raised, 10px corners, rows at 28px. A second line only when it says something; it wraps and is never cut, and the icon, the quiet words and the check stay level with the name. What a choice means right now is one line at the foot, under a hairline ("Starts a new conversation"). Dialogs are Raised, 24px inside, actions at the right with the primary last. Both register with `useOverlay`, because native browser views would cover them.
 
-### Model picker (`ModelPicker`, `ModelField`)
-Wherever a model is chosen it is this one panel, 568 by 508px (404px high where there is no effort to choose, lower in a small window): agents as rows on the left, the models of the agent in view on the right with a second line on what they are for, the effort of the chosen model as one segmented row below. Its size never follows its content, so nothing moves while agents are compared. Looking picks nothing. The composer and the Orchestrator open it from text, settings from a field that reads "Opus · High", or "Default (…)" where a setting further up decides.
+### Model picker (`ModelPicker`, `EffortButton`, `ModelField`)
+Wherever a model is chosen it is these two menus side by side: the agents (264px), and beside them the models of one (304px), at first those of the agent in use. Pointing at another agent shows its models and picks nothing; the row they belong to keeps Hover while the pointer or the keys are in them. An agent's row ends with the model in use, or with what is missing ("Install…"); where that is too long it is cut, never the agent's name. A model has a second line on what it is for; older versions and the models of OpenCode's providers are single lines under a heading. More than 12 models get a search on top. A list that goes on ends in the middle of a name, never between two rows.
+
+The effort is a menu of its own beside the model, each level with a second line; a model without levels has none. The model the agent runs by itself says "Default" at its row's end, and so does the level. In settings both are fields, "Default" is the first row, and the field says what it comes to: "Default (Opus 5.6)".
 
 ### Orchestrator run
 A run of slices is one reading column with one box at its foot. Setup is a question, the box for the goal, and a line of quiet choices under it. Planning shows the goal and who plans. The plan lists what it assumes, what must be true and the slices, each line edited where it stands. Building lists slices, then what must be true, then what happened; two icons beside the title switch to the office. Done starts with the summary and what is still open, then what must be true, then slices.

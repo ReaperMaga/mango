@@ -1,5 +1,5 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. cb2e1a80c8900772257e1cd6dd093453
-// Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/screen.ts app/agents/workdir.ts app/coordinator/commands.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/sliceCoordinator.ts app/coordinator/sliceDisk.ts app/coordinator/sliceTurns.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/verificationContext.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/coordinator/workspaceRunner.ts app/slices/apply.ts app/slices/contract.ts app/slices/engine.ts app/slices/failures.ts app/slices/next.ts app/slices/prompts.ts app/slices/record.ts app/slices/replies.ts app/slices/shared.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/chatSaves.ts app/utils/criterionEvidence.ts app/utils/envPath.ts app/utils/envShared.ts app/utils/executionPolicy.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/orchestratorView.ts app/utils/runAssignments.ts app/utils/runCapabilities.ts app/utils/runCi.ts app/utils/runDecisions.ts app/utils/runEvidence.ts app/utils/runFacts.ts app/utils/runInbox.ts app/utils/runKnowledge.ts app/utils/runObservations.ts app/utils/runRecord.ts app/utils/runRedaction.ts app/utils/runReviewImpact.ts app/utils/runTasks.ts app/utils/runUnattended.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/turnWatch.ts app/utils/workerWorktrees.ts
+// Built from app/ by `pnpm coordinator:build`. Do not edit. 771a0d6aa47ee677a57b616d726087a9
+// Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/screen.ts app/agents/workdir.ts app/coordinator/commands.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/sliceCoordinator.ts app/coordinator/sliceDisk.ts app/coordinator/sliceTurns.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/verificationContext.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/coordinator/workspaceRunner.ts app/slices/apply.ts app/slices/contract.ts app/slices/engine.ts app/slices/failures.ts app/slices/next.ts app/slices/prompts.ts app/slices/record.ts app/slices/replies.ts app/slices/shared.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/chatSaves.ts app/utils/criterionEvidence.ts app/utils/envPath.ts app/utils/envShared.ts app/utils/executionPolicy.ts app/utils/modelNames.ts app/utils/modelOrder.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/orchestratorView.ts app/utils/runAssignments.ts app/utils/runCapabilities.ts app/utils/runCi.ts app/utils/runDecisions.ts app/utils/runEvidence.ts app/utils/runFacts.ts app/utils/runInbox.ts app/utils/runKnowledge.ts app/utils/runObservations.ts app/utils/runRecord.ts app/utils/runRedaction.ts app/utils/runReviewImpact.ts app/utils/runTasks.ts app/utils/runUnattended.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/turnWatch.ts app/utils/workerWorktrees.ts
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { accessSync, chmodSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, statfsSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { constants as constants$1, homedir, tmpdir } from "node:os";
@@ -453,6 +453,106 @@ function resumedFolder(spawned, cwd) {
 		if (repo && isWithin(repo, cwd)) folder = repo;
 	}
 	return movedFrom(spawned, folder) ? folder : null;
+}
+// app/utils/modelNames.ts
+/**
+* A model's title from a raw id, for the few places one reaches the picker unnamed (a chat whose model
+* the CLI no longer lists, the built-in fallback list): `claude-opus-4-1-20250805` reads "Opus 4.1",
+* `claude-3-5-sonnet-latest` "Sonnet 3.5", `claude-sonnet-4-5[1m]` "Sonnet 4.5 (1M context)".
+* Anything that is not a `claude-…` id is returned as it is. Plain TypeScript (tests run in Node).
+*/
+function modelTitle(name) {
+	const raw = name.trim();
+	const m = /^claude-([a-z0-9-]+?)(\[1m\])?$/i.exec(raw);
+	if (!m) return name;
+	const words = [];
+	const version = [];
+	for (const part of m[1].split("-")) {
+		if (/^\d{8}$/.test(part) || part === "latest") continue;
+		if (/^\d{1,2}$/.test(part)) version.push(part);
+		else if (/^[a-z]+$/i.test(part)) words.push(part[0].toUpperCase() + part.slice(1).toLowerCase());
+		else return name;
+	}
+	if (!words.length) return name;
+	return [
+		words.join(" "),
+		version.join("."),
+		m[2] ? "(1M context)" : ""
+	].filter(Boolean).join(" ");
+}
+/** Names a plain capital letter gets wrong. */
+var BRANDS = {
+	glm: "GLM",
+	gpt: "GPT",
+	deepseek: "DeepSeek",
+	minimax: "MiniMax",
+	mimo: "MiMo",
+	longcat: "LongCat",
+	subq: "SubQ",
+	vl: "VL",
+	oss: "OSS"
+};
+/**
+* A readable name for a raw id such as OpenCode's `provider/model`: `opencode-go/kimi-k3.1-pro` reads "Kimi K3.1 Pro",
+* `opencode-go/claude-haiku-5-5` "Claude Haiku 5.5". What stands before the last slash is said elsewhere
+* (utils/modelGroups.ts), and the id itself stays in the tooltip.
+*/
+function readableModel(id) {
+	const raw = id.slice(id.lastIndexOf("/") + 1).trim();
+	if (!raw) return id;
+	const claude = modelTitle(raw);
+	if (claude !== raw) return `Claude ${claude}`;
+	return raw.split(/[-_:]+/).filter(Boolean).map((word) => BRANDS[word.toLowerCase()] ?? (/^hy\d/i.test(word) ? word.toUpperCase() : word.charAt(0).toUpperCase() + word.slice(1))).join(" ");
+}
+// app/utils/modelOrder.ts
+/**
+* The order of model lists: the newest first. A CLI that says when its models came out is taken at its word;
+* elsewhere the version in a model's name decides.
+*
+* Plain TypeScript: the adapters use it, so it runs in Node, in the app and on the phone.
+*/
+/** Compares versions number by number: 5.10 is above 5.9, and 5.1 above 5. Positive when `a` is the higher one. */
+function compareVersions(a, b) {
+	for (let i = 0; i < Math.max(a.length, b.length); i++) {
+		const d = (a[i] ?? -1) - (b[i] ?? -1);
+		if (d) return d;
+	}
+	return 0;
+}
+/**
+* The version in a model's id, else in its label: `gpt-6.1-sol` is 6.1, `claude-haiku-4-5-20251001` is 4.5 and `opus`,
+* shown as "Opus 5.6", is 5.6. A date, a size (`120b`) or a context window (`1m`) is none.
+*/
+function versionOf({ id, label }) {
+	for (const text of [modelTitle(id), label]) {
+		const m = /(?<!\d|\d\.)\d{1,2}(?:\.\d{1,2})*(?!\d|[bm]\b)/i.exec(text);
+		if (m) return m[0].split(".").map(Number);
+	}
+	return null;
+}
+/** The highest version first. Equal ones, and those without a version (last), keep their order. */
+function byVersion(a, b) {
+	return compareVersions(versionOf(b) ?? [], versionOf(a) ?? []);
+}
+/** A name in its words and its numbers, however they are joined: "GLM-5.3-Flash" and "GLM 5.3 Flash" are the same. */
+var parts = (name) => name.toLowerCase().replace(/[\s_-]+/g, " ").match(/\d+(?:\.\d+)*|\D+/g) ?? [];
+/** Families by the alphabet, the highest version of each first: GLM 5.4, GLM 5.3, GLM 5.3 Flash, Kimi K3.1. */
+function byFamily(a, b) {
+	const x = parts(a);
+	const y = parts(b);
+	for (let i = 0; i < Math.max(x.length, y.length); i++) {
+		const p = x[i];
+		const q = y[i];
+		if (p === void 0 || q === void 0) return p === void 0 ? -1 : 1;
+		const d = /^\d/.test(p) && /^\d/.test(q) ? compareVersions(q.split(".").map(Number), p.split(".").map(Number)) : p.localeCompare(q, "en");
+		if (d) return d;
+	}
+	return 0;
+}
+var day = (released) => released ? Math.floor(released / 864e5) : 0;
+/** The latest release first (ms), those of one day by family. Models without a date come after those with one. */
+function byRelease(a, b) {
+	return day(b.released) - day(a.released) || byFamily(a.label, b.label);
 }
 // app/agents/claude.ts
 /**
@@ -2150,51 +2250,102 @@ function defaultEffortFor(resolved, settings, efforts) {
 	const level = settings?.effective?.modelSettings?.[resolved]?.effortLevel ?? settings?.effective?.effortLevel ?? (settings?.applied?.model === resolved ? settings.applied.effort : void 0);
 	return typeof level === "string" && efforts.includes(level) ? level : void 0;
 }
+/** The id a listed model runs as: an alias (`opus`) says which one it stands for now. */
+var resolvedId = (m) => String(m.resolvedModel ?? m.value);
+/** A version Claude Code lists by its full id. The others are aliases, each the latest of its family. */
+var isPinned = (m) => m.value.startsWith("claude-");
+/**
+* Claude Code's `initialize` models and `get_settings` answer (null: none) as the picker's list: "Default", the aliases as
+* the CLI orders them, then the pinned versions, the newest first. `efforts`: the default levels that were asked for, by id.
+*
+* The CLI describes "Default" by the account's own model, also where the project's settings name another: `applied.model`
+* is the one that really runs. When that is unknown or not listed, `runs` stays out.
+*/
+function claudeModels(list, settings, efforts = /* @__PURE__ */ new Map()) {
+	const all = list.filter((x) => typeof x?.value === "string");
+	const listed = (x) => {
+		const levels = x.supportsEffort && Array.isArray(x.supportedEffortLevels) ? x.supportedEffortLevels.map(String) : [];
+		const defaultEffort = defaultEffortFor(resolvedId(x), settings, levels) ?? efforts.get(x.value);
+		return {
+			id: x.value,
+			label: String(x.displayName ?? x.value),
+			hint: x.description || void 0,
+			efforts: levels,
+			defaultEffort
+		};
+	};
+	const aliases = all.filter((x) => x.value !== "default" && !isPinned(x));
+	const pinned = all.filter(isPinned);
+	const models = [...aliases.map(listed), ...pinned.map(listed).sort(byVersion)];
+	const own = all.find((x) => x.value === "default");
+	if (!own) return models;
+	const applied = settings?.applied?.model;
+	const running = applied ? [...aliases, ...pinned].find((x) => resolvedId(x) === applied) : void 0;
+	const { label, hint, efforts: levels, defaultEffort } = listed(running ?? own);
+	const about = !applied || applied === resolvedId(own) ? own.description : running ? [label, hint].filter(Boolean).join(" · ") : modelTitle(String(applied));
+	return [{
+		id: "default",
+		label: "Default",
+		hint: about ? `Claude Code's choice: ${about}` : void 0,
+		efforts: levels,
+		defaultEffort,
+		...running ? { runs: running.value } : {}
+	}, ...models];
+}
+/** How long the CLI may stay silent when asked for a default effort: it answers in milliseconds, or not at all. */
+var EFFORT_WAIT_MS = 1e3;
 /**
 * Claude Code's own model list: the `initialize` control request answers with every
 * model the account can use and the effort levels each accepts, and `get_settings`
-* with the effort each one runs at by default. No prompt is sent.
+* with the model that runs by default and its effort. No prompt is sent.
+*
+* The effort the other aliases run at by default is known once the process is switched to each. Pinned
+* versions are left out: the CLI checks those with the API first, a second for each.
 */
 function listModels$2(spawn) {
 	return new Promise((resolve, reject) => {
 		let transport = null;
 		let done = false;
 		let list = null;
-		let settings = void 0;
-		const finish = (models, why) => {
+		let settings = null;
+		let silence;
+		const efforts = /* @__PURE__ */ new Map();
+		const waiting = /* @__PURE__ */ new Map();
+		/** What is known by now is the list: one without defaults beats none (an older CLI may not answer get_settings). */
+		const finish = (why) => {
 			if (done) return;
 			done = true;
 			clearTimeout(timer);
+			clearTimeout(silence);
 			transport?.kill().catch(() => {});
-			if (models) resolve(models);
+			if (list) resolve(claudeModels(list, settings, efforts));
 			else reject(new Error(why ?? "Claude Code did not list its models."));
 		};
-		const tryFinish = () => {
-			if (!list || settings === void 0) return;
-			finish(list.filter((x) => typeof x?.value === "string").map((x) => {
-				const efforts = x.supportsEffort && Array.isArray(x.supportedEffortLevels) ? x.supportedEffortLevels.map(String) : [];
-				const defaultEffort = defaultEffortFor(x.resolvedModel ?? x.value, settings, efforts);
-				return x.value === "default" ? {
-					id: "default",
-					label: "Default",
-					hint: x.description ? `Claude Code's choice: ${x.description}` : void 0,
-					efforts,
-					defaultEffort
-				} : {
-					id: x.value,
-					label: String(x.displayName ?? x.value),
-					hint: x.description || void 0,
-					efforts,
-					defaultEffort
-				};
-			}));
-		};
-		const timer = setTimeout(() => {
-			if (list) {
-				settings = null;
-				tryFinish();
-			} else finish(null, "Claude Code took too long to list its models.");
-		}, 3e4);
+		const timer = setTimeout(() => finish("Claude Code took too long to list its models."), 3e4);
+		let written = Promise.resolve();
+		/** The answer to one control request, null when the CLI refuses it. */
+		const ask = (request) => new Promise((answer) => {
+			const id = `mango-models-${waiting.size}`;
+			waiting.set(id, answer);
+			written = written.then(() => transport?.write(JSON.stringify({
+				type: "control_request",
+				request_id: id,
+				request
+			}))).catch(() => {});
+		});
+		async function askEfforts() {
+			const unknown = list.filter((x) => typeof x?.value === "string" && x.value !== "default" && !isPinned(x) && x.supportsEffort && !defaultEffortFor(resolvedId(x), settings, x.supportedEffortLevels ?? []));
+			for (const x of unknown) {
+				clearTimeout(silence);
+				silence = setTimeout(() => finish(), EFFORT_WAIT_MS);
+				if (!await ask({
+					subtype: "set_model",
+					model: x.value
+				})) return;
+				const applied = (await ask({ subtype: "get_settings" }))?.applied;
+				if (applied?.model === resolvedId(x) && x.supportedEffortLevels?.includes(applied.effort)) efforts.set(x.value, applied.effort);
+			}
+		}
 		spawn([
 			"-p",
 			"--output-format",
@@ -2211,38 +2362,26 @@ function listModels$2(spawn) {
 					return;
 				}
 				if (m?.type !== "control_response") return;
-				const id = m.response?.request_id;
-				if (id === "mango-models") {
-					const models = m.response?.response?.models;
-					if (!Array.isArray(models)) return finish(null);
-					list = models;
-				} else if (id === "mango-settings") settings = m.response?.subtype === "success" ? m.response.response ?? null : null;
-				else return;
-				tryFinish();
+				waiting.get(m.response?.request_id)?.(m.response.subtype === "success" ? m.response.response ?? {} : null);
 			},
-			onExit: () => {
-				if (list) {
-					settings ??= null;
-					tryFinish();
-				}
-				finish(null, "Claude Code exited before listing its models.");
-			}
-		}).then((t) => {
+			onExit: () => finish("Claude Code exited before listing its models.")
+		}).then(async (t) => {
 			transport = t;
 			if (done) {
 				t.kill().catch(() => {});
 				return;
 			}
-			t.write(JSON.stringify({
-				type: "control_request",
-				request_id: "mango-models",
-				request: { subtype: "initialize" }
-			})).then(() => t.write(JSON.stringify({
-				type: "control_request",
-				request_id: "mango-settings",
-				request: { subtype: "get_settings" }
-			}))).catch(() => {});
-		}).catch((err) => finish(null, err instanceof Error ? err.message : String(err)));
+			const models = ask({ subtype: "initialize" }).then((r) => {
+				if (Array.isArray(r?.models)) list = r.models;
+				else finish();
+			});
+			const current = ask({ subtype: "get_settings" }).then((r) => {
+				settings = r;
+			});
+			await Promise.all([models, current]);
+			if (!done && settings?.applied?.model) await askEfforts();
+			finish();
+		}).catch((err) => finish(err instanceof Error ? err.message : String(err)));
 	});
 }
 /**
@@ -4495,36 +4634,51 @@ function askAppServer(spawn, what, work) {
 		}).catch((err) => finish(null, err instanceof Error ? err.message : String(err)));
 	});
 }
-/** `model/list` entries → the picker's list, 'default' first. */
-function codexModels(all) {
-	const efforts = (m) => (m?.supportedReasoningEfforts ?? []).map((e) => String(e?.reasoningEffort ?? e)).filter(Boolean);
-	const fallback = all.find((m) => m.isDefault);
-	const models = [{
+/**
+* `model/list` entries → the picker's list: 'default' first, then the CLI's own order, which is the newest first.
+* `config`: what `config/read` says for the folder (null: it did not answer, so what runs by default stays unknown).
+*/
+function codexModels(all, config = null) {
+	const configured = config?.model_reasoning_effort;
+	const listed = (m) => {
+		const efforts = (m?.supportedReasoningEfforts ?? []).map((e) => String(e?.reasoningEffort ?? e)).filter(Boolean);
+		const own = m?.defaultReasoningEffort ?? void 0;
+		return {
+			efforts,
+			defaultEffort: configured ? efforts.includes(configured) ? configured : void 0 : own
+		};
+	};
+	const models = all.filter((m) => typeof m?.model === "string");
+	const chosen = config?.model;
+	const usual = models.find((m) => m.isDefault);
+	const running = chosen ? models.find((m) => m.model === chosen) : usual;
+	const name = running ? running.displayName ?? running.model : chosen;
+	const { efforts, defaultEffort } = listed(running ?? usual);
+	return [{
 		id: "default",
 		label: "Default",
-		hint: fallback ? `Codex's choice: ${fallback.displayName ?? fallback.model}` : "Whatever Codex is configured to use",
-		efforts: fallback ? efforts(fallback) : [],
-		defaultEffort: fallback?.defaultReasoningEffort ?? void 0
-	}];
-	for (const m of all) {
-		if (typeof m.model !== "string") continue;
-		models.push({
-			id: m.model,
-			label: String(m.displayName ?? m.model),
-			hint: m.description || void 0,
-			efforts: efforts(m),
-			defaultEffort: m.defaultReasoningEffort ?? void 0
-		});
-	}
-	return models;
+		hint: name ? `Codex's choice: ${name}` : "Whatever Codex is configured to use",
+		efforts,
+		defaultEffort: running && defaultEffort,
+		...config && running ? { runs: running.model } : {}
+	}, ...models.map((m) => ({
+		id: m.model,
+		label: String(m.displayName ?? m.model),
+		hint: m.description || void 0,
+		...listed(m)
+	}))];
 }
 /**
 * Codex's own model list (`model/list` on a short-lived app-server): every model the
 * signed-in account can use, including the ones Codex hides from its own picker, and the
-* reasoning efforts each accepts. No turn is started.
+* reasoning efforts each accepts. The folder's config says which one runs by default. No turn is started.
 */
-function listModels$1(spawn) {
+function listModels$1(spawn, cwd) {
 	return askAppServer(spawn, "list its models", async (request) => {
+		const config = request("config/read", {
+			includeLayers: false,
+			...cwd ? { cwd } : {}
+		}).then((r) => r?.config ?? null, () => null);
 		const all = [];
 		let cursor = null;
 		for (let page = 0; page < 10; page++) {
@@ -4536,7 +4690,7 @@ function listModels$1(spawn) {
 			cursor = res?.nextCursor ?? null;
 			if (!cursor) break;
 		}
-		return codexModels(all);
+		return codexModels(all, await config);
 	});
 }
 /** A window's length in minutes → its id and name: 300 → 5-hour, 10080 → Weekly, 43200 → 30-day. */
@@ -6027,88 +6181,165 @@ function parseModels(lines) {
 	}
 	return models;
 }
-/**
-* The models of the providers OpenCode is connected to (`opencode models`), each with the effort
-* levels it accepts. No turn runs, so no quota is spent. The list stands without efforts when the
-* session cannot answer: the composer then offers none for these models.
-*/
-function listModels(spawn, cwd) {
-	return modelsFromCli(spawn).then(async (models) => {
-		if (!cwd) return models;
-		try {
-			return await withEfforts(spawn, cwd, models);
-		} catch {
-			return models;
-		}
-	});
+/** The answer of `model.list`. A provider's settings are in it too, its key included: nothing else of it is kept or shown. */
+function modelFacts(answer) {
+	const facts = /* @__PURE__ */ new Map();
+	for (const m of Array.isArray(answer?.data) ? answer.data : []) {
+		if (!str$4(m?.id) || !str$4(m?.providerID)) continue;
+		const released = Number(m.time?.released);
+		facts.set(`${m.providerID}/${m.id}`, {
+			name: str$4(m.name),
+			efforts: (Array.isArray(m.variants) ? m.variants : []).map((v) => str$4(v?.id)).filter((v) => v && v !== "default"),
+			...released > 0 ? { released } : {}
+		});
+	}
+	return facts;
 }
-/** The ids `opencode models` lists, default first. */
-function modelsFromCli(spawn) {
+/**
+* The models of the providers OpenCode is connected to (`opencode models`), each with its name and the effort levels it
+* accepts, the newest first inside each provider, and the one a new session in `cwd` runs. No turn runs, so no quota is
+* spent.
+*
+* Names, levels and release dates come from `model.list`, all in one answer. OpenCode 1.x has no `api` command, and its
+* service leaves models out while it is still loading a folder: a session is asked for the levels that are missing. That
+* session also says what runs by default: the API's `model.default` names another model until the folder is loaded, and
+* nothing in its answer tells.
+*/
+async function listModels(spawn, cwd) {
+	const models = await modelsFromCli(spawn);
+	const missing = (facts) => models.map((m) => m.id).filter((id) => id !== "default" && !facts.has(id));
+	const first = factsFromApi(spawn, cwd);
+	let all;
+	/** Asked again when some are missing: once a session was opened in the folder, the service has had its time. */
+	const facts = () => all ??= first.then(async (known) => known.size && missing(known).length ? new Map([...known, ...await factsFromApi(spawn, cwd)]) : known);
+	const nothing = {
+		runs: "",
+		efforts: /* @__PURE__ */ new Map()
+	};
+	const session = cwd ? await askSession(spawn, cwd, async () => missing(await facts())).catch(() => nothing) : nothing;
+	return orderModels(models, await facts(), session);
+}
+function orderModels([own, ...models], facts, session) {
+	const providers = /* @__PURE__ */ new Map();
+	for (const { id } of models) {
+		const fact = facts.get(id);
+		const label = fact?.name || readableModel(id);
+		const efforts = fact?.efforts ?? session.efforts.get(id) ?? [];
+		const provider = id.slice(0, id.indexOf("/"));
+		const group = providers.get(provider) ?? [];
+		providers.set(provider, group);
+		group.push({
+			model: {
+				id,
+				label,
+				...efforts.length ? { efforts } : {}
+			},
+			label,
+			released: fact?.released
+		});
+	}
+	const list = [...providers.values()].flatMap((group) => group.sort(byRelease).map((x) => x.model));
+	const running = list.find((m) => m.id === session.runs);
+	return [{
+		...own,
+		...running ? {
+			hint: `OpenCode's choice: ${running.label}`,
+			...running.efforts ? { efforts: running.efforts } : {},
+			runs: running.id
+		} : {}
+	}, ...list];
+}
+/** Runs a command that prints an answer and ends. Rejects only when it cannot be started. */
+function printed(spawn, args, limitMs) {
 	return new Promise((resolve, reject) => {
 		const lines = [];
 		let err = "";
 		let done = false;
-		const finish = (error) => {
+		let transport = null;
+		const finish = (code, slow = false) => {
 			if (done) return;
 			done = true;
 			clearTimeout(timer);
-			const models = parseModels(lines);
-			if (models.length > 1) resolve(models);
-			else reject(new Error(error ?? "OpenCode listed no models. Connect a provider with `opencode auth login`."));
+			resolve({
+				lines,
+				code,
+				err,
+				slow
+			});
 		};
 		const timer = setTimeout(() => {
-			finish("OpenCode took too long to list its models.");
+			finish(null, true);
 			transport?.kill().catch(() => {});
-		}, 3e4);
-		let transport = null;
-		spawn(["models"], {
+		}, limitMs);
+		spawn(args, {
 			onLine: (l) => lines.push(l),
 			onStderr: (l) => {
 				const c = cleanStderr(l);
 				if (c) err = c;
 			},
-			onExit: (code) => finish(code ? `OpenCode could not list its models${err ? `: ${err}` : "."}` : void 0)
+			onExit: (code) => finish(code)
 		}).then((t) => {
 			transport = t;
 			if (done) t.kill().catch(() => {});
 			else t.closeStdin().catch(() => {});
 		}).catch((e) => {
-			finish(e instanceof Error ? e.message : String(e));
+			clearTimeout(timer);
+			reject(e instanceof Error ? e : new Error(String(e)));
 		});
 	});
 }
+/** The ids `opencode models` lists, default first. */
+async function modelsFromCli(spawn) {
+	const { lines, code, err, slow } = await printed(spawn, ["models"], 3e4);
+	const models = parseModels(lines);
+	if (models.length > 1) return models;
+	if (slow) throw new Error("OpenCode took too long to list its models.");
+	if (code) throw new Error(`OpenCode could not list its models${err ? `: ${err}` : "."}`);
+	throw new Error("OpenCode listed no models. Connect a provider with `opencode auth login`.");
+}
+/** The models as OpenCode's service knows them in `cwd` (without one: in the user's home). Empty when it does not say. */
+async function factsFromApi(spawn, cwd) {
+	try {
+		const { lines } = await printed(spawn, [
+			"api",
+			"model.list",
+			...cwd ? ["--param", `location[directory]=${cwd}`] : []
+		], 1e4);
+		return modelFacts(JSON.parse(lines.join("\n")));
+	} catch {
+		return /* @__PURE__ */ new Map();
+	}
+}
 /**
-* Fills each model's effort levels by asking one session to switch to it: they are the model's, not
-* the provider's (and absent on models that take none). The session is closed afterwards, so it is
+* One session in `cwd`: the model it starts with, and the effort levels of each of `ids` by switching to it. They are
+* the model's, not the provider's (and absent on models that take none). The session is closed afterwards, so it is
 * not left in the user's session list.
 */
-function withEfforts(spawn, cwd, models) {
+function askSession(spawn, cwd, ids) {
 	return askAcp(spawn, "read its effort levels", async (request) => {
-		const sessionId = str$4((await request("session/new", {
+		const res = await request("session/new", {
 			cwd,
 			mcpServers: []
-		}))?.sessionId);
+		});
+		const sessionId = str$4(res?.sessionId);
 		if (!sessionId) throw new Error("OpenCode did not start a session.");
-		const found = /* @__PURE__ */ new Map();
+		const efforts = /* @__PURE__ */ new Map();
 		try {
-			for (const m of models) {
-				if (m.id === "default") continue;
-				try {
-					const levels = effortLevels((await request("session/set_config_option", {
-						sessionId,
-						configId: "model",
-						value: m.id
-					}))?.configOptions);
-					if (levels.length) found.set(m.id, levels);
-				} catch {}
-			}
+			for (const id of await ids()) try {
+				const answer = await request("session/set_config_option", {
+					sessionId,
+					configId: "model",
+					value: id
+				});
+				efforts.set(id, effortLevels(answer?.configOptions));
+			} catch {}
 		} finally {
 			await request("session/close", { sessionId }).catch(() => {});
 		}
-		return models.map((m) => found.has(m.id) ? {
-			...m,
-			efforts: found.get(m.id)
-		} : m);
+		return {
+			runs: str$4((res.configOptions ?? []).find((o) => o?.id === "model")?.currentValue),
+			efforts
+		};
 	});
 }
 /** OpenCode Go's allowance and Console budgets come from the OpenCode account, not a Go API key. */
@@ -6128,54 +6359,27 @@ function consoleUrl(data) {
 * monthly) and the Console workspace's budgets. Read through a private server (`--standalone`), so nothing
 * is left running and no project is touched.
 */
-function readUsage(spawn) {
-	return new Promise((resolve, reject) => {
-		const lines = [];
-		let err = "";
-		let done = false;
-		const finish = (error) => {
-			if (done) return;
-			done = true;
-			clearTimeout(timer);
-			if (error) return reject(new Error(error));
-			let answer;
-			try {
-				answer = JSON.parse(lines.join("\n"));
-			} catch {
-				return reject(/* @__PURE__ */ new Error("OpenCode did not answer with its usage limits."));
-			}
-			resolve(answer?.data ? usageFromLimits(answer.data) : {
-				plan: null,
-				windows: [],
-				note: USAGE_SIGN_IN,
-				connect: true,
-				url: CONSOLE_URL
-			});
-		};
-		const timer = setTimeout(() => {
-			finish("OpenCode took too long to read its usage limits.");
-			transport?.kill().catch(() => {});
-		}, 2e4);
-		let transport = null;
-		spawn([
-			"api",
-			"experimental.usage.limits",
-			"--standalone"
-		], {
-			onLine: (l) => lines.push(l),
-			onStderr: (l) => {
-				const c = cleanStderr(l);
-				if (c) err = c;
-			},
-			onExit: (code) => finish(code ? `OpenCode could not read its usage limits${err ? `: ${err}` : "."}` : void 0)
-		}).then((t) => {
-			transport = t;
-			if (done) t.kill().catch(() => {});
-			else t.closeStdin().catch(() => {});
-		}).catch((e) => {
-			finish(e instanceof Error ? e.message : String(e));
-		});
-	});
+async function readUsage(spawn) {
+	const { lines, code, err, slow } = await printed(spawn, [
+		"api",
+		"experimental.usage.limits",
+		"--standalone"
+	], 2e4);
+	if (slow) throw new Error("OpenCode took too long to read its usage limits.");
+	if (code) throw new Error(`OpenCode could not read its usage limits${err ? `: ${err}` : "."}`);
+	let answer;
+	try {
+		answer = JSON.parse(lines.join("\n"));
+	} catch {
+		throw new Error("OpenCode did not answer with its usage limits.");
+	}
+	return answer?.data ? usageFromLimits(answer.data) : {
+		plan: null,
+		windows: [],
+		note: USAGE_SIGN_IN,
+		connect: true,
+		url: CONSOLE_URL
+	};
 }
 /**
 * OpenCode's `UsageLimits.Info` as Mango's windows: Go's three meters, then any Console budgets (as a

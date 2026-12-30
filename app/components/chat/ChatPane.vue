@@ -20,6 +20,7 @@ import { attachmentDrafts, drafts, replyDrafts } from '~/utils/drafts'
 import { isCommand } from '~/utils/replies'
 import { DUR, EASE_OUT, motionMs } from '~/utils/motion'
 import { findRequest } from '~/utils/chatFind'
+import { composers, type ComposerMenu } from '~/composables/composerMenus'
 import { dayLabel, sameDay, shortAgo, useNow } from '~/utils/time'
 import { formatLocale } from '~/i18n'
 import { chatTitle } from '~/utils/chatTexts'
@@ -163,7 +164,10 @@ function compactFirst() {
   void threads.compact(chat.id, 'asked', then)
 }
 
-const composer = ref<{ focus: () => void } | null>(null)
+const composer = ref<{ focus: () => void; openMenu: (menu: ComposerMenu) => void } | null>(null)
+/* The shortcuts of its menus go to the pane in front. */
+watch(composer, (now) => { now ? composers.set(props.pane.id, now) : composers.delete(props.pane.id) })
+onBeforeUnmount(() => composers.delete(props.pane.id))
 watch([() => props.pane.threadId, () => props.active], async ([, active]) => {
   if (!active) return
   await nextTick()
@@ -244,6 +248,8 @@ function toggleWorktree() {
 
 /** The project a message written here goes to: the chat's own, which in a split may not be the active one. */
 const home = computed(() => thread.value?.projectPath ?? ws.activeProjectPath)
+/** Where its agent runs: the chat's worktree, once there is one. */
+const folder = computed(() => threads.workdirFor(thread.value?.id) ?? home.value)
 /**
  * The project in the question picks another one: what is written comes along into a chat there. The untouched
  * one it was written in goes, so no empty "New chat" is left behind.
@@ -675,6 +681,8 @@ defineExpose({ toggleList: () => { listOpen.value = !listOpen.value } })
           ref="composer"
           v-model:text="text"
           v-model:attachments="files"
+          :where="folder"
+          :project="home"
           :agent="thread.agent"
           :explicit-send="!!thread.team"
           :model="thread.model"
@@ -722,6 +730,8 @@ defineExpose({ toggleList: () => { listOpen.value = !listOpen.value } })
           ref="composer"
           v-model:text="text"
           v-model:attachments="files"
+          :where="folder"
+          :project="home"
           :agent="thread.agent"
           :explicit-send="!!thread.team"
           :model="thread.model"
@@ -744,6 +754,7 @@ defineExpose({ toggleList: () => { listOpen.value = !listOpen.value } })
           v-model:model="draft.model"
           v-model:mode="draft.mode"
           v-model:effort="draft.effort"
+          :where="home"
           :agent="draft.agent"
           :autofocus="active"
           @update:agent="draftAgent"

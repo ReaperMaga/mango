@@ -6,6 +6,7 @@ import { call, openExternal } from '~/composables/useBackend'
 import { AGENT_CLI, OPENCODE_GO, copyToClipboard, goConnected, opencodeLogin, shortVersion } from '~/utils/agentCli'
 import { useWorkspace } from '~/stores/workspace'
 import { useLore } from '~/stores/lore'
+import { useModels } from '~/stores/models'
 import type { MenuItem } from '~/types/ui'
 import LoginTerminal from '~/components/settings/LoginTerminal.vue'
 
@@ -133,6 +134,7 @@ async function onExit(code: number | null) {
   const j = job.value
   if (!j || j.phase !== 'running') return
   j.phase = 'verifying'
+  if (code === 0 && isAgent(j.tool.id)) useModels().forget(j.tool.id)
   await refresh()
   if (job.value !== j) return
   const now = tools.value?.find(f => f.id === j.tool.id)

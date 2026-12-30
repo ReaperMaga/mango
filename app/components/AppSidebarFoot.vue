@@ -4,6 +4,7 @@ import { releaseAgents } from '~/agents'
 import AgentIcon from '~/components/ui/AgentIcon.vue'
 import { call, openExternal } from '~/composables/useBackend'
 import { useWhatsNew } from '~/composables/useWhatsNew'
+import { useModels } from '~/stores/models'
 import { useThreads } from '~/stores/threads'
 import { useUpdater } from '~/stores/updater'
 import { useUsage } from '~/stores/usage'
@@ -185,6 +186,7 @@ async function logout() {
     else {
       await releaseAgents(p => p.agent === id)
       await call('agent_logout', { agent: id })
+      useModels().forget(id)
     }
     logoutOpen.value = false
     refreshAuth()

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Check, Search, X } from 'lucide-vue-next'
+import { typeAhead } from '~/utils/menuTyping'
 import type { MenuItem } from '~/types/ui'
 import { useOverlay } from '~/composables/useOverlay'
 
@@ -24,9 +25,15 @@ const props = withDefaults(defineProps<{
   search?: boolean | string
   /** Reserve the full search row height even when the options overflow. */
   fixedSearch?: boolean
+  /** One line at the foot: what a choice means now. */
+  note?: string
 }>(), { placement: 'bottom-start', width: 240, search: false })
 
-const emit = defineEmits<{ closed: [] }>()
+const emit = defineEmits<{
+  closed: []
+  /** A row was chosen. With the keys (`keys`) the focus is back where it was; with the pointer it is the parent's to place. */
+  chosen: [keys: boolean]
+}>()
 
 const { t } = useI18n()
 const uid = useId()
@@ -112,7 +119,7 @@ const rowId = (i: number) => `${uid}-r${i}`
 
 /** Set while the menu is open as a context menu: the pointer position to open at. */
 let point: { x: number; y: number } | null = null
-/** What had focus when it opened: Escape gives it back where the menu has no button of its own. */
+/** What had the focus when it opened, which gets it back from the keys. */
 let opener: HTMLElement | null = null
 
 const GAP = 4
@@ -136,6 +143,10 @@ onMounted(() => {
   if (el && !el.hasAttribute('aria-haspopup')) el.setAttribute('aria-haspopup', 'menu')
 })
 
+/** Where the trigger stands, and where it stood when the menu was put to it. */
+const triggerAt = () => { const r = root.value?.getBoundingClientRect(); return r ? `${r.left} ${r.top}` : '' }
+let openedAt = ''
+
 /** The list's full height, as if nothing capped it. */
 function naturalHeight(): number | null {
   const l = list.value
@@ -147,6 +158,7 @@ function naturalHeight(): number | null {
 function place() {
   const el = root.value
   if (!el) return
+  openedAt = triggerAt()
   const vw = window.innerWidth
   const vh = window.innerHeight
   if (props.placement === 'over' && !point && list.value && placeOver(vw, vh)) return
@@ -220,6 +232,7 @@ function focusMenu() {
 async function show(at: { x: number; y: number } | null = null) {
   point = at
   if (!open.value) opener = document.activeElement as HTMLElement | null
+  pointer = null
   keyed.value = false
   query.value = ''
   lockedWidth.value = null
@@ -238,6 +251,16 @@ async function show(at: { x: number; y: number } | null = null) {
   focusMenu()
   revealActive()
 }
+/**
+ * The pointer marks a row once it moves there. One that rests where the menu comes up (or scrolls) means nothing by it:
+ * Enter would do something other than what is chosen.
+ */
+let pointer: { x: number; y: number } | null = null
+function onPoint(e: PointerEvent, i: number) {
+  const moved = pointer ? pointer.x !== e.clientX || pointer.y !== e.clientY : !!(e.movementX || e.movementY)
+  pointer = { x: e.clientX, y: e.clientY }
+  if (moved && !props.items[i]?.disabled) active.value = i
+}
 /** Keep the highlighted row in view when the list scrolls (the checked one on open, then the keyboard's). */
 function revealActive() {
   list.value?.querySelector<HTMLElement>('.menu__item.is-active')?.scrollIntoView({ block: 'nearest' })
@@ -253,9 +276,11 @@ watch(query, () => {
 function close(refocus = false) {
   if (!open.value) return
   open.value = false
-  if (refocus) (root.value?.querySelector<HTMLElement>('button, [tabindex]') ?? opener)?.focus()
+  if (!refocus) return
+  const back = opener?.isConnected && opener !== document.body ? opener : root.value?.querySelector<HTMLElement>('button, [tabindex]')
+  back?.focus({ preventScroll: true })
 }
-function select(i: number) {
+function select(i: number, keys = false) {
   const it = props.items[i]
   if (!it || it.disabled) return
   if (it.keepOpen) {
@@ -269,8 +294,9 @@ function select(i: number) {
     })
     return
   }
-  close()
+  close(keys)
   it.onSelect?.()
+  emit('chosen', keys)
 }
 /** The row's other action (`action`): like choosing the row, it closes the menu. */
 function runAction(i: number) {
@@ -292,22 +318,12 @@ function runRemove(i: number) {
   })
 }
 
-/* Type-ahead: letters typed in quick succession jump to the next row that starts with them (menus without a search). */
-let typed = ''
-let typedAt = 0
-function typeAhead(ch: string) {
-  const now = Date.now()
-  typed = now - typedAt > 700 ? ch : typed + ch
-  typedAt = now
-  const q = typed.toLowerCase()
-  const list = enabled.value
-  const from = Math.max(0, list.indexOf(active.value))
-  // A single letter moves on from the current row; a longer prefix may stay on it.
-  const start = typed.length === 1 ? from + 1 : from
-  for (let k = 0; k < list.length; k++) {
-    const i = list[(start + k) % list.length]!
-    if (props.items[i]?.label.toLowerCase().startsWith(q)) { active.value = i; keyed.value = true; return }
-  }
+/* Letters typed in a menu without a search go to the row that begins with them. */
+const typed = typeAhead()
+function onLetter(letter: string) {
+  const rows = enabled.value
+  const i = rows[typed.find(letter, Date.now(), rows.map(r => props.items[r]!.label), rows.indexOf(active.value))]
+  if (i !== undefined) { active.value = i; keyed.value = true }
 }
 
 function onKey(e: KeyboardEvent) {
@@ -325,8 +341,13 @@ function onKey(e: KeyboardEvent) {
   else if (e.key === 'ArrowUp') { e.preventDefault(); active.value = nav[(at - 1 + nav.length) % nav.length] ?? -1 }
   else if (e.key === 'Home') { e.preventDefault(); active.value = nav[0] ?? -1 }
   else if (e.key === 'End') { e.preventDefault(); active.value = nav[nav.length - 1] ?? -1 }
-  else if (e.key === 'Enter' && e.shiftKey && current?.action) { e.preventDefault(); runAction(active.value) }
-  else if (e.key === 'Enter' || (e.key === ' ' && !typed)) { e.preventDefault(); select(active.value) }
+  else if (e.key === 'Enter' || (e.key === ' ' && !typed.typing(Date.now()))) {
+    e.preventDefault()
+    // Held down on the button, it opened the menu and would choose a row right away.
+    if (e.repeat) return
+    if (e.key === 'Enter' && e.shiftKey && current?.action) runAction(active.value)
+    else select(active.value, true)
+  }
   else if (e.key === 'Escape') {
     e.preventDefault()
     e.stopPropagation()
@@ -335,38 +356,44 @@ function onKey(e: KeyboardEvent) {
     else close(true)
   }
   else if (e.key === 'Tab') { e.preventDefault(); close(true) }
-  else if (!inField && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); typeAhead(e.key) }
-  if (Date.now() - typedAt > 700) typed = ''
+  else if (!inField && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); onLetter(e.key) }
   if (open.value) nextTick(revealActive)
 }
 
-function onDocDown(e: MouseEvent) {
+function onDocDown(e: Event) {
   if (!open.value) return
   const el = e.target as Node
   if (root.value?.contains(el) || list.value?.contains(el)) return
   close()
 }
-/** Scrolling or resizing moves the trigger: keep it simple and close. */
+/** The keys go where the focus is: once that is somewhere else (a dialog that came by its shortcut), this is over. */
+const onFocus = (e: FocusEvent) => onDocDown(e)
+/**
+ * Resizing moves the trigger: keep it simple and close. A scroll closes only when the trigger went with it: a chat scrolls
+ * all the time while its agent writes. A context menu belongs to what was under the pointer, which any scroll may move.
+ */
 function onViewportChange(e: Event) {
   if (!open.value) return
-  if (e.type === 'scroll' && list.value?.contains(e.target as Node)) return
+  if (e.type === 'scroll' && (list.value?.contains(e.target as Node) || (!point && root.value?.isConnected && triggerAt() === openedAt))) return
   close()
 }
 
 onMounted(() => {
   document.addEventListener('mousedown', onDocDown, true)
+  document.addEventListener('focusin', onFocus, true)
   window.addEventListener('scroll', onViewportChange, true)
   window.addEventListener('resize', onViewportChange)
   window.addEventListener('blur', onViewportChange)
 })
 onBeforeUnmount(() => {
   document.removeEventListener('mousedown', onDocDown, true)
+  document.removeEventListener('focusin', onFocus, true)
   window.removeEventListener('scroll', onViewportChange, true)
   window.removeEventListener('resize', onViewportChange)
   window.removeEventListener('blur', onViewportChange)
 })
 
-defineExpose({ show: () => show(), showAt, close, toggle })
+defineExpose({ show: () => show(), showAt, close, toggle, isOpen: open })
 </script>
 
 <template>
@@ -394,6 +421,7 @@ defineExpose({ show: () => show(), showAt, close, toggle })
           :role="search ? undefined : 'menu'"
           :aria-label="search ? undefined : label ?? t('shell.menu.label')"
           :aria-activedescendant="!search && active >= 0 ? rowId(active) : undefined"
+          :aria-describedby="note ? `${uid}-note` : undefined"
           tabindex="-1"
           @keydown="onKey"
         >
@@ -429,7 +457,7 @@ defineExpose({ show: () => show(), showAt, close, toggle })
                   :aria-expanded="row.it.keepOpen && row.it.expanded !== undefined ? row.it.expanded : undefined"
                   :disabled="row.it.disabled"
                   tabindex="-1"
-                  @mouseenter="!row.it.disabled && (active = row.i)"
+                  @pointermove="onPoint($event, row.i)"
                   @click="select(row.i)"
                 >
                   <!-- No check column on the left: a chosen row shows its check at the end (below). -->
@@ -495,7 +523,7 @@ defineExpose({ show: () => show(), showAt, close, toggle })
                 role="menuitem"
                 :disabled="row.it.disabled"
                 tabindex="-1"
-                @mouseenter="!row.it.disabled && (active = row.i)"
+                @pointermove="onPoint($event, row.i)"
                 @click="select(row.i)"
               >
                 <span class="pop-ic"><component :is="row.it.icon" v-if="row.it.icon" /></span>
@@ -505,6 +533,7 @@ defineExpose({ show: () => show(), showAt, close, toggle })
               </button>
             </div>
           </div>
+          <p v-if="note" :id="`${uid}-note`" class="pop-note">{{ note }}</p>
         </div>
       </Transition>
     </Teleport>
@@ -533,6 +562,8 @@ defineExpose({ show: () => show(), showAt, close, toggle })
 .menu__text { flex: 1; min-width: 0; display: grid; }
 .menu__text .pop-label { flex: none; }
 .menu__item:has(.menu__hint) { min-height: var(--h-two); padding-top: 6px; padding-bottom: 6px; align-items: flex-start; }
+/* An icon and the check are level with the name, not with both lines. */
+.menu__item:has(.menu__hint) > :is(.pop-ic, .menu__check) { margin-top: calc((var(--lh-sm) - 16px) / 2); }
 /* A hint wraps rather than ending in an ellipsis: it is there to be read. */
 .menu__hint { display: flex; align-items: flex-start; gap: 4px; min-width: 0; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--fg-subtle); white-space: normal; }
 .menu__hint-text { min-width: 0; overflow-wrap: anywhere; }
