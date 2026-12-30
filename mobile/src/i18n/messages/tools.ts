@@ -45,6 +45,7 @@ export const tools = {
   answerCli: ['Answer the CLI', 'Antwort an die CLI', 'Ответ для CLI'],
   savedPick: ['A tap puts a command in the field; nothing runs before you send it.', 'Tippen übernimmt einen Befehl ins Feld. Ausgeführt wird er erst, wenn du ihn sendest.', 'Нажатие вставит команду в поле. Выполнится она только после отправки.'],
   exited: ['Ended with code {code}', 'Mit Code {code} beendet', 'Завершено с кодом {code}'],
+  claudeCodeHint: ['Paste the confirmation code from Claude here and send it.', 'Füge den Bestätigungscode von Claude hier ein und sende ihn ab.', 'Вставьте сюда код подтверждения от Claude и отправьте его.'],
   cliHint: ['Follow the CLI instructions. Do not enter a password or API key here.', 'Folge den Hinweisen der CLI. Gib hier kein Passwort und keinen API-Schlüssel ein.', 'Следуйте инструкциям CLI. Не вводите здесь пароль или ключ API.'],
 
   /** A project's page: its groups of tools and what their rows say. */

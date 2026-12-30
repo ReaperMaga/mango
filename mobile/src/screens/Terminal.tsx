@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { KeyboardAvoidingView, Platform, ScrollView, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
+import * as Linking from 'expo-linking'
 import { Stack, useRouter } from 'expo-router'
 import { useHeaderHeight } from 'expo-router/react-navigation'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -7,7 +8,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import { ArrowDown, ArrowUp, Bookmark, CornerDownLeft, Globe, Trash2 } from 'lucide-react-native'
 import { useT } from '@/i18n'
 import { backend } from '@/remote'
-import { previewPorts, type Setup } from '@/remote/sessions'
+import { loginPage, previewPorts, type Setup } from '@/remote/sessions'
 import type { ExecProcess } from '@/ssh/types'
 import { makeStyles, space } from '@/theme'
 import { Bar, Button, edge, EmptyState, haptic, height, IconButton, line, ListRow, ListSection, Sheet, Status, Text, TextField, type StatusTone } from '@/ui'
@@ -99,13 +100,15 @@ export function Terminal({ path, setup, onEnd, onOutput }: {
     try { await session.current?.write(data) } catch (e) { failed(e) }
   }
   const send = () => {
-    if (!connected) return
-    void write(input + '\n')
+    if (!connected || (browserLogin && (!input.trim() || /[\r\n\0]/.test(input)))) return
+    void write((browserLogin ? input.trim() : input) + '\n')
     setInput('')
   }
   const keep = (items: string[]) => { setSaved(items); void AsyncStorage.setItem(key, JSON.stringify(items)).catch(failed) }
 
   const connected = state === 'connected'
+  const browserLogin = setup?.action === 'login' && 'agent' in setup && (setup.agent === 'claude' || setup.agent === 'codex')
+  const page = connected && loginPage(setup, output)
   const broke = !!note && 'error' in note
   const [word, tone]: [string, StatusTone] = connected
     ? [tr('envs.state.connected'), 'good']
@@ -166,8 +169,9 @@ export function Terminal({ path, setup, onEnd, onOutput }: {
     <TextField
       accessibilityLabel={tr(setup ? 'm.tools.answerCli' : 'm.tools.command')}
       placeholder={tr(setup ? 'm.tools.answerCli' : 'm.tools.command')}
-      hint={setup ? tr('m.tools.cliHint') : undefined}
+      hint={browserLogin ? tr('m.tools.claudeCodeHint') : setup ? tr('m.tools.cliHint') : undefined}
       mono
+      secureTextEntry={browserLogin}
       autoCorrect={false}
       autoCapitalize="none"
       autoComplete="off"
@@ -181,7 +185,16 @@ export function Terminal({ path, setup, onEnd, onOutput }: {
     />
   )
 
-  if (setup) return <View style={s.sheet}><View style={s.frame}>{bar}{screen}</View><View>{keys}{field}</View></View>
+  if (setup) return (
+    <View style={s.sheet}>
+      <View style={s.frame}>{bar}{screen}</View>
+      <View>
+        {page ? <Button label={tr('m.server.openBrowser')} variant="primary" block onPress={() => { void Linking.openURL(page).catch(failed) }} /> : null}
+        {browserLogin ? null : keys}
+        {browserLogin && setup.agent === 'codex' ? null : field}
+      </View>
+    </View>
+  )
   return (
     <Frame>
       <Stack.Screen options={{ headerRight: () => <IconButton icon={Globe} label={tr('terminal.browser.label')} onPress={() => browse()} /> }} />

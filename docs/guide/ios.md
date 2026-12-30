@@ -123,6 +123,8 @@ Open the project from Home: hold its folder or tap **…**, then **Open project*
 
 ## Orchestrator
 
+In **Projects**, tap the checkmark beside an idle team run to move its chats to **Settled**. Expand **Settled** and tap the return arrow to reopen them. For a finished run of slices, the checkmark moves it to earlier runs.
+
 A run on the phone is the desktop's [run](./orchestrator), with the same words and the same buttons. The environment drives it, so it goes on while the phone is away.
 
 **Start one** with **Orchestrator** on a project's page, then **New run**. Write or dictate the goal and attach photos or files. Choose who builds, who reviews, where it lands and how many slices are in work at once. If something is missing, such as an agent that is not installed, it is listed above **Plan**, and a tap leads to it. A run always works in Full auto and needs Node.js 20 or newer in the environment. A project has one unfinished run at a time.
@@ -162,6 +164,8 @@ The desktop's groups and names. Tabs at the top of a page jump to the others.
 
 **AI**
 
+- **Agents** opens **New chats** for default permissions. Choose **Full auto** to let agents edit files and run commands without asking in new chats. Projects with their own permissions keep them.
+- To sign in to Claude Code or Codex, tap **Open browser** in the sign-in terminal. Enter the Codex device code in the browser or paste the Claude confirmation code back in Mango. If SSH disconnects during the switch, Mango reconnects to the same sign-in.
 - **Agents** shows, for each environment, whether Claude Code, Codex and OpenCode are signed in and how much of your plan is used. Tap one to sign in or switch the account, see its limits or, in your own environments, install or update it.
 - **Chats:** the agent and permission mode new chats start with, the approval rules for all projects, how much a chat shows of the tools an agent runs (all, only failures, none, or Zen), whether a message sent mid-run queues or steers, and how Home lists chats. You can also choose the model and effort that new chats start with, separately for Claude Code, Codex and OpenCode. Where an environment doesn't offer that model, the chat starts with the agent's default.
 

@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:net'
 import { once } from 'node:events'
-import { loreServer, previewPorts, sessionArgs, tunnelArgs, validPort } from './sessions'
+import { loginPage, loreServer, previewPorts, sessionArgs, tunnelArgs, validPort } from './sessions'
 
 it('only suggests explicit local HTTP ports and never forwards arbitrary hosts or arguments', () => {
   expect(previewPorts('http://localhost:3000/ http://0.0.0.0:3000 http://127.0.0.1:8081 http://example.com:3030')).toEqual([3000, 8081])
@@ -56,3 +56,16 @@ it.runIf(process.platform === 'linux')('delivers prompts without a newline, Ctrl
     expect((await done)[0]).toBe(0)
   } finally { child.kill() }
 }, 15000)
+
+it('only offers the matching CLI sign-in destination', () => {
+  const claude = { agent: 'claude', action: 'login' } as const
+  const codex = { agent: 'codex', action: 'login' } as const
+  const url = 'https://claude.ai/oauth/authorize?state=a%2Bb&scope=one+two'
+  const device = 'https://auth.openai.com/codex/device'
+  expect(loginPage(claude, url)).toBe(url)
+  expect(loginPage(codex, '  ' + device + '\n')).toBe(device)
+  expect(loginPage(claude, url.replace('claude.ai', 'claude.ai@example.org'))).toBeUndefined()
+  expect(loginPage(codex, device + '?redirect=elsewhere')).toBeUndefined()
+  expect(loginPage(codex, url)).toBeUndefined()
+  expect(loginPage(undefined, url)).toBeUndefined()
+})

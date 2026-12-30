@@ -11,7 +11,15 @@ const install = {
   codex: 'curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh',
   opencode: 'curl -fsSL https://opencode.ai/v2/install | bash -s -- --no-modify-path && mkdir -p ~/.local/bin && ln -sf ~/.opencode/bin/opencode ~/.local/bin/opencode',
 }
-const login = { claude: ['claude', 'auth', 'login'], codex: ['codex', 'login', '--device-auth'], opencode: ['opencode', 'auth', 'login'] }
+export const loginArgs = { claude: ['claude', 'auth', 'login'], codex: ['codex', 'login', '--device-auth'], opencode: ['opencode', 'auth', 'login'] }
+
+/** Only open the vendor's HTTPS sign-in page, explicitly tapped by the person. */
+export function loginPage(setup: Setup | undefined, output: string): string | undefined {
+  if (setup?.action !== 'login' || !('agent' in setup)) return
+  const lines = output.split('\n').map(l => l.trim())
+  if (setup.agent === 'codex') return lines.find(l => l === 'https://auth.openai.com/codex/device')
+  if (setup.agent === 'claude') return lines.find(l => /^https:\/\/(?:claude\.ai|console\.anthropic\.com)\/oauth\/authorize\?\S+$/.test(l))
+}
 
 const LORE_LOGIN = 'command -v lore >/dev/null 2>&1 || { echo "The Lore CLI is not installed in this environment. Install it from the environment\'s components first."; exit 1; }; exec lore login --no-browser "$1"'
 
@@ -37,8 +45,8 @@ export function sessionArgs(setup?: Setup) {
     // No browser there: the CLI prints its page and the code (the desktop's `login_line`). The address is checked and an argument of its own.
     args = ['bash', '-c', LORE_LOGIN, 'mango-lore', loreServer(setup.lore)]
   } else if (setup) {
-    if (!Object.hasOwn(login, setup.agent)) throw new Error('Unsupported CLI')
-    args = setup.action === 'install' ? ['bash', '-o', 'pipefail', '-c', install[setup.agent]] : login[setup.agent]
+    if (!Object.hasOwn(loginArgs, setup.agent)) throw new Error('Unsupported CLI')
+    args = setup.action === 'install' ? ['bash', '-o', 'pipefail', '-c', install[setup.agent]] : loginArgs[setup.agent]
   }
   return ['python3', '-I', '-u', '-c', PTY, ...args]
 }
