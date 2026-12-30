@@ -2,15 +2,21 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
-## Unreleased
+## 0.73.0
 
 ### New
 
+- Choose the model, effort and permissions from three simple menus under the message box. Models stand newest first, and the one your CLI uses by itself is marked **Default**.
+- The Planner keeps your changes safe while its server is away, also when Mango closes, and sends them when it is back. It shows whether changes are saved and who else is online.
+- Use the Planner in German and Russian. It follows the language you chose for Mango.
 - Ask Codex too, in the planner's **Create with AI** and **Ask AI** and in Ask Mango. This needs Codex 0.158 or newer.
+- Install the GitHub CLI on Linux and macOS without Homebrew.
 
 ### Fixes
 
+- Choose files from remote projects in the Planner.
 - Say why Claude Code or OpenCode did not answer, in the planner's AI and in Ask Mango, such as a usage limit or a missing sign-in.
+- Line the account row in the sidebar up with the bottom of the right pane.
 
 ## 0.72.1
 
