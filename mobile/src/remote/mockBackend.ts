@@ -490,7 +490,7 @@ export function createMockBackend(
         setTimeout(() => handlers.onLine('Login at: https://lore.example.com/oidc/device\nCode: KTRW-MHXP\n'), 200)
         setTimeout(() => handlers.onExit?.(0), 6000)
       } else if (setup) setTimeout(() => handlers.onExit?.(0), 500)
-      return { write: async data => handlers.onLine('$ ' + data.trim() + '\n'), kill: async () => handlers.onExit?.(0), closeStdin: async () => handlers.onExit?.(0) }
+      return { write: async data => { if (!setup) handlers.onLine('$ ' + data.trim() + '\n') }, kill: async () => handlers.onExit?.(0), closeStdin: async () => handlers.onExit?.(0) }
     },
     async projectFile(path, tool) {
       await wait(80, 220)

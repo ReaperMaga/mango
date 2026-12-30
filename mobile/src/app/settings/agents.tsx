@@ -7,6 +7,7 @@ import { sayText } from '@/i18n/ofText'
 import { useTheme } from '@/theme'
 import { AgentIcon, Banner, icon, ListRow, ListSection } from '@/ui'
 import { backend } from '@/remote'
+import { usePrefs } from '@/state/prefs'
 import { PHONE_AGENTS } from '@/state/prefsModel'
 import { AgentStatus, CheckFailed, Nowhere, PlaceSelect } from '@/screens/settings/AgentPage'
 import { agentLine, agentView, limitsId, placeId, useAgentPlace, useAgentStates } from '@/screens/settings/AgentPlaces'
@@ -21,6 +22,7 @@ export default function AgentsSettings() {
   const tr = useT()
   const router = useRouter()
   const now = useNow()
+  const mode = usePrefs(st => st.defaultMode)
   const { env, instance } = useLocalSearchParams<{ env?: string; instance?: string }>()
   const at = useAgentPlace({ env, instance })
   const { place } = at
@@ -34,6 +36,9 @@ export default function AgentsSettings() {
 
   return (
     <SettingsPage id="agents" refreshing={refreshing} onRefresh={() => { void refresh() }}>
+      <ListSection>
+        <ListRow title={tr('behavior.newChats')} subtitle={tr('behavior.permissions.label')} detail={tr(`general.modes.${mode}.label`)} onPress={() => router.push('/settings/chats')} />
+      </ListSection>
       <PlaceSelect at={at} />
       <Nowhere at={at} />
       {place && known?.error ? <CheckFailed message={sayText(known.error, tr)} onRetry={() => { void at.again() }} /> : null}

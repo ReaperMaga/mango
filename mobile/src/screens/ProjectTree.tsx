@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { View } from 'react-native'
-import { ChevronDown, Ellipsis, Network, Plus } from 'lucide-react-native'
+import { ChevronDown, CircleCheck, Ellipsis, Network, Plus, Undo2 } from 'lucide-react-native'
 import type { SidebarFolds } from '~/utils/sidebar'
 import { runHeader } from '~/utils/orchestratorView'
 import { sliceRunTitle } from '~/utils/projectRun'
@@ -13,13 +13,15 @@ import { envOf } from '@/remote/chatSync'
 import { useEnvs } from '@/state/envs'
 import { usePrefs } from '@/state/prefs'
 import { useThreads } from '@/state/threads'
-import { busyOf, useAsked } from '@/slices/sync'
+import { useTeamRuns } from '@/state/teamRuns'
+import { useSliceRuns } from '@/state/sliceRuns'
+import { busyOf, doSlices, useAsked } from '@/slices/sync'
 import { useUndo } from '@/state/undo'
 import { makeStyles, space, useTheme } from '@/theme'
 import { Badge, DRAWN, FolderIcon, IconButton, ListRow, ListSection, RipenessDot, Sheet, Text, haptic, icon } from '@/ui'
-import { placeOf } from './names'
+import { messageOf, placeOf } from './names'
 import {
-  activityWord, comesBack, envTrouble, isOpen, isSlices, pastCounts, projectRows, runText, whereOf, type AnyRun, type ChatList, type HomeProject, type Kids, type ProjectRow, type RowEnd,
+  activityWord, canPutAway, teamMark, comesBack, envTrouble, isOpen, isSlices, pastCounts, projectRows, runText, whereOf, type AnyRun, type ChatList, type HomeProject, type Kids, type ProjectRow, type RowEnd,
 } from './projectRows'
 import { FamilyRowView, MoreRow } from './ChatListRows'
 
@@ -83,6 +85,28 @@ export function RunRow({ run, now, projectName, needsYou, level, lines, onPress 
   const threads = useThreads(st => st.threads)
   const elsewhere = useThreads(st => st.elsewhere)
   const asked = useAsked(st => st[run.id])
+  const team = useTeamRuns(st => st.runs[run.id])
+  const slices = useSliceRuns(st => st.runs[run.id])
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const mark = isSlices(run) ? null : teamMark(team, Object.values(threads), elsewhere)
+  const away = isSlices(run) && canPutAway(slices, busyOf(run, asked))
+  const action = away ? tr('slices.shell.putAway') : mark ? tr(mark.status === 'done' ? 'shell.chat.markSettled' : 'shell.chat.markWorking') : null
+  const change = async () => {
+    if (saving) return
+    if (away && slices) {
+      setSaving(true)
+      setError('')
+      try { await doSlices(run.projectPath, { kind: 'archive', team: slices, away: true }) }
+      catch (e) { setError(messageOf(e)) }
+      finally { setSaving(false) }
+    } else if (mark) {
+      const store = useThreads.getState()
+      const current = teamMark(useTeamRuns.getState().runs[run.id], Object.values(store.threads), store.elsewhere)
+      if (current?.status !== mark.status) return
+      for (const chat of current.chats) store.setStatus(chat.id, current.status)
+    }
+  }
   const { text, tone } = useMemo(
     () => runText(run, Object.values(threads), elsewhere, tr, now, isSlices(run) ? busyOf(run, asked) : undefined),
     [run, threads, elsewhere, tr, now, asked],
@@ -92,8 +116,10 @@ export function RunRow({ run, now, projectName, needsYou, level, lines, onPress 
       title={runTitle(run, tr)}
       titleTone={needsYou ? 'fg' : 'muted'}
       strong={needsYou}
-      subtitle={[text, projectName].filter(Boolean).join(' · ')}
-      subtitleTone={tone}
+      subtitle={error || [text, projectName].filter(Boolean).join(' · ')}
+      subtitleTone={error ? 'error' : tone}
+      subtitleLines={error ? 3 : 1}
+      trailing={action ? <IconButton icon={mark?.status === 'working' ? Undo2 : CircleCheck} label={action} disabled={saving} edge="end" onPress={() => { void change() }} /> : null}
       detail={isSlices(run) || run.status === 'running' || !run.updatedAt ? undefined : shortAgo(run.updatedAt, now)}
       leading={needsYou ? <RipenessDot status="waiting" /> : <Network size={icon.size} strokeWidth={icon.stroke} color={t.colors.fgSubtle} />}
       accessory="none"

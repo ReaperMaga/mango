@@ -315,6 +315,25 @@ describe('ssh backend', () => {
     expect(calls[0]!.command).toBe('incus list os1: --format json')
   })
 
+  it('runs browser sign-ins on the reconnecting transport and sends one line for a pasted code', async () => {
+    const { b, execs } = backendWith(() => ({ code: 0, stdout: '', stderr: '' }))
+    const path = 'env://h/dev/home/agent'
+    const lines: string[] = []
+    const handlers = { onLine: (line: string) => lines.push(line) }
+    const cli = await b.terminal(path, handlers, { agent: 'claude', action: 'login' })
+    expect(execs[0]!.command).toMatch(/mango-run start run-1 claude auth login$/)
+    await cli.write('confirmation\n')
+    expect(execs[0]!.written).toEqual(['confirmation\n'])
+    await cli.kill()
+    const device = await b.terminal(path, handlers, { agent: 'codex', action: 'login' })
+    expect(execs[1]!.command).toMatch(/mango-run start run-1 codex login --device-auth$/)
+    const h = execs[1]!.handlers
+    h.onStderr?.('mango-run:attached')
+    h.onStderr?.('ABCD-12345')
+    expect(lines).toEqual(['ABCD-12345\n'])
+    await device.kill()
+  })
+
   it('spawns an agent, and stops it by its tag', async () => {
     const { b, calls, execs } = backendWith(() => ({ code: 0, stdout: '', stderr: '' }))
     const lines: string[] = []

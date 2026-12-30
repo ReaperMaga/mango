@@ -12,7 +12,7 @@ import type { Orchestration } from '~/types/orchestration'
 import type { SliceRun } from '~/types/slices'
 import type { SpawnFn, SpawnHandlers } from '~/agents/types'
 import { SCREEN_LAUNCHER } from '~/agents/screen'
-import { sessionArgs, tunnelArgs } from './sessions'
+import { loginArgs, sessionArgs, tunnelArgs } from './sessions'
 import { fileArgs } from './workspace'
 import { envPath } from '~/utils/envPath'
 import { providerOf } from '~/utils/forge'
@@ -1502,6 +1502,18 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
     async terminal(path, handlers, setup) {
       const p = placeOf(path)
       if (setup?.action === 'install' && !isOwner(p.env)) throw new Error('Only the server owner can install components.')
+      // Opening the browser backgrounds Mango and can drop SSH. Both CLIs support
+      // line-based sign-in, so the usual agent transport can reattach on return.
+      if (setup?.action === 'login' && 'agent' in setup && (setup.agent === 'claude' || setup.agent === 'codex')) {
+        const append = (line: string) => handlers.onLine(line + '\n')
+        const proc = await backend.spawnFor(setup.agent, path)(loginArgs[setup.agent].slice(1), {
+          onLine: append, onStderr: append, onExit: handlers.onExit,
+        })
+        return {
+          ...proc,
+          write: data => proc.write(data.replace(/\n$/, '')),
+        }
+      }
       const inner = asAgent(setup ? null : p.dir, [], sessionArgs(setup))
       return deps.ssh.exec(p.env.endpoint, line(inInstance(p.env, p.instance, 'batch', inner)), {
         ...handlers,

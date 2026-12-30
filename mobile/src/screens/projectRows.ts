@@ -12,10 +12,10 @@ import { treeLines, type TreeLine } from '~/utils/treeLines'
 import type { Translate } from '@/i18n'
 import type { Env, Instance } from '@/remote/types'
 import type { SliceTeam } from '@/remote/slices'
-import type { TeamRun } from '@/remote/teams'
+import { writable, type TeamRun } from '@/remote/teams'
 import { needsIn, sliceLine } from '@/slices/line'
 import type { EnvStatus } from '@/state/envs'
-import type { ElsewhereRun } from '@/state/threadModel'
+import { isBusy, type ElsewhereRun } from '@/state/threadModel'
 import { projectName } from './names'
 
 /**
@@ -131,6 +131,21 @@ export function projectChats(threads: readonly Thread[], runs: readonly AnyRun[]
 const teamOf = (run: AnyRun, threads: readonly Thread[]) => {
   const ids = new Set(Object.values(run.chats))
   return threads.filter(t => ids.has(t.id) || t.team?.run === run.id)
+}
+
+/** Same two actions as the desktop sidebar. Settling changes the chats, never the run's outcome. */
+export function teamMark(team: TeamRun | undefined, threads: readonly Thread[], elsewhere: Elsewhere) {
+  if (!team || !writable(team) || team.run.status === 'draft' || team.run.status === 'running') return null
+  const chats = teamOf(team.run, threads).filter(c => c.projectPath === team.run.projectPath)
+  if (chats.some(c => isBusy(c) || elsewhere[c.id])) return null
+  const live = chats.filter(c => !c.archived)
+  if (!live.length) return null
+  const settled = sidebarTeam(live, team.run.status).groupSettled
+  return { chats: live, status: settled ? 'working' as const : 'done' as const }
+}
+
+export function canPutAway(team: SliceTeam | undefined, busy?: string) {
+  return !!team && !team.held && !busy && !team.run.archived && team.run.status === 'done' && !needsIn(team.run)
 }
 
 const undecided = (run: Orchestration) => run.decisions?.find(d => d.status === 'pending')

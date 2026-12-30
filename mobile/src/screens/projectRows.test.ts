@@ -8,7 +8,7 @@ import { translate } from '@/i18n/translate'
 import type { TeamRun } from '@/remote/teams'
 import type { SliceRun } from '~/types/slices'
 import { sliceRuns, type SliceRunName } from '../../../tests/fixtures/sliceRuns'
-import { PAST_CHATS, activityWord, askingRuns, comesBack, currentRun, envTrouble, familyRows, homeProjects, kidsOf, knownRuns, pastCounts, projectChats, projectRows, runText, whereOf, type ChatList, type ProjectRow } from './projectRows'
+import { canPutAway, teamMark, PAST_CHATS, activityWord, askingRuns, comesBack, currentRun, envTrouble, familyRows, homeProjects, kidsOf, knownRuns, pastCounts, projectChats, projectRows, runText, whereOf, type ChatList, type ProjectRow } from './projectRows'
 
 const en: Translate = (key, params, count) => translate('en', key, params, count)
 const MANGO = 'env://h1/dev/home/agent/work/mango'
@@ -349,4 +349,27 @@ describe('runs of slices', () => {
     expect(projectChats([member, chat('a')], [{ ...run, archived: true }]).live.map(c => c.id)).toEqual(['a'])
     expect(brief(projectRows(homeProjects([member], new Map(), [run], {})[0]!, new Map(), {}, { folds: {}, more: new Set(), subs: new Map() }))).toEqual(['project', '  run', '  empty'])
   })
+})
+
+it('settles only an idle team in its own project and can bring it back', () => {
+  const run = running()
+  run.settings.where = 'environment'
+  const team = { run, driver: null, rev: 1 }
+  const member = chat('lead', { team: { run: run.id, persona: 'p' } as Thread['team'] })
+  expect(teamMark(team, [member], {})).toBeNull()
+  run.status = 'done'
+  const all = [member, chat('other'), { ...member, id: 'old', archived: true }, { ...member, id: 'else', projectPath: SHOP }]
+  expect(teamMark(team, all, {})).toEqual({ chats: [member], status: 'done' })
+  expect(teamMark(team, [{ ...member, status: 'done' }], {})?.status).toBe('working')
+  expect(teamMark(team, [{ ...member, status: 'waiting' }], {})).toBeNull()
+  expect(teamMark(team, all, { lead: { status: 'running', at: 1 } })).toBeNull()
+  expect(teamMark({ ...team, driver: 'computer' }, all, {})).toBeNull()
+})
+
+it('only puts finished slices away after the coordinator lets go', () => {
+  const team = { run: sliceRuns(Date.now()).done, held: false, rev: 1 }
+  expect(canPutAway(team)).toBe(true)
+  expect(canPutAway(team, 'starting')).toBe(false)
+  expect(canPutAway({ ...team, held: true })).toBe(false)
+  expect(canPutAway({ ...team, run: { ...team.run, status: 'running' } })).toBe(false)
 })
