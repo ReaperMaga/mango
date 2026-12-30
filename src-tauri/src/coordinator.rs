@@ -307,6 +307,12 @@ fn output((ok, out, err): (bool, String, String)) -> Result<String, String> {
     Err(if reason.is_empty() { "The helper stopped unexpectedly.".into() } else { reason })
 }
 
+/// What Claude Code or OpenCode printed for a question. One that failed says why there too, and in its errors only when it never began.
+fn printed(cmd: std::process::Command, input: Vec<u8>, cancel: Option<&AtomicBool>) -> Result<String, String> {
+    let ran = run_until(cmd, input, 150, cancel)?.ok_or(NO_ANSWER)?;
+    if ran.1.trim().is_empty() { output(ran) } else { Ok(ran.1) }
+}
+
 /// Start a program so that [`end`] reaches what it starts itself.
 fn launch(cmd: &mut std::process::Command) -> Result<std::process::Child, String> {
     crate::bin::hide_console(cmd);
@@ -532,8 +538,7 @@ fn ask_claude(dir: &std::path::Path, model: &str, prompt: String, images: &[(Str
             .args(["--settings", &run.settings]);
     }
     if model != "default" { cmd.args(["--model", model]); }
-    let result = exchange_until(cmd, format!("{input}\n").into_bytes(), 150, cancel)
-        .and_then(|out| question_reply(&out));
+    let result = printed(cmd, format!("{input}\n").into_bytes(), cancel).and_then(|out| question_reply(&out));
     // Provider diagnostics can contain authorization headers.
     if external { result.map_err(|_| "The provider could not answer. Check Settings → Agents.".into()) } else { result }
 }
@@ -553,7 +558,7 @@ fn ask_opencode(dir: &std::path::Path, model: &str, prompt: String, images: &[(S
     if model != "default" { cmd.args(["--model", model]); }
     for name in picture_files(dir, images)? { cmd.arg("--file").arg(dir.join(name)); }
     if let Some(p) = crate::bin::augmented_path(None) { cmd.env("PATH", p); }
-    opencode_reply(&exchange_until(cmd, prompt.into_bytes(), 150, cancel)?)
+    opencode_reply(&printed(cmd, prompt.into_bytes(), cancel)?)
 }
 
 /// The answer in `opencode run --format json`: its text parts, and the tokens the steps took
@@ -1015,6 +1020,23 @@ mod tests {
         let limit = r#"{"type":"error","error":{"type":"provider.free-limit","message":"Free usage limit reached."}}"#;
         assert_eq!(opencode_reply(limit).unwrap_err(), "Free usage limit reached.");
         assert_eq!(opencode_reply("").unwrap_err(), "OpenCode returned no answer.");
+    }
+
+    /// Both end with an error then, and have nothing in their errors.
+    #[cfg(unix)]
+    #[test]
+    fn a_question_that_fails_says_why() {
+        let says = |script: &str| {
+            let mut cmd = std::process::Command::new("sh");
+            cmd.args(["-c", script]);
+            printed(cmd, vec![], None)
+        };
+        let claude = says(r#"echo '{"type":"result","is_error":true,"result":"Not logged in"}'; exit 1"#).and_then(|out| question_reply(&out));
+        assert_eq!(claude.unwrap_err(), "Not logged in");
+        let opencode = says(r#"echo '{"type":"error","error":{"message":"Free usage limit reached."}}'; exit 1"#).and_then(|out| opencode_reply(&out));
+        assert_eq!(opencode.unwrap_err(), "Free usage limit reached.");
+        assert_eq!(says("echo 'error: unknown option' >&2; exit 1").unwrap_err(), "error: unknown option");
+        assert_eq!(says("exit 1").unwrap_err(), "The helper stopped unexpectedly.");
     }
 
     #[test]
