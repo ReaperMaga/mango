@@ -1,4 +1,4 @@
-import { computed, defineComponent, h, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
+import { computed, defineComponent, h, onBeforeUnmount, onMounted, ref, shallowRef, watch, type Component } from 'vue'
 import App from './App.vue'
 import { dueCount } from './due.ts'
 import { readRoute, TAB_KEY, VIEW_ID, type Planner, type Route } from './context.ts'
@@ -6,6 +6,7 @@ import { createConnection } from './data/connection.ts'
 import { LocalSource } from './data/local.ts'
 import { RoutedSource } from './data/routed.ts'
 import type { MangoPluginApi } from './host.ts'
+import { keepLanguageIn, type Language } from './i18n/language.ts'
 import { askCollection, askNewCollection, askNewItem } from './shell/dialogs.ts'
 import ServerSettings from './shell/ServerSettings.vue'
 import { identifyProjects } from './shell/repository.ts'
@@ -15,6 +16,8 @@ import { createStore, type PlannerStore } from './store.ts'
 import { strings } from './strings.ts'
 import { scopeOf } from './shell/repository.ts'
 import { toastOnce } from './ui/toastOnce.ts'
+
+keepLanguageIn(shallowRef<Language>('en'))
 
 const ICON = 'square-kanban'
 let current: PlannerStore | null = null

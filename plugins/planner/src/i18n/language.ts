@@ -1,11 +1,15 @@
 /** The language the planner speaks: the one of Mango around it, which names it on the page (`<html lang>`). */
 
-import { shallowRef } from 'vue'
-
 export type Language = 'en' | 'de' | 'ru'
 const LANGUAGES: readonly string[] = ['en', 'de', 'ru'] satisfies Language[]
 
-const language = shallowRef<Language>('en')
+/** Plain until `main.ts` puts a ref here: a server's client (`data/remote.ts`) says things too, and runs in Node with nothing installed. */
+let language: { value: Language } = { value: 'en' }
+/** From here on whatever Vue draws follows a change of language. */
+export function keepLanguageIn(ref: { value: Language }) {
+  ref.value = language.value
+  language = ref
+}
 
 function read() {
   const now = (document.documentElement.lang ?? '').toLowerCase().split('-')[0]!

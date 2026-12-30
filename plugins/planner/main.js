@@ -1,4 +1,4 @@
-/* Built from src/ by `pnpm plugins:build`. Do not edit. 0cacbad003587568ae98054c01babc17 */
+/* Built from src/ by `pnpm plugins:build`. Do not edit. dc0944b43b1bb609f47e69d399b526aa */
 
 let active = null
 
@@ -555,13 +555,18 @@ var __plugin = (function(exports, vue) {
 		}
 	};
 	// plugins/planner/src/i18n/language.ts
-	/** The language the planner speaks: the one of Mango around it, which names it on the page (`<html lang>`). */
 	var LANGUAGES = [
 		"en",
 		"de",
 		"ru"
 	];
-	var language = (0, vue.shallowRef)("en");
+	/** Plain until `main.ts` puts a ref here: a server's client (`data/remote.ts`) says things too, and runs in Node with nothing installed. */
+	var language = { value: "en" };
+	/** From here on whatever Vue draws follows a change of language. */
+	function keepLanguageIn(ref) {
+		ref.value = language.value;
+		language = ref;
+	}
 	function read() {
 		const now = (document.documentElement.lang ?? "").toLowerCase().split("-")[0];
 		language.value = LANGUAGES.includes(now) ? now : "en";
@@ -48292,6 +48297,7 @@ ${request}`;
 	/** Stands in for a collection that is gone. */
 	var EMPTY = { properties: [] };
 	// plugins/planner/src/main.ts
+	keepLanguageIn((0, vue.shallowRef)("en"));
 	var ICON = "square-kanban";
 	var current = null;
 	function activate(mango) {

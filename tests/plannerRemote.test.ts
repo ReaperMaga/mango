@@ -6,6 +6,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { EventReader, RemoteSource, serverUrl } from '../plugins/planner/src/data/remote.ts'
 import { HERE, RoutedSource, SERVER } from '../plugins/planner/src/data/routed.ts'
 import { SourceError, type PlannerSource, type SourceDoc, type SourceOp } from '../plugins/planner/src/data/source.ts'
@@ -502,4 +503,21 @@ test('a saved server connected while this computer\'s collections still load sho
   // As the plugin starts: the store first, then the saved server.
   routed.setServer(new RemoteSource({ url: URL_, token: 'pls_write' }, { storage: new Storage(), log: { warn() {} }, fetch: server.fetch }, { retryMs: 5 }))
   await until(() => store.allCollections.value.some(c => c.id === 'shared'), 2000)
+})
+
+// CI runs it against a real Mango Cloud in plain Node (`mangoCloudLive.test.ts`), with nothing installed.
+test('a server\'s client needs no packages', () => {
+  const seen = new Set<string>()
+  const packages: string[] = []
+  const visit = (file: URL) => {
+    if (seen.has(file.href)) return
+    seen.add(file.href)
+    for (const [, from] of readFileSync(file, 'utf8').matchAll(/^(?:import|export)\s(?!type\b)(?:[^'"]*?\sfrom\s+)?['"]([^'"]+)['"]/gm)) {
+      if (from!.startsWith('.')) visit(new URL(from!, file))
+      else if (!from!.startsWith('node:')) packages.push(`${file.pathname.split('/src/')[1]}: ${from}`)
+    }
+  }
+  visit(new URL('../plugins/planner/src/data/remote.ts', import.meta.url))
+  assert.ok(seen.size > 3, 'the imports were followed')
+  assert.deepEqual(packages, [])
 })
