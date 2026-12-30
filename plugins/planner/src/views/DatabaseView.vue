@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { fileInfo } from '../attachments.ts'
 import { usePlanner } from '../context.ts'
+import { formatTag } from '../i18n/language.ts'
 import { itemMenu } from '../item/itemMenu.ts'
 import { itemWord, localDate, propertyOf, valueOf, type Collection, type DateValue, type Item, type View } from '../model.ts'
 import type { Group, QueryResult } from '../query.ts'
@@ -45,8 +46,7 @@ const dates = computed(() => props.collection.properties.filter(p => p.type === 
 const field = computed(() => dates.value.find(p => p.id === props.view.dateProperty) ?? dates.value[0])
 const today = computed(() => localDate(store.now.value))
 const month = ref(shiftMonth(today.value, 0))
-const lang = document.documentElement.lang || undefined
-const monthName = computed(() => moment(month.value).toLocaleDateString(lang, { month: 'long', year: 'numeric' }))
+const monthName = computed(() => moment(month.value).toLocaleDateString(formatTag(), { month: 'long', year: 'numeric' }))
 const expanded = ref(new Set<string>())
 const perDay = 4
 watch(month, () => expanded.value.clear())
@@ -55,7 +55,7 @@ function expand(day: string) {
   else expanded.value.add(day)
 }
 const days = computed(() => monthDays(month.value, props.view.type === 'calendar'))
-const weekdays = computed(() => days.value.slice(0, 7).map(d => moment(d).toLocaleDateString(lang, { weekday: 'short' })))
+const weekdays = computed(() => days.value.slice(0, 7).map(d => moment(d).toLocaleDateString(formatTag(), { weekday: 'short' })))
 const grid = computed(() => ({
   minWidth: 144 + days.value.length * 20 + 'px',
   gridTemplateColumns: '144px repeat(' + days.value.length + ', minmax(20px, 1fr))',
@@ -183,7 +183,7 @@ defineExpose({ newItem, focus, selectedIds: () => [...selected.value] })
             <span v-for="name in weekdays" :key="name" class="pl-weekday">{{ name }}</span>
             <div v-for="{ day, items } in plan.cells" :key="day" class="pl-day" :class="{ 'is-adjacent': day.slice(0, 7) !== month.slice(0, 7) }">
               <button type="button" class="pl-day-number" :disabled="readonly" :class="{ 'is-today': day === today }"
-                :title="fullDate(day)" :aria-label="readonly ? fullDate(day) : addLabel + ', ' + fullDate(day)" @click="newItem(group.key, day)">
+                :title="fullDate(day)" :aria-label="readonly ? fullDate(day) : views.newItemOn(itemWord(collection, 1), fullDate(day))" @click="newItem(group.key, day)">
                 {{ Number(day.slice(-2)) }}<Icon v-if="!readonly" name="plus" />
               </button>
               <button v-for="item in expanded.has(day) ? items : items.slice(0, perDay)" :key="item.id" type="button" v-bind="attrs(item)" class="pl-event m-cut">

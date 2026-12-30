@@ -121,7 +121,7 @@ defineExpose({ openFilter: (anchor: HTMLElement) => open('filter', anchor) })
       class="btn btn--ghost btn--sm pl-head__title"
       aria-haspopup="dialog"
       :aria-expanded="pop?.name === 'switch'"
-      :aria-label="`${collection.name || shell.unnamed}, ${shell.switchCollection.toLowerCase()}`"
+      :aria-label="shell.switchFrom(collection.name || shell.unnamed)"
       :title="titleTip"
       @click="open('switch', $event.currentTarget)"
       @contextmenu.prevent="menu({ x: $event.clientX, y: $event.clientY })"
@@ -129,7 +129,7 @@ defineExpose({ openFilter: (anchor: HTMLElement) => open('filter', anchor) })
       <span class="m-name m-cut">{{ collection.name || shell.unnamed }}</span>
       <Icon name="chevron-down" class="btn__chev" />
     </button>
-    <span v-if="count !== null && roomy" class="pl-head__count">{{ count }} {{ itemWord(collection, count) }}</span>
+    <span v-if="count !== null && roomy" class="pl-head__count">{{ shell.itemCount(count, itemWord(collection, count)) }}</span>
     <button v-if="repository?.url && wide" type="button" class="btn btn--ghost btn--sm pl-head__repo" :title="shell.openRepository(repository.label)" @click="mango.workspace.openBrowser(repository.url)">
       <span class="m-cut">{{ repository.label }}</span>
     </button>

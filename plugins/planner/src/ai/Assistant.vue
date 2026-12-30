@@ -14,6 +14,8 @@ import { recording } from './recording.ts'
 import TablePreview from './TablePreview.vue'
 import EmbeddedDatabase from '../workspace/EmbeddedDatabase.vue'
 import Sources from './Sources.vue'
+import { strings } from './strings.ts'
+import { formatTag } from '../i18n/language.ts'
 
 const emit = defineEmits<{ active: [boolean] }>()
 const { store, mango, go } = usePlanner()
@@ -79,36 +81,36 @@ async function includePeople(value: boolean) {
 const contextLabel = computed(() => {
   const c = source.value
   if (!c?.collection) return ''
-  const name = c.target.itemId ? c.document?.title : nodeName(c.collection)
-  if (database.value) return name + ' · ' + c.rows.length + (c.target.rowIds?.length ? ' selected' : '') + (c.rows.length === 1 ? ' row' : ' rows') + ' and schema'
-  if (c.target.kind === 'folder') return name + ' · titles only'
-  return name + (c.target.selection?.text ? ' · selection only' : ' · page text')
+  const name = c.target.itemId ? c.document?.title ?? '' : nodeName(c.collection)
+  if (database.value) return strings.context.rows(name, c.rows.length, !!c.target.rowIds?.length)
+  if (c.target.kind === 'folder') return strings.context.folder(name)
+  return c.target.selection?.text ? strings.context.selection(name) : strings.context.page(name)
 })
 const destinations = computed(() => {
   const tree = treeOf(store.workspace.value)
-  return [{ value: '', label: 'Workspace' }, ...store.workspace.value.filter(canContain)
+  return [{ value: '', label: strings.workspace }, ...store.workspace.value.filter(canContain)
     .map(c => ({ value: c.id, label: tree.path(c.id).map(nodeName).join(' / '), aside: store.places.value.find(p => p.id === store.placeOf(c.id))?.label }))]
 })
 const selection = computed(() => target.value?.selection)
 const modes = computed(() => [
-  { value: 'create', label: 'Create in…' },
-  ...(editable.value && !raw.value ? [{ value:'append', label:'Append to page' }] : []),
-  ...(selection.value && !raw.value ? [{ value:'insert', label:selection.value.text ? 'Insert after selection' : 'Insert at cursor' }] : []),
-  ...(selection.value?.text && !raw.value ? [{ value:'replace', label:'Replace selection' }] : []),
+  { value: 'create', label: strings.modes.create },
+  ...(editable.value && !raw.value ? [{ value:'append', label:strings.modes.append }] : []),
+  ...(selection.value && !raw.value ? [{ value:'insert', label:selection.value.text ? strings.modes.insertAfter : strings.modes.insertHere }] : []),
+  ...(selection.value?.text && !raw.value ? [{ value:'replace', label:strings.modes.replace }] : []),
 ])
 const examples = computed(() => audio.value ? [
-  'Summarize decisions and open questions. Create a linked table of follow-up tasks.',
-  'Turn this recording into a design document with goals, constraints and next steps.',
+  strings.examples.decisions,
+  strings.examples.design,
 ] : database.value ? [
-  'Create a board grouped by development status.',
-  'Summarize these rows and flag missing information.',
-  'Suggest three new rows that fit the current columns.',
+  strings.examples.board,
+  strings.examples.missing,
+  strings.examples.newRows,
 ] : editable.value ? [
-  'Rewrite this more clearly, preserving the facts.',
-  'Extract action items as a checklist.',
+  strings.examples.rewrite,
+  strings.examples.checklist,
 ] : [
-  'Draft a project brief and a linked milestone database.',
-  'Create a reading list database with status, genre and rating.',
+  strings.examples.brief,
+  strings.examples.reading,
 ])
 const hasSelectedChange = computed(() => {
   const change = draft.value?.changes
@@ -119,8 +121,8 @@ const hasSelectedChange = computed(() => {
     ((raw.value || includeSource.value) && !!sourceText.value)
 })
 const sourceText = computed(() => [transcript.value.trim(), keepNotes.value ? notes.value.trim() : ''].filter(Boolean).join('\n\n'))
-const title = computed(() => reviewing.value ? raw.value ? 'Save transcript' : 'AI preview'
-  : audio.value ? 'Transcribe audio' : target.value?.kind === 'new' ? 'Create with AI' : 'Ask AI')
+const title = computed(() => reviewing.value ? raw.value ? strings.titles.transcript : strings.titles.preview
+  : audio.value ? strings.titles.audio : target.value?.kind === 'new' ? strings.titles.create : strings.titles.ask)
 
 let version = 0
 async function open(input: AskTarget) {
@@ -196,8 +198,8 @@ async function apply() {
       mode: mode.value, folderId: mode.value === 'create' && !draft.value.changes ? folder.value : undefined,
       place: place.value, source: raw.value || includeSource.value ? sourceText.value : undefined,
     })
-    const ok = await store.applyPlan(result.ops,raw.value ? 'save transcript' : 'apply AI draft',result.place)
-    if (!ok) throw Error('Could not save this draft. Check that the destination is writable.')
+    const ok = await store.applyPlan(result.ops,raw.value ? strings.steps.transcript : strings.steps.draft,result.place)
+    if (!ok) throw Error(strings.errors.notSaved)
     dismiss()
     go({ collectionId:result.id, ...('viewId' in result && result.viewId ? {viewId:result.viewId} : {}), itemId:mode.value === 'create' ? undefined : target.value?.itemId })
   } catch (e) { fail(e) }
@@ -210,24 +212,24 @@ onBeforeUnmount(() => { version++; request.value?.abort(); dispose() })
   <Dialog :open="visible" :width="onPage ? 864 : reviewing ? 740 : 608" :height="onPage ? 900 : undefined" :flush="onPage" :title="title"
     :dismissible="!active && !locked && !confirmClose" @close="close">
     <template v-if="confirmClose">
-      <span>Discard your request, draft and any unsaved transcript or notes?</span>
+      <span>{{ strings.discardAsk }}</span>
     </template>
     <div v-else-if="onPage && draft" class="review">
       <div class="place">
         <div class="row">
-          <span v-if="modes.length === 1" class="lead">Create in</span>
-          <Select v-else v-model="mode" :options="modes" label="Apply to" />
-          <Select v-if="mode === 'create'" v-model="folder" :options="destinations" label="Create in" search />
+          <span v-if="modes.length === 1" class="lead">{{ strings.createIn }}</span>
+          <Select v-else v-model="mode" :options="modes" :label="strings.applyTo" />
+          <Select v-if="mode === 'create'" v-model="folder" :options="destinations" :label="strings.createIn" search />
           <span v-else-if="source?.collection" class="where m-cut">{{ source.target.itemId ? source.document?.title : nodeName(source.collection) }}</span>
         </div>
         <PlaceChoice v-if="!folder && mode === 'create'" v-model="place" />
         <details v-if="mode === 'replace'">
-          <summary>Text to replace</summary>
+          <summary>{{ strings.toReplace }}</summary>
           <div class="copy">{{ selection?.text }}</div>
         </details>
         <p v-if="draft.note" class="said">{{ draft.note }}</p>
       </div>
-      <div ref="sheet" class="preview pl-page__scroll" tabindex="-1" role="group" aria-label="Page preview">
+      <div ref="sheet" class="preview pl-page__scroll" tabindex="-1" role="group" :aria-label="strings.pagePreview">
         <div class="paper">
           <PageTitle v-if="mode === 'create'" v-model="draft.title" @enter="text?.edit()" />
           <NotesEditor :key="drafts" ref="text" class="text" data-own-escape :body="draft.body ?? ''" :readonly="locked"
@@ -238,10 +240,10 @@ onBeforeUnmount(() => { version++; request.value?.abort(); dispose() })
             </template>
           </NotesEditor>
           <div v-if="transcript || notes" class="extras">
-            <Checkbox v-if="transcript" v-model="includeSource" label="Keep source transcript on the page" />
-            <Checkbox v-if="notes && includeSource" v-model="keepNotes" label="Include personal notes on the page" />
+            <Checkbox v-if="transcript" v-model="includeSource" :label="strings.keepTranscript" />
+            <Checkbox v-if="notes && includeSource" v-model="keepNotes" :label="strings.keepNotes" />
             <details v-if="includeSource && sourceText">
-              <summary>Transcript</summary><div class="copy">{{ sourceText }}</div>
+              <summary>{{ strings.transcript }}</summary><div class="copy">{{ sourceText }}</div>
             </details>
           </div>
         </div>
@@ -254,22 +256,22 @@ onBeforeUnmount(() => { version++; request.value?.abort(); dispose() })
       </template>
       <template v-else>
         <div class="row">
-          <Select v-if="modes.length > 1" v-model="mode" :options="modes" label="Apply to" />
-          <Select v-if="mode === 'create'" v-model="folder" :options="destinations" label="Create in" search />
+          <Select v-if="modes.length > 1" v-model="mode" :options="modes" :label="strings.applyTo" />
+          <Select v-if="mode === 'create'" v-model="folder" :options="destinations" :label="strings.createIn" search />
           <span v-else class="hint">{{ contextLabel }}</span>
         </div>
         <PlaceChoice v-if="!folder && mode === 'create'" v-model="place" />
         <Input v-if="mode === 'create' && (raw || (includeSource && sourceText))"
-          v-model="draft.title" aria-label="Page title" />
+          v-model="draft.title" :aria-label="strings.pageTitle" />
         <details v-if="mode === 'replace'" open>
-          <summary>Text to replace</summary>
+          <summary>{{ strings.toReplace }}</summary>
           <div class="copy">{{ selection?.text }}</div>
         </details>
         <TablePreview v-for="(table,i) in draft.tables" :key="i" :table="table" />
-        <Checkbox v-if="!raw && transcript" v-model="includeSource" label="Keep source transcript on the page" />
-        <Checkbox v-if="notes && (raw || includeSource)" v-model="keepNotes" label="Include personal notes on the page" />
+        <Checkbox v-if="!raw && transcript" v-model="includeSource" :label="strings.keepTranscript" />
+        <Checkbox v-if="notes && (raw || includeSource)" v-model="keepNotes" :label="strings.keepNotes" />
         <details v-if="(raw || includeSource) && sourceText" :open="raw">
-          <summary>Transcript</summary><div class="copy">{{ sourceText }}</div>
+          <summary>{{ strings.transcript }}</summary><div class="copy">{{ sourceText }}</div>
         </details>
       </template>
     </template>
@@ -278,39 +280,39 @@ onBeforeUnmount(() => { version++; request.value?.abort(); dispose() })
         <summary>{{ contextLabel }}</summary>
         <div class="copy">{{ JSON.stringify(source?.data,null,2) }}</div>
       </details>
-      <Checkbox v-if="canAssign" :model-value="!!source?.people" label="Include available assignees"
-        hint="Share names from this database with the model to assign tasks." :disabled="locked || active" @update:model-value="includePeople" />
+      <Checkbox v-if="canAssign" :model-value="!!source?.people" :label="strings.assignees"
+        :hint="strings.assigneesHint" :disabled="locked || active" @update:model-value="includePeople" />
       <div v-if="audio && !active" class="row">
-        <Checkbox v-model="microphone" label="Microphone" :disabled="locked" />
-        <Checkbox v-model="desktop" label="Desktop audio" :disabled="locked" />
+        <Checkbox v-model="microphone" :label="strings.audio.microphone" :disabled="locked" />
+        <Checkbox v-model="desktop" :label="strings.audio.desktop" :disabled="locked" />
         <Button class="end" :disabled="locked || !(microphone || desktop)" @click="error = ''; start(false)">
-          <Icon name="audio-lines" />{{ transcript ? 'Continue recording' : 'Start recording' }}
+          <Icon name="audio-lines" />{{ transcript ? strings.audio.goOn : strings.audio.start }}
         </Button>
       </div>
       <div v-if="active" class="row">
         <Icon class="live" name="audio-lines" />
-        <span>{{ paused ? 'Paused' : dictating ? 'Dictating' : 'Listening' }} · {{ elapsed }}</span>
+        <span>{{ paused ? strings.audio.paused : dictating ? strings.audio.dictating : strings.audio.listening }} · {{ elapsed }}</span>
         <Button class="end" :disabled="pending" @click="control(false)">
-          <Icon :name="paused ? 'play' : 'pause'" />{{ paused ? 'Resume' : 'Pause' }}
+          <Icon :name="paused ? 'play' : 'pause'" />{{ paused ? strings.audio.resume : strings.audio.pause }}
         </Button>
-        <Button :disabled="pending" @click="control(true)"><Icon name="square" />Stop</Button>
+        <Button :disabled="pending" @click="control(true)"><Icon name="square" />{{ strings.audio.stop }}</Button>
       </div>
       <template v-if="audio">
-        <Textarea v-model="transcript" aria-label="Transcript" placeholder="Record or paste a transcript…" :rows="5" :grow="10" :disabled="locked" />
-        <Textarea v-model="notes" aria-label="Personal notes" placeholder="Personal notes" :rows="2" :grow="5" :disabled="locked" />
-        <Checkbox v-if="notes" v-model="includeNotes" label="Send personal notes to the model" :disabled="locked" />
+        <Textarea v-model="transcript" :aria-label="strings.transcript" :placeholder="strings.transcriptPlaceholder" :rows="5" :grow="10" :disabled="locked" />
+        <Textarea v-model="notes" :aria-label="strings.notes" :placeholder="strings.notes" :rows="2" :grow="5" :disabled="locked" />
+        <Checkbox v-if="notes" v-model="includeNotes" :label="strings.sendNotes" :disabled="locked" />
       </template>
-      <Textarea v-model="prompt" aria-label="Instructions for AI" placeholder="Describe a document, database or change…"
+      <Textarea v-model="prompt" :aria-label="strings.request" :placeholder="strings.requestPlaceholder"
         :rows="audio ? 2 : 4" :grow="8" :disabled="locked" @keydown.ctrl.enter.prevent="generate" @keydown.meta.enter.prevent="generate" />
       <div v-if="!active" class="row">
-        <Button size="sm" variant="ghost" :disabled="locked" @click="error = ''; start(true)"><Icon name="mic" />Dictate</Button>
+        <Button size="sm" variant="ghost" :disabled="locked" @click="error = ''; start(true)"><Icon name="mic" />{{ strings.audio.dictate }}</Button>
         <Button size="sm" variant="ghost" :disabled="locked" @click="audio = !audio">
-          <Icon :name="audio ? 'chevron-up' : 'audio-lines'" />{{ audio ? 'Hide audio' : transcript || notes ? 'Show audio' : 'Transcribe audio' }}
+          <Icon :name="audio ? 'chevron-up' : 'audio-lines'" />{{ audio ? strings.audio.hide : transcript || notes ? strings.audio.show : strings.audio.transcribe }}
         </Button>
         <ModelField v-model="model" class="end" :disabled="locked" />
       </div>
       <span v-if="!audio && (transcript || (notes && includeNotes))" class="hint">
-        Included with your request · {{ transcript.length }} transcript characters{{ includeNotes && notes ? ' and personal notes' : '' }}
+        {{ strings.included(transcript.length, !!(includeNotes && notes)) }}
       </span>
       <Sources v-if="!active && !request" v-model="attachments" />
       <div v-if="!prompt && !active && !locked" class="examples">
@@ -318,33 +320,32 @@ onBeforeUnmount(() => { version++; request.value?.abort(); dispose() })
           <Icon name="corner-down-right" />{{ idea }}
         </button>
       </div>
-      <span v-if="mango.platform === 'browser'" class="hint">This preview simulates recording and AI replies. It uses no devices or agent quota.</span>
-      <span v-else class="hint">{{ active ? 'Transcription runs locally. Stop to review the text.' :
-        'Preview sends your request and included text to the selected model and uses agent quota.' }}</span>
+      <span v-if="mango.platform === 'browser'" class="hint">{{ strings.simulated }}</span>
+      <span v-else class="hint">{{ active ? strings.audio.local : strings.quota }}</span>
     </template>
     <template #note>
       <span v-if="error && !confirmClose" role="alert">{{ error }}</span>
       <Button v-else-if="reviewing && !raw && !confirmClose" variant="ghost" :disabled="locked" @click="edit">
-        <Icon name="arrow-left" />Edit prompt
+        <Icon name="arrow-left" />{{ strings.editPrompt }}
       </Button>
     </template>
     <template #footer>
       <template v-if="confirmClose">
-        <Button @click="confirmClose = false">Keep editing</Button>
-        <Button variant="danger" @click="dismiss">Discard</Button>
+        <Button @click="confirmClose = false">{{ strings.keepEditing }}</Button>
+        <Button variant="danger" @click="dismiss">{{ strings.discard }}</Button>
       </template>
-      <Button v-else-if="request" @click="request.abort()">Cancel generation</Button>
-      <Button v-else-if="active" :disabled="pending" @click="visible = false">Hide recording</Button>
+      <Button v-else-if="request" @click="request.abort()">{{ strings.cancel }}</Button>
+      <Button v-else-if="active" :disabled="pending" @click="visible = false">{{ strings.audio.hideRecording }}</Button>
       <template v-else-if="reviewing">
-        <Button v-if="raw || error" :disabled="locked" @click="edit">Back</Button>
-        <Button v-if="!raw" :disabled="locked" @click="generate"><Icon name="refresh-cw" />Regenerate</Button>
-        <Button variant="primary" :loading="saving" :disabled="!hasSelectedChange" @click="apply">{{ draft?.changes ? 'Apply selected' : mode === 'create' ? 'Create' : mode === 'replace' ? 'Replace selection' : 'Insert' }}</Button>
+        <Button v-if="raw || error" :disabled="locked" @click="edit">{{ strings.back }}</Button>
+        <Button v-if="!raw" :disabled="locked" @click="generate"><Icon name="refresh-cw" />{{ strings.regenerate }}</Button>
+        <Button variant="primary" :loading="saving" :disabled="!hasSelectedChange" @click="apply">{{ draft?.changes ? strings.apply.selected : mode === 'create' ? strings.apply.create : mode === 'replace' ? strings.apply.replace : strings.apply.insert }}</Button>
       </template>
       <template v-else>
         <Button v-if="transcript.trim()" :disabled="locked || !source"
-          @click="review({ title:'Transcript · ' + new Date().toLocaleDateString(), tables:[] }, true)">Save without AI</Button>
-        <Button v-if="draft" :disabled="locked" @click="reviewing = true">View draft</Button>
-        <Button variant="primary" :disabled="locked || !source || !prompt.trim()" @click="generate"><Icon name="sparkles" />Preview</Button>
+          @click="review({ title:strings.transcriptOf(new Date().toLocaleDateString(formatTag())), tables:[] }, true)">{{ strings.saveWithoutAi }}</Button>
+        <Button v-if="draft" :disabled="locked" @click="reviewing = true">{{ strings.viewDraft }}</Button>
+        <Button variant="primary" :disabled="locked || !source || !prompt.trim()" @click="generate"><Icon name="sparkles" />{{ strings.preview }}</Button>
       </template>
     </template>
   </Dialog>

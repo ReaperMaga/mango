@@ -18,6 +18,7 @@ import { Dropcursor, Gapcursor, Placeholder, TrailingNode, UndoRedo } from '@tip
 import type { ResolvedPos } from '@tiptap/pm/model'
 import { TextSelection, type EditorState } from '@tiptap/pm/state'
 import { canJoin, findWrapping } from '@tiptap/pm/transform'
+import { strings } from '../strings.ts'
 import { linkTarget, openable } from './links.ts'
 import { reference, isImage } from '../../workspace.ts'
 import { fileInfo } from '../../attachments.ts'
@@ -25,8 +26,6 @@ import { fencedBlock, highlight } from './widgets.ts'
 import { slashPlugin } from './slash.ts'
 
 export interface NotesOptions {
-  placeholder: string
-  toDo: string
   /** A key while the slash menu is open; true: it was the menu's. */
   slashKey: (e: KeyboardEvent) => boolean
   editLink: () => void
@@ -48,7 +47,7 @@ const Link = Mark.create({
   renderHTML({ HTMLAttributes: { href, title } }) {
     const url = openable(String(href ?? ''))
     if (reference(String(href)) || fileInfo(String(href)) || /^planner:(file|person)\//.test(String(href))) {
-      return ['a', { 'data-local': href, role: 'link', title: title || 'Open' }, 0]
+      return ['a', { 'data-local': href, role: 'link', title: title || strings.open }, 0]
     }
     return ['a', { ...(url ? { href: url, rel: 'noopener noreferrer' } : {}), title: title || href || null }, 0]
   },
@@ -105,7 +104,7 @@ const Image = Node.create({
 const loose = { loose: { default: false, rendered: false } }
 
 /** An item of any list; with a box (`checked` is not null) it is a to-do. */
-function listItem(o: NotesOptions) {
+function listItem() {
   return ListItem.extend({
     addAttributes: () => ({
       checked: {
@@ -154,7 +153,7 @@ function listItem(o: NotesOptions) {
           if (!box) return
           box.checked = current.attrs.checked === true
           box.disabled = !editor.isEditable
-          box.setAttribute('aria-label', current.firstChild?.textContent || o.toDo)
+          box.setAttribute('aria-label', current.firstChild?.textContent || strings.blocks.todos)
           dom.classList.toggle('is-done', box.checked)
         }
         sync()
@@ -356,11 +355,11 @@ export function notesExtensions(o: NotesOptions): AnyExtension[] {
     HorizontalRule,
     BulletList.extend({ addAttributes: () => loose }),
     OrderedList.extend({ addAttributes() { return { ...this.parent?.(), ...loose } } }),
-    listItem(o),
+    listItem(),
     ScrollTable.configure({ resizable: false, allowTableNodeSelection: false, View: null }), TableRow, Cell, HeaderCell,
     UndoRedo, Gapcursor, TrailingNode,
     Dropcursor.configure({ color: false, class: 'pl-notes__drop', width: 2 }),
-    Placeholder.configure({ placeholder: o.placeholder, showOnlyCurrent: false }),
+    Placeholder.configure({ placeholder: () => strings.bodyPlaceholder, showOnlyCurrent: false }),
     keys(o),
     Extension.create({ name: 'notesSlash', priority: 2000, addProseMirrorPlugins: () => [slashPlugin(o.slashKey)] }),
   ]

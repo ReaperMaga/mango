@@ -15,7 +15,12 @@ export interface Conversion {
   readonly lost: number
 }
 
-const TRUE = new Set(['yes', 'true', '1', 'x', 'done', 'on', 'checked', '✓'])
+/** In every language, whatever shows. */
+const TRUE = new Set([
+  'yes', 'true', '1', 'x', 'done', 'on', 'checked', '✓',
+  'ja', 'wahr', 'erledigt', 'an', 'angehakt',
+  'да', 'истина', 'готово', 'вкл', 'отмечено',
+])
 
 /** Numbers as people write them: `1,200.5`, `1 200`, `12%`, `$5`. Null when it is not one. */
 export function parseNumber(text: string): number | null {

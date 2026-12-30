@@ -1,8 +1,7 @@
 /** Dates as people read and type them. */
 
+import { formatTag } from '../i18n/language.ts'
 import { addDays, localDate, localDateTime, parseDate, type DateValue } from '../model.ts'
-
-const locale = () => document.documentElement.lang || undefined
 
 /** A date string as a local moment. */
 export function moment(date: string): Date {
@@ -17,9 +16,10 @@ export function moment(date: string): Date {
 
 const formats = new Map<string, Intl.DateTimeFormat>()
 function format(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
-  const key = `${locale()}${JSON.stringify(options)}`
+  const locale = formatTag()
+  const key = `${locale}${JSON.stringify(options)}`
   let f = formats.get(key)
-  if (!f) formats.set(key, (f = new Intl.DateTimeFormat(locale(), options)))
+  if (!f) formats.set(key, (f = new Intl.DateTimeFormat(locale, options)))
   return f
 }
 
@@ -41,23 +41,24 @@ export function dateText(value: DateValue, now: number): string {
   return `${one(value.start, now, years)} – ${one(value.end, now, years)}`
 }
 
+const capital = (s: string) => s.charAt(0).toLocaleUpperCase(formatTag()) + s.slice(1)
+
 /** As `dateText`, with yesterday, today and tomorrow by name. */
 export function nearDateText(value: DateValue, now: number): string {
   const today = localDate(now), day = value.start.slice(0, 10)
   const away = value.end ? undefined : [-1, 0, 1].find(n => addDays(today, n) === day)
   if (away === undefined) return dateText(value, now)
-  const word = new Intl.RelativeTimeFormat(locale(), { numeric: 'auto' }).format(away, 'day')
-  const name = word.charAt(0).toLocaleUpperCase(locale()) + word.slice(1)
+  const name = capital(new Intl.RelativeTimeFormat(formatTag(), { numeric: 'auto' }).format(away, 'day'))
   return value.start.includes('T') ? `${name}, ${format(TIME).format(moment(value.start))}` : name
 }
 
-export const monthText = (month: string) => format({ month: 'long', year: 'numeric' }).format(moment(`${month}-01`))
+export const monthText = (month: string) => capital(format({ month: 'long', year: 'numeric' }).format(moment(`${month}-01`)))
 export const fullDate = (date: string) => format({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(moment(date))
 
 /** 0 Sunday … 6 Saturday, as this language's calendars start. */
 export function firstWeekday(): number {
   try {
-    const l = new Intl.Locale(locale() ?? navigator.language) as Intl.Locale & { getWeekInfo?(): { firstDay: number }; weekInfo?: { firstDay: number } }
+    const l = new Intl.Locale(formatTag()) as Intl.Locale & { getWeekInfo?(): { firstDay: number }; weekInfo?: { firstDay: number } }
     return ((l.getWeekInfo?.() ?? l.weekInfo)?.firstDay ?? 1) % 7
   } catch {
     return 1
@@ -84,15 +85,32 @@ export function sameDayIn(date: string, n: number): string {
   return day > last ? last : day
 }
 
-/** ISO dates, and the few words people use: today, tomorrow, yesterday, now, +3, +2w. */
+/** Days from today, in every language whichever shows. */
+const DAYS = new Map([
+  ['today', 0], ['tomorrow', 1], ['yesterday', -1],
+  ['heute', 0], ['morgen', 1], ['gestern', -1], ['übermorgen', 2], ['vorgestern', -2],
+  ['сегодня', 0], ['завтра', 1], ['вчера', -1], ['послезавтра', 2], ['позавчера', -2],
+])
+const NOW = new Set(['now', 'jetzt', 'сейчас'])
+const AHEAD = /^([+-]\d{1,4})\s*(?:(?:d|days?|t|tage?n?|д|дн|день|дня|дней)|(w|weeks?|wo|wochen?|н|нед|недел[яюиь]))?\.?$/
+
+/** `24.12.2026`, `24.12.26` and `24.12.` (this year's) as ISO: the day first, as German and Russian write it. */
+function dotted(text: string, today: string): string {
+  return text.replace(/(?<![\d.])(\d{1,2})\.(\d{1,2})(?:\.(\d{4}|\d{2}))?\.?(?![\d.])/g, (_, d: string, m: string, y: string | undefined) => {
+    const year = !y ? today.slice(0, 4) : y.length === 2 ? `20${y}` : y
+    return `${year}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`
+  })
+}
+
+/** ISO dates, dates with dots, and the few words people use: today, tomorrow, yesterday, now, +3, +2w. */
 export function readDate(text: string, now: number): DateValue | null {
   const t = text.trim().toLowerCase()
   const today = localDate(now)
-  if (t === 'now') return { start: localDateTime(now) }
-  if (t === 'today') return { start: today }
-  if (t === 'tomorrow') return { start: addDays(today, 1) }
-  if (t === 'yesterday') return { start: addDays(today, -1) }
-  const rel = /^([+-]\d{1,4})\s*(d|days?|w|weeks?)?$/.exec(t)
-  if (rel) return { start: addDays(today, Number(rel[1]) * (rel[2]?.startsWith('w') ? 7 : 1)) }
-  return parseDate(text.trim().replace(/^(\d{4})[./-](\d{1,2})[./-](\d{1,2})(?!\d)/, (_, y: string, m: string, d: string) => `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`).replace(/([ T])(\d:\d\d)/g, (_, a: string, b: string) => `${a}0${b}`))
+  if (NOW.has(t)) return { start: localDateTime(now) }
+  const away = DAYS.get(t)
+  if (away !== undefined) return { start: addDays(today, away) }
+  const rel = AHEAD.exec(t)
+  if (rel) return { start: addDays(today, Number(rel[1]) * (rel[2] ? 7 : 1)) }
+  const iso = text.trim().replace(/^(\d{4})[./-](\d{1,2})[./-](\d{1,2})(?!\d)/, (_, y: string, m: string, d: string) => `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`)
+  return parseDate(dotted(iso, today).replace(/\s+(?:bis|по|до)\s+/i, ' to ').replace(/([ T])(\d:\d\d)/g, (_, a: string, b: string) => `${a}0${b}`))
 }

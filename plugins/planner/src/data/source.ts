@@ -71,11 +71,18 @@ export type SourceErrorKind = 'offline' | 'signedOut' | 'refused' | 'invalid' | 
 export class SourceError extends Error {
   readonly kind: SourceErrorKind
 
-  constructor(kind: SourceErrorKind, message: string) {
-    super(message)
+  /** `message`: words of the planner's own as a function, so they are in the language that shows when they are read. */
+  constructor(kind: SourceErrorKind, message: string | (() => string)) {
+    super(typeof message === 'string' ? message : message())
+    if (typeof message !== 'string') Object.defineProperty(this, 'message', { get: message, configurable: true })
     this.name = 'SourceError'
     this.kind = kind
   }
+}
+
+/** A status with a message that is made when it is read: it stays for long, and follows a change of language. */
+export function withMessage(status: Omit<SourceStatus, 'message'>, message: () => string): SourceStatus {
+  return Object.defineProperty({ ...status }, 'message', { get: message, enumerable: true })
 }
 
 /** Where collections can live, for a source that holds several (`RoutedSource`). */

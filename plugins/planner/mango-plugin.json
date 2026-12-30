@@ -1,7 +1,7 @@
 {
   "id": "planner",
   "name": "Planner",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Organize pages and databases together. Link tasks to chats, draft with AI or transcribe audio.",
   "author": "Mango",
   "homepage": "https://github.com/ReaperMaga/mango/tree/main/plugins/planner",

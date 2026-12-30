@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { usePlanner } from '../context.ts'
 import { hasOptions, propertyOf, type Property } from '../model.ts'
-import { strings as shared } from '../strings.ts'
+import { itemNameNow, strings as shared } from '../strings.ts'
 import ColorButton from '../ui/ColorButton.vue'
 import Icon from '../ui/Icon.vue'
 import OptionTag from '../ui/OptionTag.vue'
@@ -35,8 +35,12 @@ onBeforeUnmount(() => { void store.flush() })
 
 const name = ref(collection.value?.name ?? '')
 const description = ref(collection.value?.description ?? '')
-const one = ref(collection.value?.itemName?.one ?? '')
-const many = ref(collection.value?.itemName?.many ?? '')
+/** What was typed here; until then the collection's words, Mango's own ones in the language that shows. */
+const typedWords = ref<{ one: string; many: string } | null>(null)
+const itemWords = computed(() => {
+  const kept = collection.value?.itemName
+  return typedWords.value ?? (kept ? itemNameNow(kept) : { one: '', many: '' })
+})
 function setName(text: string) {
   name.value = text
   if (name.value.trim()) store.updateCollection(props.collectionId, { name: name.value.trim() }, { defer: true })
@@ -48,8 +52,9 @@ function setDescription(text: string) {
   description.value = text
   store.updateCollection(props.collectionId, { description: description.value.trim() }, { defer: true })
 }
-function setWords() {
-  const [a, b] = [one.value.trim(), many.value.trim()]
+function setWords(change: { one?: string; many?: string }) {
+  const words = typedWords.value = { ...itemWords.value, ...change }
+  const [a, b] = [words.one.trim(), words.many.trim()]
   store.updateCollection(props.collectionId, { itemName: a || b ? { one: a || b, many: b || a } : null }, { defer: true })
 }
 const where = computed<'project' | 'everywhere'>({
@@ -138,10 +143,10 @@ function onKey(e: KeyboardEvent) {
       </component>
       <div class="pl-set__pair">
         <component :is="Field" :label="shell.itemOne" for="pl-set-one">
-          <component :is="Input" id="pl-set-one" :model-value="one" :readonly="readonly" :placeholder="shared.item" @update:model-value="(t: string) => { one = t; setWords() }" />
+          <component :is="Input" id="pl-set-one" :model-value="itemWords.one" :readonly="readonly" :placeholder="shared.item" @update:model-value="(t: string) => setWords({ one: t })" />
         </component>
         <component :is="Field" :label="shell.itemMany" for="pl-set-many">
-          <component :is="Input" id="pl-set-many" :model-value="many" :readonly="readonly" :placeholder="shared.items" @update:model-value="(t: string) => { many = t; setWords() }" />
+          <component :is="Input" id="pl-set-many" :model-value="itemWords.many" :readonly="readonly" :placeholder="shared.items" @update:model-value="(t: string) => setWords({ many: t })" />
         </component>
       </div>
       <component :is="Field" v-if="store.projectPath.value && !readonly" :label="shell.scope">

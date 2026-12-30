@@ -1,4 +1,4 @@
-/* Built from src/ by `pnpm plugins:build`. Do not edit. 018ceda38eae0bb9de8f43274446e0e4 */
+/* Built from src/ by `pnpm plugins:build`. Do not edit. dc0944b43b1bb609f47e69d399b526aa */
 .pl-avatar[data-v-5ddc3c42] { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-size: var(--text-2xs); line-height: 1; font-weight: var(--strong); user-select: none;
 }
 
@@ -814,6 +814,11 @@ from { opacity: 0;
 }
 @container pl-table (max-width: 480px) {
 .btn span[data-v-18eb83c8] { display: none;
+}
+}
+/* Longer words. */
+@container pl-table (max-width: 600px) {
+.pl-bulk:not(:lang(en)) .btn span[data-v-18eb83c8] { display: none;
 }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1807,6 +1812,11 @@ summary[data-v-95d1577b] { cursor: pointer;
 }
 @container planner (max-width: 930px) {
 .ws-nav[data-v-53cc2793] { width: 192px;
+}
+  /* Longer words. */
+.ws-nav[data-v-53cc2793]:not(:lang(en)) { width: 208px;
+}
+.ws-new[data-v-53cc2793]:not(:lang(en)) .btn:first-child { min-width: 0; padding-inline: 8px;
 }
 }
 @media (max-height: 700px) {

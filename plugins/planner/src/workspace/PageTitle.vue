@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { usePlanner } from '../context.ts'
+import { strings as main } from '../strings.ts'
+import { strings } from './strings.ts'
 
 /** A page's title, typed over where it stands: on the page and on the draft of one. */
 defineProps<{ modelValue: string; readonly?: boolean }>()
@@ -11,7 +13,7 @@ defineExpose({ focus: () => field.value?.focus() })
 </script>
 
 <template>
-  <component :is="Textarea" ref="field" class="ws-title" :model-value="modelValue" :readonly="readonly" aria-label="Page title" placeholder="Untitled" :rows="1" :grow="8"
+  <component :is="Textarea" ref="field" class="ws-title" :model-value="modelValue" :readonly="readonly" :aria-label="strings.pageTitle" :placeholder="main.untitled" :rows="1" :grow="8"
     @update:model-value="(value: string) => emit('update:modelValue', value.replace(/[\r\n]+/g, ' '))" @keydown.enter.prevent="emit('enter')" @blur="emit('blur')" />
 </template>
 

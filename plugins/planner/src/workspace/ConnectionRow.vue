@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { usePlanner } from '../context.ts'
 import type { Present } from '../data/source.ts'
+import { formatTag } from '../i18n/language.ts'
 import { hostOf, stateWords, troubleOf, useOffer, useReconnect } from '../shell/connection.ts'
 import { everyone, others } from '../shell/presence.ts'
 import { shell } from '../shell/strings.ts'
@@ -32,7 +33,7 @@ const me = computed(() => server?.me.value ?? null)
 const trouble = computed(() => troubleOf(planner))
 const since = computed(() => {
   const t = server?.away.value
-  return t && server?.state.value === 'offline' ? s.since(new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })) : null
+  return t && server?.state.value === 'offline' ? s.since(new Date(t).toLocaleTimeString(formatTag(), { hour: 'numeric', minute: '2-digit' })) : null
 })
 const { busy, run } = useReconnect(planner)
 const { cloud, busy: asking, connect } = useOffer(planner)

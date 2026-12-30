@@ -2,7 +2,8 @@ import { Extension, Node } from '@tiptap/core'
 import type { Node as PmNode } from '@tiptap/pm/model'
 import { Plugin } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
-import { shallowRef } from 'vue'
+import { shallowRef, watchEffect } from 'vue'
+import { strings } from '../strings.ts'
 
 interface Mount {
   key: number
@@ -48,13 +49,14 @@ export function databaseNodes() {
 export function fencedBlock(node: PmNode) {
   const language = String(node.attrs.language ?? '')
   const [, kind, title] = /^planner-(toggle|transcript|callout)(?:\s+(.+))?$/.exec(language) ?? []
+  let stop = () => {}
   const dom = document.createElement(kind === 'callout' ? 'aside' : kind ? 'details' : 'pre')
   const contentDOM = document.createElement(kind ? 'div' : 'code')
   if (kind) {
     dom.className = 'pl-fence is-' + kind
     const caption = document.createElement(kind === 'callout' ? 'strong' : 'summary')
     caption.contentEditable = 'false'
-    caption.textContent = title || (kind === 'callout' ? 'Note' : kind === 'transcript' ? 'Transcript' : 'Details')
+    stop = watchEffect(() => { caption.textContent = title || strings.fence[kind as keyof typeof strings.fence] })
     if (kind === 'toggle') dom.setAttribute('open', '')
     dom.append(caption)
   } else {
@@ -64,6 +66,7 @@ export function fencedBlock(node: PmNode) {
   dom.append(contentDOM)
   return {
     dom, contentDOM,
+    destroy: () => stop(),
     update(next: PmNode) { return next.type === node.type && next.attrs.language === node.attrs.language },
     stopEvent(event: Event) { return event.target instanceof Element && !!event.target.closest('summary') },
     ignoreMutation(m: { type: string; target: globalThis.Node }) { return m.type !== 'selection' && !contentDOM.contains(m.target) },

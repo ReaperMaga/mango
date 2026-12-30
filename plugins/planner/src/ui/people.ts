@@ -1,6 +1,6 @@
 /** How a person looks and reads: the same colour on every computer, from their id, and their name as it is now. */
 
-import { NAMED_COLORS, personName, UNKNOWN_PERSON, type NamedColor, type People, type Property } from '../model.ts'
+import { NAMED_COLORS, personName, unknownPerson, type NamedColor, type People, type Property } from '../model.ts'
 
 const HUES = NAMED_COLORS.filter(c => c !== 'neutral')
 
@@ -37,7 +37,7 @@ export function personView(id: string, property: Pick<Property, 'people'>, peopl
   const name = personName(id, property, people)
   return {
     id,
-    name: name ?? UNKNOWN_PERSON,
+    name: name ?? unknownPerson(),
     former: !!people && !live?.active,
     unknown: name === null,
     you: !!people?.me && people.me === id,

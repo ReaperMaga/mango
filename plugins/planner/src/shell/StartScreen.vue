@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { usePlanner } from '../context.ts'
+import { formatTag } from '../i18n/language.ts'
 import { localDate, type Collection, type Scope } from '../model.ts'
 import { TEMPLATES, type TemplateId } from '../templates.ts'
 import Icon from '../ui/Icon.vue'
@@ -24,12 +25,12 @@ const { favorite, tree, star, options } = props.actions
 const where = ref<'project' | 'everywhere'>(store.projectPath.value ? 'project' : 'everywhere')
 const place = computed({ get: () => store.newPlace.value, set: store.chooseNewPlace })
 const scope = (): Scope => scopeOf(planner, where.value)
-const templates = [
-  { id: 'blank' as const, name: 'Blank page', icon: 'file', description: 'Write a document with headings, checklists and live database views.' },
+const templates = computed(() => [
+  { id: 'blank' as const, name: shell.blankPage, icon: 'file', description: shell.blankPageHint },
   ...TEMPLATES.flatMap(({ id, name, ...spec }) => id === 'empty' ? [] : [
-    { ...spec, id, name: id === 'bugs' ? 'Bug tracker' : name },
+    { ...spec, id, name: id === 'bugs' ? shell.bugTracker : name },
   ]),
-]
+])
 
 function create(kind: TemplateId | 'blank') {
   const made = store.createCollection(kind === 'blank'
@@ -42,30 +43,30 @@ async function load() {
   if (made) emit('open', made)
 }
 
-const filters = ['All pages', 'Documents', 'Databases', 'Favorites'] as const
-const filter = ref<typeof filters[number]>('All pages')
+const filters = ['all', 'documents', 'databases', 'favorites'] as const
+const filter = ref<typeof filters[number]>('all')
 const recent = computed(() => store.recentlyOpened().filter(({ node }) => {
   switch (filter.value) {
-    case 'Documents': return kindOfNode(node) === 'page'
-    case 'Databases': return kindOfNode(node) === 'database'
-    case 'Favorites': return favorite.value.has(node.id)
+    case 'documents': return kindOfNode(node) === 'page'
+    case 'databases': return kindOfNode(node) === 'database'
+    case 'favorites': return favorite.value.has(node.id)
     default: return true
   }
 }))
 function chooseFilter(e: MouseEvent) {
-  void mango.ui.contextMenu(e.currentTarget as HTMLElement, filters.map(label => ({
-    label, checked: label === filter.value, onSelect: () => { filter.value = label },
+  void mango.ui.contextMenu(e.currentTarget as HTMLElement, filters.map(id => ({
+    label: shell.recentFilters[id], checked: id === filter.value, onSelect: () => { filter.value = id },
   })))
 }
 function folder(node: Collection) {
-  return tree.value.path(node.id).slice(0, -1).map(nodeName).join(' / ') || 'Workspace'
+  return tree.value.path(node.id).slice(0, -1).map(nodeName).join(' / ') || shell.workspace
 }
 function when(openedAt: number) {
   const now = store.now.value
   const minutes = Math.floor((now - openedAt) / 60_000)
-  if (minutes < 1) return 'Just now'
-  if (minutes < 60) return minutes + ' min ago'
-  if (localDate(openedAt) === localDate(now)) return Math.floor(minutes / 60) + ' hr ago'
+  if (minutes < 1) return shell.justNow
+  if (minutes < 60) return shell.minutesAgo(minutes)
+  if (localDate(openedAt) === localDate(now)) return shell.hoursAgo(Math.floor(minutes / 60))
   return nearDateText({ start: localDate(openedAt) }, now)
 }
 </script>
@@ -87,13 +88,13 @@ function when(openedAt: number) {
         </button>
       </div>
       <div class="more m-acts">
-        <component :is="Button" variant="ghost" @click="create('empty')"><Icon name="table-2" />Empty table</component>
-        <component :is="Button" variant="ghost" :title="shell.importCsvHint" @click="load"><Icon name="file-input" />Import CSV</component>
+        <component :is="Button" variant="ghost" @click="create('empty')"><Icon name="table-2" />{{ shell.emptyTable }}</component>
+        <component :is="Button" variant="ghost" :title="shell.importCsvHint" @click="load"><Icon name="file-input" />{{ shell.importCsvShort }}</component>
       </div>
       <header class="heading recent">
-        <h3 class="m-acts"><Icon name="clock-3" />Recently opened</h3>
+        <h3 class="m-acts"><Icon name="clock-3" />{{ shell.recent }}</h3>
         <component :is="Button" variant="ghost" size="sm" aria-haspopup="menu" @click="chooseFilter">
-          <Icon name="list-filter" />{{ filter }}<Icon class="btn__chev" name="chevron-down" />
+          <Icon name="list-filter" />{{ shell.recentFilters[filter] }}<Icon class="btn__chev" name="chevron-down" />
         </component>
       </header>
       <div v-for="{ node, openedAt } in recent" :key="node.id" class="entry"
@@ -102,15 +103,15 @@ function when(openedAt: number) {
           <CollectionIcon :collection="node" />
           <span class="m-cut" :title="nodeName(node)">{{ nodeName(node) }}</span>
           <span class="m-cut m-small m-second folder" :title="folder(node)">{{ folder(node) }}</span>
-          <time class="m-small m-quiet" :title="new Date(openedAt).toLocaleString()">{{ when(openedAt) }}</time>
+          <time class="m-small m-quiet" :title="new Date(openedAt).toLocaleString(formatTag())">{{ when(openedAt) }}</time>
         </button>
         <component :is="IconButton" :class="{ starred: favorite.has(node.id) }"
-          :label="(favorite.has(node.id) ? 'Remove from favorites' : 'Add to favorites') + ' · ' + nodeName(node)" @click="star(node.id)">
+          :label="favorite.has(node.id) ? shell.unstar(nodeName(node)) : shell.star(nodeName(node))" @click="star(node.id)">
           <Icon name="star" />
         </component>
       </div>
       <p v-if="!recent.length" class="empty m-second">
-        {{ filter === 'All pages' ? 'Open a page or database to find it here next time.' : 'No recently opened pages match this filter.' }}
+        {{ filter === 'all' ? shell.noRecent : shell.noRecentMatches }}
       </p>
     </div>
   </div>

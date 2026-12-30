@@ -1,6 +1,7 @@
 import { isPersonId, isPersonName, isReadonly, valueOf, valueText, type Collection, type Item } from '../model.ts'
 import { kindOfNode } from '../workspace.ts'
 import type { PlannerStore } from '../store.ts'
+import { strings } from './strings.ts'
 
 export interface AskTarget {
   kind: 'new' | 'folder' | 'page' | 'database' | 'capture'
@@ -37,9 +38,6 @@ export function assignees(store: PlannerStore, c: Collection): Assignees {
   }))
 }
 
-export const stale = 'The source changed. Reopen Ask AI to use the latest version.'
-export const tooLarge = 'Too much text. Select a smaller section or fewer rows.'
-
 /** Remove embedded bytes and local links from every input, including chat and attachment copies. */
 export function plainSource(text: string) {
   return text.replace(/\b(?:data|attachment|file|planner):[^\s]+/gi, '[attachment]')
@@ -50,7 +48,7 @@ export async function verifyContext(store: PlannerStore, source: Context) {
   const latest = await contextFor(store, source.target, !!source.people)
   if (JSON.stringify(latest.people) !== JSON.stringify(source.people) || latest.project !== source.project || latest.document?.id !== source.document?.id ||
       latest.document?.body !== source.document?.body || JSON.stringify(latest.data) !== JSON.stringify(source.data) ||
-      latest.rows.some((row, i) => row.id !== source.rows[i]?.id)) throw Error(stale)
+      latest.rows.some((row, i) => row.id !== source.rows[i]?.id)) throw Error(strings.errors.stale)
 }
 
 export async function contextFor(store: PlannerStore, input: AskTarget, includePeople = false): Promise<Context> {
@@ -59,10 +57,10 @@ export async function contextFor(store: PlannerStore, input: AskTarget, includeP
   const { kind, collectionId, itemId, selection, rowIds } = target
   if (kind === 'new' || kind === 'capture') return { target, project, rows: [], data: {} }
   const id = collectionId ?? target.folderId
-  if (!id) throw Error(stale)
-  if (kind !== 'folder' && !await store.loadItems(id)) throw Error('Could not load the source.')
+  if (!id) throw Error(strings.errors.stale)
+  if (kind !== 'folder' && !await store.loadItems(id)) throw Error(strings.errors.notLoaded)
   const c = store.workspace.value.find(c => c.id === id)
-  if (!c || project !== store.projectPath.value || kindOfNode(c) !== (itemId ? 'database' : kind)) throw Error(stale)
+  if (!c || project !== store.projectPath.value || kindOfNode(c) !== (itemId ? 'database' : kind)) throw Error(strings.errors.stale)
   const base = { target, project, collection: c, rows: [] }
   if (kind === 'folder') {
     const titles = store.workspace.value.filter(n => n.workspace?.parentId === id).map(n => n.name)
@@ -75,15 +73,15 @@ export async function contextFor(store: PlannerStore, input: AskTarget, includeP
     if ((itemId && !document) || (selection && (
       selection.start < 0 || selection.end < selection.start || selection.end > body.length ||
       body.slice(selection.start, selection.end) !== selection.text
-    ))) throw Error(stale)
+    ))) throw Error(strings.errors.stale)
     const title = itemId ? document!.title : c.name
-    if (selection?.text && /\b(?:data|attachment|file|planner):[^\s]*$/i.test(body.slice(0, selection.start))) throw Error('Select text outside the attachment.')
+    if (selection?.text && /\b(?:data|attachment|file|planner):[^\s]*$/i.test(body.slice(0, selection.start))) throw Error(strings.errors.inAttachment)
     return { ...base, document, data: selection?.text ? { title, selection: plainSource(selection.text) } : { title, body: plainSource(body) } }
   }
   const ids = rowIds?.length ? new Set(rowIds) : null
   const rows = ids ? items.filter(i => ids.has(i.id)) : items
-  if (ids && rows.length !== ids.size) throw Error(stale)
-  if (rows.length > 200) throw Error('Select up to 200 rows before asking AI about this database.')
+  if (ids && rows.length !== ids.size) throw Error(strings.errors.stale)
+  if (rows.length > 200) throw Error(strings.errors.tooManyRows)
   const fields = c.properties.filter(p => !isReadonly(p) && p.type !== 'files' && p.type !== 'relation')
   const people = includePeople ? assignees(store,c) : undefined
   const data = {
@@ -93,7 +91,10 @@ export async function contextFor(store: PlannerStore, input: AskTarget, includeP
     rows: rows.map((row, i) => ({
       index: i + 1, title: row.title,
       values: Object.fromEntries(fields.flatMap(p => {
-        if (p.type !== 'person') return [[p.name, valueText(valueOf(row, p), p, store.people(id))]]
+        const value = valueOf(row, p)
+        // As a reply gives it back, and the same in every language.
+        if (typeof value === 'boolean') return [[p.name, String(value)]]
+        if (p.type !== 'person') return [[p.name, valueText(value, p, store.people(id))]]
         const ids = row.values[p.id]
         const names = Array.isArray(ids) ? people?.[p.id]?.filter(person => ids.includes(person.id)).map(person => person.name) : []
         return names?.length ? [[p.name,names.join(', ')]] : []

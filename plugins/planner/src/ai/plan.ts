@@ -6,7 +6,8 @@ import type { PlannerStore } from '../store.ts'
 import { propertyData, templateData, viewData } from '../templates.ts'
 import { databasesOn, draftId, withDatabases } from './document.ts'
 import { cell, validateTable, type Draft, type Table } from './draft.ts'
-import { assignees, stale, type Context } from './target.ts'
+import { strings } from './strings.ts'
+import { assignees, type Context } from './target.ts'
 
 export interface Destination {
   mode: 'create' | 'append' | 'replace' | 'insert'
@@ -17,7 +18,7 @@ export interface Destination {
 
 function after(list: readonly Ordered[], count: number) {
   const keys = manyBetween(list.at(-1)?.order ?? null, null, count)
-  if (!keys) throw Error('Could not place the new entries. Move the last entry and try again.')
+  if (!keys) throw Error(strings.errors.noPlace)
   return keys
 }
 
@@ -73,7 +74,7 @@ function database(table: Table, id: string, items: readonly Item[], context?: Co
     if (!row.index) ops.push(createItem(id, row.title.trim(), '', positions.shift()!, values))
     else {
       const original = context?.rows[row.index - 1]
-      if (!original || original.collectionId !== id || !items.includes(original)) throw Error(stale)
+      if (!original || original.collectionId !== id || !items.includes(original)) throw Error(strings.errors.stale)
       if (row.title) patch.push({ path: ['title'], value: row.title.trim() })
       ops.push({ kind: 'item', collectionId: id, id: original.id, op: 'patch', patch })
     }
@@ -108,7 +109,7 @@ function withBlocks(context: Context, mode: Destination['mode'], body: string) {
   const before = context.document?.body ?? ''
   const s = context.target.selection
   if (mode === 'replace' || mode === 'insert') {
-    if (!s || (mode === 'replace' && !s.text) || before.slice(s.start,s.end) !== s.text) throw Error(stale)
+    if (!s || (mode === 'replace' && !s.text) || before.slice(s.start,s.end) !== s.text) throw Error(strings.errors.stale)
     const at = mode === 'replace' ? s.start : s.end
     const left = before.slice(0, at)
     const right = before.slice(s.end)
@@ -126,15 +127,15 @@ export function plan(store: PlannerStore, context: Context, draft: Draft, dest: 
   const { collection, document, target } = context
   const { mode, folderId } = dest
   const folder = mode === 'create' && folderId ? store.workspace.value.find(c => c.id === folderId && c.workspace && c.workspace.kind !== 'database') : undefined
-  if (mode === 'create' && folderId && !folder) throw Error(stale)
+  if (mode === 'create' && folderId && !folder) throw Error(strings.errors.stale)
   const ops: SourceOp[] = []
   if (draft.changes) {
-    if (!collection || !store.workspace.value.includes(collection) || target.kind !== 'database') throw Error(stale)
+    if (!collection || !store.workspace.value.includes(collection) || target.kind !== 'database') throw Error(strings.errors.stale)
     const id = collection.id
-    if (context.people && JSON.stringify(assignees(store,collection)) !== JSON.stringify(context.people)) throw Error(stale)
+    if (context.people && JSON.stringify(assignees(store,collection)) !== JSON.stringify(context.people)) throw Error(strings.errors.stale)
     const result = database(draft.changes, id, store.items(id).items, context)
     ops.push(...result.ops)
-    if (!ops.length) throw Error('Select at least one change.')
+    if (!ops.length) throw Error(strings.errors.noChange)
     return { ops, id, place: store.placeOf(id), viewId:Object.keys(result.views)[0] }
   }
   // On a page, taking a database out of the text is enough to leave it out.
@@ -143,11 +144,11 @@ export function plan(store: PlannerStore, context: Context, draft: Draft, dest: 
   const made = new Map(tables.map(({ table, index, id }) => [index, { id, name: table.name.trim() }]))
   const written = draft.body === undefined ? '' : withDatabases(draft.body, made)
   const page = mode === 'create' && (written || dest.source) ? newId() : null
-  if (!page && !tables.length && mode === 'create') throw Error('Select at least one block or database.')
+  if (!page && !tables.length && mode === 'create') throw Error(strings.errors.noBlock)
   const positions = after(store.allCollections.value, tables.length + (page ? 1 : 0))
   const scope = (mode !== 'create' ? collection?.scope : folder?.scope) ?? (store.projectPath.value ? { kind: 'project', path: store.projectPath.value } : { kind: 'everywhere' })
   function add(id: string, name: string, kind: 'page' | 'database', properties: JsonObject = {}, views?: JsonObject) {
-    if (!name.trim() || name.length > 256) throw Error('Enter a title.')
+    if (!name.trim() || name.length > 256) throw Error(strings.errors.noTitle)
     const parentId = mode !== 'create' ? collection?.workspace?.parentId : folderId
     const workspace = { kind, ...(parentId ? { parentId } : {}) }
     const data = { ...templateData('empty'), name: name.trim(), icon: kind === 'page' ? 'file-text' : 'table-2',
@@ -163,14 +164,14 @@ export function plan(store: PlannerStore, context: Context, draft: Draft, dest: 
   // Databases without a page of their own are listed where they are added or beside the source.
   const listed = placed ? written : withDatabases([...made.keys()].map(i => '[Database](planner:database/' + draftId(i) + ')').join('\n\n'), made)
   const body = [listed, dest.source ? sourceBlock(dest.source) : ''].filter(Boolean).join('\n\n')
-  if (!body) throw Error('Select at least one block or database.')
+  if (!body) throw Error(strings.errors.noBlock)
   if (page) ops.push(createItem(page, draft.title.trim(), body, spread(1)[0]!))
   if (mode !== 'create') {
     if (!collection || !store.workspace.value.some(c => c.id === collection.id) ||
-        (target.kind !== 'page' && !target.itemId)) throw Error(stale)
+        (target.kind !== 'page' && !target.itemId)) throw Error(strings.errors.stale)
     const id = collection.id
     const latest = target.itemId ? store.item(id,target.itemId) : store.items(id).items[0]
-    if (latest?.id !== document?.id || latest?.body !== document?.body) throw Error(stale)
+    if (latest?.id !== document?.id || latest?.body !== document?.body) throw Error(strings.errors.stale)
     const value = withBlocks(context,mode,body)
     if (document) ops.push({ kind: 'item', id: document.id, collectionId: id, op:'patch', patch:[{ path:['body'],value }] })
     else ops.push(createItem(id,'',value,spread(1)[0]!))

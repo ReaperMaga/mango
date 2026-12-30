@@ -1,14 +1,32 @@
 /** The frame's words. */
 
+import { shell as de } from '../i18n/de/shell.ts'
+import { spoken } from '../i18n/language.ts'
+import { shell as ru } from '../i18n/ru/shell.ts'
 import { itemWord, type Collection } from '../model.ts'
 
-export const shell = {
+export const en = {
   noProjectBody: 'The planner opens as a tab of a project. Collections shown everywhere are there in all of them.',
   thisProject: 'This project',
   everywhere: 'Everywhere',
   scope: 'Where it shows',
 
   start: 'Start a new page',
+  blankPage: 'Blank page',
+  blankPageHint: 'Write a document with headings, checklists and live database views.',
+  bugTracker: 'Bug tracker',
+  emptyTable: 'Empty table',
+  recent: 'Recently opened',
+  recentFilters: { all: 'All pages', documents: 'Documents', databases: 'Databases', favorites: 'Favorites' },
+  noRecent: 'Open a page or database to find it here next time.',
+  noRecentMatches: 'No recently opened pages match this filter.',
+  workspace: 'Workspace',
+  star: (name: string) => `Add to favorites · ${name}`,
+  unstar: (name: string) => `Remove from favorites · ${name}`,
+  justNow: 'Just now',
+  minutesAgo: (n: number) => `${n} min ago`,
+  hoursAgo: (n: number) => `${n} hr ago`,
+  importCsvShort: 'Import CSV',
   importCsv: 'Import a CSV file…',
   importCsvHint: 'A new collection with a property for every column.',
   importInto: 'Import CSV…',
@@ -17,6 +35,8 @@ export const shell = {
   fileTooLarge: 'It is larger than 10 MB.',
 
   switchCollection: 'Switch collection',
+  switchFrom: (name: string) => `${name}, switch collection`,
+  itemCount: (n: number, word: string) => `${n} ${word}`,
   findCollection: 'Find a collection…',
   newCollectionRow: 'New collection…',
   collectionMenu: (name: string) => `Options of ${name}`,
@@ -40,6 +60,22 @@ export const shell = {
   editCollection: 'Edit collection…',
   editCollectionTitle: 'Edit collection',
   findIcon: 'Find an icon…',
+  /** By their lucide names: read out, shown as a tooltip, and found by. */
+  icons: {
+    'square-kanban': 'square kanban', 'list-todo': 'list todo', 'square-check-big': 'square check big', 'table-2': 'table 2', 'notebook-text': 'notebook text',
+    bug: 'bug', rocket: 'rocket', package: 'package', 'git-branch': 'git branch', code: 'code',
+    terminal: 'terminal', wrench: 'wrench', hammer: 'hammer', 'flask-conical': 'flask conical', lightbulb: 'lightbulb',
+    target: 'target', flag: 'flag', calendar: 'calendar', clock: 'clock', inbox: 'inbox',
+    archive: 'archive', bookmark: 'bookmark', 'book-open': 'book open', 'file-text': 'file text', folder: 'folder',
+    users: 'users', user: 'user', 'message-circle': 'message circle', mail: 'mail', phone: 'phone',
+    'shopping-cart': 'shopping cart', 'credit-card': 'credit card', wallet: 'wallet', 'trending-up': 'trending up', palette: 'palette',
+    image: 'image', camera: 'camera', music: 'music', video: 'video', puzzle: 'puzzle',
+    layers: 'layers', box: 'box', database: 'database', server: 'server', cloud: 'cloud',
+    globe: 'globe', shield: 'shield', lock: 'lock', key: 'key', star: 'star',
+    heart: 'heart', zap: 'zap', flame: 'flame', sprout: 'sprout', leaf: 'leaf',
+    sun: 'sun', map: 'map', compass: 'compass', briefcase: 'briefcase', 'graduation-cap': 'graduation cap',
+    gift: 'gift', coffee: 'coffee', car: 'car', plane: 'plane',
+  },
   duplicate: 'Duplicate',
   duplicateItems: (many: string) => `Duplicate with ${many}`,
   transfer: 'Import and export…',
@@ -110,9 +146,14 @@ export const shell = {
   clearSearch: 'Clear search',
   condition: 'Condition',
   value: 'Value',
+  /** The property's name before the operator and the value: `Due` `is before` `Mar 1`. */
+  conditionName: (name: string) => name,
+  isChecked: 'checked',
+  isUnchecked: 'not checked',
   today: 'Today',
   days: 'Number of days',
-  daysAre: { nextDays: 'is in the next', pastDays: 'is in the past' },
+  /** Before `dayCount`; without a number where it is typed beside it. */
+  daysAre: { nextDays: (_n?: number): string => 'is in the next', pastDays: (_n?: number): string => 'is in the past' },
   dayCount: (n: number) => (n === 1 ? 'day' : `${n} days`),
   findOption: 'Find an option…',
   noOptions: 'This property has no options yet.',
@@ -203,3 +244,6 @@ export const shell = {
   add: 'Add',
   addAndOpen: 'Add and open',
 }
+
+export type Strings = typeof en
+export const shell = spoken<Strings>({ en, de, ru })

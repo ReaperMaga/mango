@@ -9,6 +9,7 @@
 import type { Disposable, PluginDataApi, PluginDataOp, PluginDoc } from '../host.ts'
 import { applyPatch, isObject, type JsonObject } from '../patch.ts'
 import { SourceError, type PlannerSource, type SourceDoc, type SourceErrorKind, type SourceOp, type SourceStatus } from './source.ts'
+import { strings } from './strings.ts'
 
 const COLLECTIONS = 'collections'
 const ITEMS = 'items_'
@@ -51,12 +52,15 @@ function kindOf(message: string): SourceErrorKind {
 }
 
 export class LocalSource implements PlannerSource {
-  readonly label = 'This computer'
   private readonly data: PluginDataApi
   /** The newest of every document seen, tombstones too: its revision is what a patch is written against. */
   private readonly known = new Map<string, PluginDoc>()
   private readonly handlers = new Set<(docs: SourceDoc[]) => void>()
   private readonly listening: Disposable
+
+  get label() {
+    return strings.thisComputer
+  }
 
   constructor(data: PluginDataApi) {
     this.data = data
@@ -82,7 +86,7 @@ export class LocalSource implements PlannerSource {
     for (let attempt = 1; ; attempt++) {
       const { writes, addresses } = await this.prepare(ops)
       if (writes.length > MAX_DOCS) {
-        throw new SourceError('invalid', `That is ${writes.length} documents at once. The most is ${MAX_DOCS}, so nothing was changed.`)
+        throw new SourceError('invalid', () => strings.tooManyDocs(writes.length, MAX_DOCS))
       }
       try {
         const written = writes.length ? await this.data.write(writes) : []
@@ -155,7 +159,7 @@ export class LocalSource implements PlannerSource {
       if (op.op === 'create') {
         // Made before, by a write whose answer was lost: as it is now, with what was done to it since.
         const again = w.data !== null && op.data.createdAt !== undefined && w.data.createdAt === op.data.createdAt
-        if (w.data !== null && !again) throw new SourceError('refused', `A document with the id ${op.id} exists already.`)
+        if (w.data !== null && !again) throw new SourceError('refused', () => strings.idTaken(op.id))
         if (!again) {
           w.data = op.data
           w.touched = true

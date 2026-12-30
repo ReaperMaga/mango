@@ -2,7 +2,9 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { usePlanner } from '../context.ts'
 import type { PluginMenuRow } from '../host.ts'
-import { icons, views as labels } from '../views/strings.ts'
+import { views as de } from '../i18n/de/views.ts'
+import { views as ru } from '../i18n/ru/views.ts'
+import { en, icons, views as labels } from '../views/strings.ts'
 import { VIEW_TYPES, isChoice, isGroupable, propertyOf, type Collection, type View, type ViewType } from '../model.ts'
 import Icon from '../ui/Icon.vue'
 import { onCommit } from '../values/onCommit.ts'
@@ -35,6 +37,8 @@ watch([strip, views, () => props.compact, renaming], ([el], _, cleanup) => {
 }, { flush: 'post' })
 const iconOf = (type: ViewType) => icons[type]
 const nameOf = (v: View) => v.name || labels[v.type]
+/** Named by Mango after what it is, in any language: another type takes another name. */
+const isGiven = (v: View) => [en, de, ru].some(said => said[v.type] === v.name)
 
 watch(() => props.view.id, () => void nextTick(() => {
   strip.value?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -107,7 +111,7 @@ function viewRows(v: View): PluginMenuRow[] {
         void mango.ui.contextMenu(strip.value, VIEW_TYPES.map(type => ({
           label: labels[type], icon: iconOf(type), checked: v.type === type,
           onSelect: () => store.updateView(props.collection.id, v.id, {
-            type, ...(v.name === labels[v.type] ? { name: labels[type] } : {}),
+            type, ...(isGiven(v) ? { name: labels[type] } : {}),
           }),
         })))
       },

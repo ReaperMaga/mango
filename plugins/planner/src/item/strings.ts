@@ -1,4 +1,8 @@
-export const strings = {
+import { item as de } from '../i18n/de/item.ts'
+import { spoken } from '../i18n/language.ts'
+import { item as ru } from '../i18n/ru/item.ts'
+
+export const en = {
   page: (word: string, title: string) => `${word}: ${title || 'Untitled'}`,
   untitled: 'Untitled',
   title: 'Title',
@@ -52,6 +56,71 @@ export const strings = {
     dictate: 'Dictate',
     ai: 'Ask AI',
   },
+  /** Other names a block is found by, each a word of its own. */
+  blockWords: {
+    text: 'plain paragraph',
+    ai: 'ai write assistant',
+    h1: 'h1 title',
+    h2: 'h2',
+    h3: 'h3',
+    bullets: 'unordered ul',
+    numbers: 'ordered ol',
+    todos: 'todo task checkbox check',
+    quote: 'blockquote',
+    toggle: 'fold collapse expand details',
+    callout: 'hint important tip',
+    code: 'pre snippet',
+    divider: 'hr rule line separator',
+    table: 'grid rows columns',
+    database: 'embed database board kanban collection',
+    reference: 'mention page reference',
+    attachment: 'attach upload image file media',
+    project: 'project file source path',
+    transcript: 'transcription recording voice',
+    dictate: 'dictation microphone voice',
+  },
+  /** The menu of one block, and its grip. */
+  block: {
+    options: 'Block options',
+    grip: 'Drag to move or click for block options',
+    addBelow: 'Add paragraph below',
+    duplicate: 'Duplicate block',
+    moveUp: 'Move up',
+    moveDown: 'Move down',
+    turnInto: 'Turn into…',
+    rename: 'Language or block title…',
+    title: 'Block title',
+    language: 'Code language',
+    createTask: 'Create linked task…',
+    delete: 'Delete block',
+  },
+  /** Over a block of its own kind that has no title. */
+  fence: { callout: 'Note', transcript: 'Transcript', toggle: 'Details' },
+  person: 'Person',
+  pageUnavailable: 'This page is unavailable in this project.',
+  fileUnavailable: 'This file is unavailable in this project.',
+  personUnlinked: 'This person has no linked databases.',
+  projectFirst: 'Open a project to link a file.',
+  projectFile: 'Link to a project file',
+  projectOutside: 'Choose a file inside this project.',
+  projectFailed: 'Could not link the project file.',
+  attachTooBig: 'Use a smaller file. A Planner item can hold up to 1 MB.',
+  attachFailed: 'Could not attach the file.',
+  attached: 'Attached file',
+  /* a task made from the notes */
+  createTask: 'Create linked task',
+  copyOut: 'Copy text to another location?',
+  copyOutBody: (target: string) => `The selected text and page name will go to ${target}.`,
+  copyOutConfirm: 'Create task',
+  /** The notes of the new task; `link` is Markdown. */
+  taskFrom: (link: string) => `From ${link}`,
+  addedTo: (target: string) => `Added to ${target}`,
+  /* AI and dictation */
+  askSelection: 'Ask AI about selection',
+  askOneBlock: 'Select text inside a single block to use Ask AI.',
+  dictating: (time: string) => `Dictating · ${time}`,
+  stopDictation: 'Stop dictation',
+  dictationStopped: 'Dictation stopped',
   format: 'Format',
   bold: 'Bold',
   italic: 'Italic',
@@ -90,3 +159,6 @@ export const strings = {
   deleteMany: (n: number, word: string) => `Delete ${n} ${word}`,
   none: (property: string) => `No ${property.toLowerCase()}`,
 }
+
+export type Strings = typeof en
+export const strings = spoken<Strings>({ en, de, ru })

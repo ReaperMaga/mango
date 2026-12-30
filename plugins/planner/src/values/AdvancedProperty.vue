@@ -19,7 +19,7 @@ const related = computed(() => {
   return store.collections.value.find(c => c.id === (p.target || props.collection.id) && store.placeOf(c.id) === store.placeOf(props.collection.id))
 })
 const fields = computed(() => (related.value?.properties ?? []).filter(p => p !== props.property && (isNumeric(p.type) || p.type === 'checkbox')).map(option))
-const aggregates = AGGREGATES.map(value => ({ value, label: strings.aggregates[value] }))
+const aggregates = computed(() => AGGREGATES.map(value => ({ value, label: strings.aggregates[value] })))
 const invalid = computed(() => {
   const expr = props.property.formula
   return expr && calculate(expr, name => {

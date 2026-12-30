@@ -64,13 +64,13 @@ export function useBlockHandle(editor: ShallowRef<Editor | null>, planner: Plann
       handle.value = undefined
     }
     const rows: PluginMenuRow[] = [
-      { label: 'Add paragraph below', icon: 'plus', onSelect: () => transform('add') },
-      { label: 'Duplicate block', icon: 'copy-plus', onSelect: () => transform('copy') },
-      { label: 'Move up', icon: 'arrow-up', disabled: !before, onSelect: () => { if (before && e.state.doc === doc) move(pos, pos - before.nodeSize) } },
-      { label: 'Move down', icon: 'arrow-down', disabled: !after, onSelect: () => { if (after && e.state.doc === doc) move(pos, end + after.nodeSize) } },
+      { label: strings.block.addBelow, icon: 'plus', onSelect: () => transform('add') },
+      { label: strings.block.duplicate, icon: 'copy-plus', onSelect: () => transform('copy') },
+      { label: strings.block.moveUp, icon: 'arrow-up', disabled: !before, onSelect: () => { if (before && e.state.doc === doc) move(pos, pos - before.nodeSize) } },
+      { label: strings.block.moveDown, icon: 'arrow-down', disabled: !after, onSelect: () => { if (after && e.state.doc === doc) move(pos, end + after.nodeSize) } },
     ]
     if (block.isTextblock) {
-      rows.push({ label: 'Turn into…', icon: 'arrow-left-right', onSelect: () => {
+      rows.push({ label: strings.block.turnInto, icon: 'arrow-left-right', onSelect: () => {
         void planner.mango.ui.contextMenu(anchor, BLOCKS.filter(k => ['text','h1','h2','h3','bullets','numbers','todos','quote','code','toggle','callout'].includes(k.id)).map(kind => ({
           label: strings.blocks[kind.id], icon: kind.icon, onSelect: () => {
             if (e.isDestroyed || e.state.doc !== doc) return
@@ -81,18 +81,18 @@ export function useBlockHandle(editor: ShallowRef<Editor | null>, planner: Plann
       } })
     }
     if (block.type.name === 'codeBlock') rows.push({
-      label: 'Language or block title…', icon: 'pencil', onSelect: async () => {
+      label: strings.block.rename, icon: 'pencil', onSelect: async () => {
         const lang = String(block.attrs.language ?? '')
         const kind = /^planner-(?:toggle|transcript|callout)\b/.exec(lang)?.[0]
-        const name = await planner.mango.ui.prompt({ title: kind ? 'Block title' : 'Code language', value: lang.slice(kind?.length ?? 0).trim() })
+        const name = await planner.mango.ui.prompt({ title: kind ? strings.block.title : strings.block.language, value: lang.slice(kind?.length ?? 0).trim() })
         if (name !== null && !e.isDestroyed && e.state.doc === doc) {
           e.view.dispatch(e.state.tr.setNodeAttribute(pos, 'language', [kind, name.replace(/[\r\n]/g,' ')].filter(Boolean).join(' ') || null))
         }
       },
     })
     const task = linked()
-    if (task && block.textContent.trim()) rows.push({ label: 'Create linked task…', icon: 'list-plus', onSelect: () => task(block.textContent) })
-    rows.push({ label: 'Delete block', icon: 'trash-2', danger: true, divider: true, onSelect: () => transform('delete') })
+    if (task && block.textContent.trim()) rows.push({ label: strings.block.createTask, icon: 'list-plus', onSelect: () => task(block.textContent) })
+    rows.push({ label: strings.block.delete, icon: 'trash-2', danger: true, divider: true, onSelect: () => transform('delete') })
     void planner.mango.ui.contextMenu(anchor, rows)
   }
 
