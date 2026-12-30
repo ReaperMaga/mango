@@ -805,6 +805,7 @@ mango.server.registerService({    // a row on Settings > Mango Cloud
   icon: 'square-kanban',           // since 0.67.0; a board when left out
   description: () => 'What the person gets',
   connected: () => connected.value,
+  status: () => (away.value ? { tone: 'warn', text: 'Cannot be reached' } : undefined), // since 0.73.0; undefined: "Connected"
   connect: async () => null,       // the person pressed Connect: null, or why it did not work
 })
 ```
