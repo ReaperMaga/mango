@@ -356,6 +356,11 @@ export const useFiles = defineStore('files', {
       return true
     },
 
+    /** A folder shown outside the tree (a dialog's list): what is known of it at once, read again when that is old. */
+    showDir(projectPath: string, dir: string) {
+      if (!this._freshen(projectPath, dir)) void this.loadDir(projectPath, dir)
+    },
+
     toggleDir(projectPath: string, dir: string, open?: boolean) {
       const tree = this.treeOf(projectPath)
       const isOpen = tree.expanded.includes(dir)

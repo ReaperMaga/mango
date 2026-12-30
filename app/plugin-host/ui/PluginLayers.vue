@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { CircleCheck, CircleX, Info, TriangleAlert, X } from 'lucide-vue-next'
 import PluginViewHost from '~/components/plugins/PluginViewHost.vue'
-import { closeDialog, closeMenu, dismissToast, layers, menuPressed, type PluginContextMenu, type PluginDialog, type Toast } from '~/plugin-host/uiState'
+import { closeDialog, closeMenu, dismissToast, dropDialog, layers, menuPressed, type PluginContextMenu, type PluginDialog, type Toast } from '~/plugin-host/uiState'
 import { pluginRowItems } from '~/plugin-host/menus'
 import { report } from '~/plugin-host/registry'
 import { useOverlay } from '~/composables/useOverlay'
 
 /**
- * Toasts in the bottom-right corner, the dialogs plugins ask for (confirm, prompt, a view) and their menu
+ * Toasts in the bottom-right corner, the dialogs plugins ask for (confirm, prompt, a view, a project's files) and their menu
  * (`ui.contextMenu`).
  * Mounted once in app.vue. A toast floats over the browsers' native pages, so they step aside while
  * one shows (like a menu); a dialog registers itself through UiDialog.
@@ -96,14 +96,15 @@ onBeforeUnmount(() => {
 
 /* ---------- dialogs: one at a time, the oldest first */
 
-const dialog = computed<PluginDialog | null>(() => layers.dialogs[0] ?? null)
+type FilesDialog = Extract<PluginDialog, { kind: 'files' }>
+const dialog = computed(() => layers.dialogs.find((d): d is Exclude<PluginDialog, FilesDialog> => d.kind !== 'files') ?? null)
+/** Files are chosen over the view that asked for them, as with the system's own dialog. */
+const picking = computed(() => layers.dialogs.find((d): d is FilesDialog => d.kind === 'files') ?? null)
 const answer = ref('')
 watch(dialog, (d) => { answer.value = d?.kind === 'prompt' ? d.value ?? '' : '' })
 
 function cancel() {
-  const d = dialog.value
-  if (!d) return
-  closeDialog(d.id, d.kind === 'confirm' ? false : d.kind === 'prompt' ? null : undefined)
+  if (dialog.value) dropDialog(dialog.value)
 }
 function accept() {
   const d = dialog.value
@@ -149,6 +150,7 @@ const viewCtx = computed(() => {
       </UiButton>
     </template>
   </UiDialog>
+  <FilesPickDialog v-if="picking" :key="picking.id" :title="picking.title" :root="picking.root" :dir="picking.dir" @close="closeDialog(picking.id, $event)" />
 </template>
 
 <style scoped>

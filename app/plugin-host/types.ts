@@ -592,7 +592,9 @@ export interface PluginWorkspaceApi {
 export interface PluginFilesApi {
   /**
    * Since 0.67.0. Asks the person for files, or for a folder (`folder`), with the system's dialog, opened at `from`. Absolute
-   * paths on this computer, anywhere; empty when cancelled.
+   * paths on this computer, anywhere; empty when cancelled. Since 0.73.0, files asked for with `from` in an open remote
+   * project come from that project: Mango lists them itself, and their paths are `env://` ones `read` takes. A folder is
+   * always one on this computer.
    */
   pick(opts?: { folder?: boolean; title?: string; from?: string }): Promise<string[]>
   /** Paths are absolute, inside an open project (remote `env://` projects work too). */

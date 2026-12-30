@@ -20,7 +20,7 @@ import { PART_ID, fullId, jsonState, parsePluginTab, pluginRef, pluginTabId, sch
 import {
   builtinCommands, hooks, pluginTabs, raw, reg, report, type Owned,
 } from './registry'
-import { closeDialog, layers, openDialog, openMenu, toast } from './uiState'
+import { dropDialog, layers, openDialog, openMenu, toast } from './uiState'
 import { pluginComponents } from './ui/components'
 import { addFileDrop } from './ui/fileDrops'
 import { call, isTauri, on, pickPaths } from '~/composables/useBackend'
@@ -36,6 +36,7 @@ import { holdOverlay } from '~/composables/useOverlay'
 import { drafts } from '~/utils/drafts'
 import { normalizeAddress } from '~/utils/browserTabs'
 import { sepOf, withTrailingSep } from '~/utils/paths'
+import { isEnvPath } from '~/utils/envPath'
 import { fileTabId } from '~/utils/fileTabs'
 
 /**
@@ -578,7 +579,16 @@ export function createApi(host: ApiHost): MangoPluginApi {
     },
 
     files: {
-      pick: (opts = {}) => pickPaths({ folder: opts.folder === true, title: opts.title, from: opts.from }),
+      async pick(opts = {}) {
+        const folder = opts.folder === true
+        // Files of a remote project are not on this computer, where the system's dialog looks: Mango lists them itself.
+        if (!folder && opts.from && isEnvPath(opts.from)) {
+          const { root, file: dir } = locate(opts.from)
+          const title = opts.title ? String(opts.title) : translate('files.pick.title')
+          return await openDialog({ kind: 'files', pluginId: id, title, root, dir }) as string[]
+        }
+        return pickPaths({ folder, title: opts.title, from: opts.from })
+      },
       async read(path) {
         const { root, file } = locate(path)
         const c = await call('fs_read_file', { root, file })
@@ -799,7 +809,7 @@ export function createApi(host: ApiHost): MangoPluginApi {
 
   // Dialogs and tabs of a plugin that goes away close.
   scope.add(() => {
-    for (const d of layers.dialogs.filter(d => d.pluginId === id)) closeDialog(d.id, d.kind === 'confirm' ? false : d.kind === 'prompt' ? null : undefined)
+    for (const d of layers.dialogs.filter(d => d.pluginId === id)) dropDialog(d)
   })
   return api
 }
