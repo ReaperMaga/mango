@@ -3,7 +3,7 @@ import type { PluginMenuRow, PluginView, ToastOptions } from './types'
 
 /**
  * What plugins put on screen outside the regular surfaces: toasts (bottom-right) and dialogs
- * (confirm, prompt, a plugin view). `ui/PluginLayers.vue` shows both, mounted once in app.vue.
+ * (confirm, prompt, a plugin view, a remote project's files). `ui/PluginLayers.vue` shows both, mounted once in app.vue.
  * Mango's own code may use the toasts and the prompt too (`toast()`, `openDialog()`).
  */
 
@@ -19,6 +19,8 @@ export type PluginDialog =
   /** `pluginId` null: Mango's own question. */
   | { id: number; pluginId: string | null; kind: 'prompt'; title: string; body?: string; placeholder?: string; value?: string; resolve(v: string | null): void }
   | { id: number; pluginId: string; kind: 'view'; title: string; view: PluginView<{ close(): void }>; width?: number; resolve(): void }
+  /** Files of the project at `root`, from `dir` in it: for a remote one, which the system's dialog cannot open. */
+  | { id: number; pluginId: string; kind: 'files'; title: string; root: string; dir: string; resolve(paths: string[]): void }
 
 /** A plugin's menu (`ui.contextMenu`): at a point, or hanging from an element. One at a time. */
 export interface PluginContextMenu {
@@ -71,12 +73,17 @@ export function openDialog(d: DialogInput): Promise<unknown> {
   })
 }
 
-/** Close a dialog with an answer (confirm: boolean, prompt: string or null, view: nothing). */
+/** Close a dialog with an answer (confirm: boolean, prompt: string or null, files: their paths, view: nothing). */
 export function closeDialog(id: number, value?: unknown) {
   const i = layers.dialogs.findIndex(d => d.id === id)
   if (i < 0) return
   const [d] = layers.dialogs.splice(i, 1)
   ;(d!.resolve as (v: unknown) => void)(value)
+}
+
+/** Close a dialog nobody answered. */
+export function dropDialog(d: PluginDialog) {
+  closeDialog(d.id, d.kind === 'confirm' ? false : d.kind === 'prompt' ? null : d.kind === 'files' ? [] : undefined)
 }
 
 /** The element a press just closed its menu on: the click that follows does not open it again. */
@@ -101,7 +108,5 @@ export function closeMenu(id: number) {
 export function dropPluginLayers(pluginId: string) {
   if (layers.menu?.pluginId === pluginId) closeMenu(layers.menu.id)
   for (const t of layers.toasts.filter(t => t.pluginId === pluginId)) dismissToast(t.id)
-  for (const d of layers.dialogs.filter(d => d.pluginId === pluginId)) {
-    closeDialog(d.id, d.kind === 'confirm' ? false : d.kind === 'prompt' ? null : undefined)
-  }
+  for (const d of layers.dialogs.filter(d => d.pluginId === pluginId)) dropDialog(d)
 }

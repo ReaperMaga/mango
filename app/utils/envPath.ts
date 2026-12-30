@@ -16,6 +16,12 @@ export interface EnvLocation extends EnvRemote {
 
 export const isEnvPath = (path: string | null | undefined): boolean => !!path && path.startsWith(PREFIX)
 
+/**
+ * Where the system's file dialog may open: `path`, unless it is in an environment. That is no folder on this
+ * computer, and the dialog would open wherever it was last, with the folder's name typed in as a file's.
+ */
+export const dialogFolder = (path: string | null | undefined): string | undefined => (path && !isEnvPath(path) ? path : undefined)
+
 export function envPath(loc: EnvLocation): string {
   const dir = loc.dir.startsWith('/') ? loc.dir : `/${loc.dir}`
   return `${PREFIX}${loc.hostId}/${loc.instance}${dir.replace(/\/+$/, '') || '/'}`

@@ -19,7 +19,7 @@ import { mockLoreCheck, mockLoreCli, mockLoreCloneLines, mockLoreCreate, mockLor
 import { mockPluginQuestion } from '~/composables/mockPluginQuestion'
 import { mockPlugins } from '~/composables/mockPlugins'
 import { followMockPluginData, mockPluginData } from '~/composables/mockPluginData'
-import { isEnvPath } from '~/utils/envPath'
+import { dialogFolder, isEnvPath } from '~/utils/envPath'
 import { isProvider } from '~/types/chat'
 import { invoke } from '@tauri-apps/api/core'
 
@@ -132,7 +132,7 @@ export async function on<E extends keyof Events>(event: E, handler: (payload: Ev
 export async function pickFolder(title = t('shell.shortcuts.labels.open-folder'), defaultPath?: string): Promise<string | null> {
   if (isTauri()) {
     const { open } = await import('@tauri-apps/plugin-dialog')
-    const res = await open({ directory: true, multiple: false, title, defaultPath })
+    const res = await open({ directory: true, multiple: false, title, defaultPath: dialogFolder(defaultPath) })
     return typeof res === 'string' ? res : null
   }
   const p = window.prompt(`${title} (browser preview: type a path)`, defaultPath ?? '/home/you/Projects/')
@@ -151,7 +151,7 @@ export async function pickFiles(title = t('shell.backend.attach')): Promise<stri
 export async function pickPaths(opts: { folder?: boolean; title?: string; from?: string } = {}): Promise<string[]> {
   if (!isTauri()) return mockOutside.pick(!!opts.folder)
   const { open } = await import('@tauri-apps/plugin-dialog')
-  const res: string | string[] | null = await open({ directory: !!opts.folder, multiple: !opts.folder, title: opts.title, defaultPath: opts.from })
+  const res: string | string[] | null = await open({ directory: !!opts.folder, multiple: !opts.folder, title: opts.title, defaultPath: dialogFolder(opts.from) })
   return Array.isArray(res) ? res : res ? [res] : []
 }
 
