@@ -1,5 +1,6 @@
+import { useState } from 'react'
 import { View } from 'react-native'
-import { SlidersHorizontal } from 'lucide-react-native'
+import { Search, SlidersHorizontal, X } from 'lucide-react-native'
 import { useT } from '@/i18n'
 import { makeStyles, space } from '@/theme'
 import { Badge, Button, IconButton, SearchField, Select, Tabs, Text, edge, height } from '@/ui'
@@ -33,6 +34,8 @@ export function BoardHead({ projects, project, onProject, query, onQuery, filter
 }) {
   const tr = useT()
   const s = useStyles()
+  const [searchOpen, setSearchOpen] = useState(false)
+  const searching = searchOpen || !!query
   return (
     <View style={s.head}>
       <View style={s.line}>
@@ -49,17 +52,23 @@ export function BoardHead({ projects, project, onProject, query, onQuery, filter
           ]}
         />
         {simulated ? <Badge label={tr('shell.usage.simulated')} dashed /> : null}
+        <IconButton
+          icon={searching ? X : Search}
+          label={tr(searching ? 'm.mission.closeSearch' : 'm.mission.search')}
+          onPress={() => { if (searching) onQuery(''); setSearchOpen(!searching) }}
+        />
         <IconButton icon={SlidersHorizontal} label={tr('m.mission.board')} edge="end" onPress={onSettings} />
       </View>
-      <SearchField value={query} onChangeText={onQuery} label={tr('m.home.search')} />
+      {searching ? <SearchField autoFocus={searchOpen} value={query} onChangeText={onQuery} label={tr('m.mission.search')} /> : null}
       <Tabs
+        wrap
         label={tr('shell.chat.statusGroup')}
         style={s.tabs}
         value={filter ?? 'all'}
         onChange={value => onFilter(value === 'all' ? null : value)}
         tabs={[
           { value: 'all', label: tr('runUI.all') },
-          ...primary.map(key => ({ value: key, label: tr(sectionKeys[key]), count: counts[key] || undefined })),
+          ...primary.map(key => ({ value: key, label: tr(key === 'error' ? 'm.mission.errors' : sectionKeys[key]), count: counts[key] || undefined })),
         ]}
       />
       {narrowed.length
@@ -76,7 +85,7 @@ export function BoardHead({ projects, project, onProject, query, onQuery, filter
 
 const useStyles = makeStyles(() => ({
   head: { gap: space[2] },
-  line: { flexDirection: 'row', alignItems: 'center', gap: space[3], minHeight: height.row },
+  line: { flexDirection: 'row', alignItems: 'center', gap: space[1], minHeight: height.row },
   project: { flex: 1, minWidth: 0 },
   // The first tab's word starts where the fields do.
   tabs: { marginHorizontal: -edge.start },

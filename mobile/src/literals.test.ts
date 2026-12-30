@@ -170,7 +170,6 @@ const ALLOWED: Record<string, { why: string; texts: RegExp }> = {
   'chat/preview.ts': { why: 'a mark ChatRow puts into the language shown', texts: /^You: \{\}$/ },
   'chat/texts.ts': { why: 'what a chat\'s file keeps in English, looked for to be translated', texts: /^(?:(?:Only a top-level chat|Use \/ask codex|The call failed|Nothing to hand off yet).*|Create a (?:pull request|merge request|release)|Team member|Background (?:command|task)|A background task finished\.|Finished|Failed|Stopped)$/ },
   'plugins/mission-control/Tools.tsx': { why: 'the value of a priority as it is saved', texts: /^Normal$/ },
-  'plugins/mission-control/settings.ts': { why: 'the value of a grouping as it is saved', texts: /^Status$/ },
   'run/dock/sending.ts': { why: 'the backend\'s English, looked for to know an answer was sent', texts: /^Your answer was sent\./ },
   'run/saidRun.ts': { why: 'what a run\'s record keeps in English, looked for to be translated', texts: /^(?:Mango:|Mango went on by itself\.)$/ },
   'run/menu/entries.ts': { why: 'the name of a hint, whose words are in runMenu.ts', texts: /^shelves$/ },

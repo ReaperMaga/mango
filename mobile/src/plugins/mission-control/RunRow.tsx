@@ -62,7 +62,7 @@ function aboutTeam(run: Orchestration, { text, tone }: ReturnType<typeof runText
 }
 
 /** An Orchestrator run on the board: its state as a dot and a word, its project, and how far it is. The rest is in its sheet. */
-export const RunRow = memo(function RunRow({ run, counts, filter, project, place, now, settled = false, onOpen, onSettle }: {
+export const RunRow = memo(function RunRow({ run, counts, filter, project, place, now, byProject, settled = false, onOpen, onSettle }: {
   run: AnyRun
   counts: RunCounts
   filter: Filter | null
@@ -72,6 +72,7 @@ export const RunRow = memo(function RunRow({ run, counts, filter, project, place
   now: number
   /** Put away on this phone: the row offers to bring it back. */
   settled?: boolean
+  byProject?: boolean
   onOpen: (run: AnyRun) => void
   onSettle: (run: AnyRun, settled: boolean) => void
 }) {
@@ -91,13 +92,16 @@ export const RunRow = memo(function RunRow({ run, counts, filter, project, place
 
   const title = runTitle(run, tr)
   // Listed for what its team holds, not for its own state: the row says what that is.
-  const why = filter && counts[filter] && dot !== { waiting: 'waiting', finished: 'done', running: 'running', error: 'error' }[filter]
+  const why = filter && filter !== 'running' && counts[filter] && dot !== { waiting: 'waiting', finished: 'done', error: 'error' }[filter]
     ? countsText({ waiting: 0, finished: 0, running: 0, error: 0, [filter]: counts[filter] }, tr)
     : ''
-  const line = [word, about.asks, why, project, about.phases, place].filter(Boolean).join(' · ')
+  const location = [project, place].filter(Boolean).join(' · ')
+  const activity = counts.running ? tr('m.mission.activeChats', {}, counts.running) : ''
+  const team = byProject && !isSlices(run) ? tr('orchestrator.setup.team') : ''
+  const line = [team, activity && tone === 'running' ? '' : word, about.asks, why, activity, about.phases].filter(Boolean).join(' · ')
   // A run of slices says itself when it was done.
   const age = isSlices(run) || run.status === 'running' || !run.updatedAt ? '' : shortAgo(run.updatedAt, now)
-  const facts = [[project, place].filter(Boolean).join(' · '), about.facts[0], isSlices(run) ? '' : countsText(counts, tr), ...about.facts.slice(1)].filter(Boolean)
+  const facts = [location, about.facts[0], isSlices(run) ? '' : countsText(counts, tr), ...about.facts.slice(1)].filter(Boolean)
   const gray = { size: icon.size, strokeWidth: icon.stroke, color: t.colors.fgSubtle }
   const close = () => setMenu(false)
   const more = () => { haptic('select'); setMenu(true) }
@@ -106,14 +110,16 @@ export const RunRow = memo(function RunRow({ run, counts, filter, project, place
     <>
       <ListRow
         title={title}
+        titleLines={2}
+        contextLine={byProject ? undefined : location}
         titleTone={settled ? 'subtle' : 'fg'}
         strong={tone === 'waiting' && !settled}
         subtitle={line}
         subtitleLines={2}
         subtitleTone={settled ? 'subtle' : tone}
-        leading={<RipenessDot status={dot} label={word} />}
+        leading={byProject ? <Network {...gray} /> : <RipenessDot status={dot} label={word} />}
         accessory="none"
-        accessibilityLabel={[title, line, age].filter(Boolean).join(', ')}
+        accessibilityLabel={[title, location, line, age].filter(Boolean).join(', ')}
         trailing={settled
           ? <IconButton icon={Undo2} label={`${tr('settings.archive.restore')}: ${title}`} edge="end" onPress={() => onSettle(run, false)} />
           : (

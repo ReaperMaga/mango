@@ -88,22 +88,26 @@ Tap the model name to see how full the conversation's context window is. **Conte
 
 Turn on **Mission Control** in **Settings > Plugins**, then tap **Open Mission Control** there or the radar icon on Home. The plugin comes with the phone app and starts off. It shows chats from the remote environments you connected on this device. Projects that live only on your computer stay there.
 
-Mission Control lists every chat and run by what it needs. Pick a tab to see only those that need you, finished, are running or failed; **All** shows every group. Tap **All projects** to pick a project, or search your chats.
+Mission Control groups chats and Orchestrator runs under their project. The heading shows the environment when several are in use. Projects with pending requests come first. Tap the folder heading to fold or expand a project.
+
+A team row shows its progress and active chat count. A chat row shows the agent and its activity. Expand the extra chats under a project to see older conversations. Pinned chats and due reminders stay visible. A search or filter reveals matching rows even in folded projects.
+
+Tap **All projects** to pick a project or the magnifying glass to search chats and runs. Closing search clears the search text. The status tabs wrap on narrow screens. Choose **Needs you**, **Finished**, **Running** or **Errors** to narrow the list. **All** shows every group.
 
 - **Needs you** includes waiting sub-agents. For runs started on this phone, answer questions and allow or deny requests right in the list. If another computer is running the chat, answer there.
-- **Finished** holds unread results. Tap **Review** to see your prompt, the latest reply and any file changes the agent reported. **Open chat** takes you to the full conversation.
-- **Running** includes queued chats. The oldest request comes first. **Failed** shows chats that ended with an error.
-- **Last used** shows the five most recently active idle chats. Expand **Idle** or **Settled** to see the rest.
+- **Finished** holds unread results. Tap a finished chat to see your prompt, the latest reply and any file changes the agent reported. **Open chat** takes you to the full conversation.
+- **Running** includes queued chats. The oldest request comes first. **Errors** shows chats that ended with an error.
+- In the **Status** grouping, **Last used** shows the five most recently active idle chats. Expand **Idle** or **Settled** to see the rest.
 
-The tabs also count Orchestrator runs. A run that needs you appears in **Needs you** even while the rest of it goes on. Tap it to answer. Search by project, slice, phase, branch or `#number`. **Finished** also shows completed runs. Archived runs stay out of the active list.
+The tabs also count Orchestrator activity. A single team row can account for several chats in **Running**. Its active chat count appears beside phase progress. A run that needs you appears in **Needs you** even while the rest of it goes on. Tap it to answer. Search by project, slice, phase, branch or `#number`. **Finished** also shows completed runs. Archived runs stay out of the active list.
 
 Review starts with the result you tapped and goes through the other results that match your filters. **Mark read** clears the unread flag. **Settle** also moves the chat to **Settled**. **Reply** uses the same draft as the chat and sends it only when you tap **Send reply**. Each action moves to the next result. **Skip** and closing the review leave the current result unread.
 
-Tap a chat to open it, then the back arrow to return to Mission Control with your filters. A row says what the chat is doing or waiting for, where it runs and what it changed. The model, branch, tokens, costs and context usage are behind its **…** button. While the board is open in the foreground, it checks running environments for updates every few seconds. Pull down to refresh the list of environments and chats.
+Tap a chat without an unread result to open it. For a finished chat, tap **…** to open the full chat directly or mark it read. The back arrow returns to Mission Control with your filters. The model, branch, tokens, costs and context usage are behind its **…** button. While the board is open in the foreground, it checks running environments for updates every few seconds. Pull down to refresh the list of environments and chats.
 
-Open **Board settings** (the sliders beside the project) to group chats by project, agent, model, team or status. You can save the current filters and search on the device. Usage totals cover today, seven days or thirty days and include only reported figures. **Focus** hides idle, settled and recent groups. The summary after a break links to matching chats without marking them read.
+Open **Board settings** (the sliders beside the project) to group chats by project, agent, model, team or status. After updating from the old **Status** default, choose **Status** here to switch back. Saved views keep their grouping. You can save the current filters and search on the device. Usage totals cover today, seven days or thirty days and include only reported figures. **Focus** hides idle, settled and recent groups. The summary after a break links to matching chats without marking them read.
 
-Tap **…** on a row, or hold it, to preview recent messages, set a reminder for an hour from now, pin a chat, assign a priority, add tags or keep a local note. These settings and saved prompt templates stay on the device. A reminder appears on the board. It does not send a push notification. The board can flag files reported by multiple active chats in one working folder. Open a linked check to inspect failures. Review also opens the changes attached to an answer.
+Tap **…** on a row, or hold it, to preview recent messages, set a reminder for an hour from now, pin a chat, assign a priority, add tags or keep a local note. These settings and saved prompt templates stay on the device. A reminder appears on the board. It does not send a push notification. The board can flag files reported by multiple active chats in one working folder. Open the linked check in **…** to inspect failures. Review also opens the changes attached to an answer.
 
 From the same menu, stop an active phone run or retry a failed text prompt. To run a series of prompts, separate them with `---` on its own line and confirm. Each successful turn starts the next and uses quota. Keep the app open.
 

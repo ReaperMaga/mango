@@ -2,6 +2,12 @@ import type { Area } from './area'
 
 /** Mission Control: its board, a chat's marks and tools, going through finished chats. */
 export const mission = {
+  search: ['Search chats and runs', 'Chats und Läufe suchen', 'Поиск чатов и запусков'],
+  closeSearch: ['Close search', 'Suche schließen', 'Закрыть поиск'],
+  errors: ['Errors', 'Fehler', 'Ошибки'],
+  moreChats: ['{n} more chat | {n} more chats', '{n} weiterer Chat | {n} weitere Chats', 'Ещё {n} чат | Ещё {n} чата | Ещё {n} чатов'],
+  hideOlder: ['Hide older chats', 'Ältere Chats ausblenden', 'Скрыть старые чаты'],
+  reviewHint: ['Review the reply', 'Antwort ansehen', 'Просмотреть ответ'],
   focus: ['Focus', 'Fokus', 'Фокус'],
   focusHint: ['Hides last used, idle and settled chats.', 'Blendet zuletzt aktive, ruhende und erledigte Chats aus.', 'Скрывает недавние, неактивные и завершённые чаты.'],
   emptyHint: ['Start a chat from Home or pull down to refresh your environments.', 'Starte einen Chat auf der Startseite oder ziehe nach unten, um deine Umgebungen zu aktualisieren.', 'Начните чат на главном экране или потяните вниз, чтобы обновить окружения.'],
@@ -87,6 +93,7 @@ export const mission = {
   runSettled: ['Orchestrator settled', 'Orchestrator erledigt', 'Оркестратор завершён'],
   settledRuns: ['Settled orchestrators', 'Erledigte Orchestratoren', 'Завершённые оркестраторы'],
   runsUnread: ['Some teams could not be loaded.', 'Einige Teams konnten nicht geladen werden.', 'Не удалось загрузить некоторые команды.'],
+  activeChats: ['{n} active chat | {n} active chats', '{n} aktiver Chat | {n} aktive Chats', '{n} активный чат | {n} активных чата | {n} активных чатов'],
   waiting: ['{n} waiting', '{n} wartet | {n} warten', '{n} ожидает | {n} ожидают | {n} ожидают'],
   failed: ['{n} error | {n} errors', '{n} Fehler', '{n} ошибка | {n} ошибки | {n} ошибок'],
   finished: ['{n} finished', '{n} fertig', '{n} готов | {n} готовы | {n} готовы'],

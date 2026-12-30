@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { AppState, View } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
-import { ClipboardPaste, QrCode } from 'lucide-react-native'
+import { ChevronDown, ChevronUp, ClipboardPaste, Folder, MessagesSquare, Network, QrCode } from 'lucide-react-native'
 import type { Thread } from '~/types/chat'
 import { useNow } from '@/chat/time'
 import { useT, type Key } from '@/i18n'
@@ -25,9 +25,9 @@ import { readRuns } from '@/slices/sync'
 import { readOnlyChat } from '@/state/threadModel'
 import { useThreads } from '@/state/threads'
 import { useUndo } from '@/state/undo'
-import { makeStyles, space } from '@/theme'
-import { Badge, Banner, Button, EmptyState, ListRow, ListSection, RipenessDot, Sheet, Status, Text, haptic, type DotStatus } from '@/ui'
-import { addCounts, countsText, groupChats, primary, projectLabels, runCounts, sectionKeys, sections, teamChats, teamSection, type Section } from './board'
+import { makeStyles, space, useTheme } from '@/theme'
+import { Badge, Banner, Button, EmptyState, ListRow, ListSection, RipenessDot, Sheet, Status, Text, edge, haptic, icon, line, type DotStatus } from '@/ui'
+import { addCounts, countsText, groupChats, primary, projectLabels, projectSections, runCounts, sectionKeys, sections, teamChats, teamSection, waitingFirst, type Section } from './board'
 import { BoardHead, type Filter } from './BoardHead'
 import { ChatRow } from './ChatRow'
 import { groupKey, NO_RUN, sharedFiles, tagKey, tagText, topics, weight, type Group } from './organizer'
@@ -63,6 +63,8 @@ async function syncBoard() {
 export function MissionControl() {
   const tr = useT()
   const s = useStyles()
+  const t = useTheme()
+  const headingIcon = { size: icon.size, strokeWidth: icon.stroke, color: t.colors.fgSubtle }
   const router = useRouter()
   const now = useNow()
   const [board, setBoard] = useState<{ teams: TeamRun[]; incomplete: boolean }>(() => ({ teams: Object.values(useTeamRuns.getState().runs), incomplete: false }))
@@ -94,6 +96,8 @@ export function MissionControl() {
   const [filter, setFilter] = useState<Filter | null>(null)
   const [project, setProject] = useState<string | null>(null)
   const [folds, setFolds] = useState<Partial<Record<Section | 'orchestrators' | 'settledRuns', boolean>>>({ idle: true, settled: true, settledRuns: true })
+  const [projectFolds, setProjectFolds] = useState<Record<string, boolean>>({})
+  const [history, setHistory] = useState<Record<string, boolean>>({})
   const [tools, showTools] = useState(false)
   const [sinceOpen, setSinceOpen] = useState(false)
   const [review, setReview] = useState<{ chat: Thread; pending: string[] } | null>(null)
@@ -129,7 +133,7 @@ export function MissionControl() {
     const section = !settled.has(run.id) && teamSection(run)
     return section ? [{ run, section, counts: runCounts(run, threads, elsewhere) }] : []
   })
-  const settledTeams = runsHere.filter(({ run }) => settled.has(run.id))
+  const settledTeams = runsHere.filter(({ run }) => settled.has(run.id) && (!project || run.projectPath === project))
   const projects = groupByProject(chats).map(({ path, name, chats }) => ({ path, name, chats }))
   const listed = new Set(projects.map(p => p.path))
   for (const { run: { projectPath: path } } of available) {
@@ -141,8 +145,7 @@ export function MissionControl() {
   const labelOf = (path: string) => labels.get(path) ?? projectName(path)
   /** Where it runs is worth a word only when that differs. */
   const places = new Set(projects.map(p => place(p.path)))
-  const rowPlace = (path: string) => (places.size > 1 && !project ? place(path) : '')
-  const rowProject = (path: string) => (project ? '' : labelOf(path))
+  const rowPlace = (path: string) => (places.size > 1 ? place(path) : '')
 
   const scoped = filterChats(project ? chats.filter(c => c.projectPath === project) : chats, query)
   const chosen = tag ? tagKey(tag) : ''
@@ -174,11 +177,13 @@ export function MissionControl() {
     const run = known.find(x => x.run.id === key)?.run
     return run ? runTitle(run, tr) : tr(key === NO_RUN ? 'm.mission.independent' : 'orchestrator.name')
   }
-  const blocks = new Map<string, { title: string; key: Section; chats: Thread[] }>()
-  for (const key of visible) for (const chat of groups[key]) {
-    const id = group === 'Status' ? key : group === 'Project' ? chat.projectPath : groupKey(chat, group)
+  const byProject = group === 'Project'
+  const chatRows = visible.flatMap(key => groups[key].map(chat => ({ chat, section: key })))
+  const blocks = new Map<string, { title: string; key: Section; chats: typeof chatRows }>()
+  if (!byProject) for (const { chat, section: key } of chatRows) {
+    const id = group === 'Status' ? key : groupKey(chat, group)
     const block = blocks.get(id) ?? { title: group === 'Status' ? tr(sectionKeys[key]) : nameOf(id, group), key, chats: [] }
-    block.chats.push(chat)
+    block.chats.push({ chat, section: key })
     blocks.set(id, block)
   }
 
@@ -188,7 +193,7 @@ export function MissionControl() {
       p.issue && '#' + p.issue.number, p.delivery?.pull && '#' + p.delivery.pull.number]))]
       .some(value => value?.toLowerCase().includes(search)))
   const teams = matchingTeams.filter(({ section, counts }) => filter ? section === filter || counts[filter] > 0
-    : !focus || section !== 'idle' || primary.some(key => counts[key] > 0))
+    : !focus || section !== 'idle' || primary.some(key => counts[key] > 0)).sort(waitingFirst)
   // A run counts for what its team holds, and at least once where it is listed for its own state.
   const counts = Object.fromEntries(primary.map(key =>
     [key, groups[key].length + matchingTeams.reduce((n, t) => n + Math.max(t.counts[key], t.section === key ? 1 : 0), 0)])) as Record<Filter, number>
@@ -246,6 +251,90 @@ export function MissionControl() {
   const saved = chats.length > 0 || runsHere.length > 0
   const count = (n: number) => <Badge label={String(n)} />
 
+  const chatRow = ({ chat, section }: typeof chatRows[number]) => (
+    <ChatRow
+      key={chat.id}
+      chat={chat}
+      project={labelOf(chat.projectPath)}
+      place={rowPlace(chat.projectPath)}
+      byProject={byProject}
+      showAgent={group !== 'Agent' && group !== 'Model'}
+      now={now}
+      shared={shared.get(chat.id)}
+      section={section}
+      onReview={finished.has(chat.id) && !readOnlyChat(chat) ? startReview : undefined}
+    />
+  )
+  const runRow = ({ run, counts }: typeof teams[number]) => (
+    <RunRow key={run.projectPath + run.id} run={run} counts={counts} filter={filter} now={now} byProject={byProject} project={labelOf(run.projectPath)} place={rowPlace(run.projectPath)} onOpen={openRun} onSettle={settle} />
+  )
+
+  const narrowed = !!(searching || filter || tag || project || focus)
+  const projectsShown = byProject ? projectSections(teams, chatRows, chat =>
+    narrowed || !!marks[chat.id]?.pin || (marks[chat.id]?.until ?? Infinity) <= now) : []
+  const projectLists = projectsShown.map(({ path, rows, older }) => {
+    const folded = !narrowed && (projectFolds[path] ?? !rows.length)
+    const expanded = !!history[path]
+    const location = rowPlace(path)
+    return (
+      <ListSection
+        key={path}
+        title={labelOf(path)}
+        prominent
+        lead={<Folder {...headingIcon} />}
+        folded={folded}
+        onToggleFold={narrowed ? undefined : () => setProjectFolds({ ...projectFolds, [path]: !folded })}
+        aside={(
+          <>
+            {location ? <Text variant="caption" tone="subtle" style={s.place}>{location}</Text> : null}
+            {folded ? count(rows.length + older.length) : null}
+          </>
+        )}
+      >
+        {rows.map((item, index) => (
+          <Fragment key={'chat' in item ? 'chat:' + item.chat.id : 'run:' + item.run.id}>
+            {index ? <View style={s.divider} /> : null}
+            {'chat' in item ? chatRow(item) : runRow(item)}
+          </Fragment>
+        ))}
+        {older.length && rows.length ? (
+          <ListRow
+            title={expanded ? tr('m.mission.hideOlder') : tr('m.mission.moreChats', {}, older.length)}
+            titleTone="muted"
+            leading={expanded ? <ChevronUp {...headingIcon} /> : <ChevronDown {...headingIcon} />}
+            accessory="none"
+            expanded={expanded}
+            opens={false}
+            onPress={() => setHistory({ ...history, [path]: !expanded })}
+          />
+        ) : null}
+        {expanded || !rows.length ? older.map(chatRow) : null}
+      </ListSection>
+    )
+  })
+
+  const chatSections = Array.from(blocks, ([id, { key, title, chats: list }]) => {
+    const fixed = group !== 'Status' || !foldable
+    const folded = !fixed && !!folds[key]
+    return (
+      <ListSection
+        key={id}
+        title={title}
+        prominent
+        lead={<MessagesSquare {...headingIcon} />}
+        tint={group === 'Status' && key === 'waiting'}
+        folded={folded}
+        onToggleFold={fixed ? undefined : () => setFolds({ ...folds, [key]: !folded })}
+        aside={count(list.length)}
+      >
+        {list.map(chatRow)}
+      </ListSection>
+    )
+  })
+
+  // The status list starts with waiting chats. Keep them ahead of even a long list of runs.
+  const waitingChats = group === 'Status' && visible[0] === 'waiting' ? chatSections.shift() : null
+
   return (
     <ScreenScroll refreshing={refreshing} onRefresh={() => void refresh()}>
       {offline ? <Banner title={OFFLINE.title} message={OFFLINE.message} />
@@ -280,10 +369,15 @@ export function MissionControl() {
           )
         : null}
 
-      {teams.length
+      {projectLists}
+      {waitingChats}
+
+      {!byProject && teams.length
         ? (
             <ListSection
               title={tr('m.mission.runs')}
+              prominent
+              lead={<Network {...headingIcon} />}
               folded={teamsFolded}
               onToggleFold={foldable ? () => setFolds({ ...folds, orchestrators: !teamsFolded }) : undefined}
               aside={(
@@ -293,40 +387,12 @@ export function MissionControl() {
                 </>
               )}
             >
-              {teams.map(({ run, counts }) => (
-                <RunRow key={run.projectPath + run.id} run={run} counts={counts} filter={filter} now={now} project={rowProject(run.projectPath)} place={rowPlace(run.projectPath)} onOpen={openRun} onSettle={settle} />
-              ))}
+              {teams.map(runRow)}
             </ListSection>
           )
         : null}
 
-      {Array.from(blocks, ([id, { key, title, chats: list }]) => {
-        const fixed = group !== 'Status' || !foldable
-        const folded = !fixed && !!folds[key]
-        return (
-          <ListSection
-            key={id}
-            title={title}
-            tint={group === 'Status' && key === 'waiting'}
-            folded={folded}
-            onToggleFold={fixed ? undefined : () => setFolds({ ...folds, [key]: !folded })}
-            aside={count(list.length)}
-          >
-            {list.map(chat => (
-              <ChatRow
-                key={chat.id}
-                chat={chat}
-                project={group === 'Project' ? '' : rowProject(chat.projectPath)}
-                place={group === 'Project' ? '' : rowPlace(chat.projectPath)}
-                now={now}
-                shared={shared.get(chat.id)}
-                section={group === 'Status' ? key : visible.find(k => groups[k].includes(chat))!}
-                onReview={finished.has(chat.id) && !readOnlyChat(chat) ? startReview : undefined}
-              />
-            ))}
-          </ListSection>
-        )
-      })}
+      {chatSections}
 
       {empty ? none() : null}
 
@@ -334,12 +400,14 @@ export function MissionControl() {
         ? (
             <ListSection
               title={tr('m.mission.settledRuns')}
+              prominent
+              lead={<Network {...headingIcon} />}
               folded={settledFolded}
               onToggleFold={() => setFolds({ ...folds, settledRuns: !settledFolded })}
               aside={count(settledTeams.length)}
             >
               {settledTeams.map(({ run }) => (
-                <RunRow key={run.id} settled run={run} counts={runCounts(run, threads, elsewhere)} filter={null} now={now} project={labelOf(run.projectPath)} place={places.size > 1 ? place(run.projectPath) : ''} onOpen={openRun} onSettle={settle} />
+                <RunRow key={run.id} settled run={run} counts={runCounts(run, threads, elsewhere)} filter={null} now={now} project={labelOf(run.projectPath)} place={rowPlace(run.projectPath)} onOpen={openRun} onSettle={settle} />
               ))}
             </ListSection>
           )
@@ -402,5 +470,7 @@ const useStyles = makeStyles(t => ({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: t.colors.bgCanvas },
   wait: { alignItems: 'center', paddingVertical: space[8] },
   ways: { alignSelf: 'stretch', width: 280, gap: space[2] },
+  divider: { marginLeft: edge.text, marginRight: edge.start, borderTopColor: t.colors.lineSoft, borderTopWidth: line.hair },
   held: { flexShrink: 1 },
+  place: { maxWidth: '42%', textAlign: 'right' },
 }))
