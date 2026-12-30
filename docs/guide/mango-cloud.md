@@ -101,7 +101,7 @@ The address in the browser names the place you are at, so you can send it to som
 
 ## Planner
 
-With the [Planner plugin](https://github.com/ReaperMaga/mango/tree/main/plugins/planner/) installed, **Connect** in its row connects it to the server's shared boards. There is no token to paste. A planner server of its own still works with an address and a token, under **Settings > Planner server**.
+With the [Planner plugin](https://github.com/ReaperMaga/mango/tree/main/plugins/planner/) installed, **Connect** in its row connects it to the server's shared boards. There is no token to paste, and the Planner itself offers it with **Connect shared boards**. The row then says when the boards cannot be reached. In the Planner you see who else is online and which page they have open, once the server is updated. A planner server of its own still works with an address and a token, under **Settings > Planner server**.
 
 ## Assets
 

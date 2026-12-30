@@ -50,16 +50,23 @@ export interface SourceStatus {
   readonly readonly: boolean
   /** What to tell the user, e.g. why it is offline. */
   readonly message?: string
+  /**
+   * More exactly, where it matters what to do about it. `connecting`: not heard of yet. `signedOut`: the token is not
+   * good any more, so nothing works until there is a new one. `outdated`: the other side speaks another version.
+   */
+  readonly state?: 'connecting' | 'signedOut' | 'outdated'
 }
 
 /**
  * Why a write failed.
- * - `offline`: it may work later. The change stays, and is written again when the source is online.
+ * - `offline`: it may work later. The change stays, and is written again when the source is online. So is whatever was not
+ *   said by the source itself: something in between answered (a proxy while the server is down).
+ * - `signedOut`: the same, once there is a new token.
  * - `refused`: not allowed. `invalid`: it can never be written as it is (too large, say). Neither is tried again.
  * - `unknown`: anything else. A change is taken back; typed text stays and is written again with the next change.
  * Text the user typed stays on screen whatever the kind.
  */
-export type SourceErrorKind = 'offline' | 'refused' | 'invalid' | 'unknown'
+export type SourceErrorKind = 'offline' | 'signedOut' | 'refused' | 'invalid' | 'unknown'
 
 export class SourceError extends Error {
   readonly kind: SourceErrorKind
@@ -76,13 +83,31 @@ export interface SourcePlace {
   readonly id: string
   readonly label: string
   readonly status: SourceStatus
+  /**
+   * Of a place elsewhere: which space of which server, and as whom. Changes that wait are kept under it, and only ever
+   * sent there. Left out for this computer.
+   */
+  readonly key?: string
+}
+
+/** Where someone is: a collection, and the item they have open in it. */
+export interface PresenceAt { readonly collectionId: string; readonly itemId?: string }
+/** One window someone has the space open in. */
+export interface Present {
+  readonly client: string
+  readonly person: string
+  /** The computer's name, where the server knows it. */
+  readonly device?: string
+  readonly at: PresenceAt | null
+  readonly since: number
 }
 
 export interface PlannerSource {
   /** Names the source in the UI once there are several. */
   readonly label: string
   loadCollections(): Promise<SourceDoc[]>
-  loadItems(collectionId: string): Promise<SourceDoc[]>
+  /** `fresh`: as they are now or not at all, never what was kept from before. */
+  loadItems(collectionId: string, fresh?: boolean): Promise<SourceDoc[]>
   /**
    * All of it, or nothing. Answers every document named, as it is now; one that was patched but is gone comes
    * back as a tombstone (that is not an error), and so does one nobody ever heard of (`seq` 0).
@@ -93,9 +118,10 @@ export interface PlannerSource {
   write(ops: readonly SourceOp[], mutationId: string): Promise<SourceDoc[]>
   /**
    * Every write, the source's own too; applying one twice must do no harm. `resync`: writes may have been missed and
-   * cannot be named one by one (after a long time offline), so everything loaded is read again.
+   * cannot be named one by one (after a long time offline), so everything loaded is read again. `reset`: the server
+   * lost what it had (a backup was put back), so what was read before says nothing about what is newer.
    */
-  subscribe(handler: (docs: SourceDoc[]) => void, resync?: () => void): () => void
+  subscribe(handler: (docs: SourceDoc[]) => void, resync?: (reset?: boolean) => void): () => void
   status(): SourceStatus
   onStatus(handler: (status: SourceStatus) => void): () => void
   dispose(): void
@@ -114,4 +140,8 @@ export interface PlannerSource {
   /** Asks again (a token may have been added since); `onPeople` hears the answer. */
   refreshPeople?(collectionId: string): void
   onPeople?(handler: () => void): () => void
+  /** The space and person it is for (`SourcePlace.key`). */
+  readonly key?: string
+  /** What was kept of the collections when they were last read: shown while the server takes its time. */
+  keptCollections?(): Promise<SourceDoc[] | null>
 }

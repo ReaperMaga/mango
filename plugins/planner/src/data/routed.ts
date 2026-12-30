@@ -17,6 +17,8 @@ export type PlaceId = typeof HERE | typeof SERVER
 export interface Place extends SourcePlace { readonly id: PlaceId }
 
 const ONLINE: SourceStatus = { online: true, readonly: false }
+/** How long everything waits for the server's collections. Later ones come in when they are there. */
+const PATIENCE_MS = 2500
 
 export class RoutedSource implements PlannerSource {
   readonly label = 'Planner'
@@ -24,22 +26,24 @@ export class RoutedSource implements PlannerSource {
   private server: PlannerSource | null = null
   private readonly placeOf = new Map<string, PlaceId>()
   private readonly handlers = new Set<(docs: SourceDoc[]) => void>()
-  private readonly resyncs = new Set<() => void>()
+  private readonly resyncs = new Set<(reset?: boolean) => void>()
   private readonly statusHandlers = new Set<(status: SourceStatus) => void>()
   private readonly peopleHandlers = new Set<() => void>()
   private readonly unlisten: Array<() => void> = []
   private serverUnlisten: Array<() => void> = []
   /** The server's collections, read since it was connected: what says where a collection is. */
   private serverRead: Promise<void> | null = null
-  /** The server's collections as last read: shown while it cannot be reached, rather than taken from view. */
-  private serverCollections: SourceDoc[] = []
+  /** The server's collections as last heard: shown while it cannot be reached, rather than taken from view. */
+  private serverCollections = new Map<string, SourceDoc>()
   /** Whether they were read at all: if not (it was offline from the start), they are once it is back. */
   private serverLoaded = false
+  private readonly patienceMs: number
 
-  constructor(local: PlannerSource) {
+  constructor(local: PlannerSource, options: { patienceMs?: number } = {}) {
     this.local = local
+    this.patienceMs = options.patienceMs ?? PATIENCE_MS
     this.unlisten.push(
-      local.subscribe(docs => this.heard(HERE, docs), () => this.resyncAll()),
+      local.subscribe(docs => this.heard(HERE, docs), reset => this.resyncAll(reset)),
       local.onStatus(() => this.statusChanged()),
     )
   }
@@ -48,7 +52,7 @@ export class RoutedSource implements PlannerSource {
 
   places(): Place[] {
     const out: Place[] = [{ id: HERE, label: this.local.label, status: this.local.status() }]
-    if (this.server) out.push({ id: SERVER, label: this.server.label, status: this.server.status() })
+    if (this.server) out.push({ id: SERVER, label: this.server.label, status: this.server.status(), key: this.server.key ?? this.server.label })
     return out
   }
 
@@ -101,11 +105,11 @@ export class RoutedSource implements PlannerSource {
     }
     this.server = server
     this.serverRead = null
-    this.serverCollections = []
+    this.serverCollections = new Map()
     this.serverLoaded = false
     if (server) {
       this.serverUnlisten.push(
-        server.subscribe(docs => this.heard(SERVER, docs), () => this.resyncAll()),
+        server.subscribe(docs => this.heard(SERVER, docs), reset => this.resyncAll(reset)),
         server.onStatus((s) => {
           this.statusChanged()
           // What was written while it was away comes on its stream; what was never read is read now.
@@ -123,18 +127,42 @@ export class RoutedSource implements PlannerSource {
 
   async loadCollections(): Promise<SourceDoc[]> {
     const server = this.server
-    const fromServer = server ? this.readServer(server) : Promise.resolve([])
-    const [here, there] = await Promise.all([this.local.loadCollections(), fromServer.catch(() => this.serverCollections)])
+    const [here, there] = await Promise.all([this.local.loadCollections(), server ? this.collectionsOf(server) : []])
     for (const d of here) if (!this.placeOf.has(d.id)) this.placeOf.set(d.id, HERE)
     return [...here, ...there]
   }
 
-  async loadItems(collectionId: string): Promise<SourceDoc[]> {
+  /** The server's collections; those kept from before when it takes too long, so nothing here waits for it. */
+  private async collectionsOf(server: PlannerSource): Promise<SourceDoc[]> {
+    let read: SourceDoc[] | null = null
+    const job = this.readServer(server).then((docs) => { read = docs })
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<true>((resolve) => { timer = setTimeout(() => resolve(true), this.patienceMs) })
+    const waited = await Promise.race([job.catch(() => {}), late])
+    clearTimeout(timer)
+    if (read) return read
+    if (!waited) return [...this.serverCollections.values()]
+    if (!this.serverLoaded) {
+      const kept = await server.keptCollections?.() ?? []
+      if (this.server === server) this.learn(SERVER, kept)
+    }
+    if (read) return read
+    const kept = this.server === server ? [...this.serverCollections.values()] : []
+    // Those that are not listed any more were deleted meanwhile. After what is answered here has been taken.
+    job.then(() => setTimeout(() => {
+      if (this.server !== server) return
+      const listed = new Set(read!.map(d => d.id))
+      this.heard(SERVER, [...read!, ...kept.filter(d => !listed.has(d.id)).map(d => ({ ...d, data: null }))])
+    }), () => {})
+    return kept
+  }
+
+  async loadItems(collectionId: string, fresh = false): Promise<SourceDoc[]> {
     if (!this.placeOf.has(collectionId) && this.server) {
       // Not heard of yet: perhaps the server has it.
       await (this.serverRead ?? this.readServer(this.server).catch(() => []))
     }
-    return this.need(this.placeOfCollection(collectionId)).loadItems(collectionId)
+    return this.need(this.placeOfCollection(collectionId)).loadItems(collectionId, fresh)
   }
 
   /** In order, one write per place. Not all or nothing across places: a change rarely spans two. */
@@ -148,14 +176,15 @@ export class RoutedSource implements PlannerSource {
     }
     const out: SourceDoc[] = []
     for (const [place, list] of groups) {
-      const docs = await this.need(place).write(list, groups.size > 1 ? `${mutationId}-${place}` : mutationId)
-      this.learn(place, docs)
+      const source = this.need(place)
+      const docs = await source.write(list, groups.size > 1 ? `${mutationId}-${place}` : mutationId)
+      if (this.sourceOf(place) === source) this.learn(place, docs)
       out.push(...docs)
     }
     return out
   }
 
-  subscribe(handler: (docs: SourceDoc[]) => void, resync?: () => void): () => void {
+  subscribe(handler: (docs: SourceDoc[]) => void, resync?: (reset?: boolean) => void): () => void {
     this.handlers.add(handler)
     if (resync) this.resyncs.add(resync)
     return () => {
@@ -170,7 +199,7 @@ export class RoutedSource implements PlannerSource {
     const off = all.find(s => !s.online)
     const writable = all.some(s => !s.readonly)
     if (!off && writable) return ONLINE
-    return { online: !off, readonly: !writable, ...(off?.message ? { message: off.message } : {}) }
+    return { online: !off, readonly: !writable, ...(off?.message ? { message: off.message } : {}), ...(off?.state ? { state: off.state } : {}) }
   }
 
   onStatus(handler: (status: SourceStatus) => void): () => void {
@@ -204,8 +233,8 @@ export class RoutedSource implements PlannerSource {
   private async readServer(server: PlannerSource): Promise<SourceDoc[]> {
     const job = server.loadCollections().then((docs) => {
       if (this.server === server) {
+        this.serverCollections = new Map()
         this.learn(SERVER, docs)
-        this.serverCollections = docs
         this.serverLoaded = true
       }
       return docs
@@ -216,7 +245,13 @@ export class RoutedSource implements PlannerSource {
 
   /** Collections the server has are there. */
   private learn(place: PlaceId, docs: readonly SourceDoc[]) {
-    for (const d of docs) if (d.kind === 'collection' && d.data) this.placeOf.set(d.id, place)
+    for (const d of docs) {
+      if (d.kind !== 'collection') continue
+      if (d.data) this.placeOf.set(d.id, place)
+      if (place !== SERVER || (this.serverCollections.get(d.id)?.seq ?? -1) > d.seq) continue
+      if (d.data) this.serverCollections.set(d.id, d)
+      else this.serverCollections.delete(d.id)
+    }
   }
 
   private heard(place: PlaceId, docs: SourceDoc[]) {
@@ -227,8 +262,8 @@ export class RoutedSource implements PlannerSource {
     if (mine.length) for (const h of [...this.handlers]) h(mine)
   }
 
-  private resyncAll() {
-    for (const r of [...this.resyncs]) r()
+  private resyncAll(reset = false) {
+    for (const r of [...this.resyncs]) r(reset)
   }
 
   private statusChanged() {

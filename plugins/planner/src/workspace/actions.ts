@@ -5,6 +5,7 @@ import type { Collection, Scope } from '../model.ts'
 import { editCollection, moveTo } from '../shell/collectionMenu.ts'
 import { askNewCollection } from '../shell/dialogs.ts'
 import { scopeOf } from '../shell/repository.ts'
+import { shell } from '../shell/strings.ts'
 import { canContain, isImage, kindOfNode, nodeName, treeOf } from '../workspace.ts'
 
 export const starKey = 'workspaceStars'
@@ -42,6 +43,11 @@ export function useWorkspaceActions(planner: Planner) {
       { label: 'New folder', icon: 'folder-plus', onSelect: () => void create('folder', parentId) },
     ]
     if (planner.aiEnabled?.value) actions.push({ label: 'Create with AI', icon: 'sparkles', onSelect: () => planner.ask?.({ kind: 'new', folderId: parentId }) })
+    // Inside a folder or a page they live where that does.
+    if (!parentId && store.places.value.length > 1) store.places.value.forEach((p, i) => actions.push({
+      label: p.label, group: i ? undefined : shell.newOnes, checked: p.id === store.newPlace.value,
+      disabled: p.status.readonly && !p.status.state, onSelect: () => store.chooseNewPlace(p.id),
+    }))
     return actions
   }
 

@@ -126,6 +126,8 @@ export interface View {
   readonly widths: Readonly<Record<string, number>>
   /** What a board card shows under its title. */
   readonly cardPreview: 'none' | 'body'
+  /** Of a shared collection: its filters or sorting are this person's own, and nobody else sees it like this. */
+  readonly mine?: boolean
 }
 
 export type Scope = { readonly kind: 'everywhere' } | {

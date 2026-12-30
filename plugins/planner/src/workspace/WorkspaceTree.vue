@@ -6,10 +6,12 @@ import type { Position } from '../order.ts'
 import { canContain, kindOfNode, nodeName } from '../workspace.ts'
 import CollectionIcon from '../shell/CollectionIcon.vue'
 import { keyLabel } from '../shell/keys.ts'
+import { shell } from '../shell/strings.ts'
 import Icon from '../ui/Icon.vue'
 import type { WorkspaceActions } from './actions.ts'
+import ConnectionRow from './ConnectionRow.vue'
 
-const props = defineProps<{ actions: WorkspaceActions; active: string | null; recording: boolean }>()
+const props = defineProps<{ actions: WorkspaceActions; active: string | null; recording: boolean; saving: boolean }>()
 const emit = defineEmits<{ hide: []; home: []; settings: [at: HTMLElement] }>()
 const planner = usePlanner()
 const { store, mango } = planner
@@ -20,6 +22,12 @@ const collapsed = ref(new Set<string>(Array.isArray(saved) ? saved.filter(id => 
 const inside = computed(() => {
   const node = props.active ? tree.value.byId.get(props.active) : undefined
   return node?.workspace?.kind === 'folder' && !store.statusOf(node.id).readonly ? node.id : undefined
+})
+/** Where "New page" puts it, once there is more than one place. */
+const newTitle = computed(() => {
+  const { places, newPlace, placeOf } = store
+  const id = inside.value ? placeOf(inside.value) : newPlace.value
+  return places.value.length > 1 ? shell.newOn(places.value.find(p => p.id === id)?.label ?? '') : undefined
 })
 const rows = computed(() => tree.value.rows(collapsed.value))
 const favorites = computed(() => store.workspace.value.filter(c => favorite.value.has(c.id)))
@@ -148,7 +156,7 @@ function context(node: Collection, e: MouseEvent) {
       <component :is="IconButton" label="Hide workspace" @click="emit('hide')"><Icon name="panel-left-close" /></component>
     </div>
     <div class="ws-new">
-      <component :is="Button" :variant="active === null ? 'primary' : 'secondary'" @click="create('page', inside)"><Icon name="plus" />New page</component>
+      <component :is="Button" :variant="active === null ? 'primary' : 'secondary'" :title="newTitle" @click="create('page', inside)"><Icon name="plus" />New page</component>
       <component :is="Button" :variant="active === null ? 'primary' : 'secondary'" aria-label="More creation options" title="More creation options" aria-haspopup="menu" @click="(e: MouseEvent) => mango.ui.contextMenu(e.currentTarget as HTMLElement, newRows(inside))"><Icon name="chevron-down" /></component>
     </div>
     <div class="ws-actions">
@@ -210,6 +218,7 @@ function context(node: Collection, e: MouseEvent) {
       </template>
     </div>
     <div class="ws-foot">
+      <ConnectionRow :saving="saving" />
       <button class="m-row" aria-label="Trash" @click="trash = true"><Icon name="trash-2" /><span>Trash</span><span v-if="store.trash.value.length" class="m-row__e">{{ store.trash.value.length }}</span></button>
       <button class="m-row" @click="emit('settings', $event.currentTarget as HTMLElement)"><Icon name="settings-2" /><span>Planner settings</span></button>
     </div>

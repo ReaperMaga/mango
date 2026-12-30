@@ -60,6 +60,7 @@ const services = computed(() => reg.serverServices.map(s => ({
   icon: s.icon ?? SquareKanban,
   text: read(s.description, s.pluginId, ''),
   on: read(s.connected, s.pluginId, false),
+  status: s.status === undefined ? undefined : read(s.status, s.pluginId, undefined),
   connect: () => s.connect(),
 })))
 const hasPlanner = computed(() => services.value.some(s => s.id === 'planner.boards'))
@@ -105,8 +106,8 @@ async function connect(s: { id: string; connect: () => unknown }) {
     </SettingsItem>
     <SettingsItem v-for="s in services" :key="s.id" :name="s.title" :meta="[s.text]">
       <template #icon><PluginGlyph :icon="s.icon" /></template>
-      <UiStatus v-if="s.on" tone="good" role="status">{{ t('settings.server.service.connected') }}</UiStatus>
-      <UiButton v-else :loading="connecting === s.id" @click="connect(s)">{{ t('settings.server.service.connect') }}</UiButton>
+      <UiStatus v-if="s.on" :tone="s.status?.tone ?? 'good'" role="status">{{ s.status?.text ?? t('settings.server.service.connected') }}</UiStatus>
+      <UiButton v-if="!s.on || s.status?.tone === 'bad'" :loading="connecting === s.id" @click="connect(s)">{{ t('settings.server.service.connect') }}</UiButton>
       <template v-if="errors[s.id]" #below><p class="bad selectable" role="alert">{{ errors[s.id] }}</p></template>
     </SettingsItem>
   </SettingsGroup>

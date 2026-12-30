@@ -69,6 +69,8 @@ function open(name: Pop, anchor: EventTarget | HTMLElement | null) {
   if (anchor) pop.value = { name, anchor: anchor as HTMLElement }
 }
 const close = () => { pop.value = null }
+/** Filters and sorting: one's own on a server, so there also where nothing can be written. */
+const arrange = computed(() => store.canArrange(props.collection.id))
 
 async function menu(at: HTMLElement | { x: number; y: number }) {
   let next: (() => unknown) | undefined
@@ -77,8 +79,10 @@ async function menu(at: HTMLElement | { x: number; y: number }) {
   const v = props.view
   const own = collectionRows(planner, props.collection, v.groupBy).map((r, i) => (i ? r : { ...r, divider: true }))
   const rows: PluginMenuRow[] = [
-    ...(props.readonly || props.covered ? [] : [
+    ...(arrange.value && !props.covered ? [
       { label: shell.sortMenu, icon: 'arrow-up-down', aside: v.sorts.length ? String(v.sorts.length) : undefined, onSelect: panel('sort') },
+    ] : []),
+    ...(props.readonly || props.covered ? [] : [
       { label: shell.groupMenu, icon: 'group', aside: v.groupBy ? propertyOf(props.collection, v.groupBy)?.name : undefined, onSelect: panel('group') },
       { label: shell.propertiesMenu, icon: 'sliders-horizontal', onSelect: panel('properties') },
     ]),
@@ -137,7 +141,7 @@ defineExpose({ openFilter: (anchor: HTMLElement) => open('filter', anchor) })
       <span class="m-bar__sep" aria-hidden="true" />
       <template v-if="!covered">
         <component :is="IconButton" :label="shell.filterItems(many)" :shortcut="keyLabel(mango, 'F')" :active="searching" @mousedown.prevent @click="emit('search')"><Icon name="search" /></component>
-        <template v-if="!readonly">
+        <template v-if="arrange">
           <component
             :is="IconButton"
             :label="filters ? `${shell.addFilter} (${filters})` : shell.addFilter"

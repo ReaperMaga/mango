@@ -21,17 +21,27 @@ import (
 const (
 	Protocol     = 1
 	MaxBodyBytes = 64 << 20
+	// maxSmallBody is for the bodies that only name something.
+	maxSmallBody = 4096
 )
+
+// features is what this server has beyond the first version of the protocol.
+var features = []string{"presence"}
 
 // Server answers the protocol's requests.
 type Server struct {
-	Store  *store.Store
-	Broker *live.Broker
+	Store    *store.Store
+	Broker   *live.Broker
+	Presence *live.Presence
 	// Name is what hello says the server is, e.g. "planner-server 0.1.0".
 	Name string
 	Log  *slog.Logger
 	// PingEvery is how often an event stream gets a comment line.
 	PingEvery time.Duration
+	// PresenceEvery is how long an event stream waits at least between two presence events.
+	PresenceEvery time.Duration
+	// WriteLimit is how long a reader may take nothing of an event stream before it ends.
+	WriteLimit time.Duration
 	// MaxBody is the largest request body, in bytes.
 	MaxBody int64
 
@@ -41,7 +51,11 @@ type Server struct {
 
 // New makes a server. allowOrigin is the --allow-origin list: comma separated origins, or "*" for any.
 func New(st *store.Store, broker *live.Broker, name, allowOrigin string, log *slog.Logger) *Server {
-	s := &Server{Store: st, Broker: broker, Name: name, Log: log, PingEvery: 25 * time.Second, MaxBody: MaxBodyBytes, origins: map[string]bool{}}
+	s := &Server{
+		Store: st, Broker: broker, Presence: live.NewPresence(), Name: name, Log: log,
+		PingEvery: 25 * time.Second, PresenceEvery: 250 * time.Millisecond, WriteLimit: 60 * time.Second,
+		MaxBody: MaxBodyBytes, origins: map[string]bool{},
+	}
 	for _, o := range strings.Split(allowOrigin, ",") {
 		o = strings.TrimRight(strings.TrimSpace(o), "/")
 		if o == "*" {
@@ -64,6 +78,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/write", s.auth(true, s.write))
 	mux.HandleFunc("GET /v1/changes", s.auth(false, s.changes))
 	mux.HandleFunc("GET /v1/events", s.auth(false, s.events))
+	mux.HandleFunc("POST /v1/presence", s.auth(false, s.presence))
 	mux.HandleFunc("OPTIONS /", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "There is no "+r.Method+" "+r.URL.Path+" here.")
@@ -227,8 +242,9 @@ type helloBody struct {
 	} `json:"space"`
 	Role string `json:"role"`
 	// Me is the person this token is for.
-	Me  *meBody `json:"me,omitempty"`
-	Seq int64   `json:"seq"`
+	Me       *meBody  `json:"me,omitempty"`
+	Seq      int64    `json:"seq"`
+	Features []string `json:"features"`
 }
 
 type meBody struct {
@@ -244,7 +260,7 @@ func meOf(p *store.Principal) *meBody {
 }
 
 func (s *Server) helloOf(p *store.Principal, seq int64) helloBody {
-	b := helloBody{Protocol: Protocol, Server: s.Name, Role: p.Role, Me: meOf(p), Seq: seq}
+	b := helloBody{Protocol: Protocol, Server: s.Name, Role: p.Role, Me: meOf(p), Seq: seq, Features: features}
 	b.Space.ID, b.Space.Name = p.SpaceID, p.SpaceName
 	return b
 }
@@ -292,7 +308,7 @@ func (s *Server) rename(w http.ResponseWriter, r *http.Request, p *store.Princip
 	var body struct {
 		Name *string `json:"name"`
 	}
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxSmallBody))
 	if err := d.Decode(&body); err != nil || body.Name == nil {
 		writeError(w, http.StatusBadRequest, "invalid", "Send your new name: {\"name\": \"…\"}.")
 		return

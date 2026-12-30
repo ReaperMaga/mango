@@ -12,7 +12,9 @@ const options = computed(() => store.places.value.map(p => ({
   value: p.id,
   label: p.label,
   icon: p.id === 'local' ? 'monitor' : p.status.online ? 'cloud' : 'cloud-off',
-  title: p.status.online ? undefined : p.status.message,
+  title: p.status.online && !p.status.readonly ? undefined : p.status.message,
+  // Read only: nothing new can go there.
+  disabled: p.status.readonly && !p.status.state,
 })))
 </script>
 

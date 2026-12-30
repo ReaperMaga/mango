@@ -41,3 +41,10 @@ button.pl-panel__row:hover, .pl-panel__row.is-hoverable:hover, .pl-panel__row.is
 }
 .pl-panel__row.is-before::before { top: -1px; }
 .pl-panel__row.is-after::after { bottom: -1px; }
+
+/* One line over the view: what holds for all of it. */
+.pl-note { flex: none; display: flex; align-items: center; gap: 8px; min-height: var(--h-bar); padding: 5px 8px 5px 16px; border-bottom: 1px solid var(--line-soft); font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--fg-muted); }
+.pl-note > svg { flex: none; width: 16px; height: 16px; stroke-width: 1.75; color: var(--fg-subtle); }
+.pl-note b { font-weight: var(--strong); color: var(--fg); }
+.pl-note > span { min-width: 0; overflow-wrap: anywhere; }
+.pl-note__act { margin-left: auto; }

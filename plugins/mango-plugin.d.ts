@@ -318,6 +318,11 @@ export interface PluginServerService {
   description: Reactive<string>
   /** True once it uses the server: the row says so and offers no Connect. */
   connected: Reactive<boolean>
+  /**
+   * Since 0.73.0. How it is right now, in a word or two, in place of "Connected": "Cannot be reached". Undefined while all is
+   * well. With `bad` the row offers Connect again.
+   */
+  status?: Reactive<{ tone: 'good' | 'warn' | 'bad' | 'busy' | 'idle'; text: string } | undefined>
   /** The person pressed Connect. Answers why it could not, or null. */
   connect(): Awaitable<string | null | void>
 }

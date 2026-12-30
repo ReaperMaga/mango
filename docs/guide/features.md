@@ -381,8 +381,12 @@ Keep personal notes private, attach a transcript to a page or save it without us
 
 Pages and folders start on this computer. Choose **Show in every project** on a root page to make it available across
 projects. To share work, connect a [Planner server](https://github.com/ReaperMaga/mango/tree/main/plugins/planner/server/)
-or [Mango Cloud](./mango-cloud). New entries in a shared folder inherit its storage location. A read-only connection
-allows viewing and searching. Chat links stay local.
+or [Mango Cloud](./mango-cloud). The choice on Planner's **Home** says whether new pages go to this computer or the server, and
+new entries in a shared folder inherit its storage location. The row at the foot of the workspace shows whether your changes
+are saved or wait, and who else is online; the bar over a page shows who has it open too. Filters, sorting, folded groups and
+column widths of a shared database are your own until you choose **Save for everyone**. Without a connection you go on
+working: changes are kept on this computer, also when Mango closes, and sent when the server is back. A read-only
+connection allows viewing, searching and filtering. Chat links stay local.
 
 The official [Asset Browser plugin](https://github.com/ReaperMaga/mango/tree/main/plugins/asset-browser/) keeps a team's
 models, textures, sounds and other files in collections. One on your [Mango Cloud](./mango-cloud#assets) is shared: whoever

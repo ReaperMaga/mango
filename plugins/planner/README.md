@@ -36,7 +36,8 @@ favorites. Click the star beside a page to add it to **Favorites** in the sideba
   files, relations, formulas, rollups, created time and last edited time. A property's type can
   be changed later; its values come along where they can. Options have colors, an order, and one can be the default.
 - Each view keeps its own filters, sorting, grouping and visible properties. Choose **Add a view** beside the tabs
-  to see the same records in a different layout.
+  to see the same records in a different layout. In a shared database, filters, sorting, folded groups and column widths
+  are yours alone until you choose **Save for everyone** (filters and sorting).
 - Boards: columns can be added, renamed, colored, moved, folded and hidden; cards show the properties you choose and
   the start of the text.
 - Tables: edit in the cells, paste from a spreadsheet, select several rows to change, duplicate or delete them.
@@ -70,7 +71,7 @@ Records without a date appear under **Unscheduled**. Select a record to open its
 
 A linked database inside a page edits the same records. Choose **Create independent view** in the embedded
 toolbar to duplicate the current view before changing filters or sorts. Changes to a saved view apply wherever
-that same view appears. The database name opens the full database.
+that same view appears; in a shared database your own filters and sorting do, for you. The database name opens the full database.
 
 ### Adding properties
 
@@ -98,11 +99,19 @@ either edits or only reads.
 
 - Connect in **Settings > Planner server** (or **Connect to a planner server…** in the command palette) with the
   server's address and an access token.
-- Each collection lives in one place. **Kept on** in a new collection's dialog chooses this computer or the server, and
+- With [Mango Cloud](https://github.com/ReaperMaga/mango/blob/main/docs/guide/mango-cloud.md) there is no token to paste:
+  **Connect shared boards** at the foot of the workspace does it.
+- The row at the foot of the workspace shows the server, whether your changes are saved or wait, your name, and who else is
+  online. Select it to see which page each of them has open, and go there. The bar over a page, and over an item, shows
+  who else has it open. This needs a server from Planner 1.5.0 on; an older one works as before and does not say.
+- Each collection lives in one place. The choice on **Home**, also under the arrow beside **New page**, says where new
+  pages, folders and databases go: this computer, until you choose the server. A new database's dialog can differ, and
   **Move to …** and the server's name, in the menu of anything at the top of the workspace, moves it with all its items.
   A folder or page takes everything inside it along, and links between those keep working; what is in the trash stays
-  where it was. The move can be undone. Moving something off the server takes it away from everyone else, so that is
-  asked first. A cloud icon in the workspace marks what is on the server.
+  where it was. The move can be undone. It is taken away where it was only once all of it has arrived, and it cannot be
+  moved off a server that is away. Moving something off the server takes it away from everyone else, so that is
+  asked first. If the server is disconnected while something moves there, it shows on this computer until you connect
+  again; then the move is finished. A cloud icon in the workspace marks what is on the server.
 - In a shared database, **Person** properties assign people such as an assignee or reviewer. The people are who the
   space's tokens are for. You are listed first, and a filter can ask for **Me**: a "My tasks" view shows each person
   their own items, and a new item made in it is assigned to whoever made it. A new Tasks or Bugs collection on the
@@ -110,10 +119,18 @@ either edits or only reads.
 - Everyone sets their own name in **Settings > Planner server > Your name**. People are stored by id, so a new name
   shows on everything they were assigned, on every computer. The names are also written down in the collection, so
   they still read when it moves to this computer or the server cannot be reached.
-- Everyone's changes show as they are made. Two people who change different fields of an item both keep their
-  change. When two people change the same field, the later change wins.
-- When the server cannot be reached, its collections stay in view and changes wait to be sent. They are lost if
-  Mango is closed before the server is back.
+- Everyone's changes show as they are made, text while it is typed. Two people who change different fields of an item both
+  keep their change. When two people change the same field, the later change wins: the text of a page is one field, so do
+  not write in the same page at the same time.
+- Filters, sorting, folded groups and column widths of a shared database are your own, on this computer. **Save for
+  everyone** beside the filters gives the view your filters and sorting, **Reset** goes back to what everyone has. The rest
+  of a view (its layout, grouping, hidden groups and visible properties) is the same for everyone.
+- When the server cannot be reached, what you opened before stays in view, also after a restart. Changes are kept on this
+  computer and sent when the server is back, even if Mango was closed in between, and after disconnecting once the same
+  person connects to the same space again. What a window that was closed could not send, another open window sends.
+- When the server does not accept the access token any more, shared pages can only be read; what you were typing waits as
+  well. Through Mango Cloud the Planner
+  gets a new one by itself; otherwise paste a new one in **Settings > Planner server**.
 - Chat links are never sent: an item's linked chats show only on the computer that linked them. A collection that
   belongs to a project is matched on other computers by the project's git remote.
 
@@ -132,7 +149,9 @@ The notes' editor is [TipTap](https://tiptap.dev) (MIT, like the rest that is bu
 out of it is `src/item/notes/markdown.ts`.
 
 Where documents live is behind `PlannerSource` (`src/data/source.ts`): `local.ts` on this computer, `remote.ts` on a
-planner server (its protocol is `server/PROTOCOL.md`), and `routed.ts` puts each collection in one of them.
+planner server (its protocol is `server/PROTOCOL.md`), and `routed.ts` puts each collection in one of them. `connection.ts`
+is the connection as every window shares it, `outbox.ts` the changes that wait for the server (in `mango.data`), and `cache.ts`
+what was last read from it (in the webview's IndexedDB). `src/personal.ts` lays a person's own filters over a shared view.
 `src/store.ts` is all the interface uses.
 
 ## Ask AI and transcribe audio

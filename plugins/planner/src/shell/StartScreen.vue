@@ -9,6 +9,7 @@ import { kindOfNode, nodeName } from '../workspace.ts'
 import type { WorkspaceActions } from '../workspace/actions.ts'
 import CollectionIcon from './CollectionIcon.vue'
 import { importAsCollection } from './collectionMenu.ts'
+import PlaceChoice from './PlaceChoice.vue'
 import ScopeChoice from './ScopeChoice.vue'
 import { scopeOf } from './repository.ts'
 import { shell } from './strings.ts'
@@ -21,6 +22,7 @@ const { store, mango } = planner
 const { Button, IconButton } = mango.ui.components
 const { favorite, tree, star, options } = props.actions
 const where = ref<'project' | 'everywhere'>(store.projectPath.value ? 'project' : 'everywhere')
+const place = computed({ get: () => store.newPlace.value, set: store.chooseNewPlace })
 const scope = (): Scope => scopeOf(planner, where.value)
 const templates = [
   { id: 'blank' as const, name: 'Blank page', icon: 'file', description: 'Write a document with headings, checklists and live database views.' },
@@ -73,7 +75,10 @@ function when(openedAt: number) {
     <div class="gallery">
       <header class="heading">
         <h2 class="m-h1">{{ shell.start }}</h2>
-        <ScopeChoice v-model="where" />
+        <div class="m-acts choices">
+          <PlaceChoice v-model="place" />
+          <ScopeChoice v-model="where" />
+        </div>
       </header>
       <div class="templates">
         <button v-for="t in templates" :key="t.id" type="button" class="pl-template" :title="t.description" @click="create(t.id)">
@@ -115,6 +120,7 @@ function when(openedAt: number) {
 .pl-start { flex: 1; min-height: 0; overflow: auto; container: home / size; }
 .gallery { width: min(896px, 100% - 96px); margin: clamp(40px, 8cqh, 112px) auto 48px; }
 .heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.choices { flex-wrap: wrap; }
 .templates { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-top: 24px; }
 .pl-template { display: block; border-radius: var(--radius-lg); }
 .pl-template span, .recent h3 { font-size: var(--text-lg); line-height: var(--lh-lg); font-weight: var(--strong); }

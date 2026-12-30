@@ -371,6 +371,13 @@ mobile/              the phone app for iOS and Android (Expo SDK 58, React Nativ
   `planner` and `asset-browser` are built from their `src/`: edit there, never the built files (`main.js`, `styles.css`, and the latter's
   `viewer.js` and `model.worker.js`), then run `pnpm plugins:check` and `pnpm plugins:build` and commit them too
   (`tests/plannerBuild.test.ts` compares them). The planner's interface changes data only through `src/store.ts`.
+- The Planner with a server (`plugins/planner/src/data/`): nothing typed may be lost. A change that cannot be sent goes to the outbox
+  (`mango.data`, by `SourcePlace.key`: address, space and person) before anything else can go wrong, and only that person's connection to that
+  space sends it. Only the server's own word (an answer with the protocol's `code`) takes a change back: whatever a proxy answers for a server
+  that is down counts as away. A change is written in each place by itself (`make` in `store.ts`), and what was moved is taken away only after its
+  copy was written. Windows share one connection: a Mango Cloud gives a computer one token at a time, so a new one is asked for under a lock and
+  the others follow what is saved. This computer's boards never wait for the server. Two servers speak `server/PROTOCOL.md`, the
+  Go one there and `server/src/planner.rs`: change both, and announce what is new in `hello.features`. Prove changes with `tests/plannerSync.test.ts`.
 - The Asset Browser (`plugins/asset-browser/src/`) runs in Mango and in Mango Cloud's dashboard from the same source: what differs is behind
   `AssetHost` (`host.ts`; `desktop.ts` here, `server/dashboard/app/assets-host/` there), and where files are behind `AssetSource` (`data/`). Files are
   untrusted: older model formats are parsed in a worker, sizes checked before anything is unpacked (`viewer/formats.ts`, `unity/`), and nothing in a file is ever fetched

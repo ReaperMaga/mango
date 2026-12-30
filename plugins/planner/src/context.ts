@@ -2,6 +2,7 @@
 
 import { inject, type ComputedRef, type InjectionKey } from 'vue'
 import type { AskTarget } from './ai/target.ts'
+import type { ServerConnection } from './data/connection.ts'
 import type { MangoPluginApi } from './host.ts'
 import { isObject } from './patch.ts'
 import type { PlannerStore } from './store.ts'
@@ -22,6 +23,8 @@ export interface Route {
 export interface Planner {
   readonly mango: MangoPluginApi
   readonly store: PlannerStore
+  /** The planner server, connected or not. */
+  readonly server?: ServerConnection
   readonly route: ComputedRef<Route>
   readonly aiEnabled?: ComputedRef<boolean>
   ask?(target: AskTarget): void

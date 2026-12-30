@@ -6,9 +6,12 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -118,7 +121,7 @@ func TestAuth(t *testing.T) {
 		}
 	}
 	resp, body := e.do(t, "GET", "/v1/hello", e.read, "")
-	if resp.StatusCode != 200 || encode(body) != `{"me":{"id":"`+e.readPerson+`","name":"r"},"protocol":1,"role":"read","seq":0,"server":"planner-server test","space":{"id":"team","name":"Team"}}` {
+	if resp.StatusCode != 200 || encode(body) != `{"features":["presence"],"me":{"id":"`+e.readPerson+`","name":"r"},"protocol":1,"role":"read","seq":0,"server":"planner-server test","space":{"id":"team","name":"Team"}}` {
 		t.Errorf("hello: %d %v", resp.StatusCode, encode(body))
 	}
 }
@@ -356,9 +359,14 @@ func next(t *testing.T, events <-chan event, skipPings bool) event {
 
 func openStream(t *testing.T, e *env, query string) (<-chan event, func()) {
 	t.Helper()
+	return openStreamAs(t, e, e.read, query)
+}
+
+func openStreamAs(t *testing.T, e *env, token, query string) (<-chan event, func()) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	req, _ := http.NewRequestWithContext(ctx, "GET", e.url+"/v1/events"+query, nil)
-	req.Header.Set("Authorization", "Bearer "+e.read)
+	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -451,4 +459,247 @@ func TestEventsEndWhenTokenRevoked(t *testing.T) {
 			t.Fatal("the stream did not end")
 		}
 	}
+}
+
+// Presence
+
+type listed struct {
+	Client string  `json:"client"`
+	Person string  `json:"person"`
+	Device *string `json:"device"`
+	At     *struct {
+		CollectionID string  `json:"collectionId"`
+		ItemID       *string `json:"itemId"`
+	} `json:"at"`
+	Since int64 `json:"since"`
+}
+
+// short says who is where: "r/w1@c1/i1", in the order they came.
+func short(t *testing.T, e *env, data string) string {
+	t.Helper()
+	var body struct{ Present []listed }
+	if err := json.Unmarshal([]byte(data), &body); err != nil || body.Present == nil {
+		t.Fatalf("presence %s: %v", data, err)
+	}
+	out := []string{}
+	for _, p := range body.Present {
+		if p.Device != nil || p.Since < time.Now().Add(-time.Minute).UnixMilli() {
+			t.Errorf("entry: %s", data)
+		}
+		s := "w/"
+		if p.Person == e.readPerson {
+			s = "r/"
+		}
+		s += p.Client
+		if p.At != nil {
+			s += "@" + p.At.CollectionID
+			if p.At.ItemID != nil {
+				s += "/" + *p.At.ItemID
+			}
+		}
+		out = append(out, s)
+	}
+	slices.Sort(out) // person ids are random
+	return strings.Join(out, " ")
+}
+
+// hears waits for the list to be want. Any other event than presence is a mistake.
+func hears(t *testing.T, e *env, events <-chan event, want string) {
+	t.Helper()
+	got := ""
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+		ev := next(t, events, true)
+		if ev.name != "presence" {
+			t.Fatalf("%+v while waiting for %q", ev, want)
+		}
+		if got = short(t, e, ev.data); got == want {
+			return
+		}
+	}
+	t.Fatalf("heard %q, not %q", got, want)
+}
+
+func (e *env) at(t *testing.T, token, client, at string) {
+	t.Helper()
+	resp, body := e.do(t, "POST", "/v1/presence", token, `{"client":"`+client+`","at":`+at+`}`)
+	if resp.StatusCode != 200 || encode(body) != "{}" {
+		t.Fatalf("presence: %d %s", resp.StatusCode, encode(body))
+	}
+}
+
+func follow(t *testing.T, e *env, token, client string) (<-chan event, func()) {
+	t.Helper()
+	events, stop := openStreamAs(t, e, token, "?client="+client)
+	if ev := next(t, events, true); ev.name != "hello" || !strings.Contains(ev.data, `"features":["presence"]`) {
+		t.Fatalf("hello: %+v", ev)
+	}
+	return events, stop
+}
+
+func quickPresence(s *Server, _ *http.Server) { s.PresenceEvery = 10 * time.Millisecond }
+
+func TestPresence(t *testing.T) {
+	e := setup(t, "*", quickPresence)
+	rita, stop := follow(t, e, e.read, "w1")
+	defer stop()
+	hears(t, e, rita, "r/w1")
+	// Someone else with the same client id has a place of their own.
+	will, stopWill := follow(t, e, e.write, "w1")
+	hears(t, e, will, "r/w1 w/w1")
+	hears(t, e, rita, "r/w1 w/w1")
+	e.at(t, e.write, "w1", `{"collectionId":"c1","itemId":"i1"}`)
+	hears(t, e, rita, "r/w1 w/w1@c1/i1")
+	// A read token says where it is too.
+	e.at(t, e.read, "w1", `{"collectionId":"c2"}`)
+	hears(t, e, will, "r/w1@c2 w/w1@c1/i1")
+	e.at(t, e.write, "w1", "null")
+	hears(t, e, rita, "r/w1@c2 w/w1")
+	// A window without a stream is nowhere.
+	e.at(t, e.write, "w9", `{"collectionId":"c1"}`)
+	stopWill()
+	hears(t, e, rita, "r/w1@c2")
+}
+
+func TestPresenceReconnect(t *testing.T) {
+	e := setup(t, "*", quickPresence)
+	rita, stop := follow(t, e, e.read, "w1")
+	defer stop()
+	_, stopOld := follow(t, e, e.write, "w2")
+	defer stopOld()
+	hears(t, e, rita, "r/w1 w/w2")
+	again, stopNew := follow(t, e, e.write, "w2")
+	defer stopNew()
+	e.at(t, e.write, "w2", `{"collectionId":"c1"}`)
+	hears(t, e, again, "r/w1 w/w2@c1")
+	stopOld()
+	time.Sleep(100 * time.Millisecond) // for the old stream to have ended
+	e.at(t, e.read, "w1", `{"collectionId":"c3"}`)
+	hears(t, e, again, "r/w1@c3 w/w2@c1")
+	stopNew()
+	hears(t, e, rita, "r/w1@c3")
+}
+
+func TestPresenceOnlyWithClient(t *testing.T) {
+	e := setup(t, "*", quickPresence)
+	plain, stop := openStreamAs(t, e, e.write, "")
+	defer stop()
+	next(t, plain, true)
+	rita, stopRita := follow(t, e, e.read, "w1")
+	defer stopRita()
+	hears(t, e, rita, "r/w1")
+	e.at(t, e.read, "w1", `{"collectionId":"c1"}`)
+	hears(t, e, rita, "r/w1@c1")
+	e.do(t, "POST", "/v1/write", e.write, `{"mutationId":"m1","ops":[{"op":"create","kind":"collection","id":"c1","collectionId":"c1","data":{}}]}`)
+	if ev := next(t, plain, true); ev.name != "docs" {
+		t.Errorf("without a client: %+v", ev)
+	}
+
+	for _, q := range []string{"?client=", "?client=a%20b", "?client=a%2Fb", "?client=" + strings.Repeat("x", 65)} {
+		if resp, body := e.do(t, "GET", "/v1/events"+q, e.read, ""); resp.StatusCode != 400 || code(body) != "invalid" {
+			t.Errorf("%s: %d %v", q, resp.StatusCode, body)
+		}
+	}
+	for body, want := range map[string]string{
+		`nope`:                                        "invalid",
+		`{"at":null}`:                                 "invalid",
+		`{"client":"a b","at":null}`:                  "invalid",
+		`{"client":"w1"}`:                             "invalid",
+		`{"client":"w1","at":"c1"}`:                   "invalid",
+		`{"client":"w1","at":{}}`:                     "invalid",
+		`{"client":"w1","at":null} {}`:                "invalid",
+		`{"client":"w1","at":{"collectionId":"a/b"}}`: "invalid",
+		`{"client":"w1","at":{"collectionId":"c1","itemId":""}}`:     "invalid",
+		`{"client":"w1","at":null` + strings.Repeat(" ", 5000) + `}`: "too_large",
+	} {
+		if _, got := e.do(t, "POST", "/v1/presence", e.read, body); code(got) != want {
+			t.Errorf("%.60s: %v", body, got)
+		}
+	}
+	if resp, _ := e.do(t, "POST", "/v1/presence", "", `{"client":"w1","at":null}`); resp.StatusCode != 401 {
+		t.Errorf("without a token: %d", resp.StatusCode)
+	}
+}
+
+func TestPresenceOfASilentWindow(t *testing.T) {
+	e := setup(t, "*", func(s *Server, hs *http.Server) {
+		quickPresence(s, hs)
+		s.Presence.Quiet = 300 * time.Millisecond
+	})
+	rita, stop := follow(t, e, e.read, "w1")
+	defer stop()
+	will, stopWill := follow(t, e, e.write, "w2")
+	defer stopWill()
+	hears(t, e, rita, "r/w1 w/w2")
+	// Rita's window goes on saying it is there, the other one does not.
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		for {
+			select {
+			case <-done:
+				return
+			case <-time.After(50 * time.Millisecond):
+				e.srv.Presence.Move("team", e.readPerson, "w1", nil)
+			}
+		}
+	}()
+	hears(t, e, rita, "r/w1")
+	e.at(t, e.write, "w2", `{"collectionId":"c1"}`)
+	hears(t, e, rita, "r/w1 w/w2@c1")
+	hears(t, e, will, "r/w1 w/w2@c1")
+	hears(t, e, rita, "r/w1")
+}
+
+func TestPresenceIsCoalesced(t *testing.T) {
+	e := setup(t, "*", func(s *Server, _ *http.Server) { s.PresenceEvery = 200 * time.Millisecond })
+	rita, stop := follow(t, e, e.read, "w1")
+	defer stop()
+	begun := time.Now()
+	// Far more than the 256 writes a stream may be behind: a change of place is never one of them.
+	for i := range 1000 {
+		e.srv.Presence.Move("team", e.readPerson, "w1", &live.At{CollectionID: "c" + strconv.Itoa(i)})
+		time.Sleep(500 * time.Microsecond)
+	}
+	heard := 0
+	for {
+		ev := next(t, rita, true)
+		if ev.name != "presence" {
+			t.Fatalf("%+v", ev)
+		}
+		heard++
+		if short(t, e, ev.data) == "r/w1@c999" {
+			break
+		}
+	}
+	if most := int(time.Since(begun)/(200*time.Millisecond)) + 2; heard > most {
+		t.Errorf("%d events, at most %d", heard, most)
+	}
+}
+
+func TestFrozenReaderIsLetGo(t *testing.T) {
+	e := setup(t, "*", func(s *Server, hs *http.Server) {
+		quickPresence(s, hs)
+		s.WriteLimit = 200 * time.Millisecond
+		// Small buffers, so that little is enough to fill them.
+		hs.ConnContext = func(ctx context.Context, c net.Conn) context.Context {
+			c.(*net.TCPConn).SetWriteBuffer(4096)
+			return ctx
+		}
+	})
+	rita, stop := follow(t, e, e.read, "w1")
+	defer stop()
+	conn, err := net.Dial("tcp", strings.TrimPrefix(e.url, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	conn.(*net.TCPConn).SetReadBuffer(4096)
+	io.WriteString(conn, "GET /v1/events?client=frozen HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer "+e.write+"\r\n\r\n")
+	hears(t, e, rita, "r/w1 w/frozen")
+	big := strings.Repeat("x", 1000000)
+	e.do(t, "POST", "/v1/write", e.write, `{"mutationId":"m1","ops":[{"op":"create","kind":"collection","id":"c1","collectionId":"c1","data":{"x":"`+big+`"}}]}`)
+	if ev := next(t, rita, true); ev.name != "docs" {
+		t.Fatalf("%s", ev.name)
+	}
+	hears(t, e, rita, "r/w1")
 }

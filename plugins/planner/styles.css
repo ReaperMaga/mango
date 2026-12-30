@@ -1,4 +1,12 @@
-/* Built from src/ by `pnpm plugins:build`. Do not edit. 743250c7271c18b009b1f93987b21f0d */
+/* Built from src/ by `pnpm plugins:build`. Do not edit. 018ceda38eae0bb9de8f43274446e0e4 */
+.pl-avatar[data-v-5ddc3c42] { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-size: var(--text-2xs); line-height: 1; font-weight: var(--strong); user-select: none;
+}
+
+.pl-stack[data-v-10c7acd4] { flex: none; display: inline-flex; align-items: center; gap: 2px;
+}
+.pl-stack__more[data-v-10c7acd4] { padding-left: 2px; font-size: var(--text-xs); color: var(--fg-subtle); font-variant-numeric: tabular-nums;
+}
+
 :where(.pl-icon[data-v-517fdef4]) { width: 16px; height: 16px; stroke-width: 1.75; flex: none;
 }
 
@@ -242,6 +250,8 @@
 }
 
 .pl-bar[data-v-c565ea5d] { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: var(--h-bar); padding: 5px 8px; border-bottom: 1px solid var(--line-soft);
+}
+.pl-bar__mine[data-v-c565ea5d] { display: flex; gap: 4px; margin-left: auto;
 }
 .pl-bar__search[data-v-c565ea5d] { flex: 0 1 280px; min-width: 140px;
 }
@@ -1588,6 +1598,8 @@ summary[data-v-95d1577b] { cursor: pointer;
 }
 .heading[data-v-d9bd5ee7] { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
 }
+.choices[data-v-d9bd5ee7] { flex-wrap: wrap;
+}
 .templates[data-v-d9bd5ee7] { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-top: 24px;
 }
 .pl-template[data-v-d9bd5ee7] { display: block; border-radius: var(--radius-lg);
@@ -1706,6 +1718,35 @@ summary[data-v-95d1577b] { cursor: pointer;
 }
 }
 
+.ws-conn.is-warn > svg[data-v-dfe852cd], .ws-conn.is-warn .ws-conn__state[data-v-dfe852cd] { color: var(--ripe-waiting-fg);
+}
+.ws-conn.is-bad > svg[data-v-dfe852cd], .ws-conn.is-bad .ws-conn__state[data-v-dfe852cd] { color: var(--ripe-error-fg);
+}
+.ws-conn .m-row__e[data-v-dfe852cd] { align-self: center;
+}
+.ws-conn__top[data-v-dfe852cd] { padding: 4px 8px 8px;
+}
+.ws-conn__top p[data-v-dfe852cd] { margin: 0;
+}
+.ws-conn__name[data-v-dfe852cd] { font-weight: var(--strong); overflow-wrap: anywhere;
+}
+.ws-conn__s[data-v-dfe852cd] { font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--fg-subtle); overflow-wrap: anywhere;
+}
+.ws-conn__trouble[data-v-dfe852cd] { display: grid; justify-items: start; gap: 8px; padding: 0 8px 8px; font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--fg-muted);
+}
+.ws-conn__trouble p[data-v-dfe852cd] { margin: 0; text-wrap: pretty;
+}
+.ws-conn__trouble b[data-v-dfe852cd] { display: block; font-weight: var(--strong); color: var(--fg);
+}
+.ws-conn__person[data-v-dfe852cd] { grid-template-columns: 20px minmax(0, 1fr);
+}
+.ws-conn__you[data-v-dfe852cd] { flex: none; font-size: var(--text-xs); color: var(--fg-subtle);
+}
+.ws-conn__note[data-v-dfe852cd] { margin: 0; padding: 4px 8px 8px; font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--fg-muted); text-wrap: pretty;
+}
+.ws-conn__line[data-v-dfe852cd] { height: 1px; margin: 4px 0; border: 0; background: var(--line-soft);
+}
+
 .ws-nav[data-v-53cc2793] { display: flex; flex-direction: column; min-height: 0; width: clamp(216px, 19cqw, 272px); flex: none; overflow: auto; border-right: 1px solid var(--line-soft); background: var(--bg-app);
 }
 .ws-nav__head[data-v-53cc2793] { gap: 8px; padding: 0 10px 0 16px; border-bottom: 0; font-size: var(--text-lg);
@@ -1789,6 +1830,8 @@ summary[data-v-95d1577b] { cursor: pointer;
 }
 .ws-path > .m-cut[data-v-a91ced11] { flex: 0 1 auto;
 }
+.ws-here[data-v-a91ced11] { margin-right: 8px;
+}
 .ws-ask[data-v-a91ced11] { margin-right: 4px;
 }
 .ws-ask[data-v-a91ced11] svg, .is-starred[data-v-a91ced11] svg { color: var(--accent-ink);
@@ -1860,17 +1903,6 @@ summary[data-v-95d1577b] { cursor: pointer;
 .pl-body > .pl-drawer-enter-active[data-v-7a7a37b1], .pl-body > .pl-drawer-leave-active[data-v-7a7a37b1], .pl-body > .pl-page-enter-active[data-v-7a7a37b1], .pl-body > .pl-page-leave-active[data-v-7a7a37b1] { transition-duration: 1ms;
 }
 }
-/* One line over the view: what holds for all of it. */
-.pl-note[data-v-7a7a37b1] { flex: none; display: flex; align-items: center; gap: 8px; min-height: var(--h-bar); padding: 5px 8px 5px 16px; border-bottom: 1px solid var(--line-soft); font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--fg-muted);
-}
-.pl-note > svg[data-v-7a7a37b1] { flex: none; width: 16px; height: 16px; stroke-width: 1.75; color: var(--fg-subtle);
-}
-.pl-note b[data-v-7a7a37b1] { font-weight: var(--strong); color: var(--fg);
-}
-.pl-note > span[data-v-7a7a37b1] { min-width: 0; overflow-wrap: anywhere;
-}
-.pl-note__act[data-v-7a7a37b1] { margin-left: auto;
-}
 .pl-fail[data-v-7a7a37b1] { display: grid; justify-items: start; gap: 8px; padding: 16px; font-size: var(--text-sm); line-height: var(--lh-sm);
 }
 .pl-fail__title[data-v-7a7a37b1] { margin: 0; color: var(--ripe-error-fg);
@@ -1883,11 +1915,11 @@ summary[data-v-95d1577b] { cursor: pointer;
 }
 .m-set__s.pl-server__url[data-v-bce68b9e] { font-family: var(--font-mono); font-size: var(--text-code);
 }
-.m-set__s.is-wait[data-v-bce68b9e] { color: var(--ripe-waiting-fg);
+.is-wait[data-v-bce68b9e] { color: var(--ripe-waiting-fg);
 }
-.m-set__s.is-fail[data-v-bce68b9e] { color: var(--ripe-error-fg);
+.is-fail[data-v-bce68b9e] { color: var(--ripe-error-fg);
 }
-.m-set__s.is-done[data-v-bce68b9e] { color: var(--ripe-done-fg);
+.is-done[data-v-bce68b9e] { color: var(--ripe-done-fg);
 }
 .m-set .pl-server__name[data-v-bce68b9e] { max-width: 400px;
 }
@@ -1938,3 +1970,10 @@ button.pl-panel__row:hover, .pl-panel__row.is-hoverable:hover, .pl-panel__row.is
 }
 .pl-panel__row.is-before::before { top: -1px; }
 .pl-panel__row.is-after::after { bottom: -1px; }
+
+/* One line over the view: what holds for all of it. */
+.pl-note { flex: none; display: flex; align-items: center; gap: 8px; min-height: var(--h-bar); padding: 5px 8px 5px 16px; border-bottom: 1px solid var(--line-soft); font-size: var(--text-sm); line-height: var(--lh-sm); color: var(--fg-muted); }
+.pl-note > svg { flex: none; width: 16px; height: 16px; stroke-width: 1.75; color: var(--fg-subtle); }
+.pl-note b { font-weight: var(--strong); color: var(--fg); }
+.pl-note > span { min-width: 0; overflow-wrap: anywhere; }
+.pl-note__act { margin-left: auto; }

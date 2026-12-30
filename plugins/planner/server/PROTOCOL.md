@@ -66,10 +66,11 @@ All bodies and answers are JSON (`Content-Type: application/json`) except the ev
 ### `GET /v1/hello`
 
 ```json
-{ "protocol": 1, "server": "planner-server 0.1.0", "space": { "id": "team", "name": "Team" }, "role": "write", "me": { "id": "per_1a2b3c4d5e6f", "name": "Ana" }, "seq": 42 }
+{ "protocol": 1, "server": "planner-server 0.1.0", "space": { "id": "team", "name": "Team" }, "role": "write", "me": { "id": "per_1a2b3c4d5e6f", "name": "Ana" }, "seq": 42, "features": ["presence"] }
 ```
 
-`me` is the person the token is for. A server older than people leaves it out.
+`me` is the person the token is for. A server older than people leaves it out. `features` is what the server has beyond the
+first version of the protocol; an older one leaves it out. `presence`: see `POST /v1/presence`.
 
 ### `GET /v1/people`
 
@@ -146,14 +147,31 @@ document's. A page never ends inside one write: a write of more than 5 000 docum
 default), or larger than the space's `seq` (the server was reset), the answer is `{ "seq": 50, "resync": true, "docs": [] }`:
 read everything again.
 
-### `GET /v1/events?since=N`
+### `POST /v1/presence`
+
+```jsonc
+{
+  "client": "k3J9…",               // the id this window opened its event stream with
+  "at": { "collectionId": "…", "itemId": "…" }   // what it has open; itemId may be left out; null: nothing
+}
+```
+
+Says where one window of the token's person is, read tokens too, and that it is alive. The answer is `{}`, also when that
+person has no open event stream with that `client`: then nothing changes. `at` has to be there. The body is at most 4 KiB.
+
+A client sends this after each `hello` (a new stream begins with `at: null`), whenever something else is opened, and every 25 s.
+
+### `GET /v1/events?since=N&client=<id>`
 
 A [server-sent event](https://html.spec.whatwg.org/multipage/server-sent-events.html) stream
 (`Content-Type: text/event-stream`), read with `fetch` (the token goes in the header, so not `EventSource`):
 
 ```
 event: hello
-data: {"protocol":1,"server":"planner-server 0.1.0","space":{"id":"team","name":"Team"},"role":"write","me":{"id":"per_1a2b3c4d5e6f","name":"Ana"},"seq":42}
+data: {"protocol":1,"server":"planner-server 0.1.0","space":{"id":"team","name":"Team"},"role":"write","me":{"id":"per_1a2b3c4d5e6f","name":"Ana"},"seq":42,"features":["presence"]}
+
+event: presence
+data: {"present":[{"client":"k3J9…","person":"per_1a2b3c4d5e6f","device":"Laptop","at":{"collectionId":"8f0c…","itemId":"77ab…"},"since":1764150000000}]}
 
 event: docs
 data: {"seq":43,"docs":[…]}
@@ -168,6 +186,7 @@ data: {"seq":50}
 ```
 
 - `hello` first, always.
+- `presence`, only to a stream that named its `client`: see below. Once right after `hello`, then whenever the list changed.
 - Then, when `since` is given: what `changes?since=N` would answer, as `docs` events (or one `resync`), then live writes.
 - `docs`: every write as it is committed, the client's own too. Deliver order is commit order.
 - `people`: the space's people changed (a rename, a token added or revoked): read `GET /v1/people` again. Sent at once
@@ -176,6 +195,21 @@ data: {"seq":50}
   piled up for a slow stream); it reads everything again. The stream goes on live after it.
 - A comment line (`: ping`) every 25 s keeps proxies from closing the stream. A stream whose token was revoked, or whose
   space was removed, ends at the next one.
+- A stream whose reader takes nothing for 60 s ends.
+
+**Presence.** `client` is a random id the client makes for each of its windows: 1 to 64 characters of `A-Z a-z 0-9 _ -`,
+anything else is refused (`invalid`). While a stream that named one is open, its person is present as that client. Without
+`client` the stream works as ever, is not listed and gets no `presence` events.
+
+- `present` is the whole list each time, the stream's own window too, sorted by person, then `since`, then `client`.
+  `device` is the name of the device the token is for, left out where tokens are not for devices (`planner-server`). `since`
+  is when the stream was opened, server time.
+- A stream gets the latest list at most every 250 ms, so several changes are one event. The last one always arrives.
+- An entry belongs to a person and a `client`: two people with the same id have one each. The same person opening the same
+  `client` again takes the place of their older stream, whose end then changes nothing.
+- An entry goes when its stream ends, and when its client gave no sign of life for 75 s (opening the stream and
+  `POST /v1/presence` are signs). The next sign brings it back while the stream is open.
+- Presence is only in the server's memory. It has no `seq`, does not count towards the 256 writes, and never causes a `resync`.
 
 The client reconnects after a lost stream with `since` set to the last `seq` it saw, waiting 1 s, 2 s, 4 s … up to 30 s.
 
@@ -186,14 +220,17 @@ Any status other than 2xx answers `{ "error": { "code": "…", "message": "…" 
 | Status | `code` | The plugin's `SourceError` kind |
 |---|---|---|
 | 400 | `invalid` | `invalid` |
-| 401 | `unauthorized` (missing, unknown or revoked token) | `refused` |
+| 401 | `unauthorized` (missing, unknown or revoked token) | `signedOut` |
 | 403 | `forbidden` (a `read` token writing) | `refused` |
-| 404 | `not_found` (no such route) | `invalid` |
+| 404 | `not_found` (no such route) | `offline` |
 | 409 | `conflict` (a name someone else in the space has) | `invalid` |
-| 413 | `too_large` (a document over 1 MiB, a body over 64 MiB) | `invalid` |
+| 413 | `too_large` (a document over 1 MiB, a body over 64 MiB, or 4 KiB for `/v1/presence`) | `invalid` |
 | 429 | `rate_limited` (not sent by this server yet) | `offline` |
 | 5xx | `internal` | `unknown` (`offline` for 502, 503, 504) |
 | — | network error, timeout | `offline` |
+| any | none of these: a proxy answered, not the server | `offline` (`invalid` for 413) |
+
+So a server always sends a `code`: without one a client takes it that the server is away, and keeps its changes until it is back.
 
 ## CORS
 
@@ -205,3 +242,6 @@ by default, which is safe because nothing rides on cookies), `Access-Control-All
 
 - Removing a space and adding it again starts its `seq` at 0. A client whose `seq` is higher is told to `resync`; one that
   was away until the new space wrote past it is not, and misses what was written in between.
+- At most 1 000 windows of a space are listed as present. The streams of the others work as usual; once there is room, their
+  next `POST /v1/presence` lists them.
+- A computer that is asleep or cut off stays listed until its 75 s are over.

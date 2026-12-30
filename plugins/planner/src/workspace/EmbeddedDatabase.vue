@@ -38,6 +38,7 @@ const view = computed(() => {
 })
 const list = computed(() => collection.value && store.items(props.id))
 const locked = computed(() => props.readonly || store.statusOf(props.id).readonly)
+const arrange = computed(() => store.canArrange(props.id))
 const result = computed(() => collection.value && view.value && list.value?.status === 'ready'
   ? runQuery(collection.value, list.value.items, view.value, { search: search.value, now: store.now.value, people: store.people(props.id) })
   : null)
@@ -107,18 +108,20 @@ onBeforeUnmount(() => observer.disconnect())
         <ViewTabs :collection="collection" :view="view" :compact="width < 720" :readonly="locked" @pick="pick" />
         <div class="pl-embed-actions">
           <component :is="IconButton" :label="shell.filterItems(itemWord(collection, 2))" :active="searching" @mousedown.prevent @click="toggleSearch"><Icon name="search" /></component>
-          <template v-if="!locked">
+          <template v-if="arrange">
             <component :is="IconButton" :label="shell.addFilter" :count="view.filter.conditions.length" @click="filter($event.currentTarget)"><Icon name="list-filter" /></component>
             <component :is="IconButton" :label="shell.sortBy" :count="view.sorts.length" @click="sorting = $event.currentTarget"><Icon name="arrow-up-down" /></component>
+          </template>
+          <template v-if="!locked">
             <component :is="IconButton" :label="views.independent" @click="independent"><Icon name="copy" /></component>
             <component :is="Button" size="sm" @click="closeSearch(); surface?.newItem()">{{ shell.newNamed(itemWord(collection, 1)) }}</component>
           </template>
         </div>
       </div>
-      <FilterBar v-if="searching || view.filter.conditions.length || view.sorts.length" ref="bar" v-model:search="search"
-        :collection="collection" :view="view" :searching="searching" :readonly="locked"
+      <FilterBar v-if="searching || view.mine || view.filter.conditions.length || view.sorts.length" ref="bar" v-model:search="search"
+        :collection="collection" :view="view" :searching="searching" :readonly="!arrange" :can-share="!locked"
         @add="filter" @close-search="closeSearch" @to-view="surface?.focus()" />
-      <Popover v-if="sorting && !locked" :anchor="sorting" :width="280" placement="bottom-end" :label="shell.sortBy" @close="sorting = undefined">
+      <Popover v-if="sorting && arrange" :anchor="sorting" :width="280" placement="bottom-end" :label="shell.sortBy" @close="sorting = undefined">
         <SortPanel :collection="collection" :view="view" @close="sorting = undefined" />
       </Popover>
       <div v-if="list?.status === 'error'" role="alert">
