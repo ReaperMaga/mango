@@ -253,4 +253,10 @@ export const files: Messages['files'] = {
     noChanges: 'Keine geänderten Dateien.',
     partial: 'Dieses Projekt ist groß: Es wurden nicht alle Ordner durchsucht.',
   },
+  pick: {
+    title: 'Dateien auswählen',
+    path: 'Ordner in diesem Projekt',
+    found: '{n} Datei | {n} Dateien',
+    chosen: '{n} Datei ausgewählt | {n} Dateien ausgewählt',
+  },
 }

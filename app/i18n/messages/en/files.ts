@@ -251,4 +251,10 @@ export const files = {
     noChanges: 'No changed files.',
     partial: 'This project is large: not every folder was searched.',
   },
+  pick: {
+    title: 'Choose files',
+    path: 'Folder in this project',
+    found: '{n} file | {n} files',
+    chosen: '{n} file chosen | {n} files chosen',
+  },
 }

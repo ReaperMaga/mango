@@ -74,7 +74,7 @@ app/
                      (its steps, drawn from utils/runSteps.ts with the lines of composables/runWires.ts), OrchestratorTimeline, OrchestratorMade (results), OrchestratorOffice, OrchestratorDock (state, questions, pause,
                      messages to the team); OrchestratorRunPanel (the Run tool window: OrchestratorTeamPanel, OrchestratorStepPanel, OrchestratorPhasePanel, OrchestratorPlanPanel), OrchestratorDialogs, OrchestratorInbox
     git/             GitPanel (Changes tool window), GitDiffPane + GitDiff (main-pane diffs), GitBranchPopup, GitLogPanel (the Git log, a bottom panel tab) + GitLogGraph, GitLogRefs, GitLogCommit, GitCommitDiffPane (a commit's file diff in a tab)
-    files/           FilesPanel (Files tool window), FilesEditorPane (Monaco editor tab), FilesDecompiledPane (a library's decompiled source, read-only), FilesImageView (pictures, SVG preview)
+    files/           FilesPanel (Files tool window), FilesEditorPane (Monaco editor tab), FilesDecompiledPane (a library's decompiled source, read-only), FilesImageView (pictures, SVG preview), FilesPickDialog (choosing files of a remote project, which the system's dialog cannot open)
     browser/         BrowserPane (a browser tab: toolbar over the placeholder its native webview covers)
     links/           LinksPanel (Pull requests tool window: the chat's linked pull requests and issues), LinksItem, LinksCheckLog (a GitHub Actions job's log), LinksPicker (pick an open pull request or issue to link)
     releases/        ReleasesPanel (Releases tool window: the project's GitHub releases and the workflow runs building them), ReleasesItem

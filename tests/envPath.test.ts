@@ -5,7 +5,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { placeKey } from '../app/utils/envPath.ts'
+import { dialogFolder, placeKey } from '../app/utils/envPath.ts'
 
 test('local projects all run their agents on this computer', () => {
   assert.equal(placeKey('/home/me/work/shop'), 'local')
@@ -23,4 +23,13 @@ test('a remote project runs its agents in its instance, whatever the folder', ()
 test('instances and servers are told apart', () => {
   assert.notEqual(placeKey('env://h1/dev/x'), placeKey('env://h1/prod/x'))
   assert.notEqual(placeKey('env://h1/dev/x'), placeKey('env://h2/dev/x'))
+})
+
+test('the system\'s dialog never opens at a folder in an environment', () => {
+  assert.equal(dialogFolder('env://h1/dev/home/agent/work/shop'), undefined)
+  assert.equal(dialogFolder('C:\\Users\\me\\shop'), 'C:\\Users\\me\\shop')
+  assert.equal(dialogFolder('/home/me/work/shop'), '/home/me/work/shop')
+  assert.equal(dialogFolder(''), undefined)
+  assert.equal(dialogFolder(null), undefined)
+  assert.equal(dialogFolder(undefined), undefined)
 })

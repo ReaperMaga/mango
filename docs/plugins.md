@@ -605,6 +605,7 @@ await mango.files.list(dir, { children: true })  // since 0.1.41: some subfolder
 
 await mango.files.pick({ title: 'Choose textures' })  // since 0.67.0: the system's dialog; absolute paths anywhere, [] when cancelled
 await mango.files.pick({ folder: true, from: dir })    // one folder, the dialog opened at `from`
+await mango.files.pick({ from: mango.workspace.activeProject() })  // since 0.73.0: in a remote project, that project's own files (`env://` paths)
 
 mango.files.onChange(projectPath => {})      // since 0.1.41: files may have changed (Files view, agent turn, branch or commit)
 
