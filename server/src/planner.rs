@@ -4,6 +4,7 @@
 //! while that device and its person are.
 
 mod patch;
+mod presence;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -23,17 +24,25 @@ use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::{broadcast, mpsc};
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use crate::api::{ApiError, ApiResult};
 use crate::auth::{hash, now_ms, token, Caller, Refused};
 use crate::state::AppState;
 
+use presence::{At, Here, Presence};
+
 pub use store::SCHEMA;
 
 const MAX_BODY: usize = 64 << 20;
+/// For the bodies that only name something.
+const MAX_SMALL_BODY: usize = 4096;
 /// Often enough that no proxy closes a quiet stream.
 const PING: Duration = Duration::from_secs(25);
+/// Streams are sent in pieces of this size, so that their time limit is about readers that stopped, not about slow lines with
+/// much to read.
+const PIECE: usize = 64 << 10;
 
 /// Word for the streams that follow the boards.
 #[derive(Debug, Clone)]
@@ -46,11 +55,27 @@ enum Event {
 
 /// The streams that follow the boards. One more than 256 writes behind is told to read everything again.
 #[derive(Clone)]
-pub struct Live(broadcast::Sender<Event>);
+pub struct Live {
+    events: broadcast::Sender<Event>,
+    presence: Presence,
+    times: Times,
+}
+
+/// Apart, so that tests need not wait.
+#[derive(Clone, Copy)]
+struct Times {
+    /// How long a window stays listed without a sign of life. Its client gives one every 25 s.
+    quiet: Duration,
+    /// Between two `presence` events of one stream, at least.
+    rest: Duration,
+    /// How long a reader may take nothing of its stream before that ends.
+    write: Duration,
+}
 
 impl Default for Live {
     fn default() -> Self {
-        Self(broadcast::channel(256).0)
+        let times = Times { quiet: Duration::from_secs(75), rest: Duration::from_millis(250), write: Duration::from_secs(60) };
+        Self { events: broadcast::channel(256).0, presence: Presence::default(), times }
     }
 }
 
@@ -90,19 +115,20 @@ async fn revoke(state: &AppState, sql: &'static str, id: &str) -> Result<(), Str
 
 /// Someone was added, removed or renamed: planners read the people again.
 pub fn people_changed(state: &AppState) {
-    let _ = state.planner.0.send(Event::People);
+    let _ = state.planner.events.send(Event::People);
 }
 
 pub fn router() -> Router<AppState> {
     let v1 = Router::new()
         .route("/planner/v1/hello", get(hello))
         .route("/planner/v1/people", get(people))
-        .route("/planner/v1/me", post(rename).layer(DefaultBodyLimit::max(4096)))
+        .route("/planner/v1/me", post(rename).layer(DefaultBodyLimit::max(MAX_SMALL_BODY)))
         .route("/planner/v1/collections", get(collections))
         .route("/planner/v1/collections/{collection}/items", get(items))
         .route("/planner/v1/write", post(write).layer(DefaultBodyLimit::max(MAX_BODY)))
         .route("/planner/v1/changes", get(changes))
         .route("/planner/v1/events", get(events))
+        .route("/planner/v1/presence", post(put_presence).layer(DefaultBodyLimit::max(MAX_SMALL_BODY)))
         // `/planner` itself is the dashboard's page about it.
         .route("/planner/{*rest}", any(crate::http::not_found_async))
         .method_not_allowed_fallback(crate::http::not_found_async)
@@ -220,6 +246,7 @@ fn hello_of(me: &Me, seq: i64) -> Value {
         "role": "write",
         "me": me,
         "seq": seq,
+        "features": ["presence"],
     })
 }
 
@@ -311,13 +338,15 @@ struct Write {
     ops: Vec<store::Op>,
 }
 
-async fn write(State(state): State<AppState>, who: Member, body: Result<Bytes, BytesRejection>) -> Result<Response, ApiError> {
-    let body = body.map_err(|e| match e.status() {
-        StatusCode::PAYLOAD_TOO_LARGE => {
-            ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large", format!("A request body is at most {MAX_BODY} bytes."))
-        }
+fn not_whole(e: &BytesRejection, most: usize) -> ApiError {
+    match e.status() {
+        StatusCode::PAYLOAD_TOO_LARGE => ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large", format!("A request body is at most {most} bytes.")),
         _ => ApiError::invalid("The request did not arrive whole."),
-    })?;
+    }
+}
+
+async fn write(State(state): State<AppState>, who: Member, body: Result<Bytes, BytesRejection>) -> Result<Response, ApiError> {
+    let body = body.map_err(|e| not_whole(&e, MAX_BODY))?;
     // The body may have taken its time: the token has to be good still.
     authenticate(&state, &who.hash).await?;
     // Read before the database is taken: up to 64 MiB of JSON.
@@ -326,9 +355,9 @@ async fn write(State(state): State<AppState>, who: Member, body: Result<Bytes, B
     let live = state.planner.clone();
     let body = db(&state, move |c| {
         let written = store::write(c, now_ms(), &write.mutation_id, write.ops)?;
-        if !written.changed.is_empty() && live.0.receiver_count() > 0 {
+        if !written.changed.is_empty() && live.events.receiver_count() > 0 {
             // Still holding the database, so streams hear of writes in the order they were made.
-            let _ = live.0.send(Event::Docs(written.seq, docs_json(written.seq, &written.changed)?));
+            let _ = live.events.send(Event::Docs(written.seq, docs_json(written.seq, &written.changed)?));
         }
         docs_json(written.seq, &written.docs)
     })
@@ -354,16 +383,64 @@ async fn changes(State(state): State<AppState>, _who: Member, Query(since): Quer
     Ok(json_response(db(&state, move |c| to_json(&store::changes(c, since, store::PAGE)?)).await?))
 }
 
+/* ---------- who is here ---------- */
+
+/// The random id a client gives each of its windows.
+fn client_id(client: String) -> Result<String, ApiError> {
+    if client.len() > 64 || !store::valid_name(&client) {
+        return Err(ApiError::invalid("client must be 1 to 64 characters of A-Z a-z 0-9 _ -."));
+    }
+    Ok(client)
+}
+
+#[derive(Deserialize)]
+struct NewPlace {
+    client: String,
+    /// Has to be there, `null` for nowhere: serde takes an `Option` left out for `None` otherwise.
+    #[serde(deserialize_with = "Option::deserialize")]
+    at: Option<At>,
+}
+
+/// `POST /v1/presence`: where one window of this person is, and that it is alive.
+async fn put_presence(State(state): State<AppState>, who: Member, body: Result<Bytes, BytesRejection>) -> ApiResult<Value> {
+    let body = body.map_err(|e| not_whole(&e, MAX_SMALL_BODY))?;
+    let new: NewPlace = serde_json::from_slice(&body).map_err(|_| {
+        ApiError::invalid("Send where you are: {\"client\": \"…\", \"at\": {\"collectionId\": \"…\", \"itemId\": \"…\"}}, or null for at.")
+    })?;
+    let client = client_id(new.client)?;
+    if new.at.iter().flat_map(|at| [Some(&at.collection_id), at.item_id.as_ref()]).flatten().any(|id| !store::valid_name(id)) {
+        return Err(ApiError::invalid("collectionId and itemId must be 1 to 128 characters of A-Z a-z 0-9 _ -."));
+    }
+    state.planner.presence.put(&who.me.id, client, new.at);
+    Ok(Json(json!({})))
+}
+
 /* ---------- the event stream ---------- */
 
-async fn events(State(state): State<AppState>, who: Member, Query(since): Query<Since>) -> Result<Response, ApiError> {
+#[derive(Deserialize)]
+struct Named {
+    client: Option<String>,
+}
+
+async fn events(State(state): State<AppState>, who: Member, Query(since): Query<Since>, Query(named): Query<Named>) -> Result<Response, ApiError> {
     let since = since.read()?;
+    let client = named.client.map(client_id).transpose()?;
     // Before anything is read, so nothing is missed between the backlog and the live writes.
-    let live = state.planner.0.subscribe();
-    let seq = db(&state, |c| Ok(store::seq(c)?)).await?;
+    let live = state.planner.events.subscribe();
+    let device_of = client.is_some().then(|| who.hash.clone());
+    let (seq, device) = db(&state, move |c| {
+        let sql = "SELECT d.name FROM planner_tokens t JOIN devices d ON d.id = t.device_id WHERE t.hash = ?1";
+        let device: Option<String> = match device_of {
+            Some(hash) => c.query_row(sql, [hash], |r| r.get(0)).optional()?,
+            None => None,
+        };
+        Ok((store::seq(c)?, device))
+    })
+    .await?;
+    let here = client.map(|client| state.planner.presence.join(&who.me.id, client, device));
     let (out, mut body) = mpsc::channel::<Bytes>(4);
     let stop = state.shutdown.clone();
-    tokio::spawn(Stream { state, who, out, last: seq }.run(live, since, stop));
+    tokio::spawn(Stream { state, who, out, last: seq }.run(live, since, here, stop));
     let body = Body::from_stream(futures_util::stream::poll_fn(move |cx| body.poll_recv(cx).map(|b| b.map(Ok::<_, std::convert::Infallible>))));
     let headers = [(header::CONTENT_TYPE, "text/event-stream"), (HeaderName::from_static("x-accel-buffering"), "no")];
     Ok((headers, body).into_response())
@@ -371,8 +448,8 @@ async fn events(State(state): State<AppState>, who: Member, Query(since): Query<
 
 /// The other end is gone, or this one can't go on: the stream ends.
 struct Ended;
-impl<T> From<mpsc::error::SendError<T>> for Ended {
-    fn from(_: mpsc::error::SendError<T>) -> Self {
+impl<T> From<mpsc::error::SendTimeoutError<T>> for Ended {
+    fn from(_: mpsc::error::SendTimeoutError<T>) -> Self {
         Self
     }
 }
@@ -391,19 +468,28 @@ struct Stream {
 }
 
 impl Stream {
-    async fn run(mut self, live: broadcast::Receiver<Event>, since: Option<i64>, stop: CancellationToken) {
+    async fn run(mut self, live: broadcast::Receiver<Event>, since: Option<i64>, here: Option<Here>, stop: CancellationToken) {
         let out = self.out.clone();
+        let quiet = self.state.planner.times.quiet;
         tokio::select! {
             () = stop.cancelled() => {}
             // Even when nothing is being sent.
             () = out.closed() => {}
-            _ = self.follow(live, since) => {}
+            () = async { here.as_ref().expect("asked").hush(quiet).await }, if here.is_some() => {}
+            _ = self.follow(live, since, here.as_ref()) => {}
         }
     }
 
     async fn send(&self, event: &str, data: &[u8]) -> Result<(), Ended> {
-        let text = [b"event: ", event.as_bytes(), b"\ndata: ", data, b"\n\n"].concat();
-        Ok(self.out.send(text.into()).await?)
+        self.push([b"event: ", event.as_bytes(), b"\ndata: ", data, b"\n\n"].concat().into()).await
+    }
+
+    async fn push(&self, mut text: Bytes) -> Result<(), Ended> {
+        while !text.is_empty() {
+            let piece = text.split_to(text.len().min(PIECE));
+            self.out.send_timeout(piece, self.state.planner.times.write).await?;
+        }
+        Ok(())
     }
 
     async fn everyone(&self) -> Result<Vec<PlannerPerson>, ApiError> {
@@ -415,9 +501,18 @@ impl Stream {
         self.send("resync", json!({ "seq": seq }).to_string().as_bytes()).await
     }
 
-    async fn follow(&mut self, mut live: broadcast::Receiver<Event>, since: Option<i64>) -> Result<(), Ended> {
+    async fn follow(&mut self, mut live: broadcast::Receiver<Event>, since: Option<i64>, here: Option<&Here>) -> Result<(), Ended> {
         let mut ended = self.state.ended.subscribe();
         self.send("hello", hello_of(&self.who.me, self.last).to_string().as_bytes()).await?;
+        // Who is here, for a stream that named its client: the list as last told, and when it may be told again.
+        let mut moved = here.map(Here::changes);
+        let mut told = Bytes::new();
+        let rest = self.state.planner.times.rest;
+        let mut rested = Instant::now() + rest;
+        if let Some(here) = here {
+            told = here.list();
+            self.send("presence", &told).await?;
+        }
         let mut from = since;
         while let Some(since) = from {
             let page = db(&self.state, move |c| {
@@ -459,6 +554,21 @@ impl Stream {
                     }
                     Err(broadcast::error::RecvError::Closed) => return Err(Ended),
                 },
+                // What changes while it rests is there afterwards, as one change.
+                Some(here) = async {
+                    tokio::time::sleep_until(rested).await;
+                    moved.as_mut()?.changed().await.ok()?;
+                    here
+                }, if here.is_some() => {
+                    let list = here.list();
+                    // Or it changed and changed back.
+                    if list != told {
+                        told = list;
+                        self.send("presence", &told).await?;
+                        rested = Instant::now() + rest;
+                    }
+                    continue;
+                }
                 _ = ended.changed() => false,
                 _ = ping.tick() => true,
             };
@@ -469,7 +579,7 @@ impl Stream {
                 self.send("people", b"{}").await?;
             }
             if look {
-                self.out.send(Bytes::from_static(b": ping\n\n")).await?;
+                self.push(Bytes::from_static(b": ping\n\n")).await?;
             }
         }
     }

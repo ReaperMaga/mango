@@ -247,3 +247,221 @@ async fn streams_end_when_the_server_stops() {
     s.state.shutdown.cancel();
     assert_eq!(events.next().await, None);
 }
+
+/// Ana's laptop and Ben's desktop, on a server whose waits are short.
+async fn two(change: impl FnOnce(&mut super::Times)) -> (Server, As, As) {
+    let mut s = Server::new();
+    s.state.planner.times.rest = Duration::from_millis(10);
+    change(&mut s.state.planner.times);
+    s.router = crate::http::router(s.state.clone());
+    let (ana, ben) = (s.person("ana", "Ana", "member"), s.person("ben", "Ben", "member"));
+    let ana = give(&s, &s.device(&ana, "Laptop", None)).await;
+    let ben = give(&s, &s.device(&ben, "Desktop", None)).await;
+    (s, ana, ben)
+}
+
+impl Events {
+    /// A stream that names its client, after its hello.
+    async fn follow(s: &Server, who: &As, client: &str) -> Self {
+        let mut events = Self::open(s, who, &format!("?client={client}")).await;
+        let (name, data) = events.next().await.unwrap();
+        assert!(name == "hello" && data.contains(r#""features":["presence"]"#), "{data}");
+        events
+    }
+
+    /// Wait for the list to be `want`: `ana/w1@c1/i1`, in the order they came. Any other event is a mistake.
+    async fn hears(&mut self, want: &str) {
+        let mut got = String::new();
+        for _ in 0..200 {
+            let (name, data) = self.next().await.unwrap();
+            assert_eq!(name, "presence", "{data} while waiting for {want}");
+            got = short(&data);
+            if got == want {
+                return;
+            }
+        }
+        panic!("heard {got}, not {want}");
+    }
+}
+
+fn short(data: &str) -> String {
+    let body: Value = serde_json::from_str(data).unwrap();
+    let one = |p: &Value| {
+        let person = p["person"].as_str().unwrap().strip_prefix("per_").unwrap();
+        assert_eq!(p["device"], if person == "ana" { "Laptop" } else { "Desktop" });
+        assert!(p["since"].as_i64().unwrap() > crate::auth::now_ms() - 60_000, "{data}");
+        let at = p.get("at").unwrap();
+        let at = ["collectionId", "itemId"].iter().filter_map(|k| at.get(k)?.as_str()).collect::<Vec<_>>().join("/");
+        format!("{person}/{}{}{at}", p["client"].as_str().unwrap(), if at.is_empty() { "" } else { "@" })
+    };
+    body["present"].as_array().unwrap().iter().map(one).collect::<Vec<_>>().join(" ")
+}
+
+async fn at(s: &Server, who: &As, client: &str, at: Value) {
+    let (status, body) = s.ask(who, "POST", "/planner/v1/presence", json!({ "client": client, "at": at }).to_string()).await;
+    assert_eq!((status.as_u16(), body), (200, json!({})));
+}
+
+#[tokio::test]
+async fn who_is_here_and_where() {
+    let (s, ana, ben) = two(|_| {}).await;
+    let (_, hello) = s.ask(&ana, "GET", "/planner/v1/hello", "").await;
+    assert_eq!(hello["features"], json!(["presence"]));
+    let mut a = Events::follow(&s, &ana, "w1").await;
+    a.hears("ana/w1").await;
+    // Someone else with the same client id has a place of their own.
+    let mut b = Events::follow(&s, &ben, "w1").await;
+    b.hears("ana/w1 ben/w1").await;
+    a.hears("ana/w1 ben/w1").await;
+    at(&s, &ben, "w1", json!({ "collectionId": "c1", "itemId": "i1" })).await;
+    a.hears("ana/w1 ben/w1@c1/i1").await;
+    at(&s, &ana, "w1", json!({ "collectionId": "c2" })).await;
+    b.hears("ana/w1@c2 ben/w1@c1/i1").await;
+    at(&s, &ben, "w1", Value::Null).await;
+    a.hears("ana/w1@c2 ben/w1").await;
+    // A window without a stream is nowhere.
+    at(&s, &ben, "w9", json!({ "collectionId": "c1" })).await;
+    drop(b);
+    a.hears("ana/w1@c2").await;
+    // A revoked device's stream ends, and its place with it.
+    let mut b = Events::follow(&s, &ben, "w2").await;
+    b.hears("ana/w1@c2 ben/w2").await;
+    super::revoke_device(&s.state, "Laptop").await.unwrap();
+    b.hears("ben/w2").await;
+}
+
+#[tokio::test]
+async fn an_old_stream_that_ends_late_leaves_the_new_ones_place() {
+    let (s, ana, ben) = two(|_| {}).await;
+    let mut a = Events::follow(&s, &ana, "w1").await;
+    let old = Events::follow(&s, &ben, "w2").await;
+    a.hears("ana/w1 ben/w2").await;
+    let mut new = Events::follow(&s, &ben, "w2").await;
+    at(&s, &ben, "w2", json!({ "collectionId": "c1" })).await;
+    new.hears("ana/w1 ben/w2@c1").await;
+    drop(old);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    at(&s, &ana, "w1", json!({ "collectionId": "c3" })).await;
+    new.hears("ana/w1@c3 ben/w2@c1").await;
+    drop(new);
+    a.hears("ana/w1@c3").await;
+}
+
+#[tokio::test]
+async fn only_a_stream_that_names_its_client_is_listed_and_told() {
+    let (s, ana, ben) = two(|_| {}).await;
+    let mut plain = Events::open(&s, &ben, "").await;
+    plain.next().await.unwrap();
+    let mut a = Events::follow(&s, &ana, "w1").await;
+    a.hears("ana/w1").await;
+    at(&s, &ana, "w1", json!({ "collectionId": "c1" })).await;
+    a.hears("ana/w1@c1").await;
+    write(&s, &ben, "m1", json!([board("c1", 1)])).await;
+    assert_eq!(plain.next().await.unwrap().0, "docs");
+
+    for bad in ["", "a%20b", "a%2Fb", &"x".repeat(65)] {
+        let (status, body) = s.ask(&ana, "GET", &format!("/planner/v1/events?client={bad}"), "").await;
+        assert_eq!((status.as_u16(), body["error"]["code"].as_str()), (400, Some("invalid")), "{bad}");
+    }
+    let long = format!(r#"{{"client":"w1","at":null{}}}"#, " ".repeat(5000));
+    for (bad, status, code) in [
+        ("nope", 400, "invalid"),
+        (r#"{"at":null}"#, 400, "invalid"),
+        (r#"{"client":"a b","at":null}"#, 400, "invalid"),
+        (r#"{"client":"w1"}"#, 400, "invalid"),
+        (r#"{"client":"w1","at":"c1"}"#, 400, "invalid"),
+        (r#"{"client":"w1","at":{}}"#, 400, "invalid"),
+        (r#"{"client":"w1","at":null} {}"#, 400, "invalid"),
+        (r#"{"client":"w1","at":{"collectionId":"a/b"}}"#, 400, "invalid"),
+        (r#"{"client":"w1","at":{"collectionId":"c1","itemId":""}}"#, 400, "invalid"),
+        (&long, 413, "too_large"),
+    ] {
+        let (got, body) = s.ask(&ana, "POST", "/planner/v1/presence", bad.to_string()).await;
+        assert_eq!((got.as_u16(), body["error"]["code"].as_str()), (status, Some(code)), "{bad:.60}");
+    }
+    assert_eq!(s.ask(&As::Nobody, "POST", "/planner/v1/presence", r#"{"client":"w1","at":null}"#).await.0, 401);
+}
+
+#[tokio::test]
+async fn a_silent_window_drops_out_and_comes_back() {
+    let (s, ana, ben) = two(|t| t.quiet = Duration::from_millis(300)).await;
+    let mut a = Events::follow(&s, &ana, "w1").await;
+    let mut b = Events::follow(&s, &ben, "w2").await;
+    // Ana's window goes on saying it is there, Ben's does not.
+    let presence = s.state.planner.presence.clone();
+    let alive = tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            presence.put("per_ana", "w1".into(), None);
+        }
+    });
+    a.hears("ana/w1 ben/w2").await;
+    a.hears("ana/w1").await;
+    at(&s, &ben, "w2", json!({ "collectionId": "c1" })).await;
+    a.hears("ana/w1 ben/w2@c1").await;
+    b.hears("ana/w1 ben/w2@c1").await;
+    a.hears("ana/w1").await;
+    alive.abort();
+}
+
+#[tokio::test]
+async fn many_quick_moves_are_few_events_and_the_last_one_arrives() {
+    let (s, ana, _) = two(|t| t.rest = Duration::from_millis(200)).await;
+    let mut a = Events::follow(&s, &ana, "w1").await;
+    let begun = std::time::Instant::now();
+    // Far more than the 256 writes a stream may be behind: a change of place is never one of them.
+    for i in 0..1000 {
+        s.state.planner.presence.put("per_ana", "w1".into(), Some(super::At { collection_id: format!("c{i}"), item_id: None }));
+        if i % 50 == 0 {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }
+    let mut heard = 0;
+    loop {
+        let (name, data) = a.next().await.unwrap();
+        assert_eq!(name, "presence", "{data}");
+        heard += 1;
+        if short(&data) == "ana/w1@c999" {
+            break;
+        }
+    }
+    let most = begun.elapsed().as_millis() / 200 + 2;
+    assert!(heard <= most, "{heard} events, at most {most}");
+}
+
+#[tokio::test]
+async fn a_frozen_reader_is_let_go() {
+    let (s, ana, ben) = two(|t| t.write = Duration::from_millis(100)).await;
+    let mut a = Events::follow(&s, &ana, "w1").await;
+    let _frozen = Events::follow(&s, &ben, "w2").await;
+    a.hears("ana/w1 ben/w2").await;
+    let mut gone = false;
+    for i in 0..10 {
+        write(&s, &ben, &format!("m{i}"), json!([board(&format!("c{i}"), i)])).await;
+        // On a slow machine it may be gone before the last write.
+        while a.next().await.unwrap().0 == "presence" {
+            gone = true;
+        }
+    }
+    if !gone {
+        a.hears("ana/w1").await;
+    }
+}
+
+#[tokio::test]
+async fn only_so_many_are_listed_and_always_in_one_order() {
+    let presence = super::Presence::default();
+    let mut here: Vec<_> = (0..super::presence::MAX_PRESENT).map(|i| presence.join("per_b", format!("w{i}"), None)).collect();
+    let late = presence.join("per_a", "late".into(), None);
+    let list = |here: &super::Here| serde_json::from_slice::<Value>(&here.list()).unwrap()["present"].as_array().unwrap().clone();
+    assert_eq!(list(&late).len(), super::presence::MAX_PRESENT);
+    assert!(list(&late).iter().all(|p| p["client"] != "late" && p.get("device").is_none()));
+    // Once there is room again, its next sign of life lists it.
+    here.truncate(2);
+    presence.put("per_a", "late".into(), None);
+    let mut order: Vec<_> = list(&late).iter().map(|p| (p["person"].to_string(), p["since"].as_i64(), p["client"].to_string())).collect();
+    assert!(order.len() == 3 && order[0].2 == "\"late\"", "{order:?}");
+    let heard = order.clone();
+    order.sort();
+    assert_eq!(order, heard);
+}
