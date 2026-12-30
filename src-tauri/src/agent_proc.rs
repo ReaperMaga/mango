@@ -139,6 +139,14 @@ pub fn binary_for(agent: &str) -> Result<&'static str, String> {
 
 /// Kill a process and everything it started (agents run shells and tools).
 fn kill_tree(pid: u32, child: &Arc<Mutex<Child>>) {
+    end_tree(pid);
+    if let Ok(mut c) = child.lock() {
+        let _ = c.kill();
+    }
+}
+
+/// End everything `pid` started, and ask it to end as well.
+pub(crate) fn end_tree(pid: u32) {
     #[cfg(unix)]
     {
         // The child leads its own process group (see `process_group(0)` below). The `--` matters:
@@ -160,10 +168,6 @@ fn kill_tree(pid: u32, child: &Arc<Mutex<Child>>) {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status();
-    }
-    let _ = pid;
-    if let Ok(mut c) = child.lock() {
-        let _ = c.kill();
     }
 }
 

@@ -40,8 +40,7 @@ const claude = (runs: string, effort: string): AgentModel[] => [
 ]
 const open = () => { setActivePinia(createPinia()); return useModels() }
 beforeEach(() => {
-  open().forget('claude')
-  open().forget('opencode')
+  for (const agent of ['claude', 'codex', 'opencode'] as const) open().forget(agent)
   saved.clear()
   cli.answers = {}
   cli.asked = []
@@ -136,6 +135,21 @@ test('a list read without a project stands until a project is asked', async () =
   assert.deepEqual(models.efforts('claude', 'opus', null), [])
   await models.refresh('claude', '/a')
   assert.deepEqual(models.efforts('claude', 'opus', null), LEVELS)
+})
+
+test('a question offers what Codex lists now, whether a project was asked lately or not', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const codex = (...ids: string[]): AgentModel[] => ['default', ...ids].map(id => ({ id, label: id }))
+  const models = open()
+  cli.answers = { '/a': codex('gpt-6.2-sol', 'gpt-6.1-terra') }
+  await models.refresh('codex', '/a')
+  // Codex was updated since, and only a question asks for its models.
+  t.mock.timers.tick(60 * 60_000)
+  cli.answers = { '': codex('gpt-6.3-astra', 'gpt-6.2-sol') }
+  await models.refreshHere('codex', true)
+  assert.deepEqual(models.listed('codex', null).map(m => m.id), ['default', 'gpt-6.3-astra', 'gpt-6.2-sol'])
+  // Everywhere else the models Mango knows stand beside them.
+  assert.ok(models.list('codex', null).length > 3)
 })
 
 test('a model it runs that is not listed is named in the CLI\'s words, in that project only', async () => {

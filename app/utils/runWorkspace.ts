@@ -130,18 +130,21 @@ export function matchCaptures(shots: Capture[], question: string) {
   return { ids: selected.map(s => s.id), missing }
 }
 
-/** Invalid explicit references must not silently fall back to the currently inspected phase. */
-/**
- * Ask Mango's model choice: a bare id is a Claude model, `opencode:<provider/model>` (or `opencode:default`) one of
- * OpenCode's.
- */
-export const OPENCODE_ASK = 'opencode:'
-export function askTarget(choice: string): { agent: 'claude' | 'opencode'; model: string } {
-  return choice.startsWith(OPENCODE_ASK)
-    ? { agent: 'opencode', model: choice.slice(OPENCODE_ASK.length) }
-    : { agent: 'claude', model: choice }
+/** The agents that answer a question without any tool (`run_question`, `plugin_question`), in order. */
+export const ASKED = ['claude', 'codex', 'opencode'] as const
+export type AskAgent = typeof ASKED[number]
+/** Ask Mango's model choice: a bare id is a Claude model, `codex:<id>` and `opencode:<provider/model>` one of theirs. */
+export function askTarget(choice: string): { agent: AskAgent; model: string } {
+  const agent = ASKED.find(id => id !== 'claude' && choice.startsWith(id + ':')) ?? 'claude'
+  return { agent, model: agent === 'claude' ? choice : choice.slice(agent.length + 1) }
+}
+export const askChoice = (agent: string, model: string) => (agent === 'claude' ? model : `${agent}:${model}`)
+/** Who answers until somebody was chosen: the first whose CLI is on this computer. */
+export function askFirst(agents: { id: string; installed: boolean }[]): AskAgent {
+  return ASKED.find(id => agents.find(a => a.id === id)?.installed !== false) ?? 'claude'
 }
 
+/** Invalid explicit references must not silently fall back to the currently inspected phase. */
 export function questionScope(phases: Phase[], question: string, current?: string) {
   const match = /(?:phase|фаз[еауьы]?|этап[еау]?)\s*#?\s*(\d+)/iu.exec(question)
   if (match) return phases[Number(match[1]) - 1]?.id ?? null

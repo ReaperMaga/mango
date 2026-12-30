@@ -2,6 +2,12 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## Unreleased
+
+### New
+
+- Ask Codex too, in the planner's **Create with AI** and **Ask AI** and in Ask Mango. This needs Codex 0.158 or newer.
+
 ## 0.72.1
 
 ### Fixes

@@ -136,6 +136,13 @@ export const useModels = defineStore('models', {
         ? models.map(m => (m.id === 'default' ? { ...m, hint: t('chat.models.choice', { agent: AGENTS[agent].name, model: running.label }), runs } : m))
         : models
     },
+    /** As `list`, without the models only Mango knows: a question runs none that the CLI does not list itself. */
+    listed(): (agent: AgentId, where: string | null) => AgentModel[] {
+      return (agent, where) => {
+        const own = this.lists[placeKey(where)]?.[agent]
+        return this.list(agent, where).filter(m => m.id === 'default' || !own?.length || own.some(x => x.id === m.id))
+      }
+    },
     find(): (agent: AgentId, id: string, where: string | null) => AgentModel | null {
       return (agent, id, where) => {
         const listed = this.list(agent, where).find(m => m.id === id)
@@ -221,9 +228,11 @@ export const useModels = defineStore('models', {
         if (!models?.length) return false
         const at = Date.now()
         // Without a project an older OpenCode lists no effort levels: such a list is better than none, and the next project asks again.
-        if (cwd || !this.lists[place]?.[agent]?.length) {
+        // Codex's models are the account's, the same with a project and without.
+        const whole = !!cwd || agent === 'codex'
+        if (whole || !this.lists[place]?.[agent]?.length) {
           ;(this.lists[place] ??= {})[agent] = models.map(({ runs: _, defaultEffort: _e, ...m }) => tidy(m))
-          ;(this.fetchedAt[place] ??= {})[agent] = cwd ? at : 0
+          ;(this.fetchedAt[place] ??= {})[agent] = whole ? at : 0
         }
         ;(this.said[cwd] ??= {})[agent] = {
           own: models.find(m => m.id === 'default'),

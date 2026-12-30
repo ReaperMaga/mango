@@ -427,7 +427,11 @@ mobile/              the phone app for iOS and Android (Expo SDK 58, React Nativ
   gates closure and approval, `runRecord.ts` restores records. `runInbox.ts` validates decisions, reviews, evidence and deliveries.
   The private Ask Mango context (`runContext`: the whole run) stays separate from team messages. A model always answers. Its call
   (`run_question`) has no tools: Claude Code with `--tools ""`, OpenCode with every permission denied in `OPENCODE_CONFIG_CONTENT` (it then
-  sends no tool at all; prove with the ignored `coordinator::tests::real_opencode_question`). Codex has no such mode and is not offered.
+  sends no tool at all; prove with the ignored `coordinator::tests::real_opencode_question`). Codex (0.158 or newer) has no such switch, and a
+  read-only sandbox still reads files: `ask_codex_at` empties its model catalogue, features and settings of tools, leaves out the person's skills (a
+  `$name` anywhere in the text brings one along) and refuses where a company or an administrator brings tools back. Prove it with the ignored
+  `real_codex_gets_no_tool`, which looks at what Codex sends for each of its models (`MANGO_CODEX_BIN`: another version of it), whenever Codex
+  changes. Plugins' questions (`plugin_question`) are the same calls.
   The desktop and environment coordinator use `workerWorktrees.ts` and `coordinator/workspace.ts` for isolated Git operations.
   Keep actual folder validation, the private index and checkpoints on both paths. Uncommitted work in the project folder is the run's own when a
   turn there left it (`snapshot` with `turn`) or this phase's workers used the folder (`shared`): only anything else is refused as unrelated, and a

@@ -1,7 +1,7 @@
 import type { AgentId, Attachment } from '~/types/chat'
 import { AGENTS } from '~/types/chat'
 import { formatTokens } from '~/agents/context'
-import { askTarget, matchCaptures, OPENCODE_ASK, questionScope } from '~/utils/runWorkspace'
+import { askChoice, ASKED, askFirst, askTarget, matchCaptures, questionScope } from '~/utils/runWorkspace'
 import { runView, type PrivateReply, type RunData } from '~/composables/runWorkspace'
 import { useOrchestratorWords } from '~/composables/orchestratorWords'
 import { useOrchestrator } from '~/stores/orchestrator'
@@ -18,18 +18,20 @@ export function useRunAsk(source: () => RunData) {
   const catalog = useModels()
   const ws = useWorkspace()
   const ui = runView(source().run)
-  // Questions run on this computer, so it is this computer's OpenCode that lists the models.
-  watch(() => ui.to === 'mango', on => { if (on) void catalog.refreshHere('opencode') }, { immediate: true })
+  // Questions run on this computer, so its own CLIs list the models.
+  watch(() => ui.to === 'mango', on => { if (on) for (const id of ASKED) if (id !== 'claude') void catalog.refreshHere(id) }, { immediate: true })
 
-  /** OpenCode only once it has answered here: without it the list would offer a CLI that is not installed. */
-  const agents = computed<AgentId[]>(() => (catalog.lists.local?.opencode?.length ? ['claude', 'opencode'] : ['claude']))
-  const listOf = (agent: AgentId) => (agent === 'claude' ? AGENTS.claude.models.filter(m => m.id !== 'fable') : catalog.list(agent, null))
+  /** Codex and OpenCode only once they have answered here: without that the list would offer a CLI that is not installed. */
+  const agents = computed<AgentId[]>(() => ASKED.filter(id => id === 'claude' || catalog.lists.local?.[id]?.length))
+  const listOf = (agent: AgentId) => (agent === 'claude' ? AGENTS.claude.models.filter(m => m.id !== 'fable') : catalog.listed(agent, null))
   /** The one chosen last, else the first CLI that is here. */
-  const model = computed(() => ws.askModel ||
-    (ws.agents.find(a => a.id === 'claude')?.installed === false && ws.agents.find(a => a.id === 'opencode')?.installed ? OPENCODE_ASK + 'default' : 'sonnet'))
+  const model = computed(() => {
+    const first = askFirst(ws.agents)
+    return ws.askModel || (first === 'claude' ? 'sonnet' : askChoice(first, 'default'))
+  })
   const target = computed(() => askTarget(model.value))
   function pick(agent: AgentId, id: string) {
-    ws.askModel = agent === 'opencode' ? OPENCODE_ASK + id : id
+    ws.askModel = askChoice(agent, id)
     ws.persist()
   }
   const nameOf = (id: string) => { const at = askTarget(id); return modelText(at.agent, at.model, null) }

@@ -619,9 +619,10 @@ Paths may use `\` on Windows. Remote projects (`env://…`) work with `files` an
 
 Use `mango.ai` for one question the person explicitly requested. Bind `mango.ai.ModelField` to a
 `{ agent, model }` value with Vue's `v-model`, starting from `mango.ai.defaultModel()`. The field opens
-Mango's menu of agents and models. It offers Claude Code, OpenCode and configured Claude-compatible providers. Codex
-is omitted because this API needs a tool-free invocation. A CLI must be installed and signed in on
-this computer. Even for a remote project, this operation runs locally.
+Mango's menu of agents and models. It offers Claude Code, Codex, OpenCode and configured Claude-compatible
+providers. A CLI must be installed and signed in on this computer. Codex has to be 0.158 or newer, and is not
+asked where a company or an administrator gives it tools. It adds the person's own global `AGENTS.md` to the question.
+Even for a remote project, this operation runs locally.
 
 ```ts
 const choice = mango.ai.defaultModel()

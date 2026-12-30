@@ -6,22 +6,22 @@ import { useModels } from '~/stores/models'
 import { useProviders } from '~/stores/providers'
 import { useWorkspace } from '~/stores/workspace'
 import { AGENTS, type AgentId } from '~/types/chat'
-import { askTarget } from '~/utils/runWorkspace'
+import { ASKED, askFirst, askTarget } from '~/utils/runWorkspace'
 import type { DisposableScope } from './scope'
 import type { PluginAiApi, PluginModel } from './types'
 import { openDialog } from './uiState'
 
 // Only agents with a tool-free question path. Providers run through the local Claude CLI.
-const available = (): AgentId[] => ['claude', 'opencode', ...useProviders().readyIds]
+const available = (): AgentId[] => [...ASKED, ...useProviders().readyIds]
 function list(agent: AgentId) {
-  return useModels().list(agent, null).filter(m => agent !== 'claude' || ['default', 'haiku', 'sonnet', 'opus', 'fable'].includes(m.id))
+  return useModels().listed(agent, null).filter(m => agent !== 'claude' || ['default', 'haiku', 'sonnet', 'opus', 'fable'].includes(m.id))
 }
 function supported({ agent, model }: PluginModel): boolean {
   return available().includes(agent as AgentId) && list(agent as AgentId).some(m => m.id === model)
 }
 function defaultModel(): PluginModel {
   const preferred = askTarget(useWorkspace().askModel)
-  return supported(preferred) ? preferred : { agent: 'claude', model: 'default' }
+  return supported(preferred) ? preferred : { agent: askFirst(useWorkspace().agents), model: 'default' }
 }
 
 const field = markRaw(defineComponent({
@@ -32,7 +32,9 @@ const field = markRaw(defineComponent({
       const { agent, model } = props.modelValue
       return h(ModelField, {
         agent: Object.hasOwn(AGENTS, agent) ? agent as AgentId : 'claude', model, list,
-        where: null, agents: available(), noEffort: true, disabled: props.disabled,
+        // The plugin's dialog would stay over the settings.
+        where: null, agents: available(), noEffort: true, noSettings: true, disabled: props.disabled,
+        refresh: (agent: AgentId) => useModels().refreshHere(agent, true),
         onPick: (agent: AgentId, model: string) => emit('update:modelValue', { agent, model }),
       })
     }

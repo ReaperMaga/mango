@@ -8,7 +8,6 @@ import { useRunAsk } from '~/composables/runAsk'
 import { runView, selectStep, TO_MANGO, TO_TEAM, type RunData, type RunLook } from '~/composables/runWorkspace'
 import { useStepWords } from '~/composables/runStepWords'
 import { leadOf } from '~/utils/orchestration'
-import { askTarget } from '~/utils/runWorkspace'
 import { resumable, runState } from '~/utils/orchestratorView'
 import {
   canSteerNow, dockActions, dockPlaceholder, dockQuestion, dockRecipients, dockRetry, dockStale, dockStep, dockStrip, goalNotMet, messageHint,
@@ -145,7 +144,10 @@ const placeholder = computed(() => (isPrivate.value ? t('teamUI.say.ask') : dock
 /** What happens to it, once something is written. */
 const hint = computed(() => {
   if (!ui.text.trim() && !ui.files.length) return ''
-  if (isPrivate.value) return t(askTarget(asking.model.value).agent === 'opencode' ? 'runUI.quotaOpenCode' : 'runUI.quota') + (ui.transcript.length ? ' ' + t('runUI.modelHistory') : '')
+  if (isPrivate.value) {
+    const { agent } = asking.target.value
+    return t(agent === 'opencode' ? 'runUI.quotaOpenCode' : 'runUI.quota', { agent: AGENTS[agent].name }) + (ui.transcript.length ? ' ' + t('runUI.modelHistory') : '')
+  }
   return answers.value ? '' : messageHint(run.value, { to: ui.to, now: ui.now, files: ui.files }, words)
 })
 

@@ -376,10 +376,10 @@ gives the embed its own filters and sorting. The six layouts are Table, Board, L
 Properties include statuses, people, dates, files, relations, numeric formulas and rollups.
 
 **Ask AI** uses the current page, selected text, database or selected rows. Type or dictate a request, check the included
-context and choose a model. **Project file** adds text files; in a remote project you pick them from the environment, by
-folder or by name. **Preview** asks for confirmation before sending text. A drafted document shows as the page it
-will be, with headings, lists, tables, callouts, toggles and new databases in place. Edit it there like any page, then
-apply it as one undoable change. For changes to a database, select the rows and columns to keep. **Transcribe audio** can use a microphone, desktop audio or both after
+context and choose a model of Claude Code, Codex, OpenCode or a provider. **Project file** adds text files; in a remote
+project you pick them from the environment, by folder or by name. **Preview** asks for confirmation before sending text.
+A drafted document shows as the page it will be, with headings, lists, tables, callouts, toggles and new databases in
+place. Edit it there like any page, then apply it as one undoable change. For changes to a database, select the rows and columns to keep. **Transcribe audio** can use a microphone, desktop audio or both after
 confirmation. Get permission from everyone first. Transcription runs locally with the model in **Settings > Voice**.
 Keep personal notes private, attach a transcript to a page or save it without using a model. Hide these controls in
 **Planner settings**.
