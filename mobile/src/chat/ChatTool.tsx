@@ -11,6 +11,9 @@ import { makeStyles, space } from '@/theme'
 import { Button, Text, edge, height, line } from '@/ui'
 import { useTextGrowth } from '@/ui/metrics'
 import { ChatDiff } from './ChatDiff'
+import { savedScreenshot } from '~/utils/imagePaths'
+import { parseEnvPath } from '~/utils/envPath'
+import { usePicture } from './usePicture'
 import { PictureViewer } from './ChatPicture'
 import { toolLabel, toolSummary } from './texts'
 
@@ -50,8 +53,9 @@ export function ChatTool({ part, onOpenChild }: ChatToolProps) {
   const end = counts
     ? `+${counts.add}${counts.del !== null ? ` −${counts.del}` : ''}`
     : part.summary ? toolSummary(part.summary) : failed ? tr('chat.tool.summary.failed') : ''
-  // Previews only: a data URL in the chat, never fetched (the desktop's stored copy is on that computer).
+  // The row uses the preview. Only opening it reads the original from this environment.
   const pictures = (part.images ?? []).filter(a => a.thumb?.startsWith('data:image/'))
+  const saved = pictures.length === 1 ? savedScreenshot(part.output) : undefined
   const lines = open && part.output && !part.diff?.length ? part.output.replace(/\n+$/, '').split('\n') : []
   // What the call opened, once the chat is linked to it.
   const made = createdBy(part).filter(it => links?.some(l => l.key === it.key))
@@ -89,7 +93,7 @@ export function ChatTool({ part, onOpenChild }: ChatToolProps) {
       </View>
 
       {pictures.length
-        ? <View style={s.pictures} accessibilityLabel={tr('chat.tool.images')}>{pictures.map(a => <ToolPicture key={a.id} picture={a} />)}</View>
+        ? <View style={s.pictures} accessibilityLabel={tr('chat.tool.images')}>{pictures.map(a => <ToolPicture key={a.id} picture={a} path={a.environmentImage ?? saved} />)}</View>
         : null}
 
       {open && part.diff?.length ? <ChatDiff lines={part.diff} style={s.detail} /> : null}
@@ -166,10 +170,11 @@ const PICTURE_HEIGHT = 240
  * A picture a tool produced (a screenshot, an image file the agent read), as its preview: as wide as
  * the column allows (never wider than the preview), capped in height, and full screen on tap.
  */
-function ToolPicture({ picture }: { picture: Attachment }) {
+function ToolPicture({ picture, path }: { picture: Attachment; path?: string }) {
   const tr = useT()
   const s = useStyles()
   const uri = picture.thumb!
+  const base = useContext(ChatRows).folders[0]
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null)
   const [width, setWidth] = useState(0)
   const [open, setOpen] = useState(false)
@@ -196,9 +201,16 @@ function ToolPicture({ picture }: { picture: Attachment }) {
       >
         <Image source={{ uri }} accessibilityIgnoresInvertColors resizeMode="contain" style={size ?? s.sizing} />
       </Pressable>
-      {open ? <PictureViewer uri={uri} name={picture.name} onClose={() => setOpen(false)} /> : null}
+      {open && (base && parseEnvPath(base) && path
+        ? <ToolOriginal base={base} path={path} preview={uri} name={picture.name} onClose={() => setOpen(false)} />
+        : <PictureViewer uri={uri} name={picture.name} onClose={() => setOpen(false)} />)}
     </View>
   )
+}
+
+function ToolOriginal({ base, path, preview, name, onClose }: { base: string; path: string; preview: string; name: string; onClose: () => void }) {
+  const picture = usePicture(base, path)
+  return <PictureViewer uri={picture.status === 'ready' ? picture.uri : preview} name={name} onClose={onClose} />
 }
 
 const useStyles = makeStyles(t => ({

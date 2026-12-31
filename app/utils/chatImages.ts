@@ -1,6 +1,6 @@
 import { call } from '~/composables/useBackend'
 
-export { localImagePath } from './imagePaths'
+export { replyImagePath } from './imagePaths'
 
 /**
  * Pictures in agent replies: `![alt](path)` pointing at a file on this computer, or inside

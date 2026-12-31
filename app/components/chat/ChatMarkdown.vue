@@ -4,7 +4,7 @@ import UiDialog from '~/components/ui/UiDialog.vue'
 import { Marked } from 'marked'
 import { h, render } from 'vue'
 import type { Attachment } from '~/types/chat'
-import { chatImage, localImagePath } from '~/utils/chatImages'
+import { chatImage, replyImagePath } from '~/utils/chatImages'
 import { openImage } from '~/utils/imageViewer'
 import { baseName } from '~/utils/paths'
 import { useBrowser } from '~/stores/browser'
@@ -74,7 +74,7 @@ const md = new Marked({
       return `<span>${text}</span>`
     },
     image({ href, text }) {
-      const path = localImagePath(href)
+      const path = replyImagePath(href, props.base)
       if (!path) return escape(text)
       const name = text.trim() || baseName(path)
       const s = chatImage(path, props.base ?? null)

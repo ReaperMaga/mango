@@ -7,7 +7,7 @@ import { useT } from '@/i18n'
 import { makeStyles, space, useReducedMotion, useTheme } from '@/theme'
 import { IconButton, Text, edge, haptic, height, icon, line } from '@/ui'
 import { useTextGrowth } from '@/ui/metrics'
-import { localImagePath } from '~/utils/imagePaths'
+import { replyImagePath } from '~/utils/imagePaths'
 import { ChatPicture } from './ChatPicture'
 
 /**
@@ -83,7 +83,7 @@ interface Ctx {
 function pictureOf(tk: Token, { base, picture }: Ctx): { path: string; name: string } | null {
   if (tk.type !== 'image' || !base) return null
   const t = tk as Tokens.Image
-  const path = localImagePath(t.href)
+  const path = replyImagePath(t.href, base)
   if (!path) return null
   return { path, name: t.text.trim() || path.split('/').filter(Boolean).pop() || picture }
 }
