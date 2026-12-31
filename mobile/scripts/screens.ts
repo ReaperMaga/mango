@@ -110,7 +110,7 @@ const states = (params: Params = {}, at?: string): Shot[] => [
 const RUNS = ['plan', 'approval', 'work', 'review', 'question', 'signoff', 'paused', 'failed', 'notmet', 'done', 'elsewhere', 'legacy'] as const
 const run = (name: typeof RUNS[number]): Params => ({ path: API, id: `o-mock-${name}`, runs: name })
 /** Runs of slices, as `src/remote/mockSlices.ts` has them. */
-const SLICES = ['planning', 'trying', 'plan', 'questions', 'replanned', 'changing', 'building', 'talking', 'aside', 'checks', 'limit', 'signin', 'look', 'failed', 'folder', 'paused', 'done', 'branch', 'large'] as const
+const SLICES = ['planning', 'trying', 'plan', 'questions', 'replanned', 'changing', 'building', 'talking', 'aside', 'checks', 'limit', 'signin', 'look', 'failed', 'folder', 'paused', 'done', 'branch', 'large', 'stuck', 'end', 'rule', 'over', 'empty', 'provider', 'provider-over'] as const
 const slices = (name: typeof SLICES[number]): Params => ({ path: API, id: `o-slices-${name}`, slices: name })
 
 /** Written into the field at the foot of the screen, and sent. */
@@ -493,36 +493,41 @@ export const SCREENS: Screen[] = [
   },
   {
     screen: 'slices', route: 'team.tsx', shots: [
-      ...SLICES.map((name): Shot => ({ state: name, params: slices(name), more: ['questions', 'replanned', 'building', 'done', 'large'].includes(name) ? 1 : 0 })),
-      { state: 'line', params: slices('plan'), steps: [{ tap: { text: 'Save a card' } }] },
-      { state: 'answers', params: slices('questions'), steps: [{ tap: { text: 'Adyen' } }] },
+      ...SLICES.map((name): Shot => ({ state: name, params: slices(name), more: name === 'large' ? 1 : 0 })),
+      { state: 'picked', params: slices('questions'), steps: [{ wait: 800 }, { tap: { text: 'Adyen' } }] },
+      { state: 'replan', params: slices('questions'), steps: [{ wait: 800 }, { tap: { text: 'Adyen' } }, { wait: 800 }, { tap: { text: 'Up to five' } }] },
+      { state: 'typing', params: slices('building'), steps: [{ type: 'Leave the old endpoint as it is, the shop still calls it from the till.' }] },
+      { state: 'next', params: slices('aside'), steps: [{ tap: ['slices.q.count', { at: 1, n: 2 }] }] },
+      { state: 'wrong', at: '/team-step', params: { ...slices('done'), step: 'check:vat' }, steps: [{ tap: 'slices.button.wrong' }] },
       { state: 'menu', params: slices('building'), steps: [{ tap: 'slices.more' }] },
-      { state: 'remove', params: slices('plan'), steps: [{ tap: { text: 'Save a card' } }, { tap: 'slices.edit.remove' }] },
-      { state: 'switch', params: slices('branch'), steps: [{ tap: 'slices.pull' }, { wait: 800 }] },
-      { state: 'wrong', params: slices('look'), steps: [{ tap: ['slices.moreFor', { title: 'The receipt shows the VAT for each line' }] }, { tap: 'slices.button.wrong' }] },
-      { state: 'to', params: slices('building'), steps: [{ tap: 'slices.toWhole' }] },
-      { state: 'more', params: slices('aside'), steps: [{ tap: ['slices.moreFor', { title: 'Charge a saved card' }] }] },
-      { state: 'accept', params: slices('aside'), steps: [{ tap: ['slices.moreFor', { title: 'Charge a saved card' }] }, { tap: 'slices.button.accept' }] },
-      { state: 'mend', params: slices('done'), steps: [{ tap: ['slices.mend', {}, 2] }, { wait: 800 }] },
-      { state: 'happened', params: slices('done'), steps: [{ tap: 'slices.happened' }, { scroll: 'end' }] },
+      { state: 'menu-over', params: slices('branch'), steps: [{ tap: 'slices.more' }] },
+      { state: 'switch', params: slices('branch'), steps: [{ tap: 'slices.more' }, { tap: 'slices.pull' }, { wait: 800 }] },
+      { state: 'rules', params: slices('building'), steps: [{ tap: 'slices.more' }, { tap: 'slices.rules.open' }, { wait: 600 }] },
+      { state: 'happened', params: slices('done'), steps: [{ tap: 'slices.more' }, { tap: 'slices.menu.happened' }] },
       { state: 'list', params: { path: API, slices: 'building,done,branch' } },
       { state: 'home', at: '/', params: { slices: 'aside' } },
       { state: 'project', at: '/project', params: { path: API, slices: 'building' } },
       { state: 'status', at: '/', params: { slices: 'aside' }, saved: { 'mango.prefs': { homeView: 'status' } } },
       { state: 'mission', at: '/plugins/mission-control', params: { slices: 'aside,done' }, saved: MISSION },
-      { state: 'chat', at: '/team-step', params: { ...slices('building'), step: 'charge' }, steps: [{ scroll: 'end' }, { tap: 'slices.side.builder' }] },
+      { state: 'chat', at: '/team-step', params: { ...slices('building'), step: 'charge' }, steps: [{ tap: 'slices.side.chats' }, { tap: 'slices.side.builder' }] },
       { state: 'live', params: { path: API, id: 'o-slices-live', slices: 'live' } },
       { state: 'fail', params: { ...slices('plan'), mock: 'fail' } },
     ],
   },
   {
     screen: 'slice', route: 'team-step.tsx', shots: [
-      { state: 'building', params: { ...slices('building'), step: 'charge' }, more: 2 },
-      { state: 'aside', params: { ...slices('aside'), step: 'charge' }, more: 1 },
+      { state: 'plan', params: { ...slices('plan'), step: 'save-card' } },
+      { state: 'plan-more', params: { ...slices('plan'), step: 'save-card' }, steps: [{ tap: 'slices.more' }] },
+      { state: 'remove', params: { ...slices('plan'), step: 'save-card' }, steps: [{ tap: 'slices.more' }, { tap: 'slices.edit.remove' }] },
+      { state: 'building', params: { ...slices('building'), step: 'charge' }, more: 1 },
+      { state: 'stuck', params: { ...slices('stuck'), step: 'charge' }, more: 1 },
+      { state: 'problem', params: { ...slices('stuck'), step: 'charge' }, steps: [{ tap: { text: 'A slow network charges twice' } }] },
       { state: 'landed', params: { ...slices('done'), step: 'charge' }, more: 1 },
+      { state: 'files', params: { ...slices('stuck'), step: 'charge' }, steps: [{ tap: 'slices.side.files' }, { scroll: 'end' }] },
+      { state: 'details', params: { ...slices('stuck'), step: 'charge' }, steps: [{ tap: 'slices.side.details' }, { tap: 'slices.side.did' }, { scroll: 'end' }] },
       { state: 'check', params: { ...slices('done'), step: 'check:double' } },
       { state: 'look', params: { ...slices('look'), step: 'check:vat' } },
-      { state: 'run', params: { ...slices('talking'), step: 'run' }, more: 1 },
+      { state: 'run', params: { ...slices('done'), step: 'run' }, more: 2 },
       { state: 'gone', params: { ...slices('done'), step: 'none' } },
     ],
   },
@@ -551,6 +556,7 @@ export const SCREENS: Screen[] = [
       { state: 'filled', params: { path: LONG }, steps: [{ type: 'Move the nightly invoice export into this API, with its retries, so the old server can be switched off.' }], more: 1 },
       { state: 'builder', params: { path: API }, steps: [{ tap: 'slices.setup.builder' }] },
       { state: 'branch', params: { path: API }, steps: [{ tap: 'slices.setup.intoLabel' }, { tap: 'slices.setup.newBranch' }] },
+      { state: 'rules', params: { path: API }, steps: [{ tap: 'slices.rules.title' }, { wait: 600 }] },
       { state: 'open', params: { path: API, slices: 'building' }, more: 1 },
       ...states({ path: API }),
     ],

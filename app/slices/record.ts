@@ -8,7 +8,7 @@ import type { AgentId, Attachment, PermissionMode } from '../types/chat.ts'
 import type { RunSource } from '../types/orchestrationSource.ts'
 import type {
   Aside, AsideReason, BuildReason, Change, Check, Choice, CommandProposal, CommandRun, FileChange, Finding, Folder, Hold, Note, Now, Plan, PlanQuestion,
-  ProjectCheck, Rest, RestReason, Review, Slice, SliceEvent, SliceEventKind, SliceRun, SliceRunStatus, SliceSettings, SliceState, Swap,
+  ProjectCheck, Rest, RestReason, Review, RuleHint, Slice, SliceEvent, SliceEventKind, SliceRun, SliceRunStatus, SliceSettings, SliceState, Swap,
 } from '../types/slices.ts'
 import { freeId, LIMITS } from './contract.ts'
 
@@ -24,6 +24,10 @@ export const ATTACHMENTS = 40
 export const REMOVED = 40
 /** Answers of the person the plan stands on. */
 export const SETTLED = 20
+/** Rules that all looks at the whole of a run may suggest. */
+export const HINTS = LIMITS.hints * LIMITS.lasts
+/** Rules the person did not want that a run knows of. */
+const REFUSED = 20
 /** What a slice may land with on the person's word. */
 const ACCEPTED = 200
 const PATH = 4096
@@ -47,6 +51,12 @@ export function clean(v: unknown, max: number): string {
 }
 /** Text of one line, cut to `max`. */
 export const line = (v: unknown, max: number): string => clean(str(v).replace(/\s+/g, ' '), max)
+
+/**
+ * One line that says to an agent what it says to the person: without the characters nobody sees. Those that join letters and
+ * emoji stay.
+ */
+export const visible = (v: unknown, max: number): string => line(str(v).replace(/(?![\u200c\u200d\ufe0f])[\p{Cf}\p{Cc}\p{Co}\p{VS}]/gu, ' '), max)
 
 /** What is wrong with a command an agent or the person wrote, for a sentence that starts with its name. Null: nothing. */
 export function commandProblem(command: string): string | null {
@@ -95,7 +105,13 @@ export interface NewRun {
   /** What the project's last run used: offered to the planner, who may change it. */
   setup?: string | null
   project?: string[]
+  /** `refusedIn` the project's last run. */
+  refused?: string[]
 }
+
+/** Rules the person said no to, in this run and before it. */
+export const refusedIn = (run: SliceRun | undefined): string[] =>
+  [...new Set([...(run?.refused ?? []), ...(run?.hints ?? []).filter(h => h.answer === 'no').map(h => h.text)])].slice(-REFUSED)
 
 /** A draft. Settings are put into their bounds. */
 export function newRun(input: NewRun, now: number): SliceRun {
@@ -110,6 +126,7 @@ export function newRun(input: NewRun, now: number): SliceRun {
     planner: { turn: 0, tries: 0 },
     setup, project: projectOf(input.project ?? []),
     checks: [], slices: [], notes: [], folders: {}, chats: {}, events: [],
+    refused: input.refused?.length ? [...input.refused] : undefined,
   })
 }
 
@@ -121,9 +138,9 @@ export function projectOf(commands: string[]): ProjectCheck[] {
 
 export const newTries = (): Slice['tries'] => ({ checks: 0, reviews: 0, conflicts: 0, agent: 0, moved: 0, turns: 0 })
 
-export function newSlice(s: Pick<Slice, 'id' | 'title' | 'brief' | 'checks' | 'after' | 'from' | 'mends'>): Slice {
+export function newSlice(s: Pick<Slice, 'id' | 'title' | 'brings' | 'brief' | 'checks' | 'after' | 'from' | 'mends'>): Slice {
   return put<Slice>({
-    id: s.id, title: s.title, brief: s.brief, checks: [...s.checks], after: [...s.after], from: s.from, mends: s.mends,
+    id: s.id, title: s.title, brings: s.brings || undefined, brief: s.brief, checks: [...s.checks], after: [...s.after], from: s.from, mends: s.mends,
     state: 'waiting', turn: 0, tries: newTries(), runs: [], reviews: [], pictures: [],
   })
 }
@@ -263,10 +280,11 @@ function findingOf(v: unknown): Finding | null {
   const title = line(v.title, LIMITS.checkText)
   const id = str(v.id)
   if (!title || !freeId(id)) return null
+  const state = oneOf(v.state, ['open', 'fixed', 'disputed', 'dismissed', 'accepted'] as const) ?? 'open'
   return put<Finding>({
     id, title, detail: clean(v.detail, LIMITS.finding), severity: v.severity === 'serious' ? 'serious' : 'minor',
     file: line(v.file, PATH) || undefined, line: typeof v.line === 'number' && v.line >= 1 ? whole(v.line, 1, 1e9, 1) : undefined,
-    proof: clean(v.proof, LIMITS.finding) || undefined, state: oneOf(v.state, ['open', 'fixed', 'disputed', 'dismissed', 'accepted'] as const) ?? 'open',
+    proof: clean(v.proof, LIMITS.finding) || undefined, state, by: state === 'dismissed' ? oneOf(v.by, ['person', 'reviewer'] as const) : undefined,
     test: line(v.test, LIMITS.command) || undefined, answer: clean(v.answer, LIMITS.said) || undefined,
   })
 }
@@ -308,7 +326,7 @@ const questionOf = (v: unknown): PlanQuestion | null => {
   if (!isObject(v) || !text || !freeId(str(v.id))) return null
   return put<PlanQuestion>({
     id: str(v.id), text, options: some(v.options, LIMITS.options, o => line(o, LIMITS.checkText) || null), assumed: line(v.assumed, LIMITS.said),
-    answer: clean(v.answer, LIMITS.words) || undefined,
+    answer: clean(v.answer, LIMITS.words) || undefined, given: clean(v.given, LIMITS.words) || undefined,
   })
 }
 const removedOf = (v: unknown) => { const all = some(listOf(v).slice(-REMOVED), REMOVED, x => line(x, LIMITS.checkText) || null); return all.length ? all : undefined }
@@ -330,6 +348,12 @@ const planOf = (v: unknown): Plan | undefined => isObject(v) ? put<Plan>({
   at: num(v.at), said: clean(v.said, LIMITS.said), questions: unique(some(v.questions, LIMITS.questions, questionOf), q => q.id), approvedAt: time(v.approvedAt), corrections: count(v.corrections),
   removed: removedOf(v.removed), settled: settledOf(v.settled), changed: changedOf(v.changed),
 }) : undefined
+
+const hintOf = (v: unknown): RuleHint | null => {
+  const text = isObject(v) ? visible(v.text, LIMITS.rule) : ''
+  if (!isObject(v) || !text || !freeId(str(v.id))) return null
+  return put<RuleHint>({ id: str(v.id), text, why: visible(v.why, LIMITS.checkText) || undefined, answer: oneOf(v.answer, ['yes', 'no'] as const) })
+}
 
 const holdOf = (v: unknown): Hold | null => {
   const agent = isObject(v) && oneOf(v.agent, AGENTS)
@@ -427,7 +451,7 @@ function sliceFrom(v: unknown, checks: Set<string>): Slice | null {
   const why = oneOf(v.why, WHYS)
   const builds = state === 'building' || aside?.back === 'building'
   return put<Slice>({
-    id, title, brief: clean(v.brief, LIMITS.brief), checks: unique(strings(v.checks, CHECKS_EVER, 28).filter(c => checks.has(c)), c => c),
+    id, title, brings: line(v.brings, LIMITS.brings) || undefined, brief: clean(v.brief, LIMITS.brief), checks: unique(strings(v.checks, CHECKS_EVER, 28).filter(c => checks.has(c)), c => c),
     after: unique(strings(v.after, LIMITS.slicesEver, 28).filter(a => a !== id), a => a),
     from: oneOf(v.from, ['last', 'person'] as const), mends: mends.length ? mends : undefined, state, why: builds ? why ?? 'build' : undefined, cut: v.cut === true ? true : undefined, aside,
     accepted: accepted && isObject(v.accepted) ? { at: num(v.accepted.at), reason: accepted, what: strings(v.accepted.what, ACCEPTED, LIMITS.command) } : undefined,
@@ -470,6 +494,8 @@ function readRun(v: unknown): SliceRun | null {
   const planner = isObject(v.planner) ? v.planner : {}
   const at = isObject(v.target) ? { branch: branch(v.target.branch), start: hash(v.target.start) } : null
   const last = isObject(v.last) ? v.last : null
+  const hints = unique(some(v.hints, HINTS, hintOf), h => h.id)
+  const refused = some(v.refused, REFUSED, x => visible(x, LIMITS.rule) || null)
   const folders: SliceRun['folders'] = {}
   for (const [place, f] of Object.entries(isObject(v.folders) ? v.folders : {})) {
     const folder = PLACE.test(place) ? folderOf(f) : null
@@ -489,6 +515,7 @@ function readRun(v: unknown): SliceRun | null {
     setup: commandOf(v.setup), setupRun: commandRunOf(v.setupRun) ?? undefined,
     project: unique(some(v.project, LIMITS.project, projectFrom), p => p.command), checks, slices, notes,
     last: last ? { rounds: count(last.rounds), at: num(last.at), landed: count(last.landed), said: clean(last.said, LIMITS.said) } : undefined,
+    hints: hints.length ? hints : undefined, refused: refused.length ? refused : undefined, leftAt: time(v.leftAt),
     summary: clean(v.summary, DETAIL) || undefined, now: nowOf(v.now), folders, chats, events: some(listOf(v.events).slice(-LIMITS.events), LIMITS.events, eventOf),
     archived: v.archived === true ? true : undefined,
   })

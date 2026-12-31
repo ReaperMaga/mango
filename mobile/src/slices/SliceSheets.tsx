@@ -1,11 +1,13 @@
 import { useRef } from 'react'
-import type { Button } from '~/slices/view'
-import { ConfirmBox } from '@/screens/ConfirmBox'
+import { useRouter } from 'expo-router'
+import { landedOn } from '~/slices/view'
 import { useRunNav } from '@/run/nav'
+import { ConfirmBox } from '@/screens/ConfirmBox'
 import { useSliceRuns } from '@/state/sliceRuns'
 import { useTeamRuns } from '@/state/teamRuns'
 import { ListRow, ListSection, Sheet, Text } from '@/ui'
-import { PlanLine } from './SlicePlan'
+import { StepMenu } from './StepMenu'
+import { useRules } from './useRules'
 import type { SliceSheet, SliceView } from './useSliceView'
 
 /** What floats over a page of a run: one sheet, so that a question can follow a choice in its place. */
@@ -16,22 +18,24 @@ export function SliceSheets({ v }: { v: SliceView }) {
   if (v.sheet) last.current = v.sheet
   const shown = last.current
   const close = () => v.setSheet(null)
-  const title = !shown ? '' : shown.kind === 'more' || shown.kind === 'output' ? shown.title
+  const rules = useRules({ path: v.path, open: v.sheet?.kind === 'rules', close })
+  const title = !shown ? '' : shown.kind === 'output' ? shown.title
+    : shown.kind === 'rules' ? t('slices.rules.title')
     : shown.kind === 'remove' ? t(shown.of === 'check' ? 'slices.mustBeTrue' : 'slices.slices')
-    : shown.kind === 'line' ? shown.of === 'check' ? t('slices.mustBeTrue') : v.run.slices.find(s => s.id === shown.id)?.title ?? t('slices.slices') : v.run.title || t('slices.untitled')
+    : shown.kind === 'more' ? v.run.slices.find(x => x.id === v.step)?.title ?? t('slices.mustBeTrue') : v.run.title || t('slices.untitled')
   return (
-    <Sheet visible={!!v.sheet} onClose={close} title={title}>
-      {shown ? <Content v={v} sheet={shown} close={close} /> : null}
+    <Sheet visible={!!v.sheet} onClose={close} title={title} action={shown?.kind === 'rules' ? rules.action : undefined}>
+      {shown?.kind === 'rules' ? rules.body : shown ? <Content v={v} sheet={shown} close={close} /> : null}
     </Sheet>
   )
 }
 
-function Content({ v, sheet, close }: { v: SliceView; sheet: SliceSheet; close: () => void }) {
+function Content({ v, sheet, close }: { v: SliceView; sheet: Exclude<SliceSheet, { kind: 'rules' }>; close: () => void }) {
   const { t, ask } = v.words
+  const router = useRouter()
   switch (sheet.kind) {
     case 'menu': return <Menu v={v} close={close} />
-    case 'more': return <ListSection>{sheet.buttons.map(b => <Choice key={b.label} v={v} button={b} />)}</ListSection>
-    case 'line': return <PlanLine v={v} of={sheet.of} id={sheet.id} />
+    case 'more': return <StepMenu v={v} />
     case 'output': return <Text variant="mono" tone="muted" selectable>{sheet.text || t('slices.side.noOutput')}</Text>
     case 'remove': return (
       <ConfirmBox
@@ -39,8 +43,9 @@ function Content({ v, sheet, close }: { v: SliceView; sheet: SliceSheet; close: 
         message={sheet.text}
         keepLabel={t('common.actions.cancel')}
         actionLabel={t('slices.edit.remove')}
-        onKeep={() => v.setSheet({ kind: 'line', of: sheet.of, id: sheet.id })}
-        onConfirm={() => { void v.act({ kind: 'edit', edit: { what: sheet.of === 'check' ? 'remove-check' : 'remove-slice', id: sheet.id } }) }}
+        onKeep={close}
+        // Its page is about nothing then.
+        onConfirm={() => { void v.act({ kind: 'edit', edit: { what: sheet.of === 'check' ? 'remove-check' : 'remove-slice', id: sheet.id } }).then((gone) => { if (gone && router.canGoBack()) router.back() }) }}
       />
     )
     case 'switch': return (
@@ -71,11 +76,7 @@ function Content({ v, sheet, close }: { v: SliceView; sheet: SliceSheet; close: 
   }
 }
 
-function Choice({ v, button: b }: { v: SliceView; button: Button }) {
-  return <ListRow title={v.words.button(b)} destructive={b.label === 'drop' || b.label === 'undo'} accessory="none" disabled={v.sending && b.does.do === 'act'} onPress={() => v.go(b.does)} />
-}
-
-/** What there is to do with the whole run, beside its next step. */
+/** What there is to do with the whole run, each only while it applies. */
 function Menu({ v, close }: { v: SliceView; close: () => void }) {
   const { run, path } = v
   const { t } = v.words
@@ -86,25 +87,25 @@ function Menu({ v, close }: { v: SliceView; close: () => void }) {
   const chat = v.chat('plan')
   // A run that waits is with its coordinator too: stopping it is how to be done with it.
   const goes = v.team.held && (run.status === 'running' || run.status === 'waiting') && (!v.busy || v.busy === 'pausing')
+  const fresh = !v.team.held && !run.archived
   return (
     <>
-      {goes
-        ? (
-            <ListSection>
-              {run.status === 'running' && !v.busy ? <ListRow title={t('slices.pause')} subtitle={t('slices.pauseHint')} subtitleLines={3} accessory="none" disabled={v.sending} onPress={() => { void v.tell({ kind: 'pause', team: v.team }) }} /> : null}
-              {/* It says what it does, and Resume takes it back: no question on top of that. */}
-              <ListRow title={t('slices.stop')} subtitle={t('slices.stopHint')} subtitleLines={3} accessory="none" disabled={v.sending} onPress={() => { void v.tell({ kind: 'stop', team: v.team }) }} />
-            </ListSection>
-          )
-        : null}
       <ListSection>
-        {run.archived && v.next === 'pull' ? <ListRow title={t('slices.pull')} accessory="none" disabled={v.sending} onPress={() => { void v.pull() }} /> : null}
-        <ListRow title={t('slices.side.run')} accessory="none" onPress={then(() => v.open('run'))} />
+        {run.events.length ? <ListRow title={t('slices.menu.happened')} accessory="none" onPress={then(() => v.open('events'))} /> : null}
+        <ListRow title={t('slices.menu.whole')} accessory="none" onPress={then(() => v.open('run'))} />
+        <ListRow title={t('slices.rules.open')} accessory="none" onPress={() => v.setSheet({ kind: 'rules' })} />
         {chat ? <ListRow title={t('slices.plannerChat')} accessory="none" onPress={then(chat)} /> : null}
+        {run.settings.newBranch && landedOn(run) ? <ListRow title={t('slices.pull')} accessory="none" disabled={v.sending} onPress={() => { void v.pull() }} /> : null}
         {others || old ? <ListRow title={t('slices.earlier')} accessory="none" onPress={then(nav.earlier)} /> : null}
       </ListSection>
-      {!v.team.held && !run.archived && v.next !== 'new'
-        ? <ListSection><ListRow title={t('slices.newGoal')} accessory="none" disabled={v.sending} onPress={() => v.newGoal()} /></ListSection>
+      {goes || fresh
+        ? (
+            <ListSection>
+              {/* It says what it does, and going on takes it back: no question on top of that. */}
+              {goes ? <ListRow title={t('slices.stop')} subtitle={t('slices.stopHint')} subtitleLines={3} accessory="none" disabled={v.sending} onPress={() => { void v.tell({ kind: 'stop', team: v.team }) }} /> : null}
+              {fresh ? <ListRow title={t('slices.newGoal')} accessory="none" disabled={v.sending} onPress={() => v.newGoal()} /> : null}
+            </ListSection>
+          )
         : null}
     </>
   )

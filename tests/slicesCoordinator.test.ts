@@ -9,7 +9,7 @@ import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { chmodSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { SimulatedCall } from '../app/slices/simulated.ts'
+import type { SimulatedCall, Simulation } from '../app/slices/simulated.ts'
 import type { RunAction, SliceRun } from '../app/types/slices.ts'
 import { act, pauseRun, resumeRun } from '../app/slices/apply.ts'
 import { isSettled } from '../app/slices/record.ts'
@@ -18,6 +18,7 @@ import { SharedFolders } from '../app/coordinator/shared.ts'
 import { actionOf } from '../app/coordinator/sliceCoordinator.ts'
 import type { SliceStore } from '../app/coordinator/store.ts'
 import { DIR, assertProven, assertTarget, environment, planOf, until, type Agent, type Environment } from './slicesCoordinatorWorld.ts'
+import { block } from './slicesFakes.ts'
 
 const side = { concurrency: 6, timeout: 30_000 }
 const never = new Promise<never>(() => {})
@@ -353,6 +354,33 @@ describe('starting', side, () => {
     assertRests(e)
     e.act({ kind: 'approve' })
     assert.equal((await e.start().done).end, 'done', why(e))
+  })
+
+  test('what may stay and the answer to a rule are written into a run that is done, and wake nothing', async (t) => {
+    const e = environment(t)
+    let rules = 'No blue.'
+    const found = { title: 'Slow list', severity: 'minor', detail: 'After 1000 rows.' }
+    const rule = { summary: 'All there.', checks: [], slices: [], rules: [{ text: 'Lists are never slow', why: 'One was.' }] }
+    const turn: Simulation['turn'] = ({ who }) => {
+      if (who === 'a:review') rules = 'No green.'
+      return who === 'a:review' ? { text: block('review', { summary: 'Fine.', findings: [found], earlier: [] }) } : who === 'last' ? { text: block('last', rule) } : null
+    }
+    const o = { sim: { rules: () => rules, turn } }
+    assert.equal((await e.start(o).done).end, 'done', why(e))
+    assert.ok(e.turns.find(x => x.who === 'a')!.prompt.includes('> No blue.') && e.turns.find(x => x.who === 'b')!.prompt.includes('> No green.'))
+    assert.doesNotMatch(e.logs.join('\n'), /No blue|No green|never slow/)
+    const before = e.read()
+    assert.deepEqual(before.hints, [{ id: 'h', text: 'Lists are never slow', why: 'One was.' }])
+    const n = e.turns.length
+    e.act({ kind: 'leave' })
+    e.act({ kind: 'hint', id: 'h', ok: true })
+    e.act({ kind: 'hint', id: 'h', ok: false })
+    assert.deepEqual(await e.start(o).done, { code: 0, end: 'not-running' }, why(e))
+    const run = e.read()
+    assert.deepEqual([run.status, run.endedAt, run.summary, run.hints![0]!.answer, e.turns.length], ['done', before.endedAt, before.summary, 'yes', n])
+    assert.ok(run.leftAt! >= before.endedAt!)
+    assert.deepEqual(e.inbox(), [])
+    assertRests(e)
   })
 
   test('a Stop that was there before it began', async (t) => {

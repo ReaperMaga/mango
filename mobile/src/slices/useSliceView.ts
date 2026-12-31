@@ -1,8 +1,10 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useRouter, type Href } from 'expo-router'
-import { isProvider } from '~/types/chat'
+import { isProvider, type Attachment } from '~/types/chat'
 import type { RunAction, SliceRun } from '~/types/slices'
-import { needsOf, nextStep, type Button, type Do, type Need, type NextStep, type To } from '~/slices/view'
+import { actionOf, answersOf, type Question, type Typed } from '~/slices/questions'
+import { mendable } from '~/slices/record'
+import type { Do } from '~/slices/view'
 import { parseEnvPath } from '~/utils/envPath'
 import { useNow } from '@/chat/time'
 import { backend } from '@/remote'
@@ -11,24 +13,27 @@ import type { TeamState } from '@/run/useTeam'
 import { changes } from '@/screens/changes'
 import { goToBranch } from '@/screens/history/actions'
 import { messageOf } from '@/screens/names'
+import { useAttachments } from '@/screens/useAttachments'
 import { useThreads } from '@/state/threads'
+import { asksOf, boxOn, followed, onlyWords, stillPicked } from './box'
 import { branchToSwitchTo } from './branch'
-import { slicePage, useSlicePage, writeTo, type SlicePage } from './page'
-import { busyOf, doSlices, useAsked } from './sync'
+import { pageKey, setSlicePage, slicePage, useSlicePage, type SlicePage } from './page'
+import { putRule } from './reviewRules'
+import { busyOf, doSlices, putAway, useAsked } from './sync'
 import { useSliceWords, type PhoneSliceWords } from './words'
 
 /** What floats over a page of a run: one sheet, whose content follows what is asked in it. */
 export type SliceSheet =
   | { kind: 'menu' }
+  /** The same for the slice or the check this page is about. */
+  | { kind: 'more' }
   | { kind: 'ask'; does: Extract<Do, { do: 'act' }> }
-  /** The other things there are to do with something. */
-  | { kind: 'more'; title: string; buttons: Button[] }
-  /** A line of a plan that waits: what it says, and the question before it is taken out. */
-  | { kind: 'line'; of: 'check' | 'slice'; id: string }
+  /** The question before a line is taken out of a plan that waits. */
   | { kind: 'remove'; of: 'check' | 'slice'; id: string; text: string }
   /** Another branch than the run's is checked out: asked before its pull request. */
   | { kind: 'switch'; branch: string }
   | { kind: 'output'; title: string; text: string }
+  | { kind: 'rules' }
 
 /** Everything the parts of a run's page share: the run, the words, and what can be done. */
 export interface SliceView {
@@ -38,9 +43,17 @@ export interface SliceView {
   state: TeamState
   words: PhoneSliceWords
   now: number
-  needs: Need[]
-  next: NextStep
+  /** What this page is about: a slice, a check (`check:<id>`), the whole run (`run`), what happened (`events`). Null: the run's own page. */
+  step: string | null
+  /** What this page's box asks, the shown one of it, and whom typed words are for. */
+  questions: Question[]
+  at: number
+  question: Question | null
+  typed: Typed
+  /** Whom they are for has to be said. */
+  sayWhom: boolean
   page: SlicePage
+  setPage: (patch: Partial<SlicePage>) => void
   /** What was asked of the run and its copy does not show yet. */
   busy: ReturnType<typeof busyOf>
   /** Something is on its way to the environment. */
@@ -49,16 +62,33 @@ export interface SliceView {
   dismiss: () => void
   /** It works through a provider and rests: only a computer can let it go on. The provider's agent. */
   elsewhere: ReturnType<typeof agentsOf>[number] | null
+  /** Words would make it go on, which only a computer can: none are taken here. */
+  mute: boolean
   sheet: SliceSheet | null
   setSheet: (sheet: SliceSheet | null) => void
   /** True once it is done, false when it failed (`error`) or something else is still on its way. */
   tell: (action: SliceAction) => Promise<boolean>
   act: (action: RunAction) => Promise<boolean>
   go: (what: Do) => void
-  write: (to: To | null) => void
+  /** To the question after the shown one. */
+  next: () => void
+  /** The person's answer to a question of the planner, sent with the others. */
+  pick: (question: string, answer: string) => void
+  /** What stands in the field. */
+  write: (text: string) => void
+  /** `page.focus` as the box has seen it. A box that comes with the press that raises it has not, and takes the keyboard. */
+  focused: RefObject<number>
+  /** Somebody is at the field, or speaks into it. */
+  setTyping: (on: boolean) => void
+  setSpeaking: (on: boolean) => void
+  /** There is something to send. */
+  begun: boolean
+  /** What goes along with the words. */
+  files: ReturnType<typeof useAttachments>
+  /** Sends what is written to whom it is for. */
+  send: (text: string) => Promise<void>
   /** A chat of the run, when this phone has it. */
   chat: (who: string) => (() => void) | undefined
-  /** The page of a slice, of a check (`check:<id>`) or of the whole run (`run`). */
   open: (step: string) => void
   /** To where the pull request of a run on a branch of its own is opened, once that branch is the one checked out. */
   pull: () => Promise<void>
@@ -68,25 +98,60 @@ export interface SliceView {
   newGoal: () => void
 }
 
-/** The agents never wait for an approval in an environment: nobody could give it. */
-const ASKING: readonly string[] = []
-
-/** `behind`: this page lies over the run's own, which has the box to write in. */
-export function useSliceView(state: TeamState, team: SliceTeam, behind = false): SliceView {
+/** What can be done on a page of a run, and what its box asks there. */
+export function useSliceView(state: TeamState, team: SliceTeam, step: string | null = null): SliceView {
   const { path } = state
   const { run } = team
   const { id } = run
+  const key = pageKey(id, step)
   const router = useRouter()
   const words = useSliceWords(path)
-  const page = useSlicePage(id)
+  const page = useSlicePage(key)
+  const focused = useRef(page.focus)
+  // What was picked belongs to the run, whichever page it was picked on.
+  const { picked } = useSlicePage(id)
   const now = useNow(run.status === 'running' ? 1000 : 30_000)
-  const asked = useAsked(s => s[id])
+  const pressed = useAsked(s => s[id])
   const threads = useThreads(s => s.threads)
   const [sheet, setSheet] = useState<SliceSheet | null>(null)
   const [error, setError] = useState('')
   const [sending, setSending] = useState(false)
   const acting = useRef(false)
-  const needs = useMemo(() => needsOf(run, ASKING), [run])
+  const files = useAttachments(path)
+  const [typing, setTyping] = useState(false)
+  const [speaking, setSpeaking] = useState(false)
+
+  const asks = useCallback((mine: Readonly<Record<string, string>>) => asksOf(run, step, page.wrong, mine), [run, step, page.wrong])
+  const questions = useMemo(() => asks(picked), [asks, picked])
+  const { question, typed, tell: sayWhom } = boxOn(run, questions, step, page, typing || speaking)
+  const at = questions.findIndex(q => q.key === question?.key)
+  const setPage = useCallback((patch: Partial<SlicePage>) => setSlicePage(key, patch), [key])
+  const begun = !!page.text.trim() || (files.files.length > 0 && !onlyWords(typed))
+  useLayoutEffect(() => {
+    const now = followed(run, questions, step, page, begun || speaking)
+    if (now) setPage(now)
+  }, [run, questions, step, page, begun, speaking, setPage])
+  const write = (text: string) => {
+    // With the letter itself: a question that comes the next moment is too late.
+    const now = text.trim() ? followed(run, questions, step, page, true) : null
+    setPage({ ...now, text })
+  }
+  const setAt = (on: boolean) => {
+    // They see what is asked: it stays over words that were written for something else.
+    if (on && !typing && page.meant && question) setPage({ at: question.key })
+    setTyping(on)
+  }
+  useEffect(() => {
+    const left = stillPicked(run, picked)
+    if (left !== picked) setSlicePage(id, { picked: left })
+  }, [run, picked, id])
+  // What went wrong was about the question before. Words that could not be sent are still there, and so is why.
+  const asked = question?.key
+  const had = useRef(asked)
+  useEffect(() => {
+    if (had.current !== asked && !begun) setError('')
+    had.current = asked
+  }, [asked, begun])
 
   const push = useCallback((pathname: string, params: Record<string, string>) => router.push({ pathname, params } as unknown as Href), [router])
 
@@ -118,15 +183,12 @@ export function useSliceView(state: TeamState, team: SliceTeam, behind = false):
     }
   })
   const act = (action: RunAction) => tell({ kind: 'act', team, action })
-  const write = (to: To | null) => {
-    setSheet(null)
-    if (behind) router.dismissTo({ pathname: '/team', params: { path, id } } as unknown as Href)
-    writeTo(id, to)
-  }
   const chat = (who: string) => {
     const chatId = run.chats[who]
     return chatId && threads[chatId] ? () => push('/chat/[id]', { id: chatId }) : undefined
   }
+  /** A link to what is shown already leads nowhere. */
+  const toStep = (to: string) => { if (to !== step) push('/team-step', { path, id, step: to }) }
   const toChanges = () => push('/changes', { path })
   const pull = async () => {
     await during(async () => {
@@ -148,33 +210,81 @@ export function useSliceView(state: TeamState, team: SliceTeam, behind = false):
       toChanges()
     })
   }
+  const newGoal = () => { void during(() => putAway(path, id)).then((away) => { if (away) push('/team-setup', { path }) }) }
+
+  /** The rule is in the project's file before the run hears of the yes: a run that knows of it asks no more. */
+  const rule = (hint: string, text: string) => during(async () => {
+    await putRule(path, text)
+    await doSlices(path, { kind: 'act', team, action: { kind: 'hint', id: hint, ok: true } })
+  })
+  const pick = (which: string, answer: string) => {
+    const mine = { ...picked, [which]: answer }
+    setSlicePage(id, { picked: mine })
+    const all = asks(mine)
+    setPage({ at: all[Math.min(all.findIndex(q => q.key === `pick ${which}`) + 1, all.length - 1)]?.key ?? null })
+  }
+  const send = async (value: string) => {
+    const text = value.trim()
+    if (typed.to === 'pick') {
+      setPage({ text: '', meant: null })
+      pick(typed.question, text)
+      return
+    }
+    const ready = onlyWords(typed) ? [] : files.files.filter(f => f.state === 'ready' && f.attachment)
+    let went = false
+    if (typed.to === 'rule') went = await rule(typed.hint, text)
+    else {
+      const action = actionOf(run, typed, { id: `note-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, text, attachments: ready.map(f => f.attachment!) })
+      went = !!action && await act(action)
+    }
+    if (!went) return
+    for (const f of ready) files.remove(f.key)
+    setPage({
+      at: null,
+      ...(typed.to === 'wrong' ? { wrong: null } : {}),
+      // What was written meanwhile is the next message.
+      ...(slicePage(key).text.trim() === text ? { text: '' } : {}),
+    })
+  }
+
   const go = (what: Do) => {
     if (what.do === 'act' && what.ask) { setSheet({ kind: 'ask', does: what }); return }
-    if (what.do === 'write') { write(what.to); return }
     setSheet(null)
     switch (what.do) {
       case 'act': void act(what.action); break
+      case 'write': setPage({ wrong: 'wrong' in what.to ? what.to.wrong : null, at: null, focus: page.focus + 1 }); break
+      case 'forget': setPage({ wrong: null }); break
+      case 'answers': void act({ kind: 'answer', answers: answersOf(run, picked) }).then((went) => { if (went) setSlicePage(id, { picked: {}, at: null }) }); break
+      case 'mend': void act({ kind: 'mend', title: words.mendTitle(mendable(run)) }); break
+      case 'rule': {
+        const hint = run.hints?.find(h => h.id === what.hint)
+        if (hint) void rule(hint.id, hint.text)
+        break
+      }
       case 'resume': void tell({ kind: 'resume', team }); break
       case 'chat': chat(what.who)?.(); break
       case 'changes': toChanges(); break
+      case 'commits': push('/history', { path }); break
+      case 'open': toStep(what.step); break
+      // On the phone a plan is changed in words: what is wrong with it stands with the whole run.
+      case 'edit': toStep('run'); break
+      case 'pull': void pull(); break
+      case 'new': newGoal(); break
       case 'signin': {
-        const at = parseEnvPath(path)
-        if (at) push('/settings/agent', { agent: what.agent, env: at.hostId, instance: at.instance })
+        const place = parseEnvPath(path)
+        if (place) push('/settings/agent', { agent: what.agent, env: place.hostId, instance: place.instance })
       }
     }
   }
 
+  const elsewhere = !team.held && !run.archived && needsKey(run) ? agentsOf(run).find(isProvider) ?? null : null
   return {
-    path, team, run, state, words, now, needs, page, sending, error, sheet, setSheet, tell, act, go, write, chat, pull, switchAndPull,
-    next: nextStep(run, needs, page.picked),
-    busy: busyOf(run, asked),
+    path, team, run, state, words, now, step, questions, at, question, typed, sayWhom, page, setPage, write, focused, setTyping: setAt, setSpeaking, begun, files, sending, error, sheet, setSheet, tell, act, go, pick, send, chat, pull, switchAndPull, newGoal,
+    busy: busyOf(run, pressed),
     dismiss: () => setError(''),
-    elsewhere: !team.held && !run.archived && run.status !== 'done' && needsKey(run) ? agentsOf(run).find(isProvider) ?? null : null,
-    newGoal: () => { void tell({ kind: 'archive', team, away: true }).then((away) => { if (away) push('/team-setup', { path }) }) },
-    open: step => push('/team-step', { path, id, step }),
+    elsewhere,
+    mute: !!elsewhere && run.status === 'done' && typed.to !== 'rule' && !begun,
+    next: () => setPage({ at: questions[(at + 1) % questions.length]?.key ?? null }),
+    open: toStep,
   }
 }
-
-/** Every answer of the plan as it stands on the page. */
-export const answersOf = (run: SliceRun): Record<string, string> =>
-  Object.fromEntries((run.plan?.questions ?? []).map(q => [q.id, slicePage(run.id).picked[q.id] ?? q.answer ?? q.assumed]))

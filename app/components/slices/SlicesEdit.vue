@@ -3,7 +3,7 @@
  * A line of the plan that is changed where it stands: a click opens its fields in its place, and leaving them keeps
  * what was written. Enter keeps it too, Escape does not.
  */
-const props = defineProps<{ open: boolean; label: string; /** Only to read for now. */ fixed?: boolean }>()
+const props = defineProps<{ open: boolean; label: string }>()
 const emit = defineEmits<{ open: []; keep: []; cancel: [] }>()
 const root = ref<HTMLElement | null>(null)
 const row = ref<HTMLElement | null>(null)
@@ -42,7 +42,7 @@ function key(e: KeyboardEvent) {
 
 <template>
   <div v-if="open" ref="root" class="se is-open" data-own-escape role="group" :aria-label="label" @focusout="out" @keydown="key"><slot name="fields" /></div>
-  <component :is="fixed ? 'div' : 'button'" v-else ref="row" :type="fixed ? undefined : 'button'" class="se" :title="fixed ? undefined : label" @click="!fixed && emit('open')"><slot /></component>
+  <button v-else ref="row" type="button" class="se" :title="label" @click="emit('open')"><slot /></button>
 </template>
 
 <style scoped>

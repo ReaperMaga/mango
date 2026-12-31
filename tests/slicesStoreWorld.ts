@@ -97,6 +97,7 @@ const DISK: Partial<Record<OpName, (args: never) => unknown>> = {
   open: ({ place }: { place: string }) => ({ path: `/copies/${place}`, branch: `mango/${place}`, from: 'c0' }),
   tidy: () => ({ closed: [] }),
   look: () => ({ branch: 'main', commit: 'c0', dirty: 0 }),
+  rules: () => ({ text: '' }),
 }
 
 /** A window of Mango that has read the saved runs. Its agents begin their turns, and end them only when they are stopped or told to (`reply`). */

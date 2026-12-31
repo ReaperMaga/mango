@@ -19,8 +19,9 @@ const props = defineProps<{
   people: readonly OfficePerson[]
   /** The desk in focus, by its person's id. */
   chosen: string | null
-  title: string
-  line: string
+  /** The run's name and how far it is, over the room. Missing: they stand somewhere else. */
+  title?: string
+  line?: string
   percent?: number | null
   /** What the button for the tool window says. */
   show: string
@@ -128,7 +129,6 @@ defineExpose({
         <UiButton @click="retry">{{ t('teamUI.office.retry') }}</UiButton>
         <slot name="instead" />
       </div>
-      <slot name="below" />
       <button v-for="(p, i) in people" :key="p.id" type="button" class="m-row is-two" @click="select(i)">
         <UiRipenessDot :status="p.dot" />
         <span class="m-row__m"><span class="m-row__t">{{ names[i] }}</span><span class="m-row__s">{{ p.activity }}</span></span>
@@ -148,17 +148,15 @@ defineExpose({
       </div>
       <div class="office__heading" :class="{ closer: zoom > 110 }">
         <UiButton v-if="member >= 0" size="sm" @click="reset"><ArrowLeft />{{ t('teamUI.office.desks') }}</UiButton>
-        <div v-else class="office__info">
+        <div v-else-if="title" class="office__info">
           <h1 class="m-h1 m-cut" :title="title">{{ title }}</h1>
           <div class="m-small m-second m-cut" :title="line">{{ line }}</div>
           <div v-if="percent != null" class="office__track" role="progressbar" :aria-label="t('orchestrator.brief.title')" :aria-valuenow="percent">
             <div :style="{ width: percent + '%' }" />
           </div>
         </div>
-        <slot name="below" />
       </div>
       <div class="office__tools office__options">
-        <slot name="options" />
         <UiIconButton :label="t(tags ? 'teamUI.office.hideTags' : 'teamUI.office.tags')" :active="tags" @click="tags = !tags"><Tags /></UiIconButton>
         <UiIconButton :label="ws.toolPanel === 'run' && !ws.focusMode ? hide : show" @click="ws.toggleTool('run')"><UsersRound /></UiIconButton>
         <UiIconButton :label="t(ws.focusMode ? 'teamUI.office.unfocus' : 'teamUI.office.focus')" @click="ws.toggleFocusMode()"><Minimize v-if="ws.focusMode" /><Maximize v-else /></UiIconButton>

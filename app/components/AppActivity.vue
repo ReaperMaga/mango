@@ -13,7 +13,7 @@ import UiRipenessDot from '~/components/ui/RipenessDot.vue'
 
 /**
  * What waits for the person, in every project: chats with an approval or a question, and runs that need them. A run of
- * slices opens its page, where that stands at the top; one of the earlier kind opens the dialog of its decisions.
+ * slices opens its page, whose box asks it; one of the earlier kind opens the dialog of its decisions.
  * One thing opens at once; several open a list first. Nothing is shown while nothing waits.
  */
 const { t } = useI18n()

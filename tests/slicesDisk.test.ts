@@ -12,7 +12,7 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFile
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { runGit, sliceOperation, type RunGit } from '../app/coordinator/sliceDisk.ts'
-import type { DiskOps, Gathered, OpName, OpRequest } from '../app/slices/contract.ts'
+import { LIMITS, type DiskOps, type Gathered, type OpName, type OpRequest } from '../app/slices/contract.ts'
 import type { Folder } from '../app/types/slices.ts'
 
 // Nobody's own Git settings.
@@ -85,6 +85,79 @@ const twice = async <T>(f: () => Promise<T>) => {
   return first
 }
 const data = (p: Project) => join(p.root, '.git', 'mango-slices', readdirSync(join(p.root, '.git', 'mango-slices'))[0]!)
+
+/* ---------- the review rules ---------- */
+
+describe('the review rules', side, () => {
+  const rules = async (p: Project) => (await p.op('rules', {})).text
+
+  test('as they are in the project folder now, committed or not', async (t) => {
+    const p = repo(t)
+    assert.equal(await rules(p), '')
+    put(p.root, { 'REVIEW.md': '\ufeff# Rules\r\n\r\n- Größe zählt\r\n' })
+    assert.equal(await twice(() => rules(p)), '# Rules\n\n- Größe zählt')
+    assert.equal((await p.op('look', {})).dirty, 0, 'a run sees them')
+    p.commit({ 'REVIEW.md': '- Two\n' })
+    put(p.root, { 'REVIEW.md': '- Three\n', 'src/REVIEW.md': 'x' })
+    assert.equal(await rules(p), '- Three')
+    assert.equal((await p.op('look', {})).dirty, 1, 'only that one is meant')
+    assert.ok(!existsSync(join(p.root, '.git', 'mango-slices')))
+    // An agent's copy does not count.
+    const f = await p.open()
+    put(f.path, { 'REVIEW.md': '- Mine\n' })
+    assert.equal(await rules(p), '- Three')
+    rmSync(join(p.root, 'REVIEW.md'))
+    assert.equal(await rules(p), '')
+  })
+
+  test('of a project in a subfolder', async (t) => {
+    const p = repo(t, { 'web/a.txt': 'x\n' }, 'web')
+    put(p.root, { 'REVIEW.md': 'outside', 'web/REVIEW.md': 'inside' })
+    assert.equal(await rules(p), 'inside')
+    assert.equal((await p.op('look', {})).dirty, 1)
+  })
+
+  test('cut at the end of a line', async (t) => {
+    const p = repo(t)
+    const row = `- ${'ü'.repeat(97)}\n`
+    put(p.root, { 'REVIEW.md': row.repeat(3000) })
+    const text = await rules(p)
+    assert.equal(text, row.repeat(LIMITS.rules / 100).trimEnd())
+    put(p.root, { 'REVIEW.md': '€'.repeat(100_000) })
+    assert.equal(await rules(p), '€'.repeat(LIMITS.rules))
+    put(p.root, { 'REVIEW.md': `x${'😀'.repeat(50_000)}` })
+    assert.equal(await rules(p), `x${'😀'.repeat(LIMITS.rules / 2 - 1)}`, 'no half character')
+    put(p.root, { 'REVIEW.md': 'x'.repeat(LIMITS.rules) })
+    assert.equal((await rules(p)).length, LIMITS.rules)
+    // A title above one endless line is not all there is.
+    put(p.root, { 'REVIEW.md': `# Rules\n\n${'x'.repeat(LIMITS.rules)}` })
+    assert.equal(await rules(p), `# Rules\n\n${'x'.repeat(LIMITS.rules - 9)}`)
+  })
+
+  test('what is no text, no file or none of the project is none', { skip: windows }, async (t) => {
+    const p = repo(t)
+    const file = join(p.root, 'REVIEW.md')
+    for (const bytes of [Buffer.from([0x89, 0x50, 0xff, 0xfe]), Buffer.from('a\0b'), Buffer.from('- Rule\n', 'utf16le')]) {
+      writeFileSync(file, bytes)
+      assert.equal(await rules(p), '')
+    }
+    rmSync(file)
+    mkdirSync(file)
+    assert.equal(await rules(p), '')
+    rmSync(file, { recursive: true })
+    execFileSync('mkfifo', [file])
+    assert.equal(await rules(p), '')
+    rmSync(file)
+    put(p.root, { 'docs/rules.md': 'linked', '.env': 'A=1' })
+    writeFileSync(join(p.parent, 'secret.md'), 'secret')
+    for (const [to, text] of [['docs/rules.md', 'linked'], ['../secret.md', ''], [join(p.parent, 'secret.md'), ''], ['.env', ''], ['.git/config', ''], ['nowhere', ''], ['REVIEW.md', '']] as const) {
+      symlinkSync(to, file)
+      assert.equal(await rules(p), text, to)
+      unlinkSync(file)
+    }
+    await assert.rejects(sliceOperation(join(p.parent, 'gone'), { op: 'rules', run: RUN }), /does not exist any more/)
+  })
+})
 
 /* ---------- look and begin ---------- */
 
@@ -443,6 +516,22 @@ describe('gather, restore, revert and seal', side, () => {
     const then = change(await p.gather())
     assert.deepEqual([then.tree, then.onto], [first.tree, tip])
     assert.match(p.git('show', then.shown), /^-theirs$/m)
+  })
+
+  test('a reviewer\'s copy can show what changed since the last review, and what landed in between', async (t) => {
+    const p = repo(t, { 'web/x.txt': 'x\n' }, 'web')
+    const f = await p.open()
+    put(f.path, { 'x.txt': 'first\n', 'y.txt': 'y\n' })
+    const first = change(await p.gather())
+    put(f.path, { 'x.txt': 'second\n' })
+    const second = change(await p.gather())
+    p.commit({ 'other.txt': 'theirs\n' })
+    const third = change(await p.gather())
+    await p.op('restore', { place: 's', commit: third.commit })
+    const shows = (a: string, b: string) => sh(f.path, 'diff', '--name-only', a, b).split('\n').filter(Boolean)
+    assert.match(sh(f.path, 'diff', first.tree, second.tree), /^-first$[^]*^\+second$/m)
+    assert.deepEqual(shows(first.tree, second.tree), ['web/x.txt'])
+    assert.deepEqual([shows(second.tree, third.tree), second.onto === third.onto], [['other.txt'], false])
   })
 
   test('a conflict without markers is settled by staging or changing the file', async (t) => {

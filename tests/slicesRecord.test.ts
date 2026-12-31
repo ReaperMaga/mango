@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { applyGathered } from '../app/slices/apply.ts'
 import { freeId, LIMITS } from '../app/slices/contract.ts'
 import {
-  breakCircles, clean, commandOf, commandProblem, commandRunOf, dependents, log, makeId, newRun, openFindings, restoreRun, touch, waitsFor, waitingWords,
+  breakCircles, HINTS, clean, commandOf, commandProblem, commandRunOf, dependents, log, makeId, newRun, openFindings, refusedIn, restoreRun, touch, waitsFor, waitingWords,
 } from '../app/slices/record.ts'
 import { Bench, claude, copy, heavy, ran, settings } from './slicesFakes.ts'
 
@@ -150,4 +150,36 @@ test('what the person let pass, took out and saw replaced is kept', () => {
   saved.notes[0] = { id: 'n1', at: 1, by: 'planner', text: 'For one that is gone.', slice: 'gone' }
   assert.equal(restoreRun(saved)!.notes[0]!.back, true)
   assert.deepEqual(waitingWords(restoreRun(saved)!).map(n => n.id), ['n1'])
+})
+
+test('what a slice brings, suggested rules and what may stay are kept, as far as they can be read', () => {
+  const run = copy(bench().run)
+  assert.deepEqual([run.hints, run.leftAt, run.slices[0]!.brings], [undefined, undefined, undefined], 'an older build has none')
+  run.slices[0]!.brings = 'Customers pay faster.'
+  run.leftAt = 7
+  run.hints = [{ id: 'h', text: 'Old settings still work', why: 'Found twice.', answer: 'no' }, { id: 'h-2', text: 'Money is never rounded' }]
+  run.refused = ['Names are short']
+  assert.deepEqual(restoreRun(run), run)
+  // The project's next run knows what the person did not want.
+  const next = newRun({ id: 'o-next', projectPath: run.projectPath, settings: run.settings, refused: refusedIn(run) }, 1)
+  assert.deepEqual(next.refused, ['Names are short', 'Old settings still work'])
+  assert.deepEqual([restoreRun(next), refusedIn(next), refusedIn(undefined)], [next, next.refused, []])
+  assert.equal('refused' in newRun({ id: 'o-next', projectPath: run.projectPath, settings: run.settings, refused: [] }, 1), false)
+  Object.assign(run.slices[0]!, { brings: `a\nb ${'x'.repeat(500)}` })
+  Object.assign(run, { leftAt: 'x', refused: [7, null, 'Say\u200b it\u{e0061}', ' '], hints: [null, { id: '../x', text: 'A' }, { id: 'a' }, { id: 'a', text: 'long '.repeat(99), answer: 'maybe', why: 7 }, { id: 'a', text: 'twice' }, ...Array.from({ length: 9 }, (_, i) => ({ id: `b${i}`, text: 'B' }))] })
+  const read = restoreRun(run)!
+  assert.match(read.slices[0]!.brings!, /^a b x+…$/)
+  assert.equal(read.slices[0]!.brings!.length, LIMITS.brings)
+  assert.equal(read.leftAt, undefined)
+  assert.deepEqual(read.refused, ['Say it'], 'nothing in it that nobody sees')
+  assert.equal(read.hints!.length, HINTS - 1, 'as many as may be, each once')
+  assert.deepEqual(Object.keys(read.hints![0]!), ['id', 'text'])
+  assert.equal(read.hints![0]!.text.length, LIMITS.rule)
+})
+
+test('who said that a finding is none is kept only with that', () => {
+  const run = copy(bench().run)
+  const [f] = run.slices[0]!.reviews[0]!.findings
+  const by = (state: string, who: unknown) => { Object.assign(f!, { state, by: who }); return restoreRun(copy(run))!.slices[0]!.reviews[0]!.findings[0]!.by }
+  assert.deepEqual([by('dismissed', 'person'), by('dismissed', 'reviewer'), by('dismissed', 'x'), by('dismissed', undefined), by('fixed', 'person')], ['person', 'reviewer', undefined, undefined, undefined])
 })

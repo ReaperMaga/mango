@@ -11,9 +11,10 @@ import { call } from '~/composables/useBackend'
 import { envOf } from '~/utils/envShared'
 
 /**
- * The one box of a run's page, the same as the chat's: Enter sends as it does there, files are picked, pasted and
- * dropped, and speech becomes text. Where the run is sits above the text (`status`), whom or what it is for at the left
- * of the controls (`left`), what sends it at the right (`send`).
+ * The one box of a run's page: Enter sends as it does in a chat, files are picked, pasted and dropped, and speech becomes
+ * text. What it is about sits above the text (`status`), what sends it at the right (`send`). `tall` is the box of a new goal,
+ * with its controls (`left`) in a row under the text. Otherwise it is one row, where what can be pressed instead of writing
+ * (`answers`) stands at the end, or under it where there is no room.
  */
 const props = defineProps<{
   projectPath: string
@@ -23,6 +24,8 @@ const props = defineProps<{
   tall?: boolean
   disabled?: boolean
   maxlength?: number
+  /** Files cannot go with these words. */
+  noFiles?: boolean
 }>()
 const text = defineModel<string>({ required: true })
 const files = defineModel<Attachment[]>('attachments', { required: true })
@@ -40,7 +43,7 @@ const remote = envOf(props.projectPath)
 const { pending, failed, retry, attachError, fileInput, dropping, pick, onFileInput, onPaste, removeAttachment } =
   useAttachmentInput(files, field, zone, {
     retryable: true,
-    disabled: () => !!props.disabled,
+    disabled: () => !!props.disabled || !!props.noFiles,
     async prepare(file) {
       if (!remote) return file
       return { ...file, path: await call('attachment_put_remote', { ...remote, path: file.path }) }
@@ -56,6 +59,8 @@ onMounted(() => {
 })
 
 const focus = () => area.value?.focus()
+/** Where a field does not grow by itself. */
+const grow = CSS.supports('field-sizing', 'content') ? undefined : 10
 defineExpose({ focus })
 
 /* ---------- dictation ---------- */
@@ -80,7 +85,9 @@ const { phase, seconds, level, error, toggle, cancel } = useDictation(insert, va
 const speaking = computed(() => phase.value !== 'idle' || loading.value)
 const bars = computed(() => Array.from({ length: 5 }, (_, i) => level.value * 5 > i))
 watch(phase, v => { if (v === 'idle') live.value = '' })
-watch(() => speaking.value || !!pending.value.length, v => { busy.value = v }, { flush: 'sync' })
+const coming = () => speaking.value || !!pending.value.length
+/* It ends only once the words are in the text: until then they are for whom they were spoken for. */
+watch(coming, (on) => { if (on) busy.value = true; else queueMicrotask(() => { busy.value = coming() }) }, { flush: 'sync' })
 let request = 0
 function leave() {
   request++
@@ -116,11 +123,11 @@ function key(e: KeyboardEvent) {
 </script>
 
 <template>
-  <div ref="zone" class="m-comp sc" :class="{ 'is-dropping': dropping, 'is-tall': tall }" :data-own-escape="speaking || undefined" @keydown="key">
+  <div ref="zone" class="m-comp sc" :class="[tall ? 'is-tall' : 'is-one', { 'is-dropping': dropping && !noFiles, 'has-answers': $slots.answers }]" :data-own-escape="speaking || undefined" @keydown="key">
     <slot name="status" />
     <ChatAttachmentList v-if="files.length || pending.length" class="sc__files" :attachments="files" :pending="pending" :removable="!disabled" @remove="removeAttachment" />
-    <p v-if="dropping" class="sc__drop" aria-hidden="true">{{ t('chat.composer.drop') }}</p>
-    <UiTextarea ref="area" v-model="text" class="sc__box" :rows="1" :maxlength="maxlength" :disabled="disabled" spellcheck="true" :aria-label="label" :placeholder="placeholder" @paste="onPaste" />
+    <p v-if="dropping && !noFiles" class="sc__drop" aria-hidden="true">{{ t('chat.composer.drop') }}</p>
+    <UiTextarea ref="area" v-model="text" class="sc__box" :rows="1" :grow="grow" :maxlength="maxlength" :readonly="disabled" spellcheck="true" :aria-label="label" :placeholder="placeholder" @paste="onPaste" />
     <p v-if="live" class="sc__line m-quiet">{{ live }}</p>
     <p v-if="attachError || failed.length" class="sc__line m-small is-fail" role="alert">
       <span class="m-grow">{{ attachError || failed.map(j => j.name).join(', ') }}</span>
@@ -131,7 +138,8 @@ function key(e: KeyboardEvent) {
       <span class="m-grow">{{ error }}</span>
       <UiButton size="sm" variant="ghost" @click="ws.openSettings('voice')">{{ t('setupUI.voice') }}</UiButton>
     </p>
-    <div class="m-comp__c">
+    <!-- The keyboard stays in the text while one of these is clicked. The menus of a new goal see to that themselves. -->
+    <div class="m-comp__c" @mousedown="(e) => { if (!tall) e.preventDefault() }">
       <slot name="left" />
       <div class="sc__voice m-small m-quiet" role="status" aria-live="polite">
         <template v-if="phase === 'recording'">
@@ -143,10 +151,11 @@ function key(e: KeyboardEvent) {
         <span v-else-if="maxlength && text.length > maxlength * 0.9" class="tabular">{{ text.length.toLocaleString(formatLocale()) }} / {{ maxlength.toLocaleString(formatLocale()) }}</span>
       </div>
       <UiIconButton v-if="speaking" :label="t('common.actions.cancel')" shortcut="Esc" @click="discard"><X /></UiIconButton>
-      <UiIconButton v-else :label="t('chat.composer.attach')" :disabled="disabled" @click="pick"><Paperclip /></UiIconButton>
+      <UiIconButton v-else-if="!noFiles" :label="t('chat.composer.attach')" :disabled="disabled" @click="pick"><Paperclip /></UiIconButton>
       <UiIconButton :label="t(speaking ? 'chat.composer.stopTranscribe' : 'chat.composer.dictate')" :shortcut="modLabel() + '+Shift+Space'" :active="speaking" :disabled="disabled || loading || phase === 'transcribing'" @click="dictate"><Square v-if="speaking" /><Mic v-else /></UiIconButton>
       <slot name="send" />
     </div>
+    <div v-if="$slots.answers" class="sc__answers"><slot name="answers" /></div>
   </div>
 </template>
 
@@ -156,6 +165,21 @@ function key(e: KeyboardEvent) {
 .sc .sc__box { display: block; padding: 0; border: 0; border-radius: 0; background: none; }
 .sc__box :deep(textarea) { field-sizing: content; min-height: 38px; max-height: 240px; }
 .is-tall .sc__box :deep(textarea) { min-height: 104px; max-height: 44vh; }
+/* One row: the text, its controls, the answers. What is said about them goes under it. */
+.sc.is-one { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; }
+.is-one > * { grid-column: 1 / -1; min-width: 0; }
+.is-one > .sc__box { grid-column: 1; }
+.is-one .sc__box :deep(textarea) { min-height: 48px; padding: 13px 8px 13px 23px; }
+.is-one .sc__box :deep(textarea:placeholder-shown), .is-one .sc__box :deep(textarea::placeholder) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.is-one > .m-comp__c { grid-column: 2; order: 1; height: 48px; padding: 0 9px 0 0; }
+.is-one > .sc__answers { grid-column: 3; order: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; min-height: 48px; padding: 0 9px 0 0; }
+.is-one.has-answers > .m-comp__c { padding-right: 8px; }
+.is-one > .sc__line { order: 2; padding-bottom: 8px; }
+@container box (max-width: 600px) {
+  .has-answers .sc__box :deep(textarea) { min-height: 42px; padding-block: 12px 8px; }
+  .has-answers > .m-comp__c { height: 42px; padding: 4px 9px 0 0; }
+  .is-one > .sc__answers { grid-column: 1 / -1; min-height: 0; padding: 3px 9px 9px 23px; }
+}
 @container box (max-width: 400px) { .is-tall .m-comp__c { flex-wrap: wrap; justify-content: flex-end; height: auto; padding-bottom: 7px; } }
 .sc__files { padding: 12px 23px 0; }
 .sc__line { display: flex; align-items: center; gap: 8px; margin: 0; padding: 4px 11px 4px 23px; white-space: pre-wrap; overflow-wrap: anywhere; }

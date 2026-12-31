@@ -7,7 +7,8 @@ import { useOrchestrator } from '~/stores/orchestrator'
 import { useSlices } from '~/stores/slices'
 import { openOrchestrator, useOrchestratorWords } from '~/composables/orchestratorWords'
 import { openRun, runLine, sliceAsking, steerRun } from '~/composables/projectRun'
-import { factsOf, needsOf } from '~/slices/view'
+import { questionsOf } from '~/slices/questions'
+import { factsOf } from '~/slices/view'
 import { plain } from '~/slices/words'
 import { useNow } from '~/utils/time'
 
@@ -23,17 +24,19 @@ const state = computed(() => run.value && stateText(runState(run.value, stats.va
 /* ---------- a run of slices ---------- */
 const slices = useSlices()
 const now = useNow(30_000)
-const { need } = useSliceWords(() => props.thread.projectPath)
+const { facts, question } = useSliceWords(() => props.thread.projectPath)
 const sliced = computed(() => {
   const own = linkedRun(props.thread, slices.byId(props.runId))
   if (!own) return null
-  const { checks, proven } = factsOf(own, now.value)
   const line = runLine({ kind: 'slices', run: own }, now.value)
-  const first = needsOf(own, sliceAsking(own)).find(n => !n.quiet)
+  // What it asks says that it waits. What goes on by itself, or is over, its line says.
+  const asks = questionsOf(own, { asking: sliceAsking(own) }).find(q => q.what.code !== 'done' && q.what.code !== 'paused' && !(q.what.code === 'need' && q.what.need.quiet))
+  const says = asks && question(asks, now.value)
   return {
     run: own, line,
-    second: [line.text, checks ? t('slices.fact.proven', { proven, n: checks }) : ''].filter(Boolean).join(' · '),
-    needs: first ? [first.title, plain(need(first, now.value).said)].filter(Boolean).join(': ') : '',
+    // The page's own facts, once there are some; before that and at rest, where it is.
+    second: (own.status === 'running' && facts(factsOf(own, now.value))) || line.text,
+    asks: says ? { title: says.title, said: plain(says.said) } : null,
   }
 })
 const problem = ref('')
@@ -52,7 +55,7 @@ async function pause() {
         <div class="m-second" :class="sliced.line.tone" role="status">{{ sliced.second }}</div>
       </div>
     </div>
-    <p v-if="sliced.needs" class="chat-run__in">{{ sliced.needs }}</p>
+    <p v-if="sliced.asks" class="chat-run__in"><strong>{{ sliced.asks.title }}</strong> {{ sliced.asks.said }}</p>
     <p v-if="problem || slices.trouble[runId]" class="chat-run__in is-fail" role="alert">{{ problem || slices.trouble[runId] }}</p>
     <div class="chat-run__actions">
       <UiButton size="sm" @click="openRun({ kind: 'slices', run: sliced.run })">{{ sliced.line.draft ? t('agents.orch.review') : t('orchestrator.open') }}</UiButton>

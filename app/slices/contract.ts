@@ -57,6 +57,7 @@ export const LIMITS = {
   /** Characters. A command is one line. */
   command: 1000,
   title: 90,
+  brings: 160,
   checkText: 240,
   brief: 6000,
   said: 1500,
@@ -65,6 +66,10 @@ export const LIMITS = {
   findings: 20,
   words: 20_000,
   pictures: 6,
+  /** Of the project's `REVIEW.md` that agents get, of one rule, and how many rules one last look may suggest. */
+  rules: 8000,
+  rule: 200,
+  hints: 2,
 
   /** How long a command may take, and getting a copy ready. */
   commandMs: 15 * MINUTE,
@@ -85,6 +90,14 @@ export const LIMITS = {
   events: 400,
   notes: 200,
 } as const
+
+/* ---------- the review rules ---------- */
+
+/**
+ * The project's own rules for its reviews, in the project folder: the person writes them, there or in Mango, and every
+ * review follows them as they are at that moment, committed or not. No agent changes the file unless the goal asks for it.
+ */
+export const RULES_FILE = 'REVIEW.md'
 
 /* ---------- places and chats ---------- */
 
@@ -195,7 +208,7 @@ export interface Look {
   /** Null: a commit is checked out, not a branch. */
   branch: string | null
   commit: string | null
-  /** Files with changes that are not committed: a run does not see them. */
+  /** Files with changes that are not committed: a run does not see them. Not the review rules, which it reads there. */
   dirty: number
 }
 
@@ -226,6 +239,8 @@ export type Landed =
 export interface DiskOps {
   /** Changes nothing. */
   look: { args: Record<never, never>; result: Look }
+  /** The review rules as they are in the project folder now (`RULES_FILE`), cut to `LIMITS.rules`. Empty: there are none. */
+  rules: { args: Record<never, never>; result: { text: string } }
   /** Where slices land: the branch that is checked out, or `branch`, made from it and checked out in the project folder. */
   begin: { args: { branch: string | null }; result: { branch: string; start: string } }
   /** A copy at the tip of `branch`, on a branch of its own. The one there is, when it was made before. */

@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import { LIMITS } from '~/slices/contract'
-import { newRun } from '~/slices/record'
+import { newRun, refusedIn } from '~/slices/record'
 import { branchFrom } from '~/slices/view'
 import type { AgentId, Attachment } from '~/types/chat'
 import type { Choice, SliceRun, SliceSettings } from '~/types/slices'
@@ -54,7 +54,7 @@ export function settingsOf(draft: SliceDraft, { builder: usual, agents, models, 
 /** The record that is handed over. */
 export const runFrom = (id: string, path: string, draft: SliceDraft, settings: SliceSettings, last: SliceRun | undefined, now: number): SliceRun => newRun({
   id, projectPath: path, goal: draft.goal.trim(), attachments: draft.attachments, settings,
-  setup: last?.setup, project: last?.project.filter(p => p.state !== 'broken').map(p => p.command),
+  setup: last?.setup, project: last?.project.filter(p => p.state !== 'broken').map(p => p.command), refused: refusedIn(last),
 }, now)
 
 /** A draft from whatever was saved. */

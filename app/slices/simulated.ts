@@ -73,6 +73,8 @@ export interface Simulation {
   branch?: string
   /** The plan, instead of one made from the goal. */
   plan?: SimulatedPlan
+  /** The project's review rules, as they are when they are asked for. */
+  rules?(): string
   /** What the look at the whole result says, by round. */
   last?(round: number): LastReply | undefined
   /** What goes wrong in a builder's turn, instead of what the preview shows. `turn` is its builder's `tries.turns`. */
@@ -422,24 +424,24 @@ function planFor(run: SliceRun, random: () => number): SimulatedPlan {
   const test = (id: string) => `pnpm test tests/${id}.test.ts`
   return {
     title: capital(it),
-    said: `This plan is simulated. It has five slices, each of which leaves the project working. First the ${it} is stored, then the rest is built on it.`,
+    said: `In this simulated plan the ${it} is kept first, and the rest is built on it.`,
     setup: 'pnpm install',
     project: ['pnpm typecheck', 'pnpm test'],
     checks: [
       { id: 'still-builds', text: 'The project still builds', command: 'pnpm build', already: true },
       { id: 'is-kept', text: `The ${it} is still there after a restart`, command: test('is-kept') },
-      { id: 'whole-way', text: `The ${it} works from the first step to the last`, command: test('whole-way') },
+      { id: 'whole-way', text: `The ${it} works from start to end`, command: test('whole-way') },
       { id: 'only-once', text: 'Doing it twice by mistake counts once', command: test('only-once') },
-      { id: 'says-why', text: 'Wrong input is refused with a reason a person understands', command: test('says-why') },
+      { id: 'says-why', text: 'Wrong input is refused, and it says why', command: test('says-why') },
       { id: 'reads-well', text: `The ${it} is easy to read in a small window`, command: null },
       { id: 'comes-back', text: 'A lost connection loses nothing', command: test('comes-back') },
     ],
     slices: [
-      { id: 'store', title: `Store the ${it}`, brief: `Add what is needed to keep the ${it}, with a test that reads it back.`, checks: ['is-kept'], after: [] },
-      { id: 'main-way', title: `Use the ${it}`, brief: `Build the main way through the ${it}, from start to end. A second click must not do it twice.`, checks: ['whole-way', 'only-once'], after: ['store'] },
-      { id: 'input', title: 'Check what is entered', brief: 'Refuse wrong input before anything is saved, and say what is wrong next to the field.', checks: ['says-why'], after: ['store'] },
-      { id: 'overview', title: `Show the ${it}`, brief: `One page that shows the ${it}, also in a small window and when there is nothing yet.`, checks: ['reads-well'], after: [] },
-      { id: 'offline', title: 'Go on after a lost connection', brief: 'Keep what was not sent and send it once the connection is back.', checks: ['comes-back'], after: ['main-way'] },
+      { id: 'store', title: `Store the ${it}`, brings: 'Nothing is lost when you close it.', brief: `Add what is needed to keep the ${it}, with a test that reads it back.`, checks: ['is-kept'], after: [] },
+      { id: 'main-way', title: `Use the ${it}`, brings: `You can use the ${it} from start to end.`, brief: `Build the main way through the ${it}, from start to end. A second click must not do it twice.`, checks: ['whole-way', 'only-once'], after: ['store'] },
+      { id: 'input', title: 'Check what is entered', brings: 'You see at once what is wrong and why.', brief: 'Refuse wrong input before anything is saved, and say what is wrong next to the field.', checks: ['says-why'], after: ['store'] },
+      { id: 'overview', title: `Show the ${it}`, brings: 'You see everything on one page.', brief: `One page that shows the ${it}, also in a small window and when there is nothing yet.`, checks: ['reads-well'], after: [] },
+      { id: 'offline', title: 'Go on after a lost connection', brings: 'A bad connection costs you nothing.', brief: 'Keep what was not sent and send it once the connection is back.', checks: ['comes-back'], after: ['main-way'] },
     ],
     questions: random() < 0.5 ? [{ id: 'where', text: `Where should the ${it} be reached from?`, options: ['The start page', 'The settings'], assumed: 'The start page' }] : [],
   }
@@ -450,7 +452,7 @@ function planOf(run: SliceRun): SimulatedPlan {
   return {
     title: run.title, said: run.plan?.said ?? '', setup: run.setup, project: run.project.map(p => p.command), questions: [],
     checks: run.checks.map(({ id, text, command, already }) => ({ id, text, command, ...(already ? { already } : {}) })),
-    slices: run.slices.map(({ id, title, brief, checks, after }) => ({ id, title, brief, checks, after })),
+    slices: run.slices.map(({ id, title, brings, brief, checks, after }) => ({ id, title, ...(brings ? { brings } : {}), brief, checks, after })),
   }
 }
 
@@ -467,7 +469,7 @@ function askedFor(run: SliceRun): { checks: PlannedCheck[]; slices: PlannedSlice
   const title = capital(words.replace(/\s+/g, ' ').slice(0, 60).trim())
   return {
     checks: [{ id, text: `Done as you asked: ${title}`, command: `pnpm test tests/${id}.test.ts` }],
-    slices: [{ id, title, brief: `The person asked for this: ${words.slice(0, 2000)}`, checks: [id], after: [] }],
+    slices: [{ id, title, brings: 'You get what you asked for.', brief: `The person asked for this: ${words.slice(0, 2000)}`, checks: [id], after: [] }],
   }
 }
 
@@ -634,8 +636,12 @@ export function simulatedDriver(run: SliceRun, options: Simulation = {}): Driver
   }
 
   function last(): string {
-    const { said, checks, slices } = options.last?.((run.last?.rounds ?? 0) + 1) ?? { said: `The ${subjectOf(run.goal)} works from start to end, and the parts fit together.`, checks: [], slices: [] }
-    return say('I looked at the whole result.', 'mango-last', { summary: said, checks: checks.map(planned), slices })
+    const { said, checks, slices, rules = [] } = options.last?.((run.last?.rounds ?? 0) + 1) ?? {
+      said: `The ${subjectOf(run.goal)} works from start to end, and the parts fit together.`, checks: [], slices: [],
+      // Only what a review has found is worth a rule.
+      ...(run.slices.some(s => s.reviews.some(r => r.findings.length)) ? { rules: [{ text: 'Doing the same thing twice at once counts once', why: 'A review found this, and it was fixed late.' }] } : {}),
+    }
+    return say('I looked at the whole result.', 'mango-last', { summary: said, checks: checks.map(planned), slices, rules })
   }
 
   function reply(job: TurnJob, wrong: Flaw[]): string {
@@ -706,6 +712,7 @@ export function simulatedDriver(run: SliceRun, options: Simulation = {}): Driver
   /** The disk's own calls: short, and done at one moment. */
   const calls: { [K in Exclude<OpName, 'run'>]: (args: DiskOps[K]['args']) => DiskOps[K]['result'] } = {
     look: () => disk.look(),
+    rules: () => ({ text: options.rules?.() ?? '' }),
     begin: a => disk.begin(a.branch),
     open: a => disk.open(a.place, a.branch),
     gather: a => disk.gather(a.place, a.branch, a.message),
@@ -729,7 +736,8 @@ export function simulatedDriver(run: SliceRun, options: Simulation = {}): Driver
       const detail = name === 'run' ? (args as DiskOps['run']['args']).command : name === 'land' ? (args as DiskOps['land']['args']).commit : undefined
       return call({ what: name, place, detail }, async () => {
         if (name === 'run') return await runCommand(args as DiskOps['run']['args'], signal) as never
-        await pass(name === 'open' ? between(400, 1200) : between(50, 250))
+        // Reading a file takes no time worth showing.
+        if (name !== 'rules') await pass(name === 'open' ? between(400, 1200) : between(50, 250))
         return (calls[name as Exclude<OpName, 'run'>] as (a: unknown) => never)(args)
       })
     },

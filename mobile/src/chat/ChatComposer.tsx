@@ -26,6 +26,15 @@ export interface ChatComposerProps {
   draftOnly?: boolean
   /** What stands in the bar instead of the model and the permissions (who reads it, and when). Commands are the chat's: `/` lists none here, and a message needs words. */
   controls?: ReactNode
+  /**
+   * The box of a run of slices: one row while nothing is written, without a bar of controls. `answers`: what can be pressed
+   * instead of writing; they stand under the field, in the place of send. `mute`: only they are there, and no field. `meant`
+   * lets a press on the field's buttons through, which come to stand where an answer was. Commands are as with `controls`;
+   * files may go without words.
+   */
+  compact?: { answers?: ReactNode; mute?: boolean; meant: (press: () => void) => () => void }
+  /** The field took the keyboard, or gave it back. */
+  onFocused?: (on: boolean) => void
   /** Nothing can be sent now, but one can go on writing. */
   blocked?: boolean
   /** Counted up to put the caret in the field. */
@@ -103,7 +112,10 @@ export function ChatComposer(props: ChatComposerProps) {
   const selection = useRef<{ start: number; end: number } | null>(null)
   const dictation = useDictation({ value, onChangeText, onSend: props.draftOnly ? () => {} : onSend, selection: () => selection.current })
   useEffect(() => { props.onRecording?.(dictation.busy) }, [dictation.busy, props.onRecording])
-  const own = props.controls !== undefined
+  const { compact } = props
+  const own = props.controls !== undefined || !!compact
+  /** Everything on the field's own line: once there are words, they have its whole width. */
+  const inline = !!compact && !dictation.busy && !value
   const listening = dictation.phase === 'listening' || dictation.phase === 'starting'
   const input = useRef<TextInputInstance>(null)
   const focusAt = useRef(props.focus)
@@ -135,7 +147,7 @@ export function ChatComposer(props: ChatComposerProps) {
   const shownModel = modelName(catalog.label, tr)
   const files = props.attachments ?? []
   const uploading = files.some(f => f.state === 'uploading')
-  const canSend = !disabled && !props.blocked && !uploading && (!!value.trim() || !own && files.some(f => f.state === 'ready'))
+  const canSend = !disabled && !props.blocked && !uploading && (!!value.trim() || (!own || !!compact) && files.some(f => f.state === 'ready'))
   // A command always waits for the turn to end and runs on its own.
   const steer = running && steers && !isCommand(value)
   const placeholder = dictation.busy
@@ -164,10 +176,47 @@ export function ChatComposer(props: ChatComposerProps) {
     else router.push(settingsHref('voice'))
   }
 
+  const meant = compact?.meant ?? ((press: () => void) => press)
+  const attach = !dictation.busy && props.onAttach
+    ? <IconButton icon={Paperclip} label={tr('m.composer.attachFiles')} disabled={disabled} onPress={meant(props.onAttach)} />
+    : null
+  const mic = disabled
+    ? null
+    : dictation.phase === 'stopping'
+      ? <View style={s.target}><Spinner label={micLabel} /></View>
+      : (
+          <IconButton
+            icon={listening ? Square : Mic}
+            label={micLabel}
+            active={listening}
+            edge={props.draftOnly ? 'end' : undefined}
+            disabled={dictation.phase === 'starting'}
+            onPress={meant(dictation.toggle)}
+          />
+        )
+  const sender = props.draftOnly
+    ? null
+    : (
+        <Pressable
+          onPress={meant(send)}
+          disabled={!canSend}
+          accessibilityRole="button"
+          accessibilityLabel={tr(steer ? 'chat.queue.steer' : running ? 'chat.composer.queue' : 'chat.composer.send')}
+          accessibilityState={{ disabled: !canSend }}
+          style={s.target}
+        >
+          {({ pressed }) => (
+            <View style={[s.send, canSend && s.sendOn, canSend && pressed && s.sendPressed]}>
+              <ArrowUp size={icon.size} strokeWidth={icon.stroke} color={sendInk} />
+            </View>
+          )}
+        </Pressable>
+      )
+
   return (
     <>
       {query !== null ? <ChatCommandMenu matches={matches} query={query} agentName={name} onPick={pickCommand} /> : null}
-      <ComposerBox focused={focused}>
+      <ComposerBox focused={focused} style={compact && s.shrink}>
         {props.status}
         {notice
           ? (
@@ -188,93 +237,70 @@ export function ChatComposer(props: ChatComposerProps) {
               </ScrollView>
             )
           : null}
-        <TextInput
-          ref={input}
-          value={value}
-          onChangeText={onChangeText}
-          placeholder={placeholder}
-          placeholderTextColor={t.colors.fgSubtle}
-          selectionColor={t.colors.accent}
-          cursorColor={t.colors.accent}
-          keyboardAppearance={t.dark ? 'dark' : 'light'}
-          multiline
-          editable={!disabled && !dictation.busy}
-          autoFocus={autoFocus}
-          maxFontSizeMultiplier={1.4}
-          accessibilityLabel={placeholder}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
-          onSelectionChange={(e) => { selection.current = e.nativeEvent.selection }}
-          style={[s.input, Platform.OS === 'web' && s.web]}
-        />
-        <View style={s.bar}>
-          {dictation.busy
-            ? (
-                <>
-                  <IconButton icon={X} edge="start" label={tr('chat.composer.discard')} onPress={dictation.discard} />
-                  <Recording phase={dictation.phase} seconds={dictation.seconds} level={dictation.levels ? dictation.level : null} simulated={dictation.kind === 'simulated'} />
-                </>
-              )
-            : props.draftOnly
-              ? null
-              : own
-                ? <View style={s.words}>{props.controls}</View>
-              : (
-                  <View style={s.words}>
-                    <TextButton
-                      label={shownModel}
-                      a11y={`${name}: ${shownModel}${effortText ? `, ${tr('chat.effort.is', { level: effortText })}` : ''}`}
-                      onPress={() => setSheet('model')}
-                      disabled={!onModelChange && !onEffortChange}
-                    />
-                    <TextButton
-                      label={PERMISSION_MODES[mode].label}
-                      a11y={tr('chat.composer.permissions', { mode: PERMISSION_MODES[mode].label })}
-                      onPress={() => setSheet('mode')}
-                      disabled={!onModeChange}
-                    />
-                  </View>
-                )}
-          <View style={s.tools}>
-            {short && !dictation.busy ? <ContextButton usage={short} agentName={name} onPress={props.onContext!} /> : null}
-            {!dictation.busy && props.onAttach
-              ? <IconButton icon={Paperclip} label={tr('m.composer.attachFiles')} disabled={disabled} onPress={props.onAttach} />
-              : null}
-            {disabled
-              ? null
-              : dictation.phase === 'stopping'
-                ? <View style={s.target}><Spinner label={micLabel} /></View>
-                : (
-                    <IconButton
-                      icon={listening ? Square : Mic}
-                      label={micLabel}
-                      active={listening}
-                      edge={props.draftOnly ? 'end' : undefined}
-                      disabled={dictation.phase === 'starting'}
-                      onPress={dictation.toggle}
-                    />
-                  )}
-            {running && onStop ? <Button label={tr('chat.stop')} size="sm" haptic="medium" onPress={onStop} /> : null}
-            {props.draftOnly
-              ? null
-              : (
-                  <Pressable
-                    onPress={send}
-                    disabled={!canSend}
-                    accessibilityRole="button"
-                    accessibilityLabel={tr(steer ? 'chat.queue.steer' : running ? 'chat.composer.queue' : 'chat.composer.send')}
-                    accessibilityState={{ disabled: !canSend }}
-                    style={s.target}
-                  >
-                    {({ pressed }) => (
-                      <View style={[s.send, canSend && s.sendOn, canSend && pressed && s.sendPressed]}>
-                        <ArrowUp size={icon.size} strokeWidth={icon.stroke} color={sendInk} />
-                      </View>
-                    )}
-                  </Pressable>
-                )}
+        {compact?.mute ? null : (
+          <View style={inline && s.inline}>
+            <TextInput
+              ref={input}
+              value={value}
+              onChangeText={onChangeText}
+              placeholder={placeholder}
+              placeholderTextColor={t.colors.fgSubtle}
+              selectionColor={t.colors.accent}
+              cursorColor={t.colors.accent}
+              keyboardAppearance={t.dark ? 'dark' : 'light'}
+              multiline
+              editable={!disabled && !dictation.busy}
+              autoFocus={autoFocus}
+              maxFontSizeMultiplier={1.4}
+              accessibilityLabel={placeholder}
+              onFocus={() => { setFocused(true); props.onFocused?.(true) }}
+              onBlur={() => { setFocused(false); props.onFocused?.(false) }}
+              onSelectionChange={(e) => { selection.current = e.nativeEvent.selection }}
+              style={[s.input, compact && s.oneLine, inline && s.grow, Platform.OS === 'web' && s.web]}
+            />
+            {inline ? <View style={s.tools}>{attach}{mic}{compact.answers ? null : sender}</View> : null}
           </View>
-        </View>
+        )}
+        {inline
+          ? compact.answers ? <View style={[s.answers, compact.mute && s.alone]}>{compact.answers}</View> : null
+          : (
+              <View style={s.bar}>
+                {dictation.busy
+                  ? (
+                      <>
+                        <IconButton icon={X} edge="start" label={tr('chat.composer.discard')} onPress={dictation.discard} />
+                        <Recording phase={dictation.phase} seconds={dictation.seconds} level={dictation.levels ? dictation.level : null} simulated={dictation.kind === 'simulated'} />
+                      </>
+                    )
+                  : props.draftOnly || compact
+                    ? null
+                    : own
+                      ? <View style={s.words}>{props.controls}</View>
+                    : (
+                        <View style={s.words}>
+                          <TextButton
+                            label={shownModel}
+                            a11y={`${name}: ${shownModel}${effortText ? `, ${tr('chat.effort.is', { level: effortText })}` : ''}`}
+                            onPress={() => setSheet('model')}
+                            disabled={!onModelChange && !onEffortChange}
+                          />
+                          <TextButton
+                            label={PERMISSION_MODES[mode].label}
+                            a11y={tr('chat.composer.permissions', { mode: PERMISSION_MODES[mode].label })}
+                            onPress={() => setSheet('mode')}
+                            disabled={!onModeChange}
+                          />
+                        </View>
+                      )}
+                <View style={s.tools}>
+                  {short && !dictation.busy ? <ContextButton usage={short} agentName={name} onPress={props.onContext!} /> : null}
+                  {attach}
+                  {mic}
+                  {running && onStop ? <Button label={tr('chat.stop')} size="sm" haptic="medium" onPress={onStop} /> : null}
+                  {sender}
+                </View>
+              </View>
+            )}
       </ComposerBox>
 
       {props.draftOnly || own
@@ -416,6 +442,11 @@ const useStyles = makeStyles(t => ({
     color: t.colors.fg,
     textAlignVertical: 'top',
   },
+  oneLine: { minHeight: height.row, paddingTop: (height.row - t.type.chat.lineHeight) / 2, paddingBottom: (height.row - t.type.chat.lineHeight) / 2 },
+  grow: { flex: 1, minWidth: 0 },
+  inline: { flexDirection: 'row', alignItems: 'flex-start', paddingRight: COMPOSER_PAD },
+  answers: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: space[2], paddingHorizontal: COMPOSER_PAD, paddingBottom: COMPOSER_PAD },
+  alone: { paddingTop: COMPOSER_PAD },
   /** The browser's own focus outline: the box's line already shows focus. There the field has to be told to grow with its text. */
   web: { outlineStyle: 'solid', outlineWidth: 0, ...({ fieldSizing: 'content' } as object) },
   // The words lead and stay whole. Where they and the buttons do not fit on one line, the buttons go under them.

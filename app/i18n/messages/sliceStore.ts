@@ -24,7 +24,7 @@ const words = {
     none: ['This run has no branch yet.', 'Dieser Lauf hat noch keinen Branch.', 'У этого запуска ещё нет ветки.'],
     other: ['Switch to the branch {branch} first. It holds what this run built.', 'Wechsle zuerst auf den Branch {branch}. Dort liegt, was dieser Lauf gebaut hat.', 'Сначала перейдите на ветку {branch}: там результат этого запуска.'],
     base: ['Mango found no main branch to open the pull request into.', 'Mango hat keinen Hauptbranch gefunden, in den der Pull Request gehen kann.', 'Mango не нашёл основную ветку для pull request.'],
-    same: ['This run landed on {branch} itself, so there is nothing to open a pull request from.', 'Dieser Lauf ist direkt auf {branch} gelandet. Es gibt also nichts für einen Pull Request.', 'Этот запуск принят прямо в {branch}, поэтому открывать pull request не из чего.'],
+    same: ['This run built on {branch} itself, so there is nothing to open a pull request from.', 'Dieser Lauf hat direkt auf {branch} gebaut. Es gibt also nichts für einen Pull Request.', 'Этот запуск работал прямо в {branch}, поэтому открывать pull request не из чего.'],
   },
   chat: {
     readOnly: ['This chat belongs to a run and is only to read.', 'Dieser Chat gehört zu einem Lauf und ist nur zum Lesen.', 'Этот чат относится к запуску, его можно только читать.'],

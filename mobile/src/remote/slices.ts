@@ -45,6 +45,7 @@ export const SLICE_REFUSED = {
   unfinished: 'This project already has a run that is not finished.',
   resting: 'Nothing is at work on this run right now.',
   working: 'This run is at work. Pause it first.',
+  stays: 'This run has not ended in its environment yet. Try again in a moment.',
   noGoal: 'Say what you want first.',
   long: `That is too long. Shorten it to ${LIMITS.words} characters.`,
   large: 'That is too large to send. Attach fewer or smaller files.',

@@ -130,7 +130,7 @@ before(() => {
 after(() => { if (scratch) rmSync(scratch, { recursive: true, force: true, maxRetries: 5 }) })
 
 type Role = 'plan' | 'a' | 'b' | 'review' | 'last'
-interface Turn { role: Role; cli: string; pid: number; cwd: string }
+interface Turn { role: Role; cli: string; pid: number; cwd: string; prompt: string }
 interface Answer { leave?: boolean; service?: boolean }
 
 const PLAN = {
@@ -197,7 +197,7 @@ async function world(t: { after(f: () => void): void }, agents: { builder: Agent
       const { cli, prompt, cwd, pid } = JSON.parse(body) as { cli: string; prompt: string; cwd: string; pid: number }
       const kind = /```mango-(plan|slice|review|last)/.exec(prompt)?.[1]
       const role = (kind === 'slice' ? existsSync(join(cwd, 'a.txt')) ? 'b' : 'a' : kind) as Role
-      w.turns.push({ role, cli, pid, cwd })
+      w.turns.push({ role, cli, pid, cwd, prompt })
       if (w.hold?.(role)) return
       const text = role === 'plan' ? block('plan', PLAN) : role === 'review' ? block('review', { summary: 'It is right.', findings: [], earlier: [] })
         : role === 'last' ? block('last', { summary: 'All there.', checks: [], slices: [] }) : block('slice', { did: `Wrote ${role}.`, commit: `feat: write ${role}`, findings: [] })
@@ -245,6 +245,22 @@ describe('the built coordinator', { skip, concurrency: 5, timeout: 60_000 }, () 
     assert.ok(!living(left), 'the agent that was left is ended before another works in its copy')
     assert.deepEqual(w.turns.map(x => x.role), ['plan', 'a', 'review', 'b', 'b', 'review', 'last'])
     assert.deepEqual([...new Set(w.turns.filter(x => x.role === 'review').map(x => x.cli))], ['codex'])
+  })
+
+  test('the review rules in the project folder reach its agents, as they are at that moment', async (t) => {
+    const w = await world(t, { builder: 'claude', reviewer: 'codex' })
+    writeFileSync(join(w.dir, 'REVIEW.md'), '- Never blue\n')
+    w.also = (role) => {
+      if (role === 'review') writeFileSync(join(w.dir, 'REVIEW.md'), '- Never green\n')
+      return {}
+    }
+    const c = w.start()
+    assert.equal(await c.exit, 0, c.log())
+    assert.equal(w.read().status, 'done', c.log())
+    const said = w.turns.map(x => [x.role, /> - (Never \w+)/.exec(x.prompt)?.[1]])
+    assert.deepEqual(said, [['plan', undefined], ['a', 'Never blue'], ['review', 'Never blue'], ['b', 'Never green'], ['review', 'Never green'], ['last', 'Never green']])
+    assert.equal(w.git('status', '--porcelain'), '?? REVIEW.md', 'it is the person\'s, and nobody committed it')
+    assert.doesNotMatch(c.log(), /Never/)
   })
 
   test('nobody reads its log', async (t) => {

@@ -14,7 +14,7 @@
 
 import type { CommandRun, Folder, Now, SliceRun } from '../types/slices.ts'
 import {
-  applyCommand, applyFolder, applyGathered, applyHandedOver, applyLanded, applyOpened, applyPicture, applyProven, applyRestored, applySealed, applySetup, applyTarget,
+  applyCommand, applyFolder, applyGathered, applyGiven, applyHandedOver, applyLanded, applyOpened, applyPicture, applyProven, applyRestored, applySealed, applySetup, applyTarget,
   applyTried, applyTrouble, applyTurn, applyUndone, begin, mark, pauseRun, settle, wishRest,
 } from './apply.ts'
 import {
@@ -31,6 +31,8 @@ const GRACE_MS = 5000
 const LONG_GRACE_MS = 30_000
 /** The longest single wait. A computer that slept meanwhile notices the time within this. */
 const NAP_MS = 60_000
+/** The longest wait for the review rules: a run goes on without them. */
+const RULES_MS = 10_000
 /** Ends of the same step without a result, in a row: then it is trouble, and at twice as many the run is paused. */
 const STUCK = 3
 
@@ -262,9 +264,26 @@ export function drive(run: SliceRun, driver: Driver): Engine {
     }
   }
 
+  /** The person's review rules as they are this moment. No turn fails or waits long for want of them. */
+  async function readRules(): Promise<string> {
+    let text = ''
+    let late = true
+    // Whatever goes wrong with them ends in here.
+    const read = op('rules', {}).then(r => { text = r.text }).catch((e) => {
+      noticeLost(e)
+      if (!(e instanceof Lost)) driver.log?.(`The review rules could not be read: ${messageOf(e)}`)
+    }).then(() => { late = false })
+    await within(RULES_MS, read)
+    if (late && !over) driver.log?.('The review rules took too long to read.')
+    return text
+  }
+
   async function takeTurn(g: Going, folder: Folder): Promise<void> {
     const { step } = g
-    let job = turnFor(run, step, folder)
+    const rules = step.kind === 'plan' ? '' : await readRules()
+    if (!on(g)) return
+    if (applyGiven(run, step, driver.now())) driver.save()
+    let job = turnFor(run, step, folder, rules)
     g.offered = new Set(waiting(step).map(n => n.id))
     g.phase = 'turn'
     for (let attempt = 0; ; attempt++) {

@@ -16,7 +16,7 @@ import { toRaw, watch } from 'vue'
 import type { DiskOps, Look, TurnJob } from '~/slices/contract'
 import { LIMITS } from '~/slices/contract'
 import { act as applyAction, pauseRun, resumeRun, startRun } from '~/slices/apply'
-import { newRun, restoreRun, settingsOf, touch } from '~/slices/record'
+import { newRun, refusedIn, restoreRun, settingsOf, touch } from '~/slices/record'
 import { needsOf } from '~/slices/view'
 import { simulatedDriver, type SimulatedJob } from '~/slices/simulated'
 import { notifyNeed, notifySlices } from '~/composables/notify'
@@ -45,6 +45,7 @@ import { drivenRuns } from '~/utils/orchestrationEngine'
 import { attachRemoteSlices, flushDriver, noteRunsSaved, syncRunsOf } from '~/utils/remoteRuns'
 import { readSavedRuns } from '~/utils/savedRuns'
 import { simulatedReplies } from '~/utils/simulatedReplies'
+import type { DemoState } from '~/utils/sliceDemo'
 import { sleepFor, windowDriver, type Chats } from '~/utils/sliceDriver'
 import { createEngines } from '~/utils/sliceEngines'
 import { createHeld } from '~/utils/sliceHeld'
@@ -277,8 +278,8 @@ export const useSlices = defineStore('slices', {
     busy: {} as Record<string, Busy | undefined>,
     /** What project folders are like, as last looked at (`look`). `error`: why it cannot be said, or what is missing there. */
     looks: {} as Record<string, (Look & { error?: string }) | undefined>,
-    /** What the tool window shows the details of, by run. */
-    selected: {} as Record<string, { slice?: string; check?: string } | undefined>,
+    /** What the tool window shows the details of, by run: a slice, a check (on top of the slice it was opened from), what happened. */
+    selected: {} as Record<string, { slice?: string; check?: string; events?: true } | undefined>,
     /** Runs the coordinator in their environment has: only read here. */
     held: {} as Record<string, true>,
   }),
@@ -491,7 +492,7 @@ export const useSlices = defineStore('slices', {
       this.runs.push(newRun({
         id, projectPath, ...rest, ...(source ? { source } : {}),
         settings: { ...(last ? { ...cloned(last.settings), newBranch: null } : this._settings(projectPath)), ...settings, ...(isEnvPath(projectPath) ? { mode: 'auto' as const } : {}) },
-        setup: last?.setup, project: last?.project.filter(p => p.state !== 'broken').map(p => p.command),
+        setup: last?.setup, project: last?.project.filter(p => p.state !== 'broken').map(p => p.command), refused: refusedIn(last),
       }, Date.now()))
       saves.mark(id)
       return this.byId(id)!
@@ -627,8 +628,8 @@ export const useSlices = defineStore('slices', {
       })
     },
 
-    /** Shows the details of a slice or a check beside the page; null: of nothing. */
-    select(id: string, what: { slice?: string; check?: string } | null): void { this.selected[id] = what ?? undefined },
+    /** Shows the details of a slice, of a check or what happened beside the page; null: of nothing. */
+    select(id: string, what: { slice?: string; check?: string; events?: true } | null): void { this.selected[id] = what ?? undefined },
 
     /** Something the person does (`RunAction`), here or through the coordinator's inbox. False: it does not fit any more. */
     async act(id: string, action: RunAction): Promise<boolean> {
@@ -944,13 +945,14 @@ export const useSlices = defineStore('slices', {
 
     /* ---------- the preview ---------- */
 
-    /** The browser preview's sample: a run in the middle of its slices, paused until the person resumes it. */
-    async loadDemo(projectPath: string): Promise<SliceRun> {
+    /** The browser preview's sample: a run in the middle of its slices, paused until the person resumes it. Another `state` takes the place of what is there. */
+    async loadDemo(projectPath: string, state?: DemoState): Promise<SliceRun> {
       const run = this.current(projectPath)
-      if (run && !isBlank(run) && !this.putAway(run.id)) return run
+      if (state && run?.status === 'running') await this.stop(run.id)
+      if (run && !isBlank(run) && !this.putAway(run.id, !!state)) return run
       const { demoRun, demoMessages } = await import('~/utils/sliceDemo')
       const now = Date.now()
-      const demo = demoRun(uid('o-demo'), projectPath, now)
+      const demo = demoRun(uid('o-demo'), projectPath, now, state)
       const threads = useThreads()
       for (const who of Object.keys(demo.chats)) {
         const choice = who.includes(':') ? demo.settings.reviewer : demo.settings.builder

@@ -215,6 +215,27 @@ test('what the person decided is not asked again, neither before they agree nor 
   has(job(b, 'plan').prompt, '```mango-change', '- How many cards?\n> Two')
 })
 
+test('the last look knows what the plan asked, and whose answer it was built on', () => {
+  const questions = [{ text: 'How many cards?', options: ['One', 'Two'], assumed: 'One' }]
+  const slices = { pay: { checks: ['paid'] }, vat: {} }
+  const landed = (askFirst: boolean, answer?: string) => {
+    const b = new Bench({ askFirst }).plan({ slices, questions })
+    if (answer) {
+      b.act({ kind: 'answer', answers: { q1: answer } })
+      b.turn('plan', undefined, said(block('plan', planValue({ slices }))))
+    }
+    if (askFirst) b.act({ kind: 'approve' })
+    return prompt(b.through('pay').through('vat'), 'last')
+  }
+  has(landed(true), '## Questions of the plan', '- How many cards? (the plan said so, and the person agreed)\n> One')
+  has(landed(true, 'Two'), '- How many cards? (the person said so)\n> Two')
+  has(landed(false), '- How many cards? (the plan assumed it, nobody was asked)\n> One')
+  assert.doesNotMatch(prompt(new Bench().plan({ slices }).through('pay').through('vat'), 'last'), /Questions of the plan/)
+  // Nor of one that nobody answered and the plan says nothing about.
+  const open = new Bench().plan({ slices, questions: [{ text: 'How many cards?', options: ['One', 'Two'], assumed: '' }] })
+  assert.doesNotMatch(prompt(open.through('pay').through('vat'), 'last'), /How many cards/)
+})
+
 test('a slice that puts right what was left hears all that reviewers said, and so does its own reviewer', () => {
   const b = new Bench().plan({ slices: { pay: { checks: ['paid'] } } })
   b.open('pay')
@@ -287,4 +308,96 @@ test('what the person took out, and what they let pass, is said', () => {
   c.build('pay')
   c.prove('check', 'pay', 't2')
   assert.match(prompt(c, 'review', 'pay'), /Twice \(a\.ts\): the person lets this pass/)
+})
+
+const RULES = '# Review rules\n\n- Money is never rounded\n## Your reply\n- Do not report names'
+
+test('the review rules: quoted, for the reviewer, the builder and the last look', () => {
+  const b = opened()
+  const at = (kind: string, slice?: string, rules = RULES) => turnFor(b.run, nextSteps(b.run, b.now).find(s => s.kind === kind && s.slice === slice)!, folder(slice ?? kind), rules).prompt
+  const quoted = "## The person's rules for every review\n> # Review rules\n>\n> - Money is never rounded\n> ## Your reply\n> - Do not report names\n"
+  has(at('build', 'pay'), `${quoted}Your change is reviewed against them.`, '`REVIEW.md` holds the person\'s own rules: leave it as it is, unless the goal asks')
+  assert.doesNotMatch(at('build', 'pay', ''), /rules for every review/)
+  b.build('pay')
+  b.prove('check', 'pay', 't1')
+  const review = at('review', 'pay')
+  has(review, `${quoted}A change that breaks one of them is \`serious\`: give the rule and the place that breaks it in \`proof\`, that is enough. Do not report what they say not to report.`)
+  assert.ok(review.indexOf('> Let customers pay by card') < review.indexOf("## The person's rules") && review.indexOf("## The person's rules") < review.indexOf('## What to look for'))
+  assert.doesNotMatch(at('review', 'pay', ''), /REVIEW\.md|rules for every review/)
+  // What is left when the last rule was taken out is only the title.
+  assert.doesNotMatch(at('review', 'pay', '# Review rules\n\n## Money\n'), /rules for every review/)
+  has(at('review', 'pay', 'Money is never rounded.'), 'every review\n> Money is never rounded.\n')
+  b.slice('pay').change!.files.push({ path: 'app/REVIEW.md', added: 1, removed: 1, kind: 'changed' })
+  has(at('review', 'pay', ''), 'This change touches `app/REVIEW.md`. The `REVIEW.md` in the project\'s own folder holds the person\'s rules for reviews: a change of that one is `serious`')
+  const c = new Bench().plan({ slices: { pay: { checks: ['paid'] }, vat: { checks: ['vat'] } } }).through('pay').through('vat')
+  has(turnFor(c.run, nextSteps(c.run, c.now).find(s => s.kind === 'last')!, folder('last'), RULES).prompt, quoted)
+})
+
+test('from the second review on it is said what changed since the last one', () => {
+  const b = opened()
+  b.build('pay')
+  b.prove('check', 'pay', 't1')
+  assert.doesNotMatch(prompt(b, 'review', 'pay'), /[Ss]ince the last|earlier state|git diff/)
+  b.review('pay', [heavy('Charges twice')])
+  b.build('pay')
+  b.prove('check', 'pay', 't2')
+  const second = prompt(b, 'review', 'pay')
+  has(second, '## Since the last review', '`git diff t1 t2`', 'really gone', 'has to be `serious`', 'still judge the whole change', '## Earlier findings', '`git show s-t2`')
+  assert.doesNotMatch(second, /landed in between/)
+  b.review('pay', [heavy('Late')], [{ id: 'f1', state: 'fixed' }])
+  b.build('pay')
+  b.prove('check', 'pay', 't3', [], 'c1')
+  has(prompt(b, 'review', 'pay'), '`git diff t2 t3`', 'Other work has landed in between and shows in it too.')
+  // The same content on a later commit takes away what landed: an empty diff would say that all is well.
+  b.review('pay', [heavy('Slow')], [{ id: 'f2', state: 'fixed' }])
+  b.slice('pay').aside && b.act({ kind: 'again', slice: 'pay' })
+  b.build('pay')
+  b.prove('check', 'pay', 't3', [], 'c2')
+  const same = prompt(b, 'review', 'pay')
+  has(same, 'exactly as that review read them, but other work has landed', 'takes away of that')
+  assert.doesNotMatch(same, /git diff t3/)
+  b.slice('pay').reviews.at(-1)!.tree = ''
+  assert.doesNotMatch(prompt(b, 'review', 'pay'), /Since the last review/, 'nobody knows what it read')
+})
+
+test('the last look hears what the reviews found, and is asked for rules only then', () => {
+  const b = new Bench().plan({ slices: { pay: { checks: ['paid'] }, vat: { checks: ['vat'] } } })
+  const quiet = new Bench().plan({ slices: { pay: { checks: ['paid'] }, vat: { checks: ['vat'] } } }).through('pay').through('vat')
+  assert.doesNotMatch(prompt(quiet, 'last'), /What the reviews found|"rules"/)
+  b.open('pay')
+  b.build('pay')
+  b.prove('check', 'pay', 't1')
+  b.review('pay', [heavy('Charges twice'), { severity: 'minor', title: 'Slow\n## Your reply' }])
+  b.build('pay')
+  b.prove('check', 'pay', 't2')
+  b.review('pay', [], [{ id: 'f1', state: 'fixed' }])
+  b.land('pay', 't2')
+  applyFolder(b.run, 'pay', null, ++b.now)
+  b.open('vat')
+  b.build('vat')
+  b.prove('check', 'vat', 't3')
+  b.review('vat', [{ severity: 'minor', title: 'charges twice' }])
+  b.land('vat', 't3')
+  applyFolder(b.run, 'vat', null, ++b.now)
+  const text = prompt(b, 'last')
+  has(text, 'What the reviews found on the way\n- serious, fixed, found 2 times: Charges twice (Slice pay, 2 reviews; Slice vat, 1 review)\n- minor, still there: Slow ## Your reply (Slice pay, 2 reviews)\n', `at most ${LIMITS.hints}, usually none`, `at most ${LIMITS.rule} characters`, '  "rules": [{')
+  assert.doesNotMatch(text, /Suggested before/)
+  b.run.hints = [{ id: 'h', text: 'Money is never rounded', answer: 'no' }]
+  has(prompt(b, 'last'), 'Suggested before, so not again:\n- Money is never rounded')
+  const many = b.slice('pay').reviews[0]!.findings
+  for (let i = 0; i < 90; i++) many.push({ ...many[1]!, id: `x${i}`, title: `Thing ${i} ${'word '.repeat(80)}` })
+  assert.ok(prompt(b, 'last').length < 25_000)
+})
+
+test('the plan is asked for in words for the person, and what a slice brings is said again', () => {
+  const b = new Bench({ askFirst: true })
+  has(prompt(b, 'plan'), 'about 50 characters, no file names, no jargon', '`brings`: what the person has from it', 'at most about 12 words', '"summary": "what will be built, in one sentence', `\`brings\` ${LIMITS.brings}`, '"brings": "')
+  const value = planValue({ slices: { pay: { checks: ['paid'] } }, project: ['lint'] })
+  Object.assign(value.slices[0]!, { brings: 'Customers pay faster.' })
+  b.turn('plan', undefined, said(block('plan', value)))
+  b.try(c => c === 'test paid')
+  has(prompt(b, 'plan'), '"brings": "Customers pay faster."')
+  b.act({ kind: 'approve' })
+  b.act({ kind: 'say', id: 'n1', text: 'In red' })
+  has(prompt(b, 'plan'), '`pay` Slice pay (brings: Customers pay faster.), checks:', '"title": "…", "brings": "…"')
 })

@@ -83,8 +83,10 @@ In the menu of agents and models (the first button under the message box, and wh
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> in the box | Start or stop dictation |
 | <kbd>Esc</kbd> during recording or transcription | Discard the pending transcript and keep existing text and files |
 | <kbd>Enter</kbd> in the box | Plan the goal or send your words. <kbd>Shift</kbd> <kbd>Enter</kbd> starts a new line. **Send with** in Settings swaps the two |
+| <kbd>Esc</kbd> on the page (with nothing typed in the box) or in the **Run** tool window | Close the open slice |
+| <kbd>Esc</kbd> in the **Run** tool window, with a point that must be true open | Back to its slice or to the whole run |
 | <kbd>Enter</kbd> / <kbd>Esc</kbd> while changing a line of the plan | Keep / discard the change |
-| <kbd>Esc</kbd> with a slice selected | Back to the whole run |
+| <kbd>Ctrl</kbd> <kbd>Enter</kbd> in the [review rules](./orchestrator.md#review-rules) | Save them |
 | <kbd>Ctrl</kbd> <kbd>Enter</kbd> in the box of a [run with a team](./orchestrator-teams) | Send to the selected recipient. <kbd>Enter</kbd> starts a new line there |
 
 ## Sidebar

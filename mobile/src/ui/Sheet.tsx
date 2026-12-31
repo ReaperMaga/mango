@@ -151,7 +151,7 @@ function Head({ title, action, onClose, closeLabel }: { title?: string; action?:
   const tr = useT()
   return (
     <View style={s.head}>
-      <Text variant="chat" numberOfLines={1} style={s.title} accessibilityRole="header">{title ?? ''}</Text>
+      <Text variant="chat" numberOfLines={action ? 2 : 1} style={s.title} accessibilityRole="header">{title ?? ''}</Text>
       {action ? <View>{action}</View> : null}
       <IconButton icon={X} label={closeLabel ?? tr('common.actions.close')} edge="end" onPress={onClose} />
     </View>

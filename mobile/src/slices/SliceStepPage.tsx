@@ -1,40 +1,53 @@
 import { useState, type ReactNode } from 'react'
 import { View } from 'react-native'
 import { Stack, useRouter, type Href } from 'expo-router'
-import { ChevronDown, ChevronRight } from 'lucide-react-native'
+import { ChevronDown, ChevronRight, Ellipsis } from 'lucide-react-native'
 import type { Note } from '~/types/slices'
-import { checkDetail, outputOf, runDetail, shownPath, sliceDetail, type CommandRow, type FindingRow, type SliceCheck } from '~/slices/detail'
+import { brokenOn, checkDetail, outputOf, partsOf, ranOn, runDetail, shownPath, sliceDetail, type CommandRow, type FindingRow, type SliceChat, type SliceCheck, type SliceDetail, type SlicePart } from '~/slices/detail'
+import { mendable } from '~/slices/record'
 import { AGENTS } from '~/types/chat'
-import type { Button as SliceButton, Dot, To } from '~/slices/view'
+import { checkTrouble, stageOf, underOf, type CheckRow, type Dot } from '~/slices/view'
 import { plain } from '~/slices/words'
 import { baseName } from '~/utils/paths'
 import type { SliceTeam } from '@/remote/slices'
 import { questionText } from '@/run/problem'
 import { RunBody } from '@/run/RunBody'
-import { Attached, Count, Head, Report } from '@/run/step/parts'
+import { Attached, Head } from '@/run/step/parts'
 import type { TeamState } from '@/run/useTeam'
 import { makeStyles, space, useTheme } from '@/theme'
-import { AgentIcon, Banner, Button, ButtonRow, edge, EmptyState, icon, ListRow, ListSection, RipenessDot, Text } from '@/ui'
+import { AgentIcon, Banner, Button, edge, EmptyState, icon, IconButton, ListRow, ListSection, RipenessDot, Text } from '@/ui'
 import { Folded, Inset, SaidText, SliceRowView, TONES } from './parts'
-import { SliceNeeds } from './SliceNeeds'
+import { SliceDock } from './SliceDock'
+import { SliceScreen } from './SlicePage'
 import { SliceSheets } from './SliceSheets'
+import { stepOffers } from './StepMenu'
 import { useSliceView, type SliceView } from './useSliceView'
 
-/** What stands behind a slice (`<id>`), something that must be true (`check:<id>`) or the whole run (`run`), from `~/slices/detail`. */
+/**
+ * What stands behind a slice (`<id>`), something that must be true (`check:<id>`), the whole run (`run`), and what happened
+ * (`events`), from `~/slices/detail`. A slice has the run's box at its foot, about itself; a check only while it is asked about.
+ */
 export function SliceStepPage({ state, team, step }: { state: TeamState; team: SliceTeam; step: string }) {
-  const v = useSliceView(state, team, true)
-  const s = useStyles()
+  const v = useSliceView(state, team, step)
+  const { run } = v
   const { t } = v.words
   const check = step.startsWith('check:') ? step.slice(6) : null
+  const slice = run.slices.find(x => x.id === step)
+  const dock = !run.archived && (slice || v.question || v.begun) ? <SliceDock v={v} /> : null
   return (
-    <View style={s.page}>
-      <Stack.Screen options={{ title: t(step === 'run' ? 'slices.side.run' : check === null ? 'm.slices.detail' : 'slices.mustBeTrue') }} />
-      <RunBody foot onRefresh={state.reload}>
-        {v.error ? <Banner tone="error" message={questionText(v.error, t)} onDismiss={v.dismiss} /> : null}
-        {step === 'run' ? <Whole v={v} /> : check === null ? <Slice v={v} id={step} /> : <Check v={v} id={check} />}
+    <SliceScreen dock={dock}>
+      <Stack.Screen
+        options={{
+          title: t(step === 'run' ? 'slices.side.run' : step === 'events' ? 'slices.menu.happened' : check === null ? 'm.slices.detail' : 'slices.mustBeTrue'),
+          headerRight: stepOffers(v) ? () => <IconButton icon={Ellipsis} label={t('slices.more')} onPress={() => v.setSheet({ kind: 'more' })} /> : undefined,
+        }}
+      />
+      <RunBody foot={!dock} onRefresh={state.reload}>
+        {v.error && !dock ? <Banner tone="error" message={questionText(v.error, t)} onDismiss={v.dismiss} /> : null}
+        {step === 'run' ? <Whole v={v} /> : step === 'events' ? <Events v={v} /> : check === null ? <Slice v={v} id={step} /> : <Check v={v} id={check} />}
       </RunBody>
       <SliceSheets v={v} />
-    </View>
+    </SliceScreen>
   )
 }
 
@@ -44,44 +57,90 @@ const Gone = ({ v }: { v: SliceView }) => <EmptyState title={v.words.t('m.slices
 
 function Slice({ v, id }: { v: SliceView; id: string }) {
   const { run, words, now } = v
-  const { t, ago } = words
+  const { t } = words
   const d = sliceDetail(run, id)
   if (!d) return <Gone v={v} />
-  const needs = v.needs.filter(n => n.slice === id && n.what.code !== 'look')
-  // What is said above with its own buttons is not offered twice.
-  const buttons = needs.length ? [] : d.buttons.filter(b => b.does.do !== 'chat')
-  const reviewed = d.reviewed && d.findings.length === 0 ? `${words.event({ at: 0, event: { at: 0, kind: 'reviewed' }, title: d.title })} · ${ago(d.reviewed.at, now)}` : ''
+  const chats = d.chats.filter(c => v.chat(c.who))
+  const parts = partsOf(d, chats.length)
+  const under = underOf(run, d.row)
   return (
     <>
-      <Head title={d.title} under={plain(words.row(d.row, now))} status={d.row.dot} />
-      <SliceNeeds v={v} needs={needs} titled={false} />
-      <Actions v={v} buttons={buttons} />
-
-      <Report title={t('slices.side.did')} text={d.did} path={v.path} />
-      <Shown title={t('slices.side.pictures')}>{d.pictures.length ? <Attached files={d.pictures} path={v.path} /> : null}</Shown>
-
+      <Head title={d.title} under={under?.code === 'brings' ? under.text : plain(words.row(d.row, now))} status={d.row.dot} />
+      {d.problems.length ? <ListSection title={t('slices.side.problems')}><Findings v={v} d={d} rows={d.problems} /></ListSection> : null}
       {d.checks.length ? <ListSection title={t('slices.mustBeTrue')}>{d.checks.map(c => <Proof key={c.id} v={v} check={c} />)}</ListSection> : null}
-      <Findings v={v} slice={d.id} rows={d.findings} files={d.change?.files.map(f => f.path) ?? []} commit={d.change?.commit} />
-      {reviewed ? <Text variant="caption" tone="subtle">{reviewed}</Text> : null}
-      <Change v={v} change={d.change} />
-      <Commands v={v} rows={d.commands} title={t('slices.side.commands')} />
-
-      {d.words.length ? <ListSection title={t('slices.side.said')}><Inset>{d.words.map(n => <Words key={n.id} v={v} note={n} />)}</Inset></ListSection> : null}
-      <Shown title={t('slices.side.told')}>{d.brief ? <Folded path={v.path} text={d.brief} markdown /> : null}</Shown>
-      <Chats v={v} chats={d.chats} />
+      {parts.front.length || parts.rest.length
+        ? (
+            <ListSection title={t('slices.side.more')}>
+              {parts.front.map(p => <PartRow key={p} v={v} d={d} part={p} chats={chats} />)}
+              {parts.rest.length ? <More title={t('slices.side.details')} flat>{parts.rest.map(p => <PartRow key={p} v={v} d={d} part={p} chats={chats} level={1} />)}</More> : null}
+            </ListSection>
+          )
+        : null}
     </>
   )
 }
 
-/** What can be done with it: the first beside the others, as many as there are. */
-function Actions({ v, buttons }: { v: SliceView; buttons: readonly SliceButton[] }) {
-  if (!buttons.length) return null
+/** One row of what else there is about a slice (`partsOf`), with what is behind it. */
+function PartRow({ v, d, part, chats, level = 0 }: { v: SliceView; d: SliceDetail; part: SlicePart; chats: readonly SliceChat[]; level?: number }) {
+  const { t } = v.words
+  switch (part) {
+    case 'commands': {
+      const rows = ranOn(d)
+      const failed = brokenOn(d).length
+      return <More title={t('slices.side.commands')} count={rows.length} says={failed ? t('slices.side.someFailed', { n: failed }, failed) : undefined} level={level} flat><Commands v={v} rows={rows} level={level} /></More>
+    }
+    case 'fixed': return <More title={t('slices.side.fixedBefore')} count={d.over.length} level={level} flat><Findings v={v} d={d} rows={d.over} /></More>
+    case 'files': return <More title={t('slices.side.files')} count={d.counts.files} level={level} flat><Files v={v} change={d.change} /></More>
+    case 'pictures': return <More title={t('slices.side.pictures')} count={d.pictures.length} level={level}><Attached files={d.pictures} path={v.path} /></More>
+    case 'chats': return <More title={t('slices.side.chats')} count={chats.length} level={level} flat>{chats.map(c => <ListRow key={c.who} title={t(`slices.side.${c.role}`)} level={level + 1} onPress={v.chat(c.who)} />)}</More>
+    case 'said': return <More title={t('slices.side.yours')} count={d.words.length} level={level}>{d.words.map(n => <Words key={n.id} v={v} note={n} />)}</More>
+    case 'did': return <More title={t('slices.side.did')} level={level}><Folded path={v.path} text={d.did} markdown /></More>
+    case 'told': return <More title={t('slices.side.told')} level={level}><Folded path={v.path} text={d.brief} markdown /></More>
+  }
+}
+
+/** What the reviews found, a row for each. The file of one opens as the slice changed it. */
+function Findings({ v, d, rows }: { v: SliceView; d: SliceDetail; rows: readonly FindingRow[] }) {
+  const { files = [], commit } = d.change ?? {}
+  return rows.map(r => <Finding key={`${r.round} ${r.finding.id}`} v={v} slice={d.id} row={r} commit={files.some(f => f.path === r.finding.file) ? commit : undefined} />)
+}
+
+/** A row that opens in place, with how much there is behind it. */
+function More({ title, count, says, flat = false, level = 0, children }: { title: string; count?: number; /** Instead of the count. */ says?: string; /** Its content are rows. */ flat?: boolean; level?: number; children: ReactNode }) {
+  const [on, setOn] = useState(false)
   return (
-    <ButtonRow>
-      {buttons.map(b => (
-        <Button key={b.label} size="sm" variant={b.label === 'drop' || b.label === 'undo' ? 'danger' : 'secondary'} label={v.words.button(b)} disabled={v.sending} onPress={() => v.go(b.does)} />
-      ))}
-    </ButtonRow>
+    <View>
+      <FoldRow title={title} detail={says ?? (count === undefined ? undefined : String(count))} detailTone={says ? 'error' : 'subtle'} level={level} on={on} onPress={() => setOn(!on)} />
+      {on ? flat ? children : <Inset level={level}>{children}</Inset> : null}
+    </View>
+  )
+}
+
+function FoldRow({ title, tone, subtitle, detail, detailTone, level, on, onPress }: { title: string; tone?: 'fg' | 'muted'; subtitle?: string; detail?: string; detailTone?: 'subtle' | 'error'; level?: number; on: boolean; onPress: () => void }) {
+  const theme = useTheme()
+  const s = useStyles()
+  const Fold = on ? ChevronDown : ChevronRight
+  return (
+    <ListRow
+      title={title}
+      titleLines={0}
+      titleTone={tone}
+      subtitle={subtitle}
+      subtitleLines={2}
+      accessibilityLabel={[title, subtitle, detail].filter(Boolean).join(', ')}
+      level={level}
+      accessory="none"
+      expanded={on}
+      opens={false}
+      // A press on it is one on the row, which lies under it.
+      trailing={(
+        <View pointerEvents="none" style={s.fold}>
+          {detail ? <Text variant="caption" tone={detailTone ?? 'subtle'} numberOfLines={1} tabular>{detail}</Text> : null}
+          <Fold size={icon.small} strokeWidth={icon.stroke} color={theme.colors.fgSubtle} />
+        </View>
+      )}
+      onPress={onPress}
+    />
   )
 }
 
@@ -109,11 +168,10 @@ function Proof({ v, check: c }: { v: SliceView; check: SliceCheck }) {
 
 const dotOf = (r: CommandRow): Dot => (!r.run || r.old || r.broken ? 'idle' : r.run.code === 0 && !r.run.stopped ? 'done' : 'error')
 
-function Commands({ v, rows, title }: { v: SliceView; rows: readonly CommandRow[]; title: string }) {
+function Commands({ v, rows, level }: { v: SliceView; rows: readonly CommandRow[]; level?: number }) {
   const { t, result } = v.words
-  if (!rows.length) return null
   return (
-    <ListSection title={title}>
+    <>
       {rows.map((r) => {
         const why = r.kind === 'setup' ? t('slices.edit.setup') : r.text ? t('slices.side.kept', { text: r.text }) : ''
         const dot = dotOf(r)
@@ -128,61 +186,35 @@ function Commands({ v, rows, title }: { v: SliceView; rows: readonly CommandRow[
             subtitleLines={3}
             subtitleTone={TONES[dot]}
             leading={<RipenessDot status={dot} />}
+            level={level}
             accessory="none"
             accessibilityHint={run ? t('m.slices.output') : undefined}
             onPress={run ? () => v.setSheet({ kind: 'output', title: r.command, text: outputOf(run, 0).all }) : undefined}
           />
         )
       })}
-    </ListSection>
+    </>
   )
 }
 
 /* ---------- what the review found ---------- */
 
-function Findings({ v, slice, rows, files, commit }: { v: SliceView; slice: string; rows: readonly FindingRow[]; files: readonly string[]; commit?: string }) {
-  const { t } = v.words
-  if (!rows.length) return null
-  const open = rows.filter(r => r.open)
-  return (
-    <ListSection title={t('slices.side.findings')} aside={<Count>{open.length ? open.length : t('slices.side.settled')}</Count>}>
-      {rows.map(r => <Finding key={`${r.round} ${r.finding.id}`} v={v} slice={slice} row={r} commit={r.finding.file && files.includes(r.finding.file) ? commit : undefined} />)}
-    </ListSection>
-  )
-}
-
-/** One of them: what and how bad, and behind it how it shows, what guards it, and what its builder says. */
+/** A problem by its name, and behind it how bad it is, how it shows, what guards it, and what its builder says. */
 function Finding({ v, slice, row, commit }: { v: SliceView; slice: string; row: FindingRow; commit?: string }) {
-  const { t } = v.words
+  const { t, settled } = v.words
   const s = useStyles()
-  const theme = useTheme()
   const diff = useDiff(v)
+  const [on, setOn] = useState(false)
   const f = row.finding
-  // The one that blocks is read first.
-  const [on, setOn] = useState(row.canDismiss)
   const where = f.file ? shownPath(f.file) + (f.line ? `:${f.line}` : '') : ''
-  // The person let it land with this: it is settled, but it is still there.
-  const letPass = f.state === 'accepted'
-  // Open, it has the whole path.
-  const says = [row.open || letPass ? t(`slices.side.${f.severity}`) : '', f.state === 'open' ? '' : t(`slices.side.${f.state}`), where && !on ? baseName(where) : ''].filter(Boolean).join(' · ')
-  const Fold = on ? ChevronDown : ChevronRight
+  const end = settled(row)
   return (
     <View>
-      <ListRow
-        title={f.title}
-        titleLines={0}
-        titleTone={row.open ? 'fg' : 'muted'}
-        subtitle={says}
-        leading={<RipenessDot status={!row.open && !letPass ? 'done' : row.open && f.severity === 'serious' ? 'error' : 'idle'} />}
-        accessory="none"
-        expanded={on}
-        opens={false}
-        trailing={<Fold size={icon.small} strokeWidth={icon.stroke} color={theme.colors.fgSubtle} />}
-        onPress={() => setOn(!on)}
-      />
+      <FoldRow title={f.title} tone={row.open ? 'fg' : 'muted'} subtitle={end || undefined} on={on} onPress={() => setOn(!on)} />
       {on
         ? (
             <View style={s.finding}>
+              <Text variant="caption" tone="subtle">{t(`slices.side.${f.severity}`)}</Text>
               {f.detail ? <Folded path={v.path} text={f.detail} markdown /> : null}
               {where
                 ? commit
@@ -223,18 +255,14 @@ function useDiff(v: SliceView) {
   return (hash: string, file: string) => router.push({ pathname: '/commit-diff', params: { path: v.path, hash, file } } as unknown as Href)
 }
 
-function Change({ v, change }: { v: SliceView; change: NonNullable<ReturnType<typeof sliceDetail>>['change'] }) {
+function Files({ v, change }: { v: SliceView; change: NonNullable<ReturnType<typeof sliceDetail>>['change'] }) {
   const [all, setAll] = useState(false)
   const { t } = v.words
   const diff = useDiff(v)
   if (!change) return null
-  const { files, commit } = change
+  const { files, commit, left } = change
   return (
-    <ListSection
-      title={t('slices.side.change')}
-      aside={<Count>{`+${change.added} −${change.removed}`}</Count>}
-      footer={change.left.length ? t('slices.side.left', { files: change.left.map(shownPath).join(', ') }) : undefined}
-    >
+    <>
       {(all ? files : files.slice(0, FEW)).map((f) => {
         const path = shownPath(f.path)
         const name = baseName(path) || path
@@ -256,7 +284,8 @@ function Change({ v, change }: { v: SliceView; change: NonNullable<ReturnType<ty
         )
       })}
       {!all && files.length > FEW ? <ListRow title={t('slices.side.allFiles', { n: files.length }, files.length)} accessory="none" onPress={() => setAll(true)} /> : null}
-    </ListSection>
+      {left.length ? <Inset><Text variant="caption" tone="subtle">{t('slices.side.left', { files: left.map(shownPath).join(', ') })}</Text></Inset> : null}
+    </>
   )
 }
 
@@ -270,20 +299,9 @@ function Words({ v, note }: { v: SliceView; note: Note }) {
         <Text variant="captionStrong">{t(note.by === 'person' ? 'slices.you' : 'slices.planner')}</Text>
         {` · ${note.by === 'person' && !note.taken ? t('slices.waitsToRead') : ago(note.at, v.now)}`}
       </Text>
-      <Folded path={v.path} text={note.text} markdown={note.by === 'planner'} />
+      {note.text ? <Folded path={v.path} text={note.text} markdown={note.by === 'planner'} /> : null}
       <Attached files={note.attachments} path={v.path} />
     </View>
-  )
-}
-
-function Chats({ v, chats }: { v: SliceView; chats: NonNullable<ReturnType<typeof sliceDetail>>['chats'] }) {
-  const { t } = v.words
-  const known = chats.filter(c => v.chat(c.who))
-  if (!known.length) return null
-  return (
-    <ListSection title={t('slices.side.chats')}>
-      {known.map(c => <ListRow key={c.who} title={t(`slices.side.${c.role}`)} onPress={v.chat(c.who)} />)}
-    </ListSection>
   )
 }
 
@@ -297,17 +315,16 @@ function Check({ v, id }: { v: SliceView; id: string }) {
   const { run: ran } = d
   const on = d.on === 'before' ? t('slices.side.before') : d.on === 'slice' && d.slice ? t('slices.side.onSlice', { title: d.slice.title }) : ''
   const printed = ran ? outputOf(ran, 0).all : ''
-  const to: To = { wrong: id }
-  // While it waits for the person's look, that is what the page is about.
-  const buttons = d.buttons.map(b => (b.does.do === 'write' ? { ...b, does: { do: 'write' as const, to } } : b))
+  // What can be said about it is asked in the box, with its pictures; who has said yes may still find something.
+  const doubt = v.question || v.mute ? undefined : d.buttons.find(b => b.does.do === 'write')
   return (
     <>
       <Head title={d.text} under={plain(proof(d.row, now))} status={d.row.dot} />
       {d.already ? <Text variant="bodySm" tone="muted">{t('slices.side.already')}</Text> : null}
       {d.trouble ? <Text variant="bodySm" tone="waiting">{trouble(d.trouble)}</Text> : null}
       {d.hollow ? <SaidText said={hollow(d.hollow)} tone="muted" /> : null}
-      <Shown title={t('slices.side.pictures')}>{d.pictures.length ? <Attached files={d.pictures} path={v.path} /> : null}</Shown>
-      <Actions v={v} buttons={buttons} />
+      {doubt ? <Button size="sm" label={words.button(doubt)} disabled={v.sending} onPress={() => v.go(doubt.does)} /> : null}
+      <Shown title={t('slices.side.pictures')}>{d.pictures.length && !v.question?.pictures.length ? <Attached files={d.pictures} path={v.path} /> : null}</Shown>
       {d.command
         ? (
             <ListSection title={t('slices.side.command')}>
@@ -320,7 +337,7 @@ function Check({ v, id }: { v: SliceView; id: string }) {
             </ListSection>
           )
         : null}
-      {d.slices.length ? <ListSection title={t('slices.side.makes')}>{d.slices.map(r => <SliceRowView key={r.id} v={v} row={r} />)}</ListSection> : null}
+      {d.slices.length ? <ListSection title={t('slices.side.makes')}>{d.slices.map(r => <SliceRowView key={r.id} v={v} row={r} under={underOf(run, r)} />)}</ListSection> : null}
     </>
   )
 }
@@ -328,16 +345,59 @@ function Check({ v, id }: { v: SliceView; id: string }) {
 /* ---------- the run ---------- */
 
 function Whole({ v }: { v: SliceView }) {
-  const { t, full } = v.words
+  const { run, now } = v
+  const { t, full, found, proof, trouble } = v.words
   const theme = useTheme()
-  const d = runDetail(v.run)
+  const s = useStyles()
+  const d = runDetail(run)
   const who = [['builds', d.builder], ['reviews', d.reviewer], ...(d.plannerIsBuilder ? [] : [['plans', d.planner]])] as ['builds' | 'reviews' | 'plans', typeof d.builder][]
+  const says = found({ fixed: d.found.fixed, unreal: d.found.none })
+  const isNew = (id: string) => (stageOf(run) === 'plan' && run.plan?.changed?.checks.includes(id) ? t('slices.isNew') : undefined)
+  /** In a plan that waits: what is wrong with the command that is to prove it. */
+  const wrong = (c: CheckRow) => {
+    const check = stageOf(run) === 'plan' ? run.checks.find(x => x.id === c.id) : undefined
+    const code = check && checkTrouble(check)
+    return !check ? '' : check.state === 'left-out' ? t('slices.edit.noSlice') : code ? trouble(code) : ''
+  }
   return (
     <>
       <Shown title={t('slices.side.goal')}>
         <Folded path={v.path} text={d.goal} />
         <Attached files={d.attachments} path={v.path} />
       </Shown>
+      {says || d.found.left.length
+        ? (
+            <ListSection title={t('slices.side.found')}>
+              {d.found.left.map(({ slice, row }) => <Finding key={`${slice.id} ${row.round} ${row.finding.id}`} v={v} slice={slice.id} row={row} />)}
+              {mendable(run).length && !run.archived && !v.elsewhere ? <Inset><Button size="sm" label={t('slices.button.fixIt')} disabled={v.sending} onPress={() => v.go({ do: 'mend' })} style={s.start} /></Inset> : null}
+              {says ? <Inset><Text variant="bodySm" tone="muted">{says}</Text></Inset> : null}
+            </ListSection>
+          )
+        : null}
+      {d.checks.length
+        ? (
+            <ListSection title={t('slices.mustBeTrue')}>
+              {d.checks.map((c) => {
+                const no = wrong(c)
+                return (
+                  <ListRow
+                    key={c.id}
+                    title={c.text}
+                    titleLines={0}
+                    titleMark={isNew(c.id)}
+                    subtitle={no || plain(proof(c, now))}
+                    subtitleLines={3}
+                    subtitleTone={no || c.proof.code === 'accepted' ? 'waiting' : TONES[c.dot]}
+                    leading={<RipenessDot status={c.dot} />}
+                    accessory="none"
+                    accessibilityHint={t('m.slices.opens')}
+                    onPress={() => v.open(`check:${c.id}`)}
+                  />
+                )
+              })}
+            </ListSection>
+          )
+        : null}
       <ListSection title={t('slices.side.who')}>
         {who.map(([part, c]) => (
           <ListRow key={part} title={t(`slices.side.${part}`)} subtitle={full(c, AGENTS[c.agent].name)} subtitleLines={2} leading={<AgentIcon agent={c.agent} size={icon.size} color={theme.colors.fgSubtle} />} />
@@ -345,7 +405,8 @@ function Whole({ v }: { v: SliceView }) {
         <ListRow title={t('slices.side.atOnce')} detail={String(d.atOnce)} />
         {d.target ? <ListRow title={t('slices.side.lands')} subtitle={d.target.branch} subtitleMono subtitleLines={2} /> : null}
       </ListSection>
-      <Commands v={v} rows={d.commands} title={t('slices.side.commands')} />
+      {d.commands.length ? <ListSection title={t('slices.side.commands')}><Commands v={v} rows={d.commands} /></ListSection> : null}
+      {run.plan?.settled?.length ? <ListSection title={t('slices.decided')}>{run.plan.settled.map(q => <ListRow key={q.text} title={q.text} titleLines={0} subtitle={q.answer} subtitleLines={0} />)}</ListSection> : null}
       {d.talks.length
         ? (
             <ListSection title={t('slices.side.said')}>
@@ -365,8 +426,15 @@ function Whole({ v }: { v: SliceView }) {
   )
 }
 
-const useStyles = makeStyles(t => ({
-  page: { flex: 1, backgroundColor: t.colors.bgCanvas, backgroundImage: t.paint.sheet },
-  finding: { gap: space[2], paddingLeft: edge.text, paddingRight: edge.start, paddingBottom: space[3] },
+const MOST = 100
+/** What happened, newest first. */
+function Events({ v }: { v: SliceView }) {
+  const { event, ago } = v.words
+  return <ListSection>{runDetail(v.run).events.slice(0, MOST).map((e, i) => <ListRow key={i} title={event(e)} titleTone="muted" titleLines={0} detail={ago(e.at, v.now)} />)}</ListSection>
+}
+
+const useStyles = makeStyles(() => ({
+  finding: { gap: space[2], paddingHorizontal: edge.start, paddingBottom: space[3] },
   start: { alignSelf: 'flex-start' },
+  fold: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
 }))

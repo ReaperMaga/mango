@@ -4,7 +4,7 @@ import { attachmentKind, mimeFromName } from '~/utils/attachments'
 import { demoImage } from '~/utils/demoScreens'
 import { baseName } from '~/utils/paths'
 import { mockGit, mockLoreInit, mockLoreInitInfo } from '~/composables/mockGit'
-import { mockBaseFile, mockChatImage, mockFiles } from '~/composables/mockFiles'
+import { mockBaseFile, mockChatImage, mockFiles, mockRuleIdeas } from '~/composables/mockFiles'
 import { previewRepo } from '~/utils/mockWorkflow'
 import { mockGhIssue, mockGhItem, mockGhJob, mockGhMerge, mockGhOpenItems, mockGhPrCreate, mockGhRepoLink, mockGithubConsole } from '~/composables/mockGithub'
 import { mockGhReleases, mockGhRun, mockGhRunAction, mockGhRuns, mockGhTagRun } from '~/composables/mockReleases'
@@ -625,7 +625,7 @@ const mock = (() => {
       case 'desktop_audio_start': return 'preview'
       case 'desktop_audio_read': return ''
       case 'plugin_question_cancel': return
-      case 'plugin_question': return mockPluginQuestion(args.prompt)
+      case 'plugin_question': return await mockRuleIdeas(args.prompt) ?? mockPluginQuestion(args.prompt)
       case 'run_question': return { text: '**Simulated.** No model was contacted. You asked: ' + args.prompt.split('\nQuestion\n').at(-1), usage: 0 }
       case 'provider_custom_save': return mockProviderCustomSave(args.custom)
       case 'provider_balance': return mockProviderBalance(args.provider)

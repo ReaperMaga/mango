@@ -19,7 +19,7 @@ import { constants, existsSync, readdirSync, realpathSync } from 'node:fs'
 import { chmod, copyFile, lstat, mkdir, open as openFile, readFile, readdir, readlink, realpath, rename, rm, rmdir, stat, symlink, unlink, utimes, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { Change, CommandRun, FileChange, Folder } from '../types/slices.ts'
-import { LIMITS, type DiskOps, type Gathered, type Landed, type Look, type OpName, type OpRequest } from '../slices/contract.ts'
+import { LIMITS, RULES_FILE, type DiskOps, type Gathered, type Landed, type Look, type OpName, type OpRequest } from '../slices/contract.ts'
 import { endLeft, endOf, endTree, runCommand, withoutGit, type LeftBehind } from './commands.ts'
 
 /* ---------- Git ---------- */
@@ -292,6 +292,7 @@ export async function sliceOperation(dir: string, request: OpRequest, signal?: A
   const r = request
   switch (r.op) {
     case 'look': return disk.look()
+    case 'rules': return disk.rules()
     case 'begin': return disk.begin(r.branch === null || r.branch === undefined ? null : branchName(r.branch))
     case 'open': return disk.open(placed(r.place), branchName(r.branch))
     case 'gather': return disk.gather(placed(r.place), branchName(r.branch), String(r.message ?? ''))
@@ -523,7 +524,7 @@ class Disk {
     return { path: sub ? join(copy.path, ...sub.split('/')) : copy.path, branch: copy.branch, from: copy.from }
   }
 
-  /* ---------- look, begin ---------- */
+  /* ---------- look, rules, begin ---------- */
 
   async look(): Promise<Look> {
     const none = (problem: Look['problem'], branch: string | null = null): Look => ({ problem, branch, commit: null, dirty: 0 })
@@ -544,8 +545,42 @@ class Disk {
     if (!s.head) return none('empty', s.branch)
     // A folder that only happens to be somewhere below a repository, which knows nothing of it.
     if (sub && (await this.try(top, ['cat-file', '-e', `${s.head}:${sub}`])).code !== 0) return none('no-git')
-    const found: Look = { branch: s.branch, commit: s.head, dirty: s.changed.length + s.untracked.length }
+    const rules = sub ? `${sub}/${RULES_FILE}` : RULES_FILE
+    const found: Look = { branch: s.branch, commit: s.head, dirty: [...s.changed.map(c => c.path), ...s.untracked].filter(p => p !== rules).length }
     return await this.busy(await this.gitDir(top)) ? { problem: 'busy', ...found } : found
+  }
+
+  /** Read as they are, committed or not. A link leads to a file of the project, or it says nothing. */
+  async rules(): Promise<{ text: string }> {
+    let dir: string
+    try { dir = realpathSync.native(this.given) } catch { throw new Error('The project folder does not exist any more.') }
+    const none = { text: '' }
+    const missing = (e: unknown) => ['ENOENT', 'ENOTDIR', 'ELOOP'].includes((e as NodeJS.ErrnoException).code ?? '')
+    const refuse = (e: unknown) => new Error(`${RULES_FILE} could not be read: ${(e as Error).message}`)
+    let file: string
+    try { file = await realpath(join(dir, RULES_FILE)) } catch (e) {
+      if (missing(e)) return none
+      throw refuse(e)
+    }
+    if (staysOut(relative(dir, file).split(sep).join('/'))) return none
+    // Not a pipe that never answers, nor a link that was put there this moment.
+    const opened = await openFile(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)).catch((e: unknown) => {
+      if (missing(e)) return null
+      throw refuse(e)
+    })
+    if (!opened) return none
+    try {
+      if (!(await opened.stat()).isFile()) return none
+      // No character takes more than three bytes for each unit of a string, and the mark at the start takes three.
+      const buffer = Buffer.alloc((LIMITS.rules + 1) * 3 + 3)
+      let size = 0
+      while (size < buffer.length) {
+        const { bytesRead } = await opened.read(buffer, size, buffer.length - size, size)
+        if (!bytesRead) break
+        size += bytesRead
+      }
+      return { text: rulesIn(buffer.subarray(0, size)) }
+    } catch (e) { throw refuse(e) } finally { await opened.close() }
   }
 
   async begin(name: string | null): Promise<{ branch: string; start: string }> {
@@ -1579,5 +1614,19 @@ function madeBy(copy: Copy): (path: string) => boolean {
 }
 /** The lines Git puts around the two sides of a conflict, of `size` signs or more. */
 const markers = (text: Buffer, size: number) => text.toString('utf8').match(new RegExp(`^(?:<{${size},}|>{${size},})(?: .*)?$`, 'gm'))?.map(m => m.trimEnd()) ?? []
+/** The rules in the first bytes of their file, cut at the end of a line. Empty: it is no text. */
+function rulesIn(bytes: Buffer): string {
+  let text: string
+  // `stream`: a character may be cut in the middle at the end.
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: true }) } catch { return '' }
+  if (text.includes('\0')) return ''
+  text = text.replace(/\r\n?/g, '\n')
+  if (text.length > LIMITS.rules) {
+    const end = text.lastIndexOf('\n', LIMITS.rules)
+    // One line that is most of it is cut where it is too long.
+    text = end > LIMITS.rules / 2 ? text.slice(0, end) : text.slice(0, LIMITS.rules).replace(/[\ud800-\udbff]$/, '')
+  }
+  return text.trim()
+}
 /** A commit message Git takes. */
 const wordsOf = (message: string) => `${message.replace(/\0/g, '').replace(/\r\n?/g, '\n').trim().slice(0, 20_000) || 'Save the work of a slice'}\n`

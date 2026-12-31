@@ -290,7 +290,23 @@ export const RELEASES: readonly PhoneRelease[] = [
  * Written ahead of the next release: when `expo.version` goes up, move these into `RELEASES` under
  * the new version (and empty this). Never shown to anyone from here.
  */
-export const UNRELEASED: readonly WhatsNewItem[] = []
+export const UNRELEASED: readonly WhatsNewItem[] = [
+  { kind: 'new', text: [
+    'An Orchestrator run is one short list now, with a box that asks you one question at a time.',
+    'Ein Lauf im Orchestrator ist jetzt eine kurze Liste mit einem Feld, das dir immer nur eine Frage stellt.',
+    'Запуск Оркестратора теперь — короткий список и поле, которое задаёт вам по одному вопросу.',
+  ] },
+  { kind: 'new', text: [
+    'Write review rules for a project, one per line, and every review in the Orchestrator follows them.',
+    'Leg für ein Projekt Regeln für die Prüfung fest, eine pro Zeile, und jede Prüfung im Orchestrator hält sich daran.',
+    'Задайте для проекта правила проверки, по одному в строке, и каждая проверка Оркестратора будет их соблюдать.',
+  ] },
+  { kind: 'new', text: [
+    'At its end a run can suggest a rule for later reviews, and you say yes or no with one tap.',
+    'Am Ende kann ein Lauf eine Regel für spätere Prüfungen vorschlagen, und du sagst mit einem Tippen Ja oder Nein.',
+    'В конце запуск может предложить правило для следующих проверок, а вы отвечаете одним касанием.',
+  ] },
+]
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/
 

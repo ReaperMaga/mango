@@ -216,7 +216,7 @@ class Walk {
     if (step.kind === 'plan') return said(isBuilt(run) ? this.change() : block('plan', this.plan()))
     if (step.kind === 'last') {
       const extra = this.maybe(0.5) ? this.addition() : { checks: [], slices: [] }
-      return said(block('last', { summary: 'It is there.', ...extra }))
+      return said(block('last', { summary: 'It is there.', ...extra, ...(this.maybe(0.5) ? { rules: [{ text: this.pick(['Old settings still work', 'Money is never rounded', '']), why: 'It broke.' }] } : {}) }))
     }
     const open = s!.reviews.flatMap(r => r.findings).filter(f => f.state === 'open' || f.state === 'disputed')
     if (step.kind === 'build') {
@@ -408,7 +408,7 @@ class Walk {
       { kind: 'again', slice: stuck }, { kind: 'accept', slice: stuck }, { kind: 'drop', slices: [slice] }, { kind: 'undo', slice, ...(this.maybe(0.5) ? { force: true } : {}) },
       { kind: 'keep', slice }, { kind: 'dismiss', slice, finding: 'f1' }, { kind: 'command', slice: stuck, ok: this.maybe(0.5) },
       { kind: 'look', check, ok: this.maybe(0.7), text: 'Wrong' }, { kind: 'edit', edit: this.pick(edits) }, { kind: 'edit', edit: this.pick(edits) },
-      { kind: 'settings', patch: { atOnce: this.int(1, 4) } }, { kind: 'now' }, { kind: 'mend', title: 'Put it right' },
+      { kind: 'settings', patch: { atOnce: this.int(1, 4) } }, { kind: 'now' }, { kind: 'mend', title: 'Put it right' }, { kind: 'leave' }, { kind: 'hint', id: this.pick(['h', 'h-2']), ok: this.maybe(0.5) },
     ])
   }
   person() {

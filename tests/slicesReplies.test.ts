@@ -2,8 +2,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { LIMITS } from '../app/slices/contract.ts'
+import { restoreRun } from '../app/slices/record.ts'
 import { readable, readBuild, readChange, readLast, readPlan, readReview, repairText, type Read } from '../app/slices/replies.ts'
-import { Bench, block, heavy, planValue } from './slicesFakes.ts'
+import { Bench, block, heavy, planValue, said } from './slicesFakes.ts'
 
 const value = <T>(r: Read<T>): T => { assert.ok(r.ok, r.ok ? '' : r.why); return r.value }
 const why = (r: Read<unknown>): string => { assert.ok(!r.ok, 'it was read'); return r.why }
@@ -18,6 +19,34 @@ test('a plan', () => {
   assert.deepEqual([p.title, p.setup, p.project], ['Card payments', 'pnpm i', ['lint']])
   assert.deepEqual(p.slices[0], { id: 'pay', title: 'Slice pay', brief: 'Build pay.', checks: ['paid'], after: [] })
   assert.deepEqual(p.questions, [{ id: 'q1', text: 'Which?', options: ['A', 'B'], assumed: 'A' }])
+})
+
+test('a question keeps its id in the next plan, and no other question ever gets it', () => {
+  const ask = (...texts: string[]) => ({ questions: texts.map(text => ({ text, options: ['A', 'B'], assumed: 'A' })) })
+  const ids = (b: Bench, ...texts: string[]) => value(readPlan(block('plan', plan(ask(...texts))), b.run)).questions.map(q => q.id)
+  const b = new Bench({ askFirst: true }).plan({ slices: { pay: { checks: ['paid'] } }, ...ask('Which tax?', 'How many cards?') })
+  assert.deepEqual(b.run.plan!.questions.map(q => q.id), ['q1', 'q2'])
+  const [first, same] = ids(b, 'Which currency?', 'How many cards?')
+  assert.equal(same, 'q2')
+  assert.ok(first && !['q1', 'q2'].includes(first))
+  // The same twice is one question.
+  assert.equal(ids(b, 'Which tax?', 'Which tax?').length, 1)
+  b.act({ kind: 'say', id: 'n1', text: 'In euros' })
+  b.turn('plan', undefined, said(block('plan', plan(ask('Which currency?')))))
+  const before = b.run.plan!.questions[0]!.id
+  b.act({ kind: 'say', id: 'n2', text: 'No, in dollars' })
+  assert.notEqual(ids(b, 'Which rounding?')[0], before)
+  assert.ok(restoreRun(JSON.parse(JSON.stringify(b.run)))!.plan!.questions.length, 'and it is read back')
+})
+
+test('what the planner assumes is the option that says the same, and never one that says less', () => {
+  const options = ['Yes', 'Email', 'Keep them as they are', 'C']
+  const assumed = (said: string, of = options) => value(read({ questions: [{ text: 'Which?', options: of, assumed: said }] })).questions[0]!.assumed
+  assert.equal(assumed('keep them  as they are.'), 'Keep them as they are')
+  assert.equal(assumed('YES!'), 'Yes')
+  // The person would agree to less than what is planned.
+  for (const more of ['Yes, but only for admins', 'Email and password', 'C++', 'Write them out']) assert.equal(assumed(more), more)
+  assert.equal(assumed('Yes', []), 'Yes')
 })
 
 test('the last block wins, a broken one is not made up for, and bare JSON will do', () => {
@@ -150,7 +179,7 @@ test('in its chat a reply is read as sentences, without its block', () => {
 test('readers never throw', () => {
   const b = going()
   const odd = [null, 7, 'x', [], {}, [null], [{}], [[7]], { add: 7, change: [null], drop: [{}] }]
-  const tags = { plan: ['title', 'summary', 'setup', 'project', 'checks', 'slices', 'questions'], change: ['say', 'checks', 'slices', 'tell'], slice: ['did', 'commit', 'commands', 'pictures', 'ask', 'findings'], review: ['summary', 'findings', 'earlier'], last: ['summary', 'checks', 'slices'] }
+  const tags = { plan: ['title', 'summary', 'setup', 'project', 'checks', 'slices', 'questions'], change: ['say', 'checks', 'slices', 'tell'], slice: ['did', 'commit', 'commands', 'pictures', 'ask', 'findings'], review: ['summary', 'findings', 'earlier'], last: ['summary', 'checks', 'slices', 'rules'] }
   for (const [tag, keys] of Object.entries(tags)) {
     for (const key of keys) for (const v of odd) {
       const text = block(tag, { ...plan(), did: 'x', say: 'x', findings: [], [key]: v })
@@ -171,4 +200,27 @@ test('a new check that is true already needs no slice, and a command that proves
   const proposals = (command: string) => readBuild(block('slice', { did: 'x', commands: [{ check: 'paid', command }] }), b.run, b.slice('pay')).proposals
   assert.deepEqual(proposals('test paid'), [])
   assert.equal(proposals('test better').length, 1)
+})
+
+test('what a slice brings is read where a slice is, and never makes a reply unreadable', () => {
+  const slice = (brings: unknown) => ({ id: 'more', title: 'More', brings, brief: 'x', checks: ['paid'], after: [] })
+  const of = (brings: unknown) => value(read({ slices: [slice(brings)] })).slices[0]!
+  assert.equal(of('You `pay`\nfaster.').brings, 'You pay faster.')
+  assert.equal(of('x'.repeat(999)).brings!.length, LIMITS.brings)
+  for (const odd of [undefined, null, 7, '', [], { a: 1 }]) assert.ok(!('brings' in of(odd)))
+  const b = going()
+  const change = value(readChange(block('change', { say: 'Yes.', slices: { change: [{ id: 'vat', brings: 'The tax is right.' }] } }), b.run))
+  assert.deepEqual(change.slices.change, [{ id: 'vat', brings: 'The tax is right.' }])
+  assert.deepEqual(value(readChange(block('change', { say: 'Yes.', slices: { change: [{ id: 'vat', brings: 7 }] } }), b.run)).slices.change, [{ id: 'vat' }])
+})
+
+test('rules of the last look: what is none is dropped, and the rest of the reply counts', () => {
+  const b = going()
+  const rules = (v: unknown) => value(readLast(block('last', { summary: 'There.', checks: [], slices: [], rules: v }), b.run)).rules
+  assert.deepEqual(rules([{ text: '- Old `settings`\nstill work', why: 'It broke twice.' }]), [{ text: 'Old settings still work', why: 'It broke twice.' }])
+  for (const odd of [undefined, null, 7, 'x', {}, [], [null, 'x', 7, {}, { text: 7 }, { text: '- ' }, { why: 'x' }], [{ text: 'x'.repeat(LIMITS.rule + 1) }]]) assert.equal(rules(odd), undefined, JSON.stringify(odd))
+  assert.deepEqual(rules([{ text: '' }, { text: 'A', why: 3 }, { text: 'B' }, { text: 'C' }]), [{ text: 'A' }, { text: 'B' }], 'as many as may be')
+  // Every later reviewer reads it, so it says what the person saw when they said yes.
+  assert.deepEqual(rules([{ text: 'Money\u200b is never rounded\u{e0072}\u{e0065}\u202e', why: 'Twice\u{e0101}.' }]), [{ text: 'Money is never rounded', why: 'Twice .' }])
+  assert.deepEqual(rules([{ text: 'Emoji 👩\u200d💻 and ❤\ufe0f stay' }]), [{ text: 'Emoji 👩\u200d💻 and ❤\ufe0f stay' }])
 })
