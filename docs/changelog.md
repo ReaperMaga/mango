@@ -2,7 +2,7 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
-## Unreleased
+## 0.74.0
 
 ### Orchestrator
 
@@ -15,6 +15,8 @@ All notable changes to Mango. Versions follow [semantic versioning](https://semv
 ### Fixes
 
 - An answer that reaches the Orchestrator's planner while it is at work is no longer lost, and **Build it** starts only the plan that you read.
+- A remote machine is asked to stay awake while a chat works there.
+- Pictures that Codex saves in a remote environment now appear in the chat.
 
 ## 0.73.0
 
