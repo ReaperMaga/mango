@@ -127,6 +127,8 @@ export interface Attachment {
   size: number
   /** 'image': PNG, JPEG, GIF or WebP, sent to the agent as a picture. 'file': handed over by path. */
   kind: 'image' | 'file'
+  /** Original tool picture inside this chat’s environment, shared across devices. */
+  environmentImage?: string
   /** Small preview of an image as a data URL. */
   thumb?: string
 }

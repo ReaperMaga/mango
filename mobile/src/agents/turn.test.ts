@@ -229,19 +229,20 @@ describe('pictures a tool produced', () => {
     const first = store()._pushAgentMessage(t.id)!
     store()._setStatus(t.id, 'running')
     const seen: string[] = []
-    const previews = vi.fn(async (images: { mime: string; data?: string }[]) => images.map((img, i) => {
-      seen.push(img.data!)
+    const previews = vi.fn(async (images: { mime: string; data?: string; path?: string }[]) => images.map((img, i) => {
+      seen.push(img.data ?? img.path!)
       return { id: `p${i}`, name: `image-${i}.png`, path: '', mime: img.mime, size: 3, kind: 'image' as const, thumb: `data:image/jpeg;base64,${img.data}` }
     }))
     const turn = createTurn(store(), t.id, first, PROJECT, () => {}, previews)
     const persist = vi.spyOn(store(), 'persist')
     play(turn.emit, [
       { type: 'tool-start', id: 'shot1', tool: 'other', label: 'Screenshot', target: 'Unity' },
-      // A path-only picture is on the environment's disk: nothing to preview here.
+      // Codex can send only a path. The preview loader needs the environment too.
       { type: 'tool-end', id: 'shot1', status: 'ok', summary: 'image', images: [{ mime: 'image/png', data: 'AAAA' }, { mime: 'image/png', path: '/tmp/x.png' }] },
     ])
-    await vi.waitFor(() => expect((store().byId(t.id) as Thread).messages[1]!.parts[0]).toMatchObject({ images: [{ id: 'p0', thumb: 'data:image/jpeg;base64,AAAA' }] }))
-    expect(seen).toEqual(['AAAA'])
+    await vi.waitFor(() => expect((store().byId(t.id) as Thread).messages[1]!.parts[0]).toMatchObject({ images: [{ id: 'p0', thumb: 'data:image/jpeg;base64,AAAA' }, { id: 'p1' }] }))
+    expect(seen).toEqual(['AAAA', '/tmp/x.png'])
+    expect(previews).toHaveBeenCalledWith(expect.any(Array), PROJECT)
     expect(persist).toHaveBeenCalledWith(t.id)
   })
 

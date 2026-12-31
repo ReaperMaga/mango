@@ -26,3 +26,19 @@ export function localImagePath(href: string): string | null {
   if (/^[a-z][a-z0-9+.-]*:/i.test(h) || h.startsWith('//')) return null
   return h
 }
+
+/** Codex may qualify a file with sandbox:. An environment URL may only name this chat's own instance. */
+export function replyImagePath(href: string, base?: string | null): string | null {
+  const h = href.trim()
+  const env = /^env:\/\/([^/]+)\/([^/]+)(\/.*)$/.exec(h)
+  if (env) {
+    if (!base?.startsWith(`env://${env[1]}/${env[2]}/`)) return null
+    return localImagePath(env[3]!)
+  }
+  return localImagePath(h.replace(/^sandbox:(?=\/(?!\/))/i, ''))
+}
+
+/** Older screenshot rows sometimes still name the original file beside the preview. */
+export function savedScreenshot(output?: string): string | undefined {
+  return output?.match(/\bsaved as (\/tmp\/screenshots\/[\w.-]+\.png)\s*$/i)?.[1]
+}

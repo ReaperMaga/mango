@@ -15,7 +15,7 @@ import { agentInput, inlineFor } from '@/attachments/input'
 import { adapters } from './adapters'
 
 /** Previews of a tool's pictures, made with the image manipulator (loaded only when a tool has pictures). */
-const toolPreviews: ToolPreviews = images => import('@/attachments').then(m => m.toolPreviews(images))
+const toolPreviews: ToolPreviews = (images, workdir) => import('@/attachments').then(m => m.toolPreviews(images, workdir))
 
 /**
  * Runs agent turns for chats on the phone: a port of the desktop's `app/agents/index.ts`. The

@@ -101,6 +101,21 @@ describe('catching up', () => {
     await done
   })
 
+  it('returning to the app keeps healthy chats attached, a queued network change still resets once', async () => {
+    const { s, log, release } = steps()
+    const catchUp = createCatchUp(s)
+    const done = catchUp('foreground')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(log).toEqual(['reconnect', 'check', 'sync', 'flush'])
+    void catchUp('network')
+    void catchUp('foreground')
+    release()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(s.reset).toHaveBeenCalledTimes(1)
+    release()
+    await done
+  })
+
   it('offline, only drops the connections', async () => {
     const { s, log } = steps(false)
     await createCatchUp(s)()

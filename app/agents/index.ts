@@ -274,14 +274,19 @@ const MAX_TOOL_IMAGES = 8
  * Keeps the images a tool produced: the bytes go to the attachment store (so the chat
  * history holds only a path and a small preview), then they appear on the tool's row.
  */
-async function keepToolImages(store: Store, threadId: string, part: Extract<Part, { type: 'tool' }>, images: ToolImage[], remote = false) {
+async function keepToolImages(store: Store, threadId: string, part: Extract<Part, { type: 'tool' }>, images: ToolImage[], workdir: string) {
+  const { remote } = placeOf(workdir)
   for (const img of images) {
-    // A file the CLI saved in a remote environment is not on this computer's disk.
-    if (remote && !img.data) continue
     if ((part.images?.length ?? 0) >= MAX_TOOL_IMAGES) return
     try {
       let info, data: string
-      if (img.data) {
+      let environmentImage: string | undefined
+      if (remote && img.path && !img.data) {
+        const picture = await call('chat_image', { base: workdir, path: img.path })
+        data = picture.data
+        environmentImage = img.path
+        info = await call('attachment_save', { name: `image-${Date.now().toString(36)}.${IMAGE_EXT[picture.mime] ?? 'png'}`, data })
+      } else if (img.data) {
         const name = `image-${Date.now().toString(36)}.${IMAGE_EXT[img.mime] ?? 'png'}`
         info = await call('attachment_save', { name, data: img.data })
         data = img.data
@@ -290,7 +295,10 @@ async function keepToolImages(store: Store, threadId: string, part: Extract<Part
         data = await call('attachment_read', { path: info.path })
       } else continue
       const thumb = await makeThumb(info.mime, data)
-      ;(part.images ??= []).push({ ...info, thumb })
+      if (remote && !environmentImage) {
+        environmentImage = await call('attachment_put_remote', { ...remote, path: info.path }).catch(() => undefined)
+      }
+      ;(part.images ??= []).push({ ...info, thumb, environmentImage })
       store.persist(threadId)
     } catch { /* an image that can't be kept is left out; the row still says what happened */ }
   }
@@ -690,7 +698,7 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
         if (e.summary !== undefined) part.summary = e.summary
         if (e.output !== undefined) part.output = e.output
         if (e.diff !== undefined) part.diff = e.diff
-        if (e.images?.length) void keepToolImages(store, to.threadId, part, e.images, !!place.remote)
+        if (e.images?.length) void keepToolImages(store, to.threadId, part, e.images, workdir)
         break
       }
       case 'tool-end': {
@@ -704,7 +712,7 @@ export async function runAgentTurn(store: Store, threadId: string, text: string,
         if (e.summary !== undefined) part.summary = e.summary
         if (e.output !== undefined) part.output = e.output
         if (e.diff !== undefined) part.diff = e.diff
-        if (e.images?.length) void keepToolImages(store, to.threadId, part, e.images, !!place.remote)
+        if (e.images?.length) void keepToolImages(store, to.threadId, part, e.images, workdir)
         // `gh pr create` and the like: the new pull request or issue belongs to this chat.
         store._linkCreated(to.threadId, part)
         // `git worktree add` in the main session's shell: the chat goes where its agent went.

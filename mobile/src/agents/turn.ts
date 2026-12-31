@@ -149,7 +149,7 @@ const MAX_TOOL_IMAGES = 8
  * Previews of the pictures a tool produced (screenshots, image files read): the phone has no
  * attachment store, so a tool row keeps a small JPEG of each as its `thumb` and no `path`.
  */
-export type ToolPreviews = (images: ToolImage[]) => Promise<Attachment[]>
+export type ToolPreviews = (images: ToolImage[], workdir: string) => Promise<Attachment[]>
 
 let rules: ApprovalRule[] = []
 let byProject: Record<string, ApprovalRule[]> = {}
@@ -358,9 +358,9 @@ export function createTurn(store: Store, threadId: string, first: Message, workd
         // `gh pr create` and the like: the new pull request or issue belongs to this chat.
         store._linkCreated(to.threadId, part)
         store.persist(to.threadId)
-        const pictures = (e.images ?? []).filter(i => i.data).slice(0, MAX_TOOL_IMAGES)
+        const pictures = (e.images ?? []).filter(i => i.data || i.path).slice(0, MAX_TOOL_IMAGES)
         if (previews && pictures.length) {
-          void previews(pictures).then((kept) => {
+          void previews(pictures, workdir).then((kept) => {
             if (!kept.length) return
             editIn(to, (d) => {
               const row = findIn(d, to, 'tool', e.id)

@@ -7,6 +7,7 @@ import type { Attachment } from '~/types/chat'
 import type { ToolImage } from '~/agents/types'
 import { MAX_ATTACHMENT_BYTES, attachmentKind, formatSize, mimeFromName } from '~/utils/attachments'
 import { t } from '@/i18n'
+import { parseEnvPath } from '~/utils/envPath'
 import { backend } from '@/remote'
 import { fromBase64, toBase64 } from '@/remote/bytes'
 import type { EnvRemote } from '@/remote/types'
@@ -100,12 +101,15 @@ const TOOL_PREVIEW_EDGE = 720
  * Previews of the pictures a tool produced (a screenshot, an image file the agent read), for its row:
  * a JPEG data URL each, kept in the chat (the phone has no attachment store, so `path` stays empty).
  */
-export async function toolPreviews(images: ToolImage[]): Promise<Attachment[]> {
+export async function toolPreviews(images: ToolImage[], workdir: string): Promise<Attachment[]> {
+  const at = parseEnvPath(workdir)
   const out: Attachment[] = []
-  for (const img of images) {
-    if (!img.data) continue
+  for (const source of images) {
+    const path = !source.data && source.path
+    const img = path && at ? await backend.chatImage(workdir, path).catch(() => null) : source
+    if (!img?.data) continue
     const id = `tool-${stamp()}-${Math.random().toString(36).slice(2, 8)}`
-    const ext = img.mime === 'image/jpeg' ? 'jpg' : img.mime.split('/')[1] ?? 'png'
+    const ext = img.mime === 'image/jpeg' ? 'jpg' : (/^image\/([a-z0-9]+)$/i.exec(img.mime)?.[1] ?? 'png')
     const name = `image-${stamp()}.${ext}`
     let uri = `data:${img.mime};base64,${img.data}`
     let file: File | null = null
@@ -119,7 +123,10 @@ export async function toolPreviews(images: ToolImage[]): Promise<Attachment[]> {
         uri = file.uri
       }
       const { data } = await shrink(uri, TOOL_PREVIEW_EDGE, 0.7)
-      if (data) out.push({ id, name, path: '', mime: img.mime, size: Math.floor(img.data.length * 0.75), kind: 'image', thumb: `data:image/jpeg;base64,${data}` })
+      if (!data) continue
+      // Only a preview travels in chat history. Other devices can open the original too.
+      const environmentImage = path || (at ? await backend.attachmentPut(at, id, name, img.data).catch(() => undefined) : undefined)
+      out.push({ id, name, path: '', environmentImage, mime: img.mime, size: Math.floor(img.data.length * 0.75), kind: 'image', thumb: `data:image/jpeg;base64,${data}` })
     } catch { /* this one has no preview */ } finally {
       try { file?.delete() } catch { /* the cache is cleared by the system too */ }
     }
