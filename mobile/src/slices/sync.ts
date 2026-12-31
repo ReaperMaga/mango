@@ -89,6 +89,29 @@ export async function doSlices(path: string, asked: SliceAction): Promise<void> 
   }
 }
 
+/** How often a coordinator that was told to end is looked for, a second apart. */
+const LEAVES = 15
+
+/**
+ * The run goes to the earlier ones. One that waits for the person is still its coordinator's, which ends first: nobody else
+ * may write the record until then.
+ */
+export async function putAway(path: string, id: string): Promise<void> {
+  const now = () => useSliceRuns.getState().runs[id]
+  const team = now()
+  if (!team) return
+  if (team.held && team.run.status === 'waiting') await doSlices(path, { kind: 'stop', team })
+  for (let i = 0; i < LEAVES && now()?.held; i++) {
+    if (i) await new Promise(done => setTimeout(done, 1000))
+    await readRuns(path).catch(() => {})
+  }
+  const last = now()
+  // Another device was faster.
+  if (!last || last.run.archived) return
+  if (last.held) throw new Error(SLICE_REFUSED.stays)
+  await doSlices(path, { kind: 'archive', team: last, away: true })
+}
+
 /** The finished runs of a project make room for a new one, when they can be written now. */
 export function putFinishedAway(path: string, except = ''): void {
   for (const team of Object.values(useSliceRuns.getState().runs)) {

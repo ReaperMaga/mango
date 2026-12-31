@@ -72,7 +72,7 @@ Type `/` at the start of a message to list the commands of the chat's agent, fil
 
 ### Starting the Orchestrator from chat
 
-Enable **Settings > Agents > Mango Orchestrator in chats**, then send `/orchestrator Improve keyboard navigation` in a top-level chat. Mango routes the command and direct requests such as “Use the Mango Orchestrator to improve keyboard navigation” to the project's [Orchestrator](./orchestrator#from-somewhere-else). The chat shows how far the run is, a link to it, Pause while it runs, and the final summary. This setting is independent of **Let agents ask other agents**.
+Enable **Settings > Agents > Mango Orchestrator in chats**, then send `/orchestrator Improve keyboard navigation` in a top-level chat. Mango routes the command and direct requests such as “Use the Mango Orchestrator to improve keyboard navigation” to the project's [Orchestrator](./orchestrator#from-somewhere-else). The chat shows how far the run is, what it asks, a link to it, and **Pause** while it runs. This setting is independent of **Let agents ask other agents**.
 
 ### Asking another agent
 
@@ -82,11 +82,11 @@ Agents can do the same by themselves, when you let them (**Settings > Agents > L
 
 ### Orchestrator
 
-Give the [Orchestrator](./orchestrator) a goal that is too big for one chat. An agent reads the project and writes a plan: what must be true at the end, the command that proves each point, and the small slices that get there. You can change every line of it by hand or say what should be different. Mango tries the commands before anything is built.
+Give the [Orchestrator](./orchestrator) a goal that is too big for one chat. An agent reads the project and writes a plan of small slices, each with one line on what you have from it. **Build it** starts the work. To change the plan, say what should be different or edit every line by hand. There you also see what must be true at the end and the command that proves each point. Mango tries the commands before anything is built.
 
-Up to four slices are built side by side, each by an agent in its own Git worktree. Mango runs the checks itself, a second model reviews the change, and then it lands as one commit on the branch you chose. What gets stuck waits for you with its reason and buttons, while the rest goes on, and a notification tells you. At the end a look at the whole result adds what is missing, and each point says how it was proven.
+Up to four slices are built side by side, each by an agent in its own Git worktree. Mango runs the tests itself, a second model reviews the change, and then it lands as one commit on the branch you chose. A problem stops a slice only when the reviewer can prove it. Your own [review rules](./orchestrator#review-rules) for the project are in `REVIEW.md`: write them in Mango, let a model suggest some, or say **Yes, always** when a run suggests one at its end.
 
-One box takes your words to the whole run or to one slice, and an answer comes back. The **Run** tool window shows a slice's checks with their output, findings, pictures, changed files and chats. The **Office** shows the slices in work at desks in a 3D room. A slice can be left out, landed on your word, or taken out again later. A run on its own branch ends with **Open a pull request**.
+The page is a list and one box. The box asks one thing at a time, with buttons to press or room for your own words: a slice that is stuck, a question of its builder, a result only you can judge. The rest goes on meanwhile, and a notification has the question in it. What you type goes to the slice that is open, else to the whole run. The **Run** tool window shows a slice's problems, what must be true, its changed files, pictures and chats. The **Office** shows the slices in work at desks in a 3D room. At the end a look at the whole result adds what is missing. A slice can be left out, used although it is not proven, or taken out again later. A run on its own branch ends with **Open a pull request**.
 
 Start from a goal, a chat message, a linked issue, a failed CI job or a Planner item. A run on this computer pauses when Mango closes and goes on by itself when the project is opened again within 12 hours. In a remote project it works in the environment and goes on without this computer, and the [phone](./ios#orchestrator) can start, follow and steer it. It needs Git and Node.js 20 or newer. Agents use their own accounts, within [fixed limits](./orchestrator#what-it-costs).
 
@@ -446,7 +446,7 @@ Settings has the desktop's groups and names, and each page has a tab strip to ju
 
 Mission Control groups chats and Orchestrator runs by project. Tap a project heading to collapse or expand it. Orchestrator rows include active chat counts, and **Needs you** includes pending decisions. Tap the magnifying glass to search by slice, phase, branch or `#number`.
 
-An [Orchestrator run](./ios#orchestrator) reads on the phone as on the desktop: the plan, what must be true, the slices and what needs you. The box at the bottom says what happens now, takes your words to the whole run or to one slice, and has **Pause**. A slice opens its checks, findings, changed files and chats. Set a run up with a goal, who builds and who reviews. The environment drives it, so it goes on while the phone is away.
+An [Orchestrator run](./ios#orchestrator) reads on the phone as on the desktop: the list of slices and one box that asks one thing at a time. **Pause** is at the top, the rest in **…**, the project's review rules included. A slice opens on a page of its own with its problems, what must be true, its changed files and chats, and a box that writes to it. Set a run up with a goal, who builds and who reviews. The environment drives it, so it goes on while the phone is away.
 
 Open [Project tools](./ios#project-tools) for branch and worktree management, file diffs by commit, workflow runs, file editing and media previews, an SSH terminal and tunneled HTTP previews. Chats support quoted replies, prompt navigation and `/ask`. Save approval rules for one project or for all projects on the device. Mission Control adds team progress, pins, tags, priorities, reminders, saved filters, usage summaries and prompt sequences.
 

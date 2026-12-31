@@ -1216,3 +1216,50 @@ test('long random runs with crashes: every slice lands once, nothing unproven la
   assert.ok(crashes > seeds / 2)
   for (const kind of ['landed', 'conflict', 'failed', 'aside', 'accepted', 'dropped', 'undone', 'held', 'resumed', 'last', 'say meanwhile', 'drop meanwhile']) assert.ok(seen.has(kind), `${kind} never happened`)
 })
+
+test('the review rules are read for every turn that needs them, as they are then', async () => {
+  const run = newOne()
+  let rules = 'No blue.'
+  const w = start(run, {
+    plan: planOf({ a: [], b: ['a'] }), rules: () => rules,
+    moments: [{ at: turnOf('a:review'), on: () => { rules = 'No green.' } }],
+  })
+  assert.equal(await w.engine.done, 'done')
+  const said = (who: string) => /rules for every review\n> (.*)/.exec(w.calls.find(turnOf(who))!.detail!)?.[1]
+  assert.deepEqual(['plan', 'a', 'a:review', 'b', 'b:review', 'last'].map(said), [undefined, 'No blue.', 'No blue.', 'No green.', 'No green.', 'No green.'])
+  assert.equal(count(w, 'rules'), 5)
+})
+
+test('rules that cannot be read, or never come, hold nothing up', async () => {
+  for (const trouble of ['refused', 'silent'] as const) {
+    const run = newOne()
+    const w = start(run, {
+      plan: planOf({ a: [], b: ['a'] }), rules: () => 'No blue.',
+      before: c => { if (c.what === 'rules') return trouble === 'refused' ? Promise.reject(new Error('No permission.')) : new Promise(() => {}) },
+    })
+    assert.equal(await w.engine.done, 'done')
+    assert.ok(run.slices.every(s => s.state === 'merged' && s.tries.agent === 0))
+    assert.equal(w.logs.filter(l => (trouble === 'refused' ? /could not be read: No permission/ : /took too long/).test(l)).length, 5)
+    assert.ok(w.calls.filter(c => c.what === 'turn').every(c => !c.detail!.includes('No blue.')))
+  }
+})
+
+test('words that come while the rules are read are in the prompt, and in no other one', async () => {
+  const run = newOne()
+  const w = start(run, { plan: planOf({ a: [] }), moments: [{ at: opOf('rules'), on: x => { assert.ok(x.act({ kind: 'say', id: 'n1', text: 'Make it blue.', slice: 'a' })) } }] })
+  assert.equal(await w.engine.done, 'done')
+  assert.deepEqual([count(w, 'steer'), count(w, 'turn', 'a')], [0, 1])
+  assert.match(w.calls.find(turnOf('a'))!.detail!, /> Make it blue\./)
+  assert.ok(run.notes[0]!.taken)
+})
+
+test('the simulated planner writes for the person, and the last look suggests a rule', async () => {
+  const run = newOne()
+  let w = start(run, { flaws: undefined })
+  await w.engine.done
+  if (run.rest?.reason === 'aside') { for (const s of run.slices) if (s.state === 'aside') w.act({ kind: 'again', slice: s.id }); w = w.again(); await w.engine.done }
+  for (const s of run.slices) assert.ok(s.title.length <= 50 && s.brings && s.brings.split(' ').length <= 12, s.title)
+  for (const c of run.checks) assert.ok(c.text.split(' ').length <= 12, c.text)
+  assert.equal(run.hints?.length, 1)
+  assert.equal(run.hints![0]!.answer, undefined)
+})

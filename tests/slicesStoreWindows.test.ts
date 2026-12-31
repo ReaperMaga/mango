@@ -270,3 +270,40 @@ test('a new goal takes the place of a run that waits for the person, here and in
   Object.assign(again, { status: 'waiting', rest: { reason: 'plan', at: 2000 } })
   assert.equal(window.store.putAway(again.id), false)
 })
+
+test('what is said at the end reaches a run that is done, here and in its environment, and one its coordinator has', async () => {
+  const { demoRun } = await import('../app/utils/sliceDemo.ts')
+  const { act } = await import('../app/slices/apply.ts')
+  const done = (id: string, path: string): SliceRun => {
+    const run = demoRun(id, path, 5000, 'end')
+    for (const check of ['vat', 'history']) assert.ok(act(run, { kind: 'look', check, ok: true }, 6000))
+    assert.equal(run.status, 'done')
+    keep(run)
+    return run
+  }
+  for (const path of [LOCAL, REMOTE]) {
+    const run = done(`o-end-${path.length}`, path)
+    if (path === REMOTE) there(run, false)
+    const { store } = await openWindow({ open: [path] })
+    assert.ok(await store.act(run.id, { kind: 'leave' }))
+    assert.ok(await store.act(run.id, { kind: 'hint', id: 'h1', ok: true }))
+    const now = store.byId(run.id)!
+    assert.deepEqual([now.status, !!now.leftAt, now.hints![0]!.answer], ['done', true, 'yes'], path)
+    assert.equal(await store.act(run.id, { kind: 'hint', id: 'h1', ok: false }), false, 'once')
+    await pass(1500)
+    assert.equal(saved(run.id)!.hints![0]!.answer, 'yes')
+    assert.equal(called('coordinator_start'), 0, 'nothing is started for it')
+    if (path === LOCAL) {
+      assert.ok(await store.act(run.id, { kind: 'mend', title: 'Put it right' }))
+      assert.equal(store.byId(run.id)!.status, 'running')
+      await store.stop(run.id)
+    }
+  }
+  const run = demoRun('o-end-held', REMOTE, 5000, 'end')
+  keep(run)
+  const place = there(run, true)
+  const { store } = await openWindow({ open: [REMOTE] })
+  for (const action of [{ kind: 'leave' }, { kind: 'hint', id: 'h1', ok: false }] as const) assert.ok(await store.act(run.id, action))
+  assert.deepEqual(place.told.map(m => (m as { action: unknown }).action), [{ kind: 'leave' }, { kind: 'hint', id: 'h1', ok: false }])
+  assert.equal(store.byId(run.id)!.hints![0]!.answer, 'no', 'shown at once')
+})

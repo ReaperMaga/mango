@@ -1,4 +1,5 @@
 import type { ChatImage, EnvFile, FileBytes, FileContent, FsAhead, FsDeleted, FsEntry, FsListing, WriteResult } from '~/types/ipc'
+import { RULES_QUESTION } from '~/utils/reviewRulesAsk'
 
 /**
  * In-memory project files for the browser preview (no Tauri). Implements the
@@ -103,7 +104,61 @@ const UNITY_SEED: Record<string, string | null> = (() => {
   }
 })()
 
-const seedOf = (root: string) => (/(^|\/)fruit-stand(\/|$)/.test(root) ? UNITY_SEED : SEED)
+/** Review rules (`REVIEW.md`): one project has a list, one a page of its own, the others none. */
+const RULES_SEED: Record<string, string> = {
+  mango: '# Review rules\n\n- Every new backend command has a mock, so the preview keeps working\n- Settings saved by older versions still load\n- New text is there in English, German and Russian\n- Don’t report code style or naming\n',
+  'orchard-api': `# Reviewing orchard-api
+
+This service is called by the shop and by two partners. What they send stays valid.
+
+## Requests
+
+- A new field in an answer is optional for whoever reads it.
+- Every list has a limit and a way to the next page.
+  - The limit is checked on the server.
+- Errors keep their \`code\`: partners decide by it.
+
+\`\`\`json
+{ "code": "rate_limited", "retryAfter": 30 }
+\`\`\`
+
+## Database
+
+1. A migration can run while the old version still serves.
+2. No migration takes a lock on \`orders\`.
+3. What is deleted can be brought back for 30 days.
+
+## Rate limits
+
+- A limit counts for each key, never for each address.
+- Whoever is over it is told when to come back.
+
+## Not worth a remark
+
+- Names, formatting and the order of imports.
+- Missing comments.
+`,
+}
+
+const seedOf = (root: string) => {
+  const seed = /(^|\/)fruit-stand(\/|$)/.test(root) ? UNITY_SEED : SEED
+  const rules = RULES_SEED[root.split('/').pop() ?? '']
+  return rules ? { ...seed, 'REVIEW.md': rules } : seed
+}
+
+const IDEAS = [
+  'Simulated: The dev port is the same in nuxt.config.ts and tauri.conf.json',
+  'Simulated: What a component keeps open is closed when it goes',
+  'Simulated: Every path is made with utils/paths.ts, also on Windows',
+]
+
+/** What a model answers when it is asked for review rules (`utils/reviewRulesAsk.ts`); null: something else was asked. */
+export async function mockRuleIdeas(prompt: string): Promise<string | null> {
+  if (!prompt.startsWith(RULES_QUESTION)) return null
+  await wait(2200)
+  const ideas = IDEAS.filter(rule => !prompt.includes(rule)).slice(0, 2)
+  return ideas.length ? `Simulated. No model was contacted.\n\n${ideas.map(rule => `- ${rule}`).join('\n')}` : 'NONE'
+}
 
 const projects = new Map<string, Map<string, MockFile>>()
 /** Folders that exist without a file in them: made here, or emptied here. */

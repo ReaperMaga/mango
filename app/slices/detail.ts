@@ -5,15 +5,15 @@
  *
  *   sliceDetail(run, id)   one slice
  *   checkDetail(run, id)   one thing that must be true
- *   runDetail(run)         the run: who works on it, its commands, what was said
+ *   runDetail(run)         the run: who works on it, its commands, what was said, found and proven
  */
 
 import type { Attachment } from '../types/chat.ts'
 import type { Check, Choice, CommandRun, FileChange, Finding, Note, Slice, SliceRun } from '../types/slices.ts'
 import { reviewChat } from './contract.ts'
 import { checksDue, provenBy } from './next.ts'
-import { checkOf, checksOf, hasLanded, inWork, isSettled, menderOf, passed, plannerOf, sliceOf } from './record.ts'
-import { checkRows, checkTrouble, lookButtons, rowOf, sliceButtons, type Button, type CheckRow, type Dot, type SliceRow, type Trouble } from './view.ts'
+import { checkOf, checksOf, findingsLeft, hasLanded, inWork, isSettled, passed, plannerOf, sliceOf } from './record.ts'
+import { checkRows, checkTrouble, eventRows, factsOf, findingNow, lookButtons, rowOf, sliceButtons, type Button, type CheckRow, type Dot, type EventRow, type SliceRow, type Trouble } from './view.ts'
 
 /* ---------- commands ---------- */
 
@@ -84,6 +84,8 @@ export interface FindingRow {
   open: boolean
   /** The review that found it, from 1. */
   round: number
+  /** Who said that it is no problem after all. Missing for `dismissed`: a run of an older build, which did not write it down. */
+  noneBy?: 'person' | 'reviewer'
   /** The person can say that it is no problem. */
   canDismiss: boolean
 }
@@ -118,6 +120,11 @@ export interface SliceDetail {
   commands: CommandRow[]
   /** What its reviewers found: what is open first, the serious before the minor. */
   findings: FindingRow[]
+  /** Those of them that are still there, also with the person's yes, and those that are over: fixed, or no problem after all. */
+  problems: FindingRow[]
+  over: FindingRow[]
+  /** How much there is behind each of its small rows. `fixed` and `none` are `over`. */
+  counts: { fixed: number; none: number; files: number; chats: number }
   /** What the last review said, when there was one. */
   reviewed?: { at: number; said: string; rounds: number }
   change: ChangeDetail | null
@@ -178,31 +185,20 @@ function sliceCommands(run: SliceRun, s: Slice): CommandRow[] {
   return rows.sort((a, b) => rank(a) - rank(b))
 }
 
-/** A finding as it is now: another slice may have put it right since. `clean`: what is known already of such slices. */
-function sinceThen(run: SliceRun, s: Slice, found: Finding, clean: Map<string, boolean>): Finding {
-  const mender = menderOf(run, s.id, found.id)
-  if (!mender || !hasLanded(mender)) return found
-  // Nothing was changed for it, and the person said that it is fine so.
-  if (!mender.landed) return { ...found, state: 'dismissed' }
-  if (!clean.has(mender.id)) {
-    // Until it is known: in a circle nothing is put right.
-    clean.set(mender.id, false)
-    clean.set(mender.id, mender.reviews.every(r => r.findings.every(f => ['fixed', 'dismissed'].includes(sinceThen(run, mender, f, clean).state))))
-  }
-  // Its own reviewer wrote down what is still there, but not which of these that is.
-  return clean.get(mender.id) ? { ...found, state: 'fixed' } : found
-}
-
 function findingRows(run: SliceRun, s: Slice): FindingRow[] {
   const clean = new Map<string, boolean>()
   const rows = s.reviews.flatMap((r, i) => r.findings.map((found): FindingRow => {
-    const finding = sinceThen(run, s, found, clean)
+    const finding = findingNow(run, s.id, found, clean)
     const open = finding.state === 'open' || finding.state === 'disputed'
-    return { finding, open, round: i + 1, canDismiss: !run.archived && open && finding.severity === 'serious' && !isSettled(s) }
+    // What a slice was there to put right and nobody changed, the person found fine.
+    const by = finding.state !== 'dismissed' ? undefined : found.state === 'dismissed' ? found.by : 'person' as const
+    return { finding, open, round: i + 1, ...(by ? { noneBy: by } : {}), canDismiss: !run.archived && open && finding.severity === 'serious' && !isSettled(s) }
   }))
   const rank = (r: FindingRow) => (r.open ? 0 : r.finding.state === 'accepted' ? 2 : 4) + (r.finding.severity === 'serious' ? 0 : 1)
   return rows.sort((a, b) => rank(a) - rank(b) || b.round - a.round)
 }
+
+const isOver = ({ finding: f }: FindingRow): boolean => f.state === 'fixed' || f.state === 'dismissed'
 
 function changeDetail(s: Slice): ChangeDetail | null {
   const { change, landed } = s
@@ -219,13 +215,34 @@ export function sliceDetail(run: SliceRun, id: string | undefined, asking: reado
   if (!s) return null
   const row = rowOf(run, s, asking)
   const last = s.reviews.at(-1)
+  const findings = findingRows(run, s)
+  const over = findings.filter(isOver)
+  const change = changeDetail(s)
   const chats = ([[s.id, 'builder'], [reviewChat(s.id), 'reviewer']] as const).flatMap(([who, role]) => (run.chats[who] ? [{ who, role, id: run.chats[who] }] : []))
   return {
     id: s.id, title: s.title, row, buttons: sliceButtons(run, s), needs: !run.archived && (row.group === 'needs' || !!s.undo?.problem),
-    did: s.did ?? '', pictures: s.pictures, checks: checksOf(run, s).map(c => sliceCheck(run, s, c)), commands: sliceCommands(run, s), findings: findingRows(run, s),
+    did: s.did ?? '', pictures: s.pictures, checks: checksOf(run, s).map(c => sliceCheck(run, s, c)), commands: sliceCommands(run, s),
+    findings, problems: findings.filter(f => !isOver(f)), over,
+    counts: { fixed: over.filter(f => f.finding.state === 'fixed').length, none: over.filter(f => f.finding.state === 'dismissed').length, files: change?.files.length ?? 0, chats: chats.length },
     ...(last ? { reviewed: { at: last.at, said: last.said, rounds: s.reviews.length } } : {}),
-    change: changeDetail(s), words: run.notes.filter(n => n.slice === s.id).reverse(), brief: s.brief, chats,
+    change, words: run.notes.filter(n => n.slice === s.id).reverse(), brief: s.brief, chats,
   }
+}
+
+/** The commands that say something: what never ran is only a promise, and a copy that got ready is no news. */
+export const ranOn = (d: Pick<SliceDetail, 'commands'>): CommandRow[] => d.commands.filter(c => c.run && (c.kind !== 'setup' || !passed(c.run)))
+/** Those that failed, and not through what was there before. */
+export const brokenOn = (d: Pick<SliceDetail, 'commands'>): CommandRow[] => ranOn(d).filter(c => !passed(c.run) && !c.broken && !c.old)
+
+/** What else there is about a slice, a row for each: `fixed` are the problems that are over, `said` the person's words, `told` its brief. */
+export type SlicePart = 'commands' | 'fixed' | 'files' | 'pictures' | 'chats' | 'did' | 'told' | 'said'
+/** `rest` stands behind one row more: few people look for it. What failed is never in there. `chats`: how many can be opened. */
+export function partsOf(d: SliceDetail, chats = d.chats.length): { front: SlicePart[]; rest: SlicePart[] } {
+  const failed = brokenOn(d).length > 0
+  const those = (parts: Partial<Record<SlicePart, unknown>>) => (Object.keys(parts) as SlicePart[]).filter(p => parts[p])
+  const front = those({ commands: failed, fixed: d.over.length, files: d.change, pictures: d.pictures.length, chats })
+  const rest = those({ did: d.did, commands: !failed && ranOn(d).length, told: d.brief, said: d.words.length })
+  return rest.length > 1 ? { front, rest } : { front: [...front, ...rest], rest: [] }
 }
 
 /* ---------- a check ---------- */
@@ -302,7 +319,16 @@ export interface RunDetail {
   /** The command that gets a copy ready, then those every slice has to pass, with their last result. */
   commands: CommandRow[]
   talks: Talk[]
+  /** What the reviews found in all: how many were put right, how many were none, and what is left in what landed. */
+  found: { fixed: number; none: number; left: LeftRow[] }
+  /** Everything that must be true, with its proof. */
+  checks: CheckRow[]
+  /** What happened, newest first. */
+  events: EventRow[]
 }
+
+/** A problem that is left, and the slice it was found in. */
+export interface LeftRow { slice: { id: string; title: string }; row: FindingRow }
 
 /** The newest run of a command, on whatever slice's content. */
 function lastRun(run: SliceRun, command: string, first: CommandRun | undefined): Pick<CommandRow, 'run' | 'on'> {
@@ -340,8 +366,16 @@ function talksOf(run: SliceRun): Talk[] {
   return talks.sort((a, b) => b.at - a.at)
 }
 
+/** What is there to stay: as many as the page asks about. What a builder is still at stands with its slice. */
+function leftRows(run: SliceRun): LeftRow[] {
+  const left = new Set(findingsLeft(run).map(l => `${l.slice} ${l.finding.id}`))
+  return run.slices.flatMap(s => findingRows(run, s)
+    .filter(row => left.has(`${s.id} ${row.finding.id}`)).map(row => ({ slice: { id: s.id, title: s.title }, row })))
+}
+
 export function runDetail(run: SliceRun): RunDetail {
   const { settings } = run
+  const { fixed, unreal } = factsOf(run, run.updatedAt)
   return {
     goal: run.goal, attachments: run.attachments ?? [],
     builder: settings.builder, reviewer: settings.reviewer, planner: plannerOf(run), plannerIsBuilder: !settings.planner, atOnce: settings.atOnce,
@@ -351,6 +385,6 @@ export function runDetail(run: SliceRun): RunDetail {
       ...(run.setup ? [{ command: run.setup, kind: 'setup' as const, ...lastRun(run, run.setup, run.setupRun) }] : []),
       ...run.project.map((p): CommandRow => ({ command: p.command, kind: 'project', ...lastRun(run, p.command, p.run), ...(p.state === 'broken' ? { broken: true as const } : {}) })),
     ],
-    talks: talksOf(run),
+    talks: talksOf(run), found: { fixed, none: unreal, left: leftRows(run) }, checks: checkRows(run), events: eventRows(run),
   }
 }

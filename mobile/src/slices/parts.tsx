@@ -1,20 +1,25 @@
-import { useMemo, useState } from 'react'
-import { Pressable, View } from 'react-native'
-import { ChevronRight } from 'lucide-react-native'
+import { useMemo, useState, type ReactNode } from 'react'
+import { View } from 'react-native'
 import { plain, type Said } from '~/slices/words'
-import type { Dot, SliceRow } from '~/slices/view'
+import type { Do, Dot, SliceRow, Under } from '~/slices/view'
 import { ChatMarkdown } from '@/chat/ChatMarkdown'
 import { useT } from '@/i18n'
-import { makeStyles, space, useTheme } from '@/theme'
-import { Button, edge, height, icon, ListRow, RipenessDot, Text, type TextTone, type TextVariant } from '@/ui'
+import { makeStyles, space } from '@/theme'
+import { Button, edge, ListRow, RipenessDot, Text, type TextTone, type TextVariant } from '@/ui'
 import { foldText } from './fold'
 import type { SliceView } from './useSliceView'
 
-/** A sentence with the command in it set as code. */
-export function SaidText({ said, variant = 'bodySm', tone = 'fg', lines }: { said: Said; variant?: TextVariant; tone?: TextTone; lines?: number }) {
+/** A sentence with the command in it set as code. Words that lead somewhere are underlined, unless it is to this page (`step`). */
+export function SaidText({ said, variant = 'bodySm', tone = 'fg', step, onLink }: { said: Said; variant?: TextVariant; tone?: TextTone; step?: string | null; onLink?: (what: Do) => void }) {
+  const s = useStyles()
   return (
-    <Text variant={variant} tone={tone} numberOfLines={lines}>
-      {said.map((p, i) => (typeof p === 'string' ? p : <Text key={i} variant="code" tone={tone}>{p.code}</Text>))}
+    <Text variant={variant} tone={tone}>
+      {said.map((p, i) => {
+        if (typeof p === 'string') return p
+        if ('code' in p) return <Text key={i} variant="code" tone={tone}>{p.code}</Text>
+        if (!onLink || (p.does.do === 'open' && p.does.step === step)) return p.link
+        return <Text key={i} variant={variant} tone={tone} accessibilityRole="link" onPress={() => onLink(p.does)} style={s.link}>{p.link}</Text>
+      })}
     </Text>
   )
 }
@@ -22,24 +27,24 @@ export function SaidText({ said, variant = 'bodySm', tone = 'fg', lines }: { sai
 /** The ink of a line beside its dot. */
 export const TONES: Record<Dot, 'subtle' | 'running' | 'waiting' | 'error'> = { idle: 'subtle', running: 'running', waiting: 'waiting', done: 'subtle', error: 'error' }
 
-/** A slice and what it is doing. Its dot has the color, the words are quiet. A long press has what can be done with it. */
-export function SliceRowView({ v, row, onMore }: { v: SliceView; row: SliceRow; onMore?: () => void }) {
-  const says = plain(v.words.row(row, v.now))
+/** A slice as a list has it. Its dot says how it is; `under` is what else there is to say now. */
+export function SliceRowView({ v, row, under, loud = true, isNew = false }: { v: SliceView; row: SliceRow; under: Under | null; loud?: boolean; /** It came with the last change of the plan. */ isNew?: boolean }) {
+  const { t } = v.words
   return (
     <ListRow
       title={row.title}
-      titleLines={2}
-      titleTone={row.group === 'left' ? 'subtle' : 'fg'}
-      subtitle={says}
-      subtitleLines={2}
+      titleLines={0}
+      titleTone={loud ? 'fg' : 'muted'}
+      titleMark={isNew ? t('slices.isNew') : undefined}
+      subtitle={under ? plain(v.words.under(under, v.now)) : undefined}
+      subtitleLines={under?.code === 'brings' ? 0 : 2}
+      subtitleTone={under?.code === 'waits' ? 'waiting' : 'subtle'}
       leading={<RipenessDot status={row.dot} />}
       accessory="none"
-      accessibilityLabel={`${row.title}, ${says}`}
-      accessibilityHint={v.words.t('m.slices.opens')}
-      a11yActions={onMore ? [{ id: 'more', label: v.words.t('slices.moreFor', { title: row.title }) }] : undefined}
-      onA11yAction={onMore}
+      // What the dot shows is said in words.
+      accessibilityLabel={[row.title, isNew ? t('slices.isNew') : '', plain(under ? v.words.under(under, v.now) : v.words.row(row, v.now))].filter(Boolean).join(', ')}
+      accessibilityHint={t('m.slices.opens')}
       onPress={() => v.open(row.id)}
-      onLongPress={onMore}
     />
   )
 }
@@ -58,29 +63,13 @@ export function Folded({ path, text, markdown = false, boxed, lines = 8 }: { pat
   )
 }
 
-/** A quiet line under a title that leads somewhere: where the work is, what the plan stands on. */
-export function QuietLine({ text, hint, onPress }: { text: string; hint: string; onPress: () => void }) {
+/** Text of a group, at the edge of its rows. `level`: as theirs. */
+export function Inset({ level = 0, children }: { level?: number; children: ReactNode }) {
   const s = useStyles()
-  const t = useTheme()
-  const slop = (height.row - t.type.caption.lineHeight) / 2
-  return (
-    <Pressable onPress={onPress} hitSlop={{ top: slop, bottom: slop }} accessibilityRole="button" accessibilityLabel={text} accessibilityHint={hint} style={({ pressed }) => [s.quiet, pressed && s.pressed]}>
-      <Text variant="caption" tone="subtle" tabular style={s.shrink}>{text}</Text>
-      <View style={[s.chevron, { height: t.type.caption.lineHeight }]}><ChevronRight size={icon.small} strokeWidth={icon.stroke} color={t.colors.fgSubtle} /></View>
-    </Pressable>
-  )
-}
-
-/** Text of a group, at the edge of its rows. */
-export function Inset({ children }: { children: React.ReactNode }) {
-  const s = useStyles()
-  return <View style={s.inset}>{children}</View>
+  return <View style={[s.inset, { paddingLeft: edge.start + level * edge.level }]}>{children}</View>
 }
 
 const useStyles = makeStyles(t => ({
-  quiet: { flexDirection: 'row', alignItems: 'flex-start', alignSelf: 'flex-start', gap: space[1], maxWidth: '100%' },
-  pressed: { opacity: 0.7 },
-  shrink: { flexShrink: 1 },
-  chevron: { justifyContent: 'center', flexShrink: 0 },
+  link: { textDecorationLine: 'underline', textDecorationColor: t.colors.lineStrong },
   inset: { paddingHorizontal: edge.start, paddingBottom: space[2], gap: space[1] },
 }))

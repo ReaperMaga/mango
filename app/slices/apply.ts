@@ -5,7 +5,7 @@
 
 import type { AgentId, Attachment } from '../types/chat.ts'
 import type {
-  Aside, AsideReason, BuildReason, Check, CommandProposal, CommandRun, Finding, Folder, Note, Now, Plan, PlanEdit, ProjectCheck, RestReason, RunAction, Slice, SliceRun, SliceState,
+  Aside, AsideReason, BuildReason, Check, CommandProposal, CommandRun, Finding, Folder, Note, Now, Plan, PlanEdit, PlanQuestion, ProjectCheck, RestReason, RunAction, Slice, SliceRun, SliceState,
 } from '../types/slices.ts'
 import type { DriveEnd, Gathered, Landed, Step, TurnOutcome } from './contract.ts'
 import { freeId, LIMITS, PLAN } from './contract.ts'
@@ -15,7 +15,7 @@ import {
   triesFirst, tryDue, wakeAt,
 } from './next.ts'
 import {
-  asksFirst, ATTACHMENTS, attachmentOf, breakCircles, canChangeCheck, changeOf, checkOf, CHECKS_EVER, choiceOf, clean, commandOf, commandRunOf, DETAIL, filesOf, folderOf, hasLanded, isBuilt,
+  asksFirst, ATTACHMENTS, attachmentOf, breakCircles, canChangeCheck, changeOf, checkOf, CHECKS_EVER, choiceOf, clean, commandOf, commandRunOf, DETAIL, filesOf, findingsLeft, folderOf, hasLanded, HINTS, isBuilt,
   isObject, isSettled, line, listOf, log, makeId, mendable, mendsNothing, newSlice, newTries, openFindings, passed, projectOf, REMOVED, settingsOf, SETTLED, sliceOf, str, touch, waitingWords,
 } from './record.ts'
 import type { BuildReply, ChangeReply, LastReply, PlannedCheck, PlannedSlice, PlanReply, ReviewReply } from './replies.ts'
@@ -177,6 +177,52 @@ const freshNote = (run: SliceRun) => makeId('', run.notes.map(n => n.id), 'n')
 /** The turn that begins has in its prompt what waits now. */
 function giveWords(run: SliceRun, slice: string | undefined): void {
   for (const n of waitingWords(run, slice)) n.given = true
+}
+
+function giveAnswer(q: PlanQuestion): void {
+  if (q.answer) q.given = q.answer
+  else delete q.given
+}
+
+/**
+ * What the planner had of the person's answers is what the plan stands on now, and stays decided. One that came during its
+ * turn still waits.
+ */
+function takeAnswers(plan: Plan): void {
+  const settled: NonNullable<Plan['settled']> = []
+  plan.questions = plan.questions.flatMap(({ given, ...q }) => {
+    if (given === undefined || given === q.assumed) return [q]
+    if (q.answer !== given) return [{ ...q, assumed: given }]
+    settled.push({ text: q.text, answer: given })
+    return []
+  })
+  if (settled.length) plan.settled = [...(plan.settled ?? []).filter(x => !settled.some(s => s.text === x.text)), ...settled].slice(-SETTLED)
+}
+
+/** What a new plan asks, with the answers it could not know yet. They are handed over also when it does not ask that any more. */
+function askedNow(asks: PlanQuestion[], before: PlanQuestion[]): PlanQuestion[] {
+  const late = before.filter(q => q.answer && q.answer !== q.assumed)
+  const again = asks.map((q) => {
+    const answer = late.find(l => l.id === q.id)?.answer
+    return answer ? { ...q, answer } : q
+  })
+  return [...late.filter(l => !asks.some(q => q.id === l.id)), ...again].slice(0, LIMITS.questions)
+}
+
+/** What the person said and answered is in the prompt of this turn. */
+function giveAll(run: SliceRun, step: Step): void {
+  giveWords(run, step.slice)
+  if (step.kind === 'plan') run.plan?.questions.forEach(giveAnswer)
+}
+
+/** The prompt of a builder or the planner is being written: what came since `begin` is in it too. False: nothing came. */
+export function applyGiven(run: SliceRun, step: Step, now: number): boolean {
+  if ((step.kind !== 'build' && step.kind !== 'plan') || !isCurrent(run, step)) return false
+  const answered = step.kind === 'plan' && !!run.plan?.questions.some(q => q.answer && q.answer !== q.given)
+  if (!answered && waitingWords(run, step.slice).every(n => n.given)) return false
+  giveAll(run, step)
+  touch(run, now)
+  return true
 }
 
 /** The turn came back: what it had in its prompt is in an agent's hands. What came since still waits. */
@@ -361,7 +407,9 @@ export function wishRest(run: SliceRun, why: 'person' | 'stopped' | null, now: n
  */
 export function resumeRun(run: SliceRun, now: number): boolean {
   if (run.status !== 'paused' && run.status !== 'waiting') return false
-  if (run.status === 'waiting' && !wouldGoOn(run, now)) return false
+  // What failed may not be needed any more: then it settles for what it waits for now.
+  const failed = run.rest?.reason === 'failed' || run.rest?.reason === 'folder'
+  if (run.status === 'waiting' && !failed && !wouldGoOn(run, now)) return false
   cutOff(run)
   run.holds = run.holds.filter(h => h.reason !== 'signin')
   run.planner.tries = 0
@@ -437,7 +485,7 @@ function summaryOf(run: SliceRun): string {
  * changed. A `waiting` or `done` run that has something to do again is `running` afterwards; a paused one stays paused.
  *
  * - `approve`: building starts; also while the commands are still being tried, which goes on. A command that passes already
- *   proves nothing and is not used (`Check.hollow`).
+ *   proves nothing and is not used (`Check.hollow`). Only the plan the person read (`plan`), when they say which.
  * - `answer`: kept with the questions; the planner gets them next. Before approval only.
  * - `say` with `slice`: a note. In work: its builder gets it before anything else happens to the slice (`why` `words`,
  *   except while its turn goes on: the engine tries to hand it over). Aside: it goes on with new tries. Waiting: it is in
@@ -454,6 +502,8 @@ function summaryOf(run: SliceRun): string {
  *   checked again. No: they go, and its builder is told to make the planned one pass.
  * - `look`: yes: `passed`, or `accepted` when its command failed. No: `failed` with `said`, and a new slice
  *   (`from: 'person'`) for that check is due. A command that says otherwise proves nothing (`Check.hollow`).
+ * - `leave`: what reviewers still see may stay (`leftAt`). `hint`: the person's answer to a suggested rule. Nothing goes on
+ *   because of either.
  * - `edit`: before approval anything, afterwards what has not started. References to what was removed go too.
  * - `settings`: for the next turns. `now`: every hold is over, and what failed (`folder`, `failed`) is tried again.
  */
@@ -473,7 +523,8 @@ function readAction(value: unknown): RunAction | null {
   const files = () => listOf(value.attachments).map(attachmentOf).filter(a => a !== null).slice(0, ATTACHMENTS)
   const slice = text(value.slice)
   switch (value.kind) {
-    case 'approve': case 'now': return { kind: value.kind }
+    case 'approve': return value.plan === undefined ? { kind: 'approve' } : typeof value.plan === 'number' ? { kind: 'approve', plan: value.plan } : null
+    case 'now': case 'leave': return { kind: value.kind }
     case 'answer': return isObject(value.answers) ? { kind: 'answer', answers: value.answers as Record<string, string> } : null
     case 'say': {
       const id = line(value.id, 100)
@@ -497,6 +548,10 @@ function readAction(value: unknown): RunAction | null {
       return check === null || ok === null ? null : { kind: 'look', check, ok, text: str(value.text), ...(files().length ? { attachments: files() } : {}) }
     }
     case 'mend': return { kind: 'mend', title: str(value.title) }
+    case 'hint': {
+      const [id, ok] = [text(value.id), flag(value.ok)]
+      return id === null || ok === null ? null : { kind: 'hint', id, ok }
+    }
     case 'settings': return isObject(value.patch) ? { kind: 'settings', patch: value.patch } : null
     case 'edit': {
       const edit = readEdit(value.edit)
@@ -517,14 +572,14 @@ function readEdit(e: unknown): PlanEdit | null {
     return (types as string[]).includes(type)
   }
   const id = fits('id', 'string')
-  const lists = fits('checks', 'list', 'none') && fits('after', 'list', 'none')
+  const more = fits('brings', 'string', 'none') && fits('checks', 'list', 'none') && fits('after', 'list', 'none')
   const ok = {
     title: () => fits('title', 'string'),
     check: () => id && fits('text', 'string', 'none') && fits('command', 'string', 'null', 'none'),
     'add-check': () => id && fits('text', 'string') && fits('command', 'string', 'null'),
     'remove-check': () => id,
-    slice: () => id && fits('title', 'string', 'none') && fits('brief', 'string', 'none') && lists,
-    'add-slice': () => id && fits('title', 'string') && fits('brief', 'string') && lists,
+    slice: () => id && fits('title', 'string', 'none') && fits('brief', 'string', 'none') && more,
+    'add-slice': () => id && fits('title', 'string') && fits('brief', 'string') && more,
     'remove-slice': () => id,
     'move-slice': () => id && typeof e.to === 'number' && Number.isFinite(e.to),
     project: () => fits('setup', 'string', 'null', 'none') && fits('commands', 'list', 'none'),
@@ -546,8 +601,12 @@ function takeAction(run: SliceRun, action: RunAction, now: number): boolean {
 /** These do not ask for what failed to be tried again. */
 const QUIET: readonly RunAction['kind'][] = ['edit', 'settings', 'dismiss', 'look', 'keep']
 
+/** These only note what the person thinks of what is there: a run that rests or is done stays as it is. */
+const NOTES: readonly RunAction['kind'][] = ['leave', 'hint']
+
 /** A run that waits, or was done, goes on when there is something to do again; else it says what it waits for now. */
 function goOnAfter(run: SliceRun, action: RunAction, now: number): void {
+  if (NOTES.includes(action.kind)) return
   if (run.status !== 'waiting' && run.status !== 'done') {
     // A step left word that the run has to rest, and what the person did comes before that.
     if (run.status === 'running' && run.rest && !QUIET.includes(action.kind)) clearRest(run)
@@ -578,7 +637,7 @@ function clearRest(run: SliceRun): void {
 function does(run: SliceRun, a: RunAction, now: number): boolean {
   const s = 'slice' in a ? sliceOf(run, a.slice) : undefined
   switch (a.kind) {
-    case 'approve': return approve(run, now)
+    case 'approve': return (a.plan === undefined || a.plan === run.plan?.at) && approve(run, now)
     case 'answer': return answer(run, a.answers)
     case 'say': return say(run, a, now)
     case 'again': {
@@ -609,6 +668,18 @@ function does(run: SliceRun, a: RunAction, now: number): boolean {
     case 'command': return !!s && answerCommand(run, s, a.ok, now)
     case 'look': return look(run, a, now)
     case 'mend': return mend(run, a.title, now)
+    case 'leave': {
+      if (!findingsLeft(run).length) return false
+      // The reviews carry the clock of where the run is driven, which may be ahead of the person's.
+      run.leftAt = Math.max(now, ...run.slices.flatMap(s => s.reviews.map(r => r.at)))
+      return true
+    }
+    case 'hint': {
+      const hint = run.hints?.find(h => h.id === a.id)
+      if (!hint || hint.answer) return false
+      hint.answer = a.ok ? 'yes' : 'no'
+      return true
+    }
     case 'edit': return edit(run, a.edit, now)
     case 'settings': return changeSettings(run, a.patch)
     case 'now': {
@@ -772,6 +843,7 @@ function dismiss(s: Slice, id: string): boolean {
   const f = review?.findings.find(x => x.id === id)
   if (!review || !f || s.state === 'dropped') return false
   f.state = 'dismissed'
+  f.by = 'person'
   const heavy = review.findings.filter(x => x.severity === 'serious')
   // A review that found nothing else does not count.
   if (f.severity === 'serious' && heavy.every(x => x.state === 'dismissed')) s.tries.reviews = Math.max(0, s.tries.reviews - 1)
@@ -939,6 +1011,9 @@ function changePlan(run: SliceRun, e: PlanEdit): boolean {
       const after = e.after && knownSlices(run, e.after, s.id)
       if (after && circle(run, s.id, after)) return false
       if (title) s.title = title
+      const brings = line(e.brings, LIMITS.brings)
+      if (brings) s.brings = brings
+      else if (e.brings !== undefined) delete s.brings
       if (e.brief !== undefined) s.brief = clean(e.brief, LIMITS.brief)
       if (e.checks) s.checks = knownChecks(run, e.checks)
       if (after) s.after = after
@@ -949,7 +1024,7 @@ function changePlan(run: SliceRun, e: PlanEdit): boolean {
       const title = line(e.title, LIMITS.title)
       if (!freeId(e.id) || sliceOf(run, e.id) || !title || run.slices.length >= (built ? LIMITS.slicesEver : LIMITS.slices)) return false
       run.slices.push(newSlice({
-        id: e.id, title, brief: clean(e.brief, LIMITS.brief), checks: knownChecks(run, e.checks ?? []), after: knownSlices(run, e.after ?? [], e.id),
+        id: e.id, title, brings: line(e.brings, LIMITS.brings), brief: clean(e.brief, LIMITS.brief), checks: knownChecks(run, e.checks ?? []), after: knownSlices(run, e.after ?? [], e.id),
         ...(built ? { from: 'person' } : {}),
       }))
       return true
@@ -1032,7 +1107,7 @@ export function begin(run: SliceRun, step: Step, now: number): void {
   if (!isCurrent(run, step)) return
   mark(run, step, { doing: DOING[step.kind] }, now)
   const s = sliceOf(run, step.slice)
-  if (step.kind === 'plan' || step.kind === 'build') giveWords(run, step.slice)
+  if (step.kind === 'plan' || step.kind === 'build') giveAll(run, step)
   if (!s) return
   // The reviewer may write in the copy, and nobody after it may find that.
   if (step.kind === 'review' && s.change) s.restore = s.change.commit
@@ -1162,7 +1237,7 @@ export function applyOpened(run: SliceRun, step: Step, now: number): void {
  * - `build`: `did`, `message`, proposals (used at once in `auto`, else aside `command`), answers to findings. A question:
  *   aside `question`. Words that came meanwhile: `building` again (`words`). Else `checking`.
  * - `review`: nothing serious open: `merging`. Else `building` (`findings`), or aside after `LIMITS.reviewRounds`.
- * - `last`: more slices (`from: 'last'`), at most `LIMITS.lastSlices`, or the summary.
+ * - `last`: more slices (`from: 'last'`), at most `LIMITS.lastSlices`, or the summary. Rules it suggests are kept (`hints`).
  */
 export function applyTurn(run: SliceRun, step: Step, outcome: TurnOutcome, attempt: number, now: number): { repair?: string; pictures?: string[] } {
   if (!isCurrent(run, step) || !agentOf(run, step.kind)) return {}
@@ -1205,7 +1280,7 @@ function takeTurn(run: SliceRun, step: Step, outcome: TurnOutcome, attempt: numb
 /** The planner has answered: what it had in its prompt is done with. */
 function plannerDone(run: SliceRun, now: number): void {
   takeWords(run, undefined, now)
-  if (run.plan) run.plan.questions = run.plan.questions.filter(q => !q.answer || q.answer === q.assumed)
+  if (run.plan) takeAnswers(run.plan)
   run.planner.tries = 0
   delete run.planner.cut
   movePlanner(run)
@@ -1220,7 +1295,8 @@ const partsOf = (run: SliceRun): Parts => ({ checks: run.checks.map(c => ({ ...c
 /** What of a new plan the person has not read: nothing marks a first one, one that is new throughout, or what the planner corrected by itself. */
 function newsOf(run: SliceRun, was: Parts): Plan['changed'] {
   const checks = run.checks.filter(c => !was.checks.some(o => o.id === c.id && o.text === c.text && o.command === c.command)).map(c => c.id)
-  const slices = run.slices.filter(s => !was.slices.some(o => o.id === s.id && o.title === s.title && o.brief === s.brief)).map(s => s.id)
+  // A plan of an older build does not say what its slices bring.
+  const slices = run.slices.filter(s => !was.slices.some(o => o.id === s.id && o.title === s.title && o.brief === s.brief && (!o.brings || o.brings === s.brings))).map(s => s.id)
   const n = checks.length + slices.length
   return n && n < run.checks.length + run.slices.length ? { checks, slices } : undefined
 }
@@ -1228,8 +1304,6 @@ function newsOf(run: SliceRun, was: Parts): Plan['changed'] {
 function takePlan(run: SliceRun, step: Step, r: PlanReply, now: number): void {
   const old = run.plan
   const was = partsOf(run)
-  const given = old?.questions.filter(q => q.answer && q.answer !== q.assumed).map(q => ({ text: q.text, answer: q.answer! })) ?? []
-  const settled = [...(old?.settled ?? []).filter(x => !given.some(g => g.text === x.text)), ...given].slice(-SETTLED)
   plannerDone(run, now)
   // The title it had stands, unless the person asked for something.
   if (!run.title || step.why === 'words') run.title = r.title || run.title
@@ -1243,7 +1317,7 @@ function takePlan(run: SliceRun, step: Step, r: PlanReply, now: number): void {
   for (const s of gone) wordsToRun(run, s)
   for (const n of run.notes) if (gone.some(s => s.id === n.slice)) delete n.slice
   run.slices = r.slices.map(newSlice)
-  run.plan = { at: now, said: r.said, questions: r.questions, corrections: (old?.corrections ?? 0) + (step.why === 'correct' ? 1 : 0), ...(old?.removed ? { removed: old.removed } : {}), ...(settled.length ? { settled } : {}) }
+  run.plan = { at: now, said: r.said, questions: askedNow(r.questions, old?.questions ?? []), corrections: (old?.corrections ?? 0) + (step.why === 'correct' ? 1 : 0), ...(old?.removed ? { removed: old.removed } : {}), ...(old?.settled ? { settled: old.settled } : {}) }
   const changed = step.why === 'correct' ? old?.changed : old && newsOf(run, was)
   if (changed) run.plan.changed = changed
   const answer = r.answer ?? r.said
@@ -1291,6 +1365,7 @@ function takeChange(run: SliceRun, r: ChangeReply, now: number): void {
     const s = sliceOf(run, change.id)
     if (!notStarted(s)) continue
     if (change.title) s.title = change.title
+    if (change.brings) s.brings = change.brings
     if (change.brief) s.brief = change.brief
     if (change.checks) s.checks = [...change.checks]
     if (change.after) s.after = [...change.after]
@@ -1369,6 +1444,7 @@ function takeReview(run: SliceRun, s: Slice, r: ReviewReply, now: number): void 
     // What the person settled stays settled.
     if (!f || f.state === 'dismissed' || f.state === 'accepted') continue
     f.state = e.state
+    if (e.state === 'dismissed') f.by = 'reviewer'
     if (e.state === 'open' && e.why && !f.detail.includes(e.why)) f.detail = clean(`${f.detail}\n\n${e.why}`, LIMITS.finding)
     if (e.state === 'dismissed' && e.why) f.answer ??= clean(e.why, LIMITS.said)
   }
@@ -1379,7 +1455,7 @@ function takeReview(run: SliceRun, s: Slice, r: ReviewReply, now: number): void 
     ids.push(id)
     // The same thing once more, although it was settled.
     const before = settled.find(d => same(d.title, f.title) && same(d.file, f.file))
-    return { ...f, id, state: before?.state ?? 'open' }
+    return { ...f, id, state: before?.state ?? 'open', ...(before?.by ? { by: before.by } : {}) }
   })
   s.reviews.push({ id: `r${s.reviews.length + 1}`, at: now, tree: s.change?.tree ?? '', onto: s.change?.onto ?? '', said: r.said, findings })
   delete s.joined
@@ -1401,6 +1477,11 @@ function takeLast(run: SliceRun, r: LastReply, now: number): void {
   const rounds = (run.last?.rounds ?? 0) + 1
   run.last = { rounds, at: now, landed: landedSlices(run).length, said: r.said }
   if (r.said) run.summary = r.said
+  for (const { text, why } of r.rules ?? []) {
+    const hints = run.hints ?? []
+    if (hints.length >= HINTS || [...hints.map(h => h.text), ...(run.refused ?? [])].some(x => same(x, text))) continue
+    run.hints = [...hints, { id: makeId('', hints.map(h => h.id), 'h'), text, ...(why ? { why } : {}) }]
+  }
   addParts(run, r.checks, r.slices, 'last')
   run.planner.tries = 0
   movePlanner(run)

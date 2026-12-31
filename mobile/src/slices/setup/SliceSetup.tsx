@@ -20,8 +20,9 @@ import { useNetwork } from '@/state/network'
 import { usePrefs } from '@/state/prefs'
 import { newChatDefaults } from '@/state/prefsModel'
 import { space, useTheme } from '@/theme'
-import { AgentIcon, Banner, Button, haptic, icon, ListRow, ListSection, Text, TextField, ToggleRow } from '@/ui'
+import { AgentIcon, Banner, Button, haptic, icon, ListRow, ListSection, Sheet, Text, TextField, ToggleRow } from '@/ui'
 import { doSlices, putFinishedAway, readRuns } from '../sync'
+import { useRules } from '../useRules'
 import { useSliceWords } from '../words'
 import { EMPTY_DRAFT, runFrom, settingsOf, useSliceDrafts, type SliceDraft } from './draft'
 import { obstacles, type Obstacle } from './obstacles'
@@ -195,6 +196,7 @@ export function SliceSetup({ path }: { path: string }) {
           onChange={n => edit({ atOnce: Number(n) })}
         />
         <ToggleRow title={t('slices.setup.askFirst')} subtitle={t('slices.setup.askFirstHint')} value={settings.askFirst} onChange={askFirst => edit({ askFirst })} />
+        <Rules path={path} />
       </ListSection>
 
       {stops.length
@@ -217,6 +219,20 @@ export function SliceSetup({ path }: { path: string }) {
         <Text variant="caption" tone="subtle">{t('slices.setup.remote')}</Text>
       </View>
     </ScreenScroll>
+  )
+}
+
+/** What every review of this project follows, in a sheet of its own. */
+function Rules({ path }: { path: string }) {
+  const { t } = useSliceWords(path)
+  const [open, setOpen] = useState(false)
+  const close = () => setOpen(false)
+  const rules = useRules({ path, open, close })
+  return (
+    <>
+      <ListRow title={t('slices.rules.title')} onPress={() => setOpen(true)} />
+      <Sheet visible={open} onClose={close} title={t('slices.rules.title')} action={rules.action}>{rules.body}</Sheet>
+    </>
   )
 }
 

@@ -8,10 +8,11 @@ import assert from 'node:assert/strict'
 import { i18n } from '../app/i18n/index.ts'
 import type { AsideReason, SliceRun } from '../app/types/slices.ts'
 import {
-  branchFrom, changedAnswers, checkRows, checkTrouble, dropButton, eventRows, factsOf, headlineOf, isReworking, landedOn, lineOf, lookButtons, mayFollow, needsOf, newId,
-  nextStep, projectTroubles, rowsOf, setupProblem, sliceButtons, stageOf, talkOf, validBranch, writable, type Need, wholeOf,
+  branchFrom, changedAnswers, checkRows, checkTrouble, dropButton, eventRows, factsOf, headlineOf, isLoud, isReworking, landedOn, lineOf, lookButtons, mayFollow, needsOf, newId,
+  projectTroubles, rowsOf, setupProblem, sliceButtons, stageOf, talkOf, underOf, validBranch, wholeOf, workOf, type Need,
 } from '../app/slices/view.ts'
 import { findingsLeft } from '../app/slices/record.ts'
+import { questionsOf, typedTo } from '../app/slices/questions.ts'
 import { plain, sliceWords } from '../app/slices/words.ts'
 import { check, failed, finding, passed, sliceRuns } from './fixtures/sliceRuns.ts'
 
@@ -23,6 +24,9 @@ const DOUBLE = runs.look.checks.find(c => c.id === 'double')!.command!
 /** A run that waits only for the person, with one check as it is given and the others proven. */
 const waits = (id: string, how: Partial<SliceRun['checks'][number]>, more: Partial<SliceRun> = {}): SliceRun =>
   ({ ...runs.look, checks: runs.look.checks.map(c => ({ ...c, state: 'passed' as const, ...(c.id === id ? how : {}) })), ...more })
+/** Its plan waits for the person once more, while its slices are at work. */
+const planWaits = (run: SliceRun, more: Partial<SliceRun> = {}): SliceRun =>
+  ({ ...run, settings: { ...run.settings, mode: 'ask' }, plan: { ...run.plan!, approvedAt: undefined }, ...more })
 const LOOKS = {
   fails: waits('double', { state: 'failed', run: failed(DOUBLE, NOW) }),
   wrong: waits('vat', { state: 'failed', said: 'Too small' }),
@@ -41,29 +45,13 @@ test('each state belongs to one stage of the page', () => {
   })
 })
 
-test('the strip and the one next step', () => {
-  const at = (run: SliceRun, asking: string[] = [], busy?: string) => {
-    const needs = needsOf(run, asking)
-    return [headlineOf(run, needs, busy).says.code, nextStep(run, needs)]
-  }
-  assert.deepEqual(at(runs.planning), ['planning', null])
-  assert.deepEqual(at(runs.trying), ['trying', 'approve'])
-  assert.deepEqual(at(runs.plan), ['ready', 'approve'])
-  assert.deepEqual(at(runs.changing), ['changing', null])
-  assert.deepEqual(at(runs.building), ['working', null])
-  assert.deepEqual(at(runs.building, [], 'pausing'), ['pausing', null])
-  assert.deepEqual(at(runs.approval, ['charge']), ['working', 'need'])
-  assert.deepEqual(at(runs.signin), ['needs', 'need'])
-  assert.deepEqual(at(runs.limit), ['working', null])
-  assert.deepEqual(at(runs.paused), ['paused', 'resume'])
-  assert.deepEqual(at(runs.done), ['done', 'new'])
-  assert.deepEqual(at(runs.branch), ['doneOpen', 'pull'])
-})
-
-test('a run that only waits for time does not ask for the person', () => {
-  const run: SliceRun = { ...runs.limit, status: 'waiting', rest: undefined }
-  assert.equal(headlineOf(run, needsOf(run)).says.code, 'held')
-  assert.equal(nextStep(run, needsOf(run)), null)
+test('where the run is, in a word', () => {
+  const at = (run: SliceRun, asking: string[] = [], busy?: string) => headlineOf(run, needsOf(run, asking), busy).says.code
+  assert.deepEqual([at(runs.planning), at(runs.trying), at(runs.plan), at(runs.changing), at(runs.building)], ['planning', 'trying', 'ready', 'changing', 'working'])
+  assert.deepEqual([at(runs.building, [], 'pausing'), at(runs.approval, ['charge']), at(runs.signin), at(runs.limit)], ['pausing', 'working', 'needs', 'working'])
+  assert.deepEqual([at(runs.paused), at(runs.done), at(runs.branch)], ['paused', 'done', 'doneOpen'])
+  // It only waits for time: that is no matter of the person.
+  assert.equal(at({ ...runs.limit, status: 'waiting', rest: undefined }), 'held')
 })
 
 test('a run in one line, for every state', () => {
@@ -72,11 +60,11 @@ test('a run in one line, for every state', () => {
   const en = words('en')
   const of = (run: SliceRun, asking: string[] = [], busy?: string) => { const l = lineOf(run, asking, busy); return [l.dot, l.tone, en.line(l, NOW)] }
   assert.deepEqual(Object.fromEntries(Object.entries(runs).map(([name, run]) => [name, of(run)])), {
-    draft: ['idle', undefined, 'Draft'], written: ['idle', undefined, 'Draft'], planning: ['running', 'run', 'Planning'], trying: ['running', 'run', 'Trying the commands'],
+    draft: ['idle', undefined, 'Draft'], written: ['idle', undefined, 'Draft'], planning: ['running', 'run', 'Planning'], trying: ['running', 'run', 'Trying the tests'],
     plan: ['waiting', 'wait', 'Plan ready'], questions: ['waiting', 'wait', 'Plan ready'], changing: ['running', 'run', 'Changing the plan'],
     replanned: ['waiting', 'wait', 'Plan ready'],
-    building: ['running', 'run', '1 of 5 landed'], talking: ['running', 'run', '1 of 5 landed'], approval: ['running', 'run', '1 of 5 landed'],
-    aside: ['waiting', 'wait', 'Needs you · 2'], checks: ['waiting', 'wait', 'Needs you · 2'], limit: ['running', 'run', '1 of 5 landed'],
+    building: ['running', 'run', '1 of 5 done'], talking: ['running', 'run', '1 of 5 done'], approval: ['running', 'run', '1 of 5 done'],
+    aside: ['waiting', 'wait', 'Needs you · 2'], checks: ['waiting', 'wait', 'Needs you · 2'], limit: ['running', 'run', '1 of 5 done'],
     signin: ['waiting', 'wait', 'Needs you'], look: ['waiting', 'wait', 'Needs you'], failed: ['waiting', 'wait', 'Needs you'], folder: ['waiting', 'wait', 'Needs you'],
     paused: ['idle', undefined, 'Paused'], done: ['done', undefined, 'Done · 4m ago'], branch: ['idle', undefined, 'Not all proven · 4m ago'], large: ['waiting', 'wait', 'Needs you'],
   })
@@ -99,13 +87,10 @@ test('another answer changes the plan, and it is being changed until the planner
   const run = runs.questions
   assert.equal(changedAnswers(run, {}), false)
   assert.equal(changedAnswers(run, { q1: 'Stripe, as for one-off payments' }), false)
-  assert.equal(nextStep(run, [], { q1: 'Adyen' }), 'answers')
-  assert.equal(headlineOf(run, []).says.code, 'ready')
-  assert.equal(headlineOf(run, [], undefined, { q1: 'Adyen' }).says.code, 'answered', 'said where the button is, as it is clicked')
+  assert.equal(changedAnswers(run, { q1: 'Adyen' }), true)
   assert.equal(isReworking(run), false)
   const answered: SliceRun = { ...run, status: 'running', rest: undefined, plan: { ...run.plan!, questions: run.plan!.questions.map((q, i) => i ? q : { ...q, answer: 'Adyen' }) } }
   assert.equal(isReworking(answered), true)
-  assert.equal(nextStep(answered, []), null)
   // Words while slices are built change what comes, not the page.
   const said: SliceRun = { ...runs.building, notes: [{ id: 'n', at: NOW, by: 'person', text: 'And refunds' }] }
   assert.equal(isReworking(said), false)
@@ -156,15 +141,15 @@ test('nothing is at work in a run that rests', () => {
 
 test('everything that is set aside has a way out', () => {
   const first = (reason: AsideReason, more = {}) => labels(needsOf(setAside(reason, more))[0])
-  assert.deepEqual(first('checks'), ['again', 'accept'])
-  assert.deepEqual(first('findings'), ['again', 'accept'])
-  assert.deepEqual(first('conflict'), ['again', 'write'])
-  assert.deepEqual(first('question'), ['answer'])
+  assert.deepEqual(first('checks'), ['keepTrying', 'useAnyway'])
+  assert.deepEqual(first('findings'), ['keepTrying', 'useAnyway'])
+  assert.deepEqual(first('conflict'), ['keepTrying'])
+  assert.deepEqual(first('question'), ['decide'])
   assert.deepEqual(first('yours'), ['changes', 'again'])
   assert.deepEqual(first('empty'), ['nothing', 'again'])
   assert.deepEqual(first('agent'), ['again', 'chat'])
-  assert.deepEqual(first('stopped'), ['goOn', 'write'])
-  assert.deepEqual(first('folder'), ['again', 'write'])
+  assert.deepEqual(first('stopped'), ['goOn'])
+  assert.deepEqual(first('folder'), ['again'])
   assert.deepEqual(first('command', { proposals: [{ check: 'saved', command: 'pnpm test pay' }] }), ['useIt', 'keepOld'])
   assert.deepEqual(first('command'), ['again'])
   for (const reason of ['checks', 'findings', 'conflict', 'question', 'yours', 'empty', 'agent', 'stopped', 'folder', 'command'] as const) {
@@ -183,7 +168,7 @@ test('what else needs the person', () => {
   assert.deepEqual(needsOf(runs.folder).map(n => n.key), ['folder'])
   const [look, ...others] = needsOf(runs.look)
   assert.equal(others.length, 0)
-  assert.deepEqual([look!.title, look!.what, labels(look), look!.pictures.length], ['The receipt shows the VAT for each line', { code: 'look', branch: 'main' }, ['right', 'wrong'], 2])
+  assert.deepEqual([look!.title, look!.what, labels(look), look!.pictures.length], ['The receipt shows the VAT for each line', { code: 'look' }, ['right', 'wrong'], 2])
   const [hold] = needsOf(runs.limit)
   assert.ok(hold!.quiet)
   for (const name of ['draft', 'plan', 'building', 'paused', 'done'] as const) assert.deepEqual(needsOf(runs[name]), [], name)
@@ -198,7 +183,7 @@ test('a check nobody works on any more is the person’s to settle', () => {
     { do: 'act', action: { kind: 'look', check: 'double', ok: false } }, { do: 'act', action: { kind: 'look', check: 'double', ok: true } },
   ])
   // The person said no, and the slice for it was left out.
-  assert.deepEqual(of(wrong), [['look vat', { code: 'lookAgain', branch: 'main' }, ['right', 'wrong'], []]])
+  assert.deepEqual(of(wrong), [['look vat', { code: 'lookAgain' }, ['right', 'wrong'], []]])
   // Commands cannot run here at all.
   assert.deepEqual(of(noSetup), [['look double', { code: 'lookUntried', command: DOUBLE }, ['right', 'wrong'], []]])
   assert.equal(checkRows(noSetup).find(c => c.id === 'double')!.proof.code, 'look')
@@ -210,24 +195,11 @@ test('a check nobody works on any more is the person’s to settle', () => {
   assert.deepEqual(needsOf(again), [])
 })
 
-test('letting a slice land all the same names what is wrong with it', () => {
-  const asked = (run: SliceRun, id: string) => {
-    const does = needsOf(run).find(n => n.slice === id)!.buttons.find(b => b.label === 'accept')!.does
-    return does.do === 'act' && does.ask?.code === 'accept' ? [does.ask.reason, does.ask.titles] : null
-  }
-  assert.deepEqual(asked(runs.aside, 'charge'), ['findings', ['A retry after a timeout charges again', 'Two tabs charge twice']])
-  assert.deepEqual(asked(runs.checks, 'charge'), ['checks', [runs.checks.checks.find(c => c.id === 'double')!.text]])
-  // A command of the project has no sentence, only its name. One that is no command of the project any more says nothing.
-  const lint: SliceRun = { ...runs.checks, project: [{ command: 'pnpm lint', state: 'works' }], slices: runs.checks.slices.map(s => s.id === 'charge' ? { ...s, runs: [failed('pnpm lint', NOW), failed('pnpm old', NOW)] } : s) }
-  assert.deepEqual(asked(lint, 'charge'), ['checks', ['pnpm lint']])
-  assert.match(sliceWords({ t: i18n.global.t as never, locale: () => 'en', model: c => c.model }).ask({ code: 'accept', slice: 'S', reason: 'checks', titles: ['pnpm lint'] }).body, /:\n· pnpm lint$/)
-})
-
 test('a slice that could not be taken out again', () => {
   const stuck = (reason: 'conflict' | 'checks' | 'yours' | 'folder') => needsOf({ ...runs.done, slices: runs.done.slices.map((s, i) => i ? s : { ...s, undo: { at: NOW, problem: { reason } } }) })[0]
   assert.deepEqual(labels(stuck('checks')), ['keep', 'force'])
   assert.deepEqual(labels(stuck('conflict')), ['keep', 'again'])
-  assert.deepEqual(labels(stuck('yours')), ['keep', 'changes'])
+  assert.deepEqual(labels(stuck('yours')), ['changes', 'again', 'keep'])
 })
 
 test('leaving a slice out names and takes along what needs it', () => {
@@ -239,10 +211,9 @@ test('leaving a slice out names and takes along what needs it', () => {
 
 test('what a row offers', () => {
   const of = (run: SliceRun, id: string) => sliceButtons(run, run.slices.find(s => s.id === id)!).map(b => b.label)
-  assert.deepEqual(of(runs.building, 'charge'), ['write', 'chat', 'drop'])
-  assert.deepEqual(of(runs.building, 'declined'), ['write', 'drop'])
+  assert.deepEqual(of(runs.building, 'charge'), ['chat', 'drop'])
+  assert.deepEqual(of(runs.building, 'declined'), ['drop'])
   assert.deepEqual(of(runs.building, 'save-card'), ['undo'])
-  assert.deepEqual(writable(runs.building).map(s => s.id), ['charge', 'declined', 'receipt', 'history'])
 })
 
 test('checks and what stands behind them', () => {
@@ -283,9 +254,65 @@ test('changing the plan by hand', () => {
 })
 
 test('the numbers leave out what was left out', () => {
-  assert.deepEqual(factsOf(runs.building, NOW), { landed: 1, slices: 5, proven: 1, checks: 4, ms: 72 * MIN })
+  assert.deepEqual(factsOf(runs.building, NOW), { stage: 'build', begun: true, landed: 1, slices: 5, proven: 1, checks: 4, fixed: 0, unreal: 0, ms: 72 * MIN })
   const less: SliceRun = { ...runs.building, slices: runs.building.slices.map((s, i) => i === 4 ? { ...s, state: 'dropped' } : s), checks: runs.building.checks.map((c, i) => i === 3 ? { ...c, state: 'left-out' } : c) }
   assert.deepEqual([factsOf(less, NOW).slices, factsOf(less, NOW).checks], [4, 3])
+})
+
+test('under a title: what it brings, what it does, or that it waits', () => {
+  const under = (run: SliceRun, asking: string[] = []) => Object.fromEntries(rowsOf(run, asking).flatMap((r) => { const u = underOf(run, r); return u ? [[r.id, u.code === 'does' ? u.does.code : u.code]] : [] }))
+  const loud = (run: SliceRun) => rowsOf(run).filter(r => isLoud(run, r)).map(r => r.id)
+  const brings: SliceRun = { ...runs.plan, slices: runs.plan.slices.map((s, i) => ({ ...s, brings: i ? undefined : 'Paying again takes one click.' })) }
+  assert.deepEqual(under(brings), { 'save-card': 'brings' })
+  assert.equal(loud(brings).length, 5)
+  // Which command runs is for its details: there it can be as long as it is.
+  assert.deepEqual(under(runs.building), { charge: 'fixFindings', receipt: 'check' })
+  assert.equal(row(runs.building, 'receipt').does.code, 'command')
+  assert.deepEqual(loud(runs.building), ['charge', 'receipt'])
+  assert.deepEqual(under(runs.building, ['receipt']), { charge: 'fixFindings', receipt: 'waits' })
+  assert.deepEqual(under(runs.aside), { charge: 'waits', receipt: 'waits', history: 'build' })
+  assert.deepEqual([under(runs.paused), under(runs.done)], [{}, {}], 'at rest the list is only a list')
+  const with0 = (more: Partial<SliceRun['slices'][number]>): SliceRun => ({ ...runs.done, slices: runs.done.slices.map((s, i) => i ? s : { ...s, ...more }) })
+  assert.deepEqual(under(with0({ state: 'dropped', landed: undefined })), { 'save-card': 'dropped' })
+  // It is done, and the person has to say whether it stays.
+  const stuck = with0({ undo: { at: NOW, problem: { reason: 'checks' } } })
+  assert.deepEqual([under(stuck), loud(stuck)], [{ 'save-card': 'waits' }, ['save-card']])
+  assert.deepEqual(under({ ...stuck, archived: true }), {})
+})
+
+test('while a plan is read, only what is ahead says what it brings', () => {
+  const under = (run: SliceRun) => Object.fromEntries(rowsOf(run).flatMap((r) => { const u = underOf(run, r); return u ? [[r.id, u.code === 'does' ? u.does.code : u.code]] : [] }))
+  const loud = (run: SliceRun) => rowsOf(run).filter(r => isLoud(run, r)).map(r => r.id)
+  const all = Object.fromEntries(runs.plan.slices.map(s => [s.id, 'brings']))
+  assert.deepEqual(under(runs.plan), all)
+  // What the person leaves out says so, and is read no more.
+  const less: SliceRun = { ...runs.plan, slices: runs.plan.slices.map(s => s.id === 'receipt' ? { ...s, state: 'dropped' } : s) }
+  assert.deepEqual(under(less), { ...all, receipt: 'dropped' })
+  assert.ok(!loud(less).includes('receipt') && loud(less).length === 4)
+  // A plan can wait again while it is built: who is at work and who waits for the person says that.
+  const again = planWaits(runs.building)
+  assert.equal(stageOf(again), 'plan')
+  assert.deepEqual(under(again), { charge: 'fixFindings', declined: 'brings', receipt: 'check', history: 'brings' })
+  assert.deepEqual(loud(again), ['charge', 'declined', 'receipt', 'history'])
+  const stuck = under(planWaits(runs.aside))
+  assert.deepEqual([stuck.charge, stuck.receipt, stuck.history], ['waits', 'waits', 'build'])
+})
+
+test('what goes on that is no slice’s is a row of its own', () => {
+  const at = (run: SliceRun) => workOf(run)?.code ?? null
+  assert.deepEqual([at(runs.planning), at(runs.trying), at(runs.changing), at(runs.building), at(runs.plan), at(runs.done)], ['planning', 'trying', 'changing', null, null, null])
+  assert.deepEqual(workOf(runs.trying), { code: 'trying', since: NOW - 20_000 }, 'not which command runs')
+  assert.equal(at({ ...runs.building, now: { doing: 'last', at: NOW } }), 'last')
+  assert.equal(at({ ...runs.building, now: { doing: 'plan', at: NOW } }), 'words')
+  // A plan that waits again while it is built is tried only when something of it is.
+  assert.deepEqual([at(planWaits(runs.building)), at(planWaits(runs.building, { now: { doing: 'try', at: NOW } }))], [null, 'trying'])
+  // Whoever has to wait is not at it.
+  assert.equal(at({ ...runs.planning, now: undefined, holds: runs.limit.holds }), null)
+})
+
+test('a problem another slice has put right counts as fixed', () => {
+  const mended: SliceRun = { ...runs.done, slices: [...runs.done.slices, { ...runs.done.slices[0]!, id: 'mend', mends: [{ slice: 'history', finding: 'm1' }] }] }
+  assert.deepEqual([factsOf(runs.done, NOW).fixed, factsOf(mended, NOW).fixed], [2, 3])
 })
 
 test('where the work is: the branch, how many commits, and the newest', () => {
@@ -309,6 +336,9 @@ test('the last words stay until they are old news', () => {
   // Not handed over yet: it stays, however long that takes. Another slice's builder does not answer through the planner.
   const waiting: SliceRun = { ...runs.talking, notes: [{ id: 'n', at: NOW - 60 * MIN, by: 'person', text: 'Round per line', slice: 'receipt' }, runs.talking.notes[1]!] }
   assert.deepEqual(talkOf(waiting, NOW), { said: waiting.notes[0], answer: undefined })
+  // What is wrong with something is no note: older words must not stand there as the last ones.
+  const looked = (n: number): SliceRun => ({ ...runs.talking, events: [...runs.talking.events, { at: NOW, kind: 'looked', n }] })
+  assert.deepEqual([talkOf(looked(0), NOW), talkOf(looked(1), NOW)?.said.id], [null, talk?.said.id])
 })
 
 test('what happened, newest first, and the findings that are left', () => {
@@ -377,6 +407,18 @@ test('a branch name from the goal, and names Git does not take', () => {
   for (const name of ['', '-f', '/a', 'a/', 'a..b', 'a b', 'a.lock', 'a.lock/b', 'a//b', 'a/.b', '@', 'HEAD', 'a@{1}', 'a~1', 'a:b', 'a\\b', 'a\nb', 'x'.repeat(101)]) assert.ok(!validBranch(name), JSON.stringify(name))
 })
 
+/** Questions the example runs have none of. */
+const ENDS: SliceRun[] = [
+  { ...runs.done, hints: [{ id: 'h1', text: 'A payment test runs with two tabs', why: 'Found twice' }] },
+  { ...runs.done, leftAt: NOW },
+  { ...runs.branch, leftAt: NOW },
+  { ...runs.done, slices: runs.done.slices.map(s => ({ ...s, state: 'dropped' as const })) },
+  { ...runs.plan, slices: runs.plan.slices.map(s => ({ ...s, state: 'dropped' as const })) },
+  { ...runs.building, status: 'waiting', rest: { reason: 'failed', at: NOW } },
+  { ...runs.building, status: 'waiting', holds: [{ agent: 'claude', reason: 'network', since: NOW, until: null, tries: 1, detail: '' }], slices: runs.building.slices.map(s => ({ ...s, now: undefined })) },
+  ...(['stopped', 'closed', 'gone'] as const).map((reason): SliceRun => ({ ...runs.paused, rest: { reason, at: NOW } })),
+]
+
 test('every state has its words in every language', () => {
   for (const locale of ['en', 'de', 'ru'] as const) {
     const t = i18n.global.t as (key: string, values?: object, options?: object) => string
@@ -389,11 +431,26 @@ test('every state has its words in every language', () => {
     const reasons = ['checks', 'findings', 'conflict', 'question', 'yours', 'command', 'empty', 'agent', 'stopped', 'folder'] as const
     const undone = (['conflict', 'checks', 'yours', 'folder'] as const).map((reason): SliceRun => ({ ...runs.done, slices: runs.done.slices.map(s => ({ ...s, undo: { at: NOW, problem: { reason, files: ['src/a.ts', 'src/b.ts', 'src/c.ts'] } } })) }))
     const old: SliceRun = { ...setAside('checks'), archived: true }
-    for (const run of [...Object.values(runs), ...Object.values(LOOKS), old, ...reasons.map(r => setAside(r)), setAside('command', { proposals: [{ check: 'saved', command: 'x' }, { check: null, command: 'y' }] }), ...undone]) {
+    for (const run of [...Object.values(runs), ...Object.values(LOOKS), ...ENDS, old, ...reasons.map(r => setAside(r)), setAside('command', { proposals: [{ check: 'saved', command: 'x' }, { check: null, command: 'y' }] }), ...undone]) {
       const needs = needsOf(run, Object.keys(run.chats))
-      said.push(say.facts(factsOf(run, NOW)), plain(say.headline(headlineOf(run, needs).says)))
+      const facts = factsOf(run, NOW)
+      if (stageOf(run) !== 'setup' && stageOf(run) !== 'planning') said.push(say.facts(facts))
+      if (facts.fixed || facts.unreal) said.push(say.found(facts))
+      said.push(say.line(lineOf(run, Object.keys(run.chats)), NOW))
+      for (const r of rowsOf(run)) { const u = underOf(run, r); if (u) said.push(plain(say.under(u, NOW))) }
+      const work = workOf(run)
+      if (work) said.push(say.work(work, NOW).title, plain(say.work(work, NOW).said))
+      for (const open of [null, ...run.slices.map(s => s.id)]) {
+        const questions = questionsOf(run, { asking: Object.keys(run.chats), open })
+        if (stageOf(run) !== 'setup' || !open) said.push(say.placeholder(run, typedTo(run, null, open), null))
+        for (const q of questions) {
+          const { title, said: words, detail } = say.question(q, NOW, { unpushed: true })
+          said.push(title, say.placeholder(run, typedTo(run, q, open), q), ...(q.what.code === 'pick' || (q.what.code === 'plan' && !q.what.said) ? [] : [plain(words)]), ...(detail === undefined ? [] : [detail]))
+          for (const p of words) if (typeof p !== 'string' && 'link' in p) assert.ok(p.link.trim(), `${locale} ${q.key}: a link without words`)
+          for (const b of q.answers) said.push(say.button(b))
+        }
+      }
       for (const n of needs) {
-        said.push(plain(say.need(n, NOW).said))
         for (const b of [...n.buttons, ...n.more]) { said.push(say.button(b)); if (b.does.do === 'act' && b.does.ask) said.push(...Object.values(say.ask(b.does.ask)).map(String)) }
       }
       for (const r of rowsOf(run)) said.push(plain(say.row(r, NOW)))
@@ -405,16 +462,43 @@ test('every state has its words in every language', () => {
       for (const s of run.slices) for (const b of sliceButtons(run, s)) if (b.does.do === 'act' && b.does.ask) said.push(say.ask(b.does.ask).body)
     }
     assert.deepEqual([...new Set(missing)], [], locale)
-    for (const s of said) assert.ok(s && !/[{}|\u0001]|slices\.|undefined|NaN/.test(s), `${locale}: ${JSON.stringify(s)}`)
+    for (const s of said) assert.ok(s && !/[{}|\u0001-\u0003]|slices\.|undefined|NaN| {2}/.test(s), `${locale}: ${JSON.stringify(s)}`)
   }
 })
 
 test('facts in a row break between two of them', () => {
   const t = i18n.global.t as (key: string, values?: object, options?: object) => string
   const say = sliceWords({ t: (key, values = {}, count) => t(key, values, { locale: 'en', ...(count === undefined ? {} : { plural: count }) }), locale: () => 'en', model: c => c.model })
-  assert.equal(say.facts(factsOf(runs.done, NOW)).replaceAll('\u00a0', '~'), '5~of~5~slices~landed~· 4~of~4~proven~· 2h~4m')
+  assert.equal(say.facts(factsOf(runs.done, NOW)).replaceAll('\u00a0', '~'), 'All~5~done~· 2~problems~fixed~· 2h~4m')
+  assert.equal(say.facts(factsOf(runs.plan, NOW)), '5 slices, not started yet')
+  // Asked again while it is built: what is there is not taken for nothing.
+  const { approvedAt: _, ...asked } = runs.building.plan!
+  assert.equal(say.facts(factsOf({ ...runs.building, plan: asked }, NOW)).replaceAll('\u00a0', '~'), '1~of~5~done~· 1h~12m')
+  assert.equal(say.facts(factsOf(runs.building, NOW)).replaceAll('\u00a0', '~'), '1~of~5~done~· 1h~12m')
+  assert.equal(say.facts(factsOf(runs.planning, NOW)), '')
+  assert.equal(say.found({ fixed: 18, unreal: 2 }), '18 problems fixed, 2 weren’t real')
   const long = { ...runs.plan, settings: { ...runs.plan.settings, newBranch: 'feat/some-very-long-branch-name' } }
   assert.match(say.terms(long, 'Full auto').replaceAll('\u00a0', '~'), /^Into feat\/some-very-long-branch-name~· .+~· 3~at~once~· Full~auto$/, 'a long one may break within')
+})
+
+test('questions in words: what leads somewhere, what somebody else said, and one language at a time', () => {
+  const words = (locale: string) => sliceWords({ t: (key, values = {}, count) => (i18n.global.t as (key: string, values?: object, options?: object) => string)(key, values, { locale, ...(count === undefined ? {} : { plural: count }) }), locale: () => locale, model: c => c.model })
+  const asked = (run: SliceRun, locale = 'en', more = {}) => { const q = words(locale).question(questionsOf(run)[0]!, NOW, more); return [q.title, plain(q.said), q.detail] }
+  assert.deepEqual(asked(runs.aside), ['Keep trying?', '“Charge a saved card” still has 2 problems after 1 review.', undefined])
+  assert.deepEqual(asked(runs.aside, 'de')[1], '„Charge a saved card“ hat nach 1 Prüfung noch 2 Probleme.')
+  assert.deepEqual(asked(runs.aside, 'ru')[1], 'В «Charge a saved card» после 1 проверки ещё есть 2 проблемы.')
+  assert.deepEqual(asked(runs.checks)[1], '“Charge a saved card” still fails its tests after 4 tries.')
+  assert.deepEqual(words('en').question(questionsOf(runs.aside)[0]!, NOW).said[1], { link: '2 problems', does: { do: 'open', step: 'charge' } })
+  assert.deepEqual(words('en').question(questionsOf(LOOKS.fails)[0]!, NOW).said[1], { link: 'does not pass its test', does: { do: 'open', step: 'check:double' } })
+  assert.deepEqual(asked({ ...runs.branch, leftAt: NOW }, 'en', { unpushed: true }), ['Done, but not all of it is proven', `${runs.branch.last!.said} 1 thing is not proven. 5 commits on feat/card-payments, not pushed yet.`, undefined])
+  assert.deepEqual(asked({ ...runs.building, status: 'waiting', rest: { reason: 'failed', at: NOW, detail: 'It broke.' } }), ['Try again?', 'The agent broke off several times.', 'It broke.'])
+  // Titles are put in as they are, also when they look like a gap of the message.
+  const odd: SliceRun = { ...runs.aside, slices: runs.aside.slices.map(s => s.id === 'charge' ? { ...s, title: '{a} | {title}' } : s) }
+  assert.equal(asked(odd)[1], '“{a} | {title}” still has 2 problems after 1 review.')
+  // A question of an agent says which slice it is about, and stands there as it was asked.
+  const asks: SliceRun = { ...runs.aside, slices: runs.aside.slices.map(s => s.id === 'receipt' ? { ...s, aside: { ...s.aside!, detail: 'To the card | {title}, or the balance?' } } : s) }
+  const ofSlice = questionsOf(asks).find(q => q.slice === 'receipt')!
+  assert.equal(plain(words('en').question(ofSlice, NOW).said), 'About “VAT on receipts”: To the card | {title}, or the balance?')
 })
 
 test('text somebody else wrote is put in as it is', () => {

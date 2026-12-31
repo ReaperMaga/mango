@@ -6,6 +6,7 @@ import { simulatedDriver, type SimulatedJob } from '~/slices/simulated'
 import type { Message, Thread } from '~/types/chat'
 import type { FileChange, SliceRun } from '~/types/slices'
 import { parseEnvPath } from '~/utils/envPath'
+import { demoRun } from '~/utils/sliceDemo'
 import { sliceRuns, type SliceRunName } from '../../../tests/fixtures/sliceRuns'
 import { MOCK_RUNS_PATH } from './mockRuns'
 import {
@@ -22,8 +23,22 @@ import type { EnvRemote } from './types'
  * A shown run stays as it is until the person does something. From there the desktop's own engine (`drive`) goes on with it,
  * its agents and its disk simulated. It keeps to the environment's rules: everything is read and written through `slices.ts`.
  */
-export type MockSlices = SliceRunName | 'live'
-export const MOCK_SLICES: readonly MockSlices[] = [...Object.keys(sliceRuns(0)) as SliceRunName[], 'live']
+export type MockSlices = SliceRunName | 'live' | keyof ReturnType<typeof more>
+/** What the examples do not have: what is asked at its end one after the other, and a run that rests and works with a provider's key. */
+const more = (now: number) => {
+  const { done, paused, plan } = sliceRuns(now)
+  return {
+    stuck: demoRun('stuck', MOCK_RUNS_PATH, now, 'stuck'),
+    end: demoRun('end', MOCK_RUNS_PATH, now, 'end'),
+    rule: { ...done, leftAt: now, hints: [{ id: 'h1', text: 'A payment test runs with two tabs', why: 'The reviews found this twice.' }] },
+    over: { ...done, leftAt: now },
+    empty: { ...plan, slices: plan.slices.map(s => ({ ...s, state: 'dropped' as const })) },
+    provider: { ...paused, settings: { ...paused.settings, builder: { agent: 'deepseek', model: 'default', effort: 'default' } } },
+    'provider-over': { ...done, leftAt: now, settings: { ...done.settings, builder: { agent: 'deepseek', model: 'default', effort: 'default' } } },
+  } satisfies Record<string, SliceRun>
+}
+const every = (now: number): Record<Exclude<MockSlices, 'live'>, SliceRun> => ({ ...sliceRuns(now), ...more(now) })
+export const MOCK_SLICES: readonly MockSlices[] = [...Object.keys(every(0)) as MockSlices[], 'live']
 export const mockSlicesId = (name: MockSlices) => `o-slices-${name}`
 
 export function parseMockSlices(search: string | undefined): MockSlices[] {
@@ -58,10 +73,11 @@ ${brief}
 1. Read the code this touches before you change it.
 2. Write the test first, and see it fail.
 3. End with a \`mango-slice\` block that says what you did.`
+const DID = 'Charging takes a key for each attempt, so **a double tap** charges once. The test sends two at the same moment.'
 const ANSWERED = `Simulated: a second tap finds the first charge and waits for it.
 
 \`\`\`mango-slice
-${JSON.stringify({ did: 'Charging takes a key for each attempt, so **a double tap** charges once. The test sends two at the same moment.' })}
+${JSON.stringify({ did: DID })}
 \`\`\``
 
 /** An example run under a name of its own, so that all of them can stand side by side. */
@@ -73,7 +89,7 @@ function example(name: MockSlices, now: number): SliceRun {
       settings: { builder: claude, reviewer: { ...claude, model: 'sonnet' }, planner: null, atOnce: 3, askFirst: true, newBranch: null, mode: 'auto' },
     }, now)
   }
-  const run = JSON.parse(JSON.stringify(sliceRuns(now)[name])) as SliceRun
+  const run = JSON.parse(JSON.stringify(every(now)[name])) as SliceRun
   Object.assign(run, { id: mockSlicesId(name), projectPath: MOCK_RUNS_PATH })
   for (const who of Object.keys(run.chats)) run.chats[who] = chatId(run, who)
   // A branch the preview's Git has, and not the one that is checked out there.
@@ -81,8 +97,9 @@ function example(name: MockSlices, now: number): SliceRun {
     run.settings.newBranch = 'feat/receipts'
     run.target!.branch = 'feat/receipts'
   }
-  // The examples say how many files a slice changed; one names them, as the engine does.
+  // The examples say how many files a slice changed; one names them and says what was done, as the engine does.
   const charge = sliceOf(run, 'charge')
+  if (charge?.reviews.length) charge.did ??= DID
   if (charge?.reviews.length) charge.change ??= { commit: 'c'.repeat(40), tree: 'e'.repeat(40), onto: 'd'.repeat(40), shown: 'c'.repeat(40), files: CHANGED.map(f => ({ ...f })) }
   return run
 }

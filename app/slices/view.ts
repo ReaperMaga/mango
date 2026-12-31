@@ -4,11 +4,11 @@
  */
 
 import type { AgentId, Attachment } from '../types/chat.ts'
-import type { AsideReason, Check, CommandRun, Finding, Hold, Note, Now, RestReason, RunAction, Slice, SliceEvent, SliceRun, SliceSettings } from '../types/slices.ts'
+import type { AsideReason, Check, Choice, CommandRun, Finding, Hold, Note, Now, RestReason, RunAction, Slice, SliceEvent, SliceRun, SliceSettings } from '../types/slices.ts'
 import { canLook, looksDue } from './apply.ts'
-import { LAST, PLAN, reviewChat, type Look } from './contract.ts'
-import { broughtBy, planReason, projectCommands } from './next.ts'
-import { dependents, hasLanded, inWork, isSettled, openFindings, passed, waitsFor } from './record.ts'
+import { LAST, LIMITS, PLAN, reviewChat, type Look } from './contract.ts'
+import { broughtBy, planReason } from './next.ts'
+import { dependents, hasLanded, inWork, isBuilt, isSettled, menderOf, openFindings, passed, plannerOf, waitsFor } from './record.ts'
 
 /** How ripe something is: the marks of `RipenessDot`. */
 export type Dot = 'idle' | 'running' | 'waiting' | 'done' | 'error'
@@ -29,15 +29,46 @@ export function stageOf(run: SliceRun): Stage {
 export const isReworking = (run: SliceRun): boolean =>
   run.status === 'running' && !!run.plan && (run.now?.doing === 'plan' || (run.plan.approvedAt === undefined && planReason(run) !== null))
 
-export interface Facts { landed: number; slices: number; proven: number; checks: number; ms: number }
+export interface Facts {
+  stage: Stage
+  /** Something of it was built already, although a changed plan may wait for a yes again. */
+  begun: boolean
+  landed: number
+  slices: number
+  proven: number
+  checks: number
+  /** Problems the reviews found that were put right, and those that turned out to be none. */
+  fixed: number
+  unreal: number
+  ms: number
+}
 
-/** The numbers under the title. What was left out counts nowhere. */
+/** A finding as it is now: another slice may have put it right since. `clean`: what is known already of such slices. */
+export function findingNow(run: SliceRun, slice: string, found: Finding, clean = new Map<string, boolean>()): Finding {
+  const mender = menderOf(run, slice, found.id)
+  if (!mender || !hasLanded(mender)) return found
+  // Nothing was changed for it, and the person said that it is fine so.
+  if (!mender.landed) return { ...found, state: 'dismissed' }
+  if (!clean.has(mender.id)) {
+    // Until it is known: in a circle nothing is put right.
+    clean.set(mender.id, false)
+    clean.set(mender.id, mender.reviews.every(r => r.findings.every(f => ['fixed', 'dismissed'].includes(findingNow(run, mender.id, f, clean).state))))
+  }
+  // Its own reviewer wrote down what is still there, but not which of these that is.
+  return clean.get(mender.id) ? { ...found, state: 'fixed' } : found
+}
+
+/** The numbers under the title. What was left out counts nowhere, but what its reviews found was found all the same. */
 export function factsOf(run: SliceRun, now: number): Facts {
   const slices = run.slices.filter(s => s.state !== 'dropped')
   const checks = run.checks.filter(c => c.state !== 'left-out')
+  const clean = new Map<string, boolean>()
+  const found = run.slices.flatMap(s => s.reviews.flatMap(r => r.findings.map(f => findingNow(run, s.id, f, clean))))
   return {
+    stage: stageOf(run), begun: isBuilt(run),
     landed: slices.filter(hasLanded).length, slices: slices.length,
     proven: checks.filter(c => c.state === 'passed').length, checks: checks.length,
+    fixed: found.filter(f => f.state === 'fixed').length, unreal: found.filter(f => f.state === 'dismissed').length,
     ms: run.activeMs + (run.status === 'running' && run.runningSince ? Math.max(0, now - run.runningSince) : 0),
   }
 }
@@ -133,6 +164,57 @@ export function rowOf(run: SliceRun, s: Slice, asking: readonly string[] = []): 
 
 /** The slices in the plan's order, whatever they are at: a row stays where it was read last. What needs the person stands above them anyway. */
 export const rowsOf = (run: SliceRun, asking: readonly string[] = []): SliceRow[] => run.slices.map(s => rowOf(run, s, asking))
+
+/** The one line under a slice's title. Which command runs is for its details. */
+export type Under = { code: 'brings'; text: string } | { code: 'waits' } | { code: 'does'; does: Exclude<Doing, { code: 'command' }>; since?: number }
+
+/** The person has to say something about it, also about taking it out again once it has landed. */
+const waits = (run: SliceRun, row: SliceRow): boolean => row.group === 'needs' || (!run.archived && !!run.slices.find(s => s.id === row.id)?.undo?.problem)
+
+/** Only planned, while the plan is read. A plan can also change while it is built: what was begun before says how it is, as ever. */
+const isRead = (run: SliceRun, row: SliceRow): boolean => stageOf(run) === 'plan' && row.group === 'next'
+
+/**
+ * What stands under a slice's title: what it brings while the plan is read, what it is doing while somebody is at it, that it
+ * waits for the person, that it is out. Null for the others, so that the list stays a list.
+ */
+export function underOf(run: SliceRun, row: SliceRow): Under | null {
+  if (isRead(run, row)) {
+    const text = run.slices.find(s => s.id === row.id)?.brings
+    return text ? { code: 'brings', text } : null
+  }
+  if (waits(run, row)) return { code: 'waits' }
+  const does = { code: 'does' as const, does: row.does.code === 'command' ? { code: 'check' as const } : row.does, ...(row.since !== undefined ? { since: row.since } : {}) }
+  if (row.group === 'left') return does
+  if (run.status !== 'running') return null
+  return row.group === 'work' || row.does.code === 'undo' ? does : null
+}
+
+/** Its title is read first: the plan, and later what somebody is at or what waits. */
+export const isLoud = (run: SliceRun, row: SliceRow): boolean => isRead(run, row) || row.group === 'work' || waits(run, row)
+
+/** What is going on that is no slice's: a row of its own at the end of the list. */
+export interface Work {
+  /** `words`: the planner reads what the person wrote while slices are built. */
+  code: 'planning' | 'changing' | 'words' | 'trying' | 'last'
+  /** Who is at it. */
+  choice?: Choice
+  since?: number
+}
+
+export function workOf(run: SliceRun): Work | null {
+  if (run.status !== 'running') return null
+  const since = run.now?.at
+  const at = since === undefined ? {} : { since }
+  if (run.now?.doing === 'last') return { code: 'last', choice: run.settings.reviewer, ...at }
+  const stage = stageOf(run)
+  // Whoever has to wait is not at it: the box says that.
+  if (!run.now && run.holds.some(h => h.agent === plannerOf(run).agent)) return null
+  if (stage === 'planning') return { code: 'planning', choice: plannerOf(run), since: since ?? run.startedAt }
+  if (isReworking(run)) return { code: stage === 'plan' ? 'changing' : 'words', choice: plannerOf(run), ...at }
+  // While slices are built, only when somebody is at it.
+  return stage === 'plan' && (run.now || !isBuilt(run)) ? { code: 'trying', ...at } : null
+}
 
 /* ---------- what must be true ---------- */
 
@@ -234,29 +316,39 @@ export type Do =
   | { do: 'chat'; who: string }
   | { do: 'resume' | 'changes' }
   | { do: 'signin'; agent: AgentId }
+  /** Shows a slice, a check (`check:<id>`) or the whole run (`run`) beside the page. */
+  | { do: 'open'; step: string }
+  /** The plan by hand; the commits of the run in the Git log; what was picked goes to the planner. */
+  | { do: 'edit' | 'commits' | 'answers' }
+  /** One more slice puts right what was left (`mend`, named with `mendTitle`). */
+  | { do: 'mend' }
+  /** The suggested rule goes into the project's review rules, then the run is told (`hint`). */
+  | { do: 'rule'; hint: string }
+  | { do: 'pull' | 'new' }
+  /** Nothing is wrong with it after all: the box is as it was (`Asking.wrong`). */
+  | { do: 'forget' }
 
 /** What is said before something that is not taken back easily, in one sentence. */
 export type Ask =
-  /** `titles`: what is wrong with it, in the words of the plan or of its reviewer. */
-  | { code: 'accept'; slice: string; reason: 'checks' | 'findings'; titles: string[] }
   | { code: 'drop'; slice: string; others: string[] }
   | { code: 'undo'; slice: string; branch: string }
   | { code: 'force'; slice: string }
 
-export type ButtonLabel = 'again' | 'tryNow' | 'resume' | 'accept' | 'right' | 'wrong' | 'fix' | 'leave' | 'answer' | 'write' | 'goOn' | 'chat' | 'changes' | 'signIn' | 'useIt' | 'keepOld' | 'nothing' | 'keep' | 'force' | 'drop' | 'undo'
-export interface Button { label: ButtonLabel; does: Do }
+export type ButtonLabel = 'forget' | 'keepTrying' | 'useAnyway' | 'decide' | 'build' | 'replan' | 'fixIt' | 'leaveIt' | 'always' | 'no' | 'pull' | 'newGoal' | 'again' | 'tryNow' | 'right' | 'wrong' | 'fix' | 'leave' | 'goOn' | 'chat' | 'changes' | 'signIn' | 'useIt' | 'keepOld' | 'nothing' | 'keep' | 'force' | 'drop' | 'undo'
+export interface Button { label: ButtonLabel; does: Do; /** Never the filled one, even when it stands alone. */ plain?: true }
 
 export type Happened =
   | { code: 'asks'; who: 'planner' | 'builder' | 'reviewer' | 'last' }
-  | { code: 'failed' | 'folder'; detail?: string }
+  /** `built`: not the plan, but what the person wrote since, or the last look. */
+  | { code: 'failed'; built: boolean; detail?: string }
+  | { code: 'folder'; detail?: string }
   | { code: 'signin'; agent: AgentId }
   | { code: 'hold'; agent: AgentId; reason: 'limit' | 'network'; until: number | null }
-  /** It has landed on `branch`. `lookAgain`: the person said no before, and nobody works on it. */
-  | { code: 'look' | 'lookAgain'; branch: string }
+  /** `lookAgain`: the person said no before, and nobody works on it. */
+  | { code: 'look' | 'lookAgain' }
   | { code: 'lookFailed' | 'lookUntried'; command: string }
   | { code: 'command'; check?: string; command: string; more: number }
-  /** `titles`: what its reviewer still sees, for `findings`. */
-  | { code: 'aside'; reason: Exclude<AsideReason, 'command'>; n: number; detail?: string; files: string[]; command?: string; titles?: string[] }
+  | { code: 'aside'; reason: Exclude<AsideReason, 'command'>; n: number; detail?: string; files: string[]; command?: string }
   | { code: 'undo'; reason: NonNullable<NonNullable<Slice['undo']>['problem']>['reason']; files: string[]; detail?: string }
 
 export interface Need {
@@ -290,34 +382,31 @@ export function sliceButtons(run: SliceRun, s: Slice): Button[] {
   if (hasLanded(s)) {
     return s.landed && !s.undo ? [...chat, act('undo', { kind: 'undo', slice: s.id }, { code: 'undo', slice: s.title, branch: run.target?.branch ?? '' })] : chat
   }
-  return isSettled(s) ? chat : [{ label: 'write', does: { do: 'write', to: { slice: s.id } } }, ...chat, dropButton(run, s)]
+  return isSettled(s) ? chat : [...chat, dropButton(run, s)]
 }
 
 function asideNeed(run: SliceRun, s: Slice, aside: NonNullable<Slice['aside']>): Need {
   const again = act('again', { kind: 'again', slice: s.id })
-  const write: Button = { label: 'write', does: { do: 'write', to: { slice: s.id } } }
+  const keepTrying = act('keepTrying', { kind: 'again', slice: s.id })
   const chat: Button[] = run.chats[s.id] ? [{ label: 'chat', does: { do: 'chat', who: s.id } }] : []
-  const serious = openFindings(s, 'serious').map(f => f.title)
+  const serious = openFindings(s, 'serious').length
   const need = (buttons: Button[], what?: Happened): Need => ({
     key: s.id, slice: s.id, title: s.title, buttons, pictures: [],
     what: what ?? {
-      code: 'aside', reason: aside.reason as Exclude<AsideReason, 'command'>, n: aside.reason === 'checks' ? s.tries.checks : serious.length, detail: aside.detail, files: aside.files ?? [],
-      command: s.runs.findLast(r => r.code !== 0)?.command, ...(aside.reason === 'findings' ? { titles: serious } : {}),
+      code: 'aside', reason: aside.reason as Exclude<AsideReason, 'command'>, n: aside.reason === 'checks' ? s.tries.checks : serious, detail: aside.detail, files: aside.files ?? [],
+      command: s.runs.findLast(r => r.code !== 0)?.command,
     },
-    more: [write, ...chat, dropButton(run, s)].filter(b => !buttons.some(x => x.label === b.label)),
+    more: [...chat, dropButton(run, s)].filter(b => !buttons.some(x => x.label === b.label)),
   })
-  // What must be true and is not, in the plan's words. The project's own commands only have a name.
-  const failing = () => [
-    ...run.checks.filter(c => failingOn(run, c)?.slice === s.id).map(c => c.text),
-    ...s.runs.filter(r => !passed(r) && projectCommands(run).includes(r.command)).map(r => r.command),
-  ]
-  const accept = (reason: 'checks' | 'findings') => act('accept', { kind: 'accept', slice: s.id }, { code: 'accept', slice: s.title, reason, titles: reason === 'checks' ? failing() : serious })
   switch (aside.reason) {
-    case 'checks': case 'findings': return need([again, accept(aside.reason)])
-    case 'question': return need([{ label: 'answer', does: { do: 'write', to: { slice: s.id } } }])
+    // What is used although it is not right can be taken out again: no second question.
+    case 'checks': case 'findings': return need([keepTrying, act('useAnyway', { kind: 'accept', slice: s.id })])
+    case 'conflict': return need([keepTrying])
+    // Whoever does not want to answer lets its builder choose. Not the filled button: an answer is worth more.
+    case 'question': return need([{ ...act('decide', { kind: 'again', slice: s.id }), plain: true }])
     case 'yours': return need([{ label: 'changes', does: { do: 'changes' } }, again])
     case 'empty': return need([act('nothing', { kind: 'accept', slice: s.id }), again])
-    case 'stopped': return need([act('goOn', { kind: 'again', slice: s.id }), write])
+    case 'stopped': return need([act('goOn', { kind: 'again', slice: s.id })])
     case 'agent': return need([again, ...chat])
     case 'command': {
       const p = s.proposals?.[0]
@@ -326,7 +415,7 @@ function asideNeed(run: SliceRun, s: Slice, aside: NonNullable<Slice['aside']>):
             { code: 'command', command: p.command, check: run.checks.find(c => c.id === p.check)?.text, more: s.proposals!.length - 1 })
         : need([again], { code: 'aside', reason: 'agent', n: 0, detail: aside.detail, files: [] })
     }
-    default: return need([again, write])
+    default: return need([again])
   }
 }
 
@@ -334,11 +423,12 @@ function undoNeed(run: SliceRun, s: Slice): Need[] {
   const p = s.undo?.problem
   if (!p) return []
   const keep = act('keep', { kind: 'keep', slice: s.id })
-  const first = p.reason === 'checks'
-    ? act('force', { kind: 'undo', slice: s.id, force: true }, { code: 'force', slice: s.title })
-    : p.reason === 'yours' ? { label: 'changes' as const, does: { do: 'changes' as const } } : act('again', { kind: 'undo', slice: s.id })
-  const more = p.reason === 'yours' ? [act('again', { kind: 'undo', slice: s.id })] : []
-  return [{ key: `${s.id} undo`, slice: s.id, title: s.title, what: { code: 'undo', reason: p.reason, files: p.files ?? [], detail: p.detail }, buttons: [keep, first], more, pictures: [] }]
+  const again = act('again', { kind: 'undo', slice: s.id })
+  const force = act('force', { kind: 'undo', slice: s.id, force: true }, { code: 'force', slice: s.title })
+  return [{
+    key: `${s.id} undo`, slice: s.id, title: s.title, what: { code: 'undo', reason: p.reason, files: p.files ?? [], detail: p.detail }, pictures: [], more: [],
+    buttons: p.reason === 'yours' ? [{ label: 'changes', does: { do: 'changes' } }, again, keep] : [keep, p.reason === 'checks' ? force : again],
+  }]
 }
 
 const lookWrong = (c: Check): Button => ({ label: 'wrong', does: { do: 'write', to: { wrong: c.id } } })
@@ -346,21 +436,24 @@ const lookWrong = (c: Check): Button => ({ label: 'wrong', does: { do: 'write', 
 /** What the person can say about a check now, the best first: that it is right, or that it is not, which has it built again. */
 export function lookButtons(run: SliceRun, c: Check): Button[] {
   if (run.archived || !canLook(run, c)) return []
+  const room = run.slices.length < LIMITS.slicesEver
   if (looksDue(run).includes(c)) {
-    return proofOf(c, true).code === 'failed'
+    const [no, yes]: [Button, Button] = proofOf(c, true).code === 'failed'
       ? [act('fix', { kind: 'look', check: c.id, ok: false }), act('leave', { kind: 'look', check: c.id, ok: true })]
-      : [act('right', { kind: 'look', check: c.id, ok: true }), lookWrong(c)]
+      : [lookWrong(c), act('right', { kind: 'look', check: c.id, ok: true })]
+    if (!room) return [yes]
+    return yes.label === 'leave' ? [no, yes] : [yes, no]
   }
+  if (!room) return []
   // Who has said yes, or has seen a command pass, may still find something.
   return c.state === 'passed' || c.state === 'accepted' ? [lookWrong(c)] : []
 }
 
-function lookWhat(run: SliceRun, c: Check): Happened {
+function lookWhat(c: Check): Happened {
   const proof = proofOf(c, true)
-  const branch = run.target?.branch ?? ''
   if (proof.code === 'failed') return { code: 'lookFailed', command: proof.command }
-  if (proof.code === 'wrong') return { code: 'lookAgain', branch }
-  return c.command ? { code: 'lookUntried', command: c.command } : { code: 'look', branch }
+  if (proof.code === 'wrong') return { code: 'lookAgain' }
+  return c.command ? { code: 'lookUntried', command: c.command } : { code: 'look' }
 }
 
 /** What only the person can settle, all of it at once: while the run goes on there may be more soon. */
@@ -370,7 +463,7 @@ function looks(run: SliceRun): Need[] {
     const by = run.slices.filter(s => s.state !== 'dropped' && s.checks.includes(c.id))
     const buttons = lookButtons(run, c)
     return {
-      key: `look ${c.id}`, title: c.text, what: lookWhat(run, c), slice: by.at(-1)?.id, buttons, more: buttons.some(b => b.label === 'wrong') ? [] : [lookWrong(c)],
+      key: `look ${c.id}`, title: c.text, what: lookWhat(c), slice: by.at(-1)?.id, buttons, more: buttons.some(b => b.label === 'wrong') ? [] : [lookWrong(c)],
       pictures: by.flatMap(s => s.pictures).slice(-6),
     }
   })
@@ -392,18 +485,20 @@ export function needsOf(run: SliceRun, asking: readonly string[] = []): Need[] {
   if (run.status === 'draft' || run.archived) return []
   const rest = run.status === 'waiting' ? run.rest : undefined
   const stuck: Need[] = rest?.reason === 'failed' || rest?.reason === 'folder'
-    ? [{ key: rest.reason, what: { code: rest.reason, detail: rest.detail }, pictures: [],
+    ? [{ key: rest.reason, what: rest.reason === 'failed' ? { code: 'failed', built: run.plan?.approvedAt !== undefined, detail: rest.detail } : { code: 'folder', detail: rest.detail }, pictures: [],
         buttons: [{ label: 'again', does: { do: 'resume' } }], more: rest.reason === 'failed' && run.chats[PLAN] ? [{ label: 'chat', does: { do: 'chat', who: PLAN } }] : [] }]
     : []
-  const signedOut = new Set(run.holds.filter(h => h.reason === 'signin').map(h => h.agent))
+  // Once all is done nobody has to sign in for it.
+  const signedOut = new Set(run.status === 'done' ? [] : run.holds.filter(h => h.reason === 'signin').map(h => h.agent))
   if (rest?.reason === 'signin' && rest.agent) signedOut.add(rest.agent)
   const signins = [...signedOut].map((agent): Need => ({
     key: `signin ${agent}`, what: { code: 'signin', agent }, pictures: [], more: [],
-    buttons: [{ label: 'signIn', does: { do: 'signin', agent } }, act('tryNow', { kind: 'now' })],
+    buttons: [{ label: 'signIn', does: { do: 'signin', agent } }, run.holds.length ? act('tryNow', { kind: 'now' }) : { label: 'tryNow', does: { do: 'resume' } }],
   }))
   const holds = run.holds.filter(h => h.reason !== 'signin').map((h): Need => ({
     key: `hold ${h.agent}`, what: { code: 'hold', agent: h.agent, reason: h.reason as 'limit' | 'network', until: h.until }, pictures: [], more: [], quiet: true,
-    buttons: run.status === 'done' ? [] : [act('tryNow', { kind: 'now' })],
+    // Nothing has to be pressed.
+    buttons: run.status === 'done' ? [] : [{ ...act('tryNow', { kind: 'now' }), plain: true }],
   }))
   return [
     ...asking.map(who => askNeed(run, who)), ...stuck, ...signins,
@@ -416,12 +511,11 @@ export function needsOf(run: SliceRun, asking: readonly string[] = []): Need[] {
 /* ---------- the box at the bottom ---------- */
 
 export type Headline =
-  | { code: 'starting' | 'pausing' | 'stopping' | 'planning' | 'changing' | 'ready' | 'answered' | 'working' | 'last' | 'needs' | 'held' | 'done' | 'doneOpen' }
-  | { code: 'trying'; command?: string }
+  | { code: 'starting' | 'pausing' | 'stopping' | 'planning' | 'changing' | 'trying' | 'ready' | 'working' | 'last' | 'needs' | 'held' | 'done' | 'doneOpen' }
   | { code: 'paused'; by: Extract<RestReason, 'person' | 'stopped' | 'closed' | 'gone'> }
 
-/** Where the run is, in a word or two. `picked` as for `nextStep`. */
-export function headlineOf(run: SliceRun, needs: readonly Need[], busy?: string, picked: Readonly<Record<string, string>> = {}): { dot: Dot; says: Headline } {
+/** Where the run is, in a word or two. */
+export function headlineOf(run: SliceRun, needs: readonly Need[], busy?: string): { dot: Dot; says: Headline } {
   const says = (dot: Dot, headline: Headline) => ({ dot, says: headline })
   if (busy === 'starting' || busy === 'pausing' || busy === 'stopping') return says('running', { code: busy })
   // A check mark stands for what is proven, so not beside "not all of it".
@@ -431,8 +525,6 @@ export function headlineOf(run: SliceRun, needs: readonly Need[], busy?: string,
     return says('idle', { code: 'paused', by: by === 'stopped' || by === 'closed' || by === 'gone' ? by : 'person' })
   }
   const stage = stageOf(run)
-  // Its button does something else now: that is said where the button is.
-  if (nextStep(run, needs, picked) === 'answers') return says('waiting', { code: 'answered' })
   if (run.status === 'waiting') {
     if (stage === 'plan' && !needs.length) return says('waiting', { code: 'ready' })
     return needs.length && needs.every(n => n.quiet) ? says('idle', { code: 'held' }) : says('waiting', { code: 'needs' })
@@ -441,7 +533,7 @@ export function headlineOf(run: SliceRun, needs: readonly Need[], busy?: string,
   if (needs.length && needs.every(n => n.quiet) && !run.now && !run.slices.some(s => s.now)) return says('idle', { code: 'held' })
   if (stage === 'planning') return says('running', { code: 'planning' })
   if (isReworking(run)) return says('running', { code: 'changing' })
-  if (stage === 'plan') return says('running', { code: 'trying', command: run.now?.doing === 'command' ? run.now.detail : undefined })
+  if (stage === 'plan') return says('running', { code: 'trying' })
   return says('running', { code: run.now?.doing === 'last' ? 'last' : 'working' })
 }
 
@@ -451,7 +543,7 @@ export interface Line {
   /** `wait`: it wants something from the person. `run`: it is at work. */
   tone?: 'wait' | 'run'
   says:
-    | { code: 'draft' | 'starting' | 'planning' | 'changing' | 'trying' | 'ready' | 'answered' | 'last' | 'pausing' | 'stopping' | 'paused' | 'stopped' }
+    | { code: 'draft' | 'starting' | 'planning' | 'changing' | 'trying' | 'ready' | 'last' | 'pausing' | 'stopping' | 'paused' | 'stopped' }
     /** How many things need the person; 0 when it only says that something does. */
     | { code: 'needs'; n: number }
     | { code: 'working'; landed: number; slices: number }
@@ -485,34 +577,20 @@ export function lineOf(run: SliceRun, asking: readonly string[] = [], busy?: str
   }
 }
 
-/** The one filled button of the page. `need`: the first way out of what needs the person. */
-export type NextStep = 'answers' | 'approve' | 'resume' | 'pull' | 'new' | 'need' | null
-
-export function nextStep(run: SliceRun, needs: readonly Need[], picked: Readonly<Record<string, string>> = {}): NextStep {
-  if (run.archived) return run.settings.newBranch && run.slices.some(hasLanded) ? 'pull' : null
-  if (run.status === 'done') return needs.length ? 'need' : run.settings.newBranch && run.slices.some(hasLanded) ? 'pull' : 'new'
-  if (run.status === 'paused') return 'resume'
-  if (needs.some(n => !n.quiet)) return 'need'
-  if (stageOf(run) !== 'plan' || isReworking(run)) return null
-  return changedAnswers(run, picked) ? 'answers' : 'approve'
-}
-
 /** How long what was said stays above the box once it was answered or handed over. */
 const TALK_MS = 10 * 60_000
 
 /** The person's last words and the planner's answer to them, until they are old news. */
 export function talkOf(run: SliceRun, now: number): { said: Note; answer?: Note } | null {
   const said = run.notes.findLast(n => n.by === 'person')
-  if (!said) return null
+  // What they said last was what is wrong with something: that stands with its slice.
+  if (!said || run.events.some(e => e.kind === 'looked' && !e.n && e.at > said.at)) return null
   const answer = said.slice ? undefined : run.notes.find(n => n.by === 'planner' && n.at >= said.at)
   // About a plan that was agreed to since.
   if (answer && answer.at <= (run.plan?.approvedAt ?? 0)) return null
   const fresh = !said.taken || now - Math.max(said.taken, answer?.at ?? 0) < TALK_MS || (!said.slice && !answer && run.status === 'running' && run.now?.doing === 'plan')
   return fresh ? { said, answer } : null
 }
-
-/** Slices words can be for: all that something may still happen to. */
-export const writable = (run: SliceRun): Slice[] => run.slices.filter(s => !isSettled(s))
 
 /* ---------- the rest ---------- */
 

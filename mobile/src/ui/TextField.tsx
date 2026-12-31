@@ -16,6 +16,8 @@ export interface TextFieldProps extends Omit<TextInputProps, 'style'> {
   error?: string | null
   /** Hosts, paths, keys and branches are machine text: mono. */
   mono?: boolean
+  /** With `multiline`: room for a page of text from the start. */
+  tall?: boolean
   /** Before the text, in the box. */
   icon?: ComponentType<LucideProps>
   /** After the text, in the box: a small icon button, or a unit. */
@@ -25,7 +27,7 @@ export interface TextFieldProps extends Omit<TextInputProps, 'style'> {
 }
 
 /** The one text field (the desktop's `UiInput` and `UiTextarea` in a `UiField`). */
-export function TextField({ label, note, hint, error, mono, icon: Icon, trailing, style, multiline, editable, onFocus, onBlur, ref, ...input }: TextFieldProps) {
+export function TextField({ label, note, hint, error, mono, tall, icon: Icon, trailing, style, multiline, editable, onFocus, onBlur, ref, ...input }: TextFieldProps) {
   const t = useTheme()
   const s = useStyles()
   const [focused, setFocused] = useState(false)
@@ -49,7 +51,7 @@ export function TextField({ label, note, hint, error, mono, icon: Icon, trailing
           {...input}
           onFocus={(e) => { setFocused(true); onFocus?.(e) }}
           onBlur={(e) => { setFocused(false); onBlur?.(e) }}
-          style={[s.input, mono && s.mono, multiline && s.multi, Platform.OS === 'web' && s.web]}
+          style={[s.input, mono && s.mono, multiline && s.multi, multiline && tall && s.tall, Platform.OS === 'web' && s.web]}
         />
         {trailing}
       </View>
@@ -63,6 +65,7 @@ const useStyles = makeStyles(t => ({
   mono: { ...t.fonts.mono, fontSize: t.type.code.fontSize },
   area: { alignItems: 'flex-start' },
   multi: { minHeight: 96, textAlignVertical: 'top' },
+  tall: { minHeight: 200 },
   /** The browser's own focus outline: the box shows focus. */
   web: { outlineStyle: 'none' } as object,
 }))

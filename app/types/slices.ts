@@ -156,10 +156,12 @@ export interface Finding {
   /** A failing test, or exact steps with what is expected and what happens. Without it a finding is minor. */
   proof?: string
   /**
-   * `disputed`: its builder says it is none (`answer`); the next review decides. `dismissed`: the person said it is none.
+   * `disputed`: its builder says it is none (`answer`); the next review decides. `dismissed`: it is none (`by`).
    * `accepted`: the person let the slice land although it is there.
    */
   state: 'open' | 'fixed' | 'disputed' | 'dismissed' | 'accepted'
+  /** Who said that it is none, with `dismissed`. Missing: a run of an older build, which did not note it. */
+  by?: 'person' | 'reviewer'
   /** The test that now guards it, as its builder names it. */
   test?: string
   /** Why there is no test, or why its builder says it is no problem. */
@@ -229,6 +231,8 @@ export interface Change {
 export interface Slice {
   id: string
   title: string
+  /** What the person has from it, in one short sentence of plain words. Shown under its title while they read the plan. */
+  brings?: string
   /** What to build, for its builder. */
   brief: string
   /** What it makes true: ids in `checks` of the run. A check several slices name is due with the last of them. */
@@ -292,8 +296,11 @@ export interface Slice {
   endedAt?: number
 }
 
-/** Something the planner had to assume. The plan stands on `assumed`; another answer changes it. */
-export interface PlanQuestion { id: string; text: string; options: string[]; assumed: string; answer?: string }
+/**
+ * Something the planner had to assume. The plan stands on `assumed`; another `answer` changes it. `given`: the answer that is
+ * in the prompt of the planner's turn. One that comes during that turn is handed over with the next.
+ */
+export interface PlanQuestion { id: string; text: string; options: string[]; assumed: string; answer?: string; given?: string }
 
 export interface Plan {
   at: number
@@ -312,6 +319,12 @@ export interface Plan {
   /** Checks and slices that say something else, or are new, since the person last had the plan changed. */
   changed?: { checks: string[]; slices: string[] }
 }
+
+/**
+ * Something the last look says every later review should watch for, because the reviews of this run found it more than once
+ * or it was expensive. Only the person makes a rule of it (`answer`): it goes into the project's `REVIEW.md` then.
+ */
+export interface RuleHint { id: string; text: string; /** Why, in a short sentence. */ why?: string; answer?: 'yes' | 'no' }
 
 /** An agent that cannot work for a while. Its jobs wait; the others go on. `until` null: until the person signed in. */
 export interface Hold { agent: AgentId; reason: 'limit' | 'network' | 'signin'; since: number; until: number | null; tries: number; detail: string }
@@ -377,6 +390,12 @@ export interface SliceRun {
   notes: Note[]
   /** The look at the whole result: how often, when last, on how many landed slices, and what it said. */
   last?: { rounds: number; at: number; landed: number; said: string }
+  /** Rules the last look suggests, answered or not. */
+  hints?: RuleHint[]
+  /** Rules the person did not want in earlier runs of the project: they are not suggested again. */
+  refused?: string[]
+  /** When the person said that what reviewers still see may stay: only what a later review finds is asked about again. */
+  leftAt?: number
   /** What was built and what is not proven, once there is something to say. */
   summary?: string
   /** What the planner or the last look is doing this moment. */
@@ -395,7 +414,8 @@ export interface SliceRun {
  */
 export type RunAction =
   /** The plan is right: build it. */
-  | { kind: 'approve' }
+  /** `plan`: when the plan was made that the person read (`Plan.at`). Another one that came since is not approved with it. */
+  | { kind: 'approve'; plan?: number }
   | { kind: 'answer'; answers: Record<string, string> }
   /** Words for a slice's builder, or for the whole run. */
   | { kind: 'say'; id: string; text: string; slice?: string; attachments?: Attachment[] }
@@ -417,6 +437,10 @@ export type RunAction =
   | { kind: 'look'; check: string; ok: boolean; text?: string; attachments?: Attachment[] }
   /** What reviewers still see in what has landed is put right, by one more slice. `title`: its name, in the person's language. */
   | { kind: 'mend'; title: string }
+  /** It may stay as it is: nothing is built, and it is not asked about again. */
+  | { kind: 'leave' }
+  /** The suggested rule is one from now on, or it is not. Whoever sends a yes has written it into the project's `REVIEW.md` before. */
+  | { kind: 'hint'; id: string; ok: boolean }
   | { kind: 'edit'; edit: PlanEdit }
   | { kind: 'settings'; patch: Partial<Pick<SliceSettings, 'builder' | 'reviewer' | 'planner' | 'atOnce'>> }
   /** Do not wait for an agent that is held: try now (after a sign-in, or when a limit was lifted). Also what failed. */
@@ -428,8 +452,8 @@ export type PlanEdit =
   | { what: 'check'; id: string; text?: string; command?: string | null }
   | { what: 'add-check'; id: string; text: string; command: string | null }
   | { what: 'remove-check'; id: string }
-  | { what: 'slice'; id: string; title?: string; brief?: string; checks?: string[]; after?: string[] }
-  | { what: 'add-slice'; id: string; title: string; brief: string; checks?: string[]; after?: string[] }
+  | { what: 'slice'; id: string; title?: string; brings?: string; brief?: string; checks?: string[]; after?: string[] }
+  | { what: 'add-slice'; id: string; title: string; brings?: string; brief: string; checks?: string[]; after?: string[] }
   | { what: 'remove-slice'; id: string }
   | { what: 'move-slice'; id: string; to: number }
   | { what: 'project'; setup?: string | null; commands?: string[] }

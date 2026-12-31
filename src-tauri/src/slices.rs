@@ -24,7 +24,7 @@ use crate::envs::{self, hosts, ssh};
 use crate::lsp::tree::Tree;
 
 /// What the helper can do (`DiskOps` in `app/slices/contract.ts`).
-const OPS: &[&str] = &["look", "begin", "open", "gather", "revert", "restore", "run", "seal", "land", "picture", "close", "tidy"];
+const OPS: &[&str] = &["look", "rules", "begin", "open", "gather", "revert", "restore", "run", "seal", "land", "picture", "close", "tidy"];
 /// What this computer may ask of a remote environment, whose coordinator does the rest itself.
 const REMOTE_OPS: &[&str] = &["look", "close", "tidy"];
 /// Windows takes no longer variable.
@@ -37,7 +37,7 @@ const COMMAND_LIMIT_MS: u64 = 15 * 60_000;
 /// For what only asks, and for what copies or checks out files (`GIT_FILES_LIMIT_MS` in `sliceDisk.ts`).
 const ASK_LIMIT: Duration = Duration::from_secs(180);
 const FILES_LIMIT: Duration = Duration::from_secs(30 * 60);
-const ASKS: &[&str] = &["look", "seal", "picture"];
+const ASKS: &[&str] = &["look", "rules", "seal", "picture"];
 /// How long a helper that was asked to end has: its command's five seconds, and putting the copy back.
 const END_GRACE: Duration = Duration::from_secs(10);
 /// How many ids are remembered to tell an early cancel from a late one.
@@ -337,7 +337,7 @@ mod tests {
         assert!(ok(json!({ "op": "look", "run": "o-1" }), false));
         assert!(ok(json!({ "op": "look", "run": "o-1" }), true));
         assert!(ok(json!({ "op": "tidy", "run": "o-1", "keep": [] }), true));
-        for op in ["run", "land", "open", "gather", "begin", "picture"] {
+        for op in ["run", "land", "open", "gather", "begin", "picture", "rules"] {
             assert!(ok(json!({ "op": op, "run": "o-1" }), false), "{op}");
             assert!(!ok(json!({ "op": op, "run": "o-1" }), true), "{op}");
         }
@@ -355,7 +355,7 @@ mod tests {
 
     #[test]
     fn gives_a_command_its_time() {
-        for op in ["look", "seal", "picture"] {
+        for op in ["look", "rules", "seal", "picture"] {
             assert_eq!(limit(&json!({ "op": op })), ASK_LIMIT, "{op}");
         }
         for op in ["begin", "open", "gather", "revert", "restore", "land", "close", "tidy"] {

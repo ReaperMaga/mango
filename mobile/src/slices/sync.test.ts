@@ -1,10 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from '~/slices/apply'
 import type { RunAction, SliceRun } from '~/types/slices'
 import { SLICE_REFUSED, type SliceAction, type SliceTeam } from '@/remote/slices'
 import { savedRuns, useSliceRuns } from '@/state/sliceRuns'
 import { sliceRuns, type SliceRunName } from '../../../tests/fixtures/sliceRuns'
-import { busyOf, doSlices, readRuns, useAsked } from './sync'
+import { busyOf, doSlices, putAway, readRuns, useAsked } from './sync'
 
 const PATH = 'env://j/dev/home/agent/work/shop'
 const remote = vi.hoisted(() => ({ allRuns: vi.fn(), sliceAction: vi.fn() }))
@@ -134,5 +134,47 @@ describe('a run its coordinator has', () => {
     expect(busyOf({ ...t.run, status: 'paused' }, asked)).toBeUndefined()
     // Resumed since: that pause is over.
     expect(busyOf({ ...t.run, runningSince: 5 }, asked)).toBeUndefined()
+  })
+})
+
+describe('a new goal instead of a run', () => {
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers() })
+  const kinds = () => remote.sliceAction.mock.calls.map(([, action]) => action.kind)
+  const puts = (t: SliceTeam) => remote.sliceAction.mockImplementation(async (_: string, action: SliceAction) => (action.kind === 'archive' ? { ...t, held: false, rev: 20, run: { ...t.run, archived: true } } : null))
+
+  it('ends the coordinator that waits, and puts the run away once nobody has it', async () => {
+    const t = team('plan')
+    await read(t)
+    puts(t)
+    let looks = 0
+    remote.allRuns.mockImplementation(async () => ({ teams: [], slices: [++looks < 3 ? t : { ...t, held: false, rev: 8 }] }))
+    const away = putAway(PATH, t.run.id)
+    await vi.runAllTimersAsync()
+    await away
+    expect(looks).toBe(3)
+    expect(kinds()).toEqual(['stop', 'archive'])
+    expect(remote.sliceAction.mock.calls[1]![1].team.held).toBe(false)
+    expect(shows(t.run.id)!.run.archived).toBe(true)
+  })
+
+  it('says so when it does not end, and does not wait for ever', async () => {
+    const t = team('plan')
+    puts(t)
+    await read(t)
+    remote.allRuns.mockResolvedValue({ teams: [], slices: [t] })
+    const away = expect(putAway(PATH, t.run.id)).rejects.toThrow(SLICE_REFUSED.stays)
+    await vi.runAllTimersAsync()
+    await away
+    expect(kinds()).toEqual(['stop'])
+  })
+
+  it('leaves alone what another device put away meanwhile', async () => {
+    const t = team('plan')
+    puts(t)
+    await read(t)
+    remote.allRuns.mockResolvedValue({ teams: [], slices: [{ ...t, held: false, rev: 9, run: { ...t.run, archived: true } }] })
+    await putAway(PATH, t.run.id)
+    expect(kinds()).toEqual(['stop'])
   })
 })

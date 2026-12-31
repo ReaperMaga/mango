@@ -13,7 +13,7 @@ import type { SliceRun } from '~/types/slices'
 import type { SpawnFn, SpawnHandlers } from '~/agents/types'
 import { SCREEN_LAUNCHER } from '~/agents/screen'
 import { loginArgs, sessionArgs, tunnelArgs } from './sessions'
-import { fileArgs } from './workspace'
+import { fileArgs, rulesArgs } from './workspace'
 import { envPath } from '~/utils/envPath'
 import { providerOf } from '~/utils/forge'
 import type { RunResult, SshApi } from '@/ssh/types'
@@ -1489,6 +1489,11 @@ export function createSshBackend(deps: SshBackendDeps): RemoteBackend {
       const result = await execRaw(placeOf(path), false, [], fileArgs(tool), {
         maxBytes: (tool.kind === 'media' ? 12 : 4) * 1024 * 1024, stdin: tool.kind === 'save' ? JSON.stringify(tool) : undefined,
       })
+      if (result.code !== 0) throw new Error(result.stderr.trim() || 'Unable to open the file')
+      return JSON.parse(result.stdout)
+    },
+    async reviewRules(path, save) {
+      const result = await execRaw(placeOf(path), false, [], rulesArgs(!!save), { maxBytes: 4 * 1024 * 1024, stdin: save ? JSON.stringify(save) : undefined })
       if (result.code !== 0) throw new Error(result.stderr.trim() || 'Unable to open the file')
       return JSON.parse(result.stdout)
     },

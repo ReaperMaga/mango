@@ -9,7 +9,7 @@
 import type { Attachment } from '../types/chat.ts'
 import type { Change, Check, CommandRun, Finding, Folder, Note, Slice, SliceRun } from '../types/slices.ts'
 import type { Step, TurnJob } from './contract.ts'
-import { LAST, LIMITS, PLAN, reviewChat } from './contract.ts'
+import { LAST, LIMITS, PLAN, reviewChat, RULES_FILE } from './contract.ts'
 import { checksDue, planTrouble, provenBy, resultOf } from './next.ts'
 import { asksFirst, checksOf, clean, findingsLeft, hasLanded, inWork, isBuilt, isSettled, openFindings, passed, plannerOf, sliceOf, waitingWords } from './record.ts'
 
@@ -94,7 +94,16 @@ const house = (folder: Folder, ...more: string[]): string => part('Where you wor
 const reply = (tag: string, lines: string[], ...more: string[]): string => part('Your reply',
   `Do the work first. When it is done, end your reply with exactly one block like this, valid JSON, with nothing after it:`, `\`\`\`${tag}`, ...lines, '```', ...more)
 
+/** The project's own review rules, as the person has them now. Headings alone are none: that is left when the last rule is taken out. */
+const rulesPart = (rules: string, ...more: string[]): string =>
+  rules.split('\n').some(l => l.trim() && !/^\s*#{1,6}\s/.test(l)) ? part("The person's rules for every review", quote(rules), ...more) : ''
+const RULES_STAY = `\`${RULES_FILE}\` holds the person's own rules: leave it as it is, unless the goal asks for exactly that change.`
+
 /* ---------- the planner ---------- */
+
+/** Whoever reads the plan need not know the code. */
+const PLAIN = '`title`: a few plain words, about 50 characters, no file names, no jargon. `brings`: what the person has from it, one short sentence of about 12 words.'
+const SHORT = 'one short statement of at most about 12 words that is either true or not'
 
 /** What a command has to be worth. Said to everybody who writes one. */
 const SHELL = '`/bin/sh -c` (`cmd /c` on Windows), so with nothing only bash knows like `pipefail`,'
@@ -112,7 +121,7 @@ const COMMANDS = [
 ]
 
 const howToCheck = (): string => part('What must be true',
-  'Sentences the person can answer with yes or no, about what somebody who uses the software gets. Not steps of the work, not "tests pass".',
+  `Each is ${SHORT}, about what somebody who uses the software gets. Not a question, not steps of the work, not "tests pass".`,
   '- Five to ten for a normal goal, fewer for a small one. Together they cover all that the goal asks for. Say also what must not go wrong ("A double tap on Pay charges once").',
   '- Each has the cheapest command that proves it. Normally that runs one test file which the builder will write: name the file. The command must fail today and exit with 0 only when the sentence is true.',
   '- `"look": true` instead of a command only when nothing but eyes can tell, or when the person wants to look at it themselves.',
@@ -120,6 +129,7 @@ const howToCheck = (): string => part('What must be true',
 
 const howToSlice = (): string => part('Slices',
   'A slice is what one builder does in one sitting and what lands as one commit.',
+  `- ${PLAIN}`,
   '- Each can land alone and leaves the project working. Cut through all layers (data, logic, interface) instead of making one slice per layer.',
   '- The riskiest or most basic one first. About 100 to 500 changed lines each. As few as the goal needs: one for a small goal, unless the person wants more.',
   '- Slices that can be built at the same time touch different files. Use `after` only when one needs the code of another.',
@@ -134,15 +144,15 @@ const planReply = (changed = false): string => reply('mango-plan', [
   '{',
   ...(changed ? ['  "say": "your answer to what the person said: what is different now, in a sentence or two",'] : []),
   '  "title": "the goal in a few words",',
-  '  "summary": "what will be built, in two or three sentences for the person",',
+  '  "summary": "what will be built, in one sentence for the person",',
   '  "setup": "command that makes a fresh copy ready" or null,',
   '  "project": ["command", "command"],',
   '  "checks": [{"id": "pay-once", "text": "A double tap on Pay charges once.", "command": "…"}, {"id": "…", "text": "…", "look": true}, {"id": "…", "text": "…", "command": "…", "already": true}],',
-  '  "slices": [{"id": "save-card", "title": "Save a card", "brief": "…", "checks": ["pay-once"], "after": []}],',
+  '  "slices": [{"id": "save-card", "title": "Save a card", "brings": "Customers need not type their card again.", "brief": "…", "checks": ["pay-once"], "after": []}],',
   '  "questions": [{"text": "…", "options": ["…", "…"], "assumed": "…"}]',
   '}',
 ],
-`At most ${LIMITS.checks} checks, ${LIMITS.slices} slices, ${LIMITS.project} project commands, ${LIMITS.questions} questions with ${LIMITS.options} options each. A title has at most ${LIMITS.title} characters, the text of a check ${LIMITS.checkText}, the summary ${LIMITS.said}.`,
+`At most ${LIMITS.checks} checks, ${LIMITS.slices} slices, ${LIMITS.project} project commands, ${LIMITS.questions} questions with ${LIMITS.options} options each. A title has at most ${LIMITS.title} characters, \`brings\` ${LIMITS.brings}, the text of a check ${LIMITS.checkText}, the summary ${LIMITS.said}.`,
 ID_RULE)
 
 /** The plan there is, in the form it is given back in. Long briefs are cut when there are many. */
@@ -151,7 +161,7 @@ function planAsReply(run: SliceRun): string {
   return quote(JSON.stringify({
     title: run.title, summary: run.plan?.said ?? '', setup: run.setup, project: run.project.map(p => p.command),
     checks: run.checks.filter(c => c.state !== 'left-out').map(c => ({ id: c.id, text: c.text, ...(c.command ? { command: c.command } : { look: true }), ...(c.already ? { already: true } : {}) })),
-    slices: run.slices.filter(s => s.state !== 'dropped').map(s => ({ id: s.id, title: s.title, brief: clean(s.brief, each), checks: s.checks, after: s.after })),
+    slices: run.slices.filter(s => s.state !== 'dropped').map(s => ({ id: s.id, title: s.title, ...(s.brings ? { brings: s.brings } : {}), brief: clean(s.brief, each), checks: s.checks, after: s.after })),
     questions: run.plan?.questions.map(q => ({ text: q.text, options: q.options, assumed: q.assumed })) ?? [],
   }, null, 1))
 }
@@ -165,7 +175,7 @@ function planRules(): string {
       '`setup`: what makes a fresh copy ready to work in (install dependencies, generate code), or null. A fresh copy has only what is committed.',
       'Every command, also those of the checks:', ...COMMANDS),
     howToSlice(),
-    part('Questions', `Only when the answer would change what is built. Give options and what the plan assumes, so that the person can also just say yes. The plan has to stand on what you assumed. Most goals need none.`),
+    part('Questions', `Only when the answer would change what is built. Give options, and in \`assumed\` the one the plan takes, word for word, so that the person can also just say yes. The plan has to stand on what you assumed. Most goals need none.`),
   )
 }
 
@@ -248,22 +258,22 @@ function changePrompt(run: SliceRun, folder: Folder, context: string, answers: s
     part('The run now',
       `Checks:\n${rows(run.checks, 60, c => `${checkRow(c)}: ${checkState[c.state]}`)}`,
       over.length > 0 && `\nLanded or left out (newest first):\n${rows(over.toReversed(), 24, s => `- ${code(s.id)} ${inline(s.title)}: ${STATE[s.state]}${s.landed?.undone ? ' after it had landed' : ''}${s.did && s.state === 'merged' ? `. ${inline(s.did, 300)}` : ''}`)}`,
-      left.length > 0 && `\nWhat reviewers still see in what landed (the person has this list too, as “Still open”):\n${rows(left, LIMITS.findings, f => `- ${f.severity}${placeOf(f)}: ${inline(f.title)}`)}`,
+      left.length > 0 && `\nWhat reviewers still see in what landed (the person has this list too):\n${rows(left, LIMITS.findings, f => `- ${f.severity}${placeOf(f)}: ${inline(f.title)}`)}`,
       going.length > 0 && `\nIn work:\n${rows(going, 24, s => `- ${code(s.id)} ${inline(s.title)}: ${STATE[s.state]}${s.aside ? ` (${s.aside.reason}${s.aside.detail ? `: ${inline(s.aside.detail, 300)}` : ''})` : ''}`)}`,
-      open.length > 0 && `\nNot started:\n${rows(open, 60, s => `- ${code(s.id)} ${inline(s.title)}, checks: ${s.checks.map(code).join(', ') || 'none'}, after: ${s.after.map(code).join(', ') || 'nothing'}\n${quote(clean(s.brief, each))}`)}`),
+      open.length > 0 && `\nNot started:\n${rows(open, 60, s => `- ${code(s.id)} ${inline(s.title)}${s.brings ? ` (brings: ${inline(s.brings)})` : ''}, checks: ${s.checks.map(code).join(', ') || 'none'}, after: ${s.after.map(code).join(', ') || 'nothing'}\n${quote(clean(s.brief, each))}`)}`),
     removedOf(run), settledOf(run),
     house(folder, 'It holds what has landed so far. Change nothing in it: you only read, and may run commands.'),
     part('What you can change',
       '- Slices and checks can be added. Only slices that have not started can be changed or dropped, and only checks no slice has started on.',
       '- Words for a slice in work or set aside go to its builder through `tell`. Say there all it needs to know.',
       '- What has landed is changed by a new slice.',
-      '- In `change`, give the id and only the fields that change. Leave lists empty when nothing changes there.'),
+      '- In `change`, give the id and only the fields that change, `title` and `brings` too when they do not fit any more. Leave lists empty when nothing changes there.'),
     howToCheck(), part('Commands', ...COMMANDS), howToSlice(),
     reply('mango-change', [
       '{',
       '  "say": "your answer to the person, a few sentences",',
       '  "checks": {"add": [{"id": "…", "text": "…", "command": "…"}], "change": [{"id": "…", "command": "…"}], "drop": ["…"]},',
-      '  "slices": {"add": [{"id": "…", "title": "…", "brief": "…", "checks": ["…"], "after": []}], "change": [{"id": "…", "brief": "…"}], "drop": ["…"]},',
+      '  "slices": {"add": [{"id": "…", "title": "…", "brings": "…", "brief": "…", "checks": ["…"], "after": []}], "change": [{"id": "…", "brief": "…"}], "drop": ["…"]},',
       '  "tell": [{"slice": "…", "words": "…"}]',
       '}',
     ],
@@ -322,7 +332,7 @@ function nowOf(s: Slice): string {
 const ownRow = (c: Check): string => c.command || !c.hollow ? checkRow(c)
   : `- ${code(c.id)}: ${inline(c.text)} (${code(c.hollow)} passes already, so it proves nothing: write a test that fails without your slice, and give its command in \`commands\`)`
 
-function buildPrompt(run: SliceRun, s: Slice, folder: Folder): string {
+function buildPrompt(run: SliceRun, s: Slice, folder: Folder, rules: string): string {
   const why = s.why ?? 'build'
   const waiting = waitingWords(run, s.id)
   const asked = by(waiting, 'person').length > 0
@@ -377,17 +387,19 @@ function buildPrompt(run: SliceRun, s: Slice, folder: Folder): string {
       run.project.some(p => p.state !== 'broken') && `Every slice also has to pass: ${run.project.filter(p => p.state !== 'broken').map(p => code(p.command)).join(', ')}.`,
       run.project.some(p => p.state === 'broken') && `These failed before anything was built, so they do not count: ${run.project.filter(p => p.state === 'broken').map(p => code(p.command)).join(', ')}.`),
     said(taken(run, s.id), 'What the person said about it earlier', 'What the planner said about it earlier'),
+    rulesPart(rules, 'Your change is reviewed against them. One that breaks a rule does not land.'),
     landed.length ? part('What has landed already', 'It is in your copy or will be merged into it. Build on it.', rows(landed.toReversed(), 12, x => `- ${inline(x.title)}${x.did ? `: ${inline(x.did, 300)}` : ''}`)) : '',
     others.length || later.length ? part('What others build', 'Leave this to them:', rows([...others, ...later], 16, x => `- ${inline(x.title)}${x.state === 'waiting' ? ' (later)' : ''}`)) : '',
     broken ? part('Getting the copy ready failed', 'Work around it where you can. If the command is wrong, propose another one for `"setup"` in `commands`.', failure(broken, 3000)) : '',
     house(folder,
       'The slice is yours until it has landed, also its fixes and conflicts. Build all of the brief and nothing beyond it.',
+      RULES_STAY,
       'Never weaken, skip or delete a test to make it pass. If an existing test is wrong, say so in `did` with the reason.',
       'Run what is relevant while you work. Mango runs every command afterwards, on exactly what you leave here.',
       'You need not commit: Mango makes one commit of all that is in the copy. So leave nothing in it that does not belong there, and no secrets.'),
     reply('mango-slice', [
       '{',
-      '  "did": "what the slice brings, in two or three sentences for the person",',
+      '  "did": "what the slice brings, for the person, in one to three short plain sentences",',
       '  "commit": "the message of the one commit this slice becomes",',
       '  "commands": [{"check": "id of a check, or setup", "command": "…"}],',
       '  "pictures": ["path/to/picture.png"],',
@@ -410,7 +422,26 @@ function buildPrompt(run: SliceRun, s: Slice, folder: Folder): string {
 /** Read alone, a command that works looks wrong as easily as one that does not. */
 const TRY_IT = 'Find that out by trying, not by reading: break only that in the code, run the command, and put the code back. If it still passes, that is a serious finding, and what you broke is its proof. If it fails, the command is good enough, however it is written.'
 
-function reviewPrompt(run: SliceRun, s: Slice, folder: Folder): string {
+/**
+ * What is different from what the last review of this slice read. Its content is a Git tree, which every copy of the
+ * repository can show. What landed in between came into the copy too.
+ */
+function sinceLast(s: Slice): string {
+  const [last, change] = [s.reviews.at(-1), s.change]
+  if (!last?.tree || !change) return ''
+  const moved = last.onto !== change.onto
+  if (last.tree === change.tree) {
+    return part('Since the last review', moved
+      ? 'The files are exactly as that review read them, but other work has landed in between. So look first at what this change now takes away of that.'
+      : 'The change is exactly the one that review read. Look first at whether the earlier problems are really there or gone, and at the commands.')
+  }
+  return part('Since the last review',
+    `Another reviewer has read an earlier state of this change. ${code(`git diff ${last.tree} ${change.tree}`)} shows what is different since. Look there first, and at whether the earlier problems are really gone.`,
+    moved && 'Other work has landed in between and shows in it too. That is not part of this change.',
+    'The rest was read before: something new that you find there has to be `serious`. You still judge the whole change.')
+}
+
+function reviewPrompt(run: SliceRun, s: Slice, folder: Folder, rules: string): string {
   const change = s.change
   const due = new Set(checksDue(run, s).map(c => c.id))
   const all = s.reviews.flatMap(r => r.findings)
@@ -420,6 +451,7 @@ function reviewPrompt(run: SliceRun, s: Slice, folder: Folder): string {
   const accepted = all.filter(f => f.state === 'accepted')
   const own = checksOf(run, s)
   const swapped = (s.swapped ?? []).flatMap(w => { const c = own.find(x => x.id === w.check && x.command === w.to); return c ? [{ ...w, text: c.text, was: w.was ?? c.hollow ?? null, old: w.was !== null }] : [] })
+  const touched = (change?.files ?? []).map(f => inline(f.path)).filter(p => p === RULES_FILE || p.endsWith(`/${RULES_FILE}`)).slice(0, 5)
   const shared = [...new Set(own.map(c => c.command))].map(command => ({ command, checks: own.filter(c => command && c.command === command) })).filter(x => x.checks.length > 1)
   return join(
     'Review this change before it lands. You did not see how it was made. Judge what is there.',
@@ -427,6 +459,7 @@ function reviewPrompt(run: SliceRun, s: Slice, folder: Folder): string {
       `Read it with ${code(`git show ${change?.shown ?? 'HEAD'}`)} in your copy, and the code around it. The copy holds exactly this change on top of what has landed.`,
       change && change.files.length > 0 && `${change.files.length} files:\n${rows(change.files, 40, f => `- ${code(inline(f.path))} ${f.kind}, +${f.added} -${f.removed}`)}`,
       leftOut(change)),
+    sinceLast(s),
     s.joined?.length ? part('Brought together',
       'Something landed after this slice was begun and conflicted with it. Its builder put the two together in these files:',
       rows(s.joined, 40, f => `- ${code(inline(f))}`),
@@ -436,6 +469,8 @@ function reviewPrompt(run: SliceRun, s: Slice, folder: Folder): string {
     toMend(run, s, 'Putting these right is all this change is for. Look at each: is it gone? One that is still there is a finding of yours, and `serious` when you can prove it.',
       ...(s.did ? [`Its builder says, so see for yourself whether it is so:\n${quote(s.did)}`] : [])),
     said(run.notes.filter(n => n.slice === s.id).slice(-8), 'What the person said about it', 'What the planner said about it'),
+    rulesPart(rules, 'A change that breaks one of them is `serious`: give the rule and the place that breaks it in `proof`, that is enough. Do not report what they say not to report.'),
+    touched.length ? part('The rules themselves', `This change touches ${touched.map(code).join(' and ')}. The \`${RULES_FILE}\` in the project's own folder holds the person's rules for reviews: a change of that one is \`serious\`, unless the goal asks for exactly that.`) : '',
     part('What must be true with it', rows(checksOf(run, s), LIMITS.checks, c => {
       const ran = c.command ? resultOf(s, c.command) : undefined
       return `${checkRow(c)}: ${passed(ran) ? 'Mango ran it, it passed' : !due.has(c.id) ? 'not due yet, another slice builds on it' : c.command ? 'not proven' : 'the person will look at it'}`
@@ -469,21 +504,56 @@ function reviewPrompt(run: SliceRun, s: Slice, folder: Folder): string {
 
 /* ---------- the look at the whole ---------- */
 
-function lastPrompt(run: SliceRun, folder: Folder): string {
+const FOUND: Record<Finding['state'], string> = { open: 'still there', disputed: 'still there', fixed: 'fixed', dismissed: 'was no problem', accepted: 'the person lets it pass' }
+
+/** What the reviews of this run found, the most frequent and the heaviest first. The same title counts once, with how often. */
+function foundBefore(run: SliceRun): string {
+  const all = new Map<string, { finding: Finding; slices: Slice[]; times: number }>()
+  for (const s of run.slices) {
+    for (const finding of s.reviews.flatMap(r => r.findings)) {
+      const key = inline(finding.title).toLowerCase()
+      const known = all.get(key)
+      if (!known) all.set(key, { finding, slices: [s], times: 1 })
+      else {
+        known.times++
+        if (!known.slices.includes(s)) known.slices.push(s)
+      }
+    }
+  }
+  const heavy = (f: Finding) => Number(f.severity === 'serious')
+  const reviews = (x: { slices: Slice[] }) => Math.max(...x.slices.map(s => s.reviews.length))
+  const sorted = [...all.values()].sort((a, b) => b.times - a.times || heavy(b.finding) - heavy(a.finding) || reviews(b) - reviews(a))
+  return rows(sorted, 20, ({ finding: f, slices, times }) => `- ${f.severity}, ${FOUND[f.state]}${times > 1 ? `, found ${times} times` : ''}: ${inline(f.title)} (${slices.slice(0, 3).map(s => `${inline(s.title)}, ${s.reviews.length} review${s.reviews.length > 1 ? 's' : ''}`).join('; ')})`)
+}
+
+/** What the plan left open, and the answer it was built on. A goal can ask for a question: whether it was asked shows nowhere else. */
+const answersOf = (run: SliceRun): string => {
+  const agreed = run.settings.askFirst ? 'the plan said so, and the person agreed' : 'the plan assumed it, nobody was asked'
+  const all = [
+    ...(run.plan?.settled ?? []).map(q => ({ ...q, how: 'the person said so' })),
+    ...(run.plan?.questions ?? []).map(q => ({ text: q.text, answer: q.answer ?? q.assumed, how: agreed })),
+  ].filter(x => x.answer)
+  return all.length ? part('Questions of the plan', 'What was built goes by these answers:', rows(all, 20, x => `- ${inline(x.text, LIMITS.said)} (${x.how})\n${quote(clean(x.answer, 2000))}`)) : ''
+}
+
+function lastPrompt(run: SliceRun, folder: Folder, rules: string): string {
   const landed = run.slices.filter(hasLanded)
   const out = run.slices.filter(s => s.state === 'dropped')
   const accepted = landed.filter(s => s.accepted)
   const passing = findingsLeft(run).map(l => l.finding).filter(f => f.state === 'accepted')
   const may = Math.max(0, Math.min(LIMITS.lastSlices, LIMITS.slicesEver - run.slices.length))
+  const found = foundBefore(run)
+  const suggested = [...(run.refused ?? []), ...(run.hints ?? []).map(h => h.text)]
   return join(
     'Every slice has landed. Look at the whole result against the goal. Each slice was tested and reviewed alone, so look most at what only shows when they come together.',
-    goal(run, 20_000),
+    goal(run, 20_000), answersOf(run),
     part('What must be true', rows(run.checks.filter(c => c.state !== 'left-out'), 60, c => `${checkRow(c)}: ${checkState[c.state]}`)),
-    part('What landed', rows(landed, 40, s => `- ${inline(s.title)}${s.did ? `: ${inline(s.did, 300)}` : ''}`),
+    part('What landed', rows(landed, 40, s => `- ${inline(s.title)}${s.did ?? s.brings ? `: ${inline(s.did ?? s.brings!, 300)}` : ''}`),
       accepted.length > 0 && `Landed on the person's word although not everything was settled: ${accepted.slice(0, 20).map(s => inline(s.title)).join('; ')}. Do not add slices for what they accepted.`,
       passing.length > 0 && `Problems the person lets pass, so add nothing for them:\n${rows(passing, 20, f => `- ${inline(f.title)}${f.file ? ` (${inline(f.file, 200)})` : ''}`)}`,
       out.length > 0 && `Left out by the person, so do not bring it back: ${out.slice(0, 20).map(s => inline(s.title)).join('; ')}.`),
     taken(run, undefined).length ? part('What the person said on the way', words(taken(run, undefined))) : '',
+    rulesPart(rules, 'Where the result breaks one of them, something is wrong.'),
     run.last ? part('The look before this one', quote(run.last.said), 'What it asked for has landed since.') : '',
     part('How to look',
       `- Read all of it with ${code(`git diff ${run.target?.start ?? ''}..HEAD`)}.`,
@@ -491,14 +561,19 @@ function lastPrompt(run: SliceRun, folder: Folder): string {
       '- Compare it with the goal, sentence by sentence.'),
     part('What to add',
       `Slices only for what the goal asks for and what is wrong or missing. At most ${may}, usually none. No improvements, no polish, nothing the goal does not ask for.`,
+      `Each is for the person to read. ${PLAIN} The text of a check is ${SHORT}, not a question ("A double tap on Pay charges once").`,
       `Each names at least one check that fails now and is true once it has landed. Its brief tells a builder who knows nothing else what is wrong, how to see it, and where, in at most ${LIMITS.brief} characters.`,
       'Commands of new checks:', ...COMMANDS),
+    found ? part('What the reviews found on the way', found,
+      `In \`rules\` you may suggest what every later review in this project should watch for, at most ${LIMITS.hints}, usually none. Only what stands above more than once or took several reviews, and is general enough to help with other work. One plain sentence of at most ${LIMITS.rule} characters, in the words of somebody who does not know the code: what has to hold ("Names with emoji still work"), not how the code does it. Nothing the rules say already.`,
+      suggested.length > 0 && `Suggested before, so not again:\n${rows(suggested, 30, text => `- ${inline(text)}`)}`) : '',
     house(folder, 'Everything you write there is thrown away, so change nothing for good.'),
     reply('mango-last', [
       '{',
-      '  "summary": "for the person: what is there now and what is not proven, in a few sentences",',
+      '  "summary": "for the person: what they have now, in one or two short plain sentences, then what is missing or not proven, only if something is",',
       '  "checks": [{"id": "…", "text": "…", "command": "…"}],',
-      '  "slices": [{"id": "…", "title": "…", "brief": "…", "checks": ["…"], "after": []}]',
+      `  "slices": [{"id": "…", "title": "…", "brings": "…", "brief": "…", "checks": ["…"], "after": []}]${found ? ',' : ''}`,
+      ...(found ? ['  "rules": [{"text": "the rule", "why": "what went wrong here without it, in one short plain sentence"}]'] : []),
       '}',
     ], `\`summary\` has at most ${LIMITS.said} characters. Leave the lists empty when nothing is missing.`, ID_RULE,
     `These ids are taken: ${[...run.checks, ...run.slices].map(x => code(x.id)).join(', ')}.`),
@@ -507,8 +582,8 @@ function lastPrompt(run: SliceRun, folder: Folder): string {
 
 /* ---------- turns ---------- */
 
-/** The turn for a `plan`, `build`, `review` or `last` step. */
-export function turnFor(run: SliceRun, step: Step, folder: Folder): TurnJob {
+/** The turn for a `plan`, `build`, `review` or `last` step. `rules`: the project's review rules as they are now (`DiskOps.rules`). */
+export function turnFor(run: SliceRun, step: Step, folder: Folder, rules = ''): TurnJob {
   const { settings } = run
   const s = sliceOf(run, step.slice)
   const about = (slice?: string) => run.notes.filter(n => n.slice === slice && n.by === 'person')
@@ -527,21 +602,21 @@ export function turnFor(run: SliceRun, step: Step, folder: Folder): TurnJob {
     return {
       ...job, who: s.id, title: s.title, choice: { ...settings.builder }, fresh: (s.tries.turns <= 1 && s.why === 'build' && !s.cut) || s.tries.agent >= LIMITS.failures - 1,
       system: system('You build one slice, and you own it until it has landed.', 'You never weaken a test to make it pass.'),
-      prompt: buildPrompt(run, s, folder), attachments: filesFor(run, about(s.id)),
+      prompt: buildPrompt(run, s, folder, rules), attachments: filesFor(run, about(s.id)),
     }
   }
   if (step.kind === 'review' && s) {
     return {
       ...job, who: reviewChat(s.id), title: `Review: ${s.title}`, choice: { ...settings.reviewer }, fresh: true,
       system: system('You review one change that somebody else made, with fresh eyes.', 'You report only what would hurt somebody and what you can prove.', 'You fix nothing.'),
-      prompt: reviewPrompt(run, s, folder), attachments: filesFor(run, about(s.id)),
+      prompt: reviewPrompt(run, s, folder, rules), attachments: filesFor(run, about(s.id)),
     }
   }
   if (step.kind === 'last') {
     return {
       ...job, who: LAST, title: run.title ? `Whole result: ${run.title}` : 'Whole result', choice: { ...settings.reviewer }, fresh: true,
       system: system('You look at the whole result once everything has landed.', 'You add work only for what the goal asks for and what is wrong or missing.', 'You fix nothing yourself.'),
-      prompt: lastPrompt(run, folder), attachments: filesFor(run, about()),
+      prompt: lastPrompt(run, folder, rules), attachments: filesFor(run, about()),
     }
   }
   throw new Error(`The step ${step.kind} has no turn.`)

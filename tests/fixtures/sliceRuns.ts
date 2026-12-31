@@ -1,20 +1,14 @@
 /** Example runs in every state (`app/types/slices.ts`), for tests and for looking at the page: `sliceRuns(now)`. */
-import type { Aside, Change, SliceRun, Slice } from '../../app/types/slices.ts'
-import { MIN, building, check, failed, finding, landed, passed, planned, slice, sliceRun } from '../../app/utils/sliceDemo.ts'
+import type { Aside, SliceRun, Slice } from '../../app/types/slices.ts'
+import { MIN, building, change, check, failed, finding, landed, passed, picture, planned, slice, sliceRun } from '../../app/utils/sliceDemo.ts'
 
 export { check, failed, finding, passed, slice, sliceRun }
 
 const aside = (reason: Aside['reason'], now: number, more: Partial<Aside> = {}): Aside => ({ reason, at: now - 6 * MIN, back: 'building', ...more })
-const picture = (name: string, fill: string) => ({
-  id: `pic-${name}`, name: `${name}.png`, path: `/tmp/${name}.png`, mime: 'image/png', size: 48_000, kind: 'image' as const,
-  thumb: `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="320" height="208"><rect width="320" height="208" fill="${fill}"/><rect x="24" y="24" width="180" height="16" rx="3" fill="white" opacity=".8"/><rect x="24" y="60" width="272" height="10" rx="3" fill="white" opacity=".4"/><rect x="24" y="82" width="272" height="10" rx="3" fill="white" opacity=".4"/><rect x="24" y="150" width="96" height="28" rx="6" fill="white" opacity=".9"/></svg>`)}`,
-})
 
 function put(run: SliceRun, id: string, change: Partial<Slice>): SliceRun {
   return { ...run, slices: run.slices.map(s => s.id === id ? { ...s, ...change } : s) }
 }
-/** What a builder left in its copy, for a reviewer to read. */
-const change = (path: string): Change => ({ commit: 'c'.repeat(40), tree: 'e'.repeat(40), onto: 'd'.repeat(40), shown: 'c'.repeat(40), files: [{ path, added: 64, removed: 8, kind: 'changed' }] })
 
 function finished(id: string, now: number, more: Partial<SliceRun> = {}): SliceRun {
   const run = building(id, now)

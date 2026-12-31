@@ -316,7 +316,7 @@ describe('runs of slices', () => {
   const text = (run: SliceRun, busy?: string) => runText(run, [], {}, en, NOW, busy)
 
   it('says each in one line', () => {
-    expect(text(sliced('building'))).toEqual({ text: '1 of 5 landed', tone: 'running', needsYou: false })
+    expect(text(sliced('building'))).toEqual({ text: '1 of 5 done', tone: 'running', needsYou: false })
     expect(text(sliced('plan'))).toMatchObject({ tone: 'waiting', needsYou: true })
     expect(text(sliced('aside'))).toEqual({ text: 'Needs you · 2', tone: 'waiting', needsYou: true })
     expect(text(sliced('paused'))).toMatchObject({ tone: 'subtle', needsYou: false })

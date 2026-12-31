@@ -1,61 +1,75 @@
-import { useEffect, useRef } from 'react'
-import { KeyboardAvoidingView, Platform, View } from 'react-native'
-import { Stack, useRouter } from 'expo-router'
+import { useEffect, useRef, type ReactNode } from 'react'
+import { KeyboardAvoidingView, Platform, useWindowDimensions, View } from 'react-native'
+import { Stack } from 'expo-router'
 import { useHeaderHeight } from 'expo-router/react-navigation'
-import { findingsLeft, mendable, plannerOf } from '~/slices/record'
-import { factsOf, landedOn, stageOf, wholeOf } from '~/slices/view'
-import { plain } from '~/slices/words'
-import { baseName } from '~/utils/paths'
+import { Ellipsis, Pause } from 'lucide-react-native'
+import { factsOf, stageOf } from '~/slices/view'
 import type { SliceTeam } from '@/remote/slices'
-import { RunBody } from '@/run/RunBody'
-import type { TeamState } from '@/run/useTeam'
 import { questionText } from '@/run/problem'
+import { RunBody } from '@/run/RunBody'
 import { Attached } from '@/run/step/parts'
+import type { TeamState } from '@/run/useTeam'
 import { projectName } from '@/screens/names'
 import { makeStyles, space } from '@/theme'
-import { Banner, Button, ListRow, ListSection, RipenessDot, Text } from '@/ui'
-import { Folded, QuietLine } from './parts'
+import { Banner, Button, IconButton, Text } from '@/ui'
+import { Folded } from './parts'
 import { SliceDock } from './SliceDock'
-import { SliceNeeds } from './SliceNeeds'
-import { SlicePlan } from './SlicePlan'
-import { SliceChecks, SliceEvents, SliceList } from './SliceProgress'
+import { SliceList } from './SliceList'
 import { SliceSheets } from './SliceSheets'
 import { useSliceView, type SliceView } from './useSliceView'
 
-/**
- * A run of slices: one column, and one box at its foot. The column is about one thing at a time: the goal while it is
- * planned, the plan until it is approved, the slices while they are built, and what came of it once it is done. Then what is
- * still open stands before what went well.
- */
+/** A run of slices: its list, and one box at the foot that asks one thing at a time. Everything else is a tap away. */
 export function SlicePage({ state, team }: { state: TeamState; team: SliceTeam }) {
   const v = useSliceView(state, team)
   const s = useStyles()
-  const headerHeight = useHeaderHeight()
+  // On the narrowest phones the word would touch the title.
+  const narrow = useWindowDimensions().width < 360
+  const { run } = v
   const { t } = v.words
+  const pause = () => { void v.tell({ kind: 'pause', team }) }
+  const goes = team.held && run.status === 'running' && !v.busy
   return (
-    <KeyboardAvoidingView style={s.page} behavior={Platform.OS === 'web' ? undefined : 'padding'} keyboardVerticalOffset={headerHeight}>
+    <SliceScreen dock={run.archived ? null : <SliceDock v={v} />}>
       <Stack.Screen
         options={{
-          title: v.run.title || t('slices.untitled'),
+          title: run.title || t('slices.untitled'),
           headerTitle: () => (
             <View style={s.title}>
               <Text variant="label" numberOfLines={1} maxFontSizeMultiplier={1.2}>{t('orchestrator.name')}</Text>
               <Text variant="caption" tone="subtle" numberOfLines={1} maxFontSizeMultiplier={1.2}>{projectName(v.path)}</Text>
             </View>
           ),
+          headerRight: () => (
+            <View style={s.buttons}>
+              {!goes ? null : narrow
+                ? <IconButton icon={Pause} label={t('slices.pause')} disabled={v.sending} onPress={pause} />
+                : <Button size="sm" variant="ghost" label={t('slices.pause')} accessibilityHint={t('slices.pauseHint')} disabled={v.sending} onPress={pause} style={s.pause} />}
+              <IconButton icon={Ellipsis} label={t('slices.more')} onPress={() => v.setSheet({ kind: 'menu' })} />
+            </View>
+          ),
         }}
       />
       <Column v={v} />
-      <SliceDock v={v} />
       <SliceSheets v={v} />
+    </SliceScreen>
+  )
+}
+
+/** A page of a run over its box, which stays above the keyboard. */
+export function SliceScreen({ dock, children }: { dock: ReactNode; children: ReactNode }) {
+  const s = useStyles()
+  const headerHeight = useHeaderHeight()
+  return (
+    <KeyboardAvoidingView style={s.page} behavior={Platform.OS === 'web' ? undefined : 'padding'} keyboardVerticalOffset={headerHeight}>
+      {children}
+      {dock}
     </KeyboardAvoidingView>
   )
 }
 
 function Column({ v }: { v: SliceView }) {
   const { run, words, now, state } = v
-  const { t, facts, terms } = words
-  const router = useRouter()
+  const { t, facts } = words
   const s = useStyles()
   const stage = stageOf(run)
   const at = useRef(stage)
@@ -65,104 +79,37 @@ function Column({ v }: { v: SliceView }) {
     if (at.current !== stage) scroll.current?.scrollTo({ y: 0, animated: false })
     at.current = stage
   }, [stage])
-  const summary = stage === 'done' ? wholeOf(run) : ''
-  const landed = stage === 'done' ? landedOn(run) : null
-  const left = stage === 'done' ? findingsLeft(run) : []
-  const toMend = left.length && !run.archived ? mendable(run) : []
+  const planned = stage !== 'planning' && stage !== 'setup'
+  const under = [facts(factsOf(run, now)), v.busy ? t(`slices.head.${v.busy}`) : ''].filter(Boolean).join(' · ')
   return (
-    <RunBody ref={scroll as never} onRefresh={state.reload}>
+    <RunBody ref={scroll as never} foot={!!run.archived} onRefresh={state.reload}>
       {state.offline
         ? <Banner title={t('m.errors.offline')} message={t('m.errors.offlineHint')} />
         : state.failing && state.error
           ? <Banner tone="error" message={questionText(state.error, t)} action={<Button size="sm" label={t('common.actions.retry')} onPress={() => { void state.reload() }} />} />
           : null}
-
-      {stage === 'planning' || stage === 'setup'
-        ? <Goal v={v} />
-        : (
+      {planned || under || run.archived
+        ? (
             <View style={s.head}>
-              <Text variant="headline" accessibilityRole="header" selectable>{run.title || t('slices.untitled')}</Text>
-              {stage === 'plan'
-                ? <QuietLine text={terms(run)} hint={t('m.slices.opens')} onPress={() => v.open('run')} />
-                : <Text variant="caption" tone="subtle" tabular>{facts(factsOf(run, now))}</Text>}
-              {landed
-                ? (
-                    <QuietLine
-                      text={t('slices.fact.on', { n: landed.commits, branch: landed.branch }, landed.commits)}
-                      hint={t('slices.fact.showOn')}
-                      onPress={() => router.push({ pathname: '/history', params: { path: v.path } })}
-                    />
-                  )
-                : null}
+              {planned ? <Text variant="headline" accessibilityRole="header" selectable>{run.title || t('slices.untitled')}</Text> : null}
+              {under ? <Text variant="caption" tone="muted" tabular accessibilityLiveRegion={v.busy ? 'polite' : undefined}>{under}</Text> : null}
+              {run.archived ? <Text variant="caption" tone="subtle">{t('slices.shell.runOver')}</Text> : null}
+              {v.error && run.archived ? <Banner tone="error" message={questionText(v.error, t)} onDismiss={v.dismiss} /> : null}
             </View>
-          )}
-
-      <SliceNeeds v={v} needs={v.needs} />
-
-      {stage === 'plan' ? <SlicePlan v={v} /> : null}
-      {stage === 'build' ? <><SliceList v={v} /><SliceChecks v={v} /></> : null}
-      {stage === 'done'
-        ? (
-            <>
-              {summary ? <Folded path={v.path} text={summary} markdown /> : null}
-              {left.length
-                ? (
-                    <ListSection
-                      title={t('slices.leftOver')}
-                      aside={toMend.length ? <Button size="sm" variant="ghost" edge="end" label={t('slices.mend', {}, toMend.length)} disabled={v.sending || !!v.busy} onPress={() => { void v.act({ kind: 'mend', title: words.mendTitle(toMend) }) }} /> : null}
-                    >
-                      {left.map(({ slice, finding }) => (
-                        <ListRow
-                          key={slice + finding.id}
-                          title={finding.title}
-                          titleLines={2}
-                          subtitle={[t(`slices.side.${finding.severity}`), finding.file ? baseName(finding.file) : ''].filter(Boolean).join(' · ')}
-                          accessory="none"
-                          onPress={() => v.open(slice)}
-                        />
-                      ))}
-                    </ListSection>
-                  )
-                : null}
-              <SliceChecks v={v} long />
-              <SliceList v={v} />
-            </>
           )
         : null}
-      {stage === 'build' || stage === 'done' ? <SliceEvents v={v} /> : null}
+      {/* While it is planned there is only the goal, and who is at it. */}
+      {planned ? null : <View style={s.goal}><Folded path={v.path} text={run.goal} /><Attached files={run.attachments} path={v.path} /></View>}
+      <SliceList v={v} />
     </RunBody>
-  )
-}
-
-/** While it is planned there is only the goal, and who is at it. */
-function Goal({ v }: { v: SliceView }) {
-  const { run, words, now } = v
-  const { t, model, span } = words
-  const chat = v.chat('plan')
-  return (
-    <>
-      <Folded path={v.path} text={run.goal} />
-      <Attached files={run.attachments} path={v.path} />
-      {run.status === 'running'
-        ? (
-            <ListSection>
-              <ListRow
-                title={plain([t('slices.planning.who', { model: model(plannerOf(run)) })])}
-                titleLines={2}
-                subtitle={`${t('slices.planning.reads')} · ${span(now - (run.now?.at ?? run.startedAt ?? now))}`}
-                leading={<RipenessDot status="running" />}
-                accessibilityHint={chat ? t('slices.planning.open') : undefined}
-                onPress={chat}
-              />
-            </ListSection>
-          )
-        : null}
-    </>
   )
 }
 
 const useStyles = makeStyles(t => ({
   page: { flex: 1, backgroundColor: t.colors.bgCanvas, backgroundImage: t.paint.sheet },
   title: { alignItems: 'center', justifyContent: 'center', minHeight: 44 },
+  buttons: { flexDirection: 'row', alignItems: 'center' },
+  pause: { alignSelf: 'center' },
   head: { gap: space[1] },
+  goal: { gap: space[2] },
 }))

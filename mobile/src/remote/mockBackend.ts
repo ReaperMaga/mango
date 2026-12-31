@@ -15,7 +15,9 @@ import type { GhRepoLink } from '~/types/ipc'
 import { mockGhJob } from '~/composables/mockGithub'
 import { mockGhReleases, mockGhRun, mockGhRunAction, mockGhTagRun } from '~/composables/mockReleases'
 import { NO_GITHUB, checkRunId, checkTag, runActionArgv, type Release } from './releases'
+import { RULES_FILE } from '~/slices/contract'
 import { envPath } from '~/utils/envPath'
+import { baseName } from '~/utils/paths'
 import { simulatedSpawn } from '@/agents/simulated'
 import { toShared } from './chatSyncCore'
 import { checkedPicturePath } from './images'
@@ -96,6 +98,10 @@ const FILES: Record<string, string> = {
   'src/main.ts': 'export const ready = true',
   'src/orders/checkout.ts': 'export const checkout = () => \'simulated\'\n',
   [`src/orders/${LONG_FILE}`]: '// Simulated.\n',
+}
+/** The review rules of the projects that have some, by folder. */
+const RULES: Record<string, string> = {
+  'shop-api': '# Review rules\n\n- A payment is never charged twice, whatever the network does\n- Settings saved by older versions still work\n- Do not report code style or naming\n',
 }
 /** A picture in every project: read as text it is refused, `chatImage` shows it. */
 const PICTURE = 'product-page.png'
@@ -516,6 +522,15 @@ export function createMockBackend(
       }
       const content = files.get(key) ?? current
       return { content, version: content }
+    },
+    async reviewRules(path, save) {
+      await wait(80, 220)
+      const key = `${path}/${RULES_FILE}`
+      const content = files.get(key) ?? RULES[baseName(path)] ?? null
+      if (!save) return { content, version: content }
+      if (save.version !== content) return { content, version: content, changed: true }
+      files.set(key, save.content)
+      return { content: save.content, version: save.content }
     },
     async gitBatch(projectPath, commands, options) {
       checkBatch(commands, options) // the same validation as the real one, before anything waits

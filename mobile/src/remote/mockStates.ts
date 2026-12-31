@@ -35,7 +35,7 @@ const always = () => true
 const READS: { [K in keyof RemoteBackend]?: (...args: Parameters<Extract<RemoteBackend[K], (...a: never[]) => unknown>>) => boolean } = {
   check: always, instances: always, projects: always, agentsInstalled: always, agentAuth: always, allRuns: always, teamRuns: always, coordinatorCheck: always,
   chatsList: always, chatsFetch: always, chatImage: always,
-  projectFile: (_path, tool) => tool.kind !== 'save',
+  projectFile: (_path, tool) => tool.kind !== 'save', reviewRules: (_path, save) => !save,
   // Connecting a shell; an install or a sign-in is something a person starts.
   terminal: (_path, _handlers, setup) => !setup,
   gitState: always, gitDiff: always, gitWorktrees: always,
@@ -56,6 +56,7 @@ const EMPTY: { [K in keyof RemoteBackend]?: (answer: Awaited<ReturnType<Extract<
   coordinatorCheck: () => ({ node: null, nodeOk: false, clis: { claude: false, codex: false, opencode: false }, gh: 'missing' }),
   chatsList: () => [],
   projectFile: (result, _path, tool) => (tool.kind === 'list' ? { entries: [] } : result),
+  reviewRules: () => ({ content: null, version: null }),
   ghOpenItems: list => ({ ...list, items: [] }),
   ghRuns: () => [],
   ghReleases: list => ({ ...list, releases: [], runs: [] }),

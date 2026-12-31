@@ -1,4 +1,4 @@
-// Built from app/ by `pnpm coordinator:build`. Do not edit. d94f011c26afd18001c57da2bccb4f94
+// Built from app/ by `pnpm coordinator:build`. Do not edit. 10fa78eef623c51ebcc359b5ce41b0ea
 // Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/screen.ts app/agents/workdir.ts app/coordinator/commands.ts app/coordinator/coordinator.ts app/coordinator/main.ts app/coordinator/providers.ts app/coordinator/shared.ts app/coordinator/sliceCoordinator.ts app/coordinator/sliceDisk.ts app/coordinator/sliceTurns.ts app/coordinator/store.ts app/coordinator/tracker.ts app/coordinator/turn.ts app/coordinator/verificationContext.ts app/coordinator/workflow.ts app/coordinator/workspace.ts app/coordinator/workspaceRunner.ts app/slices/apply.ts app/slices/contract.ts app/slices/engine.ts app/slices/failures.ts app/slices/next.ts app/slices/prompts.ts app/slices/record.ts app/slices/replies.ts app/slices/shared.ts app/types/chat.ts app/utils/attachments/shared.ts app/utils/backgroundWork.ts app/utils/callAgent.ts app/utils/chatSaves.ts app/utils/criterionEvidence.ts app/utils/envPath.ts app/utils/envShared.ts app/utils/executionPolicy.ts app/utils/modelNames.ts app/utils/modelOrder.ts app/utils/orchestration.ts app/utils/orchestrationEngine.ts app/utils/orchestrationSource.ts app/utils/orchestrationTracker.ts app/utils/orchestrationWorkflow.ts app/utils/orchestratorView.ts app/utils/runAssignments.ts app/utils/runCapabilities.ts app/utils/runCi.ts app/utils/runDecisions.ts app/utils/runEvidence.ts app/utils/runFacts.ts app/utils/runInbox.ts app/utils/runKnowledge.ts app/utils/runObservations.ts app/utils/runRecord.ts app/utils/runRedaction.ts app/utils/runReviewImpact.ts app/utils/runTasks.ts app/utils/runUnattended.ts app/utils/runWorkflow.ts app/utils/sharedRuns.ts app/utils/turnWatch.ts app/utils/workerWorktrees.ts
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { accessSync, chmodSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, statfsSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
@@ -15850,6 +15850,7 @@ var LIMITS = {
 	/** Characters. A command is one line. */
 	command: 1e3,
 	title: 90,
+	brings: 160,
 	checkText: 240,
 	brief: 6e3,
 	said: 1500,
@@ -15858,6 +15859,10 @@ var LIMITS = {
 	findings: 20,
 	words: 2e4,
 	pictures: 6,
+	/** Of the project's `REVIEW.md` that agents get, of one rule, and how many rules one last look may suggest. */
+	rules: 8e3,
+	rule: 200,
+	hints: 2,
 	/** How long a command may take, and getting a copy ready. */
 	commandMs: 15 * MINUTE$1,
 	setupMs: 15 * MINUTE$1,
@@ -15880,6 +15885,11 @@ var LIMITS = {
 	events: 400,
 	notes: 200
 };
+/**
+* The project's own rules for its reviews, in the project folder: the person writes them, there or in Mango, and every
+* review follows them as they are at that moment, committed or not. No agent changes the file unless the goal asks for it.
+*/
+var RULES_FILE = "REVIEW.md";
 /** Copies of the project are named by what they are for: `plan`, `last`, a slice's id, `<slice>-undo`. */
 var PLAN = "plan";
 var LAST = "last";
@@ -15910,6 +15920,10 @@ var Lost = class extends Error {
 var DETAIL = 4e3;
 /** Checks in a run with everything added on the way. */
 var CHECKS_EVER = LIMITS.slicesEver;
+/** Rules that all looks at the whole of a run may suggest. */
+var HINTS = LIMITS.hints * LIMITS.lasts;
+/** Rules the person did not want that a run knows of. */
+var REFUSED$1 = 20;
 /** What a slice may land with on the person's word. */
 var ACCEPTED = 200;
 var PATH = 4096;
@@ -15929,6 +15943,11 @@ function clean(v, max) {
 }
 /** Text of one line, cut to `max`. */
 var line$1 = (v, max) => clean(str(v).replace(/\s+/g, " "), max);
+/**
+* One line that says to an agent what it says to the person: without the characters nobody sees. Those that join letters and
+* emoji stay.
+*/
+var visible = (v, max) => line$1(str(v).replace(/(?![\u200c\u200d\ufe0f])[\p{Cf}\p{Cc}\p{Co}\p{VS}]/gu, " "), max);
 /** What is wrong with a command an agent or the person wrote, for a sentence that starts with its name. Null: nothing. */
 function commandProblem(command) {
 	if (!command.trim()) return "is empty";
@@ -15981,6 +16000,7 @@ function newSlice(s) {
 	return put({
 		id: s.id,
 		title: s.title,
+		brings: s.brings || void 0,
 		brief: s.brief,
 		checks: [...s.checks],
 		after: [...s.after],
@@ -16270,6 +16290,13 @@ function findingOf(v) {
 	const title = line$1(v.title, LIMITS.checkText);
 	const id = str(v.id);
 	if (!title || !freeId(id)) return null;
+	const state = oneOf(v.state, [
+		"open",
+		"fixed",
+		"disputed",
+		"dismissed",
+		"accepted"
+	]) ?? "open";
 	return put({
 		id,
 		title,
@@ -16278,13 +16305,8 @@ function findingOf(v) {
 		file: line$1(v.file, PATH) || void 0,
 		line: typeof v.line === "number" && v.line >= 1 ? whole(v.line, 1, 1e9, 1) : void 0,
 		proof: clean(v.proof, LIMITS.finding) || void 0,
-		state: oneOf(v.state, [
-			"open",
-			"fixed",
-			"disputed",
-			"dismissed",
-			"accepted"
-		]) ?? "open",
+		state,
+		by: state === "dismissed" ? oneOf(v.by, ["person", "reviewer"]) : void 0,
 		test: line$1(v.test, LIMITS.command) || void 0,
 		answer: clean(v.answer, LIMITS.said) || void 0
 	});
@@ -16359,7 +16381,8 @@ var questionOf = (v) => {
 		text,
 		options: some(v.options, LIMITS.options, (o) => line$1(o, LIMITS.checkText) || null),
 		assumed: line$1(v.assumed, LIMITS.said),
-		answer: clean(v.answer, LIMITS.words) || void 0
+		answer: clean(v.answer, LIMITS.words) || void 0,
+		given: clean(v.given, LIMITS.words) || void 0
 	});
 };
 var removedOf$1 = (v) => {
@@ -16396,6 +16419,16 @@ var planOf = (v) => isObject(v) ? put({
 	settled: settledOf$1(v.settled),
 	changed: changedOf(v.changed)
 }) : void 0;
+var hintOf = (v) => {
+	const text = isObject(v) ? visible(v.text, LIMITS.rule) : "";
+	if (!isObject(v) || !text || !freeId(str(v.id))) return null;
+	return put({
+		id: str(v.id),
+		text,
+		why: visible(v.why, LIMITS.checkText) || void 0,
+		answer: oneOf(v.answer, ["yes", "no"])
+	});
+};
 var holdOf = (v) => {
 	const agent = isObject(v) && oneOf(v.agent, AGENTS);
 	const reason = isObject(v) && oneOf(v.reason, [
@@ -16553,6 +16586,7 @@ function sliceFrom(v, checks) {
 	return put({
 		id,
 		title,
+		brings: line$1(v.brings, LIMITS.brings) || void 0,
 		brief: clean(v.brief, LIMITS.brief),
 		checks: unique(strings(v.checks, CHECKS_EVER, 28).filter((c) => checks.has(c)), (c) => c),
 		after: unique(strings(v.after, LIMITS.slicesEver, 28).filter((a) => a !== id), (a) => a),
@@ -16624,6 +16658,8 @@ function readRun(v) {
 		start: hash(v.target.start)
 	} : null;
 	const last = isObject(v.last) ? v.last : null;
+	const hints = unique(some(v.hints, HINTS, hintOf), (h) => h.id);
+	const refused = some(v.refused, REFUSED$1, (x) => visible(x, LIMITS.rule) || null);
 	const folders = {};
 	for (const [place, f] of Object.entries(isObject(v.folders) ? v.folders : {})) {
 		const folder = PLACE$1.test(place) ? folderOf$1(f) : null;
@@ -16675,6 +16711,9 @@ function readRun(v) {
 			landed: count(last.landed),
 			said: clean(last.said, LIMITS.said)
 		} : void 0,
+		hints: hints.length ? hints : void 0,
+		refused: refused.length ? refused : void 0,
+		leftAt: time(v.leftAt),
 		summary: clean(v.summary, 4e3) || void 0,
 		now: nowOf$1(v.now),
 		folders,
@@ -18341,11 +18380,13 @@ function readSlices(v, at, checks, names, problems) {
 		seen.add(key);
 		const brief = readBrief(x.brief, `${at}[${i}].brief`, problems);
 		if (!brief) problems.add(`\`${at}[${i}]\` (${called(x.id ?? title)}) needs a \`brief\` for its builder.`);
+		const brings = sentence(x.brings, LIMITS.brings);
 		found.push({
 			raw: x,
 			slice: {
 				id: names.give(x.id, title),
 				title,
+				...brings ? { brings } : {},
 				brief,
 				checks: [],
 				after: []
@@ -18398,22 +18439,32 @@ function readPlan(text, run) {
 		project: [...project],
 		checks,
 		slices,
-		questions: readQuestions(v.questions)
+		questions: readQuestions(v.questions, run)
 	});
 }
-/** Questions beyond the limit go: the plan stands on what it assumed anyway. */
-function readQuestions(v) {
+var bare = (text) => text.toLowerCase().replace(/[\s.,;:!?…]+$/u, "").replace(/\s+/gu, " ");
+/**
+* What the planner assumed, as the option that says the same: two rows with the same words would be asked otherwise. One that
+* says more than an option ("Yes, but only for admins") is an answer of its own: the plan stands on all of it.
+*/
+var assumedOf = (said, options) => options.find((o) => bare(o) === bare(said)) ?? said;
+/**
+* Questions beyond the limit go: the plan stands on what it assumed anyway. One that the last plan asked too keeps its id, and
+* no other gets that: what the person picked there and has not sent yet would be the answer to this one.
+*/
+function readQuestions(v, run) {
 	const out = [];
 	for (const x of listOf(v)) {
 		if (out.length >= LIMITS.questions) break;
 		const text = isObject(x) ? sentence(x.text, LIMITS.said) : "";
-		if (!isObject(x) || !text) continue;
+		if (!isObject(x) || !text || out.some((q) => q.text === text)) continue;
 		const options = [...new Set(listOf(x.options).map((o) => sentence(o, LIMITS.checkText)).filter(Boolean))].slice(0, LIMITS.options);
+		const id = run.plan?.questions.find((q) => q.text === text)?.id ?? `q${out.length + 1}${run.plan ? `-${run.seq}` : ""}`;
 		out.push({
-			id: `q${out.length + 1}`,
+			id,
 			text,
 			options,
-			assumed: sentence(x.assumed, LIMITS.said)
+			assumed: assumedOf(sentence(x.assumed, LIMITS.said), options)
 		});
 	}
 	return out;
@@ -18468,10 +18519,12 @@ function readChange(text, run) {
 		const id = isObject(x) ? str(x.id).trim() : "";
 		if (!isObject(x) || !free(id)) return;
 		const title = sentence(x.title, LIMITS.title);
+		const brings = sentence(x.brings, LIMITS.brings);
 		const brief = readBrief(x.brief, `slices.change[${i}].brief`, problems);
 		changed.push({
 			id,
 			...title ? { title } : {},
+			...brings ? { brings } : {},
 			...brief ? { brief } : {},
 			...x.checks !== void 0 ? { checks: references(x.checks, id, checkNames, "check", problems) } : {},
 			...x.after !== void 0 ? { after: references(x.after, id, sliceNames, "slice", problems).filter((a) => a !== id) } : {}
@@ -18628,11 +18681,25 @@ function readLast(text, run) {
 	needBuilders(checks, slices.flatMap((s) => s.checks), problems);
 	atMost(slices.length, Math.min(LIMITS.lastSlices, LIMITS.slicesEver - run.slices.length), "`slices`", problems);
 	atMost(run.checks.length + checks.length, CHECKS_EVER, "checks in this run with yours", problems);
+	const rules = readRules(v.rules);
 	return result(problems, {
 		said,
 		checks,
-		slices
+		slices,
+		...rules.length ? { rules } : {}
 	});
+}
+/** What cannot be a rule goes: nobody needs a suggestion so much that it is asked for again. One cut in the middle is none. */
+function readRules(v) {
+	return listOf(v).flatMap((x) => {
+		const text = isObject(x) ? visible(plainly(x.text), 1e6).replace(/^[-*+#\s]+/, "") : "";
+		if (!isObject(x) || !text || text.length > LIMITS.rule) return [];
+		const why = visible(plainly(x.why), LIMITS.checkText);
+		return [{
+			text,
+			...why ? { why } : {}
+		}];
+	}).slice(0, LIMITS.hints);
 }
 // app/slices/apply.ts
 var MINUTE = 6e4;
@@ -18790,6 +18857,55 @@ var freshNote = (run) => makeId("", run.notes.map((n) => n.id), "n");
 /** The turn that begins has in its prompt what waits now. */
 function giveWords(run, slice) {
 	for (const n of waitingWords(run, slice)) n.given = true;
+}
+function giveAnswer(q) {
+	if (q.answer) q.given = q.answer;
+	else delete q.given;
+}
+/**
+* What the planner had of the person's answers is what the plan stands on now, and stays decided. One that came during its
+* turn still waits.
+*/
+function takeAnswers(plan) {
+	const settled = [];
+	plan.questions = plan.questions.flatMap(({ given, ...q }) => {
+		if (given === void 0 || given === q.assumed) return [q];
+		if (q.answer !== given) return [{
+			...q,
+			assumed: given
+		}];
+		settled.push({
+			text: q.text,
+			answer: given
+		});
+		return [];
+	});
+	if (settled.length) plan.settled = [...(plan.settled ?? []).filter((x) => !settled.some((s) => s.text === x.text)), ...settled].slice(-20);
+}
+/** What a new plan asks, with the answers it could not know yet. They are handed over also when it does not ask that any more. */
+function askedNow(asks, before) {
+	const late = before.filter((q) => q.answer && q.answer !== q.assumed);
+	const again = asks.map((q) => {
+		const answer = late.find((l) => l.id === q.id)?.answer;
+		return answer ? {
+			...q,
+			answer
+		} : q;
+	});
+	return [...late.filter((l) => !asks.some((q) => q.id === l.id)), ...again].slice(0, LIMITS.questions);
+}
+/** What the person said and answered is in the prompt of this turn. */
+function giveAll(run, step) {
+	giveWords(run, step.slice);
+	if (step.kind === "plan") run.plan?.questions.forEach(giveAnswer);
+}
+/** The prompt of a builder or the planner is being written: what came since `begin` is in it too. False: nothing came. */
+function applyGiven(run, step, now) {
+	if (step.kind !== "build" && step.kind !== "plan" || !isCurrent(run, step)) return false;
+	if (!(step.kind === "plan" && !!run.plan?.questions.some((q) => q.answer && q.answer !== q.given)) && waitingWords(run, step.slice).every((n) => n.given)) return false;
+	giveAll(run, step);
+	touch(run, now);
+	return true;
 }
 /** The turn came back: what it had in its prompt is in an agent's hands. What came since still waits. */
 function takeWords(run, slice, now) {
@@ -18958,7 +19074,8 @@ function wishRest(run, why, now) {
 */
 function resumeRun(run, now) {
 	if (run.status !== "paused" && run.status !== "waiting") return false;
-	if (run.status === "waiting" && !wouldGoOn(run, now)) return false;
+	const failed = run.rest?.reason === "failed" || run.rest?.reason === "folder";
+	if (run.status === "waiting" && !failed && !wouldGoOn(run, now)) return false;
 	cutOff(run);
 	run.holds = run.holds.filter((h) => h.reason !== "signin");
 	run.planner.tries = 0;
@@ -19031,7 +19148,7 @@ function summaryOf(run) {
 * changed. A `waiting` or `done` run that has something to do again is `running` afterwards; a paused one stays paused.
 *
 * - `approve`: building starts; also while the commands are still being tried, which goes on. A command that passes already
-*   proves nothing and is not used (`Check.hollow`).
+*   proves nothing and is not used (`Check.hollow`). Only the plan the person read (`plan`), when they say which.
 * - `answer`: kept with the questions; the planner gets them next. Before approval only.
 * - `say` with `slice`: a note. In work: its builder gets it before anything else happens to the slice (`why` `words`,
 *   except while its turn goes on: the engine tries to hand it over). Aside: it goes on with new tries. Waiting: it is in
@@ -19048,6 +19165,8 @@ function summaryOf(run) {
 *   checked again. No: they go, and its builder is told to make the planned one pass.
 * - `look`: yes: `passed`, or `accepted` when its command failed. No: `failed` with `said`, and a new slice
 *   (`from: 'person'`) for that check is due. A command that says otherwise proves nothing (`Check.hollow`).
+* - `leave`: what reviewers still see may stay (`leftAt`). `hint`: the person's answer to a suggested rule. Nothing goes on
+*   because of either.
 * - `edit`: before approval anything, afterwards what has not started. References to what was removed go too.
 * - `settings`: for the next turns. `now`: every hold is over, and what failed (`folder`, `failed`) is tried again.
 */
@@ -19066,8 +19185,12 @@ function readAction(value) {
 	const files = () => listOf(value.attachments).map(attachmentOf).filter((a) => a !== null).slice(0, 40);
 	const slice = text(value.slice);
 	switch (value.kind) {
-		case "approve":
-		case "now": return { kind: value.kind };
+		case "approve": return value.plan === void 0 ? { kind: "approve" } : typeof value.plan === "number" ? {
+			kind: "approve",
+			plan: value.plan
+		} : null;
+		case "now":
+		case "leave": return { kind: value.kind };
 		case "answer": return isObject(value.answers) ? {
 			kind: "answer",
 			answers: value.answers
@@ -19128,6 +19251,14 @@ function readAction(value) {
 			kind: "mend",
 			title: str(value.title)
 		};
+		case "hint": {
+			const [id, ok] = [text(value.id), flag(value.ok)];
+			return id === null || ok === null ? null : {
+				kind: "hint",
+				id,
+				ok
+			};
+		}
 		case "settings": return isObject(value.patch) ? {
 			kind: "settings",
 			patch: value.patch
@@ -19152,14 +19283,14 @@ function readEdit(e) {
 		return types.includes(type);
 	};
 	const id = fits("id", "string");
-	const lists = fits("checks", "list", "none") && fits("after", "list", "none");
+	const more = fits("brings", "string", "none") && fits("checks", "list", "none") && fits("after", "list", "none");
 	const ok = {
 		title: () => fits("title", "string"),
 		check: () => id && fits("text", "string", "none") && fits("command", "string", "null", "none"),
 		"add-check": () => id && fits("text", "string") && fits("command", "string", "null"),
 		"remove-check": () => id,
-		slice: () => id && fits("title", "string", "none") && fits("brief", "string", "none") && lists,
-		"add-slice": () => id && fits("title", "string") && fits("brief", "string") && lists,
+		slice: () => id && fits("title", "string", "none") && fits("brief", "string", "none") && more,
+		"add-slice": () => id && fits("title", "string") && fits("brief", "string") && more,
 		"remove-slice": () => id,
 		"move-slice": () => id && typeof e.to === "number" && Number.isFinite(e.to),
 		project: () => fits("setup", "string", "null", "none") && fits("commands", "list", "none")
@@ -19183,8 +19314,11 @@ var QUIET = [
 	"look",
 	"keep"
 ];
+/** These only note what the person thinks of what is there: a run that rests or is done stays as it is. */
+var NOTES = ["leave", "hint"];
 /** A run that waits, or was done, goes on when there is something to do again; else it says what it waits for now. */
 function goOnAfter(run, action, now) {
+	if (NOTES.includes(action.kind)) return;
 	if (run.status !== "waiting" && run.status !== "done") {
 		if (run.status === "running" && run.rest && !QUIET.includes(action.kind)) clearRest(run);
 		return;
@@ -19215,7 +19349,7 @@ function clearRest(run) {
 function does(run, a, now) {
 	const s = "slice" in a ? sliceOf(run, a.slice) : void 0;
 	switch (a.kind) {
-		case "approve": return approve(run, now);
+		case "approve": return (a.plan === void 0 || a.plan === run.plan?.at) && approve(run, now);
 		case "answer": return answer(run, a.answers);
 		case "say": return say(run, a, now);
 		case "again":
@@ -19245,6 +19379,16 @@ function does(run, a, now) {
 		case "command": return !!s && answerCommand(run, s, a.ok, now);
 		case "look": return look(run, a, now);
 		case "mend": return mend(run, a.title, now);
+		case "leave":
+			if (!findingsLeft(run).length) return false;
+			run.leftAt = Math.max(now, ...run.slices.flatMap((s) => s.reviews.map((r) => r.at)));
+			return true;
+		case "hint": {
+			const hint = run.hints?.find((h) => h.id === a.id);
+			if (!hint || hint.answer) return false;
+			hint.answer = a.ok ? "yes" : "no";
+			return true;
+		}
 		case "edit": return edit(run, a.edit, now);
 		case "settings": return changeSettings(run, a.patch);
 		case "now": {
@@ -19408,6 +19552,7 @@ function dismiss(s, id) {
 	const f = review?.findings.find((x) => x.id === id);
 	if (!review || !f || s.state === "dropped") return false;
 	f.state = "dismissed";
+	f.by = "person";
 	const heavy = review.findings.filter((x) => x.severity === "serious");
 	if (f.severity === "serious" && heavy.every((x) => x.state === "dismissed")) s.tries.reviews = Math.max(0, s.tries.reviews - 1);
 	if ((s.state === "aside" ? s.aside.reason === "findings" : s.state === "building" && s.why === "findings" && !s.now && !s.cut) && reviewed(s)) {
@@ -19579,6 +19724,9 @@ function changePlan(run, e) {
 			const after = e.after && knownSlices(run, e.after, s.id);
 			if (after && circle(run, s.id, after)) return false;
 			if (title) s.title = title;
+			const brings = line$1(e.brings, LIMITS.brings);
+			if (brings) s.brings = brings;
+			else if (e.brings !== void 0) delete s.brings;
 			if (e.brief !== void 0) s.brief = clean(e.brief, LIMITS.brief);
 			if (e.checks) s.checks = knownChecks(run, e.checks);
 			if (after) s.after = after;
@@ -19591,6 +19739,7 @@ function changePlan(run, e) {
 			run.slices.push(newSlice({
 				id: e.id,
 				title,
+				brings: line$1(e.brings, LIMITS.brings),
 				brief: clean(e.brief, LIMITS.brief),
 				checks: knownChecks(run, e.checks ?? []),
 				after: knownSlices(run, e.after ?? [], e.id),
@@ -19666,7 +19815,7 @@ function begin(run, step, now) {
 	if (!isCurrent(run, step)) return;
 	mark(run, step, { doing: DOING[step.kind] }, now);
 	const s = sliceOf(run, step.slice);
-	if (step.kind === "plan" || step.kind === "build") giveWords(run, step.slice);
+	if (step.kind === "plan" || step.kind === "build") giveAll(run, step);
 	if (!s) return;
 	if (step.kind === "review" && s.change) s.restore = s.change.commit;
 	if (step.kind === "check" || step.kind === "merge") s.runs = s.runs.filter((r) => !r.stopped);
@@ -19799,7 +19948,7 @@ function applyOpened(run, step, now) {
 * - `build`: `did`, `message`, proposals (used at once in `auto`, else aside `command`), answers to findings. A question:
 *   aside `question`. Words that came meanwhile: `building` again (`words`). Else `checking`.
 * - `review`: nothing serious open: `merging`. Else `building` (`findings`), or aside after `LIMITS.reviewRounds`.
-* - `last`: more slices (`from: 'last'`), at most `LIMITS.lastSlices`, or the summary.
+* - `last`: more slices (`from: 'last'`), at most `LIMITS.lastSlices`, or the summary. Rules it suggests are kept (`hints`).
 */
 function applyTurn(run, step, outcome, attempt, now) {
 	if (!isCurrent(run, step) || !agentOf(run, step.kind)) return {};
@@ -19838,7 +19987,7 @@ function takeTurn(run, step, outcome, attempt, now) {
 /** The planner has answered: what it had in its prompt is done with. */
 function plannerDone(run, now) {
 	takeWords(run, void 0, now);
-	if (run.plan) run.plan.questions = run.plan.questions.filter((q) => !q.answer || q.answer === q.assumed);
+	if (run.plan) takeAnswers(run.plan);
 	run.planner.tries = 0;
 	delete run.planner.cut;
 	movePlanner(run);
@@ -19857,7 +20006,7 @@ var partsOf = (run) => ({
 /** What of a new plan the person has not read: nothing marks a first one, one that is new throughout, or what the planner corrected by itself. */
 function newsOf(run, was) {
 	const checks = run.checks.filter((c) => !was.checks.some((o) => o.id === c.id && o.text === c.text && o.command === c.command)).map((c) => c.id);
-	const slices = run.slices.filter((s) => !was.slices.some((o) => o.id === s.id && o.title === s.title && o.brief === s.brief)).map((s) => s.id);
+	const slices = run.slices.filter((s) => !was.slices.some((o) => o.id === s.id && o.title === s.title && o.brief === s.brief && (!o.brings || o.brings === s.brings))).map((s) => s.id);
 	const n = checks.length + slices.length;
 	return n && n < run.checks.length + run.slices.length ? {
 		checks,
@@ -19867,11 +20016,6 @@ function newsOf(run, was) {
 function takePlan(run, step, r, now) {
 	const old = run.plan;
 	const was = partsOf(run);
-	const given = old?.questions.filter((q) => q.answer && q.answer !== q.assumed).map((q) => ({
-		text: q.text,
-		answer: q.answer
-	})) ?? [];
-	const settled = [...(old?.settled ?? []).filter((x) => !given.some((g) => g.text === x.text)), ...given].slice(-20);
 	plannerDone(run, now);
 	if (!run.title || step.why === "words") run.title = r.title || run.title;
 	const ran = r.setup === run.setup ? [...run.project, ...run.checks].map((x) => x.run).filter((x) => x !== void 0) : [];
@@ -19899,10 +20043,10 @@ function takePlan(run, step, r, now) {
 	run.plan = {
 		at: now,
 		said: r.said,
-		questions: r.questions,
+		questions: askedNow(r.questions, old?.questions ?? []),
 		corrections: (old?.corrections ?? 0) + (step.why === "correct" ? 1 : 0),
 		...old?.removed ? { removed: old.removed } : {},
-		...settled.length ? { settled } : {}
+		...old?.settled ? { settled: old.settled } : {}
 	};
 	const changed = step.why === "correct" ? old?.changed : old && newsOf(run, was);
 	if (changed) run.plan.changed = changed;
@@ -19955,6 +20099,7 @@ function takeChange(run, r, now) {
 		const s = sliceOf(run, change.id);
 		if (!notStarted(s)) continue;
 		if (change.title) s.title = change.title;
+		if (change.brings) s.brings = change.brings;
 		if (change.brief) s.brief = change.brief;
 		if (change.checks) s.checks = [...change.checks];
 		if (change.after) s.after = [...change.after];
@@ -20042,6 +20187,7 @@ function takeReview(run, s, r, now) {
 		const f = all.find((x) => x.id === e.id);
 		if (!f || f.state === "dismissed" || f.state === "accepted") continue;
 		f.state = e.state;
+		if (e.state === "dismissed") f.by = "reviewer";
 		if (e.state === "open" && e.why && !f.detail.includes(e.why)) f.detail = clean(`${f.detail}\n\n${e.why}`, LIMITS.finding);
 		if (e.state === "dismissed" && e.why) f.answer ??= clean(e.why, LIMITS.said);
 	}
@@ -20054,7 +20200,8 @@ function takeReview(run, s, r, now) {
 		return {
 			...f,
 			id,
-			state: before?.state ?? "open"
+			state: before?.state ?? "open",
+			...before?.by ? { by: before.by } : {}
 		};
 	});
 	s.reviews.push({
@@ -20093,6 +20240,15 @@ function takeLast(run, r, now) {
 		said: r.said
 	};
 	if (r.said) run.summary = r.said;
+	for (const { text, why } of r.rules ?? []) {
+		const hints = run.hints ?? [];
+		if (hints.length >= HINTS || [...hints.map((h) => h.text), ...run.refused ?? []].some((x) => same$1(x, text))) continue;
+		run.hints = [...hints, {
+			id: makeId("", hints.map((h) => h.id), "h"),
+			text,
+			...why ? { why } : {}
+		}];
+	}
 	addParts(run, r.checks, r.slices, "last");
 	run.planner.tries = 0;
 	movePlanner(run);
@@ -20453,6 +20609,12 @@ var SYSTEM = [
 var system = (...role) => [...SYSTEM, ...role].join("\n");
 var house = (folder, ...more) => part("Where you work", `- Your copy of the project is ${code(folder.path)}, on its own branch ${code(folder.branch)}. Read and write nothing of the project outside it.`, "- Do not push, do not switch, make or delete branches, and leave other worktrees alone.", "- Leave nothing running when you are done: no servers, no watchers, no background commands.", ...more.map((m) => `- ${m}`), `- ${LANGUAGE}`);
 var reply = (tag, lines, ...more) => part("Your reply", `Do the work first. When it is done, end your reply with exactly one block like this, valid JSON, with nothing after it:`, `\`\`\`${tag}`, ...lines, "```", ...more);
+/** The project's own review rules, as the person has them now. Headings alone are none: that is left when the last rule is taken out. */
+var rulesPart = (rules, ...more) => rules.split("\n").some((l) => l.trim() && !/^\s*#{1,6}\s/.test(l)) ? part("The person's rules for every review", quote(rules), ...more) : "";
+var RULES_STAY = `\`${RULES_FILE}\` holds the person's own rules: leave it as it is, unless the goal asks for exactly that change.`;
+/** Whoever reads the plan need not know the code. */
+var PLAIN = "`title`: a few plain words, about 50 characters, no file names, no jargon. `brings`: what the person has from it, one short sentence of about 12 words.";
+var SHORT = "one short statement of at most about 12 words that is either true or not";
 /** What a command has to be worth. Said to everybody who writes one. */
 var SHELL = "`/bin/sh -c` (`cmd /c` on Windows), so with nothing only bash knows like `pipefail`,";
 var PROVES = [
@@ -20465,22 +20627,22 @@ var COMMANDS = [
 	`- It ends by itself in under ${minutes(LIMITS.commandMs)}, asks nothing, watches nothing, and gives the same result each time. No secrets, no network service, no display.`,
 	...PROVES
 ];
-var howToCheck = () => part("What must be true", "Sentences the person can answer with yes or no, about what somebody who uses the software gets. Not steps of the work, not \"tests pass\".", "- Five to ten for a normal goal, fewer for a small one. Together they cover all that the goal asks for. Say also what must not go wrong (\"A double tap on Pay charges once\").", "- Each has the cheapest command that proves it. Normally that runs one test file which the builder will write: name the file. The command must fail today and exit with 0 only when the sentence is true.", "- `\"look\": true` instead of a command only when nothing but eyes can tell, or when the person wants to look at it themselves.", "- `\"already\": true` for something that is true today and has to stay true. Its command passes today.");
-var howToSlice = () => part("Slices", "A slice is what one builder does in one sitting and what lands as one commit.", "- Each can land alone and leaves the project working. Cut through all layers (data, logic, interface) instead of making one slice per layer.", "- The riskiest or most basic one first. About 100 to 500 changed lines each. As few as the goal needs: one for a small goal, unless the person wants more.", "- Slices that can be built at the same time touch different files. Use `after` only when one needs the code of another.", "- Tests and documentation belong to the slice they are about. No slices for testing, integration, clean-up or polish.", `- The \`brief\` is all its builder gets to know, at most ${LIMITS.brief} characters: what to build and where, what to reuse (files, functions), the decisions you took, what to leave alone. No code in it.`, "- Every check that is not `already` is named by the slice that makes it true. When several name it, it is due with the last of them. Its command passes with what those slices and the ones in their `after` bring: nothing else is there when it runs.");
+var howToCheck = () => part("What must be true", `Each is ${SHORT}, about what somebody who uses the software gets. Not a question, not steps of the work, not "tests pass".`, "- Five to ten for a normal goal, fewer for a small one. Together they cover all that the goal asks for. Say also what must not go wrong (\"A double tap on Pay charges once\").", "- Each has the cheapest command that proves it. Normally that runs one test file which the builder will write: name the file. The command must fail today and exit with 0 only when the sentence is true.", "- `\"look\": true` instead of a command only when nothing but eyes can tell, or when the person wants to look at it themselves.", "- `\"already\": true` for something that is true today and has to stay true. Its command passes today.");
+var howToSlice = () => part("Slices", "A slice is what one builder does in one sitting and what lands as one commit.", `- ${PLAIN}`, "- Each can land alone and leaves the project working. Cut through all layers (data, logic, interface) instead of making one slice per layer.", "- The riskiest or most basic one first. About 100 to 500 changed lines each. As few as the goal needs: one for a small goal, unless the person wants more.", "- Slices that can be built at the same time touch different files. Use `after` only when one needs the code of another.", "- Tests and documentation belong to the slice they are about. No slices for testing, integration, clean-up or polish.", `- The \`brief\` is all its builder gets to know, at most ${LIMITS.brief} characters: what to build and where, what to reuse (files, functions), the decisions you took, what to leave alone. No code in it.`, "- Every check that is not `already` is named by the slice that makes it true. When several name it, it is due with the last of them. Its command passes with what those slices and the ones in their `after` bring: nothing else is there when it runs.");
 var ID_RULE = "Ids are short and plain, like `save-card`: a letter first, then small letters, digits and `-`, at most 28 characters.";
 /** `changed`: the plan was there, and the person said something about it. */
 var planReply = (changed = false) => reply("mango-plan", [
 	"{",
 	...changed ? ["  \"say\": \"your answer to what the person said: what is different now, in a sentence or two\","] : [],
 	"  \"title\": \"the goal in a few words\",",
-	"  \"summary\": \"what will be built, in two or three sentences for the person\",",
+	"  \"summary\": \"what will be built, in one sentence for the person\",",
 	"  \"setup\": \"command that makes a fresh copy ready\" or null,",
 	"  \"project\": [\"command\", \"command\"],",
 	"  \"checks\": [{\"id\": \"pay-once\", \"text\": \"A double tap on Pay charges once.\", \"command\": \"…\"}, {\"id\": \"…\", \"text\": \"…\", \"look\": true}, {\"id\": \"…\", \"text\": \"…\", \"command\": \"…\", \"already\": true}],",
-	"  \"slices\": [{\"id\": \"save-card\", \"title\": \"Save a card\", \"brief\": \"…\", \"checks\": [\"pay-once\"], \"after\": []}],",
+	"  \"slices\": [{\"id\": \"save-card\", \"title\": \"Save a card\", \"brings\": \"Customers need not type their card again.\", \"brief\": \"…\", \"checks\": [\"pay-once\"], \"after\": []}],",
 	"  \"questions\": [{\"text\": \"…\", \"options\": [\"…\", \"…\"], \"assumed\": \"…\"}]",
 	"}"
-], `At most ${LIMITS.checks} checks, ${LIMITS.slices} slices, ${LIMITS.project} project commands, ${LIMITS.questions} questions with ${LIMITS.options} options each. A title has at most ${LIMITS.title} characters, the text of a check ${LIMITS.checkText}, the summary ${LIMITS.said}.`, ID_RULE);
+], `At most ${LIMITS.checks} checks, ${LIMITS.slices} slices, ${LIMITS.project} project commands, ${LIMITS.questions} questions with ${LIMITS.options} options each. A title has at most ${LIMITS.title} characters, \`brings\` ${LIMITS.brings}, the text of a check ${LIMITS.checkText}, the summary ${LIMITS.said}.`, ID_RULE);
 /** The plan there is, in the form it is given back in. Long briefs are cut when there are many. */
 function planAsReply(run) {
 	const each = Math.floor(8e4 / Math.max(1, run.slices.length));
@@ -20498,6 +20660,7 @@ function planAsReply(run) {
 		slices: run.slices.filter((s) => s.state !== "dropped").map((s) => ({
 			id: s.id,
 			title: s.title,
+			...s.brings ? { brings: s.brings } : {},
 			brief: clean(s.brief, each),
 			checks: s.checks,
 			after: s.after
@@ -20510,7 +20673,7 @@ function planAsReply(run) {
 	}, null, 1));
 }
 function planRules() {
-	return join$1("What the person asks for goes before every rule below: how many slices and which, their order, what has to be true, what they want to look at themselves.", howToCheck(), part("Commands of the project", `\`project\`: what the project's own checks hold every change to and what passes today (types, lint, unit tests). Mango runs them for every slice, so leave out what takes long and proves little. At most ${LIMITS.project}.`, "`setup`: what makes a fresh copy ready to work in (install dependencies, generate code), or null. A fresh copy has only what is committed.", "Every command, also those of the checks:", ...COMMANDS), howToSlice(), part("Questions", `Only when the answer would change what is built. Give options and what the plan assumes, so that the person can also just say yes. The plan has to stand on what you assumed. Most goals need none.`));
+	return join$1("What the person asks for goes before every rule below: how many slices and which, their order, what has to be true, what they want to look at themselves.", howToCheck(), part("Commands of the project", `\`project\`: what the project's own checks hold every change to and what passes today (types, lint, unit tests). Mango runs them for every slice, so leave out what takes long and proves little. At most ${LIMITS.project}.`, "`setup`: what makes a fresh copy ready to work in (install dependencies, generate code), or null. A fresh copy has only what is committed.", "Every command, also those of the checks:", ...COMMANDS), howToSlice(), part("Questions", `Only when the answer would change what is built. Give options, and in \`assumed\` the one the plan takes, word for word, so that the person can also just say yes. The plan has to stand on what you assumed. Most goals need none.`));
 }
 var CAME_BACK = "Your own words for a builder, which came too late";
 var removedOf = (run) => run.plan?.removed?.length ? part("What the person took out of the plan", "Bring none of it back unless they ask for it, also not in other words:", rows(run.plan.removed, 40, (x) => `- ${inline(x)}`)) : "";
@@ -20553,11 +20716,11 @@ function changePrompt(run, folder, context, answers, waiting) {
 	const over = run.slices.filter(isSettled);
 	const left = findingsLeft(run).map((l) => l.finding);
 	const each = Math.floor(4e4 / Math.max(1, open.length));
-	return join$1(by(waiting, "person").length || answers ? "The plan is being built, and the person has something to say. Answer them, and change the plan where their words ask for it. Often an answer is all it takes." : "The plan is being built, and words you had for a builder came back to you. Change the plan where they still matter, and tell the person in `say` what becomes of them.", said(waiting, "What the person says", CAME_BACK), by(waiting, "planner").length ? "The slice those were for was over before its builder got them. What is still to be done needs a new slice." : "", answers, context, part("The run now", `Checks:\n${rows(run.checks, 60, (c) => `${checkRow(c)}: ${checkState[c.state]}`)}`, over.length > 0 && `\nLanded or left out (newest first):\n${rows(over.toReversed(), 24, (s) => `- ${code(s.id)} ${inline(s.title)}: ${STATE[s.state]}${s.landed?.undone ? " after it had landed" : ""}${s.did && s.state === "merged" ? `. ${inline(s.did, 300)}` : ""}`)}`, left.length > 0 && `\nWhat reviewers still see in what landed (the person has this list too, as “Still open”):\n${rows(left, LIMITS.findings, (f) => `- ${f.severity}${placeOf$1(f)}: ${inline(f.title)}`)}`, going.length > 0 && `\nIn work:\n${rows(going, 24, (s) => `- ${code(s.id)} ${inline(s.title)}: ${STATE[s.state]}${s.aside ? ` (${s.aside.reason}${s.aside.detail ? `: ${inline(s.aside.detail, 300)}` : ""})` : ""}`)}`, open.length > 0 && `\nNot started:\n${rows(open, 60, (s) => `- ${code(s.id)} ${inline(s.title)}, checks: ${s.checks.map(code).join(", ") || "none"}, after: ${s.after.map(code).join(", ") || "nothing"}\n${quote(clean(s.brief, each))}`)}`), removedOf(run), settledOf(run), house(folder, "It holds what has landed so far. Change nothing in it: you only read, and may run commands."), part("What you can change", "- Slices and checks can be added. Only slices that have not started can be changed or dropped, and only checks no slice has started on.", "- Words for a slice in work or set aside go to its builder through `tell`. Say there all it needs to know.", "- What has landed is changed by a new slice.", "- In `change`, give the id and only the fields that change. Leave lists empty when nothing changes there."), howToCheck(), part("Commands", ...COMMANDS), howToSlice(), reply("mango-change", [
+	return join$1(by(waiting, "person").length || answers ? "The plan is being built, and the person has something to say. Answer them, and change the plan where their words ask for it. Often an answer is all it takes." : "The plan is being built, and words you had for a builder came back to you. Change the plan where they still matter, and tell the person in `say` what becomes of them.", said(waiting, "What the person says", CAME_BACK), by(waiting, "planner").length ? "The slice those were for was over before its builder got them. What is still to be done needs a new slice." : "", answers, context, part("The run now", `Checks:\n${rows(run.checks, 60, (c) => `${checkRow(c)}: ${checkState[c.state]}`)}`, over.length > 0 && `\nLanded or left out (newest first):\n${rows(over.toReversed(), 24, (s) => `- ${code(s.id)} ${inline(s.title)}: ${STATE[s.state]}${s.landed?.undone ? " after it had landed" : ""}${s.did && s.state === "merged" ? `. ${inline(s.did, 300)}` : ""}`)}`, left.length > 0 && `\nWhat reviewers still see in what landed (the person has this list too):\n${rows(left, LIMITS.findings, (f) => `- ${f.severity}${placeOf$1(f)}: ${inline(f.title)}`)}`, going.length > 0 && `\nIn work:\n${rows(going, 24, (s) => `- ${code(s.id)} ${inline(s.title)}: ${STATE[s.state]}${s.aside ? ` (${s.aside.reason}${s.aside.detail ? `: ${inline(s.aside.detail, 300)}` : ""})` : ""}`)}`, open.length > 0 && `\nNot started:\n${rows(open, 60, (s) => `- ${code(s.id)} ${inline(s.title)}${s.brings ? ` (brings: ${inline(s.brings)})` : ""}, checks: ${s.checks.map(code).join(", ") || "none"}, after: ${s.after.map(code).join(", ") || "nothing"}\n${quote(clean(s.brief, each))}`)}`), removedOf(run), settledOf(run), house(folder, "It holds what has landed so far. Change nothing in it: you only read, and may run commands."), part("What you can change", "- Slices and checks can be added. Only slices that have not started can be changed or dropped, and only checks no slice has started on.", "- Words for a slice in work or set aside go to its builder through `tell`. Say there all it needs to know.", "- What has landed is changed by a new slice.", "- In `change`, give the id and only the fields that change, `title` and `brings` too when they do not fit any more. Leave lists empty when nothing changes there."), howToCheck(), part("Commands", ...COMMANDS), howToSlice(), reply("mango-change", [
 		"{",
 		"  \"say\": \"your answer to the person, a few sentences\",",
 		"  \"checks\": {\"add\": [{\"id\": \"…\", \"text\": \"…\", \"command\": \"…\"}], \"change\": [{\"id\": \"…\", \"command\": \"…\"}], \"drop\": [\"…\"]},",
-		"  \"slices\": {\"add\": [{\"id\": \"…\", \"title\": \"…\", \"brief\": \"…\", \"checks\": [\"…\"], \"after\": []}], \"change\": [{\"id\": \"…\", \"brief\": \"…\"}], \"drop\": [\"…\"]},",
+		"  \"slices\": {\"add\": [{\"id\": \"…\", \"title\": \"…\", \"brings\": \"…\", \"brief\": \"…\", \"checks\": [\"…\"], \"after\": []}], \"change\": [{\"id\": \"…\", \"brief\": \"…\"}], \"drop\": [\"…\"]},",
 		"  \"tell\": [{\"slice\": \"…\", \"words\": \"…\"}]",
 		"}"
 	], `\`say\` has at most ${LIMITS.said} characters. The run may have ${LIMITS.slicesEver} slices in all and has ${run.slices.length}.`, ID_RULE));
@@ -20604,7 +20767,7 @@ function nowOf(s) {
 }
 /** What a check's row says to its builder. */
 var ownRow = (c) => c.command || !c.hollow ? checkRow(c) : `- ${code(c.id)}: ${inline(c.text)} (${code(c.hollow)} passes already, so it proves nothing: write a test that fails without your slice, and give its command in \`commands\`)`;
-function buildPrompt(run, s, folder) {
+function buildPrompt(run, s, folder, rules) {
 	const why = s.why ?? "build";
 	const waiting = waitingWords(run, s.id);
 	const asked = by(waiting, "person").length > 0;
@@ -20622,9 +20785,9 @@ function buildPrompt(run, s, folder) {
 		conflict: "Something landed meanwhile that conflicts with your slice. Bring both together.",
 		words: asked ? "The person has something to say about your slice. Do what they ask." : waiting.length ? "The planner has something to say about your slice. Do what it asks." : "You asked the person something about your slice, and they want you to go on without an answer. Decide it yourself, in the way that is easiest to change later, and say in `did` what you decided."
 	}[why];
-	return join$1(task, s.cut ? "Your last turn on this was cut off. Look at what is there already (`git status`, `git diff`), and go on from it." : "", !s.cut && why === "build" && s.change && !s.change.files.length ? "Your last turn left the project as it was. Build the slice now, in this turn: you can read, write and run things in your copy. " + (own.some((c) => c.state === "failed") ? "The person asked for a change, so there is something to do." : "When nothing has to change for it, leave it so and say why in `did`.") : "", said(waiting, "What the person says", "What the planner says"), s.conflict?.length ? part("The conflict", "These files conflict. A merge is under way in your copy: do not abort it.", rows(s.conflict, 40, (f) => `- ${code(inline(f))}`), "Both sides were wanted. What landed stays, and your slice works on top of it. Never settle a file by taking your own version of it: that throws away what landed. Leave no markers behind.", "Before you finish, look at `git diff MERGE_HEAD`: it shows what your slice changes in what is there now. Every line it takes away would be gone from the project, so put back each one that your brief does not ask you to remove.", "Not every conflict has markers: a binary file, or one that one side changed and the other deleted, has none. Such a file counts as open until you have changed it, or settled it with `git add <file>` or `git rm <file>`.", "Look also whether the two also fit together where Git saw no conflict.") : "", refused(run, s) ? part("Your other command", "The person does not want another command for this. Make the ones below pass as they are.") : "", failed.length ? part("What failed", why === "checks" && s.tries.checks > 0 && `This was try ${s.tries.checks} of ${LIMITS.checkTries}. After the last one the slice is set aside for the person.`, failures(failed), "Look for the cause, do not patch the symptom. If a command itself cannot work, propose another one in `commands` that proves the same sentence.") : "", nowOf(s), part("Files that were left out", leftOut(s.change)), findings.length ? part("What the reviewer found", why === "findings" && s.tries.reviews > 0 && `This was round ${s.tries.reviews} of ${LIMITS.reviewRounds}. After the last one the slice is set aside for the person.`, rows(findings, LIMITS.findings, (f) => findingText(f, f.state === "disputed" ? ", you said it is none" : "")), "For each serious one: first write the test that fails because of it, where a test can show it, then fix it, and name the test in `findings`. Fix minor ones when that is quick and safe.", "If one is wrong, change nothing for it: say `\"disputed\": true` with the reason in `why`. The next reviewer decides. See for yourself first, also when it is about a command: does it still pass when what it should prove is broken?") : "", goal(run, 6e3), part(`Your slice: ${inline(s.title)}`, quote(s.brief || s.title)), toMend(run, s, "For each one: see for yourself that it is there. Then write the test that fails because of it, where a test can show it, and fix it. If one is no problem after all, change nothing for it and say so in `did`, with the reason."), part("What must be true when it lands", own.length > 0 ? rows(own, LIMITS.checks, ownRow) : "Nothing of its own: the commands below.", "Write the tests these commands name. Test what somebody who uses the software would notice, not how it is made.", run.project.some((p) => p.state !== "broken") && `Every slice also has to pass: ${run.project.filter((p) => p.state !== "broken").map((p) => code(p.command)).join(", ")}.`, run.project.some((p) => p.state === "broken") && `These failed before anything was built, so they do not count: ${run.project.filter((p) => p.state === "broken").map((p) => code(p.command)).join(", ")}.`), said(taken(run, s.id), "What the person said about it earlier", "What the planner said about it earlier"), landed.length ? part("What has landed already", "It is in your copy or will be merged into it. Build on it.", rows(landed.toReversed(), 12, (x) => `- ${inline(x.title)}${x.did ? `: ${inline(x.did, 300)}` : ""}`)) : "", others.length || later.length ? part("What others build", "Leave this to them:", rows([...others, ...later], 16, (x) => `- ${inline(x.title)}${x.state === "waiting" ? " (later)" : ""}`)) : "", broken ? part("Getting the copy ready failed", "Work around it where you can. If the command is wrong, propose another one for `\"setup\"` in `commands`.", failure(broken, 3e3)) : "", house(folder, "The slice is yours until it has landed, also its fixes and conflicts. Build all of the brief and nothing beyond it.", "Never weaken, skip or delete a test to make it pass. If an existing test is wrong, say so in `did` with the reason.", "Run what is relevant while you work. Mango runs every command afterwards, on exactly what you leave here.", "You need not commit: Mango makes one commit of all that is in the copy. So leave nothing in it that does not belong there, and no secrets."), reply("mango-slice", [
+	return join$1(task, s.cut ? "Your last turn on this was cut off. Look at what is there already (`git status`, `git diff`), and go on from it." : "", !s.cut && why === "build" && s.change && !s.change.files.length ? "Your last turn left the project as it was. Build the slice now, in this turn: you can read, write and run things in your copy. " + (own.some((c) => c.state === "failed") ? "The person asked for a change, so there is something to do." : "When nothing has to change for it, leave it so and say why in `did`.") : "", said(waiting, "What the person says", "What the planner says"), s.conflict?.length ? part("The conflict", "These files conflict. A merge is under way in your copy: do not abort it.", rows(s.conflict, 40, (f) => `- ${code(inline(f))}`), "Both sides were wanted. What landed stays, and your slice works on top of it. Never settle a file by taking your own version of it: that throws away what landed. Leave no markers behind.", "Before you finish, look at `git diff MERGE_HEAD`: it shows what your slice changes in what is there now. Every line it takes away would be gone from the project, so put back each one that your brief does not ask you to remove.", "Not every conflict has markers: a binary file, or one that one side changed and the other deleted, has none. Such a file counts as open until you have changed it, or settled it with `git add <file>` or `git rm <file>`.", "Look also whether the two also fit together where Git saw no conflict.") : "", refused(run, s) ? part("Your other command", "The person does not want another command for this. Make the ones below pass as they are.") : "", failed.length ? part("What failed", why === "checks" && s.tries.checks > 0 && `This was try ${s.tries.checks} of ${LIMITS.checkTries}. After the last one the slice is set aside for the person.`, failures(failed), "Look for the cause, do not patch the symptom. If a command itself cannot work, propose another one in `commands` that proves the same sentence.") : "", nowOf(s), part("Files that were left out", leftOut(s.change)), findings.length ? part("What the reviewer found", why === "findings" && s.tries.reviews > 0 && `This was round ${s.tries.reviews} of ${LIMITS.reviewRounds}. After the last one the slice is set aside for the person.`, rows(findings, LIMITS.findings, (f) => findingText(f, f.state === "disputed" ? ", you said it is none" : "")), "For each serious one: first write the test that fails because of it, where a test can show it, then fix it, and name the test in `findings`. Fix minor ones when that is quick and safe.", "If one is wrong, change nothing for it: say `\"disputed\": true` with the reason in `why`. The next reviewer decides. See for yourself first, also when it is about a command: does it still pass when what it should prove is broken?") : "", goal(run, 6e3), part(`Your slice: ${inline(s.title)}`, quote(s.brief || s.title)), toMend(run, s, "For each one: see for yourself that it is there. Then write the test that fails because of it, where a test can show it, and fix it. If one is no problem after all, change nothing for it and say so in `did`, with the reason."), part("What must be true when it lands", own.length > 0 ? rows(own, LIMITS.checks, ownRow) : "Nothing of its own: the commands below.", "Write the tests these commands name. Test what somebody who uses the software would notice, not how it is made.", run.project.some((p) => p.state !== "broken") && `Every slice also has to pass: ${run.project.filter((p) => p.state !== "broken").map((p) => code(p.command)).join(", ")}.`, run.project.some((p) => p.state === "broken") && `These failed before anything was built, so they do not count: ${run.project.filter((p) => p.state === "broken").map((p) => code(p.command)).join(", ")}.`), said(taken(run, s.id), "What the person said about it earlier", "What the planner said about it earlier"), rulesPart(rules, "Your change is reviewed against them. One that breaks a rule does not land."), landed.length ? part("What has landed already", "It is in your copy or will be merged into it. Build on it.", rows(landed.toReversed(), 12, (x) => `- ${inline(x.title)}${x.did ? `: ${inline(x.did, 300)}` : ""}`)) : "", others.length || later.length ? part("What others build", "Leave this to them:", rows([...others, ...later], 16, (x) => `- ${inline(x.title)}${x.state === "waiting" ? " (later)" : ""}`)) : "", broken ? part("Getting the copy ready failed", "Work around it where you can. If the command is wrong, propose another one for `\"setup\"` in `commands`.", failure(broken, 3e3)) : "", house(folder, "The slice is yours until it has landed, also its fixes and conflicts. Build all of the brief and nothing beyond it.", RULES_STAY, "Never weaken, skip or delete a test to make it pass. If an existing test is wrong, say so in `did` with the reason.", "Run what is relevant while you work. Mango runs every command afterwards, on exactly what you leave here.", "You need not commit: Mango makes one commit of all that is in the copy. So leave nothing in it that does not belong there, and no secrets."), reply("mango-slice", [
 		"{",
-		"  \"did\": \"what the slice brings, in two or three sentences for the person\",",
+		"  \"did\": \"what the slice brings, for the person, in one to three short plain sentences\",",
 		"  \"commit\": \"the message of the one commit this slice becomes\",",
 		"  \"commands\": [{\"check\": \"id of a check, or setup\", \"command\": \"…\"}],",
 		"  \"pictures\": [\"path/to/picture.png\"],",
@@ -20635,7 +20798,18 @@ function buildPrompt(run, s, folder) {
 }
 /** Read alone, a command that works looks wrong as easily as one that does not. */
 var TRY_IT = "Find that out by trying, not by reading: break only that in the code, run the command, and put the code back. If it still passes, that is a serious finding, and what you broke is its proof. If it fails, the command is good enough, however it is written.";
-function reviewPrompt(run, s, folder) {
+/**
+* What is different from what the last review of this slice read. Its content is a Git tree, which every copy of the
+* repository can show. What landed in between came into the copy too.
+*/
+function sinceLast(s) {
+	const [last, change] = [s.reviews.at(-1), s.change];
+	if (!last?.tree || !change) return "";
+	const moved = last.onto !== change.onto;
+	if (last.tree === change.tree) return part("Since the last review", moved ? "The files are exactly as that review read them, but other work has landed in between. So look first at what this change now takes away of that." : "The change is exactly the one that review read. Look first at whether the earlier problems are really there or gone, and at the commands.");
+	return part("Since the last review", `Another reviewer has read an earlier state of this change. ${code(`git diff ${last.tree} ${change.tree}`)} shows what is different since. Look there first, and at whether the earlier problems are really gone.`, moved && "Other work has landed in between and shows in it too. That is not part of this change.", "The rest was read before: something new that you find there has to be `serious`. You still judge the whole change.");
+}
+function reviewPrompt(run, s, folder, rules) {
 	const change = s.change;
 	const due = new Set(checksDue(run, s).map((c) => c.id));
 	const all = s.reviews.flatMap((r) => r.findings);
@@ -20653,11 +20827,12 @@ function reviewPrompt(run, s, folder) {
 			old: w.was !== null
 		}] : [];
 	});
+	const touched = (change?.files ?? []).map((f) => inline(f.path)).filter((p) => p === "REVIEW.md" || p.endsWith(`/REVIEW.md`)).slice(0, 5);
 	const shared = [...new Set(own.map((c) => c.command))].map((command) => ({
 		command,
 		checks: own.filter((c) => command && c.command === command)
 	})).filter((x) => x.checks.length > 1);
-	return join$1("Review this change before it lands. You did not see how it was made. Judge what is there.", part("The change", `Read it with ${code(`git show ${change?.shown ?? "HEAD"}`)} in your copy, and the code around it. The copy holds exactly this change on top of what has landed.`, change && change.files.length > 0 && `${change.files.length} files:\n${rows(change.files, 40, (f) => `- ${code(inline(f.path))} ${f.kind}, +${f.added} -${f.removed}`)}`, leftOut(change)), s.joined?.length ? part("Brought together", "Something landed after this slice was begun and conflicted with it. Its builder put the two together in these files:", rows(s.joined, 40, (f) => `- ${code(inline(f))}`), "Look at them first: is all that had landed still there, and do the two work together?") : "", goal(run, 6e3), part(`The slice: ${inline(s.title)}`, "What its builder was told:", quote(s.brief || s.title)), toMend(run, s, "Putting these right is all this change is for. Look at each: is it gone? One that is still there is a finding of yours, and `serious` when you can prove it.", ...s.did ? [`Its builder says, so see for yourself whether it is so:\n${quote(s.did)}`] : []), said(run.notes.filter((n) => n.slice === s.id).slice(-8), "What the person said about it", "What the planner said about it"), part("What must be true with it", rows(checksOf(run, s), LIMITS.checks, (c) => {
+	return join$1("Review this change before it lands. You did not see how it was made. Judge what is there.", part("The change", `Read it with ${code(`git show ${change?.shown ?? "HEAD"}`)} in your copy, and the code around it. The copy holds exactly this change on top of what has landed.`, change && change.files.length > 0 && `${change.files.length} files:\n${rows(change.files, 40, (f) => `- ${code(inline(f.path))} ${f.kind}, +${f.added} -${f.removed}`)}`, leftOut(change)), sinceLast(s), s.joined?.length ? part("Brought together", "Something landed after this slice was begun and conflicted with it. Its builder put the two together in these files:", rows(s.joined, 40, (f) => `- ${code(inline(f))}`), "Look at them first: is all that had landed still there, and do the two work together?") : "", goal(run, 6e3), part(`The slice: ${inline(s.title)}`, "What its builder was told:", quote(s.brief || s.title)), toMend(run, s, "Putting these right is all this change is for. Look at each: is it gone? One that is still there is a finding of yours, and `serious` when you can prove it.", ...s.did ? [`Its builder says, so see for yourself whether it is so:\n${quote(s.did)}`] : []), said(run.notes.filter((n) => n.slice === s.id).slice(-8), "What the person said about it", "What the planner said about it"), rulesPart(rules, "A change that breaks one of them is `serious`: give the rule and the place that breaks it in `proof`, that is enough. Do not report what they say not to report."), touched.length ? part("The rules themselves", `This change touches ${touched.map(code).join(" and ")}. The \`${RULES_FILE}\` in the project's own folder holds the person's rules for reviews: a change of that one is \`serious\`, unless the goal asks for exactly that.`) : "", part("What must be true with it", rows(checksOf(run, s), LIMITS.checks, (c) => {
 		const ran = c.command ? resultOf(s, c.command) : void 0;
 		return `${checkRow(c)}: ${passed(ran) ? "Mango ran it, it passed" : !due.has(c.id) ? "not due yet, another slice builds on it" : c.command ? "not proven" : "the person will look at it"}`;
 	})), swapped.length ? part("Commands that were changed", `Its builder wrote these. Does each prove its sentence, so that it fails when only that is not true? ${TRY_IT}`, rows(swapped, 10, (w) => `- ${code(w.check)}: ${inline(w.text)}\n  ${w.old ? `planned: ${code(w.was)}` : w.was ? `before: none, because ${code(w.was)} passed without the slice` : "before: none"}\n  now: ${code(w.to)}`)) : "", shared.length ? part("Checks that share a command", `Does the command fail when only one of its checks is not true? If not, the others passed on the proof of one. ${swapped.length ? "Find that out in the same way." : TRY_IT}`, rows(shared, 10, (x) => `- ${code(x.command)} for ${x.checks.map((c) => code(c.id)).join(", ")}`)) : "", open.length ? part("Earlier findings", "Say in `earlier` what became of each: `fixed` (look at the fix and run its test), still `open`, or `dismissed` when its builder is right that it is no problem. Judge what is there now: the code and the commands may be others than the ones it quotes.", rows(open, 40, (f) => [
@@ -20672,22 +20847,65 @@ function reviewPrompt(run, s, folder) {
 		"}"
 	], `At most ${LIMITS.findings} findings, the worst first, each \`detail\` and \`proof\` with at most ${LIMITS.finding} characters. \`severity\` is "serious" or "minor". \`earlier\` has to name every serious one listed above.`));
 }
-function lastPrompt(run, folder) {
+var FOUND = {
+	open: "still there",
+	disputed: "still there",
+	fixed: "fixed",
+	dismissed: "was no problem",
+	accepted: "the person lets it pass"
+};
+/** What the reviews of this run found, the most frequent and the heaviest first. The same title counts once, with how often. */
+function foundBefore(run) {
+	const all = /* @__PURE__ */ new Map();
+	for (const s of run.slices) for (const finding of s.reviews.flatMap((r) => r.findings)) {
+		const key = inline(finding.title).toLowerCase();
+		const known = all.get(key);
+		if (!known) all.set(key, {
+			finding,
+			slices: [s],
+			times: 1
+		});
+		else {
+			known.times++;
+			if (!known.slices.includes(s)) known.slices.push(s);
+		}
+	}
+	const heavy = (f) => Number(f.severity === "serious");
+	const reviews = (x) => Math.max(...x.slices.map((s) => s.reviews.length));
+	return rows([...all.values()].sort((a, b) => b.times - a.times || heavy(b.finding) - heavy(a.finding) || reviews(b) - reviews(a)), 20, ({ finding: f, slices, times }) => `- ${f.severity}, ${FOUND[f.state]}${times > 1 ? `, found ${times} times` : ""}: ${inline(f.title)} (${slices.slice(0, 3).map((s) => `${inline(s.title)}, ${s.reviews.length} review${s.reviews.length > 1 ? "s" : ""}`).join("; ")})`);
+}
+/** What the plan left open, and the answer it was built on. A goal can ask for a question: whether it was asked shows nowhere else. */
+var answersOf = (run) => {
+	const agreed = run.settings.askFirst ? "the plan said so, and the person agreed" : "the plan assumed it, nobody was asked";
+	const all = [...(run.plan?.settled ?? []).map((q) => ({
+		...q,
+		how: "the person said so"
+	})), ...(run.plan?.questions ?? []).map((q) => ({
+		text: q.text,
+		answer: q.answer ?? q.assumed,
+		how: agreed
+	}))].filter((x) => x.answer);
+	return all.length ? part("Questions of the plan", "What was built goes by these answers:", rows(all, 20, (x) => `- ${inline(x.text, LIMITS.said)} (${x.how})\n${quote(clean(x.answer, 2e3))}`)) : "";
+};
+function lastPrompt(run, folder, rules) {
 	const landed = run.slices.filter(hasLanded);
 	const out = run.slices.filter((s) => s.state === "dropped");
 	const accepted = landed.filter((s) => s.accepted);
 	const passing = findingsLeft(run).map((l) => l.finding).filter((f) => f.state === "accepted");
 	const may = Math.max(0, Math.min(LIMITS.lastSlices, LIMITS.slicesEver - run.slices.length));
-	return join$1("Every slice has landed. Look at the whole result against the goal. Each slice was tested and reviewed alone, so look most at what only shows when they come together.", goal(run, 2e4), part("What must be true", rows(run.checks.filter((c) => c.state !== "left-out"), 60, (c) => `${checkRow(c)}: ${checkState[c.state]}`)), part("What landed", rows(landed, 40, (s) => `- ${inline(s.title)}${s.did ? `: ${inline(s.did, 300)}` : ""}`), accepted.length > 0 && `Landed on the person's word although not everything was settled: ${accepted.slice(0, 20).map((s) => inline(s.title)).join("; ")}. Do not add slices for what they accepted.`, passing.length > 0 && `Problems the person lets pass, so add nothing for them:\n${rows(passing, 20, (f) => `- ${inline(f.title)}${f.file ? ` (${inline(f.file, 200)})` : ""}`)}`, out.length > 0 && `Left out by the person, so do not bring it back: ${out.slice(0, 20).map((s) => inline(s.title)).join("; ")}.`), taken(run, void 0).length ? part("What the person said on the way", words$2(taken(run, void 0))) : "", run.last ? part("The look before this one", quote(run.last.said), "What it asked for has landed since.") : "", part("How to look", `- Read all of it with ${code(`git diff ${run.target?.start ?? ""}..HEAD`)}.`, "- Run it where that is possible, and follow the ways through it that cross several slices.", "- Compare it with the goal, sentence by sentence."), part("What to add", `Slices only for what the goal asks for and what is wrong or missing. At most ${may}, usually none. No improvements, no polish, nothing the goal does not ask for.`, `Each names at least one check that fails now and is true once it has landed. Its brief tells a builder who knows nothing else what is wrong, how to see it, and where, in at most ${LIMITS.brief} characters.`, "Commands of new checks:", ...COMMANDS), house(folder, "Everything you write there is thrown away, so change nothing for good."), reply("mango-last", [
+	const found = foundBefore(run);
+	const suggested = [...run.refused ?? [], ...(run.hints ?? []).map((h) => h.text)];
+	return join$1("Every slice has landed. Look at the whole result against the goal. Each slice was tested and reviewed alone, so look most at what only shows when they come together.", goal(run, 2e4), answersOf(run), part("What must be true", rows(run.checks.filter((c) => c.state !== "left-out"), 60, (c) => `${checkRow(c)}: ${checkState[c.state]}`)), part("What landed", rows(landed, 40, (s) => `- ${inline(s.title)}${s.did ?? s.brings ? `: ${inline(s.did ?? s.brings, 300)}` : ""}`), accepted.length > 0 && `Landed on the person's word although not everything was settled: ${accepted.slice(0, 20).map((s) => inline(s.title)).join("; ")}. Do not add slices for what they accepted.`, passing.length > 0 && `Problems the person lets pass, so add nothing for them:\n${rows(passing, 20, (f) => `- ${inline(f.title)}${f.file ? ` (${inline(f.file, 200)})` : ""}`)}`, out.length > 0 && `Left out by the person, so do not bring it back: ${out.slice(0, 20).map((s) => inline(s.title)).join("; ")}.`), taken(run, void 0).length ? part("What the person said on the way", words$2(taken(run, void 0))) : "", rulesPart(rules, "Where the result breaks one of them, something is wrong."), run.last ? part("The look before this one", quote(run.last.said), "What it asked for has landed since.") : "", part("How to look", `- Read all of it with ${code(`git diff ${run.target?.start ?? ""}..HEAD`)}.`, "- Run it where that is possible, and follow the ways through it that cross several slices.", "- Compare it with the goal, sentence by sentence."), part("What to add", `Slices only for what the goal asks for and what is wrong or missing. At most ${may}, usually none. No improvements, no polish, nothing the goal does not ask for.`, `Each is for the person to read. ${PLAIN} The text of a check is ${SHORT}, not a question ("A double tap on Pay charges once").`, `Each names at least one check that fails now and is true once it has landed. Its brief tells a builder who knows nothing else what is wrong, how to see it, and where, in at most ${LIMITS.brief} characters.`, "Commands of new checks:", ...COMMANDS), found ? part("What the reviews found on the way", found, `In \`rules\` you may suggest what every later review in this project should watch for, at most ${LIMITS.hints}, usually none. Only what stands above more than once or took several reviews, and is general enough to help with other work. One plain sentence of at most ${LIMITS.rule} characters, in the words of somebody who does not know the code: what has to hold ("Names with emoji still work"), not how the code does it. Nothing the rules say already.`, suggested.length > 0 && `Suggested before, so not again:\n${rows(suggested, 30, (text) => `- ${inline(text)}`)}`) : "", house(folder, "Everything you write there is thrown away, so change nothing for good."), reply("mango-last", [
 		"{",
-		"  \"summary\": \"for the person: what is there now and what is not proven, in a few sentences\",",
+		"  \"summary\": \"for the person: what they have now, in one or two short plain sentences, then what is missing or not proven, only if something is\",",
 		"  \"checks\": [{\"id\": \"…\", \"text\": \"…\", \"command\": \"…\"}],",
-		"  \"slices\": [{\"id\": \"…\", \"title\": \"…\", \"brief\": \"…\", \"checks\": [\"…\"], \"after\": []}]",
+		`  "slices": [{"id": "…", "title": "…", "brings": "…", "brief": "…", "checks": ["…"], "after": []}]${found ? "," : ""}`,
+		...found ? ["  \"rules\": [{\"text\": \"the rule\", \"why\": \"what went wrong here without it, in one short plain sentence\"}]"] : [],
 		"}"
 	], `\`summary\` has at most ${LIMITS.said} characters. Leave the lists empty when nothing is missing.`, ID_RULE, `These ids are taken: ${[...run.checks, ...run.slices].map((x) => code(x.id)).join(", ")}.`));
 }
-/** The turn for a `plan`, `build`, `review` or `last` step. */
-function turnFor(run, step, folder) {
+/** The turn for a `plan`, `build`, `review` or `last` step. `rules`: the project's review rules as they are now (`DiskOps.rules`). */
+function turnFor(run, step, folder, rules = "") {
 	const { settings } = run;
 	const s = sliceOf(run, step.slice);
 	const about = (slice) => run.notes.filter((n) => n.slice === slice && n.by === "person");
@@ -20712,7 +20930,7 @@ function turnFor(run, step, folder) {
 		choice: { ...settings.builder },
 		fresh: s.tries.turns <= 1 && s.why === "build" && !s.cut || s.tries.agent >= LIMITS.failures - 1,
 		system: system("You build one slice, and you own it until it has landed.", "You never weaken a test to make it pass."),
-		prompt: buildPrompt(run, s, folder),
+		prompt: buildPrompt(run, s, folder, rules),
 		attachments: filesFor(run, about(s.id))
 	};
 	if (step.kind === "review" && s) return {
@@ -20722,7 +20940,7 @@ function turnFor(run, step, folder) {
 		choice: { ...settings.reviewer },
 		fresh: true,
 		system: system("You review one change that somebody else made, with fresh eyes.", "You report only what would hurt somebody and what you can prove.", "You fix nothing."),
-		prompt: reviewPrompt(run, s, folder),
+		prompt: reviewPrompt(run, s, folder, rules),
 		attachments: filesFor(run, about(s.id))
 	};
 	if (step.kind === "last") return {
@@ -20732,7 +20950,7 @@ function turnFor(run, step, folder) {
 		choice: { ...settings.reviewer },
 		fresh: true,
 		system: system("You look at the whole result once everything has landed.", "You add work only for what the goal asks for and what is wrong or missing.", "You fix nothing yourself."),
-		prompt: lastPrompt(run, folder),
+		prompt: lastPrompt(run, folder, rules),
 		attachments: filesFor(run, about())
 	};
 	throw new Error(`The step ${step.kind} has no turn.`);
@@ -20753,6 +20971,8 @@ var GRACE_MS = 5e3;
 var LONG_GRACE_MS = 3e4;
 /** The longest single wait. A computer that slept meanwhile notices the time within this. */
 var NAP_MS = 6e4;
+/** The longest wait for the review rules: a run goes on without them. */
+var RULES_MS = 1e4;
 /** Ends of the same step without a result, in a row: then it is trouble, and at twice as many the run is paused. */
 var STUCK = 3;
 /** The disk refused an operation; its message is a sentence for the person. */
@@ -20975,9 +21195,27 @@ function drive(run, driver) {
 			noticeLost(e);
 		}
 	}
+	/** The person's review rules as they are this moment. No turn fails or waits long for want of them. */
+	async function readRules() {
+		let text = "";
+		let late = true;
+		await within(RULES_MS, op("rules", {}).then((r) => {
+			text = r.text;
+		}).catch((e) => {
+			noticeLost(e);
+			if (!(e instanceof Lost)) driver.log?.(`The review rules could not be read: ${messageOf$2(e)}`);
+		}).then(() => {
+			late = false;
+		}));
+		if (late && !over) driver.log?.("The review rules took too long to read.");
+		return text;
+	}
 	async function takeTurn(g, folder) {
 		const { step } = g;
-		let job = turnFor(run, step, folder);
+		const rules = step.kind === "plan" ? "" : await readRules();
+		if (!on(g)) return;
+		if (applyGiven(run, step, driver.now())) driver.save();
+		let job = turnFor(run, step, folder, rules);
 		g.offered = new Set(waiting(step).map((n) => n.id));
 		g.phase = "turn";
 		for (let attempt = 0;; attempt++) {
@@ -23428,6 +23666,7 @@ async function sliceOperation(dir, request, signal, seams = {}) {
 	const r = request;
 	switch (r.op) {
 		case "look": return disk.look();
+		case "rules": return disk.rules();
 		case "begin": return disk.begin(r.branch === null || r.branch === void 0 ? null : branchName(r.branch));
 		case "open": return disk.open(placed(r.place), branchName(r.branch));
 		case "gather": return disk.gather(placed(r.place), branchName(r.branch), String(r.message ?? ""));
@@ -23789,15 +24028,60 @@ var Disk = class {
 			"-e",
 			`${s.head}:${sub}`
 		])).code !== 0) return none("no-git");
+		const rules = sub ? `${sub}/${RULES_FILE}` : RULES_FILE;
 		const found = {
 			branch: s.branch,
 			commit: s.head,
-			dirty: s.changed.length + s.untracked.length
+			dirty: [...s.changed.map((c) => c.path), ...s.untracked].filter((p) => p !== rules).length
 		};
 		return await this.busy(await this.gitDir(top)) ? {
 			problem: "busy",
 			...found
 		} : found;
+	}
+	/** Read as they are, committed or not. A link leads to a file of the project, or it says nothing. */
+	async rules() {
+		let dir;
+		try {
+			dir = realpathSync.native(this.given);
+		} catch {
+			throw new Error("The project folder does not exist any more.");
+		}
+		const none = { text: "" };
+		const missing = (e) => [
+			"ENOENT",
+			"ENOTDIR",
+			"ELOOP"
+		].includes(e.code ?? "");
+		const refuse = (e) => /* @__PURE__ */ new Error(`${RULES_FILE} could not be read: ${e.message}`);
+		let file;
+		try {
+			file = await realpath(join(dir, RULES_FILE));
+		} catch (e) {
+			if (missing(e)) return none;
+			throw refuse(e);
+		}
+		if (staysOut(relative(dir, file).split(sep).join("/"))) return none;
+		const opened = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)).catch((e) => {
+			if (missing(e)) return null;
+			throw refuse(e);
+		});
+		if (!opened) return none;
+		try {
+			if (!(await opened.stat()).isFile()) return none;
+			const buffer = Buffer.alloc((LIMITS.rules + 1) * 3 + 3);
+			let size = 0;
+			while (size < buffer.length) {
+				const { bytesRead } = await opened.read(buffer, size, buffer.length - size, size);
+				if (!bytesRead) break;
+				size += bytesRead;
+			}
+			return { text: rulesIn(buffer.subarray(0, size)) };
+		} catch (e) {
+			throw refuse(e);
+		} finally {
+			await opened.close();
+		}
 	}
 	async begin(name) {
 		const { top } = await this.place();
@@ -25302,6 +25586,22 @@ function madeBy(copy) {
 }
 /** The lines Git puts around the two sides of a conflict, of `size` signs or more. */
 var markers = (text, size) => text.toString("utf8").match(new RegExp(`^(?:<{${size},}|>{${size},})(?: .*)?$`, "gm"))?.map((m) => m.trimEnd()) ?? [];
+/** The rules in the first bytes of their file, cut at the end of a line. Empty: it is no text. */
+function rulesIn(bytes) {
+	let text;
+	try {
+		text = new TextDecoder("utf-8", { fatal: true }).decode(bytes, { stream: true });
+	} catch {
+		return "";
+	}
+	if (text.includes("\0")) return "";
+	text = text.replace(/\r\n?/g, "\n");
+	if (text.length > LIMITS.rules) {
+		const end = text.lastIndexOf("\n", LIMITS.rules);
+		text = end > LIMITS.rules / 2 ? text.slice(0, end) : text.slice(0, LIMITS.rules).replace(/[\ud800-\udbff]$/, "");
+	}
+	return text.trim();
+}
 /** A commit message Git takes. */
 var wordsOf = (message) => `${message.replace(/\0/g, "").replace(/\r\n?/g, "\n").trim().slice(0, 2e4) || "Save the work of a slice"}\n`;
 // app/coordinator/verificationContext.ts

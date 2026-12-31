@@ -2,6 +2,20 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## Unreleased
+
+### Orchestrator
+
+- The [page of a run](./guide/orchestrator#the-page-of-a-run) is much simpler: a list of slices, and one box that asks you one question at a time. Press a button or type your answer. Click a slice to see its problems, what must be true, its changed files and its chats beside the list.
+- One line under each slice of a plan says what you have from it. The titles of new runs are shorter.
+- Write [review rules](./guide/orchestrator#review-rules) for a project, one per line, under **Review rules …** in the **…** menu. Every review follows them, and the builders know them too. They are in the project's `REVIEW.md`, and what you wrote there yourself stays as it is.
+- Mango can suggest rules: **Suggest more** asks a model, and a run may suggest one at its end. Only you make a rule of it.
+- From its second look on, a reviewer is shown what changed since the last one. At the end the page says how many problems were fixed.
+
+### Fixes
+
+- An answer that reaches the Orchestrator's planner while it is at work is no longer lost, and **Build it** starts only the plan that you read.
+
 ## 0.73.0
 
 ### New

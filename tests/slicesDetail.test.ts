@@ -6,8 +6,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Check, Slice, SliceRun } from '../app/types/slices.ts'
-import { checkDetail, endedOf, outputOf, runDetail, shownPath, sliceDetail } from '../app/slices/detail.ts'
-import { lineOf, needsOf, nextStep, sliceButtons } from '../app/slices/view.ts'
+import { checkDetail, endedOf, outputOf, partsOf, runDetail, shownPath, sliceDetail } from '../app/slices/detail.ts'
+import { factsOf, lineOf, needsOf, sliceButtons } from '../app/slices/view.ts'
 import { failed, finding, passed, sliceRuns } from './fixtures/sliceRuns.ts'
 
 const NOW = Date.UTC(2026, 4, 12, 10, 0)
@@ -66,6 +66,21 @@ test('the project’s commands on a slice, what failed first', () => {
   assert.deepEqual([kept.kind, kept.text], ['kept', 'A customer pays with a saved card'])
 })
 
+test('what else there is about a slice: a few rows, and the rest behind one', () => {
+  const parts = (run: SliceRun, id: string, chats?: number) => { const { front, rest } = partsOf(sliceDetail(run, id)!, chats); return [front.join(' '), rest.join(' ')] }
+  const bare = withSlice(runs.building, 'charge', { change: null, reviews: [], runs: [], pictures: [], did: '', setup: undefined })
+  // One thing needs no row that only leads to it.
+  assert.deepEqual(parts(bare, 'charge', 0), ['told', ''])
+  const full = withSlice(runs.building, 'charge', { change: change(), did: 'It is there.', runs: [passed('pnpm typecheck', NOW - MIN, { tree: TREE })] })
+  const [front, rest] = parts(full, 'charge', 2)
+  assert.match(front!, /files( pictures)? chats$/)
+  assert.equal(rest, 'did commands told')
+  // What failed is in front of everything, never behind that row.
+  const broke = parts(withSlice(full, 'charge', { runs: [failed('pnpm typecheck', NOW - MIN, { tree: TREE })] }), 'charge', 2)
+  assert.match(broke[0]!, /^commands /)
+  assert.equal(broke[1], 'did told')
+})
+
 test('findings: open before settled, serious before minor', () => {
   const run = withSlice(runs.building, 'charge', { reviews: [
     { id: 'r1', at: NOW - 9 * MIN, tree: TREE, onto: 'c0', said: 'One.', findings: [finding('a', 'fixed', { state: 'fixed' }), finding('b', 'minor', { severity: 'minor' })] },
@@ -79,6 +94,35 @@ test('findings: open before settled, serious before minor', () => {
   assert.deepEqual(rows(later), [['m2', 'open', true], ['m1', 'fixed', false]])
   assert.deepEqual(rows({ ...later, slices: later.slices.map(s => s.id === 'mend' ? { ...s, state: 'building', landed: undefined } : s) }), [['m1', 'open', true], ['m2', 'open', true]], 'not before it has landed')
   assert.deepEqual(d.reviewed, { at: NOW - MIN, said: 'Two.', rounds: 2 })
+})
+
+test('problems: what is still there, and what is over with who said so', () => {
+  const run = withSlice(runs.building, 'charge', { change: change(), reviews: [
+    { id: 'r1', at: NOW - 9 * MIN, tree: TREE, onto: 'c0', said: '', findings: [
+      finding('a', 'fixed', { state: 'fixed' }), finding('b', 'let through', { state: 'accepted' }), finding('c', 'open'), finding('d', 'none, says the person', { state: 'dismissed', by: 'person' }),
+      finding('e', 'none, says the review', { state: 'dismissed', by: 'reviewer' }), finding('f', 'none, of an older build', { state: 'dismissed' }), finding('g', 'small', { severity: 'minor' }),
+    ] },
+  ] })
+  const d = sliceDetail(run, 'charge')!
+  assert.deepEqual(d.problems.map(f => f.finding.id), ['c', 'g', 'b'])
+  assert.deepEqual(d.over.map(f => [f.finding.id, f.noneBy]), [['a', undefined], ['d', 'person'], ['e', 'reviewer'], ['f', undefined]])
+  assert.equal(d.problems.length + d.over.length, d.findings.length)
+  assert.deepEqual(d.counts, { fixed: 1, none: 3, files: 2, chats: 2 })
+})
+
+test('the run: what the reviews found in all, and what is left in which slice', () => {
+  const { found, checks, events } = runDetail(runs.done)
+  assert.deepEqual([found.fixed, found.none], [2, 0])
+  assert.deepEqual(found.left.map(l => [l.slice.id, l.row.finding.id]), [['history', 'm1'], ['history', 'm2']])
+  assert.equal(checks.length, runs.done.checks.length)
+  assert.equal(events[0]!.event.kind, 'done')
+  // What a builder is still at stands with its slice.
+  assert.deepEqual(sliceDetail(runs.building, 'charge')!.problems.map(p => p.finding.id), ['f1', 'f2'])
+  assert.deepEqual(runDetail(runs.building).found.left, [])
+  // One slice more puts one right: it counts as fixed everywhere.
+  const mended: SliceRun = { ...runs.done, slices: [...runs.done.slices, { ...runs.done.slices[0]!, id: 'mend', mends: [{ slice: 'history', finding: 'm1' }] }] }
+  assert.deepEqual([runDetail(mended).found.fixed, runDetail(mended).found.left.map(l => l.row.finding.id)], [3, ['m2']])
+  assert.equal(factsOf(mended, NOW).fixed, 3)
 })
 
 test('a finding counts as fixed only when the slice that was to put it right left nothing behind', () => {
@@ -170,14 +214,12 @@ test('an earlier run is only looked at', () => {
     const old = { ...run, archived: true }
     assert.deepEqual(needsOf(old, ['charge']), [], name)
     for (const s of old.slices) assert.ok(sliceButtons(old, s).every(b => b.does.do === 'chat'), name)
-    assert.ok([null, 'pull'].includes(nextStep(old, [])), name)
     assert.equal(lineOf(old).tone, undefined, name)
     for (const s of old.slices) {
       const d = sliceDetail(old, s.id)!
       assert.ok(!d.needs && d.row.dot !== 'waiting' && !d.findings.some(f => f.canDismiss), `${name} ${s.id}`)
     }
   }
-  assert.equal(nextStep({ ...runs.branch, archived: true }, []), 'pull')
   assert.deepEqual(lineOf({ ...runs.aside, archived: true }).says, { code: 'working', landed: 1, slices: 5 })
 })
 

@@ -57,7 +57,12 @@ async function start() {
   page.error = ''
   asked.value = !goal.value.trim()
   if (asked.value) return box.value?.focus()
-  try { await slices.start(props.run.id) } catch (e) { page.error = e instanceof Error ? e.message : String(e) }
+  // The box of the run's page comes in this one's place.
+  page.focus = true
+  try { await slices.start(props.run.id) } catch (e) {
+    page.focus = false
+    page.error = e instanceof Error ? e.message : String(e)
+  }
 }
 /** The one line under the box: what went wrong, what is in the way, or what is good to know. */
 const trouble = computed(() => page.error || slices.trouble[props.run.id] || (asked.value && !goal.value.trim() ? t('slices.setup.noGoal') : ''))
@@ -115,7 +120,15 @@ const menu = computed<MenuItem[]>(() => [
   ...(settings.value.mode === 'auto' ? [{ label: t('slices.setup.askFirst'), hint: t('slices.setup.askFirstHint'), check: 'checkbox' as const, checked: settings.value.askFirst, onSelect: () => set({ askFirst: !settings.value.askFirst }) }] : []),
   { label: t('slices.setup.planner'), aside: settings.value.planner ? chosen(settings.value.planner) : t('slices.setup.plannerSame'), onSelect: choosePlanner },
   ...(settings.value.planner && plannerEffort.rows.value.length ? [{ label: t('chat.effort.title'), aside: plannerEffort.word.value, onSelect: choosePlannerEffort }] : []),
+  { label: t('slices.rules.open'), divider: true, onSelect: () => { rules.value = true } },
 ])
+const rules = ref(false)
+/** The keyboard is back where the window was opened from. */
+async function closeRules() {
+  rules.value = false
+  await nextTick()
+  more.value?.$el.querySelector('button')?.focus()
+}
 </script>
 
 <template>
@@ -164,6 +177,7 @@ const menu = computed<MenuItem[]>(() => [
         <li>{{ t('slices.setup.how3') }}</li>
       </ul>
     </div>
+    <SlicesRules :open="rules" :path="path" @close="closeRules" />
     <UiDialog :open="naming" :title="t('slices.setup.branchTitle')" :width="440" @close="naming = false">
       <form :id="`${uid}f`" @submit.prevent="useBranch">
         <UiField :label="t('slices.setup.branchName')" :for="`${uid}n`" :error="name.trim() && !validBranch(name.trim()) ? t('slices.setup.branchBad') : undefined">

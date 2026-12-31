@@ -1,22 +1,32 @@
 import { create } from 'zustand'
-import type { To } from '~/slices/view'
+import type { Meant } from '~/slices/questions'
 
-/** What is being written about a run and picked in its plan: kept while the app is open, never saved. */
+/** What is being written about a run on one of its pages: kept while the app is open, never saved. */
 export interface SlicePage {
   text: string
-  /** Whom the box writes to; null: the whole run. */
-  to: To | null
+  /** Whom that is for, from its first letter on. */
+  meant: Meant | null
+  /** The question the person went to; null: the first there is. */
+  at: string | null
+  /** The check they want to say something is wrong with. */
+  wrong: string | null
   /** Rises when the box should take the keyboard. */
   focus: number
-  /** Answers picked and not handed over yet, by question. */
+  /** Answers to the planner's questions that are not handed over yet, by question. */
   picked: Record<string, string>
   /** The note whose answer was closed. */
   closed: string
+  /** The review rules as they are being changed: the project's, so they are kept under its path. */
+  rules: RulesDraft | null
 }
-const FRESH: SlicePage = { text: '', to: null, focus: 0, picked: {}, closed: '' }
+/** `file`, `version`: what the change began with. */
+export interface RulesDraft { file: string | null; version: string | null; text: string }
+
+const FRESH: SlicePage = { text: '', meant: null, at: null, wrong: null, focus: 0, picked: {}, closed: '', rules: null }
 
 const usePages = create<Record<string, SlicePage | undefined>>(() => ({}))
-export const slicePage = (id: string): SlicePage => usePages.getState()[id] ?? FRESH
-export const useSlicePage = (id: string): SlicePage => usePages(s => s[id] ?? FRESH)
-export const setSlicePage = (id: string, patch: Partial<SlicePage>) => usePages.setState({ [id]: { ...slicePage(id), ...patch } })
-export const writeTo = (id: string, to: To | null) => setSlicePage(id, { to, focus: slicePage(id).focus + 1 })
+export const slicePage = (key: string): SlicePage => usePages.getState()[key] ?? FRESH
+export const useSlicePage = (key: string): SlicePage => usePages(s => s[key] ?? FRESH)
+export const setSlicePage = (key: string, patch: Partial<SlicePage>) => usePages.setState({ [key]: { ...slicePage(key), ...patch } })
+/** Each page of a run has a box of its own, so that words for the whole run are never sent to one slice. */
+export const pageKey = (run: string, step: string | null) => (step === null ? run : `${run} ${step}`)

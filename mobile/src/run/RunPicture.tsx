@@ -12,12 +12,14 @@ import { DRAWN, height, line, Text } from '@/ui'
  * A picture a run took, always in the same frame (the desktop's `OrchestratorThumb.vue`), read from the environment like
  * every picture an agent names. A tap shows it full screen, or reads one again that could not be shown.
  */
-export function RunPicture({ path, shot, small = false }: {
+export function RunPicture({ path, shot, small = false, wide = false }: {
   /** The run's project (`env://…`). */
   path: string
   shot: Capture
   /** A mark in a row, from the preview saved with it where there is one. */
   small?: boolean
+  /** As a screen is, lower: several of them stand beside each other. */
+  wide?: boolean
 }) {
   const tr = useT()
   const s = useStyles()
@@ -32,7 +34,7 @@ export function RunPicture({ path, shot, small = false }: {
       accessibilityRole="imagebutton"
       accessibilityLabel={file ? tr('teamUI.openPicture', { name: shot.title }) : `${shot.title}, ${tr('orchestrator.overview.missingShot')}`}
       accessibilityHint={failed ? tr('m.chat.retryPicture') : undefined}
-      style={({ pressed }) => [s.frame, small ? s.small : s.wide, pressed && s.pressed]}
+      style={({ pressed }) => [s.frame, small ? s.small : s.full, wide && s.wide, pressed && s.pressed]}
     >
       {uri
         ? <Image source={{ uri }} accessibilityIgnoresInvertColors resizeMode="cover" style={s.picture} />
@@ -64,7 +66,8 @@ function Read({ path, file, children }: { path: string; file: Attachment; childr
 
 const useStyles = makeStyles(t => ({
   frame: { overflow: 'hidden', borderWidth: line.box, borderColor: t.colors.line, backgroundColor: t.colors.bgInset, borderCurve: 'continuous' },
-  wide: { alignSelf: 'stretch', aspectRatio: 1.6, minHeight: height.row, borderRadius: t.radius.sm },
+  full: { alignSelf: 'stretch', aspectRatio: 1.6, minHeight: height.row, borderRadius: t.radius.sm },
+  wide: { aspectRatio: 16 / 9 },
   small: { width: 44, height: 28, borderRadius: t.radius.xs },
   pressed: { borderColor: t.colors.lineStrong },
   picture: { width: '100%', height: '100%' },

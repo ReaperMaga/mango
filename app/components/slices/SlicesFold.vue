@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** A longer text cut to a few lines, with a way to all of it when there is more. */
+/** A longer text cut to a few lines, with a way to all of it when there is more. The slot draws the text when it is more than text. */
 const props = defineProps<{ text: string; lines: number; markdown?: boolean }>()
 const { t } = useI18n()
 const body = ref<HTMLElement | null>(null)
@@ -18,7 +18,7 @@ onBeforeUnmount(() => seen?.disconnect())
 <template>
   <div class="fo">
     <div ref="body" class="fo__b selectable" :class="{ 'is-cut': !open, 'is-more': more && !open, 'is-text': !markdown }" :style="{ '--n': lines }">
-      <ChatMarkdown v-if="markdown" :text="text" /><template v-else>{{ text }}</template>
+      <slot><ChatMarkdown v-if="markdown" :text="text" /><template v-else>{{ text }}</template></slot>
     </div>
     <button v-if="more" type="button" class="fo__m m-small" :aria-expanded="open" @click="open = !open">{{ t(open ? 'slices.less' : 'slices.allOfIt') }}</button>
   </div>

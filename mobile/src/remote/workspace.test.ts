@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync, writeFileSync, symlinkSync, readFileSync, mkdirSync, existsSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync, symlinkSync, linkSync, readFileSync, readdirSync, lstatSync, mkdirSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { applyPlan, newOrchestration } from '~/utils/orchestration'
 import { wrapRun } from '~/utils/sharedRuns'
 import { REFUSED, heldSteer, readTeam, teamId, LAUNCH, CONTROL_TEAM, type TeamAction } from './teams'
-import { fileArgs, type FileTool } from './workspace'
+import { fileArgs, rulesArgs, type FileTool, type RulesFile, type RulesSave } from './workspace'
 import { RUN_SCRIPT } from './sshBackend'
 
 const scratch = () => mkdtempSync(join(tmpdir(), 'mobile-workspace-'))
@@ -58,6 +58,77 @@ describe('project tools', () => {
       expect(() => run({ kind: 'list', file: 'link' })).toThrow()
       expect(run({ kind: 'list', file: '' }).entries).toEqual([{ name: file, folder: false }])
     } finally { rmSync(cwd, { recursive: true }) }
+  })
+
+  it.runIf(process.platform === 'linux')('writes the review rules and no other file', () => {
+    const cwd = scratch()
+    const at = join(cwd, 'REVIEW.md')
+    const run = (save?: RulesSave): RulesFile => {
+      const [bin, ...args] = rulesArgs(!!save)
+      return JSON.parse(execFileSync(bin!, args, { cwd, input: save ? JSON.stringify(save) : '', encoding: 'utf8', stdio: 'pipe' }))
+    }
+    try {
+      expect(run()).toEqual({ content: null, version: null })
+      expect(existsSync(at)).toBe(false)
+      run({ version: null, content: '- grün; $(x)\n' })
+      expect(readFileSync(at, 'utf8')).toBe('- grün; $(x)\n')
+      expect(lstatSync(at).mode & 0o777).toBe(0o644)
+
+      // Another device had it open before there was a file.
+      expect(run({ version: null, content: '- mine\n' })).toMatchObject({ changed: true, content: '- grün; $(x)\n' })
+      const { version } = run()
+      writeFileSync(at, '- theirs\n')
+      expect(run({ version, content: '- mine\n' })).toMatchObject({ changed: true, content: '- theirs\n' })
+      expect(readFileSync(at, 'utf8')).toBe('- theirs\n')
+      run({ version: run().version, content: '- both\n' })
+      expect(readFileSync(at, 'utf8')).toBe('- both\n')
+      expect(readdirSync(cwd)).toEqual(['REVIEW.md'])
+
+      const other = join(cwd, 'other')
+      writeFileSync(other, 'secret')
+      rmSync(at)
+      linkSync(other, at)
+      expect(() => run({ version: run().version, content: 'x' })).toThrow(/read-only or shared/)
+      expect(readFileSync(other, 'utf8')).toBe('secret')
+    } finally { rmSync(cwd, { recursive: true }) }
+  })
+
+  it.runIf(process.platform === 'linux')('follows the review rules to a file of the project, and to no other', () => {
+    const cwd = scratch()
+    const outside = scratch()
+    const at = join(cwd, 'REVIEW.md')
+    const run = (save?: RulesSave): RulesFile => {
+      const [bin, ...args] = rulesArgs(!!save)
+      return JSON.parse(execFileSync(bin!, args, { cwd, input: save ? JSON.stringify(save) : '', encoding: 'utf8', stdio: 'pipe' }))
+    }
+    const leadsTo = (to: string) => { rmSync(at, { force: true }); symlinkSync(to, at) }
+    try {
+      mkdirSync(join(cwd, 'docs'))
+      mkdirSync(join(cwd, '.git'))
+      writeFileSync(join(cwd, 'docs/rules.md'), '- one\n')
+      writeFileSync(join(cwd, '.git/config'), 'secret')
+      writeFileSync(join(cwd, '.env'), 'secret')
+      writeFileSync(join(outside, 'rules.md'), 'secret')
+      leadsTo('docs/rules.md')
+      const { content, version } = run()
+      expect(content).toBe('- one\n')
+      run({ version, content: '- one\n- two\n' })
+      expect(readFileSync(join(cwd, 'docs/rules.md'), 'utf8')).toBe('- one\n- two\n')
+      expect(lstatSync(at).isSymbolicLink()).toBe(true)
+
+      for (const to of [join(outside, 'rules.md'), 'docs/none.md', 'docs', '.git/config', '.env', '/dev/zero']) {
+        leadsTo(to)
+        expect(() => run(), to).toThrow(/leads to no file of this project/)
+        expect(() => run({ version: null, content: 'x' }), to).toThrow(/leads to no file of this project/)
+      }
+      expect(readFileSync(join(outside, 'rules.md'), 'utf8')).toBe('secret')
+      rmSync(at)
+      mkdirSync(at)
+      expect(() => run()).toThrow(/not a text file/)
+    } finally {
+      rmSync(cwd, { recursive: true })
+      rmSync(outside, { recursive: true })
+    }
   })
 
   it('reads the desktop envelope with correct ownership and ignores other projects', () => {

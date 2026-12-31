@@ -107,10 +107,12 @@ src/run/             an Orchestrator run with a team, the earlier kind (`app/tea
                      StepPage.tsx + step/, TeamPage.tsx, RunList.tsx, RunMenu.tsx + menu/ (goal, settings), data.ts (a read run as the parts get it: `useRunData`), view.ts (what is
                      open), problem.ts + saidRun.ts (a run's notes, questions and events in the phone's language: `data.run` is that copy, to show;
                      `data.team` is the record, for everything that acts or saves). What a run says and how it changes is the desktop's: `~/utils/run{Words,Dock,Draft,Notes,StepDetail,Timeline,Results,Steps,Find}`; never copy it
-src/slices/          a run of slices (`run.format === 3`; the same routes choose by kind): SlicePage.tsx, SliceStepPage.tsx, SliceDock.tsx (the one box), line.ts (a run in a list),
+src/slices/          a run of slices (`run.format === 3`; the same routes choose by kind): SlicePage.tsx + SliceList.tsx, SliceStepPage.tsx + StepMenu.tsx (one slice, a check, the whole run, what happened),
+                     SliceDock.tsx + SliceQuestion.tsx (the one box, and what it asks), SliceSheets.tsx (what floats over them), useSliceView.ts (what all of them share, and what a button does),
+                     page.ts (what is being written, kept while the app is open), box.ts (whom that is for: no question that comes up takes it), useRules.tsx + reviewRules.ts (the project's `REVIEW.md` in its environment), line.ts (a run in a list),
                      sync.ts (reading both kinds, and what the person does, shown at once), fold.ts (a long text's first lines), settle.ts (no press on a button that just changed),
-                     branch.ts (whose branch a pull request needs), setup/ (a new goal). What it says and which step is next come from the
-                     desktop's `~/slices/view` and `~/slices/words`: never work that out here a second time. `src/remote/slices.ts` has the rules of the environment. The preview's `?slices=` shows every state
+                     branch.ts (whose branch a pull request needs), setup/ (a new goal). What it says, what it asks and which step is next come from the
+                     desktop's `~/slices/view`, `~/slices/questions` and `~/slices/words`: never work that out here a second time. `src/remote/slices.ts` has the rules of the environment. The preview's `?slices=` shows every state
 src/runSetup/        what a run of the earlier kind still needs of its setup: the rows of its settings (RunSettingsRows, PersonaForm), RunPicker (agent and model, also for a new
                      goal), draft.ts (a draft somebody left on this phone hands its goal to a new one)
 src/dev/             the gallery: every control in every state, at /dev/gallery (`?part=lists|controls|messages|chat`, `?scheme=dark|light`, `?sheet=sheet|select|form|confirm`)

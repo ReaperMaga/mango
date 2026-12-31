@@ -2,7 +2,8 @@ import { t } from '~/i18n'
 import { call } from '~/composables/useBackend'
 import { formatLocale } from '~/i18n'
 import { plain, sliceWords } from '~/slices/words'
-import { lineOf, needsOf, type Need } from '~/slices/view'
+import { askOf, questionsOf, type Question } from '~/slices/questions'
+import { lineOf, type Need } from '~/slices/view'
 import { useModels } from '~/stores/models'
 import type { SliceRun } from '~/types/slices'
 import { useWorkspace } from '~/stores/workspace'
@@ -70,7 +71,7 @@ function teamWords(): RunNotifyWords {
 /** A run of slices is done, done with something unproven, or needs the person. */
 function sliceNotifyWords(): RunNotifyWords {
   const all = (done: string, open: string, needs: string) => ({ done, exceptions: open, paused: needs, failed: needs, unverified: needs, incomplete: needs })
-  return { plain: all(t('slices.notify.done'), t('slices.notify.done'), t('slices.notify.needs')), lead: all(t('slices.head.done'), t('slices.head.doneOpen'), t('slices.needsYou')) }
+  return { plain: all(t('slices.notify.done'), t('slices.notify.done'), t('slices.notify.needs')), lead: all(t('slices.q.done'), t('slices.q.doneOpen'), t('slices.needsYou')) }
 }
 
 /** A run of slices in the words its page uses. */
@@ -84,18 +85,23 @@ export const sliceLine = (run: SliceRun): string => wordsOf(run).line(lineOf(run
 
 const titleOf = (run: SliceRun): string => run.title || run.goal.trim().split('\n')[0]!.slice(0, 80)
 
+/** A question as its page asks it: "Keep trying? “Save a card” still has 2 problems after 3 reviews." */
+function asked(run: SliceRun, q: Question): string {
+  const { title, said } = wordsOf(run).question(q, Date.now())
+  return [/[.?!]$/.test(title) || !said.length ? title : `${title}.`, plain(said)].filter(Boolean).join(' ')
+}
+
 /** Something in a run needs the person while the rest of it goes on. */
 export function notifyNeed(run: SliceRun, need: Need) {
-  notifyRun('paused', titleOf(run), [need.title, plain(wordsOf(run).need(need, Date.now()).said)].filter(Boolean).join(': '), sliceNotifyWords())
+  notifyRun('paused', titleOf(run), asked(run, askOf(run, need)), sliceNotifyWords())
 }
 
 /** A run of slices is done, waits for the person, or came to rest without them. Not for what they did themselves. */
 export function notifySlices(run: SliceRun) {
   const title = titleOf(run)
   if (run.status === 'done') return notifyRun(run.checks.some(c => c.state !== 'passed' && c.state !== 'left-out') ? 'exceptions' : 'done', title, undefined, sliceNotifyWords())
-  const words = wordsOf(run)
-  const need = run.status === 'waiting' && needsOf(run).find(n => !n.quiet)
-  notifyRun('paused', title, need ? plain(words.need(need, Date.now()).said) : run.rest?.reason === 'gone' ? t('slices.head.gone') : sliceLine(run), sliceNotifyWords())
+  const [first] = questionsOf(run)
+  notifyRun('paused', title, first ? asked(run, first) : sliceLine(run), sliceNotifyWords())
 }
 
 /** The Test button in Settings: shows a notification regardless of the toggles, and says why it failed. */

@@ -2,11 +2,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  act, applyCommand, applyFolder, applyGathered, applyHandedOver, applyLanded, applyPicture, applyProven, applyRestored, applySealed, applySetup, applyTried, applyTrouble, applyTurn, applyUndone, begin, looksDue, pauseRun, resumeRun, settle,
+  act, applyCommand, applyFolder, applyGathered, applyGiven, applyHandedOver, applyLanded, applyPicture, applyProven, applyRestored, applySealed, applySetup, applyTried, applyTrouble, applyTurn, applyUndone, begin, looksDue, pauseRun, resumeRun, settle,
 } from '../app/slices/apply.ts'
 import { LIMITS, type Gathered } from '../app/slices/contract.ts'
-import { commandsDue, isCurrent, nextSteps, wakeAt } from '../app/slices/next.ts'
+import { commandsDue, isCurrent, nextSteps, planReason, wakeAt } from '../app/slices/next.ts'
 import { turnFor } from '../app/slices/prompts.ts'
+import { questionsOf } from '../app/slices/questions.ts'
 import { findingsLeft, mendable, newRun, restoreRun } from '../app/slices/record.ts'
 import { wholeOf } from '../app/slices/view.ts'
 import { Bench, block, codex, copy, failed, folder, heavy, planValue, ran, said, settings } from './slicesFakes.ts'
@@ -796,7 +797,7 @@ test('more in work than agents may be at work: they take turns', () => {
 test('any value may come in as an action: what does not fit changes nothing', () => {
   let n = 7
   const next = (max: number) => (n = (n * 48271) % 2147483647) % max
-  const kinds = ['approve', 'answer', 'say', 'again', 'accept', 'drop', 'undo', 'keep', 'dismiss', 'command', 'look', 'edit', 'settings', 'now', 'constructor', '__proto__']
+  const kinds = ['approve', 'answer', 'say', 'again', 'accept', 'drop', 'undo', 'keep', 'dismiss', 'command', 'look', 'leave', 'hint', 'edit', 'settings', 'now', 'constructor', '__proto__']
   const whats = ['title', 'check', 'add-check', 'remove-check', 'slice', 'add-slice', 'remove-slice', 'move-slice', 'project', 'toString']
   const huge = 'x'.repeat(2_000_000)
   const values: (() => unknown)[] = [
@@ -805,7 +806,7 @@ test('any value may come in as an action: what does not fit changes nothing', ()
     () => JSON.parse('{"__proto__": {"polluted": true}, "agent": "codex", "model": 5}'),
   ]
   const value = () => values[next(values.length)]!()
-  const keys = ['id', 'text', 'slice', 'slices', 'check', 'checks', 'after', 'ok', 'force', 'finding', 'attachments', 'answers', 'title', 'brief', 'command', 'commands', 'setup', 'to', 'builder', 'reviewer', 'planner', 'atOnce']
+  const keys = ['id', 'text', 'slice', 'slices', 'check', 'checks', 'after', 'ok', 'force', 'finding', 'attachments', 'answers', 'title', 'brings', 'brief', 'command', 'commands', 'setup', 'to', 'builder', 'reviewer', 'planner', 'atOnce']
   const some = () => Object.fromEntries(keys.filter(() => next(3)).map(k => [k, value()]))
   const start = one()
   start.open('pay')
@@ -870,6 +871,23 @@ test('a copy a reviewer was in is put back, also after a crash and words', () =>
   b.slice('pay').restore = 'c-t1'
   applyFolder(b.run, 'pay', null, ++b.now)
   assert.equal(b.slice('pay').restore, undefined)
+})
+
+test('what failed and is not needed any more holds nothing: the run waits for the person', () => {
+  const b = new Bench({ askFirst: true })
+  applyFolder(b.run, 'plan', folder('plan'), b.now)
+  b.turn('plan', undefined, said(block('plan', planValue({ slices: { pay: { checks: ['paid'] }, mail: { checks: ['sent'] } } }))))
+  // One of its checks passes before anything is built: the planner has to correct that.
+  b.try(c => c === 'test paid')
+  const step = b.step('plan')
+  assert.equal(step.why, 'correct')
+  b.act({ kind: 'drop', slices: ['pay'] })
+  applyTrouble(b.run, step, 'The disk is full.', ++b.now)
+  assert.equal(settle(b.run, ++b.now), 'waiting')
+  assert.equal(b.run.rest?.reason, 'folder')
+  assert.ok(resumeRun(b.run, ++b.now))
+  assert.equal(settle(b.run, ++b.now), 'waiting')
+  assert.equal(b.run.rest?.reason, 'plan')
 })
 
 /** A crash after the record was saved for landing, and `land` is refused when it is asked again. */
@@ -1095,13 +1113,26 @@ test('what the person answered stays decided, and what a change of the plan brou
   b.try(c => c === 'test many')
   again({}, { slices: { pay: { checks: ['paid'] }, vat: { checks: ['vat'] }, more: { checks: ['many'] } }, questions: [ask('Which tax?', 'One')] })
   assert.deepEqual([b.run.plan!.corrections, b.run.plan!.changed], [1, { checks: ['many'], slices: ['more'] }])
-  b.act({ kind: 'answer', answers: { q1: 'Two' } })
+  // The same question as before, by its id too.
+  assert.ok(b.act({ kind: 'answer', answers: { q2: 'Two' } }))
   again({ slices: [{ id: 'pay', title: 'Slice pay', brief: 'With tax.', checks: ['paid', 'vat', 'many'] }] }, { slices: { pay: { checks: ['paid', 'vat', 'many'] } } })
   assert.deepEqual(b.run.plan!.settled!.map(q => [q.text, q.answer]), [['How many cards?', 'Two'], ['Which tax?', 'Two']])
   assert.deepEqual(b.run.plan!.changed, { checks: [], slices: ['pay'] }, 'only what the last change brought')
   assert.ok(b.act({ kind: 'approve' }))
   assert.equal(b.run.plan!.changed, undefined)
   assert.equal(b.run.plan!.settled!.length, 2)
+})
+
+test('only the plan that was read is approved', () => {
+  const b = new Bench({ askFirst: true }).plan({ slices: { pay: { checks: ['paid'] } } })
+  const { at } = b.run.plan!
+  const [asked] = questionsOf(b.run)
+  assert.deepEqual(asked!.answers.map(a => a.does), [{ do: 'act', action: { kind: 'approve', plan: at } }])
+  b.act({ kind: 'say', id: 'n1', text: 'And the tax' })
+  b.turn('plan', undefined, said(block('plan', planValue({ slices: { pay: { checks: ['paid'] }, vat: { checks: ['vat'] } } }))))
+  assert.notEqual(b.run.plan!.at, at)
+  assert.deepEqual([{ plan: at }, { plan: 'x' }, { plan: null }].map(more => b.act({ kind: 'approve', ...more } as never)), [false, false, false])
+  assert.ok(b.act({ kind: 'approve', plan: b.run.plan!.at }))
 })
 
 test('asked again while it is built, the person sees what is new', () => {
@@ -1111,6 +1142,57 @@ test('asked again while it is built, the person sees what is new', () => {
   b.turn('plan', undefined, said(block('change', { say: 'Refunds are in it.', checks: { add: [{ id: 'back', text: 'Refunds go back.', command: 'test back' }] }, slices: { add: [{ id: 'refund', title: 'Refunds', brief: 'Build it.', checks: ['back'] }] } })))
   assert.equal(b.run.plan!.approvedAt, undefined)
   assert.deepEqual(b.run.plan!.changed, { checks: ['back'], slices: ['refund'] })
+})
+
+test('what is answered while slices are built stays decided too', () => {
+  const b = new Bench({ mode: 'edits' }).plan({ slices: { pay: { checks: ['paid'] }, vat: { checks: ['vat'] } }, questions: [{ text: 'How many cards?', options: ['One', 'Two'], assumed: 'One' }, { text: 'Which tax?', options: ['Ours', 'Theirs'], assumed: 'Ours' }] })
+  b.act({ kind: 'approve' })
+  b.open('pay')
+  b.act({ kind: 'say', id: 'n1', text: 'And refunds' })
+  b.turn('plan', undefined, said(block('change', { say: 'Refunds are in it.', checks: { add: [{ id: 'back', text: 'Refunds go back.', command: 'test back' }] }, slices: { add: [{ id: 'refund', title: 'Refunds', brief: 'Build it.', checks: ['back'] }] } })))
+  assert.equal(b.run.plan!.settled, undefined, 'nobody has said anything else')
+  assert.ok(b.act({ kind: 'answer', answers: { q1: 'Two', q2: 'Ours' } }))
+  b.turn('plan', undefined, said(block('change', { say: 'Two it is.' })))
+  assert.deepEqual(b.run.plan!.settled, [{ text: 'How many cards?', answer: 'Two' }])
+  assert.deepEqual(b.run.plan!.questions.map(q => q.text), ['Which tax?'], 'what the plan assumed is no decision of theirs')
+})
+
+test('an answer that comes while the planner is at work is handed over next, and nothing says before that it was taken', () => {
+  const plan = (asks: string[]) => said(block('plan', planValue({ slices: { pay: { checks: ['paid'] } }, questions: asks.map(text => ({ text, options: ['One', 'Two'], assumed: 'One' })) })))
+  const settled = (b: Bench) => b.run.plan!.settled?.map(q => q.answer)
+  // The new plan asks it once more, or does not.
+  for (const asks of [['How many cards?'], [], ['Which tax?']]) {
+    const b = new Bench({ askFirst: true }).plan({ slices: { pay: { checks: ['paid'] } }, questions: [{ text: 'How many cards?', options: ['One', 'Two'], assumed: 'One' }] })
+    b.act({ kind: 'say', id: 'n1', text: 'Shorter' })
+    let step = b.step('plan')
+    b.act({ kind: 'answer', answers: { q1: 'Two' } })
+    applyTurn(b.run, step, plan(asks), 0, ++b.now)
+    assert.deepEqual([b.steps(), settled(b)], [['plan answers'], undefined])
+    // They think again while it reads that: the plan stands on the first answer now, and the second is still to come.
+    step = b.step('plan')
+    b.act({ kind: 'answer', answers: { q1: 'One' } })
+    assert.deepEqual(restoreRun(copy(b.run)), b.run)
+    applyTurn(b.run, step, plan([]), 0, ++b.now)
+    assert.deepEqual([b.steps(), settled(b), b.run.plan!.questions.map(q => [q.assumed, q.answer])], [['plan answers'], undefined, [['Two', 'One']]])
+    b.turn('plan', undefined, plan([]))
+    assert.deepEqual([b.steps(), settled(b), b.run.plan!.questions], [[], ['One'], []])
+  }
+  // So it is while slices are built.
+  const b = new Bench({ mode: 'edits' }).plan({ slices: { pay: { checks: ['paid'] }, vat: { checks: ['vat'] } }, questions: [{ text: 'How many cards?', options: ['One', 'Two'], assumed: 'One' }] })
+  b.act({ kind: 'approve' })
+  b.open('pay')
+  b.act({ kind: 'say', id: 'n1', text: 'And refunds' })
+  b.turn('plan', undefined, said(block('change', { say: 'In it.', checks: { add: [{ id: 'back', text: 'Refunds go back.', command: 'test back' }] }, slices: { add: [{ id: 'refund', title: 'Refunds', brief: 'Build it.', checks: ['back'] }] } })))
+  b.act({ kind: 'say', id: 'n2', text: 'Soon?' })
+  const step = b.step('plan')
+  b.act({ kind: 'answer', answers: { q1: 'Two' } })
+  // Its prompt is not written yet: then the answer is in it.
+  const later = copy(b.run)
+  assert.ok(applyGiven(later, step, ++b.now))
+  assert.equal(applyGiven(later, step, ++b.now), false)
+  for (const run of [b.run, later]) applyTurn(run, step, said(block('change', { say: 'Yes.' })), 0, ++b.now)
+  assert.deepEqual([settled(b), b.run.plan!.questions.map(q => q.answer), planReason(b.run)], [undefined, ['Two'], 'answers'])
+  assert.deepEqual([later.plan!.settled, later.plan!.questions, planReason(later)], [[{ text: 'How many cards?', answer: 'Two' }], [], null])
 })
 
 test('a check the planner drops stays in sight, and asks again except in auto', () => {
@@ -1212,4 +1294,131 @@ test('a run that was done asks for a sign-in when new words need one', () => {
   b.run.holds.push({ agent: 'claude', reason: 'signin', since: 1, until: null, tries: 1, detail: '' })
   b.act({ kind: 'say', id: 'n1', text: 'More' })
   assert.deepEqual([b.run.status, b.run.rest?.reason], ['waiting', 'signin'])
+})
+
+/** Done, with rules the last look suggested. */
+const hinted = () => {
+  const b = leftOver()
+  b.run.hints = [{ id: 'h', text: 'Money is never rounded' }, { id: 'h-2', text: 'Old settings still work' }]
+  return b
+}
+
+test('what may stay, and the answer to a rule, are noted and nothing else happens', () => {
+  const b = hinted()
+  const but = ({ leftAt: _, hints: _h, seq: _s, updatedAt: _u, ...rest }: typeof b.run) => copy(rest)
+  const before = but(b.run)
+  assert.ok(b.act({ kind: 'leave' }))
+  assert.equal(b.run.leftAt, b.now)
+  // Where the run is driven the clock may be ahead of the one that answers.
+  const ahead = hinted().run
+  const at = ahead.slices.flatMap(s => s.reviews.map(r => r.at)).reduce((a, b) => Math.max(a, b))
+  assert.ok(act(ahead, { kind: 'leave' }, at - 60_000))
+  assert.deepEqual(questionsOf(ahead).map(q => q.key), ['rule h', 'rule h-2'])
+  assert.ok(b.act({ kind: 'hint', id: 'h', ok: true }))
+  assert.ok(b.act({ kind: 'hint', id: 'h-2', ok: false }))
+  assert.deepEqual(b.run.hints!.map(h => h.answer), ['yes', 'no'])
+  assert.equal(b.act({ kind: 'hint', id: 'h', ok: false }), false, 'answered already')
+  assert.equal(b.act({ kind: 'hint', id: 'nope', ok: true }), false)
+  assert.deepEqual(but(b.run), before)
+  assert.deepEqual(restoreRun(copy(b.run)), copy(b.run))
+  assert.equal(findingsLeft(b.run).length, 3, 'they are still there')
+  // It can still be put right afterwards.
+  assert.ok(b.act({ kind: 'mend', title: 'Fix it' }))
+  assert.equal(b.act({ kind: 'leave' }), false, 'nothing is left')
+  for (const odd of [{ kind: 'hint', id: 'h' }, { kind: 'hint', ok: true }, { kind: 'hint', id: 7, ok: true }]) assert.equal(act(b.run, odd as never, 1), false)
+})
+
+test('noting something neither wakes a run that rests nor tries again what failed', () => {
+  for (const rest of ['failed', 'folder', 'signin', 'aside'] as const) {
+    const b = hinted()
+    // Something could go on, and nobody asked for it.
+    b.run.slices.push({ ...copy(b.slice('pay')), id: 'more', state: 'waiting', reviews: [], landed: undefined })
+    Object.assign(b.run, { status: 'waiting', rest: { reason: rest, at: 5 } })
+    b.run.planner.tries = 3
+    assert.ok(b.act({ kind: 'leave' }) && b.act({ kind: 'hint', id: 'h', ok: true }))
+    assert.deepEqual([b.run.status, b.run.rest, b.run.planner.tries, b.run.summary], ['waiting', { reason: rest, at: 5 }, 3, 'It works.'])
+    b.run.status = 'running'
+    assert.ok(b.act({ kind: 'hint', id: 'h-2', ok: true }))
+    assert.equal(b.run.rest?.reason, rest, 'a step left word that it has to rest')
+  }
+})
+
+test('the last look suggests rules, each once in a run', () => {
+  const b = new Bench().plan({ slices: { pay: { checks: ['paid'] }, vat: { checks: ['vat'] } } }).through('pay').through('vat')
+  const last = (rules: unknown, more = {}) => b.turn('last', undefined, said(block('last', { summary: 'x', checks: [], slices: [], rules, ...more })))
+  last([{ text: 'Money is never rounded', why: 'It was, twice.' }], { checks: [{ id: 'all', text: 'All works.', command: 'test all' }], slices: [{ id: 'rest', title: 'Rest', brings: 'It all fits.', brief: 'Do it.', checks: ['all'] }] })
+  assert.deepEqual(b.run.hints, [{ id: 'h', text: 'Money is never rounded', why: 'It was, twice.' }])
+  assert.equal(b.slice('rest').brings, 'It all fits.')
+  b.act({ kind: 'hint', id: 'h', ok: false })
+  b.try(() => false)
+  b.through('rest')
+  last([{ text: 'money is never rounded.' }, { text: 'Old settings still work' }])
+  assert.deepEqual(b.run.hints!.map(h => [h.id, h.text, h.answer]), [['h', 'Money is never rounded', 'no'], ['h-2', 'Old settings still work', undefined]])
+})
+
+test('a rule the person refused in an earlier run is not suggested again', () => {
+  const b = new Bench().plan({ slices: { pay: { checks: ['paid'] }, vat: { checks: ['vat'] } } }).through('pay').through('vat')
+  b.run.refused = ['Money is never rounded']
+  b.turn('last', undefined, said(block('last', { summary: 'x', checks: [], slices: [], rules: [{ text: 'money is never rounded.' }, { text: 'Old settings still work' }] })))
+  assert.deepEqual(b.run.hints!.map(h => h.text), ['Old settings still work'])
+})
+
+test('what a slice brings: from the plan, by hand, and in a change', () => {
+  const b = new Bench({ askFirst: true })
+  const value = planValue({ slices: { pay: { checks: ['paid'] }, vat: { checks: ['vat'] } } })
+  Object.assign(value.slices[0]!, { brings: 'Customers pay faster.' })
+  b.turn('plan', undefined, said(block('plan', value)))
+  b.try(() => false)
+  assert.deepEqual([b.slice('pay').brings, b.slice('vat').brings], ['Customers pay faster.', undefined])
+  assert.ok(b.act({ kind: 'edit', edit: { what: 'slice', id: 'pay', brings: ' Paying\nis easy. ' } }))
+  assert.equal(b.slice('pay').brings, 'Paying is easy.')
+  assert.ok(b.act({ kind: 'edit', edit: { what: 'slice', id: 'pay', title: 'Pay' } }))
+  assert.equal(b.slice('pay').brings, 'Paying is easy.')
+  assert.ok(b.act({ kind: 'edit', edit: { what: 'slice', id: 'pay', brings: '' } }))
+  assert.ok(!('brings' in b.slice('pay')))
+  assert.equal(act(b.run, { kind: 'edit', edit: { what: 'slice', id: 'pay', brings: 7 } } as never, 1), false)
+  assert.ok(b.act({ kind: 'edit', edit: { what: 'add-slice', id: 'more', title: 'More', brings: 'x'.repeat(999), brief: '' } }))
+  assert.equal(b.slice('more').brings!.length, LIMITS.brings)
+  b.act({ kind: 'approve' })
+  b.act({ kind: 'say', id: 'n1', text: 'Say it better' })
+  b.turn('plan', undefined, said(block('change', { say: 'Done.', slices: { change: [{ id: 'vat', brings: 'The tax is right.' }] } })))
+  assert.equal(b.slice('vat').brings, 'The tax is right.')
+})
+
+test('what a slice brings is new to the person when it says something else', () => {
+  const plan = (brings?: string) => { const v = planValue({ slices: { pay: { checks: ['paid'] }, vat: { checks: ['vat'] } } }); if (brings) Object.assign(v.slices[0]!, { brings }); return said(block('plan', v)) }
+  const b = new Bench({ askFirst: true })
+  b.turn('plan', undefined, plan())
+  b.try(() => false)
+  const again = (id: string, brings: string) => { b.act({ kind: 'say', id, text: 'Shorter' }); b.turn('plan', undefined, plan(brings)); return b.run.plan!.changed }
+  assert.equal(again('n1', 'Paying is easy.'), undefined, 'the plan before did not say it')
+  assert.deepEqual(again('n2', 'Paying is quick.'), { checks: [], slices: ['pay'] })
+})
+
+test('who said that a finding is none stands with it, also when it comes up once more', () => {
+  const b = inReview()
+  b.review('pay', [heavy('Twice'), heavy('Late')])
+  b.act({ kind: 'dismiss', slice: 'pay', finding: 'f1' })
+  b.build('pay', { did: 'x', findings: [{ id: 'f2', why: 'It is not.', disputed: true }] })
+  assert.equal(b.slice('pay').reviews[0]!.findings[1]!.by, undefined, 'its builder decides nothing')
+  b.prove('check', 'pay', 't2')
+  b.review('pay', [heavy('twice'), heavy('Other')], [{ id: 'f2', state: 'dismissed', why: 'Right.' }])
+  b.build('pay')
+  b.prove('check', 'pay', 't3')
+  b.review('pay', [heavy('Late')], [{ id: 'f4', state: 'fixed' }])
+  const all = b.slice('pay').reviews.flatMap(r => r.findings).map(f => [f.id, f.state, f.by])
+  assert.deepEqual(all, [['f1', 'dismissed', 'person'], ['f2', 'dismissed', 'reviewer'], ['f3', 'dismissed', 'person'], ['f4', 'fixed', undefined], ['f5', 'dismissed', 'reviewer']])
+})
+
+test('words that come before the prompt is written are in it, and need no other turn', () => {
+  const b = one()
+  b.open('pay')
+  const step = b.step('build', 'pay')
+  assert.equal(applyGiven(b.run, step, ++b.now), false)
+  b.act({ kind: 'say', id: 'n1', text: 'In blue', slice: 'pay' })
+  assert.ok(applyGiven(b.run, step, ++b.now))
+  assert.match(turnFor(b.run, step, folder('pay')).prompt, /> In blue/)
+  applyTurn(b.run, step, said(block('slice', { did: 'x' })), 0, ++b.now)
+  assert.equal(b.slice('pay').state, 'checking')
+  assert.equal(applyGiven(b.run, step, ++b.now), false, 'stale')
 })

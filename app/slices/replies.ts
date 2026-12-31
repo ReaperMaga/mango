@@ -3,11 +3,11 @@
  * reason the agent can act on (`why`, sent back once). Ids in the result are the run's own and always exist.
  */
 
-import type { Check, CommandProposal, Finding, PlanQuestion, Slice, SliceRun } from '../types/slices.ts'
+import type { Check, CommandProposal, Finding, PlanQuestion, RuleHint, Slice, SliceRun } from '../types/slices.ts'
 import type { StepKind } from './contract.ts'
 import { freeId, LIMITS } from './contract.ts'
 import {
-  breakCircles, canChangeCheck, CHECKS_EVER, checkOf, clean, commandOf, commandProblem, isObject, isSettled, line, listOf, makeId, openFindings, sliceOf, str,
+  breakCircles, canChangeCheck, CHECKS_EVER, checkOf, clean, commandOf, commandProblem, isObject, isSettled, line, listOf, makeId, openFindings, sliceOf, str, visible,
 } from './record.ts'
 
 /* ---------- finding the block ---------- */
@@ -263,7 +263,9 @@ function readSlices(v: unknown, at: string, checks: Names, names: Names, problem
     seen.add(key)
     const brief = readBrief(x.brief, `${at}[${i}].brief`, problems)
     if (!brief) problems.add(`\`${at}[${i}]\` (${called(x.id ?? title)}) needs a \`brief\` for its builder.`)
-    found.push({ raw: x, slice: { id: names.give(x.id, title), title, brief, checks: [], after: [] } })
+    // Only for the eye: no reply is sent back for want of it.
+    const brings = sentence(x.brings, LIMITS.brings)
+    found.push({ raw: x, slice: { id: names.give(x.id, title), title, ...(brings ? { brings } : {}), brief, checks: [], after: [] } })
   })
   // Slices may come after one that stands further down.
   for (const { raw, slice } of found) {
@@ -285,7 +287,7 @@ function atMost(n: number, max: number, what: string, problems: Problems): void 
 export type Read<T> = { ok: true; value: T } | { ok: false; why: string }
 
 export type PlannedCheck = Pick<Check, 'id' | 'text' | 'command' | 'already'>
-export type PlannedSlice = Pick<Slice, 'id' | 'title' | 'brief' | 'checks' | 'after'>
+export type PlannedSlice = Pick<Slice, 'id' | 'title' | 'brings' | 'brief' | 'checks' | 'after'>
 
 /** A whole plan (`mango-plan`). */
 export interface PlanReply {
@@ -325,19 +327,31 @@ export function readPlan(text: string, run: SliceRun): Read<PlanReply> {
   const setup = readCommand(v.setup, 'setup', problems)
   return result(problems, {
     title: sentence(v.title, LIMITS.title) || run.title || slices[0]?.title || '',
-    said: clean(plainly(v.summary), LIMITS.said), ...(answer ? { answer } : {}), setup, project: [...project], checks, slices, questions: readQuestions(v.questions),
+    said: clean(plainly(v.summary), LIMITS.said), ...(answer ? { answer } : {}), setup, project: [...project], checks, slices, questions: readQuestions(v.questions, run),
   })
 }
 
-/** Questions beyond the limit go: the plan stands on what it assumed anyway. */
-function readQuestions(v: unknown): PlanQuestion[] {
+const bare = (text: string): string => text.toLowerCase().replace(/[\s.,;:!?…]+$/u, '').replace(/\s+/gu, ' ')
+
+/**
+ * What the planner assumed, as the option that says the same: two rows with the same words would be asked otherwise. One that
+ * says more than an option ("Yes, but only for admins") is an answer of its own: the plan stands on all of it.
+ */
+const assumedOf = (said: string, options: readonly string[]): string => options.find(o => bare(o) === bare(said)) ?? said
+
+/**
+ * Questions beyond the limit go: the plan stands on what it assumed anyway. One that the last plan asked too keeps its id, and
+ * no other gets that: what the person picked there and has not sent yet would be the answer to this one.
+ */
+function readQuestions(v: unknown, run: SliceRun): PlanQuestion[] {
   const out: PlanQuestion[] = []
   for (const x of listOf(v)) {
     if (out.length >= LIMITS.questions) break
     const text = isObject(x) ? sentence(x.text, LIMITS.said) : ''
-    if (!isObject(x) || !text) continue
+    if (!isObject(x) || !text || out.some(q => q.text === text)) continue
     const options = [...new Set(listOf(x.options).map(o => sentence(o, LIMITS.checkText)).filter(Boolean))].slice(0, LIMITS.options)
-    out.push({ id: `q${out.length + 1}`, text, options, assumed: sentence(x.assumed, LIMITS.said) })
+    const id = run.plan?.questions.find(q => q.text === text)?.id ?? `q${out.length + 1}${run.plan ? `-${run.seq}` : ''}`
+    out.push({ id, text, options, assumed: assumedOf(sentence(x.assumed, LIMITS.said), options) })
   }
   return out
 }
@@ -398,9 +412,10 @@ export function readChange(text: string, run: SliceRun): Read<ChangeReply> {
     const id = isObject(x) ? str(x.id).trim() : ''
     if (!isObject(x) || !free(id)) return
     const title = sentence(x.title, LIMITS.title)
+    const brings = sentence(x.brings, LIMITS.brings)
     const brief = readBrief(x.brief, `slices.change[${i}].brief`, problems)
     changed.push({
-      id, ...(title ? { title } : {}), ...(brief ? { brief } : {}),
+      id, ...(title ? { title } : {}), ...(brings ? { brings } : {}), ...(brief ? { brief } : {}),
       ...(x.checks !== undefined ? { checks: references(x.checks, id, checkNames, 'check', problems) } : {}),
       ...(x.after !== undefined ? { after: references(x.after, id, sliceNames, 'slice', problems).filter(a => a !== id) } : {}),
     })
@@ -523,7 +538,13 @@ export function readReview(text: string, _run: SliceRun, slice: Slice): Read<Rev
 }
 
 /** The look at the whole result (`mango-last`). */
-export interface LastReply { said: string; checks: PlannedCheck[]; slices: PlannedSlice[] }
+export interface LastReply {
+  said: string
+  checks: PlannedCheck[]
+  slices: PlannedSlice[]
+  /** Rules for later reviews, when it suggests some. */
+  rules?: Pick<RuleHint, 'text' | 'why'>[]
+}
 export function readLast(text: string, run: SliceRun): Read<LastReply> {
   const block = readBlock(text, 'mango-last', ['summary', 'slices'])
   if (!block.ok) return block
@@ -538,5 +559,16 @@ export function readLast(text: string, run: SliceRun): Read<LastReply> {
   needBuilders(checks, slices.flatMap(s => s.checks), problems)
   atMost(slices.length, Math.min(LIMITS.lastSlices, LIMITS.slicesEver - run.slices.length), '`slices`', problems)
   atMost(run.checks.length + checks.length, CHECKS_EVER, 'checks in this run with yours', problems)
-  return result(problems, { said, checks, slices })
+  const rules = readRules(v.rules)
+  return result(problems, { said, checks, slices, ...(rules.length ? { rules } : {}) })
+}
+
+/** What cannot be a rule goes: nobody needs a suggestion so much that it is asked for again. One cut in the middle is none. */
+function readRules(v: unknown): NonNullable<LastReply['rules']> {
+  return listOf(v).flatMap((x) => {
+    const text = isObject(x) ? visible(plainly(x.text), 1e6).replace(/^[-*+#\s]+/, '') : ''
+    if (!isObject(x) || !text || text.length > LIMITS.rule) return []
+    const why = visible(plainly(x.why), LIMITS.checkText)
+    return [{ text, ...(why ? { why } : {}) }]
+  }).slice(0, LIMITS.hints)
 }

@@ -1,9 +1,10 @@
 import { formatLocale, t } from '~/i18n'
-import { lineOf, type Dot } from '~/slices/view'
+import { lineOf, needsOf, type Dot } from '~/slices/view'
 import { sliceWords } from '~/slices/words'
 import { runWords, type RunLookup } from '~/utils/runWords'
 import { openOrchestrator } from '~/composables/orchestratorWords'
 import { viewedRuns } from '~/composables/runWorkspace'
+import { showSliceNeeds } from '~/composables/slicesPage'
 import { useModels } from '~/stores/models'
 import { useOrchestrator } from '~/stores/orchestrator'
 import { useSlices } from '~/stores/slices'
@@ -127,12 +128,13 @@ function teamLine(run: Orchestration, now: number): RunLine {
 
 /* ---------- what can be done with it ---------- */
 
-/** Shows the run's page, with a slice's details beside it when one is named. */
+/** Shows the run's page: with a slice's details beside it when one is named, else with what needs the person in its box. */
 export function openRun(at: ProjectRun, slice?: string) {
   const { id, projectPath, archived } = at.run
   if (at.kind === 'slices') {
     if (archived) viewedRuns.set(projectPath, id)
     else viewedRuns.delete(projectPath)
+    if (!slice && needsOf(at.run, sliceAsking(at.run)).some(n => !n.quiet)) return showSliceNeeds(at.run)
     if (slice) useSlices().select(id, { slice })
   }
   openOrchestrator(projectPath)

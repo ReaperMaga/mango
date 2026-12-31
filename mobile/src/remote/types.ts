@@ -193,6 +193,8 @@ export interface RemoteBackend {
    */
   gitOperation(projectPath: string): Promise<StoppedOperation | null>
   projectFile(projectPath: string, tool: import('./workspace').FileTool): Promise<import('./workspace').FileResult>
+  /** The project's review rules (`REVIEW.md`), read, or saved in place of the version they were read as. */
+  reviewRules(projectPath: string, save?: import('./workspace').RulesSave): Promise<import('./workspace').RulesFile>
   forward(projectPath: string, port: number, handlers: import('@/ssh/types').ExecHandlers): Promise<import('@/ssh/types').ExecProcess>
   terminal(projectPath: string, handlers: import('@/ssh/types').ExecHandlers, setup?: import('./sessions').Setup): Promise<import('@/ssh/types').ExecProcess>
   gitState(projectPath: string): Promise<GitState>
