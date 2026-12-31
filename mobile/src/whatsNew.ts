@@ -67,6 +67,36 @@ const changes070: readonly WhatsNewItem[] = [
 /** Newest first. Add the entry when `expo.version` goes up: a test fails until the current version has one. */
 export const RELEASES: readonly PhoneRelease[] = [
   {
+    version: '0.12.0',
+    items: [
+      { kind: 'new', text: [
+        'Mission Control groups chats and runs by project.',
+        'Mission Control gruppiert Chats und Läufe nach Projekt.',
+        'В Mission Control чаты и запуски сгруппированы по проектам.',
+      ] },
+      { kind: 'fix', text: [
+        'Returning to Mango keeps working connections open.',
+        'Wenn du zu Mango zurückkehrst, bleiben funktionierende Verbindungen offen.',
+        'При возвращении в Mango активные соединения сохраняются.',
+      ] },
+      { kind: 'new', text: [
+        'Mango asks the computer to stay awake while any chat is working.',
+        'Solange ein Chat arbeitet, bittet Mango den Rechner, wach zu bleiben.',
+        'Пока хотя бы один чат работает, Mango просит компьютер не переходить в спящий режим.',
+      ] },
+      { kind: 'fix', text: [
+        'Codex pictures saved in your environment now appear in chat.',
+        'Bilder, die Codex in deiner Umgebung speichert, erscheinen jetzt im Chat.',
+        'Изображения, которые Codex сохраняет в окружении, теперь видны в чате.',
+      ] },
+      { kind: 'fix', text: [
+        'Tap a tool preview to open the original picture or animated GIF when available.',
+        'Tippe auf die Vorschau eines Werkzeugs, um das Originalbild oder animierte GIF zu öffnen, sofern verfügbar.',
+        'Нажмите на миниатюру в результате инструмента, чтобы открыть исходное изображение или анимированный GIF, если файл доступен.',
+      ] },
+    ],
+  },
+  {
     version: '0.11.0',
     items: [
       { kind: 'new', text: [
