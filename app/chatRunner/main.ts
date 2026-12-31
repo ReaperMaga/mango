@@ -137,7 +137,34 @@ let by = ''
 let said: () => void = () => {}
 const goodbye = new Promise<void>(resolve => (said = resolve))
 
+// Keep the lock tied to a private pipe. Even if the runner dies, EOF ends cat and releases
+// the lock. A missing logind or denied permission must never prevent a turn from starting.
+let inhibitor: ChildProcess | undefined
+function inhibit(what: 'sleep' | 'idle') {
+  try {
+    const child = spawn('systemd-inhibit', [
+      '--no-ask-password', `--what=${what}`, '--who=Mango', '--why=An agent is working', '/bin/cat',
+    ], { stdio: ['pipe', 'ignore', 'ignore'] })
+    inhibitor = child
+    child.on('error', () => {})
+    child.stdin.on('error', () => {})
+    child.once('close', (code) => {
+      if (inhibitor !== child) return
+      inhibitor = undefined
+      // An SSH session can often block automatic idle actions even if sleep needs authorization.
+      if (what === 'sleep' && code === 1) inhibit('idle')
+    })
+  } catch { /* optional on hosts without systemd */ }
+}
+
 const runner = createRunner({
+  working(active) {
+    if (active) inhibit('sleep')
+    else {
+      inhibitor?.stdin?.end()
+      inhibitor = undefined
+    }
+  },
   // Straight to the file, whole: what is written is there for whoever attaches, even if this process is killed next.
   write(line) {
     const bytes = Buffer.from(`${line}\n`)

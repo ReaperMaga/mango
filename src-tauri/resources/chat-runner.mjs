@@ -1,4 +1,4 @@
-// Built from app/ by `pnpm runner:build`. Do not edit. 683d893c278031a60753cdba8ca080e1
+// Built from app/ by `pnpm runner:build`. Do not edit. 96f0efc15f05c6f0f13f63588d5233ba
 // Sources: app/agents/claude.ts app/agents/codex.ts app/agents/codexErrors.ts app/agents/context.ts app/agents/mcp.ts app/agents/opencode.ts app/agents/questions.ts app/agents/workdir.ts app/chatRunner/main.ts app/chatRunner/runner.ts app/coordinator/providers.ts app/utils/approvalInspect.ts app/utils/approvalRules.ts app/utils/modelNames.ts app/utils/modelOrder.ts
 import { spawn } from "node:child_process";
 import { lstatSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync, writeSync } from "node:fs";
@@ -7148,10 +7148,18 @@ function createRunner(deps) {
 	const looking = /* @__PURE__ */ new Set();
 	let finish;
 	const finished = new Promise((resolve) => finish = resolve);
-	const say = (line) => deps.write(JSON.stringify({
-		i: ++i,
-		...line
-	}));
+	let working = false;
+	const say = (line) => {
+		const active = begun && !ended && (tasks.size > 0 || !idle && !asked.size);
+		if (active !== working) {
+			working = active;
+			deps.working?.(active);
+		}
+		deps.write(JSON.stringify({
+			i: ++i,
+			...line
+		}));
+	};
 	const emit = (e) => {
 		if (ended) return;
 		switch (e.type) {
@@ -7495,7 +7503,38 @@ function inside(root, rel) {
 var by = "";
 var said = () => {};
 var goodbye = new Promise((resolve) => said = resolve);
+var inhibitor;
+function inhibit(what) {
+	try {
+		const child = spawn("systemd-inhibit", [
+			"--no-ask-password",
+			`--what=${what}`,
+			"--who=Mango",
+			"--why=An agent is working",
+			"/bin/cat"
+		], { stdio: [
+			"pipe",
+			"ignore",
+			"ignore"
+		] });
+		inhibitor = child;
+		child.on("error", () => {});
+		child.stdin.on("error", () => {});
+		child.once("close", (code) => {
+			if (inhibitor !== child) return;
+			inhibitor = void 0;
+			if (what === "sleep" && code === 1) inhibit("idle");
+		});
+	} catch {}
+}
 var runner = createRunner({
+	working(active) {
+		if (active) inhibit("sleep");
+		else {
+			inhibitor?.stdin?.end();
+			inhibitor = void 0;
+		}
+	},
 	write(line) {
 		const bytes = Buffer.from(`${line}\n`);
 		let at = 0;

@@ -23,6 +23,8 @@ export interface RunnerDeps {
   inside(root: string, paths: string[]): (boolean | null)[]
   /** The run has a turn from now on: `device` has it. */
   began(device: string): void
+  /** A turn can run without a connected device. Let the host sleep while waiting for the person. */
+  working?(active: boolean): void
   /** The person's device saved the turn's end. */
   bye(): void
 }
@@ -62,7 +64,15 @@ export function createRunner(deps: RunnerDeps): Runner {
   let finish!: () => void
   const finished = new Promise<void>(resolve => (finish = resolve))
 
-  const say = (line: Said) => deps.write(JSON.stringify({ i: ++i, ...line }))
+  let working = false
+  const say = (line: Said) => {
+    const active = begun && !ended && (tasks.size > 0 || (!idle && !asked.size))
+    if (active !== working) {
+      working = active
+      deps.working?.(active)
+    }
+    deps.write(JSON.stringify({ i: ++i, ...line }))
+  }
 
   const emit = (e: AgentEvent) => {
     if (ended) return

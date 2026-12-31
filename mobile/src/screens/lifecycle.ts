@@ -22,7 +22,7 @@ import { createCatchUp, watchNetwork, type NetworkSnapshot, type NetworkSource }
 /**
  * The app's life around its data: read the saved environments and chats once, save before iOS
  * suspends the app, and catch up when it comes back or the network does. Connections die while
- * the app is in the background or the network changes, so catching up drops them
+ * the app is in the background or the network changes, so a network change drops them
  * (`backend.reset`): agent runs in environments keep working there and attach again
  * (`backend.reconnectNow`), and what other computers wrote is pulled, what is pending here sent.
  * A dictation in progress stops on the way out.
@@ -64,7 +64,7 @@ export async function refreshAll(): Promise<void> {
 }
 
 /**
- * Make every connection anew and catch up: on the way back from the background, and when the
+ * Catch up on the way back from the background, keeping healthy connections. Reset when the
  * network returns or changes interface. Offline, only the dead connections are dropped.
  */
 export const catchUp = createCatchUp({
@@ -77,8 +77,8 @@ export const catchUp = createCatchUp({
 })
 
 /** Catch up, then read again the pull requests, releases and check logs that failed while the network was gone. */
-function catchUpAndRetry(): Promise<void> {
-  return catchUp().then(() => {
+function catchUpAndRetry(reason: 'foreground' | 'network'): Promise<void> {
+  return catchUp(reason).then(() => {
     if (useNetwork.getState().online === false) return
     // Whether this phone is still signed in at its Mango Cloud; a waiting sign-in asks by itself.
     void useServer.getState().look()
@@ -154,7 +154,7 @@ export function useAppLifecycle() {
         useServer.getState().resume()
         void (async () => {
           await startApp()
-          await catchUpAndRetry()
+          await catchUpAndRetry('foreground')
         })()
       }
     })
@@ -167,6 +167,6 @@ export function useNetworkWatch() {
   useEffect(() => watchNetwork(
     systemNetwork,
     s => useNetwork.getState().set(s.online, s.kind),
-    () => { void startApp().then(catchUpAndRetry) },
+    () => { void startApp().then(() => catchUpAndRetry('network')) },
   ), [])
 }

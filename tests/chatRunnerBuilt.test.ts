@@ -98,6 +98,13 @@ function place(): Place {
   writeFileSync(join(bin, 'fake.cjs'), FAKE)
   writeFileSync(join(bin, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${join(bin, 'fake.cjs')}"\n`)
   chmodSync(join(bin, 'claude'), 0o755)
+  // Observe the sleep lock without affecting the machine running the tests.
+  writeFileSync(join(bin, 'systemd-inhibit'), `#!/bin/sh
+echo "$@" >> "$HOME/locks"
+if [ -f "$HOME/deny-sleep" ] && [ "$2" = "--what=sleep" ]; then exit 1; fi
+cat >/dev/null
+echo released >> "$HOME/locks"
+`, { mode: 0o755 })
   const share = join(home, '.local/share/mango/chat')
   mkdirSync(share, { recursive: true })
   copyFileSync(at('resources/chat-runner.mjs'), join(share, 'runner-test.mjs'))
@@ -195,8 +202,12 @@ test('a chat\'s turn in its environment', opts, async (t) => {
         const first = follow(p, id('1'), 'c-1', { prompt: 'say:one until:left say:zwei-ü-🥭 say:three' })
         await until('the first words', () => first.text().includes('one'))
         first.drop()
+        const locks = join(p.home, 'locks')
+        await until('sleep inhibited while disconnected', () => existsSync(locks) && readFileSync(locks, 'utf8').includes('--what=sleep'))
+        assert.ok(!readFileSync(locks, 'utf8').includes('released'))
         p.go('left')
         await until('the end without us', () => readFileSync(join(dir, 'out'), 'utf8').includes('turn-end'))
+        await until('sleep allowed again', () => readFileSync(locks, 'utf8').includes('released'))
         assert.ok(existsSync(join(dir, 'keep')), 'nobody read the end yet')
         assert.equal(claim(p, id('1'), 'c-1'), 'mine')
         const second = follow(p, id('1'), 'c-1', first.cursor)
@@ -212,12 +223,32 @@ test('a chat\'s turn in its environment', opts, async (t) => {
       } finally { p.close() }
     }),
 
+    t.test('a waiting chat only releases its own lock while a second chat keeps running', async () => {
+      const p = place()
+      try {
+        const locks = join(p.home, 'locks')
+        const count = (word: string) => existsSync(locks) ? readFileSync(locks, 'utf8').split(word).length - 1 : 0
+        p.runs(id('working'))
+        p.runs(id('waiting'))
+        const working = follow(p, id('working'), 'c-1', { prompt: 'say:busy until:done say:finished' })
+        const waiting = follow(p, id('waiting'), 'c-1', { prompt: 'ask' })
+        await until('one chat waiting', () => waiting.events.some(e => e.type === 'approval') && working.text().includes('busy') && count('released') === 1)
+        assert.equal(count('--what=sleep'), 2)
+        p.go('done')
+        await until('last active chat finished', () => working.ended() && count('released') === 2)
+        assert.ok(!waiting.ended())
+        waiting.drop()
+      } finally { p.close() }
+    }),
+
     t.test('waits for an approval while nobody is there, and takes the answer from another device', async () => {
       const p = place()
       try {
         p.runs(id('2'))
         const desktop = follow(p, id('2'), 'c-1', { prompt: 'say:one ask' })
         await until('the approval', () => desktop.events.some(e => e.type === 'approval'))
+        const locks = join(p.home, 'locks')
+        await until('sleep allowed while waiting for approval', () => existsSync(locks) && readFileSync(locks, 'utf8').includes('released'))
         // Both are connected: the phone may not take it unasked, and the desktop lets go when it does.
         assert.equal(claim(p, id('2'), 'phone'), 'held')
         assert.equal(claim(p, id('2'), 'phone', true), 'mine')
@@ -239,9 +270,13 @@ test('a chat\'s turn in its environment', opts, async (t) => {
       const p = place()
       try {
         const out = () => readFileSync(join(p.runs(id('7')), 'out'), 'utf8')
+        writeFileSync(join(p.home, 'deny-sleep'), '')
         const f = follow(p, id('7'), 'c-1', { prompt: 'say:one until:left ask:date ask:whoami', allow: 'date' })
         await until('the first words', () => f.text().includes('one'))
         f.drop()
+        const locks = join(p.home, 'locks')
+        await until('idle lock when sleep was denied', () => existsSync(locks) && readFileSync(locks, 'utf8').includes('--what=idle'))
+        assert.ok(!readFileSync(locks, 'utf8').includes('released'))
         p.go('left')
         await until('the second question', () => out().includes('whoami'))
         assert.ok(out().includes('answer=allow'))

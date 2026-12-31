@@ -31,14 +31,17 @@ export interface CatchUpSteps {
 }
 
 /**
- * One catch-up at a time: drop connections, reattach runs, then check, pull and push. A call
- * while one runs makes one more run after it (the network may have changed again meanwhile).
+ * Keep live SSH channels on foreground. A real network change takes priority over a foreground call
+ * when several requests arrive during the same catch-up.
  */
-export function createCatchUp(steps: CatchUpSteps): () => Promise<void> {
+export function createCatchUp(steps: CatchUpSteps) {
   let running: Promise<void> | null = null
   let again = false
+  let reset = false
   const once = async () => {
-    await steps.reset().catch(() => {})
+    const drop = reset || steps.online() === false
+    reset = false
+    if (drop) await steps.reset().catch(() => {})
     steps.reconnectNow()
     if (steps.online() === false) return
     await Promise.all([
@@ -47,7 +50,8 @@ export function createCatchUp(steps: CatchUpSteps): () => Promise<void> {
       steps.flushRemoteChats().catch(() => {}),
     ])
   }
-  return function catchUp() {
+  return function catchUp(trigger: 'foreground' | 'network' = 'network'): Promise<void> {
+    if (trigger === 'network') reset = true
     if (running) {
       again = true
       return running
