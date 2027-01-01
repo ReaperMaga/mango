@@ -2,6 +2,12 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.75.1
+
+### Fixes
+
+- Switch projects when opening a run that needs you.
+
 ## 0.75.0
 
 ### Orchestrator
