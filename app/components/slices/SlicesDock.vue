@@ -21,7 +21,7 @@ const emit = defineEmits<{ about: [slice: string] }>()
 const slices = useSlices()
 const ws = useWorkspace()
 const { t, question: words, placeholder: hint, whom, button, ago } = useSliceWords(() => props.run.projectPath)
-const { page, openSlice, open, go, keepRule, tryTo } = useSliceActs(() => props.run)
+const { page, openSlice, embedded, open, go, keepRule, tryTo } = useSliceActs(() => props.run)
 const busy = computed(() => slices.busy[props.run.id])
 
 /* ---------- the question ---------- */
@@ -39,8 +39,11 @@ const writing = computed(() => !!page.value.text.trim() || (!!page.value.files.l
 /** Dictating, or writing down what was said. */
 const speaking = ref(false)
 /* From the first letter on, or the first word that is spoken, they have somebody they are for, and only the person takes them elsewhere. */
-watch(() => [writing.value || speaking.value, openSlice.value, page.value.wrong] as const, ([on, open, wrong]) => {
+// A change of layout (for example, switching to List) can hide a selection without changing it.
+// Only an actual selection change may take an existing draft to another slice.
+watch([() => writing.value || speaking.value, () => slices.selected[props.run.id]?.slice ?? null, () => page.value.wrong], ([on, selected, wrong], [was, before]) => {
   if (on && !page.value.meant) page.value.at = question.value?.key ?? null
+  const open = was && before !== selected ? selected : page.value.meant ? page.value.meant.open : openSlice.value
   page.value.meant = on ? meantFor(props.run, all.value, { at: page.value.at, open, wrong }, page.value.meant) : null
 }, { immediate: true, flush: 'sync' })
 /* The check they wanted to say something about is settled, or gone. */
@@ -131,7 +134,14 @@ function came() {
   inBox.value = true
 }
 const left = (e: FocusEvent) => { inBox.value = !!foot.value?.contains(e.relatedTarget as Node | null) }
-const placeholder = computed(() => hint(props.run, typed.value, question.value))
+const placeholder = computed(() => {
+  // Keep the recipient visible in a narrow inspector. Specific instructions for an answer still take precedence.
+  if (embedded.value && (!question.value || question.value.what.code === 'paused')) {
+    if (typed.value.to === 'slice') return t('slices.map.messageBuilder')
+    if (typed.value.to === 'run') return t('slices.map.messagePlanner')
+  }
+  return hint(props.run, typed.value, question.value)
+})
 const sending = ref(false)
 let turned = 0
 watch(() => JSON.stringify(typed.value), () => { if (writing.value) turned = performance.now() })
@@ -239,6 +249,11 @@ const error = computed(() => page.value.error || slices.trouble[props.run.id])
 .qu__c .m-row > :first-child { padding: 6px 0; overflow-wrap: anywhere; }
 .qu__c svg { color: var(--accent-ink); }
 .qu__a { margin-left: 8px; }
+@container box (max-width: 360px) {
+  .qu { padding: 11px; }
+  .qu__h { gap: var(--space-2); }
+  .dk__to, .dk__error { padding-inline: 11px; white-space: normal; overflow-wrap: anywhere; }
+}
 
 /* The button beside "Looks right" stands on the box's own ground. */
 .dk :deep(.sc__answers .btn--secondary) { border-color: var(--line-strong); }

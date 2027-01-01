@@ -201,6 +201,8 @@ export interface Meant {
   typed: Typed
   /** Whom it was for at first. */
   first: Typed
+  /** A direct reply stays with the asking builder even if its slice was already selected. */
+  reply?: true
   /** Where the page was then: the slice beside it, and the check something is wrong with. */
   open: string | null
   wrong: string | null
@@ -255,9 +257,12 @@ export function boxOf(run: SliceRun, questions: readonly Question[], { at = null
 export function meantFor(run: SliceRun, questions: readonly Question[], place: Place, was: Meant | null = null): Meant {
   const { open = null, wrong = null } = place
   const to = (typed: Typed): Meant => ({ typed, first: was?.first ?? typed, open, wrong })
-  if (!was || (wrong !== null && wrong !== was.wrong)) return to(boxOf(run, questions, place).typed)
+  if (!was || (wrong !== null && wrong !== was.wrong)) {
+    const box = boxOf(run, questions, place)
+    return box.question?.typed.to === 'slice' ? { ...to(box.typed), reply: true } : to(box.typed)
+  }
   const typed = stillFor(run, questions, was.typed)
-  const free = typed.to === 'run' || (typed.to === 'slice' && typed.slice === was.open)
+  const free = !was.reply && (typed.to === 'run' || (typed.to === 'slice' && typed.slice === was.open))
   // A slice that is gone from the plan was not shut by the person.
   const went = open !== was.open && (open !== null || !!sliceOf(run, was.open ?? undefined))
   return free && went ? to(typedTo(run, null, open)) : { ...was, open, wrong }

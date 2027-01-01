@@ -4,7 +4,7 @@ import { sliceWords } from '~/slices/words'
 import { runWords, type RunLookup } from '~/utils/runWords'
 import { openOrchestrator } from '~/composables/orchestratorWords'
 import { viewedRuns } from '~/composables/runWorkspace'
-import { showSliceNeeds } from '~/composables/slicesPage'
+import { showSliceNeeds, showsSliceMap, slicePage } from '~/composables/slicesPage'
 import { useModels } from '~/stores/models'
 import { useOrchestrator } from '~/stores/orchestrator'
 import { useSlices } from '~/stores/slices'
@@ -138,7 +138,10 @@ export function openRun(at: ProjectRun, slice?: string) {
     if (slice) useSlices().select(id, { slice })
   }
   openOrchestrator(projectPath)
-  if (slice) useWorkspace().openTool('run')
+  if (slice) {
+    if (at.kind === 'slices' && showsSliceMap(at.run)) slicePage(id).inspect = true
+    else useWorkspace().openTool('run')
+  }
 }
 
 /** Rejects with a sentence when it could not be done. The earlier kind says that on its page, and its promises last as long as the work. */

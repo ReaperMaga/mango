@@ -4,7 +4,7 @@ import type { Choice, SliceRun } from '~/types/slices'
 import { answersOf, questionsOf, type Meant } from '~/slices/questions'
 import { mendable } from '~/slices/record'
 import { sliceWords } from '~/slices/words'
-import { landedOn, type Button, type Do } from '~/slices/view'
+import { landedOn, stageOf, type Button, type Do } from '~/slices/view'
 import { formatLocale } from '~/i18n'
 import { effortName } from '~/utils/effort'
 import { addReviewRule } from '~/composables/reviewRules'
@@ -53,6 +53,8 @@ function newPage() {
     focus: false,
     /** The plan is being changed by hand, in the list's place. */
     byHand: false,
+    /** In a narrow map the details take the place of the graph only on request. */
+    inspect: false,
     /** The person's note whose answer was closed. */
     closed: '',
     error: '',
@@ -60,7 +62,13 @@ function newPage() {
 }
 export type SlicePage = ReturnType<typeof newPage>
 /** How runs are looked at while they are built: remembered in this window, for every run. */
-export const slicesView = reactive({ look: 'list' as 'list' | 'office' })
+export const slicesView = reactive({ look: 'map' as 'map' | 'list' | 'office' })
+/** Planning stays in the editable list. There are no desks to visit once a run is over. */
+export function showsSliceMap(run: SliceRun): boolean {
+  const stage = stageOf(run)
+  if (!run.slices.length || slicesView.look === 'list') return false
+  return stage === 'done' || (stage === 'build' && (slicesView.look === 'map' || !!run.archived))
+}
 const pages = new Map<string, SlicePage>()
 export function slicePage(id: string): SlicePage {
   let page = pages.get(id)
@@ -78,9 +86,13 @@ const CHECK = 'check:'
 export function showSliceNeeds(run: SliceRun, slice?: string): void {
   const slices = useSlices()
   const page = slicePage(run.id)
-  if (slices.selected[run.id]?.slice !== slice) slices.select(run.id, null)
   page.wrong = null
   const all = questionsOf(run, { asking: sliceAsking(run), picked: page.picked })
+  if (showsSliceMap(run)) {
+    const target = slice ?? all[0]?.slice
+    slices.select(run.id, target ? { slice: target } : null)
+    page.inspect = false
+  } else if (slices.selected[run.id]?.slice !== slice) slices.select(run.id, null)
   // Over words that are written already it is only shown when somebody goes there.
   page.at = ((slice && all.find(q => q.slice === slice)) || (page.meant ? all[0] : undefined))?.key ?? null
   page.focus = true
@@ -102,25 +114,29 @@ export function useSliceActs(run: () => SliceRun) {
 
   /** The Run tab is in front, and about this run. */
   const beside = computed(() => ws.toolPanel === 'run' && !ws.focusMode && ws.activeProjectPath === run().projectPath)
+  // The map hosts the same inspector as the Run window. Never open a second copy.
+  const embedded = computed(() => showsSliceMap(run()) && !beside.value)
   /** What was chosen, while that is still in the run. */
   const chosen = computed(() => {
-    const at = beside.value ? slices.selected[run().id] : undefined
+    const at = beside.value || embedded.value ? slices.selected[run().id] : undefined
     return { slice: run().slices.find(s => s.id === at?.slice)?.id, check: run().checks.find(c => c.id === at?.check)?.id, events: at?.events }
   })
   /** The slice that is open, also behind one of its checks. */
   const openSlice = computed(() => chosen.value.slice ?? null)
-  /** What the Run tab shows, as `open` takes it. */
-  const step = computed(() => (chosen.value.check ? CHECK + chosen.value.check : chosen.value.slice ?? (chosen.value.events ? 'events' : 'run')))
-  /** Shows a slice (its id), a check (`check:<id>`, on top of the slice that is open), the whole `run` or its `events`. */
+  /** Colons distinguish the panels from valid slice ids such as "events" and "run". */
+  const step = computed(() => (chosen.value.check ? CHECK + chosen.value.check : chosen.value.slice ?? (chosen.value.events ? ':events' : ':run')))
+  /** A check opens on top of the selected slice, keeping its builder as the recipient. */
   function open(to: string) {
     slices.select(run().id, to.startsWith(CHECK) ? { ...(openSlice.value ? { slice: openSlice.value } : {}), check: to.slice(CHECK.length) }
-      : to === 'events' ? { events: true } : to === 'run' ? null : { slice: to })
-    ws.openTool('run')
+      : to === ':events' ? { events: true } : to === ':run' ? null : { slice: to })
+    if (embedded.value) page.value.inspect = true
+    else ws.openTool('run')
     page.value.at = null
     page.value.error = ''
   }
   function close() {
     slices.select(run().id, null)
+    page.value.inspect = false
     if (beside.value) ws.closeTool()
   }
 
@@ -167,7 +183,7 @@ export function useSliceActs(run: () => SliceRun) {
         else open(what.to.slice)
         write()
         return true
-      case 'open': open(what.step); return true
+      case 'open': open(what.whole ? ':run' : what.step); return true
       case 'chat': {
         const chat = run().chats[what.who]
         if (!chat || !threads.byId(chat)) return false
@@ -185,7 +201,6 @@ export function useSliceActs(run: () => SliceRun) {
       }
       case 'edit':
         page.value.byHand = true
-        slicesView.look = 'list'
         showPage()
         return true
       case 'commits': {
@@ -233,5 +248,5 @@ export function useSliceActs(run: () => SliceRun) {
 
   const showNeeds = (slice?: string) => showSliceNeeds(run(), slice)
   const items = (buttons: Button[]) => buttons.map(b => ({ label: words.button(b), danger: b.label === 'drop' || b.label === 'undo', onSelect: () => { void go(b.does) } }))
-  return { page, step, openSlice, open, close, go, keepRule, showNeeds, tryTo, items }
+  return { page, step, openSlice, embedded, open, close, go, keepRule, showNeeds, tryTo, items }
 }

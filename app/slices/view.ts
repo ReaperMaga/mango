@@ -316,8 +316,8 @@ export type Do =
   | { do: 'chat'; who: string }
   | { do: 'resume' | 'changes' }
   | { do: 'signin'; agent: AgentId }
-  /** Shows a slice, a check (`check:<id>`) or the whole run (`run`) beside the page. */
-  | { do: 'open'; step: string }
+  /** Shows a slice, a check (`check:<id>`) or the whole run. "run" itself is also a valid slice id. */
+  | { do: 'open'; step: string; whole?: true }
   /** The plan by hand; the commits of the run in the Git log; what was picked goes to the planner. */
   | { do: 'edit' | 'commits' | 'answers' }
   /** One more slice puts right what was left (`mend`, named with `mendTitle`). */

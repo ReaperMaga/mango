@@ -489,6 +489,10 @@ test('questions in words: what leads somewhere, what somebody else said, and one
   assert.deepEqual(asked(runs.aside, 'ru')[1], 'В «Charge a saved card» после 1 проверки ещё есть 2 проблемы.')
   assert.deepEqual(asked(runs.checks)[1], '“Charge a saved card” still fails its tests after 4 tries.')
   assert.deepEqual(words('en').question(questionsOf(runs.aside)[0]!, NOW).said[1], { link: '2 problems', does: { do: 'open', step: 'charge' } })
+  const namedRun = { ...runs.aside, slices: runs.aside.slices.map(s => s.id === 'charge' ? { ...s, id: 'run' } : s) }
+  assert.deepEqual(words('en').question(questionsOf(namedRun)[0]!, NOW).said[1], { link: '2 problems', does: { do: 'open', step: 'run' } })
+  const finish = words('en').question(questionsOf({ ...runs.branch, leftAt: NOW })[0]!, NOW)
+  assert.ok(finish.said.some(p => typeof p !== 'string' && 'link' in p && p.does.do === 'open' && p.does.whole))
   assert.deepEqual(words('en').question(questionsOf(LOOKS.fails)[0]!, NOW).said[1], { link: 'does not pass its test', does: { do: 'open', step: 'check:double' } })
   assert.deepEqual(asked({ ...runs.branch, leftAt: NOW }, 'en', { unpushed: true }), ['Done, but not all of it is proven', `${runs.branch.last!.said} 1 thing is not proven. 5 commits on feat/card-payments, not pushed yet.`, undefined])
   assert.deepEqual(asked({ ...runs.building, status: 'waiting', rest: { reason: 'failed', at: NOW, detail: 'It broke.' } }), ['Try again?', 'The agent broke off several times.', 'It broke.'])
