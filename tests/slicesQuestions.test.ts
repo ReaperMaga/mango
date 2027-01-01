@@ -320,6 +320,15 @@ test('an answer stays with what it answers, for as long as that takes one', () =
   assert.equal(page(rule).type().since({ ...rule, hints: [{ ...rule.hints[0]!, answer: 'yes' }, rule.hints[1]!] }).shows, '- run told', 'never the wording of another rule')
 })
 
+test('opening another node keeps an answer with the asking builder, even when its node was already open', () => {
+  const p = page(stuck('findings'), { open: 'charge' }).type()
+  assert.equal(p.shows, 'charge slice charge')
+  assert.equal(p.go({ open: 'receipt' }).shows, '- slice charge told')
+  assert.equal(p.go({ open: 'charge' }).shows, 'charge slice charge')
+  assert.equal(p.since(runs.building).go({ open: null }).shows, '- slice charge told')
+  assert.equal(p.since(withSlice(runs.building, 'charge', { state: 'merged' })).shows, '- run charge told')
+})
+
 test('where the person goes, words that answer nothing go along', () => {
   const p = page(runs.building).type()
   assert.equal(p.go({ open: 'charge' }).shows, '- slice charge told')
