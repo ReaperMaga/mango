@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ArrowLeft } from 'lucide-vue-next'
 import type { MenuItem } from '~/types/ui'
 import type { SliceRun } from '~/types/slices'
 import { questionAt, questionsOf } from '~/slices/questions'
@@ -10,10 +11,7 @@ import { useSlices } from '~/stores/slices'
 import { useThreads } from '~/stores/threads'
 import { useNow } from '~/utils/time'
 
-/**
- * A run in its tab: its slices as a list, and one box at the foot that asks what there is to ask, one thing at a time. Everything
- * else is a click away: a slice beside the page, the rest in the menu.
- */
+/** The plan is read and edited as a list. During the build the map shares one inspector and one composer with the other views. */
 const props = defineProps<{ run: SliceRun; active: boolean }>()
 const emit = defineEmits<{ history: []; back: [] }>()
 const threads = useThreads()
@@ -22,7 +20,7 @@ const orch = useOrchestrator()
 /** The one clock of the page: every duration on it comes from here. */
 const now = useNow(1000)
 const { t, facts, question } = useSliceWords(() => props.run.projectPath)
-const { page, step, openSlice, open, close, go, tryTo } = useSliceActs(() => props.run)
+const { page, step, openSlice, embedded, open, close, go, tryTo } = useSliceActs(() => props.run)
 const asking = computed(() => sliceAsking(props.run))
 const stage = computed(() => stageOf(props.run))
 const busy = computed(() => slices.busy[props.run.id])
@@ -33,6 +31,8 @@ const line = computed(() => {
   return [way ? '' : facts(factsOf(props.run, now.value)), way].filter(Boolean).join('')
 })
 
+const canMap = computed(() => props.run.slices.length > 0 && (stage.value === 'build' || stage.value === 'done'))
+const map = computed(() => showsSliceMap(props.run))
 /** Only while it is built, and not of an earlier run: nobody works there. */
 const canOffice = computed(() => stage.value === 'build' && !props.run.archived)
 const office = computed(() => canOffice.value && slicesView.look === 'office')
@@ -43,13 +43,31 @@ watch(canEdit, (can) => { if (!can) page.value.byHand = false })
 
 const scroll = ref<HTMLElement>()
 const list = ref<{ show(slice: string): void }>()
+const graph = ref<{ show(slice: string): void; focus(slice: string | null): void }>()
+const inspector = ref<HTMLElement>()
+const back = ref<HTMLElement>()
+function reveal(id: string) {
+  if (map.value) graph.value?.show(id)
+  else list.value?.show(id)
+}
+function select(id: string) {
+  if (step.value === id && (!embedded.value || inspector.value?.offsetWidth)) close()
+  else open(id)
+}
+// In a narrow pane the two surfaces replace one another. Return to the same node so
+// the keyboard and Activity filter can follow it even after leaving the details.
+watch([() => page.value.inspect, openSlice], ([inspect], [was, previous]) => {
+  if (!props.active || !embedded.value || inspect === was) return
+  if (inspect && back.value?.offsetWidth) back.value.querySelector('button')?.focus()
+  if (!inspect && !inspector.value?.offsetWidth) graph.value?.focus(previous)
+}, { flush: 'post' })
 watch([stage, byHand], () => { if (scroll.value) scroll.value.scrollTop = 0 })
 
 /** Escape takes back the last thing: what they were about to say is wrong, then what is open beside the page. Never under words that are being written for it. */
 function escape(e: KeyboardEvent) {
   if (e.defaultPrevented || (e.target instanceof HTMLTextAreaElement && e.target.value)) return
   if (page.value.wrong !== null) page.value.wrong = null
-  else if (openSlice.value) close()
+  else if (openSlice.value || (embedded.value && page.value.inspect)) close()
   else return
   e.preventDefault()
   e.stopPropagation()
@@ -70,10 +88,12 @@ function pause() {
 }
 const earlier = computed(() => orch.archivedFor(props.run.projectPath).length + slices.earlier(props.run.projectPath).length)
 const menu = computed<MenuItem[]>(() => [
-  ...(props.run.events.length ? [{ label: t('slices.menu.happened'), onSelect: () => open('events') }] : []),
-  { label: t('slices.menu.whole'), onSelect: () => open('run') },
+  ...(props.run.events.length ? [{ label: t('slices.menu.happened'), onSelect: () => open(':events') }] : []),
+  { label: t('slices.menu.whole'), onSelect: () => open(':run') },
   { label: t('slices.rules.open'), onSelect: () => { rules.value = true } },
-  ...(canOffice.value ? [{ label: t(office.value ? 'slices.menu.list' : 'slices.menu.office'), onSelect: () => { slicesView.look = office.value ? 'list' : 'office' } }] : []),
+  ...(canMap.value && !map.value ? [{ label: t('slices.map.show'), onSelect: () => { slicesView.look = 'map' } }] : []),
+  ...(map.value || office.value ? [{ label: t('slices.menu.list'), onSelect: () => { slicesView.look = 'list' } }] : []),
+  ...(canOffice.value && !office.value ? [{ label: t('slices.menu.office'), onSelect: () => { slicesView.look = 'office' } }] : []),
   ...(canEdit.value ? [{ label: t(byHand.value ? 'slices.menu.list' : 'slices.menu.edit'), onSelect: () => { page.value.byHand = !page.value.byHand } }] : []),
   ...(threads.byId(props.run.chats[PLAN] ?? '') ? [{ label: t('slices.plannerChat'), onSelect: () => threads.show(props.run.chats[PLAN]!) }] : []),
   ...(props.run.settings.newBranch && landedOn(props.run) && (props.run.archived || props.run.status === 'done') ? [{ label: t('slices.pull'), onSelect: () => { void go({ do: 'pull' }) } }] : []),
@@ -83,9 +103,26 @@ const menu = computed<MenuItem[]>(() => [
   ...(props.run.status !== 'running' && !props.run.archived ? [{ label: t('slices.newGoal'), divider: true, onSelect: () => { void go({ do: 'new' }) } }] : []),
 ])
 
+const questions = computed(() => questionsOf(props.run, { asking: asking.value, picked: page.value.picked }))
+const needs = computed(() => questions.value.filter(q => q.what.code === 'need' ? !q.what.need.quiet : q.what.code === 'left' || q.what.code === 'rule'))
+// Show the evidence for the opening question. Never move a draft or follow a new question automatically.
+onMounted(() => {
+  const first = questions.value[0]
+  if (embedded.value && first?.slice && !slices.selected[props.run.id] && !page.value.meant && !page.value.wrong && !page.value.inspect) {
+    slices.select(props.run.id, { slice: first.slice })
+  }
+})
+function jumpToQuestion() {
+  const q = needs.value[0]
+  if (!q) return
+  page.value.wrong = null
+  open(q.slice ?? ':run')
+  page.value.at = q.key
+  page.value.focus = true
+}
 /* Heard, not seen: only what is asked. Numbers and commands never speak. */
 const heard = computed(() => {
-  const all = questionsOf(props.run, { asking: asking.value, picked: page.value.picked })
+  const all = questions.value
   const first = all[questionAt(all, null)]
   const says = first && question(first, 0)
   return says ? [says.title, plain(says.said)].filter(Boolean).join(' ') : ''
@@ -95,7 +132,10 @@ const heard = computed(() => {
 <template>
   <div class="sp" @keydown.esc="escape">
     <p class="sr-only" role="status" aria-live="polite">{{ heard }}</p>
-    <div ref="scroll" class="sp__b" :class="{ 'is-short': office }" tabindex="-1">
+    <SlicesMapHead v-if="map" :run="run" :asking="asking" :now="now" :needs="needs.length" @needs="jumpToQuestion" @pause="pause">
+      <OrchestratorMore ref="more" :items="menu" :label="t('slices.more')" />
+    </SlicesMapHead>
+    <div v-else ref="scroll" class="sp__b" :class="{ 'is-short': office }" tabindex="-1">
       <div class="m-col sp__c">
         <header class="sp__h">
           <div>
@@ -122,13 +162,43 @@ const heard = computed(() => {
       </div>
     </div>
     <SlicesOffice v-if="office" :run="run" :active="active" :asking="asking" :now="now" />
-    <div class="m-col sp__f"><SlicesEarlier v-if="run.archived" :run="run" @back="$emit('back')" /><SlicesDock v-else :run="run" :active="active" :asking="asking" :now="now" @about="list?.show($event)" /></div>
+    <div :class="map ? ['sp__map', { 'is-embedded': embedded, 'is-inspecting': embedded && page.inspect }] : 'm-col sp__f'">
+      <div v-if="map" class="sp__board">
+        <SlicesMap ref="graph" :run="run" :now="now" :asking="asking" :selected="openSlice" @select="select" />
+        <SlicesActivity :run="run" :now="now" :selected="openSlice" @select="open" @events="open(':events')" />
+      </div>
+      <div v-if="embedded" ref="inspector" class="sp__inspector">
+        <div ref="back" class="sp__back m-bar"><UiButton variant="ghost" size="sm" @click="page.inspect = false"><ArrowLeft />{{ t('slices.map.back') }}</UiButton></div>
+        <SlicesPanel :run="run" />
+      </div>
+      <div class="sp__dock">
+        <SlicesEarlier v-if="run.archived" :run="run" @back="$emit('back')" />
+        <SlicesDock v-else :run="run" :active="active" :asking="asking" :now="now" @about="reveal" />
+      </div>
+    </div>
     <SlicesRules :open="rules" :path="run.projectPath" @close="closeRules" />
   </div>
 </template>
 
 <style scoped>
-.sp { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.sp { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; container: run-page / size; }
+.sp__map { flex: 1; display: grid; min-height: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+.sp__board, .sp__inspector { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.sp__board { container: board / size; }
+.sp__inspector { container: tool / inline-size; }
+.sp__map .sp__dock { max-height: 60cqh; overflow: auto; padding: 8px 12px 12px; }
+.sp__map:not(.is-embedded) .sp__dock { border-top: 1px solid var(--line-soft); }
+.sp__back { display: none; }
+@container run-page (min-width: 660px) {
+  .sp__map.is-embedded { grid-template-columns: minmax(0, 1fr) clamp(300px, 31cqw, 416px); }
+  .is-embedded .sp__board { grid-row: 1 / -1; border-right: 1px solid var(--line-soft); }
+  .is-embedded .sp__dock { grid-column: 2; }
+}
+@container run-page (max-width: 659.99px) {
+  .sp__back { display: flex; }
+  .is-inspecting .sp__board, .sp__map:not(.is-inspecting) .sp__inspector { display: none; }
+  .sp__map .sp__dock { padding: 8px; max-height: 50cqh; }
+}
 /* A long list fades out over the box; the room under a short one is taller than that. */
 .sp__b { flex: 1; min-height: 0; overflow: auto; scroll-padding-bottom: 24px; scrollbar-gutter: stable both-edges; container: run / inline-size; outline: 0; mask-image: linear-gradient(to bottom, var(--fg) calc(100% - 20px), transparent); }
 .sp__b.is-short { flex: none; }

@@ -181,6 +181,10 @@ function key(e: KeyboardEvent) {
   .is-one > .sc__answers { grid-column: 1 / -1; min-height: 0; padding: 3px 9px 9px 23px; }
 }
 @container box (max-width: 400px) { .is-tall .m-comp__c { flex-wrap: wrap; justify-content: flex-end; height: auto; padding-bottom: 7px; } }
+@container box (max-width: 360px) {
+  .is-one .sc__box :deep(textarea) { padding-inline: 11px 4px; font-size: var(--text-sm); }
+  .is-one > .sc__answers { padding-left: 11px; }
+}
 .sc__files { padding: 12px 23px 0; }
 .sc__line { display: flex; align-items: center; gap: 8px; margin: 0; padding: 4px 11px 4px 23px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .sc.is-dropping { border-color: var(--focus-ring); }

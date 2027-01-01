@@ -7,20 +7,19 @@ import { useNow } from '~/utils/time'
 /** Beside a run's page: what was opened there (a slice, a check, what happened), else the run itself. */
 const props = defineProps<{ run: SliceRun }>()
 const { t } = useSliceWords(() => props.run.projectPath)
-const { page, open, close, openSlice, step } = useSliceActs(() => props.run)
+const { page, open, close, openSlice, step: at } = useSliceActs(() => props.run)
 const now = useNow(1000)
 const asking = computed(() => sliceAsking(props.run))
 /* What was opened may be gone from the plan: then the whole run is shown. */
-const check = computed(() => (step.value.startsWith('check:') ? checkDetail(props.run, step.value.slice('check:'.length), asking.value) : null))
-const slice = computed(() => (check.value ? null : sliceDetail(props.run, step.value, asking.value)))
+const check = computed(() => (at.value.startsWith('check:') ? checkDetail(props.run, at.value.slice('check:'.length), asking.value) : null))
+const slice = computed(() => (check.value ? null : sliceDetail(props.run, at.value, asking.value)))
 const whole = computed(() => (check.value || slice.value ? null : runDetail(props.run)))
-const at = computed(() => (check.value || slice.value || step.value === 'events' ? step.value : 'run'))
 
 /** A check opens on top of the slice that is open, or of the whole run: the way back, named after where it leads. */
 const under = computed(() => {
   if (!check.value) return null
   const s = props.run.slices.find(x => x.id === openSlice.value)
-  return s ? { step: s.id, title: s.title } : { step: 'run', title: t('slices.side.run') }
+  return s ? { step: s.id, title: s.title } : { step: ':run', title: t('slices.side.run') }
 })
 
 const body = ref<HTMLElement>()
@@ -67,8 +66,8 @@ function escape(e: KeyboardEvent) {
       <KeepAlive :max="8">
         <SlicesPanelCheck v-if="check" :key="at" :run="run" :check="check" :now="now" />
         <SlicesPanelSlice v-else-if="slice" :key="at" :run="run" :slice="slice" :now="now" />
-        <SlicesPanelEvents v-else-if="whole && at === 'events'" key="events" :run="run" :events="whole.events" :now="now" />
-        <SlicesPanelRun v-else-if="whole" key="run" :run="run" :detail="whole" :now="now" />
+        <SlicesPanelEvents v-else-if="whole && at === ':events'" :key="at" :run="run" :events="whole.events" :now="now" />
+        <SlicesPanelRun v-else-if="whole" :key="at" :run="run" :detail="whole" :now="now" />
       </KeepAlive>
     </div>
   </div>

@@ -196,12 +196,14 @@ export function sliceWords({ t, locale, model: called }: WordsOptions) {
   /** Two pieces of somebody's text as sentences, one after the other. */
   const sentences = (...texts: string[]): string => texts.map(x => x.trim()).filter(Boolean).map((x, i, all) => (i < all.length - 1 && !/[.!?…:。]$/.test(x) ? `${x}.` : x)).join(' ')
 
+  const details = (id?: string): Do => id ? { do: 'open', step: id } : { do: 'open', step: 'run', whole: true }
+
   /** What a need asks: its question, and what it is about in one sentence. What somebody else said about it is `detail`. */
   function needAsks({ need: n, problems, reviews }: Extract<Question['what'], { code: 'need' }>, now: number): { title: string; said: Said; detail?: string } {
     const w = n.what
     const title = n.title ?? ''
     const ask = (key: string, said: Said, detail?: string) => ({ title: t(`slices.q.${key}`), said, ...(detail ? { detail } : {}) })
-    const slice: Do = { do: 'open', step: n.slice ?? 'run' }
+    const slice = details(n.slice)
     switch (w.code) {
       case 'asks': return ask('asks', [n.title ? t('slices.q.asksSlice', { title }) : t(w.who === 'last' ? 'slices.q.asksLast' : 'slices.q.asksPlanner')])
       case 'failed': return ask('again', [t(w.built ? 'slices.q.failedLater' : 'slices.q.failed')], w.detail)
@@ -247,12 +249,12 @@ export function sliceWords({ t, locale, model: called }: WordsOptions) {
       case 'plan': return { title: t('slices.q.plan'), said: [w.said, ...(w.troubles ? [w.said ? ' ' : '', ...withLink('slices.q.troubles', { do: 'edit' }, { n: w.troubles }, w.troubles)] : [])].filter(p => p !== '') }
       case 'replan': return { title: t('slices.q.replan'), said: [t('slices.q.replanWhy')] }
       case 'empty': return { title: t('slices.q.nothing'), said: [t('slices.q.nothingWhy')] }
-      case 'left': return { title: t('slices.q.left'), said: withLink('slices.q.leftWhat', { do: 'open', step: w.slice ?? 'run' }, { n: w.n }, w.n) }
+      case 'left': return { title: t('slices.q.left'), said: withLink('slices.q.leftWhat', details(w.slice), { n: w.n }, w.n) }
       case 'rule': return { title: t('slices.q.rule'), said: [sentences(w.text, w.why)] }
       case 'done': {
         if (w.none) return { title: t('slices.q.doneNone'), said: [t('slices.q.doneNoneWhy')] }
         const commits = w.on ? withLink(unpushed ? 'slices.q.onUnpushed' : 'slices.q.on', { do: 'commits' }, { n: w.on.commits, branch: w.on.branch }, w.on.commits) : []
-        const open = w.open ? withLink('slices.q.notProven', { do: 'open', step: 'run' }, { n: w.open }, w.open) : []
+        const open = w.open ? withLink('slices.q.notProven', details(), { n: w.open }, w.open) : []
         const parts = [w.said ? [w.said] : [], open, commits].filter(p => p.length)
         return { title: t(w.open ? 'slices.q.doneOpen' : 'slices.q.done'), said: parts.flatMap((p, i): Said => (i ? [' ', ...p] : p)) }
       }
