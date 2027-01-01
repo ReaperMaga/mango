@@ -2,6 +2,18 @@
 
 All notable changes to Mango. Versions follow [semantic versioning](https://semver.org); installers for each version are on its [GitHub release](https://github.com/ReaperMaga/mango/releases).
 
+## 0.75.0
+
+### Orchestrator
+
+- Once building starts, [the page of a run](./guide/orchestrator#the-page-of-a-run) shows a map of its slices: which can run together and which wait for others. Drag and zoom it, or move between slices with the keyboard. The **…** menu still has the list and the Office.
+- Click a slice to see its details beside the map. **Overview** has its problems, checks and dependencies, **Files** opens its changes, and **Chat** shows the latest replies.
+- **Activity** under the map shows the latest events, for the whole run or only for the slice you opened.
+
+### Fixes
+
+- An answer you are typing stays with the builder that asked, also when you open another slice before you send it.
+
 ## 0.74.0
 
 ### Orchestrator
