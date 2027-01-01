@@ -2,8 +2,8 @@
 
 The Orchestrator builds something too big for one chat. You say what you want to have at the end, and an agent writes a plan of small slices. Each slice is built by one agent in its own copy of the project, tested by Mango and read by a second model. Only then does it land on your branch.
 
-![A run being built: a list of five slices, one done and two at work, with one box below. The Run tool window shows the problems the review found in the open slice](/orchestrator-run-dark.png){.dark-only}
-![A run being built: a list of five slices, one done and two at work, with one box below. The Run tool window shows the problems the review found in the open slice](/orchestrator-run-light.png){.light-only}
+![Map of five slices with two in progress. Activity appears below and the selected slice shows two review findings on the right.](/orchestrator-run-dark.png){.dark-only}
+![Map of five slices with two in progress. Activity appears below and the selected slice shows two review findings on the right.](/orchestrator-run-light.png){.light-only}
 
 ## Start a run
 
@@ -21,7 +21,11 @@ Press **Plan**. If something is in the way, the page says what, with a button fo
 
 ## The page of a run
 
-The page is a list and one box. The list has the slices in the order of the plan. **Click a slice** to open it in the **Run** tool window: its problems, what must be true, and under **More** what is fixed already, its changed files, pictures and chats. **Details** there has the rest, such as what was done and what the builder was told. Click it again to close it.
+You review the plan as a list. Once building starts, the **Map** shows which slices can run together and which wait for others. Read it from left to right, or from top to bottom in a narrow pane. Point to a slice to highlight its connections. To explore a large plan, drag the background, zoom in or out, or choose **Fit map**.
+
+**Click a slice** to see its details beside the map. **Overview** shows the work, review findings, checks and dependencies. Choose a dependency to follow it back to its slice. **Files** opens the changes for a file. **Chat** shows the brief and recent replies, with links to the full conversations. Click the selected slice again to return to the whole run. In a narrow pane, use **Back to map**. If the **Run** tool window is open, it holds the details.
+
+**Activity** shows the latest events first. Click an event to see its slice or the full log. With a slice open, click **All slices** to follow just that slice. Click **Activity** to fold the log and give the map more room.
 
 **The box asks one question at a time.** Press a button or type your answer. If there are more, **1 of 2** stands beside the question; click it for the next one.
 
@@ -33,6 +37,7 @@ The **…** menu at the top right has the rest, each entry while it applies:
 
 - **What happened**: every step so far, the newest first.
 - **The whole run**: the goal, what must be true, what the reviews found and who works on it. You can change the models and **Slices at once** there; it counts from the next turn on.
+- **Show the list** keeps slices in plan order. **Show the map** brings back their connections.
 - **Review rules …**, **Show the office**, **Change the plan by hand**, **Open the planner’s chat**, **Open a pull request** and **Earlier runs**, and at the end **Stop now** or **New goal**.
 
 ## The plan
@@ -54,7 +59,7 @@ The run goes on by itself until it is done, except where [something needs you](#
 
 **The second model reviews every change.** Only a real problem stops a slice: the reviewer has to say what goes wrong because of it, and prove it. Small ones are kept for the end. From its second look on, the reviewer is shown what changed since the last one and what was found before. The builder fixes a problem or says why it is none, and the next review decides. If you know better, open the problem and press **Not a problem**.
 
-**Show the office** puts the planner, the builders and the reviewers at desks. Select a desk to see its slice. **Show the list** leads back.
+**Show the office** puts the planner, the builders and the reviewers at desks. Select a desk to see its slice. Use **…** to return to the map or the list.
 
 ![The Office of the same run: the planner, the builders at their slices and the reviewers, each at a desk](/orchestrator-office-dark.png){.dark-only}
 ![The Office of the same run: the planner, the builders at their slices and the reviewers, each at a desk](/orchestrator-office-light.png){.light-only}
@@ -63,7 +68,7 @@ You can go on working in the project. A run builds from commits, so apart from t
 
 ## When something needs you
 
-The slice says **Waiting for you**, the box asks, and the other slices go on. A notification tells you the question itself. **1 needs you** in the title bar opens the page with it.
+The map marks the slice **Needs you** and the other slices go on. Click **1 needs you** above the map to jump to the question, even when you’re looking at a different slice. The notification includes the question too.
 
 | What happened | The question | Buttons | What you type |
 | --- | --- | --- | --- |

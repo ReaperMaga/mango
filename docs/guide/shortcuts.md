@@ -84,7 +84,10 @@ In the menu of agents and models (the first button under the message box, and wh
 | <kbd>Esc</kbd> during recording or transcription | Discard the pending transcript and keep existing text and files |
 | <kbd>Enter</kbd> in the box | Plan the goal or send your words. <kbd>Shift</kbd> <kbd>Enter</kbd> starts a new line. **Send with** in Settings swaps the two |
 | <kbd>Esc</kbd> on the page (with nothing typed in the box) or in the **Run** tool window | Close the open slice |
-| <kbd>Esc</kbd> in the **Run** tool window, with a point that must be true open | Back to its slice or to the whole run |
+| <kbd>Esc</kbd> in the details of a check | Back to its slice or to the whole run |
+| Arrow keys / <kbd>Home</kbd> / <kbd>End</kbd> on the map | Move focus between slices or to the first or last one. <kbd>Enter</kbd> opens the focused slice |
+| <kbd>+</kbd> / <kbd>−</kbd> on the map | Zoom in or out. You can also hold <kbd>Ctrl</kbd> (⌘ on Mac) while scrolling |
+| <kbd>0</kbd> / <kbd>1</kbd> on the map | Fit the whole map / reset to 100% |
 | <kbd>Enter</kbd> / <kbd>Esc</kbd> while changing a line of the plan | Keep / discard the change |
 | <kbd>Ctrl</kbd> <kbd>Enter</kbd> in the [review rules](./orchestrator.md#review-rules) | Save them |
 | <kbd>Ctrl</kbd> <kbd>Enter</kbd> in the box of a [run with a team](./orchestrator-teams) | Send to the selected recipient. <kbd>Enter</kbd> starts a new line there |
