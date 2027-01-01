@@ -7,6 +7,7 @@ import { sliceWords } from '~/slices/words'
 import { landedOn, stageOf, type Button, type Do } from '~/slices/view'
 import { formatLocale } from '~/i18n'
 import { effortName } from '~/utils/effort'
+import { openOrchestrator } from '~/composables/orchestratorWords'
 import { addReviewRule } from '~/composables/reviewRules'
 import { call, openExternal } from '~/composables/useBackend'
 import { useFiles } from '~/stores/files'
@@ -16,7 +17,6 @@ import { useModels } from '~/stores/models'
 import { useSlices } from '~/stores/slices'
 import { useThreads } from '~/stores/threads'
 import { useWorkspace } from '~/stores/workspace'
-import { orchestratorTabId } from '~/utils/orchestratorTabs'
 
 /** A run's words in the interface language (`slices/words.ts`), and what a choice is called ("Opus 5.6", with its effort "Opus 5.6 · High"). */
 export function useSliceWords(where: () => string | null) {
@@ -96,7 +96,7 @@ export function showSliceNeeds(run: SliceRun, slice?: string): void {
   // Over words that are written already it is only shown when somebody goes there.
   page.at = ((slice && all.find(q => q.slice === slice)) || (page.meant ? all[0] : undefined))?.key ?? null
   page.focus = true
-  useThreads().show(orchestratorTabId(run.projectPath))
+  openOrchestrator(run.projectPath)
 }
 
 /** What was pressed and is on its way: starting a run's coordinator takes seconds, and pressed again it is still the same. */
@@ -161,7 +161,7 @@ export function useSliceActs(run: () => SliceRun) {
     try { return await tryTo(work) } finally { pressed.delete(key) }
   }
 
-  const showPage = () => threads.show(orchestratorTabId(run().projectPath))
+  const showPage = () => openOrchestrator(run().projectPath)
   function write() {
     page.value.at = null
     page.value.focus = true

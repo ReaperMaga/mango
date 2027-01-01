@@ -31,6 +31,8 @@ export interface Window {
   load<T>(path: string): Promise<T>
   owns: boolean
   open: string[]
+  activeProject?: string
+  shown?: { project?: string; tab: string }
   chats: Chat[]
   /** Turns its agents were given, and the runs it told the person about. */
   turns: string[]
@@ -46,7 +48,10 @@ const at = (id: string) => `globalThis.sliceWindows[${JSON.stringify(id)}]`
 /** Modules that are not the store's own, in the words of one window. */
 const STUBS: Record<string, (w: string) => string> = {
   '~/composables/notify': w => `export const notifySlices = r => { ${w}.told.push(r.status) }, notifyNeed = (r, n) => { ${w}.told.push(n.key) }`,
-  '~/composables/useBackend': w => `export const call = (...a) => ${w}.call(...a), isTauri = () => true, on = async () => {}`,
+  '~/composables/useBackend': w => `export const call = (...a) => ${w}.call(...a), isTauri = () => true, on = async () => {}, openExternal = () => {}`,
+  '~/composables/runWorkspace': () => 'export const viewedRuns = new Map()',
+  '~/stores/gitLog': () => 'export const useGitLog = () => ({})',
+  '~/utils/time': () => 'export const shortAgo = () => ""',
   '~/i18n': () => 'export const t = key => key, formatLocale = "en"',
   '~/agents': () => 'export const releaseAgents = async () => {}',
   '~/stores/agentCalls': () => 'export const useAgentCalls = () => ({ callable: () => [] })',
@@ -57,7 +62,12 @@ const STUBS: Record<string, (w: string) => string> = {
   '~/stores/providers': () => 'export const useProviders = () => ({ canRunIn: () => true })',
   '~/stores/threads': w => `export const useThreads = () => ${w}.threads, isBusy = c => c.status === 'running'`,
   '~/stores/windows': w => `export const useWindows = () => ({ owns: () => ${w}.owns })`,
-  '~/stores/workspace': w => `export const useWorkspace = () => ({ get openProjects() { return ${w}.open.map(path => ({ path })) }, agents: [], projectPrefs: {}, defaultMode: 'auto' })`,
+  '~/stores/workspace': w => `export const useWorkspace = () => ({
+    get openProjects() { return ${w}.open.map(path => ({ path })) },
+    get activeProjectPath() { return ${w}.activeProject },
+    setActiveProject(path) { ${w}.activeProject = path },
+    agents: [], projectPrefs: {}, defaultMode: 'auto'
+  })`,
   '~/utils/attachments': () => 'export const makeThumb = async () => undefined',
 }
 
@@ -128,6 +138,7 @@ export async function openWindow({ owns = true, open = [] as string[] } = {}): P
     },
     threads: {
       get threads() { return w.chats },
+      show(tab: string) { w.shown = { project: w.activeProject, tab } },
       byId, whenLoaded: async () => {}, defaultsFor: () => ({ agent: 'claude', model: 'opus', effort: null }),
       createTeamChat(projectPath: string, { run, persona }: { run: string; persona: string }) {
         const chat: Chat = { id: `t-${id}-${w.chats.length}`, projectPath, status: 'idle', team: { run, persona }, messages: [] }

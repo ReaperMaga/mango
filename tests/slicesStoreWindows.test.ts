@@ -7,6 +7,8 @@ import assert from 'node:assert/strict'
 import type { SliceRun } from '../app/types/slices.ts'
 import { applyFolder, applyTarget, pauseRun, resumeRun, startRun } from '../app/slices/apply.ts'
 import { newRun } from '../app/slices/record.ts'
+import { orchestratorTabId } from '../app/utils/orchestratorTabs.ts'
+import { sliceRuns } from './fixtures/sliceRuns.ts'
 import { sliceEnvelope } from '../app/slices/shared.ts'
 import { Bench, block, copy, folder, settings } from './slicesFakes.ts'
 import { clear, openWindow, pass, saved, shared, type Window } from './slicesStoreWorld.ts'
@@ -27,6 +29,19 @@ async function atWork(): Promise<{ id: string; window: Window }> {
   return { id: run.id, window }
 }
 afterEach(clear)
+
+test('opening a run that needs an answer switches projects before showing its tab', async (t) => {
+  const run = sliceRuns(Date.now()).aside
+  const w = await openWindow({ open: ['/other', run.projectPath] })
+  w.activeProject = '/other'
+  Object.assign(globalThis, { reactive: (value: unknown) => value })
+  t.after(() => { Reflect.deleteProperty(globalThis, 'reactive'); Reflect.deleteProperty(globalThis, 'sliceAsking') })
+  const { openRun, sliceAsking } = await w.load<typeof import('../app/composables/projectRun.ts')>('composables/projectRun.ts')
+  Object.assign(globalThis, { sliceAsking })
+  openRun({ kind: 'slices', run })
+  assert.deepEqual(w.shown, { project: run.projectPath, tab: orchestratorTabId(run.projectPath) })
+  assert.equal(w.store.selected[run.id]?.slice, 'charge')
+})
 
 test('Mango closed on a run at work: the next one goes on with it by itself', async () => {
   const { id } = await atWork()
